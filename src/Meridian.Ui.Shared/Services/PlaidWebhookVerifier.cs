@@ -92,6 +92,8 @@ public static class PlaidWebhookVerifier
         try
         {
             using var header = JsonDocument.Parse(headerBytes);
+            if (header.RootElement.ValueKind != JsonValueKind.Object)
+                return VerificationOutcome.MalformedToken;
             algorithm = ReadString(header.RootElement, "alg");
             keyId = ReadString(header.RootElement, "kid");
         }
@@ -138,8 +140,10 @@ public static class PlaidWebhookVerifier
         try
         {
             using var payload = JsonDocument.Parse(payloadBytes);
+            if (payload.RootElement.ValueKind != JsonValueKind.Object)
+                return VerificationOutcome.MalformedToken;
             claimedBodyHash = ReadString(payload.RootElement, "request_body_sha256");
-            issuedAt = payload.RootElement.TryGetProperty("iat", out var iat) && iat.TryGetInt64(out var value)
+            issuedAt = payload.RootElement.TryGetProperty("iat", out var iat) && iat.ValueKind == JsonValueKind.Number && iat.TryGetInt64(out var value)
                 ? value
                 : null;
         }
@@ -148,15 +152,15 @@ public static class PlaidWebhookVerifier
             return VerificationOutcome.MalformedToken;
         }
 
-        if (string.IsNullOrWhiteSpace(claimedBodyHash))
+        if (string.IsNullOrWhiteSpace(claimedBodyHash) || issuedAt is not { } issued ||
+            issued < DateTimeOffset.MinValue.ToUnixTimeSeconds() || issued > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
         {
             return VerificationOutcome.MalformedToken;
         }
 
         // A signed-but-stale token is a replay of a genuine delivery, so it is refused even though
         // its signature is sound.
-        if (issuedAt is { } issued &&
-            (utcNow - DateTimeOffset.FromUnixTimeSeconds(issued)).Duration() > MaxIssuedAtSkew)
+        if ((utcNow - DateTimeOffset.FromUnixTimeSeconds(issued)).Duration() > MaxIssuedAtSkew)
         {
             return VerificationOutcome.Expired;
         }

@@ -76,6 +76,26 @@ public sealed class BrokerageConfiguration
     /// Maximum number of open orders allowed at any time. Zero means unlimited.
     /// </summary>
     public int MaxOpenOrders { get; set; }
+
+    /// <summary>
+    /// What the Security Master identity check does to an order. The default only reports what
+    /// enforcement would refuse; switching to <see cref="Sdk.SecurityMasterGateMode.Enforce"/> is the
+    /// trading owner's decision.
+    /// </summary>
+    public SecurityMasterGateMode SecurityMasterGateMode { get; set; } = SecurityMasterGateMode.ObserveOnly;
+}
+
+/// <summary>How the pre-trade Security Master identity check treats an order.</summary>
+public enum SecurityMasterGateMode
+{
+    /// <summary>Checks and logs; the order is neither refused nor changed.</summary>
+    ObserveOnly = 0,
+
+    /// <summary>
+    /// Refuses an order whose symbol does not resolve to exactly one active security, and carries the
+    /// resolved SecurityId on the admitted order.
+    /// </summary>
+    Enforce = 1
 }
 
 /// <summary>

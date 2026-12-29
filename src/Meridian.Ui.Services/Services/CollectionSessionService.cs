@@ -509,7 +509,7 @@ Total Events: {stats.TotalEvents:N0}
   - L2 Depth: {stats.DepthEvents:N0}
   - Bars: {stats.BarEvents:N0}
 
-Data Volume: {FormatBytes(stats.TotalBytes)} (compressed: {FormatBytes(stats.CompressedBytes)})
+Data Volume: {FormatHelpers.FormatBytes(stats.TotalBytes)} (compressed: {FormatHelpers.FormatBytes(stats.CompressedBytes)})
 Compression Ratio: {stats.CompressionRatio:F1}x
 
 Data Quality:
@@ -639,8 +639,6 @@ Verification: {(session.ManifestPath != null ? "✓ Manifest generated" : "Pendi
         }
         return $"{duration.Seconds}s";
     }
-
-    private static string FormatBytes(long bytes) => FormatHelpers.FormatBytes(bytes);
 
     // Events
     public event EventHandler<CollectionSessionEventArgs>? SessionCreated;

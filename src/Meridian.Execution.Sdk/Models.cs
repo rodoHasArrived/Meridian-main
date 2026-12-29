@@ -53,7 +53,11 @@ public enum OrderStatus
     PendingCancel,
     Cancelled,
     Rejected,
-    Expired
+    Expired,
+    /// <summary>The risk queue retained this intent for approval; it has not reached a gateway.</summary>
+    AwaitingApproval,
+    /// <summary>A local paper simulator restarted with an unfilled remainder. Prior fills still stand.</summary>
+    Interrupted
 }
 
 /// <summary>Option leg position intent for option orders and multi-leg strategies.</summary>
@@ -86,6 +90,20 @@ public enum ExecutionReportType
 /// <summary>Request to place a new order.</summary>
 public sealed record OrderRequest
 {
+    // Admission-only evidence. Never trust a serialized request or caller metadata for sizing.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? ResolvedMultiplier { get; internal init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? PaperReferencePrice { get; internal init; }
+
+    internal decimal? PaperNotionalLimit { get; init; }
+
+    internal (string AssetClass, Meridian.Contracts.SecurityMaster.SecurityLotUnitKind UnitKind,
+        decimal Multiplier, Guid SecurityId)? PaperConvention
+    { get; init; }
+    internal bool PaperLookupCompleted { get; init; }
+
     public required string Symbol { get; init; }
     public required OrderSide Side { get; init; }
     public required OrderType Type { get; init; }
@@ -96,12 +114,53 @@ public sealed record OrderRequest
     public decimal? TrailPercent { get; init; }
     public TimeInForce TimeInForce { get; init; } = TimeInForce.Day;
     public string? ClientOrderId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? IntentId { get; init; }
     public string? StrategyId { get; init; }
     public Guid? FundAccountId { get; init; }
+
+    /// <summary>
+    /// Security Master identity resolved at order admission, when known. Gateways stamp it onto
+    /// execution reports so fills post to SecurityId-keyed ledger accounts.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
     public PositionIntent? PositionIntent { get; init; }
     public OptionContractIdentity? OptionContract { get; init; }
     public IReadOnlyList<OrderLeg>? Legs { get; init; }
     public IReadOnlyDictionary<string, string>? Metadata { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrderSessionIntent? SessionIntent { get; init; }
+
+    /// <summary>
+    /// The price in the market event a strategy run was handling when it placed this order, and
+    /// that event's time. Absent for an order in another symbol or placed outside a market event.
+    /// Only a strategy run records this; an operator ticket that supplies one is refused. It is
+    /// evidence for measuring cost between decision and dispatch. It never prices, sizes, routes
+    /// or admits the order.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrderMarketReference? DecisionReference { get; init; }
+
+    /// <summary>
+    /// The strategy decision that placed this order. Only a strategy run records it; an operator
+    /// ticket that supplies one is refused. Null means the order is not attributed to a decision.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyDecision? StrategyDecision { get; init; }
+}
+
+/// <summary>Which part of the market event a strategy run was handling gave its decision price.</summary>
+public static class OrderDecisionReferenceSources
+{
+    /// <summary>The price of the trade event.</summary>
+    public const string Trade = "strategy-event:trade";
+
+    /// <summary>The close of the bar event.</summary>
+    public const string BarClose = "strategy-event:bar-close";
+
+    /// <summary>The midpoint of the quote event, when both sides were positive and uncrossed.</summary>
+    public const string QuoteMidpoint = "strategy-event:quote-midpoint";
 }
 
 /// <summary>One leg in a multi-leg options order.</summary>
@@ -146,6 +205,25 @@ public sealed record OrderModification
 /// <summary>Report from the execution gateway about an order event.</summary>
 public sealed record ExecutionReport
 {
+    /// <summary>
+    /// Canonical OMS fill identity passed to authoritative subscribers after the accounting handoff.
+    /// It is recreated by the OMS on replay and is never part of a broker-report fingerprint.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? AccountingFillId { get; init; }
+
+    /// <summary>Canonical identity retained from the accepted order admission; absent on older reports.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? AccountingSecurityId { get; init; }
+
+    /// <summary>Server-owned run identity retained with the fill for native position accounting.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountingRunId { get; init; }
+
+    /// <summary>Source and quality snapshot of the observations used to produce this fill.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>? MarketDataEvidence { get; init; }
+
     public required string OrderId { get; init; }
     public required ExecutionReportType ReportType { get; init; }
     public required string Symbol { get; init; }
@@ -171,6 +249,18 @@ public sealed record ExecutionReport
     public decimal? LastFillQuantity { get; init; }
 
     /// <summary>
+    /// The broker's own identifier for the single execution this report describes (Interactive
+    /// Brokers' <c>execId</c>), when the gateway reports one. When present it is the fill's
+    /// canonical identity, so two executions with identical economics stay distinct and a
+    /// re-delivered execution resolves to the fill already recorded. Null for reports that do not
+    /// describe one execution (status updates, snapshots), and omitted from serialized payloads so
+    /// existing durable fill records keep their canonical content hash and FillId.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExecutionId { get; init; }
+
+    /// <summary>
     /// The broker's asset class for the filled instrument, in the broker's own vocabulary (for
     /// Alpaca: <c>us_equity</c>, <c>us_option</c>, <c>crypto</c>, and the fixed-income classes),
     /// when the gateway reports it. Read only when a fill arrives for an order this process does
@@ -183,6 +273,14 @@ public sealed record ExecutionReport
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? AssetClass { get; init; }
 
+    /// <summary>
+    /// Security Master identity of the filled instrument, carried from order admission (or the
+    /// gateway's security definition). Per-security ledger accounts are keyed by it (Security Master
+    /// review F2). Omitted from serialized payloads when null so existing durable records are unaffected.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+
     /// <summary>Security-definition lot denomination retained for paper fill replay; absent on legacy reports.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.SecurityMaster.SecurityLotUnitKind? LotUnitKind { get; init; }
@@ -190,6 +288,41 @@ public sealed record ExecutionReport
     /// <summary>Positive security-definition multiplier retained alongside the lot denomination.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? LotMultiplier { get; init; }
+
+    /// <summary>
+    /// The money multiplier the paper book applied to this fill: quote × quantity × this value is
+    /// the cash it moved (the contract multiplier for listed premium contracts, 1 otherwise).
+    /// Stamped when the fill is booked so a session replay reproduces the same economics. Absent on
+    /// records written before paper books scaled contract premiums; those replay at 1×, as they
+    /// were booked. Omitted from serialized payloads when null so existing records are unaffected.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? BookedMoneyMultiplier { get; init; }
+
+    /// <summary>
+    /// Whether the paper book booked this fill under daily variation margin (futures): opening
+    /// moves no notional and a close settles only the change since the last settlement. Stamped
+    /// with <see cref="BookedMoneyMultiplier"/> so a replay books the fill the same way. Absent on
+    /// records written before paper futures settled variation margin; those replay on the 1×
+    /// notional model they were booked on. Omitted from serialized payloads when null.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BookedVariationMargin { get; init; }
+
+    /// <summary>
+    /// Accrued interest per 100 face at <see cref="SettlementDate"/>, for a face-value fill of a
+    /// coupon-bearing bond whose clean price is <see cref="FillPrice"/>. The buyer pays and the
+    /// seller receives it on top of the clean consideration, so settlement cash is the dirty
+    /// amount. Stated per 100 face (like the price) so a partial-fill increment scales it by its
+    /// own face. Absent when the gateway priced no accrual; those fills settle clean, as before.
+    /// Omitted from serialized payloads when null so existing durable records are unaffected.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AccruedInterestPer100 { get; init; }
+
+    /// <summary>Contractual settlement date the accrued interest was measured to; absent when none was priced.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? SettlementDate { get; init; }
 
     /// <summary>Regulatory/exchange fees for this fill, when the gateway models them.</summary>
     public decimal? Fees { get; init; }
@@ -204,6 +337,9 @@ public sealed record ExecutionReport
     /// <summary>Broker-reported external account that owns the order, never caller routing metadata.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? BrokerAccountId { get; init; }
+    /// <summary>Exact account-activity identifier supplied by the broker for this fill.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BrokerActivityId { get; init; }
     /// <summary>The client-provided order ID from the original <see cref="OrderRequest"/>.</summary>
     public string? ClientOrderId { get; init; }
     /// <summary>Broker identity superseded by this replacement, when explicitly reported.</summary>
@@ -275,6 +411,22 @@ public sealed record OrderResult
     public OrderState? OrderState { get; init; }
 
     /// <summary>
+    /// This receipt confirms an earlier admission whose local paper remainder stopped working.
+    /// Clients need not infer this from a numeric order status or a risk warning.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PaperOrderInterrupted => OrderState?.Status == OrderStatus.Interrupted;
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? IntentId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? IntentStatus { get; init; }
+
+    /// <summary>True when a failed submission may have routed and requires reconciliation before retrying.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequiresOrderReconciliation { get; init; }
+
+    /// <summary>
     /// Non-blocking risk flags raised while the order was approved (e.g. concentration
     /// observe-band or warning-severity rule breaches), surfaced so callers and operators
     /// see them even though the order routed.
@@ -303,11 +455,48 @@ public sealed record OrderResult
     /// <see cref="RiskWarnings"/> is already on the wire and rendered by shipped clients.
     /// </remarks>
     public RiskDecisionSummary? RiskDecision { get; init; }
+
+    /// <summary>
+    /// The order-authority outcome for this submission: set when order authority refused it, and
+    /// when a typed submission was admitted. Null for untyped submissions refused or admitted by
+    /// other gates.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AuthorityDecisionSummary? AuthorityDecision { get; init; }
 }
 
 /// <summary>Current state of an order tracked by the OMS.</summary>
 public sealed record OrderState
 {
+    /// <summary>Canonical identity captured by the successful admission gate, before routing.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? AccountingSecurityId { get; init; }
+
+    /// <summary>Run captured only from new, successfully authorized typed strategy-run admission.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountingRunId { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? StrategyArtifactId { get; init; }
+
+    /// <summary>Who or what originated the order; null for states created outside order submission.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrderCommandOrigin? Origin { get; init; }
+
+    /// <summary>The journal submission attempt associated with this tracked order incarnation.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? JournalAttemptId { get; init; }
+
+    /// <summary>Exact execution-journal scope retained at admission, not the current gateway scope.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AdmittedJournalScope { get; init; }
+
+    /// <summary>The paper session bound to this in-process order instance.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? PaperSessionId { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrderSessionIntent? SessionIntent { get; init; }
     public required string OrderId { get; init; }
     public required string Symbol { get; init; }
     public required OrderSide Side { get; init; }
@@ -321,6 +510,8 @@ public sealed record OrderState
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset? LastUpdatedAt { get; init; }
     public string? StrategyId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? IntentId { get; init; }
 
     /// <summary>Accounting scope the order was submitted under, when fund-scoped.</summary>
     public Guid? FundAccountId { get; init; }
@@ -328,6 +519,15 @@ public sealed record OrderState
     /// <summary>External account retained from the broker acknowledgement for exact restart recovery.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? BrokerAccountId { get; init; }
+
+    /// <summary>
+    /// The tracked order whose acknowledgement created this one, for a broker-side bracket/OCO
+    /// exit leg; <see langword="null"/> for an ordinary order. Sibling legs of one parent are
+    /// one-cancels-other, so at most one of them executes — a control that sums working orders
+    /// uses this to count the legs once rather than twice.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ParentOrderId { get; init; }
 
     /// <summary>Strategy run that authorized this retained order, when supplied.</summary>
     public string? RunId { get; init; }
@@ -354,11 +554,34 @@ public sealed record OrderState
     /// </summary>
     public decimal ContractMultiplier { get; init; } = 1m;
 
+    // Newly submitted orders historically booked multipliers below one at 1x. Restored
+    // orders used the retained multiplier. Keep that distinction without changing the wire format.
+    internal bool UseLegacyNewOrderMultiplierFloor { get; init; }
+
+    // A locally refused or withdrawn request is visible in the order table for audit,
+    // but its requested account and sizing were never admitted for fill booking.
+    internal bool IsUnadmittedOrder { get; init; }
+
+    /// <summary>
+    /// Security Master identity resolved at order admission. Retained with the order so fills that
+    /// arrive after a restart are still stamped with it and post to SecurityId-keyed ledger accounts
+    /// (Security Master review F2). Omitted when null so orders retained before it are unchanged.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+
     /// <summary>
     /// Derivative identity of the working order, retained so its exposure reserve and any
     /// amendment are valued the same way the pre-trade gate valued it.
     /// </summary>
     public OptionContractIdentity? OptionContract { get; init; }
+
+    /// <summary>
+    /// Position intent the order was admitted with (typed or from metadata), retained so an
+    /// amendment is rechecked against the same opening or closing intent that routed.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PositionIntent? PositionIntent { get; init; }
 
     /// <summary>
     /// Legs of a working combination order. A spread's reserve is the sum of its legs'
@@ -375,8 +598,16 @@ public sealed record PositionState
     public decimal Quantity { get; init; }
     public decimal AverageCostBasis { get; init; }
     public decimal MarketPrice { get; init; }
-    public decimal UnrealizedPnl => (MarketPrice - AverageCostBasis) * Quantity;
+
+    /// <summary>
+    /// Multiplier that turns quantity × quote into money for this position (100 for a standard
+    /// equity option, 1 for outright instruments). <see cref="AverageCostBasis"/> and
+    /// <see cref="MarketPrice"/> stay per-unit quotes; the money fields below apply it.
+    /// </summary>
+    public decimal ContractMultiplier { get; init; } = 1m;
+
+    public decimal UnrealizedPnl => (MarketPrice - AverageCostBasis) * Quantity * ContractMultiplier;
     public decimal RealizedPnl { get; init; }
-    public decimal MarketValue => MarketPrice * Math.Abs(Quantity);
+    public decimal MarketValue => MarketPrice * Math.Abs(Quantity) * ContractMultiplier;
     public DateTimeOffset LastUpdated { get; init; }
 }

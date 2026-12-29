@@ -118,8 +118,49 @@ export const STATEMENT_RUN_STATUS_LABELS: Readonly<Record<number, string>> = Obj
  * so the rest is deliberately left untyped rather than mirrored and unused.
  */
 export interface StatementRunReconcileAcknowledgement {
+  matchingPreview?: { matchCount: number; breakCount: number; agreesWithRetainedRun: boolean } | null;
   runId?: string | null;
   /** `StatementRunStatus` ordinal. */
-  status?: number | null;
+  /** The host writes the name; older payloads held the number. */
+  status?: number | string | null;
   completedAtUtc?: string | null;
+}
+
+export interface StatementMatchCandidate {
+  breakId: string;
+  version: number;
+  isStatement: boolean;
+  reference: string;
+  amount: string;
+  currency: string;
+  activity: string;
+  tradeDate: string;
+  symbol?: string | null;
+  /** The label the instrument was compared under when the two sides name one security differently. */
+  comparedAs?: string | null;
+  quantity: string;
+  recordId: string;
+  /** Absent when the source states none, and on matches retained before it was recorded. */
+  settlementDate?: string | null;
+  /** The source's own ID for the transaction. Absent under the same conditions. */
+  externalTransactionId?: string | null;
+}
+
+export interface StatementManualMatchGroup {
+  matchGroupId: string;
+  actor: string;
+  reason: string;
+  matchedAtUtc: string;
+  members: StatementMatchCandidate[];
+}
+
+export interface StatementManualMatchWorkspace {
+  runId: string;
+  fundAccountId: string;
+  externalAccountId: string;
+  candidates: StatementMatchCandidate[];
+  groups: StatementManualMatchGroup[];
+  canMatch: boolean;
+  pendingGroupIds?: string[];
+  retryableGroupIds?: string[];
 }

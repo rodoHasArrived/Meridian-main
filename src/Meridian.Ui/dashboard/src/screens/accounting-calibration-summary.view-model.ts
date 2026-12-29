@@ -1,5 +1,5 @@
 import type { ApiErrorDisplay } from "@/lib/api-errors";
-import {formatPrefixedCurrency as formatCurrency, pluralizeCount} from "@/lib/format";
+import { formatCurrencyAmount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import type { ReconciliationCalibrationStatus, ReconciliationCalibrationSummary } from "@/types";
 
 export type CalibrationStatusTone = "success" | "warning" | "danger";
@@ -48,7 +48,8 @@ export interface CalibrationProfileDetailViewModel {
 }
 
 export interface CalibrationSummaryRefreshCommandViewModel {
-  label: string;
+  /** The summary reloads with the header Refresh; this retry command shows only after a failed load. */
+  visible: boolean; label: string;
   ariaLabel: string;
   disabled: boolean;
   disabledReason: string | null;
@@ -117,7 +118,7 @@ export function buildCalibrationSummaryViewState(
     statusTextClassName: calibrationStatusTextClass(statusTone),
     statusBannerClassName: calibrationStatusBannerClass(statusTone),
     summary: summary?.summary ?? "",
-    asOfLabel: summary?.asOf ? formatSecurityDate(summary.asOf) : "—",
+    asOfLabel: summary?.asOf ? formatSecurityDate(summary.asOf) : VALUE_STATE_LABELS.unavailable,
     totalBreakCount: summary?.totalBreakCount ?? 0,
     openBreakCount: summary?.openBreakCount ?? 0,
     criticalOpenBreakCount: summary?.criticalOpenBreakCount ?? 0,
@@ -156,17 +157,12 @@ function buildCalibrationSummaryRefreshCommand(
   errorText: string | null
 ): CalibrationSummaryRefreshCommandViewModel {
   if (loading) {
-    return {
-      label: "Refreshing...",
-      ariaLabel: "Calibration summary refresh is already running",
-      disabled: true,
-      disabledReason: "Calibration summary refresh is already running."
-    };
+    return { visible: false, label: "Loading...", ariaLabel: "Calibration summary is already loading", disabled: true,
+      disabledReason: "Calibration summary is already loading." };
   }
 
   return {
-    label: errorText ? "Retry calibration summary" : "Refresh calibration",
-    ariaLabel: errorText ? "Retry calibration summary load" : "Refresh calibration summary",
+    visible: Boolean(errorText), label: "Retry calibration summary", ariaLabel: "Retry calibration summary load",
     disabled: false,
     disabledReason: null
   };
@@ -218,7 +214,7 @@ function buildCalibrationProfileRow(
     toleranceProfileId: profile.toleranceProfileId,
     exceptionRoute: profile.exceptionRoute,
     highestSeverity: profile.highestSeverity,
-    maxToleranceBandLabel: profile.maxToleranceBand === null ? "Policy default" : formatCurrency(profile.maxToleranceBand),
+    maxToleranceBandLabel: profile.maxToleranceBand === null ? "Policy default" : formatCurrencyAmount(profile.maxToleranceBand, null),
     totalBreakCount: profile.totalBreakCount,
     openBreakCount: profile.openBreakCount,
     inReviewBreakCount: profile.inReviewBreakCount,
@@ -350,7 +346,7 @@ function formatCount(count: number, singular: string): string {
 
 function formatSecurityDate(value: string | null | undefined): string {
   if (!value) {
-    return "—";
+    return VALUE_STATE_LABELS.unavailable;
   }
 
   const match = /^\d{4}-\d{2}-\d{2}/.exec(value);

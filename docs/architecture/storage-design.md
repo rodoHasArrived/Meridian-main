@@ -78,21 +78,22 @@ The storage layer currently delivers:
 - 4 date partition granularities (None, Daily, Hourly, Monthly)
 - Multi-dimensional `PartitionStrategy` (primary + secondary + tertiary dimensions)
 - 5 compression codecs (None, LZ4, Gzip, Zstd, Brotli)
-- Time-based retention (`RetentionDays`) and capacity-based retention (`MaxTotalBytes`)
+- Time-based retention (`RetentionDays`) and capacity-based retention (`MaxTotalBytes`), scoped to market
+  data by `MarketDataRetentionScope`: system directories (leading `_` or `.`) and record stores such as
+  `execution/`, `ledger/`, `strategies/`, `portfolios/`, `reconciliation/` and `workstation/` are never swept
 - 3 built-in storage profiles: **Research**, **LowLatency**, **Archival** (via `StorageProfilePresets`)
 - Tiered storage with hot/warm/cold/archive tiers (`TieringOptions` + `TierMigrationService`)
-- Per-source, per-symbol, and per-event-type quota management (`QuotaOptions`)
 - Per-event-type lifecycle policies with archive support (`StoragePolicyConfig`)
 - Write-Ahead Log for crash-safe durability (`WriteAheadLog`)
 - Dual-sink fan-out: JSONL + Parquet simultaneously (`CompositeSink` with circuit breaker)
 - Plugin-based sink discovery (`StorageSinkRegistry`)
 - Storage catalog with manifest generation and integrity verification (`StorageCatalogService`)
 - Data quality scoring across 6 dimensions (`DataQualityScoringService`)
-- Data lineage tracking (`DataLineageService`)
+- Data lineage tracking (`DataLineageService`; implemented and tested, but not registered in the host, so nothing records lineage at runtime yet)
 - File metadata tagging (`MetadataTagService`)
 - Archive maintenance scheduling with cron support (`ScheduledArchiveMaintenanceService`)
-- Portable data packaging with import/export scripts (`PortableDataPackager`)
-- 6 built-in export profiles for Python, R, QuantConnect Lean, Excel, PostgreSQL, Arrow (`ExportProfile`)
+- Portable data packaging with import/export scripts (`PortableDataPackager`). Validation verifies each declared file against its manifest digest. Validation and import refuse unsupported package format versions before reading any content (`PackageFormatCompatibility`).
+- 7 built-in export profiles for Python, R, QuantConnect Lean, Excel, PostgreSQL, Arrow and RunMat (`ExportProfile.GetBuiltInProfiles()`)
 - File maintenance and health checking (`FileMaintenanceService`)
 - Storage search service (`StorageSearchService`)
 - Parquet conversion pipeline (`ParquetConversionService`)
@@ -105,13 +106,13 @@ The storage layer currently delivers:
 | JSONL identity/path safety | ✅ Implemented | `StoragePathSegmentCodec`, `JsonlStoragePolicy`, `JsonlMarketDataStore` |
 | Multi-dimensional partitioning | ✅ Implemented | `PartitionStrategy`, `PartitionDimension` |
 | Tier-based lifecycle policies | ✅ Implemented | `StoragePolicyConfig`, `TierMigrationService` |
-| Per-source/symbol quotas | ✅ Implemented | `QuotaOptions`, `QuotaEnforcementService` |
+| Per-source/symbol quotas | ⚠️ Not active | `QuotaOptions` and `QuotaEnforcementService` exist and are tested, but no host runs them and no configuration key sets them |
 | Archive tier with cold storage | ✅ Implemented | `ArchivePolicyConfig`, `ArchivalStorageService` |
 | Source registries | ✅ Implemented | `SourceRegistry`, `ISourceRegistry` |
 | File health checks | ✅ Implemented | `FileMaintenanceService` |
 | Quality scoring | ✅ Implemented | `DataQualityScoringService`, `DataQualityService` |
 | Storage search & discovery | ✅ Implemented | `StorageSearchService`, `StorageCatalogService` |
-| Rich metadata & lineage | ✅ Implemented | `MetadataTagService`, `DataLineageService` |
+| Rich metadata & lineage | 🔄 Partial | `MetadataTagService`; `DataLineageService` is implemented and tested but not registered in the host (see PRD-102) |
 | Maintenance scheduling | ✅ Implemented | `ScheduledArchiveMaintenanceService` |
 | Cross-source reconciliation | 🔄 Partial | `DataQualityService`, cross-provider comparisons, `CrossSourceBackfillReconciliationService` |
 | Natural language query parser | ✅ Implemented | `StorageSearchService` |
@@ -159,17 +160,75 @@ Storage profiles are optional presets that map to existing storage options witho
 
 Profiles are applied by `StorageProfilePresets.ApplyProfile` and only adjust the options shown above unless the caller explicitly overrides them. The default profile when none is specified is **Research**.
 
+A profile's compression applies only when the configuration leaves `Compress` unset. `"Compress": false`
+turns compression off under every profile.
+
+Compressed market data is written as plain `.jsonl` while its partition period is open. Appending to a
+gzip file safely means replacing the whole file, which made each small batch cost as much as the file was
+large. The live host gzips a file once its period has closed and it has been quiet for an hour, verifies
+the archive against the source, and only then deletes the source. A pass runs five minutes after startup
+and then hourly. Later events for a closed period are appended to its archive. A file whose path carries
+no date (`DatePartition: None`) stays plain, because nothing says when it stops growing. Files are
+compressed with gzip for every profile, so an open day needs its uncompressed size on disk.
+
+The pass covers only files the live sink wrote, listed in `_wal/{workload}/sink-files.json`, and never
+historical bars. Backfill writers append to plain files, and a day held both as an archive and as a
+different plain file cannot be read. An archive keeps its source's modified time, so compressing does not
+change its age for retention.
+
+`MaxTotalBytes` counts sizes on disk. Open days are now larger, so a budget sized for compressed data is
+reached sooner and the oldest eligible files are deleted earlier. Leave room for at least two uncompressed
+days when setting it.
+
+Several writers may append to one plain file, for example the live sink and a backfill. Each append holds
+the file's `.append-lock` and starts at the file's current end.
+
+The live sink keeps the current file open. Replays, backtests and alignment reads normally lease a file
+exclusively and refuse a writer they do not know. A file the live sink holds is instead read as it stood
+when opened, up to its last complete line. A backtest therefore runs beside live collection, and one whose
+range includes today sees the events stored so far.
+
+An ordinary market-data query takes no lease. It leaves out a last line the live sink is still writing. A
+last line cut short in a file no sink holds is damage: the query counts it in
+`mdc_store_read_malformed_lines_total` and a strict read refuses the file, however many readers use it at
+once and also while maintenance in the same process holds it. Maintenance in another process that keeps the
+writer lock for longer than about 20 ms is still taken for a sink.
+
+Going back to a version that gzips live files needs a conversion step first; see
+[Migration Rollback](../operators/failover-and-recovery.md#return-to-a-version-that-gzips-live-market-data).
+
 ## Event pipeline
 
 Events emitted by each provider travel through a deterministic event pipeline that handles canonicalization, metadata tagging, and sink fan-out. The pipeline wires `MarketEvent` envelopes through the `EventPipelinePolicy`, `WriteAheadLog`, and the `CompositeSink` so storage tiers (JSONL, Parquet, catalog, and export services) all see the same canonicalized data.
 
+### Checkpoints
+
+A batch is durable once its write-ahead log records are flushed, before any of it reaches storage. The
+pipeline then hands the batch to the sink and, once a second or every 20,000 events, makes the whole
+window durable in this order: flush the data files, commit the event identities, commit the log. Nothing
+is acknowledged in the log before the data and identities it covers are on disk.
+
+A crash inside a window leaves events that are in the log and may or may not be in a data file. Recovery
+asks the sink, which reads each affected file from its length at the last checkpoint
+(`_wal/{workload}/sink-checkpoint.json`), and appends only the events that are missing. That file only
+shortens the read: without it recovery reads the affected files from the start and reaches the same
+result. Nothing is ever truncated to a recorded length, because another writer, such as a backfill, may
+have appended to the same file.
+
+`Pipeline:CheckpointIntervalMilliseconds` sets the interval; `0` restores a flush and commit for every
+batch. Checkpoints need a sink that can answer the recovery question, which is the JSONL sink alone. A
+composite sink, for example with Parquet enabled, keeps flushing every batch. While a sink is failing,
+the consumer stops at 80,000 uncommitted events and producers see the full queue.
+
 ## Storage services
 
-Storage responsibilities are split into services that keep data organized, searchable, and healthy. `StorageCatalogService` maintains manifests and metadata, `StorageSearchService` powers lookups, `FileMaintenanceService` enforces retention/quotas, and `TierMigrationService` coordinates hot/warm/cold transitions.
+Storage responsibilities are split into services that keep data organized, searchable, and healthy. `StorageCatalogService` maintains manifests and metadata, `StorageSearchService` powers lookups, `FileMaintenanceService` checks and repairs file health, and `TierMigrationService` coordinates hot/warm/cold transitions.
 
 ## Storage sinks
 
 Storage sinks describe the destinations the pipeline writes to. `StorageSinkRegistry` discovers available sinks, `CompositeSink` fans each event to JSONL/Parquet writers, and `ParquetConversionService` keeps the Parquet tier consistent with the JSONL master copy. Additional sinks (archives, exports, diagnostics) plug into the same registry so new storage targets can be added without touching the core pipeline.
+
+When one sink fails while another accepts, the pipeline still commits and truncates its WAL. `CompositeSink` therefore records what the failing sink missed in `_wal/{workload}/undelivered/{sink}` before its flush succeeds, and delivers it once that sink accepts writes again or after a restart. If the record cannot be written, the flush fails and the WAL commit waits. Delivery is at least once, and redelivered events can land after newer ones.
 
 ---
 
@@ -487,6 +546,335 @@ enum DataClassification
 }
 ```
 
+### 2a. Dependency-Aware Market-Data Disposal (Implemented)
+
+The host JSONL writer and the guarded `RetentionEnforcement` maintenance task use
+`MarketDataRetentionSweep`. The writer checks configured age and then capacity every 15 seconds,
+waiting for a sweep to finish before starting another. The schedule covers age. The preview
+reports age decisions separately from the configured writer budget. No configuration period or byte limit changes. Only recognized `.jsonl` and
+`.jsonl.gz` partitions beneath the data root are in scope. Both paths exclude known financial
+directories, system folders, and links. The discovery scan can omit inaccessible directories.
+A mixed historical layout can require manual review. Treat an unknown extension as outside
+the measured population, including legacy `.jsonl.gzip`.
+
+| Check | Authority | Outcome when it applies |
+|---|---|---|
+| Preservation holds | `FileMarketDataPreservationHoldStore` at `{root}/_lifecycle/market-data-preservation-holds.json` (schema v1, content-hashed, revisioned) | `BlockedByPreservationHold` |
+| Hold register readable | Same register; an unknown schema version or failed content hash is refused, not reinterpreted | `BlockedByUnreadableHoldRegister` |
+| Dependency coverage | Host requires both working sets and strategy history. Each registered source must uniquely report its own complete scan | `BlockedByIncompleteCoverage` |
+| Partition identity | Symbol and observation period parsed by `JsonlStoragePolicy.TryParsePath` from the path inside the file's storage tier (`MarketDataStorageLocation`), so `warm/AAPL/Trade/...` is AAPL, not "WARM" (Daily/Hourly = one day, Monthly = the month, None = unknown) | `BlockedByUnidentifiedScope` |
+| Retained dependents | Dependencies reported by the sources (symbols x date range) | `BlockedByRetainedDependency` |
+
+Only `Eligible` files are deleted. Unknown is never read as absent.
+
+- **Renamed partitions.** A path segment carrying the `DELETED_` operator marker is assessed under
+  both its stored scope and the scope without the marker, so `DELETED_SPY/Trade/2024-01-02.jsonl`
+  stays under a hold or retained backtest on `SPY`. Both scopes must be identified. The marker is
+  never treated as a disposition decision. This applies to retention, capacity and orphan cleanup.
+- **Holds** never expire. They are released explicitly, with a reason and an actor, and the released
+  record stays in the register. The WPF Retention Assurance page places and releases holds on this
+  host register (through the shared `MarketDataPreservationHoldClient`). Holds created earlier and
+  kept only in the WPF client's local settings (`RetentionAssuranceService.LegalHolds`) are listed
+  as "this desktop only": they still protect cleanup on that desktop, but the host sweep never sees
+  them. Use an authorized host hold when all clients must preserve a selection. Desktop cleanup
+  requires a host preview. The client never unlinks local files.
+- **Dependency sources.** `RetainedBacktestMarketDataDependencySource` (registered with the
+  workstation services) reports each retained backtest run from the strategy-run history: its
+  requested symbols, or the universe it actually read when it requested none, over `From..To`. An
+  unfinished backtest has no retained scope yet and is reported as depending on all stored data.
+  `StrategyBuilderResearchMarketDataDependencySource` (registered by `AddMeridianStrategyBuilder`)
+  reports each retained Strategy Builder research record (backtest, walk-forward, cost, sweep and
+  source studies) under `strategies/builder-research/`, across every tenant and company: the
+  definition's instrument symbols over its assumptions' `From..To`. Those runs read the store
+  through the backtest engine but write no strategy-run history, so the retained-backtest source
+  does not see them. A record that cannot be read or fails its integrity check makes the source
+  unavailable. The count of variants tried on a saved definition
+  (`strategies/builder-trials/`, one file per definition) holds hashes and times only, reads no
+  stored market data, and so is not a dependency source. Background walk-forward studies
+  (`strategies/builder-study-runs/`, one record and at most one result file per study) are
+  operational state, not evidence: they are not a dependency source either, so they do not protect
+  the bars they read. One process per data root writes them while it holds
+  `builder-study-runs/.worker.lock`; others only read. The latest 50 finished studies per company are
+  kept. The lock needs a file system that supports locking. Governed report runs and reconciliation casework have no source because they do not
+  read stored market-data partitions: reports are built from the ledger, Security Master and
+  PostgreSQL, daily marks come from live provider APIs, and reconciliation compares custodian
+  statements with the ledger.
+  `MarketDataDependencyCoverage.ForHost` reports an absent strategy reader as unavailable even
+  when the manifest store is healthy. The repository interface's compatibility enumeration can
+  yield nothing. The workstation checks that `StrategyRunStore` uses the operational history
+  instance under the same root. Builder evidence without its reader blocks disposal. The Builder
+  reader lease protects research from input reads through initial evidence publication.
+  An unreadable manifest or active seal with a different naming convention or date partition
+  blocks disposal. Matching IDs from partial scans remain visible. A missing register with no
+  other evidence of its prior existence is indistinguishable from first use.
+- **Capacity.** `MaxTotalBytes` measures file lengths plus checksum sidecars. Held files count
+  toward the limit. The writer considers the oldest eligible, unlocked files first and plans
+  one batch. A busy file, changed plan or blocked dependency can leave storage over budget.
+  The preview's `capacity` reports observed, protected and excess bytes plus the minimum excess
+  even if every eligible file could be removed. It uses all observed writer partitions and their
+  checksums, independently of the displayed age sample. This is an estimate without writer-lock
+  probes. Plan additional capacity or investigate coverage before retrying. Never release a
+  hold solely to meet a target. Standalone sinks, including temporary backfill writers, have
+  no assessor by default and cannot delete. Only the composed host applies automatic cleanup.
+- **Concurrency.** Guarded sweeps serialize on `.market-data-retention.lock` at the root.
+  The sweep retains the SHA-256 intent, confirms directory durability, takes the partition
+  writer lock, refreshes dependency and hold evidence, rehashes the bytes and checks eligibility
+  again. Hold, seal, strategy-run and Builder writers advance a revision while holding
+  `.market-data-evidence.lock`. Disposal samples that revision before its last scan and
+  checks it afterwards under the same lock. A change preserves the file. No owner's private
+  gate is awaited inside the final critical section. The lease remains held through unlink.
+  The source is removed first so a refused unlink leaves its checksum. A leftover checksum or
+  missing outcome requires investigation. Upgrade all processes sharing the root together.
+  Older software, readers without an in-flight record and external writers cannot participate.
+  Quiesce those processes before maintenance.
+- **Continuity and recovery.** Include hidden files when backing up the root. Hold revisions,
+  manifest membership and the latest retained strategy record are bound to independent
+  `.market-data-*.v1.sha256` files. Builder research uses
+  `_lifecycle/strategy-builder-research/membership` and a marker beside retained records.
+  Older histories are anchored during a permitted write or enforcement. Preview never repairs
+  missing evidence. Stop writers and restore the owner files, receipts and checkpoints from the
+  same verified backup into isolation. Recheck the evidence before resuming. Removing a
+  checkpoint to clear a warning could conceal loss. An entire root lost or rolled back with its
+  checkpoints, or loss before adoption, requires independent recovery evidence.
+- **Evidence.** `{root}/_lifecycle/market-data-disposition-receipts.jsonl` receives an `Intent`
+  receipt (files, SHA-256 of their content, policy authority, basis fingerprint, hold revision,
+  dependency coverage) before any delete and an `Outcome` receipt after (`Deleted`, `Skipped`,
+  `Failed`, `NotAttempted` on cancellation). If the intent cannot be written nothing is deleted. An
+  intent without an outcome marks an interrupted run. Receipts prove what was deleted; they do not
+  make it recoverable. For an unmatched intent check the actual files and independent backups
+  before a fresh assessment. Do not infer success or resume by replaying a deletion list.
+  Appends verify the prior prefix under an exclusive file lease and sync the new line. The
+  root checkpoint `.market-data-disposition-receipts.v1` detects truncation or changed bytes.
+  Verification still reads historical bytes. The API retains the latest 50 receipt details
+  plus identifiers needed to find interrupted runs.
+- **Policy authority.** Receipts and previews label the retention period as `HostConfiguration`,
+  `MaintenanceScheduleOverride`, `ImplicitDefault` (the sweep's 365-day fallback when nothing is
+  configured; not a regulatory period), `OperatorWhatIf` (a period typed into a preview) or
+  `OrphanCleanup` (guarded orphan cleanup; `retentionDays` is the schedule's orphan quiet period,
+  not a retention period, and is not host-attested).
+  The additive optional `policy.maxTotalBytes` identifies a host capacity receipt. In that case
+  `retentionDays` is zero because no age test applies. Existing age receipts omit the field
+  or have a null value. This is a host configuration decision, never a provider entitlement.
+
+Read-only and operator endpoints (`StorageLifecycleEndpoints`):
+
+| Route | Permission | Effect |
+|---|---|---|
+| `GET /api/storage/lifecycle/disposition-preview?retentionDays=&maxItems=` | ViewDiagnostics or ManageStorage | Read-only; per-file decision, blocking references, coverage, limitations |
+| `POST /api/storage/lifecycle/scope/preview` | ManageStorage and signed-in operator | Checks exact local root, symbols, policy categories, relative names, lengths, hashes, configured age, holds and dependencies. Returns a 10-minute, one-use token for an entirely eligible selection. |
+| `POST /api/storage/lifecycle/scope/execute` | ManageStorage and same signed-in operator | Revalidates the same ordered selection and returns the receipt ID and per-file outcomes. A token expires on restart or eviction. |
+| `GET /api/storage/lifecycle/holds` | ViewDiagnostics or ManageStorage | Active and released holds with the register revision |
+| `POST /api/storage/lifecycle/holds` | ManageStorage | Places a hold (`reason`, optional `symbols`, `from`, `to`, `eventTypes`) |
+| `POST /api/storage/lifecycle/holds/{holdId}/release` | ManageStorage | Releases with a required `reason`; the record is kept |
+| `GET /api/storage/lifecycle/orphan-preview?orphanAgeDays=&maxItems=` | ViewDiagnostics or ManageStorage | Read-only; each `DELETED_`/`_temp` orphan candidate, whether it meets the quiet period, and the same hold, dependency, coverage and scope decision as retention (see 6) |
+| `GET /api/storage/lifecycle/disposition-receipts` | ViewDiagnostics or ManageStorage | Latest receipts and the ids of interrupted runs |
+| `GET /api/storage/lifecycle/archive-integrity?maxItems=` | ViewDiagnostics or ManageStorage | Read-only; re-hashes archived partitions against their tier-transition receipts (see 2c) |
+| `GET /api/storage/lifecycle/archive-retrieval/preview?logicalPath=` | ViewDiagnostics or ManageStorage | Read-only; whether the latest verified archive of a partition can be copied back, and where (see 2d) |
+| `POST /api/storage/lifecycle/archive-retrieval` | ManageStorage | Copies the reviewed archive back (`logicalPath`, `expectedReceiptId`, `reason`); never overwrites, keeps the archive (see 2d) |
+| `GET /api/storage/lifecycle/archive-retrievals` | ViewDiagnostics or ManageStorage | Retrieval receipts and the ids of interrupted retrievals |
+| `GET /api/storage/lifecycle/storage-usage` | ViewDiagnostics or ManageStorage | Read-only; space by information class, market data by tier, event type and age, partitions in more than one tier (see 2e) |
+
+`POST /api/admin/retention/apply` (ManageStorage) runs the `RetentionEnforcement` task through this
+guard and reports what happened: `filesDeleted`, `bytesFreed`, `filesPreserved`, the execution id and
+the receipts route. Body `{ "dryRun": true }` reports `filesWouldDelete`/`bytesWouldFree` and deletes
+nothing. It refuses with 409 when the host's sweep is not guarded, and with 500 when the run does not
+complete. (Before, it answered `{ applied: true }` without running anything.)
+
+Operator surfaces: the browser workstation's **Data → Storage assurance → Market-data retention
+safety** panel shows the disposition preview (with a what-if period), places and releases holds,
+links a file kept for a retained backtest to that run (`/strategy/runs?runId=`), and lists receipts
+with interrupted runs flagged. The WPF Admin Maintenance "Apply Retention" action calls the apply
+route above.
+
+The host requires an exact partition date and an unambiguous symbol. In particular, a
+monthly partition encountered under daily settings cannot be treated as the first day of
+the month. Conflicting by-type and by-symbol layouts require operator review. The host
+compares the desktop's symbol and policy category with its own before allowing cleanup.
+A scheduled maintenance service without an assessor refuses retention. WPF Retention Assurance
+requires a matching loopback host, an explicit host age policy, a fresh desktop policy and the
+same selection of up to 2,000 partitions. A mixed preview can narrow to eligible files for a
+second review. Execution never requests a general sweep. Each partition can be skipped if
+conditions change after the batch starts. The operation is not all-or-nothing. After a lost
+reply, reconcile the intent, outcome and actual files before issuing a new preview.
+
+Generic orphan cleanup is limited to scratch `.tmp` files in the root or its `_temp` area.
+A missing manifest grants no disposal authority. Tier and file maintenance prune fixed-path
+records including portfolio history and reject link escapes. The
+[original lifecycle review](../engineering/market-data-retention-review.md) describes the
+baseline before these safeguards.
+
+`LifecyclePolicyEngine.ExecuteAsync` refuses `Delete` actions (counted as failed with
+`LifecyclePolicyEngine.DeleteRefusal`): it cannot see holds or retained dependents and keeps no
+receipts. Its tier-migration and
+archive actions still run through `TierMigrationService`.
+
+### 2c. Tier-Stable Identity and Verified Archive Transitions (Implemented)
+
+`TierMigrationService` moves a partition from one tier folder to the next (for example
+`{root}/hot/AAPL/Trade/2024-01-02.jsonl` to `{root}/warm/AAPL/Trade/2024-01-02.jsonl.gz`). A move
+changes the physical representation, not the partition's financial identity:
+
+- **Logical identity.** `MarketDataStorageLocation.Resolve` finds the configured tier that most
+  specifically contains a file (every configured tier path counts, whether or not tiering is
+  currently enabled) and returns the path inside that tier and a tier-independent `LogicalPath`
+  with the compression suffix removed (`AAPL/Trade/2024-01-02.jsonl` in every tier).
+  `MarketDataPartitionScope.FromPath` parses the in-tier path, so preservation holds and retained
+  dependents keep covering a partition after it moves. Before this, a moved partition was read as
+  symbol "WARM", no AAPL hold or backtest covered it, and the sweep could delete it.
+  Limitation: with tiering configured, a real symbol whose name equals a tier folder name and sits
+  directly under that folder's parent is read as a tier folder.
+- **Receipts.** Each file a migration handles appends a `MarketDataTierTransitionReceipt` (schema
+  v1) to `{root}/_lifecycle/market-data-tier-transitions.jsonl`: logical path, partition scope,
+  source and target tier and paths, sizes, the SHA-256 of the decompressed payload that was
+  compared between source and target, and an outcome — `Moved`, `CopiedVerified`,
+  `CopiedUnverified` (no hash) or `Failed`. A move's receipt is written after the verified copy
+  and **before** the source is deleted; if it cannot be written the source stays (a duplicate copy,
+  never a loss). A failed or cancelled migration records `Failed` with whether the source was still
+  present; whatever the target holds after a failure is not presented as an archive. The log
+  appends in place with `JsonlAppendWriter` (fsynced, serialized per path in the process); a torn
+  final line from a crash was never acknowledged and is skipped by readers and truncated by the
+  next append. Migration skips top-level system directories (a leading `_` or `.`, such as
+  `_lifecycle` and `_wal`) when it walks a directory, and refuses an explicit request for a file in
+  one, so a root-wide move can never move or delete the receipt log itself.
+- **Integrity check.** `MarketDataArchiveIntegrityChecker` (read-only) takes the latest successful
+  receipt per logical partition, re-hashes the archived copy and reports `Verified`, `Missing`,
+  `Altered`, `Unreadable` or `Unverifiable`, plus migrations whose latest attempt failed. A receipt
+  log with an unsupported schema version is refused (HTTP 409), never reinterpreted. A verified
+  hash shows the archived bytes are what was archived; it does not show the original observations
+  were correct, and files moved by other means or before receipts were kept are not listed.
+- **Operator surface.** The browser **Market-data retention safety** panel has an **Archived market
+  data** section that runs the check, puts missing or changed archives first, and lists migrations
+  that did not complete. It has no destructive action.
+
+### 2d. Verified Archive Retrieval (Implemented)
+
+A partition that tier migration moved out of its original location stayed in its archive tier, and
+the only way to put it back was to copy files by hand, with nothing to show the copy matched. `MarketDataArchiveRetrievalService` copies an archived partition back to
+the location its tier-transition receipt recorded as the source, as a verified copy.
+
+| Step | Behaviour |
+|---|---|
+| Identity | A retrieval names the tier-independent logical path (`AAPL/Trade/2024-01-02.jsonl`). The latest successful tier-transition receipt for it supplies the archive location, the original location and the payload hash. |
+| Preview (read-only) | Re-hashes the archived copy and reports `Retrievable`, `AlreadyAvailable` (a file is at the original location), `NoArchiveRecorded`, `ArchiveMissing`, `ArchiveAltered`, `ArchiveUnreadable`, `ArchiveUnverifiable` (copied without a hash), `DestinationNotPermitted` or `UnsupportedRepresentation`. Writes nothing. |
+| Authorization | `ManageStorage`, an authenticated actor and a reason. The request carries the receipt id the operator reviewed; if a later migration or edit changed the latest receipt the request is refused as `StalePreview`. |
+| Revalidation | Under a per-partition gate the whole assessment runs again before anything is written. |
+| Destination guard | The recorded original location must lie inside the storage root or a configured tier, outside system directories, and resolve to the same logical path. A receipt edited to point elsewhere is refused, never followed. |
+| Materialization | An `Intent` receipt is retained first (if it cannot be written, nothing is written). The archive is decompressed into a `.retrieving` staging file beside the destination (no reader treats that suffix as market data), written plain or gzip to match the original representation, fsynced and re-hashed against the receipt, then renamed into place **without overwrite**. A file that appeared at the destination meanwhile wins and the retrieval fails. |
+| Failure and cancellation | The staging file is removed, the destination stays empty and an `Outcome: Failed` receipt is retained. A crash leaves an intent without an outcome (reported as interrupted) and at most a `.retrieving` file. |
+| Archive | Never removed or changed. After retrieval the partition exists in two tiers until one copy is migrated again; both copies stay subject to holds, retained dependents and the guarded sweep (section 2a). |
+| Evidence | `{root}/_lifecycle/market-data-archive-retrievals.jsonl` (schema v1): retrieval id, phase, logical path, archive receipt id, archive and destination paths, expected and materialized hashes, size, actor, reason, outcome. An unsupported schema is refused (409). |
+
+Limits: only partitions archived by tier migration with a retained receipt can be retrieved, and
+only into `.jsonl` or gzip JSONL. A verified retrieval shows the data is what was archived, not that
+the original observations were correct.
+
+**One read per partition across tiers.** A verified copy that kept its source, or a retrieved
+archive, leaves one partition in two tier folders. `JsonlReplayer` (backtests and replay) reading a
+directory that holds `_lifecycle/market-data-tier-transitions.jsonl` passes its candidate files
+through `MarketDataTierCopyFilter`: files that receipts connect as copies form one group, the
+original location (a receipt source that is never a target) is kept, and the others are dropped
+only after every member's current decompressed payload hashes the same. Copies that disagree, or a
+receipt log that cannot be read, refuse the replay instead of guessing. Files no receipt connects
+are never merged, because two providers' files with the same name are different observations.
+Replay discovery also skips `_lifecycle`, so receipt logs are never read as market data. Other
+readers (DuckDB queries, the memory-mapped reader, catalog scans) do not apply this filter yet.
+
+Operator surface: in the browser **Market-data retention safety → Archived market data** section, a
+verified archive whose original is gone offers **Preview retrieval**. The preview shows the readiness,
+source and destination and the limitations; **Retrieve verified copy** is enabled only with a reason,
+and the host's refusal (stale preview, occupied destination, altered archive) is shown with the
+refreshed assessment.
+
+Desktop: the WPF **Retention Assurance** page has a **Host market-data lifecycle** card with the same
+four views (disposition preview with a what-if period, archived market data with retrieval, and
+storage use by information class). It binds to `MarketDataLifecycleWorkspace` over
+`MarketDataLifecycleClient` in `Meridian.Ui.Services`, which read the same endpoints into the host's
+own records. A host that does not offer the services, a missing permission and an unreadable
+receipt log are each shown as such, never as an empty or verified result. Retrieval needs a preview
+of the selected archive and a reason, and sends the receipt id the preview showed.
+
+### 2e. Storage Use by Information Class (Implemented)
+
+`StorageUsageReporter` lists file sizes under the storage root and every configured tier (including
+tiers outside the root) and groups them by what the files hold, decided by location:
+
+| Class | Where | Governed by |
+|---|---|---|
+| `MarketData` | JSONL (any compression) and Parquet outside system and record-store directories | Market-data retention, subject to holds and retained dependents |
+| `FinancialAndOperationalRecords` | `MarketDataRetentionScope.ProtectedTopLevelDirectories` (`ledger`, `execution`, `reconciliation`, `portfolios`, ...) | Their owning domains; never market-data retention |
+| `LifecycleEvidence` | `_lifecycle` (holds, receipts, working-set manifests) | Kept as evidence |
+| `WriteAheadLog` | `_wal`, `wal`; archived segments and events undelivered to a sink are listed separately | The storage pipeline; archives by `Storage.WalArchiveRetentionDays` and `Storage.WalArchiveMaxMegabytes` |
+| `SystemState` | Other `_`/`.` directories (catalog, dedup, temp) | The storage pipeline |
+| `Unclassified` | Other files in the market-data area (sidecars, staging, locks) | — |
+
+Market data is also broken down by tier, event type and age since last write, with the number of
+logical partitions (`MarketDataStorageLocation.LogicalPath`) and the partitions held in more than one
+tier. Their extra copies are reported as additional copy bytes, not asserted equal (tier receipts and
+the archive integrity check say whether they are). Sizes are on-disk lengths, not decompressed sizes
+or allocated blocks; a measurement stops after 2,000,000 files and says its totals are lower bounds.
+The browser **Market-data retention safety** panel shows it as **Storage use by information class**.
+The older `GET /api/admin/storage/usage` (per top-level folder) is unchanged.
+
+### 2b. Research Working Sets for Offline Research (Implemented)
+
+Operator procedure: [Backtests on a Frozen Dataset](../operators/research-working-sets.md). The browser
+workstation seals, verifies and retires working sets in **Data › Storage**, and selects one as the
+Strategy Builder backtest's **Data basis**. The desktop app does not select one yet.
+
+A self-hosted Meridian already keeps its market data on local disk, but nothing said which local
+data a piece of research depended on, whether it was still the same data, or kept it from the
+retention sweep. A **research working set** is a bounded, sealed selection of stored market data:
+named symbols over a closed date range, optionally restricted to event types. Research can then run
+against exactly that data with no provider or network connection, and a run records which data it
+read.
+
+| Property | Behaviour |
+|---|---|
+| Authority | The host's `FileResearchWorkingSetStore`, one manifest per working set at `{root}/_lifecycle/research-working-sets/{id}.json` (schema v1, atomic write, content hash over the whole manifest). Unknown schema versions and failed hashes are refused, never reinterpreted. |
+| State class | Immutable artifact. After sealing, only retirement (actor, time, reason) is recorded; partitions, scope and identity never change. A new selection is a new working set. |
+| Content identity | `datasetIdentity` = SHA-256 over the layout and every sealed partition's relative path, size and SHA-256. Two seals of the same bytes share it; any rewritten byte changes it. |
+| Selection | Partitions outside system (`_`/`.`) and record-store directories whose path period overlaps the range, partitions of a selected symbol with no date in the path, and the latest earlier partition per symbol and event type (paths name a partition's first day, so an imported multi-session file named before the range can still hold observations in it). Partitions whose symbol cannot be read from the path are counted, not sealed. |
+| Settled data only | The range must end before the current UTC day, because today's partitions may still be written. |
+| Completeness | Per symbol: weekdays expected, weekdays with a dated partition, and the missing weekdays. Holidays are not excluded and a covered day is not proof of a complete day; the manifest says so. The backtest's own input coverage remains the session-level evidence. |
+| Usage rights | `NotEstablished`. Meridian does not record provider licensing terms, so sealing grants no export or sharing right, and no endpoint exports a working set. |
+| Retention | `ResearchWorkingSetMarketDataDependencySource` reports each active working set (symbols, from the earliest sealed partition's day to the range end, every event type) as a dependent, so section 2a keeps its data. An unreadable manifest makes the source `Unavailable`, which preserves every candidate. Retiring a working set keeps its manifest and stops the protection. |
+| Tier migration | A move (`DeleteSource`) leaves a partition an active working set sealed where it is and reports it in `MigrationResult.Skipped` with the working-set ids; scheduled maintenance counts it as kept (`FilesSkipped`), not migrated or failed. Before deleting each source the move re-reads the sealed index (`ResearchWorkingSetSealedPartitions`, re-parsed only when a manifest file changes); a working set sealed after the copy keeps the source and records the copy as `CopiedVerified`. While any manifest cannot be read, sealing is unknown and nothing is moved. Copies that keep their source are not restricted. Retiring the working set allows the move. |
+
+**Replay gate.** `BacktestRequest.ResearchWorkingSetId` (and `StrategyBuilderBacktestRequest.WorkingSetId`)
+binds a run to a working set. Before replay the engine calls `FileResearchWorkingSetStore.CheckReplayAsync`
+under the run's own data root and refuses the run unless the working set is active, names every
+requested symbol, contains the requested range, and every partition the run could read for those
+symbols and dates, of any event type, is sealed and unchanged (re-hashed). A replay reads every
+stored event type for its symbols, so a working set restricted to trades is refused for a replay
+when quotes are also stored. On success the result carries `ResearchWorkingSetEvidence`
+(working-set id, dataset identity, sealed and verified times, partitions verified, weekday gaps,
+usage rights). The gate also refuses a run when:
+
+- any market-data file the engine would read for the symbols has no symbol in its path (the engine
+  reads `{root}/{SYMBOL}`, or the whole root when that directory does not exist, and keeps events by
+  their content symbol);
+- a stored rename adds successor symbols to the replay that the check did not cover.
+
+The gate recognises every format the replayer reads (`.jsonl`, `.jsonl.gz`, `.jsonl.gzip`,
+`.jsonl.zst`, `.jsonl.lz4`, `.jsonl.br`) plus `.parquet`. Symbols must be safe path segments.
+
+Known limits: the gate verifies immediately before replay, so a file rewritten between the check and
+the read is outside what it can prove (the result's input coverage is the content-level evidence).
+Partitions are assumed not to overlap: only the latest earlier partition per symbol and event type
+is treated as carrying into the range.
+
+| Route | Permission | Effect |
+|---|---|---|
+| `GET /api/storage/working-sets` | ViewHistoricalData, ViewStrategies or ManageStorage | Summaries (no partition lists) and any unreadable manifest |
+| `POST /api/storage/working-sets` | ManageStorage | Hashes the partitions in scope and retains a sealed manifest (`name`, `symbols`, `from`, `to`, optional `eventTypes`, `purpose`). 400 invalid, 422 nothing stored or more than 100,000 partitions, 409 a partition changed or the manifest could not be written; nothing partial is retained. |
+| `GET /api/storage/working-sets/{id}` | ViewHistoricalData, ViewStrategies or ManageStorage | Full manifest including every sealed partition |
+| `POST /api/storage/working-sets/{id}/verify` | ViewHistoricalData, ViewStrategies or ManageStorage | Read-only re-hash: `Intact` or `Changed` with missing, modified and unsealed partitions |
+| `POST /api/storage/working-sets/{id}/retire` | ManageStorage | Retires with a required `reason`; the manifest is kept |
+
+Not provided (deliberately): copying a working set to another installation, exporting it, or
+treating it as current market data. A working set is historical research input; it carries no
+authority over orders, positions or accounting.
+
 ### 3. Compression Policy Matrix
 
 | Data Age | Compression | Ratio | CPU Cost | Use Case |
@@ -540,6 +928,11 @@ record IntegrityPolicy(
 ---
 
 ## Capacity Limits & Quotas
+
+> **Status:** design only. No host runs `QuotaEnforcementService`, and a `Quotas` section in
+> `appsettings.json` has no effect. To limit disk use today, set market-data retention
+> (`Storage.RetentionDays`, `Storage.MaxTotalMegabytes`). Connecting quotas needs an owner decision,
+> because `HardLimit` refuses new market data and `DropOldest` calls for deleting stored data.
 
 ### 1. Hierarchical Quota System
 
@@ -836,6 +1229,11 @@ data/
 ```
 
 ### 3. Source Conflict Resolution
+
+> **Design sketch, not implemented.** No storage type implements this policy. An unused
+> `ConflictStrategy` enum that mirrored it was removed from `Meridian.Storage` on 2026-12-20.
+> Cross-provider price disagreement is bounded today by `CrossProviderTolerancePolicy`
+> (`src/Meridian.Core/Config/CrossProviderTolerancePolicy.cs`).
 
 **When multiple sources have overlapping data:**
 
@@ -1198,6 +1596,35 @@ record CompactionResult(
 ```
 
 ### 6. Orphan Detection & Cleanup
+
+**Implemented today.** `FileMaintenanceService.FindOrphansAsync` nominates data files beneath the
+root whose path has a `DELETED_` or `_temp` segment (quarantine excluded). Discovery does not
+descend into fixed-path record stores, so ledger, strategy and reporting records are never
+nominated. The `Cleanup`
+maintenance task (`DeleteOrphans`, enabled by the `WeeklyFullMaintenance` preset) handles them:
+
+- **Guarded host (an assessor is composed, as `MaintenanceFeatureRegistration` does).**
+  `MarketDataRetentionSweep.RunOrphansAsync` assesses every candidate with
+  `MarketDataDispositionAssessor.AssessOrphan`. A candidate is eligible only when it has not been
+  written for `OrphanAgeDays` and the assessment is `Eligible`. Records in protected stores
+  (`ledger/`, `strategies/`, `reporting/` and the rest of `MarketDataRetentionScope`), system
+  folders, `.parquet` and other non-partition files, quarantine, held or depended-on partitions
+  (including through a `DELETED_` rename), and every candidate while coverage is incomplete are
+  preserved and logged with the reason. Eligible files go through the same intent receipt,
+  writer lock, revalidation, content-hash binding and outcome receipt as retention, labelled
+  `OrphanCleanup`. A dry run deletes nothing and writes no receipt.
+- **Legacy constructor (no assessor).** Orphan deletion is limited to aged `.tmp` scratch files
+  in the root or its `_temp` area; no partition or record is deleted by name and age alone.
+  Retention is refused. The admin retention route refuses such a service. Hosts should not
+  compose it.
+- **Preview.** `GET /api/storage/lifecycle/orphan-preview` reports the decision for each candidate
+  without changing anything. A run reassesses every candidate itself; a past preview is never
+  execution authority.
+
+`DeleteTemporaryFiles` (`*.tmp` older than 24 hours, quarantine excluded) is a separate step and is
+not assessed by the guard. It does not touch `.jsonl` or `.parquet` data.
+
+The configuration below is the original design sketch. It is not implemented.
 
 ```csharp
 record OrphanDetectionConfig(
@@ -2652,6 +3079,7 @@ Six built-in profiles are registered in `ExportProfile.GetBuiltInProfiles()`:
 | `excel` | Microsoft Excel | XLSX | Row limit enforced, human-readable |
 | `postgresql` | PostgreSQL | CSV | Includes DDL + COPY statements |
 | `arrow-feather` | Apache Arrow | Arrow Feather v2 | Zero-copy IPC format |
+| `runmat` | RunMat | CSV | Unix-millisecond timestamps; MATLAB-style `.m` loader script |
 
 Current shared UI export wizard behavior is intentionally conservative while optional native
 writers are not referenced by `Meridian.Ui.Services`: JSONL inputs are flattened to CSV with a
@@ -3044,7 +3472,7 @@ The roadmap is intentionally sequenced to preserve ingestion reliability while l
 - [x] Implement source registry configuration
 - [x] Add hierarchical naming convention option
 - [x] Create file manifest generation
-- [x] Implement per-source quota tracking
+- [ ] Connect per-source quota tracking (`QuotaEnforcementService` exists; no host runs it)
 - [x] Build basic file health check service
 
 **Exit criteria:**
@@ -3204,12 +3632,7 @@ The roadmap is intentionally sequenced to preserve ingestion reliability while l
     "Compress": true,
     "CompressionCodec": "gzip",
     "RetentionDays": 90,
-    "MaxTotalBytes": 107374182400,
-    "Quotas": {
-      "PerSource": {
-        "alpaca": { "MaxBytes": 53687091200 }
-      }
-    },
+    "MaxTotalMegabytes": 102400,
     "Policies": {
       "Trade": {
         "Classification": "Critical",
@@ -3272,7 +3695,7 @@ This design provides a comprehensive framework for storage organization that sup
 3. **Ensures** data integrity through checksums, validation, and reconciliation
 4. **Supports** perpetual data retention for regulatory compliance
 5. **Enables** flexible querying across multiple sources and time ranges
-6. **Manages** capacity proactively through quotas and forecasting
+6. **Manages** capacity proactively through retention limits and forecasting
 7. **Maintains** file health with automated checks, self-healing, and defragmentation
 8. **Guarantees** data robustness through quality scoring and best-of-breed selection
 9. **Discovers** data efficiently with multi-level indexes and faceted search

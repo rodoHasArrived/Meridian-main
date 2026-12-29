@@ -26,7 +26,16 @@ public sealed record RunDividendDraftIntakeRequest(
     decimal WithholdingTaxRate = 0m,
     DateTimeOffset? AsOf = null,
     decimal MinimumEvidenceConfidence = 0.75m,
-    int MaximumPositionAgeDays = 7);
+    int MaximumPositionAgeDays = 7)
+{
+    /// <summary>Read from the retained schedule, never from a request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ShortDividendAcknowledgement> ShortDividendAcknowledgements { get; init; } = [];
+
+    /// <summary>Journals the schedule already attached to its other periods; they cannot pay for this one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Guid> OtherPeriodJournalEntryIds { get; init; } = [];
+}
 
 /// <summary>
 /// Request to accrue period fees from fund fee terms and land the drafts in the manual
@@ -92,7 +101,19 @@ public sealed record RunDailyMarkToMarketDraftIntakeRequest(
     string? TenantId = null,
     string? CompanyId = null,
     string? BatchCorrelationId = null,
-    string? ScheduleId = null);
+    string? ScheduleId = null)
+{
+    /// <summary>Read from the retained schedule, never from a request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<DailyValuationExclusionDto> Exclusions { get; init; } = [];
+
+    /// <summary>
+    /// Set only by the host for positions it resolved from a schedule. Those may have a quantity of
+    /// zero, because the ledger was first shown to carry no cost for them; a caller's may not.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool PositionsResolvedBySchedule { get; init; }
+}
 
 /// <summary>
 /// Outcome of one automated intake run: producer-side skips plus the intake result
@@ -117,6 +138,9 @@ public sealed record AutomatedJournalIntakeRunResult(
         EvidenceAssessments ?? new Dictionary<string, AutomatedJournalEvidenceAssessmentDto>(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<string> ReadinessBlockers { get; init; } = ReadinessBlockers ?? [];
+
+    /// <summary>Short-carry journals, created earlier, that record a payment in lieu this run found owed.</summary>
+    public IReadOnlyList<Guid> RecognizedJournalEntryIds { get; init; } = [];
 }
 
 /// <summary>Valuation evidence and workbench intake outcome for one daily-close run.</summary>
@@ -137,13 +161,14 @@ internal sealed record PeriodCloseDraftPreview(
 /// close cockpit's approval queue. The dividend lane requires the Security Master query
 /// service; when it is not configured the run fails loudly instead of producing nothing.
 /// </summary>
-public sealed class AutomatedJournalIntakeRunner
+public sealed partial class AutomatedJournalIntakeRunner
 {
     private static readonly AutomatedJournalDraftIntakeResult EmptyIntake = new([], []);
 
     private readonly AutomatedJournalDraftIntakeService _intake;
     private readonly FeeScheduleAccrualEventProducer _feeProducer;
     private readonly CorporateActionDividendEventProducer? _dividendProducer;
+    private readonly DividendSettlementEventProducer? _dividendSettlementProducer;
     private readonly ILedgerBookService? _ledgerBookService;
     private readonly DailyMarkToMarketService? _dailyMarkToMarketService;
     private readonly DailyValuationPositionService? _dailyValuationPositionService;
@@ -151,6 +176,10 @@ public sealed class AutomatedJournalIntakeRunner
     private readonly IAutomatedJournalCapitalAccountReconciliationResolver? _capitalAccountReconciliationResolver;
     private readonly TimeProvider _timeProvider;
     private readonly IManualJournalEntryWorkbenchService? _manualJournalWorkbench;
+    private readonly IPrivateCapitalStore? _privateCapitalStore;
+    private readonly Meridian.Contracts.Banking.IBankTransactionSource? _privateCapitalBankSource;
+    private readonly Meridian.FinancialOperations.FundAdministration.IDistributionRegister? _distributionRegister;
+    private readonly Meridian.Storage.Ledger.ILedgerJournalStore? _ledgerJournalStore;
 
     public AutomatedJournalIntakeRunner(
         AutomatedJournalDraftIntakeService intake,
@@ -162,8 +191,16 @@ public sealed class AutomatedJournalIntakeRunner
         AutomatedJournalEvidencePolicy? evidencePolicy = null,
         IAutomatedJournalCapitalAccountReconciliationResolver? capitalAccountReconciliationResolver = null,
         TimeProvider? timeProvider = null,
-        IManualJournalEntryWorkbenchService? manualJournalWorkbench = null)
+        IManualJournalEntryWorkbenchService? manualJournalWorkbench = null,
+        IPrivateCapitalStore? privateCapitalStore = null,
+        Meridian.Contracts.Banking.IBankTransactionSource? bankTransactionSource = null,
+        Meridian.FinancialOperations.FundAdministration.IDistributionRegister? distributionRegister = null,
+        Meridian.Storage.Ledger.ILedgerJournalStore? ledgerJournalStore = null,
+        DividendSettlementEventProducer? dividendSettlementProducer = null)
     {
+        _dividendSettlementProducer = dividendSettlementProducer;
+        _distributionRegister = distributionRegister;
+        _ledgerJournalStore = ledgerJournalStore;
         _intake = intake ?? throw new ArgumentNullException(nameof(intake));
         _feeProducer = feeProducer ?? throw new ArgumentNullException(nameof(feeProducer));
         _dividendProducer = dividendProducer;
@@ -174,6 +211,8 @@ public sealed class AutomatedJournalIntakeRunner
         _capitalAccountReconciliationResolver = capitalAccountReconciliationResolver;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _manualJournalWorkbench = manualJournalWorkbench;
+        _privateCapitalStore = privateCapitalStore;
+        _privateCapitalBankSource = bankTransactionSource;
     }
 
     /// <summary>Whether this process can execute the provider-backed daily valuation lane.</summary>
@@ -191,17 +230,41 @@ public sealed class AutomatedJournalIntakeRunner
                 "Corporate-action dividend intake requires the Security Master query service, which is not configured.");
         }
 
+        var asOf = request.AsOf ?? DateTimeOffset.UtcNow;
         var production = await _dividendProducer.ProduceAsync(
             new CorporateActionDividendRequest(
                 request.Positions,
                 request.Currency,
                 request.WindowStart,
                 request.WindowEnd,
-                request.AsOf ?? DateTimeOffset.UtcNow,
+                asOf,
                 request.WithholdingTaxRate,
                 request.MinimumEvidenceConfidence,
                 request.MaximumPositionAgeDays),
             ct).ConfigureAwait(false);
+
+        // Pay-date leg: receivables accrued by earlier runs and since posted are settled here,
+        // so a dividend does not stay an open receivable after its cash arrives.
+        if (_dividendSettlementProducer is not null)
+        {
+            var settlement = await _dividendSettlementProducer.ProduceAsync(
+                new DividendSettlementRequest(
+                    request.FundProfileId,
+                    request.Currency,
+                    request.WindowStart,
+                    request.WindowEnd,
+                    asOf,
+                    request.LedgerBookId,
+                    request.EntityId,
+                    request.TenantId,
+                    request.CompanyId),
+                ct).ConfigureAwait(false);
+            production = production with
+            {
+                Events = [.. production.Events, .. settlement.Events],
+                Skipped = [.. production.Skipped, .. settlement.Skipped]
+            };
+        }
 
         var intake = production.Events.Count == 0
             ? EmptyIntake
@@ -219,7 +282,8 @@ public sealed class AutomatedJournalIntakeRunner
                     production.EvidenceAssessments),
                 ct).ConfigureAwait(false);
 
-        return new AutomatedJournalIntakeRunResult(production.Skipped, intake, production.EvidenceAssessments);
+        var (skipped, recognized) = await ResolvePaymentsInLieuAsync(request, production.Skipped, ct).ConfigureAwait(false);
+        return new AutomatedJournalIntakeRunResult(skipped, intake, production.EvidenceAssessments) { RecognizedJournalEntryIds = recognized };
     }
 
     /// <summary>
@@ -245,19 +309,28 @@ public sealed class AutomatedJournalIntakeRunner
             return new DailyMarkToMarketIntakeRunResult(valuation, EmptyIntake, batchCorrelationId);
         }
 
-        var intake = await _intake.IntakeDraftsAsync(
-            new AutomatedJournalPreparedDraftIntakeRequest(
-                request.FundProfileId,
-                request.Currency,
-                valuation.Approvals.Select(static approval => approval.Draft).ToArray(),
-                request.Actor,
-                request.LedgerBookId,
-                request.PeriodId.ToString("D"),
-                request.EntityId,
-                request.TenantId,
-                request.CompanyId,
-                BatchCorrelationId: batchCorrelationId),
-            ct).ConfigureAwait(false);
+        AutomatedJournalDraftIntakeResult intake;
+        try
+        {
+            intake = await _intake.IntakeDraftsAsync(
+                new AutomatedJournalPreparedDraftIntakeRequest(
+                    request.FundProfileId,
+                    request.Currency,
+                    valuation.Approvals.Select(static approval => approval.Draft).ToArray(),
+                    request.Actor,
+                    request.LedgerBookId,
+                    request.PeriodId.ToString("D"),
+                    request.EntityId,
+                    request.TenantId,
+                    request.CompanyId,
+                    BatchCorrelationId: batchCorrelationId),
+                ct).ConfigureAwait(false);
+        }
+        catch (DailyValuationPendingDraftException pending)
+        {
+            pending.ExcludedHoldings = valuation.ExcludedHoldings;
+            throw;
+        }
 
         return new DailyMarkToMarketIntakeRunResult(valuation, intake, batchCorrelationId);
     }
@@ -277,6 +350,8 @@ public sealed class AutomatedJournalIntakeRunner
             throw new ArgumentException("Ledger period id is required.", nameof(request));
         if (request.MaximumMarkAgeDays < 0)
             throw new ArgumentOutOfRangeException(nameof(request), "Maximum mark age cannot be negative.");
+        if (!request.PositionsResolvedBySchedule && request.Positions.FirstOrDefault(static position => position.Quantity == 0m) is { } empty)
+            throw new ArgumentException($"Position '{empty.Symbol}' has a quantity of zero. Marking it would write off its whole carrying value, cost included.", nameof(request));
         if (_dailyValuationPositionService is null)
         {
             throw new InvalidOperationException(
@@ -299,7 +374,8 @@ public sealed class AutomatedJournalIntakeRunner
             freshnessPolicy: freshness);
         return new DailyMarkToMarketRequest(policy, request.PeriodId.ToString("D"), request.AsOf,
             request.Currency, positionResolution.Positions, request.Actor, request.Reason,
-            LedgerBookId: request.LedgerBookId, EntityId: request.EntityId);
+            LedgerBookId: request.LedgerBookId, EntityId: request.EntityId)
+        { Exclusions = request.Exclusions };
     }
 
     public async Task<ValuationFreshnessPreviewDto> PreviewDailyMarkToMarketAsync(
@@ -420,10 +496,10 @@ public sealed class AutomatedJournalIntakeRunner
                     $"Trial balance account '{line.AccountName}' has unrecognized account type '{line.AccountType}'; closing entries cannot be projected safely.");
             }
 
-            var account = new LedgerAccount(line.AccountName, accountType, line.Symbol, line.FinancialAccountId);
+            var account = new LedgerAccount(line.AccountName, accountType, line.Symbol, line.FinancialAccountId, line.SecurityId);
             var dimensions = LedgerDimensionMapper.ToDomain(line.Dimensions);
             var key = FormattableString.Invariant(
-                $"{account.Name}|{account.AccountType}|{account.Symbol}|{account.FinancialAccountId}|{DimensionKey(dimensions)}");
+                $"{account.Name}|{account.AccountType}|{(account.SecurityId is { } securityId ? $"security:{securityId:D}" : account.Symbol)}|{account.FinancialAccountId}|{DimensionKey(dimensions)}");
 
             if (balances.TryGetValue(key, out var existing))
             {
@@ -460,9 +536,10 @@ public sealed class AutomatedJournalIntakeRunner
             dimensions.AccountId, dimensions.CustomerId, dimensions.VendorId, dimensions.ProjectId,
             externalGl);
 
-        return dimensions.PositionId.HasValue
+        var withPosition = dimensions.PositionId.HasValue
             ? $"{key}|positionId={dimensions.PositionId.Value:D}"
             : key;
+        return Meridian.Contracts.Ledger.LedgerAgreementDimensions.AppendSignature(withPosition, dimensions.IntercompanyAgreementId, dimensions.IntercompanyAgreementVersion, "|");
     }
 
     public Task<AutomatedJournalIntakeRunResult> RunFeeAccrualIntakeAsync(
@@ -531,7 +608,8 @@ public sealed class AutomatedJournalIntakeRunner
             request.EndingNavBeforeFees,
             request.HighWaterMark,
             request.ManagementFeeRate,
-            request.PerformanceFeeRate));
+            request.PerformanceFeeRate,
+            request.Currency));
         var events = AttachFeeScheduleEvidence(
             production.Events,
             feeEvidence.EvidenceLinks.Select(static link => link.Route).ToArray(),
@@ -571,9 +649,9 @@ public sealed class AutomatedJournalIntakeRunner
     }
 
     /// <summary>
-    /// Plans a fund-level capital call over the operator-attested commitment register and admits
+    /// Plans a fund-level capital call over approved commitment authority and admits
     /// the per-LP issuance drafts into the human approval queue. The called-to-date basis is
-    /// recomputed server-side from posted private-capital fund events before planning; runs whose
+    /// recomputed server-side from exact commitment posting receipts before planning; runs whose
     /// evidence or capacity cannot be corroborated return Blocked with reasons instead of drafts.
     /// Posting remains exclusively available via the governed workbench lifecycle.
     /// </summary>
@@ -587,6 +665,9 @@ public sealed class AutomatedJournalIntakeRunner
         if (string.IsNullOrWhiteSpace(request.CallId))
             throw new ArgumentException("Capital-call identifier is required.", nameof(request));
 
+        var nativeCall = await ResolveCapitalCallAsync(request.TenantId, request.CompanyId, request.EntityId,
+            request.FundProfileId, request.LedgerBookId, request.Currency, request.CallId, ct).ConfigureAwait(false);
+        request = await ResolveIssuanceTermsAsync(request, nativeCall, ct).ConfigureAwait(false);
         var evaluatedAtUtc = (request.AsOf ?? _timeProvider.GetUtcNow()).ToUniversalTime();
         var runKey = CapitalCallIssuanceDraftProducer.BuildRunAssessmentKey(request.FundProfileId, request.CallId);
         if (_manualJournalWorkbench is null)
@@ -598,10 +679,12 @@ public sealed class AutomatedJournalIntakeRunner
                 "The posted private-capital activity source is unavailable; capital-call issuance cannot corroborate the commitment register.");
         }
 
-        IReadOnlyList<PrivateCapitalFundEventDto> postedFundEvents;
+        IReadOnlyList<PrivateCapitalPostingReceiptDto> postedCommitmentReceipts;
         try
         {
-            var activity = await _manualJournalWorkbench
+            // Retain the operator projection's availability check, but it cannot establish
+            // commitment attribution when multiple commitments share one investor/account.
+            _ = await _manualJournalWorkbench
                 .GetPrivateCapitalActivityAsync(
                     request.FundProfileId,
                     request.LedgerBookId,
@@ -609,7 +692,8 @@ public sealed class AutomatedJournalIntakeRunner
                     request.TenantId,
                     request.CompanyId)
                 .ConfigureAwait(false);
-            postedFundEvents = activity.FundEvents;
+            postedCommitmentReceipts = await _privateCapitalStore!
+                .ListPostingReceiptsAsync(nativeCall.Scope, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -621,10 +705,12 @@ public sealed class AutomatedJournalIntakeRunner
                 runKey,
                 CapitalCallIssuanceDraftProducer.AssessmentCode,
                 "Capital-call issuance",
-                "The posted private-capital activity projection could not be read; capital-call issuance is blocked.");
+                "The posted private-capital activity or commitment receipt source could not be read; capital-call issuance is blocked.");
         }
 
-        var production = CapitalCallIssuanceDraftProducer.Produce(request, postedFundEvents, evaluatedAtUtc);
+        var production = CapitalCallIssuanceDraftProducer.ProduceFromCommitmentReceipts(
+            request, nativeCall.Scope, postedCommitmentReceipts, evaluatedAtUtc);
+        production = production with { Drafts = BindCapitalDrafts(production.Drafts, nativeCall, "Issuance", null) };
         if (!production.IsReady)
         {
             return new AutomatedJournalIntakeRunResult(
@@ -678,6 +764,19 @@ public sealed class AutomatedJournalIntakeRunner
         if (string.IsNullOrWhiteSpace(request.CallId))
             throw new ArgumentException("Capital-call identifier is required.", nameof(request));
 
+        var nativeCall = await ResolveCapitalCallAsync(request.TenantId, request.CompanyId, request.EntityId,
+            request.FundProfileId, request.LedgerBookId, request.Currency, request.CallId, ct).ConfigureAwait(false);
+        ValidateFundingTerms(request, nativeCall);
+        request = request with
+        {
+            CallId = nativeCall.CallId,
+            FundProfileId = nativeCall.Scope.FundProfileId,
+            TenantId = nativeCall.Scope.TenantId,
+            CompanyId = nativeCall.Scope.CompanyId,
+            EntityId = nativeCall.Scope.EntityId,
+            Currency = nativeCall.Scope.Currency
+        };
+        var bankTransactions = await ResolveFundingBankTransactionsAsync(request, nativeCall, ct).ConfigureAwait(false);
         var evaluatedAtUtc = (request.AsOf ?? _timeProvider.GetUtcNow()).ToUniversalTime();
         var runKey = CapitalCallFundingDraftProducer.BuildRunAssessmentKey(request.FundProfileId, request.CallId);
         if (_manualJournalWorkbench is null)
@@ -719,6 +818,7 @@ public sealed class AutomatedJournalIntakeRunner
             activity.FundEvents,
             activity.LedgerImpacts,
             evaluatedAtUtc);
+        production = production with { Drafts = BindCapitalDrafts(production.Drafts, nativeCall, "Funding", request.Fundings, bankTransactions) };
         if (!production.IsReady)
         {
             return new AutomatedJournalIntakeRunResult(

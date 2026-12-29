@@ -605,6 +605,47 @@ public sealed class RiskEscalationQueueServiceTests
     }
 
     [Fact]
+    public async Task Withdraw_LinkedApprovalsRollBackTogetherWhenTheSnapshotCannotBeWritten()
+    {
+        var options = CreateOptions();
+        await using var queue = CreateQueue(options);
+        var order = CreateOrder() with { ClientOrderId = "linked-client", FundAccountId = Guid.NewGuid() };
+        var first = queue.Park(order, "first rule", actor: "submitter");
+        queue.Approve(first.EscalationId, "risk-desk").Should().NotBeNull();
+        var second = queue.Park(WithApprovalToken(order, first.EscalationId), "second rule", actor: "submitter");
+        var unrelated = queue.Park(
+            WithApprovalToken(order with { FundAccountId = Guid.NewGuid() }, first.EscalationId),
+            "another account", actor: "submitter");
+
+        queue.TryBeginRelease(first.EscalationId).Should().BeTrue();
+        queue.Withdraw(second.EscalationId, "oms", "cancelled").Should().BeNull();
+        queue.TryGet(second.EscalationId)!.Status.Should().Be(RiskEscalationStatus.PendingApproval);
+        queue.EndRelease(first.EscalationId);
+
+        var backup = $"{options.SnapshotPath}.backup";
+        File.Move(options.SnapshotPath, backup);
+        Directory.CreateDirectory(options.SnapshotPath);
+        try
+        {
+            var withdraw = () => queue.Withdraw(first.EscalationId, "oms", "cancelled");
+            withdraw.Should().Throw<InvalidOperationException>().WithMessage("*could not be durably persisted*");
+            queue.TryGet(first.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Approved);
+            queue.TryGet(second.EscalationId)!.Status.Should().Be(RiskEscalationStatus.PendingApproval);
+        }
+        finally
+        {
+            Directory.Delete(options.SnapshotPath);
+            File.Move(backup, options.SnapshotPath);
+        }
+
+        queue.Withdraw(first.EscalationId, "oms", "cancelled").Should().NotBeNull();
+        await using var reopened = CreateQueue(options);
+        reopened.TryGet(first.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Denied);
+        reopened.TryGet(second.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Denied);
+        reopened.TryGet(unrelated.EscalationId)!.Status.Should().Be(RiskEscalationStatus.PendingApproval);
+    }
+
+    [Fact]
     public void TryConsumeApproval_WithADifferentClientOrderId_IsRefused()
     {
         var queue = CreateQueue();

@@ -2,16 +2,22 @@ import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { LedgerBook } from "@/types";
 import type {
-  AccountCashForecastRequest, AccountCashForecastSnapshot, AccountCashReconciliationCase,
+  ReceiptStress, CashForecastImpact, AccountCashForecastRequest, AccountCashForecastSnapshot, AccountCashReconciliationCase, AccountFundingPreview,
   AccountCashReconciliationRequest, AccountCashReconciliationRun, ApproveClosePriceSetRequest,
   ClosePriceSet, CreateClosePriceSetRequest, OversightContext, OversightScope
 } from "@/types/account-oversight";
+import type { CashFlowCurvePin } from "@/types/contractual-cash-flow.types";
+import type { ArrangementCashOverlay } from "@/types/financial-arrangement-overlay.types";
+import type { FinancialArrangementDefinition } from "@/types/financial-arrangement.types";
 
 const authoritative = (options: ApiRequestOptions) => ({ ...options, allowDevelopmentFallback: false });
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const decimal = /^-?\d+(?:\.\d+)?$/;
 const sha256 = /^(?!0{64}$)[0-9a-f]{64}$/i;
 const decimalFields = new Set([
+  "minimumCash", "additionalFundingRequired", "additionalFundingChange", "hypotheticalReceipts", "hypotheticalPayments", "remainingAmount", "receivedGrossAmount", "expectedAmount", "grossAmount", "netAmount", "withholdingTax", "fees",
+
+  "heldFace", "priorFactor", "currentFactor", "currentFace",
   "amount", "amountBase", "baseAmount", "quantity", "price", "marketValue", "numericDelta",
   "absoluteCashTolerance", "basisPointCashTolerance", "quantityTolerance", "marketValueTolerance", "priceTolerance",
   "goldenCopyPrice", "pctDiffFromGoldenCopy", "closePrice", "maxSourceDispersionPercent", "baseUnitsPerCurrencyUnit",
@@ -261,8 +267,8 @@ function validatePriceSet(value: unknown, scope: OversightScope, valuationDate: 
   exactDecimals(value);
 }
 function parseImport(source: string): unknown {
-  if (new TextEncoder().encode(source).byteLength > 1024 * 1024) fail("The import exceeds the 1 MiB handoff limit.");
-  try { return JSON.parse(source) as unknown; } catch { return fail("The selected handoff file must contain valid JSON."); }
+  if (new TextEncoder().encode(source).byteLength > 1024 * 1024) fail("The import exceeds the 1 MiB file limit.");
+  try { return JSON.parse(source) as unknown; } catch { return fail("The selected import file must contain valid JSON."); }
 }
 
 export function parseCashComparisonImport(source: string, scope: OversightScope): AccountCashReconciliationRequest {
@@ -354,4 +360,110 @@ export async function captureCashForecast(scope: OversightScope, request: Accoun
 export async function getCashForecast(scope: OversightScope, snapshotId: string, options: ApiRequestOptions = {}): Promise<AccountCashForecastSnapshot> {
   const value = await apiGetJson<AccountCashForecastSnapshot>(path(UI_API_ROUTES.LedgerAccountCashForecast, scope, { snapshotId }), authoritative(options));
   validateForecast(value, scope, snapshotId); return value;
+}
+
+export async function previewAccountFunding(scope: OversightScope, snapshotId: string,
+  assumptions: AccountFundingPreview["assumptions"], options: ApiRequestOptions = {}): Promise<AccountFundingPreview> {
+  const pending = new Map(assumptions.map(row => [row.expectedFlowId, row.paymentDate]));
+  if (pending.size !== assumptions.length) fail("Duplicate hypothetical payment identity.");
+  const value = await apiPostJson<AccountFundingPreview>(path(UI_API_ROUTES.LedgerAccountCashForecast, scope, { snapshotId }),
+    assumptions, authoritative(options));
+  if (value.snapshotId !== snapshotId) fail("The funding preview belongs to a different forecast.");
+  array(value.currencyLadders, "Native ladders");
+  array(value.residuals, "Outstanding cash");
+  array(value.assumptions, "Hypothetical dates");
+  // The server sorts by flow identity. Consume each requested date exactly once.
+  for (const row of value.assumptions) {
+    record(row, "Hypothetical payment");
+    text(row.expectedFlowId, "Expected flow identity");
+    date(row.paymentDate, "Hypothetical payment date");
+    if (pending.get(row.expectedFlowId) !== row.paymentDate) fail("The funding preview changed a hypothetical payment.");
+    pending.delete(row.expectedFlowId);
+  }
+  if (pending.size) fail("The funding preview omitted a hypothetical payment.");
+  array(value.blockers, "Preview blockers");
+  exactDecimals(value);
+  return value;
+}
+
+/** Hypothetical arrangement cash over one retained forecast. The forecast itself is never changed. */
+export async function overlayArrangements(scope: OversightScope, snapshotId: string, definitions: FinancialArrangementDefinition[],
+  curvePins: CashFlowCurvePin[] = [], options: ApiRequestOptions = {}): Promise<ArrangementCashOverlay> {
+  const value = await apiPostJson<ArrangementCashOverlay>(path(UI_API_ROUTES.LedgerAccountArrangementOverlay, scope, { snapshotId }),
+    definitions.map(definition => ({ definition, ...(definition.floating && curvePins.length ? { curvePins } : {}) })), authoritative(options));
+  if (value.snapshotId !== snapshotId) fail("The overlay belongs to a different forecast.");
+  if (value.changesForecast !== false) fail("The overlay must leave the retained forecast unchanged.");
+  array(value.currencies, "Overlay currencies");
+  array(value.diagnostics, "Overlay diagnostics");
+  exactDecimals(value);
+  return value;
+}
+
+export async function investigateCashForecast(scope: OversightScope, snapshotId: string, versionId: string, options: ApiRequestOptions = {}): Promise<CashForecastImpact> {
+  const route = path(UI_API_ROUTES.LedgerAccountCashForecastImpact, scope, { snapshotId });
+  const value = await apiGetJson<CashForecastImpact>(`${route}?versionId=${encodeURIComponent(versionId)}`, authoritative(options));
+  scopeMatches(value.scope, scope, "bookId", true);
+  normalizeWireEnums(value);
+  if (value.firstAffectedPeriod && value.firstAffectedPeriod.ledgerBookId !== scope.ledgerBookId) fail("First affected period belongs to another book.");
+  if (value.versionId !== versionId || value.requiresAccountingReview !== true || value.canPost !== false || value.canRecalculate !== false ||
+      !value.confirmed.some(row => row.snapshotId === snapshotId && row.expectation.versionId === versionId))
+    fail("Investigation does not match the selected read-only evidence.");
+  for (const row of [...value.confirmed, ...value.possible, ...value.proposedReplacements.map(item => item.retainedRevision)]) {
+    scopeMatches(row.expectation, scope, "bookId");
+    provenance(row.expectation.provenance);
+    if (row.periods.some(period => period.ledgerBookId !== scope.ledgerBookId)) fail("Accounting period belongs to another book.");
+  }
+  exactDecimals(value);
+  return value;
+}
+
+function validateLiquidity(value: unknown) {
+  record(value, "Funding comparison");
+  amount(value.minimumCash, "Minimum cash");
+  amount(value.additionalFundingRequired, "Funding requirement");
+  date(value.minimumCashDate, "Minimum date");
+  if (typeof value.minimumAtOpening !== "boolean") fail("Opening status missing.");
+  if (value.firstBreachDate !== null) date(value.firstBreachDate, "First breach");
+  if (value.firstRecoveryDate !== null) date(value.firstRecoveryDate, "Recovery");
+}
+
+export async function stressReceipts(scope: OversightScope, snapshot: AccountCashForecastSnapshot,
+  options: ApiRequestOptions = {}): Promise<ReceiptStress> {
+  const route = path(UI_API_ROUTES.LedgerAccountReceiptStress, scope, { snapshotId: snapshot.snapshotId });
+  const value = await apiGetJson<ReceiptStress>(route, authoritative(options));
+  scopeMatches(value.scope, scope, "bookId", true);
+  const input = snapshot.inputs;
+  if (value.method !== "native-receipt-deferral-v1" || value.snapshotId !== snapshot.snapshotId
+    || value.scope.tenantId !== input.scope.tenantId || value.scope.companyId !== input.scope.companyId
+    || value.recordedAtUtc !== input.recordedAtUtc || value.through !== input.periodEnd)
+    fail("Receipt analysis does not match the retained forecast.");
+  const currencies = new Set(snapshot.currencyLadders?.map(row => row.baseCurrency));
+  const pending = new Map(snapshot.residuals?.filter(row => row.includedInForecast && /^\d/.test(row.remainingAmount)
+    && /[1-9]/.test(row.remainingAmount)).map(row => [row.expectedFlowId, row]));
+  array(value.currencies, "Receipt currencies");
+  if (!value.currencies.length || !snapshot.residuals) fail("Native receipt evidence unavailable.");
+  for (const item of value.currencies) {
+    if (!currencies.delete(item.currency)) fail("Unexpected receipt currency.");
+    amount(item.reserve, "Reserve");
+    amount(item.jointIncrease, "Joint increase");
+    amount(item.baselineAtJointMinimum, "Baseline cash");
+    amount(item.withheldAtJointMinimum, "Deferred cash");
+    if (typeof item.jointOnlyIncrease !== "boolean") fail("Joint comparison missing.");
+    validateLiquidity(item.baseline);
+    validateLiquidity(item.joint);
+    array(item.receipts, "Receipts");
+    for (const row of item.receipts) {
+      const residual = pending.get(row.expectedFlowId);
+      if (!residual || residual.currency !== item.currency || row.receiptDate !== (residual.revisedReceiptDate ?? residual.originalReceiptDate)
+        || !input.flows.some(flow => flow.status === 0 && flow.flowId === row.expectedFlowId && flow.versionId === row.versionId
+          && flow.currency === item.currency)) fail("Unmatched receipt evidence.");
+      pending.delete(row.expectedFlowId);
+      date(row.receiptDate, "Receipt date");
+      amount(row.amount, "Receipt amount");
+      amount(row.increase, "Incremental requirement");
+      validateLiquidity(row.deferred);
+    }
+  }
+  if (currencies.size || pending.size) fail("Incomplete receipt comparison.");
+  return value;
 }

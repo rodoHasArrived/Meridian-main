@@ -19,6 +19,9 @@ import yaml
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# A nested scripts/ci.sh must not see the outer job's runner: it would write into that job's
+# step summary and temp directory (cicd-optimization-029).
+RUNNER_VARIABLES = ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "RUNNER_TEMP")
 PYTHON_ROOT = REPO_ROOT / "build/python"
 sys.path.insert(0, str(PYTHON_ROOT))
 
@@ -45,7 +48,7 @@ class DoctorProfileTests(unittest.TestCase):
         cls.buildctl = load_buildctl()
 
     def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.write("global.json", json.dumps({
@@ -429,7 +432,7 @@ class CiPrerequisitePreflightTests(unittest.TestCase):
     """Exercise real CI/setup scripts and preflight with isolated, inert tools."""
 
     def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.bin = self.root / "test-bin"
@@ -437,7 +440,7 @@ class CiPrerequisitePreflightTests(unittest.TestCase):
         self.log = self.root / "tool-calls.log"
         self.bash = shutil.which("bash")
         self.assertIsNotNone(self.bash, "The CI entrypoint requires Bash")
-        for relative in ("scripts/ci.sh", "build/scripts/ci/local_gate.py", "build/python/cli/buildctl.py", "build/python/cli/build_profiles.py", "scripts/ai/setup.sh", "README.md", "build/python/prerequisites.py", ".nvmrc", "global.json", "Meridian.sln", "Directory.Build.props", "Directory.Packages.props", "build/scripts/ci/requirements.txt", "build/scripts/docs/requirements.txt", "src/Meridian.Ui/dashboard/package.json", "src/Meridian.Ui/dashboard/package-lock.json"):
+        for relative in ("scripts/ci.sh", "build/scripts/ci/local_gate.py", "build/python/cli/buildctl.py", "build/python/cli/build_profiles.py", "build/python/cli/run_console.py", "scripts/ai/setup.sh", "README.md", "build/python/prerequisites.py", ".nvmrc", "global.json", "Meridian.sln", "Directory.Build.props", "Directory.Packages.props", "build/scripts/ci/requirements.txt", "build/scripts/docs/requirements.txt", "src/Meridian.Ui/dashboard/package.json", "src/Meridian.Ui/dashboard/package-lock.json"):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO_ROOT / relative, target)
@@ -502,6 +505,10 @@ if [[ "$1" == --version ]]; then printf '11.6.0\\n'; elif [[ " $* " == *" ci "* 
         self.shim("actionlint", "printf '1.7.12\\n'\n")
         self.shim("promtool", "exit 0\n")
         self.shim("docker-compose", "printf 'Docker Compose version v2.39.4\\n'\n")
+        installer = self.root / "scripts/dev/install-git-hooks.sh"
+        installer.parent.mkdir(parents=True, exist_ok=True)
+        installer.write_text('printf "install-hooks %s\\n" "$#" >> "$DOCTOR_TEST_LOG"\n'
+                             'exit "${DOCTOR_TEST_HOOK_EXIT:-0}"\n', encoding="utf-8")
 
     def shim(self, tool: str, source: str) -> None:
         target = self.bin / tool
@@ -510,15 +517,19 @@ if [[ "$1" == --version ]]; then printf '11.6.0\\n'; elif [[ " $* " == *" ci "* 
 
     def run_ci(self, lane="quality-gate", **updates):
         environment = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""), "DOCTOR_TEST_LOG": str(self.log)}
+        for name in RUNNER_VARIABLES:
+            environment.pop(name, None)
         environment.update(updates)
         result = subprocess.run([self.bash, "scripts/ci.sh", "--lane", lane], cwd=self.root, env=environment, text=True, capture_output=True, timeout=20)
         calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
         return result, calls
 
-    def run_setup(self, *flags, **updates):
+    def run_setup(self, *flags, strict=True, **updates):
         environment = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""), "DOCTOR_TEST_LOG": str(self.log)}
         environment.update(updates)
-        args = [self.bash, "scripts/ai/setup.sh", "--strict", "--no-install-dotnet", "--skip-ai-helper", "--skip-context", "--skip-config", *flags]
+        args = [self.bash, "scripts/ai/setup.sh", "--no-install-dotnet", "--skip-ai-helper", "--skip-context", "--skip-config", *flags]
+        if strict:
+            args.append("--strict")
         result = subprocess.run(args, cwd=self.root, env=environment, text=True, capture_output=True, timeout=20)
         calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
         return result, calls
@@ -566,14 +577,36 @@ exit 99
         self.assert_no_restore_or_install(calls)
 
     def test_passing_preflight_precedes_first_restore_or_install(self) -> None:
-        for lane, operation in (("quality-gate", "dotnet restore"), ("verify-browser", "npm --prefix")):
-            with self.subTest(lane=lane):
+        # Browser-first generation is the first mutating operation in an
+        # aggregate gate. Exercise both a failed install and a successful
+        # browser lane followed by the .NET restore boundary.
+        cases = (
+            ("quality-gate", "npm --prefix", {}),
+            ("quality-gate", "dotnet restore", {"DOCTOR_TEST_NPM_EXIT": "0"}),
+            ("verify-browser", "npm --prefix", {}),
+        )
+        for lane, operation, updates in cases:
+            with self.subTest(lane=lane, operation=operation):
                 self.log.unlink(missing_ok=True)
-                result, calls = self.run_ci(lane)
+                result, calls = self.run_ci(lane, **updates)
                 self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
                 preflight = next(index for index, line in enumerate(calls) if line.startswith("preflight "))
                 write = next(index for index, line in enumerate(calls) if line.startswith(operation))
                 self.assertLess(preflight, write, calls)
+                if lane == "quality-gate" and operation == "npm --prefix":
+                    self.assertFalse(any(line.startswith("dotnet restore") for line in calls), calls)
+                elif lane == "quality-gate":
+                    install = next(index for index, line in enumerate(calls) if line.startswith("npm --prefix"))
+                    self.assertLess(install, write, calls)
+
+    def test_setup_attempts_hooks_without_force_and_respects_strict_mode(self) -> None:
+        for strict in (False, True):
+            with self.subTest(strict=strict):
+                self.log.unlink(missing_ok=True)
+                result, calls = self.run_setup("--skip-restore", "--skip-node", strict=strict, DOCTOR_TEST_HOOK_EXIT="2")
+                self.assertEqual([line for line in calls if line.startswith("install-hooks")], ["install-hooks 0"])
+                self.assertEqual(result.returncode, 1 if strict else 0, result.stdout + result.stderr)
+                self.assertIn("Failed: Install Meridian Git hooks", result.stderr)
 
     def test_setup_skip_node_does_not_require_node_or_python_extras(self) -> None:
         result, calls = self.run_setup("--skip-node", DOCTOR_TEST_MISSING_TOOLS="node,npm", DOCTOR_TEST_MISSING_PACKAGE="Pillow", DOCTOR_TEST_RESTORE_EXIT="0")

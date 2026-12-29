@@ -1,4 +1,5 @@
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Ledger;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Reporting;
@@ -40,6 +41,7 @@ internal static class SecurityMasterReportingLookup
         return SwallowAsync(
             log,
             symbol,
+            ct,
             () => securityMaster.GetByIdentifierAsync(
                 SecurityIdentifierKind.Ticker,
                 symbol,
@@ -70,6 +72,7 @@ internal static class SecurityMasterReportingLookup
             return await SwallowAsync(
                     log,
                     symbol,
+                    ct,
                     () => pointInTimeQuery.GetReportingReferenceByIdentifierAsOfAsync(
                         SecurityIdentifierKind.Ticker,
                         symbol,
@@ -102,6 +105,51 @@ internal static class SecurityMasterReportingLookup
     }
 
     /// <summary>
+    /// Resolves the security a ledger account posts to. An account keyed by SecurityId is read by that
+    /// identity only: its ticker may since have been renamed or reused by another security, so a missing
+    /// identity stays missing instead of being replaced by whatever holds the ticker now.
+    /// </summary>
+    public static Task<SecurityDetailDto?> TryGetForAccountAsync(
+        ISecurityMasterQueryService securityMaster,
+        ILogger log,
+        LedgerAccount account,
+        CancellationToken ct)
+        => account.SecurityId is { } securityId
+            ? SwallowAsync(log, account.Symbol, ct, () => securityMaster.GetByIdAsync(securityId, ct))
+            : TryGetByTickerAsync(securityMaster, log, account.Symbol, ct);
+
+    /// <summary>The point-in-time reference for a ledger account, by the same identity rule.</summary>
+    public static async Task<SecurityMasterReportingReference?> TryGetReportingReferenceForAccountAsync(
+        ISecurityMasterQueryService securityMaster,
+        ILogger log,
+        LedgerAccount account,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct)
+    {
+        if (account.SecurityId is not { } securityId)
+        {
+            return await TryGetReportingReferenceByTickerAsync(securityMaster, log, account.Symbol?.Trim(), asOfUtc, ct)
+                .ConfigureAwait(false);
+        }
+
+        if (securityMaster is ISecurityMasterReportingQueryService pointInTimeQuery)
+        {
+            return await SwallowAsync(log, account.Symbol, ct,
+                () => pointInTimeQuery.GetReportingReferenceByIdAsOfAsync(securityId, asOfUtc, ct)).ConfigureAwait(false);
+        }
+
+        var detail = await SwallowAsync(log, account.Symbol, ct,
+            () => securityMaster.GetByIdAsOfAsync(securityId, asOfUtc, ct)).ConfigureAwait(false);
+        return detail is null
+            ? null
+            : new SecurityMasterReportingReference(
+                detail,
+                await TryGetEconomicDefinitionAsync(securityMaster, log, securityId, account.Symbol, ct).ConfigureAwait(false),
+                asOfUtc,
+                SecurityMasterReportingResolutionMode.LegacyQueryFallback);
+    }
+
+    /// <summary>
     /// Resolves a security's economic definition by id, swallowing failures into a debug log the
     /// same way the ticker lookup helper does.
     /// </summary>
@@ -114,17 +162,24 @@ internal static class SecurityMasterReportingLookup
         => SwallowAsync(
             log,
             symbol,
+            ct,
             () => securityMaster.GetEconomicDefinitionByIdAsync(securityId, ct));
 
     private static async Task<T?> SwallowAsync<T>(
         ILogger log,
         string? symbol,
+        CancellationToken ct,
         Func<Task<T?>> lookup)
         where T : class
     {
         try
         {
             return await lookup().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled report must not complete with this security treated as unknown.
+            throw;
         }
         catch (Exception ex)
         {

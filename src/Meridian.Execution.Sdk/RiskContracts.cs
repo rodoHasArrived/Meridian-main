@@ -95,13 +95,73 @@ public sealed record RiskViolation(
     public bool IsBlocking => Severity is not (RiskRuleSeverity.Info or RiskRuleSeverity.Warning);
 }
 
+/// <summary>What one rule concluded about one order.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RiskRuleOutcome>))]
+public enum RiskRuleOutcome
+{
+    /// <summary>The rule checked the order and found nothing.</summary>
+    Passed,
+
+    /// <summary>The rule admitted the order and attached a warning.</summary>
+    PassedWithWarning,
+
+    /// <summary>
+    /// The rule had nothing to check: no limit is configured, or it does not govern this kind of
+    /// order or account. Not a measurement, and not to be read as headroom.
+    /// </summary>
+    NotApplicable,
+
+    /// <summary>A rule that does not block found a breach; the order was admitted with it recorded.</summary>
+    Flagged,
+
+    /// <summary>The rule asked for governed approval, and a recorded approval released it.</summary>
+    ReleasedByApproval,
+
+    /// <summary>The rule asked for governed approval; the order did not route.</summary>
+    Escalated,
+
+    /// <summary>The rule could not measure the order or could not run; the order did not route.</summary>
+    NotMeasured,
+
+    /// <summary>The rule refused the order.</summary>
+    Refused
+}
+
+/// <summary>
+/// One rule's part in a pre-trade evaluation, kept for rules that passed as well as those that
+/// did not, so "why was this order allowed" has an answer.
+/// </summary>
+/// <param name="RuleName">The rule.</param>
+/// <param name="Outcome">What it concluded.</param>
+/// <param name="Code">The rule's code for a finding; null on a clean pass.</param>
+/// <param name="ObservedValue">
+/// What the rule measured. Null when the rule reported no figure: it does not mean zero, and a
+/// pass without a figure is a pass the rule did not quantify.
+/// </param>
+/// <param name="LimitValue">What it was measured against; null when the rule reported none.</param>
+/// <param name="Measure">What the two figures are, in words, e.g. "order notional".</param>
+public sealed record RiskRuleEvaluation(
+    string RuleName,
+    RiskRuleOutcome Outcome,
+    string? Code = null,
+    decimal? ObservedValue = null,
+    decimal? LimitValue = null,
+    string? Measure = null);
+
 /// <summary>
 /// Compact decision summary returned to the submitter on <see cref="OrderResult"/>, so an order
 /// ticket can render findings for both admitted and rejected submissions without a second query.
 /// </summary>
+/// <param name="Decision">The aggregate verdict.</param>
+/// <param name="Violations">Every breach recorded.</param>
+/// <param name="Evaluations">
+/// Every rule that was evaluated, in evaluation order, including those that passed. Null when the
+/// validator that produced the decision does not report them.
+/// </param>
 public sealed record RiskDecisionSummary(
     RiskDecisionKind Decision,
-    IReadOnlyList<RiskViolation> Violations);
+    IReadOnlyList<RiskViolation> Violations,
+    IReadOnlyList<RiskRuleEvaluation>? Evaluations = null);
 
 /// <summary>
 /// Capacity held for one in-flight evaluation by a rule that consumes a finite resource

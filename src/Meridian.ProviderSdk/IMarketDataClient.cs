@@ -5,6 +5,29 @@ using Meridian.Infrastructure.Contracts;
 
 namespace Meridian.Infrastructure;
 
+/// <summary>Evidence for a single connection generation. An acknowledgment establishes
+/// entitlement to the requested feed only. It cannot repair a historical gap.</summary>
+public sealed record SubscriptionReadiness(bool Connected, bool Authenticated, string Feed,
+    IReadOnlySet<int> Requested, IReadOnlySet<int> Acknowledged, bool Entitled, bool HistoricalCoverageRecovered = false)
+{
+    public bool Covers(IReadOnlyCollection<int> required) => Connected && Authenticated && Entitled &&
+        !string.IsNullOrWhiteSpace(Feed) && required.Distinct().Count() == required.Count &&
+        required.All(id => id > 0 && Requested.Contains(id) && Acknowledged.Contains(id));
+}
+
+/// <summary>Optional provider proof for a handoff. No volume or tick freshness heuristic.</summary>
+public interface ISubscriptionReadiness
+{
+    /// <summary>
+    /// Before connecting a failover candidate, bind admission to the committed client.
+    /// Control traffic must still run when the gate is closed. Candidate observations
+    /// may produce integrity evidence but must never update active financial state.
+    /// </summary>
+    void BindPublicationGate(Func<bool> canPublish);
+
+    Task<SubscriptionReadiness> WaitForSubscriptionsAsync(IReadOnlyCollection<int> required, CancellationToken ct);
+}
+
 /// <summary>
 /// Market data client abstraction for provider-agnostic market data ingestion.
 /// Implementations must be non-blocking on publish paths.

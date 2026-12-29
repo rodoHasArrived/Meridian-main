@@ -77,7 +77,8 @@ public static class PromotionApprovalChecklist
             .ToArray();
     }
 
-    private static string NormalizeItem(string? item)
+    /// <summary>Canonical spelling of a checklist item: trimmed, upper-case, spaces and hyphens as underscores.</summary>
+    internal static string NormalizeItem(string? item)
         => string.IsNullOrWhiteSpace(item)
             ? string.Empty
             : item.Trim().Replace(' ', '_').Replace('-', '_').ToUpperInvariant();

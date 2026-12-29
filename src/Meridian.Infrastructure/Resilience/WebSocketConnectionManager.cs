@@ -1,11 +1,14 @@
+using System.Buffers;
 using System.Net.WebSockets;
 using System.Net;
 using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using Meridian.Core.Logging;
+using Meridian.Domain.Events;
 using Polly;
 using Serilog;
+using Serilog.Events;
 
 namespace Meridian.Infrastructure.Resilience;
 
@@ -52,8 +55,25 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     // Transport activity complements the supervisor's lifecycle diagnostics.
     private DateTimeOffset? _lastMessageReceivedAt;
     private DateTimeOffset? _lastHeartbeatReceivedAt;
+    private long _parseFailures;
+    private long _oversizedMessages;
     private int _lastPublishedLifecycleState = (int)ProviderConnectionLifecycleState.Configured;
     private int _disposed;
+
+    /// <summary>
+    /// Whether the server is expected to send anything at the moment. A client without subscriptions
+    /// may hear nothing for hours, so the silence of a connection that expects no data is not treated
+    /// as a lost connection. Unset means that data is always expected.
+    /// </summary>
+    internal Func<bool>? ExpectsData { get; init; }
+
+    /// <summary>
+    /// Set by a provider that sends its credentials in the WebSocket handshake. When the server
+    /// answers 401 or 403 this drops the cached credentials, and the connection is tried once more
+    /// after preparing fresh ones; a second refusal is an authentication failure, which ends the retries.
+    /// Without it such an answer stays a transient failure: it can come from a proxy or an edge server.
+    /// </summary>
+    internal Action? DiscardRefusedCredentials { get; init; }
 
     /// <summary>
     /// Event raised when connection is lost (heartbeat timeout or WebSocket close).
@@ -131,7 +151,9 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             LastError: supervisor.LastError,
             LastFailureKind: supervisor.LastFailureKind,
             ConnectionAge: supervisor.ConnectionAge,
-            IdleDuration: lastActivity.HasValue ? now - lastActivity.Value : null);
+            IdleDuration: lastActivity.HasValue ? now - lastActivity.Value : null,
+            ParseFailures: Interlocked.Read(ref _parseFailures),
+            OversizedMessages: Interlocked.Read(ref _oversizedMessages));
     }
 
     /// <summary>
@@ -166,7 +188,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             _config.MaxReconnectAttempts,
             _config.RetryBaseDelay,
             _config.MaxRetryDelay,
-            _log);
+            _log,
+            _config.ReconnectAttemptsBeforeFailed);
         _supervisor.StateChanged += OnSupervisorStateChanged;
 
         // Create resilience pipeline using centralized configuration
@@ -245,29 +268,21 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             if (prepareConnection != null)
                 await prepareConnection(ct).ConfigureAwait(false);
 
-            await _resiliencePipeline.ExecuteAsync(async token =>
+            try
             {
-                await CleanupConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+                await OpenSocketAsync(uri, configureSocket, ct).ConfigureAwait(false);
+            }
+            catch (AuthenticationException) when (DiscardRefusedCredentials is not null)
+            {
+                _log.Information("{Provider} refused the cached credentials; trying once with fresh ones", _providerName);
+                DiscardRefusedCredentials();
+                if (prepareConnection != null)
+                    await prepareConnection(ct).ConfigureAwait(false);
+                await OpenSocketAsync(uri, configureSocket, ct).ConfigureAwait(false);
+            }
 
-                _connectionCts = CancellationTokenSource.CreateLinkedTokenSource(
-                    _supervisor.ConnectionLifetimeToken);
-                _webSocket = new ClientWebSocket();
-                _transportAttemptId = _supervisor.ConnectionAttemptId;
-                Volatile.Write(ref _sendSession, new WebSocketSendSession(_webSocket, _connectionCts.Token));
-                configureSocket?.Invoke(_webSocket);
-
-                try
-                {
-                    await _webSocket.ConnectAsync(uri, token).ConfigureAwait(false);
-                }
-                catch
-                {
-                    await CleanupConnectionAsync(CancellationToken.None).ConfigureAwait(false);
-                    throw;
-                }
-            }, ct).ConfigureAwait(false);
-
-            _log.Information(
+            _log.Write(
+                _supervisor.ShouldLogConnectionFailure ? LogEventLevel.Information : LogEventLevel.Debug,
                 "{Provider} WebSocket transport connected; completing provider initialization",
                 _providerName);
 
@@ -281,7 +296,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             if (_webSocket?.State != WebSocketState.Open)
                 throw new WebSocketException("WebSocket closed before provider initialization completed.");
 
-            StartHeartbeat();
+            if (!_config.UseProtocolKeepAlive)
+                StartHeartbeat();
         }
         catch (OperationCanceledException)
         {
@@ -291,7 +307,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         catch (Exception ex)
         {
             _supervisor.RecordFailure(ex);
-            _log.Warning(
+            _log.Write(
+                _supervisor.ShouldLogConnectionFailure ? LogEventLevel.Warning : LogEventLevel.Debug,
                 ex,
                 "Complete connection attempt to {Provider} failed. Will retry when policy permits.",
                 _providerName);
@@ -299,6 +316,40 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             throw;
         }
     }
+
+    private async Task OpenSocketAsync(Uri uri, Action<ClientWebSocket>? configureSocket, CancellationToken ct)
+        => await _resiliencePipeline.ExecuteAsync(async token =>
+        {
+            await CleanupConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+
+            _connectionCts = CancellationTokenSource.CreateLinkedTokenSource(
+                _supervisor.ConnectionLifetimeToken);
+            var socket = _webSocket = new ClientWebSocket();
+            _transportAttemptId = _supervisor.ConnectionAttemptId;
+            Volatile.Write(ref _sendSession, new WebSocketSendSession(socket, _connectionCts.Token));
+            socket.Options.CollectHttpResponseDetails = DiscardRefusedCredentials is not null;
+            if (_config.UseProtocolKeepAlive)
+            {
+                // The socket handles PING/PONG and faults the receive loop on missing PONG.
+                // A quiet symbol need never publish a financial event to keep the link alive.
+                socket.Options.KeepAliveInterval = _config.HeartbeatInterval;
+                socket.Options.KeepAliveTimeout = _config.HeartbeatTimeout;
+            }
+            configureSocket?.Invoke(socket);
+
+            try
+            {
+                await socket.ConnectAsync(uri, token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var status = socket.HttpStatusCode;
+                await CleanupConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+                if (ex is WebSocketException && status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                    throw new AuthenticationException($"{_providerName} refused the WebSocket credentials (HTTP {(int)status}).", ex);
+                throw;
+            }
+        }, ct).ConfigureAwait(false);
 
     private void StartHeartbeat()
     {
@@ -309,7 +360,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             _webSocket,
             _config.HeartbeatInterval,
             _config.HeartbeatTimeout,
-            _sendSession!.SendAsync);
+            _sendSession!.SendAsync,
+            ExpectsData);
         _lastHeartbeatReceivedAt = _heartbeat.LastPongReceived;
         _heartbeat.ConnectionLost += OnConnectionLostAsync;
     }
@@ -321,22 +373,17 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     /// <param name="ct">Cancellation token.</param>
     public void StartReceiveLoop(Func<string, Task> messageHandler, CancellationToken ct = default)
     {
-        if (_webSocket == null)
-            throw new InvalidOperationException("WebSocket not connected. Call ConnectAsync first.");
+        var socket = _webSocket ?? throw new InvalidOperationException("WebSocket not connected. Call ConnectAsync first.");
 
-        // Dispose previous receive loop CTS if any
+        // Cancelling a pending ClientWebSocket read aborts the transport. Stop delivery
+        // with the connection lifetime but leave the read available for the close reply.
         _receiveLoopCts?.Dispose();
-
-        _receiveLoopCts = _connectionCts != null
-            ? CancellationTokenSource.CreateLinkedTokenSource(_connectionCts.Token, ct)
-            : CancellationTokenSource.CreateLinkedTokenSource(ct);
-
-        var token = _receiveLoopCts.Token;
-        _receiveTask = ReceiveLoopAsync(messageHandler, token);
+        _receiveLoopCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _receiveTask = ReceiveLoopAsync(socket, messageHandler, _connectionCts?.Token ?? default, _receiveLoopCts.Token);
     }
 
     /// <summary>
-    /// Reads a single text message from the WebSocket.
+    /// Reads one complete, size-bounded control message using the configured wire format.
     /// Must only be called after <see cref="ConnectAsync(Uri, Action{ClientWebSocket}, CancellationToken)"/> and before
     /// <see cref="StartReceiveLoop"/> — it reads directly from the socket
     /// for initial handshake sequences (e.g., Polygon "connected" + "auth_success").
@@ -352,7 +399,7 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         if (_receiveTask != null || _receiveLoopCts != null)
             throw new InvalidOperationException("ReadOneMessageAsync can only be called before StartReceiveLoop is started.");
         var buffer = new byte[4096];
-        var sb = new StringBuilder();
+        var assembled = new ArrayBufferWriter<byte>();
 
         WebSocketReceiveResult result;
         do
@@ -360,12 +407,37 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             result = await _webSocket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
             if (result.MessageType == WebSocketMessageType.Close)
                 return null;
-            if (result.MessageType == WebSocketMessageType.Text)
-                sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+            if (result.Count > _config.MaxMessageSizeBytes - assembled.WrittenCount)
+            {
+                Interlocked.Increment(ref _oversizedMessages);
+                throw new InvalidDataException("WebSocket control message exceeded the configured limit.");
+            }
+            assembled.Write(buffer.AsSpan(0, result.Count));
         }
         while (!result.EndOfMessage);
 
-        return sb.ToString();
+        // Preserve the text-only handshake of providers without a binary protocol.
+        if (result.MessageType == WebSocketMessageType.Binary && _config.BinaryCodec is null && !_config.RequireTextMessages)
+            return string.Empty;
+        return DecodeMessage(assembled.WrittenSpan, result.MessageType);
+    }
+
+    private string DecodeMessage(ReadOnlySpan<byte> payload, WebSocketMessageType type, CancellationToken lifetime = default)
+    {
+        try
+        {
+            if (_config.RequireTextMessages && type != WebSocketMessageType.Text)
+                throw new InvalidDataException("Expected a text WebSocket frame.");
+            if (_config.BinaryCodec is not { } codec)
+                return Encoding.UTF8.GetString(payload);
+            return type == WebSocketMessageType.Binary ? codec.Decode(payload) :
+                throw new InvalidDataException("Expected a binary WebSocket frame.");
+        }
+        catch (InvalidDataException) when (!lifetime.IsCancellationRequested)
+        {
+            RecordParseFailure();
+            throw;
+        }
     }
 
     /// <summary>
@@ -385,32 +457,28 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 $"Cannot send message because the {_providerName} WebSocket transport is not open.");
         }
 
-        var bytes = Encoding.UTF8.GetBytes(message);
-        await session.SendAsync(bytes, WebSocketMessageType.Text, ct).ConfigureAwait(false);
+        var codec = _config.BinaryCodec;
+        var bytes = codec?.Encode(message) ?? Encoding.UTF8.GetBytes(message);
+        var type = codec is null ? WebSocketMessageType.Text : WebSocketMessageType.Binary;
+        await session.SendAsync(bytes, type, ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Disconnects from the WebSocket gracefully. Calls without a caller cancellation token use
-    /// the manager shutdown timeout so non-cooperative heartbeat cleanup cannot block forever.
+    /// Disconnects gracefully within the shutdown timeout. The caller may cancel earlier.
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     public async Task DisconnectAsync(CancellationToken ct = default)
     {
         _log.Information("Disconnecting from {Provider} WebSocket", _providerName);
 
-        if (ct.CanBeCanceled)
-        {
-            await _supervisor.DisconnectAsync(DisconnectTransportAsync, ct).ConfigureAwait(false);
-            _log.Information("Disconnected from {Provider} WebSocket", _providerName);
-            return;
-        }
-
         Task? transportCleanupTask = null;
-        using var shutdownCts = new CancellationTokenSource(_shutdownTimeout);
+        using var shutdownCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        shutdownCts.CancelAfter(_shutdownTimeout);
         try
         {
             await _supervisor.DisconnectAsync(
                     token => transportCleanupTask = DisconnectTransportAsync(token),
+                    ForceDetachTransport,
                     shutdownCts.Token)
                 .ConfigureAwait(false);
         }
@@ -424,16 +492,9 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 await ObserveForcedCleanupAsync(transportCleanupTask, "disconnect transport")
                     .ConfigureAwait(false);
             }
-            else
-            {
-                // Cancellation can occur while a reconnect operation still owns the supervisor
-                // gate, before the transport transaction starts.
-                ForceDetachTransport();
-            }
-
-            _log.Warning(
-                "Timed out disconnecting {Provider}; completed forced transport cleanup",
-                _providerName);
+            ct.ThrowIfCancellationRequested();
+            _log.Warning("Timed out disconnecting {Provider}", _providerName);
+            return;
         }
 
         _log.Information("Disconnected from {Provider} WebSocket", _providerName);
@@ -458,17 +519,9 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
 
         try
         {
-            // Cancel active and queued writes before waiting for heartbeat shutdown.
-            // Every queued write belongs to this transport, even if reconnect follows.
-            try
-            {
-                connectionCts?.Cancel();
-                receiveLoopCts?.Cancel();
-            }
-            catch (Exception ex)
-            {
-                _log.Debug(ex, "CancellationTokenSource.Cancel failed during {Provider} disconnect", _providerName);
-            }
+            // Stop new observations and cancel this generation's writes. The receive
+            // loop can still read the peer's close reply while the send gate is held.
+            CancelTransport(connectionCts);
 
             if (heartbeat != null)
             {
@@ -505,6 +558,7 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             {
                 try
                 {
+                    receiveLoopCts?.Cancel();
                     await receiveTask.WaitAsync(ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -527,15 +581,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             if (heartbeatDisposeTask is { IsCompleted: false })
                 ObserveForcedCleanup(heartbeatDisposeTask, "heartbeat");
 
-            try
-            {
-                connectionCts?.Cancel();
-                receiveLoopCts?.Cancel();
-            }
-            catch (Exception ex)
-            {
-                _log.Debug(ex, "Cancellation source failed during final {Provider} transport cleanup", _providerName);
-            }
+            CancelTransport(connectionCts);
+            CancelTransport(receiveLoopCts);
 
             try
             {
@@ -623,6 +670,12 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         _lastHeartbeatReceivedAt = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// Counts a received message that the provider could not parse. Providers that handle a parse
+    /// error themselves call this; one that reaches the receive loop is counted there.
+    /// </summary>
+    internal void RecordParseFailure() => Interlocked.Increment(ref _parseFailures);
+
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
@@ -679,15 +732,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             ObserveForcedCleanup(HeartbeatDisposer(heartbeat), "heartbeat");
         }
 
-        try
-        {
-            connectionCts?.Cancel();
-            receiveLoopCts?.Cancel();
-        }
-        catch (Exception ex)
-        {
-            _log.Debug(ex, "Cancellation source failed during forced {Provider} transport cleanup", _providerName);
-        }
+        CancelTransport(connectionCts);
+        CancelTransport(receiveLoopCts);
 
         try
         {
@@ -703,6 +749,18 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         receiveLoopCts?.Dispose();
         if (receiveTask is not null)
             ObserveForcedCleanup(receiveTask, "receive loop");
+    }
+
+    private void CancelTransport(CancellationTokenSource? source)
+    {
+        try
+        {
+            source?.Cancel();
+        }
+        catch (Exception ex)
+        {
+            _log.Debug(ex, "Cancellation source failed during {Provider} transport cleanup", _providerName);
+        }
     }
 
     private void ObserveForcedCleanup(Task task, string operation)
@@ -724,31 +782,39 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     }
 
 
-    private async Task ReceiveLoopAsync(Func<string, Task> messageHandler, CancellationToken ct)
+    private async Task ReceiveLoopAsync(ClientWebSocket socket, Func<string, Task> messageHandler,
+        CancellationToken lifetime, CancellationToken ct)
     {
-        if (_webSocket == null)
-            return;
-
+        var attemptId = _transportAttemptId;
+        bool Stopping() => lifetime.IsCancellationRequested || ct.IsCancellationRequested ||
+            !ReferenceEquals(socket, Volatile.Read(ref _webSocket));
         var buffer = new byte[64 * 1024];
-        var messageBuilder = new StringBuilder(128 * 1024);
+        // Frames are joined as bytes and decoded once. A character split between two frames would be
+        // lost if each were decoded alone, and the usual single-frame message needs no copy.
+        var assembled = new ArrayBufferWriter<byte>(64 * 1024);
 
         try
         {
-            while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
+            while (!Stopping() && socket.State == WebSocketState.Open)
             {
-                messageBuilder.Clear();
+                assembled.ResetWrittenCount();
                 WebSocketReceiveResult result;
                 var oversized = false;
+                string? message = null;
 
                 do
                 {
-                    result = await _webSocket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+                    result = await socket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+                    if (Stopping())
+                        return;
 
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
                         _log.Information("{Provider} WebSocket closed by server", _providerName);
-                        StateChanged?.Invoke(WebSocketState.CloseReceived);
-                        await RaiseConnectionLostIfActiveAsync().ConfigureAwait(false);
+                        await ReportConnectionFailureAsync(new WebSocketException("WebSocket closed by server."),
+                            socket, attemptId).ConfigureAwait(false);
+                        if (!Stopping())
+                            StateChanged?.Invoke(WebSocketState.CloseReceived);
                         return;
                     }
 
@@ -757,24 +823,40 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                     // draining frames but discard the content.
                     if (!oversized)
                     {
-                        messageBuilder.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-
-                        if (messageBuilder.Length > _config.MaxMessageSizeBytes)
+                        if (assembled.WrittenCount + result.Count <= _config.MaxMessageSizeBytes)
                         {
+                            if (result.EndOfMessage && assembled.WrittenCount == 0)
+                            {
+                                message = DecodeMessage(buffer.AsSpan(0, result.Count), result.MessageType, lifetime);
+                            }
+                            else
+                            {
+                                assembled.Write(buffer.AsSpan(0, result.Count));
+                                if (result.EndOfMessage)
+                                    message = DecodeMessage(assembled.WrittenSpan, result.MessageType, lifetime);
+                            }
+                        }
+                        else
+                        {
+                            Interlocked.Increment(ref _oversizedMessages);
                             _log.Warning(
                                 "{Provider} WebSocket message exceeds max size {MaxBytes} bytes — discarding",
                                 _providerName, _config.MaxMessageSizeBytes);
-                            messageBuilder.Clear();
+                            assembled.ResetWrittenCount();
                             oversized = true;
                         }
                     }
                 }
                 while (!result.EndOfMessage);
 
+                // A codec can still be decoding a frame when forced shutdown replaces this socket.
+                if (Stopping())
+                    return;
+                using var received = ReceiveTimeScope.Begin();
+
                 if (oversized)
                     continue;
 
-                var message = messageBuilder.ToString();
                 if (!string.IsNullOrWhiteSpace(message))
                 {
                     // Record activity for heartbeat monitoring
@@ -791,28 +873,26 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                     }
                     catch (Exception ex)
                     {
+                        if (Stopping())
+                            return;
+                        if (ex is System.Text.Json.JsonException or FormatException)
+                            RecordParseFailure();
                         _supervisor.RecordFailure(ex);
                         _log.Warning(ex, "{Provider} error processing message", _providerName);
                     }
                 }
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (Exception) when (Stopping())
         {
-            _log.Debug("{Provider} receive loop cancelled", _providerName);
-        }
-        catch (WebSocketException ex)
-        {
-            _supervisor.RecordFailure(ex);
-            _log.Error(ex, "{Provider} WebSocket error in receive loop", _providerName);
-            StateChanged?.Invoke(WebSocketState.Aborted);
-            await RaiseConnectionLostIfActiveAsync(ex).ConfigureAwait(false);
+            _log.Debug("{Provider} receive loop stopped", _providerName);
         }
         catch (Exception ex)
         {
-            _supervisor.RecordFailure(ex);
-            _log.Error(ex, "{Provider} unexpected error in receive loop", _providerName);
-            await RaiseConnectionLostIfActiveAsync(ex).ConfigureAwait(false);
+            await ReportConnectionFailureAsync(ex, socket, attemptId).ConfigureAwait(false);
+            _log.Error(ex, "{Provider} error in receive loop", _providerName);
+            if (ex is WebSocketException && !Stopping())
+                StateChanged?.Invoke(WebSocketState.Aborted);
         }
     }
 
@@ -820,12 +900,13 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         => RaiseConnectionLostIfActiveAsync();
 
     internal Task ReportConnectionFailureAsync(Exception error)
+        => ReportConnectionFailureAsync(error, _webSocket, _transportAttemptId);
+
+    private Task ReportConnectionFailureAsync(Exception error, ClientWebSocket? socket, long attemptId)
     {
-        var socket = _webSocket;
-        if (socket == null)
+        if (socket == null || !ReferenceEquals(socket, Volatile.Read(ref _webSocket)))
             return Task.CompletedTask;
 
-        var attemptId = _transportAttemptId;
         if (_supervisor.TryRecordInitializationFailure(error, attemptId))
         {
             _supervisor.RecordFailure(error);
@@ -846,13 +927,27 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
 
     private Task RaiseConnectionLostIfActiveAsync(Exception? error = null, long? expectedAttemptId = null)
     {
-        if (!_supervisor.MarkConnectionLost(error, expectedAttemptId))
-            return Task.CompletedTask;
+        if (_supervisor.MarkConnectionLost(error, expectedAttemptId) && ConnectionLost is { } handler)
+            QueueConnectionLostHandler(handler);
 
-        var handler = ConnectionLost;
-        if (handler == null)
-            return Task.CompletedTask;
+        return Task.CompletedTask;
+    }
 
+    /// <summary>
+    /// Starts the automatic reconnect for a first connection that failed, as if it had been up and was
+    /// lost. Returns false when it did not fail or when a retry cannot fix the failure.
+    /// </summary>
+    internal bool TryReconnectAfterFailedConnect()
+    {
+        if (ConnectionLost is not { } handler || !_supervisor.AllowReconnectAfterFailedConnect())
+            return false;
+
+        QueueConnectionLostHandler(handler);
+        return true;
+    }
+
+    private void QueueConnectionLostHandler(Func<Task> handler)
+    {
         // Do not execute reconnect cleanup on the receive or heartbeat task that
         // detected the loss. The supervisor tracks and gates the reconnect itself.
         _ = Task.Run(async () =>
@@ -873,8 +968,6 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 _log.Error(ex, "{Provider} connection-lost handler failed", _providerName);
             }
         });
-
-        return Task.CompletedTask;
     }
 
     private void OnSupervisorStateChanged(ProviderConnectionSupervisorSnapshot snapshot)
@@ -890,13 +983,21 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 _providerName,
                 snapshot.LifecycleState);
 
-            if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Connected &&
-                _webSocket?.State == WebSocketState.Open)
+            if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Connected && _webSocket is { } socket)
             {
-                StateChanged?.Invoke(WebSocketState.Open);
+                if (socket.State == WebSocketState.Open)
+                    StateChanged?.Invoke(WebSocketState.Open);
 
-                if (previousState == ProviderConnectionLifecycleState.Reconnecting)
+                // A long outage is reported as Failed while it keeps retrying; a new explicit
+                // connection passes through Connecting, so both states here mean a reconnect.
+                if (previousState is ProviderConnectionLifecycleState.Reconnecting or ProviderConnectionLifecycleState.Failed)
                     PublishReconnectCompletion(snapshot);
+
+                // The server can close the socket after the last check of the connection attempt. The
+                // receive loop then reports it before the connection counts as established, so that
+                // report is dropped, and nothing repeats it.
+                if (socket.State != WebSocketState.Open)
+                    _ = RaiseConnectionLostIfActiveAsync();
             }
             else if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Disconnected)
             {
@@ -966,15 +1067,10 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         _heartbeat = null;
         _receiveTask = null;
 
-        // Cancel writes and reads before awaiting heartbeat cleanup: a queued
-        // heartbeat shares the same send gate as application messages.
-        if (cts != null)
-        {
-            try
-            { cts.Cancel(); }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex) { _log.Debug(ex, "{Provider} CTS cancel failed during cleanup", _providerName); }
-        }
+        // A failed initialization or replaced transport has no close exchange to finish.
+        // Interrupt the read here before waiting for the loop or the heartbeat.
+        CancelTransport(cts);
+        CancelTransport(receiveLoopCts);
 
         // Stop heartbeat to prevent new reconnection attempts.
         if (heartbeat != null)
@@ -1051,11 +1147,16 @@ public static class ProviderFailureClassifier
         };
     }
 
+    /// <summary>
+    /// Whether trying again can help. A response that cannot be parsed is retryable: a maintenance page
+    /// or a captive portal answers that way for a while.
+    /// </summary>
     public static bool IsRetryable(ProviderFailureKind failureKind)
         => failureKind is
             ProviderFailureKind.TransientNetworkFailure or
             ProviderFailureKind.ProviderRateLimit or
             ProviderFailureKind.ProviderOutage or
+            ProviderFailureKind.MalformedProviderResponse or
             ProviderFailureKind.Unknown;
 
     private static bool LooksLikeCredentialOrConfigFailure(string? message)

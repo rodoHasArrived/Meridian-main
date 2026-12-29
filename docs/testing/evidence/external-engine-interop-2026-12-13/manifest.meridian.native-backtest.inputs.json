@@ -1,0 +1,119 @@
+{
+  "schema": "meridian.engine-run-manifest/v1",
+  "provenance": "external-simulation-observation",
+  "runId": "synthetic.time-in-force-ladder.meridian.native-backtest.20261213T031934824Z",
+  "scenario": {
+    "id": "synthetic.time-in-force-ladder",
+    "version": "1",
+    "contentHash": "3c9353ca68fa977a952585aa4861d3523cda5e7374c74d56a7578ad321a80933",
+    "synthetic": true,
+    "dataProvenance": "meridian:SyntheticEngineScenarios.TimeInForceLadder",
+    "instrument": "SYNTH",
+    "canonicalSecurityId": null,
+    "currency": "USD",
+    "startingCash": "100000",
+    "from": "2026-02-02",
+    "to": "2026-02-07"
+  },
+  "engine": {
+    "componentId": "meridian.native-backtest",
+    "version": "1.0.0.0",
+    "adapterVersion": "1.4.0",
+    "license": "MIT",
+    "mechanism": "MeridianNative",
+    "upstream": "https://github.com/rodoHasArrived/Meridian-main"
+  },
+  "effectiveAssumptions": {
+    "accountType": "cash",
+    "currency": "USD",
+    "dayTimeInForceConvention": "day-expires-at-first-session-close-after-submission",
+    "feePerUnit": "0.01",
+    "fillConvention": "next-bar-open-close-midpoint",
+    "immediateOrCancelConvention": "ioc-first-bar-after-submission-then-cancel",
+    "limitFillConvention": "next-bar-open-at-or-through-else-trade-through",
+    "meridian.executionModel": "BarMidpoint",
+    "meridian.fillConservatism": "Conservative",
+    "meridian.fillTiming": "NextBar",
+    "slippageBps": "0",
+    "stopMarketFillConvention": "next-bar-touch-at-stop-gap-at-open"
+  },
+  "assumptionsHash": "acf5847f208e49406470bdca0effe523a43121bf59bd7fa9c2ca39501818b186",
+  "status": "Completed",
+  "resultContentHash": "be6b453bbaa4f0e09b8189d73158e8d477c5cbb77b8170dc18a3c203f4c1d42b",
+  "fills": [
+    {
+      "submittedBarIndex": 0,
+      "orderType": "limit",
+      "limitPrice": "100.8",
+      "stopPrice": null,
+      "timeInForce": "ioc",
+      "side": "sell",
+      "quantity": "100",
+      "price": "100.8",
+      "fee": "1",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+    },
+    {
+      "submittedBarIndex": 0,
+      "orderType": "limit",
+      "limitPrice": "100.6",
+      "stopPrice": null,
+      "timeInForce": "ioc",
+      "side": "buy",
+      "quantity": "100",
+      "price": "100.6",
+      "fee": "1",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+    },
+    {
+      "submittedBarIndex": 0,
+      "orderType": "stopmarket",
+      "limitPrice": null,
+      "stopPrice": "101.2",
+      "timeInForce": "day",
+      "side": "buy",
+      "quantity": "100",
+      "price": "101.2",
+      "fee": "1",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+    },
+    {
+      "submittedBarIndex": 0,
+      "orderType": "market",
+      "limitPrice": null,
+      "stopPrice": null,
+      "timeInForce": null,
+      "side": "buy",
+      "quantity": "300",
+      "price": "100.8",
+      "fee": "3",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+    }
+  ],
+  "endingCash": {
+    "USD": "59654"
+  },
+  "warnings": [
+    "Limit buy at bar 0 (99.8) filled 0 of 100 before the day order expired.",
+    "Limit sell at bar 0 (101.5) filled 0 of 100 before the day order expired.",
+    "StopMarket sell at bar 0 (stop 99.5) filled 0 of 100 before the day order expired.",
+    "Limit buy at bar 0 (99.5) filled 0 of 100 on its one bar; the immediate-or-cancel remainder was cancelled."
+  ],
+  "unsupported": [],
+  "errors": [],
+  "againstReference": {
+    "left": "meridian.reference-calculation@1.4.0",
+    "right": "meridian.native-backtest@1.0.0.0 (adapter 1.4.0)",
+    "bothCompleted": true,
+    "assumptionsComparable": true,
+    "agrees": true,
+    "unexplainedCount": 0,
+    "discrepancies": []
+  },
+  "runtime": ".NET 10.0.0; Ubuntu 24.04.5 LTS",
+  "recordedAtUtc": "2026-12-13T03:19:34.8254471\u002B00:00"
+}

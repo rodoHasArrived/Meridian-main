@@ -10,6 +10,7 @@ import {
   buildWpfScreenCatalogDot,
   buildWpfScreenSummaryDot,
   buildWpfWorkspaceScreenDot,
+  generateUiDiagrams,
   parseMainPageXaml,
   parseNavigationService,
   parsePagesFile,
@@ -17,6 +18,54 @@ import {
   parseShellPageDescriptors,
   parseTransientPages,
 } from './ui-diagram-generator.mjs';
+
+test('UI generation writes one canonical diagram set and is unchanged on repeat runs', async (t) => {
+  const repoRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'meridian-ui-diagrams-'));
+  t.after(() => fs.rm(repoRoot, { recursive: true, force: true }));
+  const inputs = new Map([
+    ['App.xaml.cs', 'services.AddTransient<DashboardPage>();'],
+    ['MainWindow.xaml.cs', ''],
+    ['Views/MainPage.xaml', ''],
+    ['Views/MainPage.xaml.cs', ''],
+    ['Services/NavigationService.cs', ''],
+    ['Views/Pages.cs', ''],
+    ['Shell/Services/ShellPageRegistryBuilder.cs', ''],
+    ['Features/TradingFeatureModule.cs',
+      'Page<DashboardPage>("Dashboard", "Dashboard", "Review trading.", "trading", "Desk", "icon", 0, ShellNavigationVisibilityTier.Primary, [], []);'],
+  ]);
+  for (const [relativePath, contents] of inputs) {
+    const inputPath = path.join(repoRoot, 'src', 'Meridian.Wpf', relativePath);
+    await fs.mkdir(path.dirname(inputPath), { recursive: true });
+    await fs.writeFile(inputPath, contents);
+  }
+  await fs.mkdir(path.join(repoRoot, 'src', 'Meridian.Wpf', 'Models'), { recursive: true });
+  const diagramsDir = path.join(repoRoot, 'docs', 'diagrams');
+  await fs.mkdir(diagramsDir, { recursive: true });
+
+  const firstRun = await generateUiDiagrams({ repoRoot });
+  const diagramNames = [
+    'ui-implementation-flow',
+    'ui-navigation-map',
+    'ui-wpf-screen-catalog',
+    'ui-wpf-screen-summary',
+    'ui-wpf-screens-trading',
+  ];
+  assert.deepEqual(firstRun.map(({ dotPath }) => path.relative(diagramsDir, dotPath)),
+    diagramNames.map((name) => `${name}.dot`));
+  assert.deepEqual((await fs.readdir(diagramsDir)).sort(),
+    diagramNames.flatMap((name) => [`${name}.dot`, `${name}.svg`]).sort());
+
+  const firstContents = await Promise.all(firstRun.flatMap(({ dotPath, svgPath }) => [
+    fs.readFile(dotPath), fs.readFile(svgPath),
+  ]));
+  const secondRun = await generateUiDiagrams({ repoRoot });
+  assert.ok(secondRun.every(({ svgChanged }) => !svgChanged));
+  assert.deepEqual(await Promise.all(secondRun.flatMap(({ dotPath, svgPath }) => [
+    fs.readFile(dotPath), fs.readFile(svgPath),
+  ])), firstContents);
+  assert.deepEqual((await fs.readdir(diagramsDir)).sort(),
+    diagramNames.flatMap((name) => [`${name}.dot`, `${name}.svg`]).sort());
+});
 
 test('parseTransientPages normalizes fully qualified type names', () => {
   const content = `
@@ -32,15 +81,13 @@ services.AddTransient<Meridian.Wpf.Views.NotificationCenterPage>();
   ]);
 });
 
-test('generated DOT is deterministic for the same fingerprint', () => {
+test('generated DOT carries no source fingerprint or timestamp', () => {
   const navigation = buildUiNavigationDot({
-    fingerprint: 'abc123fingerprint',
     navigationPages: [{ tag: 'Dashboard', pageType: 'DashboardPage', group: 'Primary' }],
     workspacePages: [{ workspace: 'Monitor', tag: 'Dashboard', label: 'Dashboard' }],
   });
 
   const implementation = buildUiImplementationDot({
-    fingerprint: 'abc123fingerprint',
     appPages: ['DashboardPage'],
     pagesBySection: [{ section: 'Primary navigation pages', pageType: 'DashboardPage' }],
     navigationPages: [{ tag: 'Dashboard', pageType: 'DashboardPage', group: 'Primary' }],
@@ -48,9 +95,9 @@ test('generated DOT is deterministic for the same fingerprint', () => {
     mainPageDeps: [{ typeName: 'ConnectionService', variable: 'connectionService' }],
   });
 
-  assert.match(navigation, /Source fingerprint: abc123fingerprint/);
+  assert.doesNotMatch(navigation, /fingerprint/i);
   assert.doesNotMatch(navigation, /Generated:/);
-  assert.match(implementation, /Source fingerprint: abc123fingerprint/);
+  assert.doesNotMatch(implementation, /fingerprint/i);
   assert.doesNotMatch(implementation, /Generated:/);
 });
 
@@ -98,10 +145,9 @@ test('screen diagrams summarize workspace sections and screen metadata', () => {
     },
   ];
 
-  const summary = buildWpfScreenSummaryDot({ fingerprint: 'abc123fingerprint', registryPages });
-  const catalog = buildWpfScreenCatalogDot({ fingerprint: 'abc123fingerprint', registryPages });
+  const summary = buildWpfScreenSummaryDot({ registryPages });
+  const catalog = buildWpfScreenCatalogDot({ registryPages });
   const workspace = buildWpfWorkspaceScreenDot({
-    fingerprint: 'abc123fingerprint',
     workspaceName: 'Trading',
     pages: registryPages.filter((page) => page.workspaceId === 'trading'),
   });

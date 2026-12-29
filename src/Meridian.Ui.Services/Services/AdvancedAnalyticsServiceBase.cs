@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Api.Quality;
+using Meridian.Ui.Services.DataQuality;
 
 namespace Meridian.Ui.Services;
 
@@ -13,13 +16,34 @@ namespace Meridian.Ui.Services;
 /// </summary>
 public class AdvancedAnalyticsServiceBase
 {
+    private readonly IDataQualityApiClient _qualityApiClient;
+
+    public event EventHandler<ServiceUrlChangedEventArgs>? ComparisonServiceChanged
+    {
+        add => _qualityApiClient.ServiceUrlChanged += value;
+        remove => _qualityApiClient.ServiceUrlChanged -= value;
+    }
+
+    public long ComparisonEndpointRevision => _qualityApiClient.Configuration.Revision;
+
+    public AdvancedAnalyticsServiceBase() : this(new DataQualityApiClient(ApiClientService.Instance))
+    {
+    }
+
+    public AdvancedAnalyticsServiceBase(IDataQualityApiClient qualityApiClient)
+    {
+        _qualityApiClient = qualityApiClient ?? throw new ArgumentNullException(nameof(qualityApiClient));
+    }
 
     public virtual async Task<GapAnalysisResult> AnalyzeGapsAsync(
         GapAnalysisOptions options,
         CancellationToken ct = default)
     {
-        var response = await ApiClientService.Instance.PostWithResponseAsync<GapAnalysisResponse>(
-            "/api/analytics/gaps", options, ct);
+        var route = UiApiRoutes.AnalyticsGaps;
+        if (!string.IsNullOrWhiteSpace(options.Symbol))
+            route = UiApiRoutes.WithQuery(route, $"symbol={Uri.EscapeDataString(options.Symbol.Trim())}");
+
+        var response = await ApiClientService.Instance.GetWithResponseAsync<AnalyticsGapsResponse>(route, ct);
 
         if (response.Success && response.Data != null)
         {
@@ -27,10 +51,12 @@ public class AdvancedAnalyticsServiceBase
             {
                 Success = true,
                 AnalysisTime = response.Data.AnalysisTime,
+                MonitoringAvailable = response.Data.MonitoringAvailable,
+                Message = response.Data.Message,
                 TotalGaps = response.Data.TotalGaps,
                 TotalGapDuration = response.Data.TotalGapDuration,
-                Gaps = response.Data.Gaps?.ToList() ?? new List<AnalyticsDataGap>(),
-                SymbolSummaries = response.Data.SymbolSummaries?.ToList() ?? new List<SymbolGapSummary>()
+                Gaps = response.Data.Gaps?.ToList() ?? new List<AnalyticsGapRow>(),
+                SymbolSummaries = response.Data.SymbolSummaries?.ToList() ?? new List<AnalyticsGapSymbolSummary>()
             };
         }
 
@@ -45,8 +71,11 @@ public class AdvancedAnalyticsServiceBase
         GapRepairOptions options,
         CancellationToken ct = default)
     {
-        var response = await ApiClientService.Instance.PostWithResponseAsync<GapRepairResponse>(
-            "/api/analytics/gaps/repair", options, ct);
+        // The repair runs a real backfill synchronously, so it uses the long-running backfill client
+        // rather than the ordinary API client and its short service timeout.
+        var apiClient = ApiClientService.Instance;
+        var response = await apiClient.PostWithResponseAsync<GapRepairResponse>(
+            "/api/analytics/gaps/repair", options, ct, apiClient.GetBackfillClient());
 
         if (response.Success && response.Data != null)
         {
@@ -74,27 +103,31 @@ public class AdvancedAnalyticsServiceBase
         CrossProviderComparisonOptions options,
         CancellationToken ct = default)
     {
-        var response = await ApiClientService.Instance.PostWithResponseAsync<CrossProviderComparisonResponse>(
-            "/api/analytics/compare", options, ct);
-
-        if (response.Success && response.Data != null)
+        ArgumentNullException.ThrowIfNull(options);
+        if (string.IsNullOrWhiteSpace(options.Symbol) || options.Date == default)
         {
-            return new CrossProviderComparisonResult
-            {
-                Success = true,
-                ComparisonTime = response.Data.ComparisonTime,
-                OverallConsistencyScore = response.Data.OverallConsistencyScore,
-                ProvidersCompared = response.Data.ProvidersCompared?.ToList() ?? new List<string>(),
-                Comparisons = response.Data.Comparisons?.ToList() ?? new List<ProviderComparison>(),
-                Discrepancies = response.Data.Discrepancies?.ToList() ?? new List<DataDiscrepancy>()
-            };
+            return new CrossProviderComparisonResult { Error = "Enter a symbol and a UTC date." };
         }
 
-        return new CrossProviderComparisonResult
+        if (options.Providers is { Count: > 0 })
         {
-            Success = false,
-            Error = response.ErrorMessage ?? "Provider comparison failed"
+            return new CrossProviderComparisonResult { Error = "The host compares all recorded providers for the selected scope." };
+        }
+
+        var eventType = options.EventType?.Trim().ToUpperInvariant() switch
+        {
+            "TRADE" or "TRADES" => "Trade",
+            "QUOTE" or "QUOTES" => "Quote",
+            _ => null
         };
+        if (eventType is null)
+        {
+            return new CrossProviderComparisonResult { Error = "Choose Trade or Quote observations." };
+        }
+
+        var agreement = await _qualityApiClient.GetSourceAgreementAsync(
+            options.Symbol.Trim(), options.Date, eventType, ct).ConfigureAwait(false);
+        return new CrossProviderComparisonResult { Agreement = agreement };
     }
 
 

@@ -81,7 +81,8 @@ public sealed class DataProxy
         => _context.SecMasterAsync(symbol, _ctProvider());
 
     /// <summary>
-    /// Returns the time-ordered list of corporate action events for <paramref name="symbol"/>.
+    /// Returns the corporate actions in force for <paramref name="symbol"/>, in ex-date order: amended
+    /// actions once on their latest terms, cancelled ones left out.
     /// Returns an empty list when no corporate actions are recorded or no Security Master is configured.
     /// </summary>
     public IReadOnlyList<CorporateActionDto> CorporateActions(string symbol)

@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Meridian.Application.DataQuality;
 using Meridian.DataIntegration.Monitoring.DataQuality;
+using Meridian.Storage.Services;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Meridian.Tests.Application.DataQuality;
@@ -43,6 +45,64 @@ public sealed class CompositeDataQualityReadServiceTests
             component.Kind == "AdapterGapIntegrity" && component.Availability == "Unavailable");
         dashboard.IsPartial.Should().BeTrue();
         dashboard.Status.Should().NotBe("Green");
+    }
+
+    [Fact]
+    public async Task GetDashboardAsync_StoredReport_OutlivesACallerThatLeaves_AndRefreshesBehindTheLastOne()
+    {
+        await using var streaming = new DataQualityMonitoringService();
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 5, 12, 0, 0, TimeSpan.Zero));
+        var stored = new ManualScoring();
+        using var sut = new CompositeDataQualityReadService(streaming, stored, timeProvider: time);
+
+        using var leaves = new CancellationTokenSource();
+        var first = sut.GetDashboardAsync(leaves.Token);
+        await stored.Started.WaitAsync(TimeSpan.FromSeconds(30));
+        await leaves.CancelAsync();
+        await first.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+
+        // The scan takes longer than the interval, and is still good for a full interval once done.
+        time.Advance(TimeSpan.FromMinutes(7));
+        var second = sut.GetDashboardAsync();
+        stored.Complete("AAPL");
+        (await second).Symbols.Should().ContainSingle(symbol => symbol.Symbol == "AAPL");
+        time.Advance(TimeSpan.FromMinutes(4));
+        await sut.GetDashboardAsync();
+        stored.Calls.Should().Be(1);
+
+        time.Advance(TimeSpan.FromMinutes(2));
+        (await sut.GetDashboardAsync()).Symbols.Should().ContainSingle(symbol => symbol.Symbol == "AAPL",
+            "an expired report is shown while the next one is made");
+        await stored.Started.WaitAsync(TimeSpan.FromSeconds(30));
+        stored.Calls.Should().Be(2);
+        stored.Complete("MSFT");
+        for (var i = 0; i < 1_000 && !(await sut.GetDashboardAsync()).Symbols.Any(symbol => symbol.Symbol == "MSFT"); i++)
+            await Task.Delay(10);
+        (await sut.GetDashboardAsync()).Symbols.Should().Contain(symbol => symbol.Symbol == "MSFT");
+        stored.Calls.Should().Be(2);
+    }
+
+    private sealed class ManualScoring : IDataQualityScoringService
+    {
+        private TaskCompletionSource<DataQualityScoringReport> _report = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public SemaphoreSlim Started { get; } = new(0);
+        public int Calls { get; private set; }
+
+        public Task<DataQualityScoringReport> GenerateReportAsync(CancellationToken ct = default)
+        {
+            Calls++;
+            _report = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Started.Release();
+            return _report.Task.WaitAsync(ct);
+        }
+
+        public void Complete(string symbol) => _report.SetResult(new DataQualityScoringReport(
+            new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc), [], new QualityReportSummary { BySymbol = { [symbol] = 0.9 } }));
+
+        public Task<QualityAssessment> ScoreFileAsync(string filePath, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<BestOfBreedResult> SelectBestSourceAsync(string symbol, string eventType, DateTimeOffset? date = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 
     [Fact]

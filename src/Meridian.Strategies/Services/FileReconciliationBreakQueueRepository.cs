@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Archival;
@@ -10,27 +11,86 @@ using Microsoft.Extensions.Logging;
 
 namespace Meridian.Strategies.Services;
 
-/// <summary>Persists reconciliation break casework, source lineage, and close-scope coordination in integrity-checked files.</summary>
-public sealed partial class FileReconciliationBreakQueueRepository :
+/// <summary>
+/// Reconciliation break queue persisted in one integrity-checked snapshot file
+/// (<c>reconciliation-break-queue.json</c>). All casework, lineage, and close-scope behavior lives
+/// in the shared <see cref="ReconciliationBreakQueueRepository"/>; this type only selects the file
+/// persistence port.
+/// </summary>
+/// <remarks>
+/// Concurrency posture: every mutation holds <c>reconciliation-break-queue.lock</c> with
+/// <see cref="FileShare.None"/> (a cross-process lease) and reloads the snapshot under it, so
+/// writers from any process are fully serialized.
+/// </remarks>
+public sealed class FileReconciliationBreakQueueRepository : ReconciliationBreakQueueRepository
+{
+    public FileReconciliationBreakQueueRepository(
+        string dataDirectory,
+        ILogger<FileReconciliationBreakQueueRepository> logger,
+        IReconciliationSlaPolicyProvider? slaPolicyProvider = null,
+        Func<string, string, CancellationToken, Task>? stateWriter = null,
+        IReconciliationSlaCalendarResolver? slaCalendarResolver = null,
+        IPreparerAttestationReferenceClassifier? preparerAttestationReferences = null,
+        TimeProvider? recordingClock = null)
+        : base(
+            CreateStateStore(dataDirectory, logger, stateWriter),
+            logger,
+            slaPolicyProvider,
+            slaCalendarResolver,
+            preparerAttestationReferences,
+            recordingClock)
+    {
+    }
+
+    private static FileReconciliationBreakQueueStateStore CreateStateStore(
+        string dataDirectory,
+        ILogger<FileReconciliationBreakQueueRepository> logger,
+        Func<string, string, CancellationToken, Task>? stateWriter)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        ArgumentNullException.ThrowIfNull(logger);
+        return new FileReconciliationBreakQueueStateStore(dataDirectory, CreateJsonOptions(), stateWriter);
+    }
+}
+
+/// <summary>
+/// Reconciliation break casework, source lineage, and close-scope coordination. The state machine,
+/// SLA, sign-off, permitted-command, statement-handoff, and bulk-casework rules are implemented
+/// once here; persistence is delegated to an <see cref="IReconciliationBreakQueueStateStore"/>
+/// (one snapshot file, or one PostgreSQL row per break).
+/// </summary>
+/// <remarks>
+/// The partial source files keep their historical <c>FileReconciliationBreakQueueRepository.*.cs</c>
+/// names because roadmap evidence and documentation link to those paths.
+/// Concurrency posture: one in-process gate serializes every operation on an instance; the state
+/// store supplies the cross-process guarantee (a mutation lease plus an atomic commit that fails
+/// with <see cref="ReconciliationBreakQueueConcurrencyException"/> when a concurrent writer won).
+/// A conflicting mutation is re-run against freshly loaded state, so a stale expected version
+/// surfaces as the ordinary <see cref="ReconciliationBreakQueueTransitionStatus.Conflict"/> result.
+/// </remarks>
+public abstract partial class ReconciliationBreakQueueRepository :
     IReconciliationBreakQueueRepository,
     IReconciliationBreakQueueAuthorityProbe
 {
     private const int MaximumBulkCaseCount = 100;
-    private const int CurrentSnapshotSchemaVersion = 6;
+    internal const int CurrentSnapshotSchemaVersion = 6;
     private const string MigrationCreateInputPrefix = "migrate-create:";
-    private readonly string _snapshotPath;
-    private readonly string _auditPath;
-    private readonly string _mutationLockPath;
-    private readonly ILogger<FileReconciliationBreakQueueRepository> _logger;
+    private const int MaximumConcurrencyAttempts = 8;
+    private readonly IReconciliationBreakQueueStateStore _stateStore;
+    private ReconciliationBreakQueueCommitIsolation _commitIsolation = ReconciliationBreakQueueCommitIsolation.Serialized;
+    private readonly HashSet<string> _commitDependencies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ILogger _logger;
     private readonly IReconciliationSlaPolicyProvider? _slaPolicyProvider;
     private readonly IReconciliationSlaCalendarResolver? _slaCalendarResolver;
-    private readonly Func<string, string, CancellationToken, Task> _stateWriter;
+    private readonly IPreparerAttestationReferenceClassifier? _preparerAttestationReferences;
+    /// <summary>Stamps <see cref="ReconciliationBreakQueueItem.RecordedAt"/> only.</summary>
+    private readonly TimeProvider _recordingClock;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private static readonly JsonSerializerOptions AuditValidationJsonOptions = CreateJsonOptions();
     private readonly JsonSerializerOptions _jsonOptions = CreateJsonOptions();
 
     private Dictionary<string, ReconciliationBreakQueueItem>? _items;
-    private SnapshotStamp? _loadedSnapshotStamp;
+    private object? _loadedSnapshotStamp;
     private readonly Dictionary<string, ReconciliationBulkCaseworkResult> _bulkResults = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _bulkResultIdsByIdempotencyKey = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, BulkCaseworkReceipt> _bulkReceipts = new(StringComparer.OrdinalIgnoreCase);
@@ -39,30 +99,46 @@ public sealed partial class FileReconciliationBreakQueueRepository :
     private readonly List<ReconciliationBreakQueueAuditEvent> _auditEvents = [];
     private readonly IReconciliationCaseWorkflowService _workflowService = new ReconciliationCaseWorkflowService();
 
-    public FileReconciliationBreakQueueRepository(
-        string dataDirectory,
-        ILogger<FileReconciliationBreakQueueRepository> logger,
-        IReconciliationSlaPolicyProvider? slaPolicyProvider = null,
-        Func<string, string, CancellationToken, Task>? stateWriter = null,
-        IReconciliationSlaCalendarResolver? slaCalendarResolver = null)
+    private protected ReconciliationBreakQueueRepository(
+        IReconciliationBreakQueueStateStore stateStore,
+        ILogger logger,
+        IReconciliationSlaPolicyProvider? slaPolicyProvider,
+        IReconciliationSlaCalendarResolver? slaCalendarResolver,
+        IPreparerAttestationReferenceClassifier? preparerAttestationReferences,
+        TimeProvider? recordingClock = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        _recordingClock = recordingClock ?? TimeProvider.System;
+        _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _slaPolicyProvider = slaPolicyProvider;
         _slaCalendarResolver = slaCalendarResolver;
-        _stateWriter = stateWriter ?? ((path, content, ct) => AtomicFileWriter.WriteAsync(path, content, ct));
-
-        Directory.CreateDirectory(dataDirectory);
-        _snapshotPath = Path.Combine(dataDirectory, "reconciliation-break-queue.json");
-        _auditPath = Path.Combine(dataDirectory, "reconciliation-break-queue-audit.jsonl");
-        _mutationLockPath = Path.Combine(dataDirectory, "reconciliation-break-queue.lock");
+        _preparerAttestationReferences = preparerAttestationReferences;
     }
 
-    private static JsonSerializerOptions CreateJsonOptions()
+    internal static JsonSerializerOptions CreateJsonOptions()
     {
+        var resolver = new DefaultJsonTypeInfoResolver();
+        resolver.Modifiers.Add(static typeInfo =>
+        {
+            // These additions are API projections, not schema-6 persistence fields. Serializing
+            // them on load would change the canonical bytes of an existing integrity envelope.
+            string[] excluded = typeInfo.Type == typeof(ReconciliationBreakQueueItem)
+                ? [nameof(ReconciliationBreakQueueItem.VarianceExact), nameof(ReconciliationBreakQueueItem.ToleranceBandExact),
+                    nameof(ReconciliationBreakQueueItem.PermittedCommands), nameof(ReconciliationBreakQueueItem.AssignmentOperators)]
+                : typeInfo.Type == typeof(ReconciliationBreakMeasureDto)
+                    ? [nameof(ReconciliationBreakMeasureDto.ExpectedExact), nameof(ReconciliationBreakMeasureDto.ActualExact), nameof(ReconciliationBreakMeasureDto.VarianceExact), nameof(ReconciliationBreakMeasureDto.ToleranceExact),
+                        nameof(ReconciliationBreakMeasureDto.ComparisonBasis)]
+                    : [];
+            for (var index = typeInfo.Properties.Count - 1; index >= 0; index--)
+            {
+                if (excluded.Any(name => string.Equals(name, typeInfo.Properties[index].Name, StringComparison.OrdinalIgnoreCase)))
+                    typeInfo.Properties.RemoveAt(index);
+            }
+        });
         var options = new JsonSerializerOptions
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            TypeInfoResolver = resolver
         };
         options.Converters.Add(new JsonStringEnumConverter());
         return options;
@@ -109,7 +185,9 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 items = items.Where(item => item.Status == status.Value);
             }
 
+            var now = DateTimeOffset.UtcNow;
             return items
+                .Select(item => ProjectCurrentSla(item, now))
                 .OrderByDescending(static item => item.LastUpdatedAt)
                 .ToArray();
         }
@@ -136,7 +214,9 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 items = items.Where(item => item.Status == status.Value);
             }
 
+            var now = DateTimeOffset.UtcNow;
             return items
+                .Select(item => ProjectCurrentSla(item, now))
                 .OrderByDescending(static item => item.LastUpdatedAt)
                 .ToArray();
         }
@@ -177,7 +257,8 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         try
         {
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
-            return _items!.GetValueOrDefault(breakId);
+            var item = _items!.GetValueOrDefault(breakId);
+            return item is null ? null : ProjectCurrentSla(item, DateTimeOffset.UtcNow);
         }
         finally
         {
@@ -198,7 +279,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         {
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             var item = _items!.GetValueOrDefault(breakId);
-            return IsInScope(item, scope) ? item : null;
+            return IsInScope(item, scope) ? ProjectCurrentSla(item!, DateTimeOffset.UtcNow) : null;
         }
         finally
         {
@@ -222,7 +303,10 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return CreateIfMissingAsync(item, ct);
     }
 
-    public async Task<bool> CreateIfMissingAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default)
+    public Task<bool> CreateIfMissingAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => CreateIfMissingOnceAsync(item, ct), ct);
+
+    private async Task<bool> CreateIfMissingOnceAsync(ReconciliationBreakQueueItem item, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(item);
         EnsureTenantCompanyScopeShape(item);
@@ -231,7 +315,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, item.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             EnsureCloseScopeMutationAllowed(item, "be created or replayed");
@@ -290,7 +374,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 return false;
             }
 
-            var normalized = NormalizeLegacyCaseState(item);
+            var normalized = NormalizeLegacyCaseState(item) with { RecordedAt = _recordingClock.GetUtcNow() };
             var created = StampComputedFields(normalized, normalized.DetectedAt);
             _items[item.BreakId] = created;
             await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
@@ -384,7 +468,10 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return strongest.IsNonReal() ? strongest.Token() : incomingToken;
     }
 
-    public async Task<bool> CreateOrMigrateAsync(ReconciliationBreakQueueItem item, string? previousBreakId, CancellationToken ct = default)
+    public Task<bool> CreateOrMigrateAsync(ReconciliationBreakQueueItem item, string? previousBreakId, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => CreateOrMigrateOnceAsync(item, previousBreakId, ct), ct);
+
+    private async Task<bool> CreateOrMigrateOnceAsync(ReconciliationBreakQueueItem item, string? previousBreakId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(item);
         EnsureTenantCompanyScopeShape(item);
@@ -396,7 +483,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+                await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, item.BreakId, previousBreakId).ConfigureAwait(false);
                 ResetCachedState();
                 await EnsureLoadedAsync(ct).ConfigureAwait(false);
                 EnsureCloseScopeMutationAllowed(item, "be created or migrated");
@@ -417,6 +504,12 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     {
                         BreakId = item.BreakId,
                         SourceFingerprint = item.SourceFingerprint,
+                        // Legacy ledger-only cases used the evidence prefix as their import ID.
+                        // Correct that pointer only for the identical run and source break.
+                        SourceImportId = existing.SourceType == "statement" && item.SourceType == "statement"
+                            && existing.RunId == item.RunId && item.SourceImportId == item.RunId
+                            && existing.SourceBreakId is not null && existing.SourceBreakId == item.SourceBreakId
+                            ? item.SourceImportId : existing.SourceImportId,
                         DataProvenanceToken = RetainStrongestProvenance(existing.DataProvenanceToken, item.DataProvenanceToken),
                         LedgerBookId = item.LedgerBookId ?? existing.LedgerBookId,
                         AccountingPeriodId = string.IsNullOrWhiteSpace(item.AccountingPeriodId)
@@ -539,7 +632,14 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         }
     }
 
-    public async Task SaveAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default)
+    public Task SaveAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(async () =>
+        {
+            await SaveOnceAsync(item, ct).ConfigureAwait(false);
+            return true;
+        }, ct);
+
+    private async Task SaveOnceAsync(ReconciliationBreakQueueItem item, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(item);
         EnsureTenantCompanyScopeShape(item);
@@ -548,7 +648,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, item.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             var state = CaptureState();
@@ -572,7 +672,11 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     DataProvenanceToken = RetainStrongestProvenance(existing.DataProvenanceToken, item.DataProvenanceToken)
                 };
             }
-            var normalized = NormalizeLegacyCaseState(item);
+            var normalized = NormalizeLegacyCaseState(item) with
+            {
+                // Only this queue sets the time. A case saved before it was recorded stays unknown.
+                RecordedAt = existing is null ? _recordingClock.GetUtcNow() : existing.RecordedAt
+            };
             _items[item.BreakId] = normalized;
             await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
                 EventId: Guid.NewGuid().ToString("N"),
@@ -610,14 +714,17 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         }
     }
 
-    public async Task<bool> DeleteAsync(string breakId, CancellationToken ct = default)
+    public Task<bool> DeleteAsync(string breakId, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => DeleteOnceAsync(breakId, ct), ct);
+
+    private async Task<bool> DeleteOnceAsync(string breakId, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(breakId);
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, breakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             if (!_items!.TryGetValue(breakId, out var existing))
@@ -679,7 +786,13 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return StartReviewCoreAsync(scope, request, ct);
     }
 
-    private async Task<ReconciliationBreakQueueTransitionResult> StartReviewCoreAsync(
+    private Task<ReconciliationBreakQueueTransitionResult> StartReviewCoreAsync(
+        ReconciliationBreakQueueScope? scope,
+        ReviewReconciliationBreakRequest request,
+        CancellationToken ct)
+        => RetryOnConcurrencyConflictAsync(() => StartReviewOnceAsync(scope, request, ct), ct);
+
+    private async Task<ReconciliationBreakQueueTransitionResult> StartReviewOnceAsync(
         ReconciliationBreakQueueScope? scope,
         ReviewReconciliationBreakRequest request,
         CancellationToken ct)
@@ -691,7 +804,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, request.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             _items!.TryGetValue(request.BreakId, out var item);
@@ -720,6 +833,17 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     ReconciliationBreakQueueTransitionStatus.NotFound,
                     Item: null,
                     Error: "Break was not found.");
+            }
+
+            if (request.ExpectedVersion.HasValue && request.ExpectedVersion.Value != item.Version)
+            {
+                return BindTransitionOutcome(
+                    new ReconciliationBreakQueueTransitionResult(
+                        ReconciliationBreakQueueTransitionStatus.Conflict,
+                        item,
+                        "Case version conflict. Review the latest case before confirming.",
+                        ReconciliationBreakQueueTransitionErrorCode.ConcurrencyConflict),
+                    command, inputHash, startedAt);
             }
 
             if (item.Status != ReconciliationBreakQueueStatus.Open)
@@ -832,7 +956,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             {
                 await PersistSnapshotAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
             {
                 RestoreState(state);
                 return CreateLegacyPersistenceFailure(
@@ -869,7 +993,13 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return ResolveCoreAsync(scope, request, ct);
     }
 
-    private async Task<ReconciliationBreakQueueTransitionResult> ResolveCoreAsync(
+    private Task<ReconciliationBreakQueueTransitionResult> ResolveCoreAsync(
+        ReconciliationBreakQueueScope? scope,
+        ResolveReconciliationBreakRequest request,
+        CancellationToken ct)
+        => RetryOnConcurrencyConflictAsync(() => ResolveOnceAsync(scope, request, ct), ct);
+
+    private async Task<ReconciliationBreakQueueTransitionResult> ResolveOnceAsync(
         ReconciliationBreakQueueScope? scope,
         ResolveReconciliationBreakRequest request,
         CancellationToken ct)
@@ -895,7 +1025,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, request.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             _items!.TryGetValue(request.BreakId, out var item);
@@ -926,6 +1056,20 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     Error: "Break was not found.");
             }
 
+            if (request.ExpectedVersion.HasValue
+                && request.ExpectedVersion != item.Version)
+            {
+                return BindTransitionOutcome(
+                    new ReconciliationBreakQueueTransitionResult(
+                        ReconciliationBreakQueueTransitionStatus.Conflict,
+                        item,
+                        request.ExpectedVersion.HasValue
+                            ? "Case version conflict. Review the latest case before confirming."
+                            : "The version reviewed by the operator is required.",
+                        ReconciliationBreakQueueTransitionErrorCode.ConcurrencyConflict),
+                    command, inputHash, startedAt);
+            }
+
             if (item.Status != ReconciliationBreakQueueStatus.InReview)
             {
                 return new ReconciliationBreakQueueTransitionResult(
@@ -933,6 +1077,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     Item: item,
                     Error: $"Cannot move break from {item.Status} to {request.Status}.");
             }
+
 
             if (!OperationsOriginGuard.IsHumanOperator(request.ActionOrigin))
             {
@@ -954,7 +1099,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                         validation.Error ?? "Material action requires human operator origin.",
                         ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                 {
                     return CreateLegacyPersistenceFailure(
                         "reconciliation.casework.resolve",
@@ -968,6 +1113,14 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             }
 
             var now = DateTimeOffset.UtcNow;
+            if (request.ExpectedVersion.HasValue)
+            {
+                var decisionValidation = ValidateCaseworkCommand(item, command);
+                if (decisionValidation is not null)
+                {
+                    return BindTransitionOutcome(decisionValidation, command, inputHash, startedAt);
+                }
+            }
             var approval = _workflowService.Apply(item, new ReconciliationCaseTransitionCommand(request.BreakId, ReconciliationCaseTransitionAction.RequestApproval, request.ResolvedBy, request.OperatorRationale, ["resolution-note"]), now);
             if (approval.Status != ReconciliationBreakQueueTransitionStatus.Success || approval.Item is null)
             {
@@ -982,8 +1135,8 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 ResolvedBy = request.ResolvedBy,
                 ResolvedAt = now,
                 ResolutionNote = request.ResolutionNote,
-                RootCauseCode = approval.Item.RootCauseCode ?? (request.Status == ReconciliationBreakQueueStatus.Dismissed ? "DismissedFalsePositive" : null),
-                ResolutionCode = approval.Item.ResolutionCode ?? (request.Status == ReconciliationBreakQueueStatus.Dismissed ? "DismissedFalsePositive" : "LegacyResolved"),
+                RootCauseCode = request.Status == ReconciliationBreakQueueStatus.Dismissed ? "DismissedFalsePositive" : request.RootCauseCode ?? approval.Item.RootCauseCode,
+                ResolutionCode = request.Status == ReconciliationBreakQueueStatus.Dismissed ? "DismissedFalsePositive" : request.ResolutionCode ?? approval.Item.ResolutionCode ?? "LegacyResolved",
                 SignoffStatus = request.Status == ReconciliationBreakQueueStatus.Dismissed ? "dismissed-false-positive" : "ready-for-signoff",
                 Disposition = ReconciliationBreakDispositionDto.Resolved,
                 DispositionReason = request.OperatorRationale,
@@ -1052,7 +1205,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             {
                 await PersistSnapshotAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
             {
                 RestoreState(state);
                 return CreateLegacyPersistenceFailure(
@@ -1089,7 +1242,13 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return ApplyCaseworkCommandCoreAsync(scope, command, ct);
     }
 
-    private async Task<ReconciliationBreakQueueTransitionResult> ApplyCaseworkCommandCoreAsync(
+    private Task<ReconciliationBreakQueueTransitionResult> ApplyCaseworkCommandCoreAsync(
+        ReconciliationBreakQueueScope? scope,
+        ReconciliationCaseworkCommand command,
+        CancellationToken ct)
+        => RetryOnConcurrencyConflictAsync(() => ApplyCaseworkCommandOnceAsync(scope, command, ct), ct);
+
+    private async Task<ReconciliationBreakQueueTransitionResult> ApplyCaseworkCommandOnceAsync(
         ReconciliationBreakQueueScope? scope,
         ReconciliationCaseworkCommand command,
         CancellationToken ct)
@@ -1117,7 +1276,8 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(
+                ct, command.BreakId, command.SupersedingBreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             if (!_items!.TryGetValue(command.BreakId, out var item) ||
@@ -1157,7 +1317,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     {
                         await PersistSnapshotAsync(ct).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                     {
                         _auditEvents.RemoveRange(replayAuditCount, _auditEvents.Count - replayAuditCount);
                         return CreatePersistenceFailure(command, inputHash, startedAt, receipt.Result, ex);
@@ -1190,7 +1350,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 {
                     await PersistSnapshotAsync(ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                 {
                     _auditEvents.RemoveRange(conflictAuditCount, _auditEvents.Count - conflictAuditCount);
                     return CreatePersistenceFailure(command, inputHash, startedAt, item, ex);
@@ -1217,14 +1377,15 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             }
 
             var validation = ValidateCloseScopeMutation(item, command)
-                ?? ValidateCaseworkCommand(item, command);
+                ?? ValidateCaseworkCommand(item, command)
+                ?? await ValidatePreparerApprovalReferenceAsync(item, command, ct).ConfigureAwait(false);
             if (validation is not null)
             {
                 try
                 {
                     await AppendCaseworkRejectedAuditAsync(item, command, validation, ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                 {
                     return CreatePersistenceFailure(command, inputHash, startedAt, item, ex);
                 }
@@ -1266,7 +1427,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             {
                 await PersistSnapshotAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
             {
                 _items[command.BreakId] = item;
                 _auditEvents.RemoveRange(auditCount, _auditEvents.Count - auditCount);
@@ -1300,7 +1461,13 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return ApplyBulkCaseworkCoreAsync(scope, request, ct);
     }
 
-    private async Task<ReconciliationBulkCaseworkResult> ApplyBulkCaseworkCoreAsync(
+    private Task<ReconciliationBulkCaseworkResult> ApplyBulkCaseworkCoreAsync(
+        ReconciliationBreakQueueScope? scope,
+        ReconciliationBulkCaseworkRequest request,
+        CancellationToken ct)
+        => RetryOnConcurrencyConflictAsync(() => ApplyBulkCaseworkOnceAsync(scope, request, ct), ct);
+
+    private async Task<ReconciliationBulkCaseworkResult> ApplyBulkCaseworkOnceAsync(
         ReconciliationBreakQueueScope? scope,
         ReconciliationBulkCaseworkRequest request,
         CancellationToken ct)
@@ -1378,7 +1545,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     {
                         await PersistSnapshotAsync(ct).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                     {
                         _auditEvents.RemoveRange(replayAuditCount, _auditEvents.Count - replayAuditCount);
                         return CreatePersistenceFailedBulkResult(request, inputHash, startedAt, _items!, ex);
@@ -1395,6 +1562,18 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     ct).ConfigureAwait(false);
             }
 
+            ReviewedBulkVersions? reviewedVersions = null;
+            if (!request.DryRun && (request.RequireReviewedPreview || request.PreviewBulkActionId is not null))
+            {
+                reviewedVersions = ReadReviewedBulkVersions(request, scope, inputHash);
+                if (reviewedVersions is null)
+                    return CreateRejectedBulkResult(request, inputHash, startedAt,
+                        "Run a fresh bulk preview for this exact action and execute its eligible cases together.",
+                        ReconciliationBreakQueueTransitionErrorCode.InvalidRequest);
+            }
+
+            var successorChanged = reviewedVersions?.SuccessorVersion is { } successorVersion
+                && (!_items!.TryGetValue(request.SupersedingBreakId!.Trim(), out var successor) || successor.Version != successorVersion);
             var originalItems = new Dictionary<string, ReconciliationBreakQueueItem>(_items!, StringComparer.OrdinalIgnoreCase);
             var auditCount = _auditEvents.Count;
             var beforeBulkPayload = JsonSerializer.Serialize(request, _jsonOptions);
@@ -1447,7 +1626,9 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     CommandId: $"{bulkActionId}:{breakId}",
                     CorrelationId: request.CorrelationId,
                     Source: request.Source,
-                    ExpectedVersion: item.Version,
+                    ExpectedVersion: reviewedVersions is not null ? reviewedVersions.Cases[breakId]
+                        : request.ExpectedVersions is not null && request.ExpectedVersions.TryGetValue(breakId, out var reviewedVersion)
+                            ? reviewedVersion : request.ExpectedVersions is null ? item.Version : -1,
                     Reason: request.Reason,
                     Assignee: request.Assignee,
                     Priority: request.Priority,
@@ -1460,13 +1641,20 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     ApprovalActor: request.ApprovalActor,
                     ApprovalReference: request.ApprovalReference,
                     SupersedingBreakId: request.SupersedingBreakId);
-                var validation = ValidateCloseScopeMutation(item, command)
+                var review = ManualMatchReview(item, command, request);
+                var validation = successorChanged
+                    ? new ReconciliationBreakQueueTransitionResult(ReconciliationBreakQueueTransitionStatus.Conflict, item,
+                        "The superseding case version changed since preview.", ReconciliationBreakQueueTransitionErrorCode.ConcurrencyConflict)
+                    : ValidateCloseScopeMutation(item, command)
                     ?? ValidateSupersessionSuccessor(
                         item,
                         command,
                         _items,
                         pendingSupersessionEdges)
-                    ?? ValidateCaseworkCommand(item, command);
+                    ?? (review is null ? ValidateCaseworkCommand(item, command)
+                        : ValidateCaseworkCommand(item, review)
+                          ?? ValidateCaseworkCommand(ApplyCaseworkMutation(item, review, startedAt), command))
+                    ?? await ValidatePreparerApprovalReferenceAsync(item, command, ct).ConfigureAwait(false);
                 if (validation is null &&
                     command.Action == ReconciliationCaseworkAction.Supersede &&
                     !string.IsNullOrWhiteSpace(command.SupersedingBreakId))
@@ -1527,11 +1715,20 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 }
 
                 var now = DateTimeOffset.UtcNow;
-                var next = ApplyCaseworkMutation(entry.Item!, entry.Command!, now);
-                next = StatementCaseworkHandoffObligation.MarkPending(entry.Item!, entry.Command!, next);
+                var before = entry.Item!;
+                if (ManualMatchReview(before, entry.Command!, request) is { } review)
+                {
+                    var investigating = ApplyCaseworkMutation(before, review, now);
+                    await AppendAuditAsync(CreateAudit(review, before, investigating, now), ct).ConfigureAwait(false);
+                    before = investigating;
+                }
+                var next = ApplyCaseworkMutation(before, entry.Command!, now);
+                if (request.ManualMatchGroup is { } match)
+                    next = next with { ManualMatchGroup = match };
+                next = StatementCaseworkHandoffObligation.MarkPending(before, entry.Command!, next);
                 next = StampComputedFields(next, now);
                 _items![entry.BreakId] = next;
-                await AppendAuditAsync(CreateAudit(entry.Command!, entry.Item!, next, now) with { EventType = "BulkActionCaseSucceeded" }, ct).ConfigureAwait(false);
+                await AppendAuditAsync(CreateAudit(entry.Command!, before, next, now) with { EventType = "BulkActionCaseSucceeded" }, ct).ConfigureAwait(false);
                 if (HasSlaChanged(entry.Item!, next))
                 {
                     await AppendAuditAsync(CreateAudit(entry.Command!, entry.Item!, next, now) with
@@ -1544,6 +1741,20 @@ public sealed partial class FileReconciliationBreakQueueRepository :
 
             var successCount = results.Count(result => request.DryRun ? result.WouldSucceed : result.Succeeded);
             var failureCount = results.Count - successCount;
+            ReconciliationBulkReviewedCaseVersion? reviewedSuccessor = null;
+            if (request.DryRun && request.Action == ReconciliationCaseworkAction.Supersede
+                && results.Any(static result => result.WouldSucceed && result.Error is null)
+                && _items!.TryGetValue(request.SupersedingBreakId!.Trim(), out var target))
+            {
+                reviewedSuccessor = new ReconciliationBulkReviewedCaseVersion(target.BreakId, target.Version);
+                await AppendAuditAsync(CreateAudit(prepared.First(static entry => entry.Validation is null).Command!, target, target,
+                    DateTimeOffset.UtcNow) with
+                {
+                    BreakId = target.BreakId,
+                    CommandId = bulkActionId,
+                    EventType = "BulkActionSuccessorReviewed"
+                }, ct).ConfigureAwait(false);
+            }
             var outcome = CreateBulkOutcome(
                 request,
                 inputHash,
@@ -1561,7 +1772,9 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 results.ToArray())
             {
                 InputHashSha256 = inputHash,
-                Outcome = outcome
+                Outcome = outcome,
+                ReviewProtocol = request.DryRun ? 1 : null,
+                ReviewedSuccessor = reviewedSuccessor
             };
             _bulkResults[bulkActionId] = result;
             _bulkResultIdsByIdempotencyKey[request.IdempotencyKey] = bulkActionId;
@@ -1571,12 +1784,15 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 request.IdempotencyKey,
                 inputHash,
                 result,
-                AccessScope: scope);
+                AccessScope: scope)
+            {
+                PreviewBulkActionId = reviewedVersions is null ? null : request.PreviewBulkActionId
+            };
             try
             {
                 await PersistSnapshotAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
             {
                 _items = originalItems;
                 _auditEvents.RemoveRange(auditCount, _auditEvents.Count - auditCount);
@@ -1647,161 +1863,4 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             _gate.Release();
         }
     }
-
-    public async Task<IReadOnlyList<ReconciliationBreakQueueAuditEvent>> GetAuditHistoryAsync(string breakId, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(breakId);
-        ReconciliationBreakQueueAuditEvent[] all;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await EnsureLoadedAsync(ct).ConfigureAwait(false);
-            all = _auditEvents.ToArray();
-        }
-        finally
-        {
-            _gate.Release();
-        }
-
-        return BuildAuditHistory(all, breakId);
-    }
-
-    public async Task<IReadOnlyList<ReconciliationBreakQueueAuditEvent>> GetAuditHistoryAsync(
-        ReconciliationBreakQueueScope scope,
-        string breakId,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        ArgumentException.ThrowIfNullOrWhiteSpace(breakId);
-        ReconciliationBreakQueueAuditEvent[] scoped;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await EnsureLoadedAsync(ct).ConfigureAwait(false);
-            scoped = _auditEvents
-                .Where(entry =>
-                    string.Equals(entry.TenantId, scope.TenantId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(entry.CompanyId, scope.CompanyId, StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-        }
-        finally
-        {
-            _gate.Release();
-        }
-
-        return BuildAuditHistory(scoped, breakId);
-    }
-
-    private static IReadOnlyList<ReconciliationBreakQueueAuditEvent> BuildAuditHistory(
-        IReadOnlyList<ReconciliationBreakQueueAuditEvent> all,
-        string breakId)
-    {
-        // Follow "BreakIdMigrated" links so a re-keyed case surfaces its full pre-migration trail,
-        // which remains stored immutably under the superseded break id (the migration event carries
-        // the prior item — and thus the prior break id — in its BeforePayload).
-        var relevantIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { breakId };
-        var pending = new Queue<string>();
-        pending.Enqueue(breakId);
-        while (pending.Count > 0)
-        {
-            var currentId = pending.Dequeue();
-            foreach (var migration in all.Where(entry =>
-                entry.EventType == "BreakIdMigrated"
-                && string.Equals(entry.BreakId, currentId, StringComparison.OrdinalIgnoreCase)))
-            {
-                var previousId = TryReadBreakIdFromPayload(migration.BeforePayload);
-                if (previousId is not null && relevantIds.Add(previousId))
-                {
-                    pending.Enqueue(previousId);
-                }
-            }
-        }
-
-        return all
-            .Where(entry => relevantIds.Contains(entry.BreakId))
-            .OrderBy(static entry => entry.Sequence)
-            .ThenBy(static entry => entry.OccurredAt)
-            .ToArray();
-    }
-
-    private static string? TryReadBreakIdFromPayload(string? payload)
-    {
-        if (string.IsNullOrWhiteSpace(payload))
-        {
-            return null;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(payload);
-            return document.RootElement.TryGetProperty("breakId", out var value)
-                ? value.GetString()
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-
-    public async Task<ReconciliationBreakQueueItem?> RebuildSnapshotFromAuditAsync(string breakId, CancellationToken ct = default)
-    {
-        var history = await GetAuditHistoryAsync(breakId, ct).ConfigureAwait(false);
-        ReconciliationBreakQueueItem? rebuilt = null;
-        foreach (var auditEvent in history.OrderBy(static entry => entry.Sequence).ThenBy(static entry => entry.OccurredAt))
-        {
-            if (string.Equals(auditEvent.EventType, "CaseDeleted", StringComparison.Ordinal))
-            {
-                rebuilt = null;
-                continue;
-            }
-            if (string.IsNullOrWhiteSpace(auditEvent.AfterPayload))
-            {
-                continue;
-            }
-
-            rebuilt = JsonSerializer.Deserialize<ReconciliationBreakQueueItem>(auditEvent.AfterPayload, _jsonOptions)
-                ?? throw new InvalidDataException(
-                    $"Reconciliation audit event '{auditEvent.EventId}' retained a null case snapshot.");
-        }
-
-        return rebuilt;
-    }
-
-    public async Task<ReconciliationBreakQueueItem?> RebuildSnapshotFromAuditAsync(
-        ReconciliationBreakQueueScope scope,
-        string breakId,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        var history = await GetAuditHistoryAsync(scope, breakId, ct).ConfigureAwait(false);
-        ReconciliationBreakQueueItem? rebuilt = null;
-        foreach (var auditEvent in history.OrderBy(static entry => entry.Sequence).ThenBy(static entry => entry.OccurredAt))
-        {
-            if (string.Equals(auditEvent.EventType, "CaseDeleted", StringComparison.Ordinal))
-            {
-                rebuilt = null;
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(auditEvent.AfterPayload))
-            {
-                continue;
-            }
-
-            var candidate = JsonSerializer.Deserialize<ReconciliationBreakQueueItem>(auditEvent.AfterPayload, _jsonOptions)
-                ?? throw new InvalidDataException(
-                    $"Reconciliation audit event '{auditEvent.EventId}' retained a null case snapshot.");
-            if (!scope.Owns(candidate))
-            {
-                return null;
-            }
-
-            rebuilt = candidate;
-        }
-
-        return rebuilt;
-    }
-
 }

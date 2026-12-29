@@ -523,6 +523,267 @@
       "sha256": "57b6128e514c884ac5bb41e5dcf667d38a241c36050b93e0a43c7572dedb3079"
     },
     {
+      "filename": "059_security_events_append_only_guard.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 59,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/059_security_events_append_only_guard.sql",
+      "schema": "security_master",
+      "sha256": "6ed00758a230f41d82245bde181a21d3b7b58bf74e6b624dfc6e661aca409a9f"
+    },
+    {
+      "filename": "060_security_master_revision_field_base.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 60,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/060_security_master_revision_field_base.sql",
+      "schema": "security_master",
+      "sha256": "eb76340fbeaec8bc84fdbe85e9d3754f4c6525315cf4d990e38b832b7b8ffe25"
+    },
+    {
+      "filename": "062_security_master_identifier_revisions.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 62,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/062_security_master_identifier_revisions.sql",
+      "schema": "security_master",
+      "sha256": "854966c2dac0552255eb40a0db4776c6c1fb50f1b4050bef9777d0630a800862"
+    },
+    {
+      "filename": "064_custom_asset_profile_field_projection.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 64,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/064_custom_asset_profile_field_projection.sql",
+      "schema": "security_master",
+      "sha256": "3b66440592481b5d7743c7d37e52549dd0f9db1f046abf81db6a33ee94ffba2b"
+    },
+    {
+      "filename": "065_security_price_quotation_evidence.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 65,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/065_security_price_quotation_evidence.sql",
+      "schema": "security_master",
+      "sha256": "44d8a4092656b1287c5e60db0a18190e42ef915c76d78faab8bc670345ebca7b"
+    },
+    {
+      "filename": "066_corporate_action_cash_dividend_attestations.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 66,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/066_corporate_action_cash_dividend_attestations.sql",
+      "schema": "security_master",
+      "sha256": "b5f6dcb254945b0547fb40db6d12d96f10832182325d39784050aa5a524c69de"
+    },
+    {
+      "filename": "067_security_curve_rate_policy.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 67,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/067_security_curve_rate_policy.sql",
+      "schema": "security_master",
+      "sha256": "65ece037c876aafba9dbe039c3a21e8b7ae21737d5cc5b0c2a70a98c8bc12457"
+    },
+    {
+      "filename": "068_security_master_terms_format_backfill.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 68,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/068_security_master_terms_format_backfill.sql",
+      "schema": "security_master",
+      "sha256": "54feb10eaf23439837a00c7c0bea029ffe990101e185b95596e52d6d13a00091"
+    },
+    {
+      "filename": "069_security_revision_review_context.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 69,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/069_security_revision_review_context.sql",
+      "schema": "security_master",
+      "sha256": "1ffd0947e38c3e2a594a899667852af30e6a187a28c617e9dc8f8b002e658de6"
+    },
+    {
+      "filename": "070_rate_repair_governance.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 70,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_rate_repair_governance.sql",
+      "schema": "security_master",
+      "sha256": "84e2f3bd803420c98dbf6d2ef1317121e4841e01b5e49ae213535d6adb357872"
+    },
+    {
+      "filename": "071_otc_decimal_precision.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 71,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/071_otc_decimal_precision.sql",
+      "schema": "security_master",
+      "sha256": "22f2709179404dddeba75da4c29eeae65202b91ebb6054bd99eac9b7e2721c4c"
+    },
+    {
+      "filename": "072_security_master_conflict_policy_decision.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 72,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/072_security_master_conflict_policy_decision.sql",
+      "schema": "security_master",
+      "sha256": "a8365e7029b0fc78ed685ad79266491bc1deb654dd6988c930c71d28cffebc0e"
+    },
+    {
+      "filename": "073_security_master_held_amendments.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 73,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/073_security_master_held_amendments.sql",
+      "schema": "security_master",
+      "sha256": "921193f375200ac26fb07aaff5ec9907ced1ea24428f4d82eb2dcca4a1655401"
+    },
+    {
+      "filename": "074_corporate_actions_append_only_guard.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 74,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/074_corporate_actions_append_only_guard.sql",
+      "schema": "security_master",
+      "sha256": "61cb7940b7c893c84d968ba3923151b2e5c8296211fde8a15eb0c8cbb5fb2ab2"
+    },
+    {
+      "filename": "075_security_master_change_outbox.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 75,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/075_security_master_change_outbox.sql",
+      "schema": "security_master",
+      "sha256": "77980a29a604dbed15ef10f41a6616f8070a386a9fe823806a58d6b3e5ebf44b"
+    },
+    {
+      "filename": "076_security_master_redirects.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 76,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/076_security_master_redirects.sql",
+      "schema": "security_master",
+      "sha256": "1e7d6a2181a0d69961b46d93ac3ac4fe9818b301bfad297cb3a409806a87dc50"
+    },
+    {
+      "filename": "077_security_master_exception_cases.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 77,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/077_security_master_exception_cases.sql",
+      "schema": "security_master",
+      "sha256": "fcfbf1b74dd1ff35dde66cef8061e9841403702cc2f98ee8ae68c9d1c8b3f873"
+    },
+    {
+      "filename": "078_security_factor_observations.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 78,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/078_security_factor_observations.sql",
+      "schema": "security_master",
+      "sha256": "eb831d19c76512f1100b6de26fb8947bf56bcf4247b82ee34b2bfb9d70b0f3b5"
+    },
+    {
+      "filename": "079_security_aliases_security_id_index.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 79,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/079_security_aliases_security_id_index.sql",
+      "schema": "security_master",
+      "sha256": "b0a75d07b65529dc7f29d070ac8da432049ee97f6e14adf9ec92df5700dab4f6"
+    },
+    {
+      "filename": "080_otc_counterparty_entity_link.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 80,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/080_otc_counterparty_entity_link.sql",
+      "schema": "security_master",
+      "sha256": "2a04ec94d79ba6c34bc5621e0cff99ead6f441e680c781fede3d4b5e7f689a00"
+    },
+    {
+      "filename": "081_exact_term_projections.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 81,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_exact_term_projections.sql",
+      "schema": "security_master",
+      "sha256": "38a0d4f70464690550eb47681ced631e8cbe39707e289c7d28c1c16d7ca36e5a"
+    },
+    {
+      "filename": "082_duplicate_indexes.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 82,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/082_duplicate_indexes.sql",
+      "schema": "security_master",
+      "sha256": "1b92e27820675c4c2363d127588132722151d84b59e615883717dbc356e1ff97"
+    },
+    {
+      "filename": "083_security_cashflow_source_history.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 83,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/083_security_cashflow_source_history.sql",
+      "schema": "security_master",
+      "sha256": "e079af3e39354e71da05bfd390c2c97d490a3be33bae58406ac2781d5a6ae219"
+    },
+    {
+      "filename": "084_security_raw_price_quote_currency.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 84,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/084_security_raw_price_quote_currency.sql",
+      "schema": "security_master",
+      "sha256": "8193e173d4325ee01b686f60c7e28de7cd14c0a8cef0505e8ad1ef9b3cff3f95"
+    },
+    {
+      "filename": "085_security_identity_claim_lookups.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 85,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/085_security_identity_claim_lookups.sql",
+      "schema": "security_master",
+      "sha256": "5bf0163d8c8eed52e4299f45316c72bdb4ddbf51966d3df4464cdd623e2a2a57"
+    },
+    {
+      "filename": "086_security_revision_candidate_decision.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 86,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/086_security_revision_candidate_decision.sql",
+      "schema": "security_master",
+      "sha256": "b39ce20af657b84952eddf061df0c8a2e26dfa1a1e467ee7144e78dcba42f835"
+    },
+    {
+      "filename": "087_security_import_approvals.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 87,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/087_security_import_approvals.sql",
+      "schema": "security_master",
+      "sha256": "f6d4f9ca36aaae46cc564d6c2bf3d4a1ca27c9f2b1c2de350396fdc2cf0b8067"
+    },
+    {
+      "filename": "088_identifier_change_withdrawal.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 88,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/088_identifier_change_withdrawal.sql",
+      "schema": "security_master",
+      "sha256": "e3e3409da9cd53282f344d972d368e215aea5e9292b8f47bb2ffa34b92b83df5"
+    },
+    {
+      "filename": "089_contract_series_lookup.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 89,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/089_contract_series_lookup.sql",
+      "schema": "security_master",
+      "sha256": "164da760864a021d4af2406d7510fa1cf528f6938398de19c854185b021fb634"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -631,6 +892,87 @@
       "sha256": "ecf4860c90bdc362b06f70b1c7a7f33779174d35e04ba83d337e5963d30ff506"
     },
     {
+      "filename": "010_direct_lending_excess_payment_balances.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/010_direct_lending_excess_payment_balances.sql",
+      "schema": "security_master",
+      "sha256": "76df552080e6800a943811ca1c970880710a1383601affce5151a040a55f4328"
+    },
+    {
+      "filename": "011_direct_lending_pik_capitalization_and_rate_resets.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/011_direct_lending_pik_capitalization_and_rate_resets.sql",
+      "schema": "security_master",
+      "sha256": "a6c0e3895e65dfaa480f5bd5ac360a926f73b8499d9a1e6144f4f767e1b3002c"
+    },
+    {
+      "filename": "012_direct_lending_reconciliation_evidence.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/012_direct_lending_reconciliation_evidence.sql",
+      "schema": "security_master",
+      "sha256": "3d65860ddb7c6afa7a8235685fd386aa99ca0c29baf451ef6eaf599a5b5b8151"
+    },
+    {
+      "filename": "013_servicer_remittance_identity.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/013_servicer_remittance_identity.sql",
+      "schema": "security_master",
+      "sha256": "922a255215ea4bf2c764b8accb48edeba7bd13cfa796defed44195325a81e175"
+    },
+    {
+      "filename": "014_loan_event_position_sequence.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/014_loan_event_position_sequence.sql",
+      "schema": "security_master",
+      "sha256": "12622222213e6f52c5c1eb2474dac4e915f9df2bc0d97722d559aa9d19144996"
+    },
+    {
+      "filename": "015_duplicate_indexes.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/015_duplicate_indexes.sql",
+      "schema": "security_master",
+      "sha256": "82810cb5c242cfcdba842427d5ff7bf4b783c2531d15f3d83d8209a2f6d6964f"
+    },
+    {
+      "filename": "016_loan_event_guard.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/016_loan_event_guard.sql",
+      "schema": "security_master",
+      "sha256": "743a3735f7ed4e538fea10ccb0dd10729d443cf6d402326a5ac2aa4f3ebd1aa7"
+    },
+    {
+      "filename": "017_lending_code_checks.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/017_lending_code_checks.sql",
+      "schema": "security_master",
+      "sha256": "814d88dae7a6566084317a2468a8fe06f6f61367ce16b52ee622df50c41a3d26"
+    },
+    {
+      "filename": "018_contractual_accrual_totals.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/018_contractual_accrual_totals.sql",
+      "schema": "security_master",
+      "sha256": "db011b6f19757de54a58318cf2d2915c9998b0e286a8f6cab4506d969a37ffec"
+    },
+    {
       "filename": "001_asset_operations.sql",
       "immutable": true,
       "migration_set_id": "asset-operations",
@@ -683,6 +1025,24 @@
       "path": "src/Meridian.Storage/AssetOperations/Migrations/006_asset_operations_write_events_truncate_guard.sql",
       "schema": "asset_operations",
       "sha256": "c060fdf1addb5beff7233fab983af254a3f08bc7f36bc34823a3497a0e5a9080"
+    },
+    {
+      "filename": "007_position_projection_lineage_history.sql",
+      "immutable": true,
+      "migration_set_id": "asset-operations",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/AssetOperations/Migrations/007_position_projection_lineage_history.sql",
+      "schema": "asset_operations",
+      "sha256": "f4d79bc0adef3b9d06b75c3f857874001747612040401255b7ada1a9d4d14283"
+    },
+    {
+      "filename": "008_asset_accounting_event_security_revision.sql",
+      "immutable": true,
+      "migration_set_id": "asset-operations",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/AssetOperations/Migrations/008_asset_accounting_event_security_revision.sql",
+      "schema": "asset_operations",
+      "sha256": "b03e57b9b4d074db77ada7050b1716790ab87db1fff5a55c6bb75fd5b8c3df7c"
     },
     {
       "filename": "V_ledger_001__journal_entries.sql",
@@ -1117,6 +1477,420 @@
       "sha256": "b9c89bdcb138c7de59d9b2e89e2f504a1be8d5102a31378796bbce7b59e8c32a"
     },
     {
+      "filename": "V_ledger_054__private_capital_authority.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_054__private_capital_authority.sql",
+      "schema": "ledger",
+      "sha256": "ffd9c31c13791ac9f7e2c36f3b9f81d1c80cbc5ec81a13571a9eb2e9d310ee5b"
+    },
+    {
+      "filename": "V_ledger_055__bond_coupon_recognition.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_055__bond_coupon_recognition.sql",
+      "schema": "ledger",
+      "sha256": "0805f0d84b7e11dd086e8a93e08417307c8e831611538edf61ddcc4af13e1c57"
+    },
+    {
+      "filename": "V_ledger_057__intercompany_account_bindings.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_057__intercompany_account_bindings.sql",
+      "schema": "ledger",
+      "sha256": "e8ecb1964ba1911f45eb9eedb3ab4c752772c13c70242e178a59ea6b3c64ce1e"
+    },
+    {
+      "filename": "V_ledger_061__entity_controls.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_061__entity_controls.sql",
+      "schema": "ledger",
+      "sha256": "bf08dbea4288567bd212d74b73233d1a29ad8ca9ae00cab2f141a107d577dc98"
+    },
+    {
+      "filename": "V_ledger_062__intercompany_proposals.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_062__intercompany_proposals.sql",
+      "schema": "ledger",
+      "sha256": "8d4df8b672fa020e741666fd4161e16d9d03af17ab83d6b0ec6c83dc3ce0d8fa"
+    },
+    {
+      "filename": "V_ledger_063__consolidation_fx_rate_sets.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_063__consolidation_fx_rate_sets.sql",
+      "schema": "ledger",
+      "sha256": "a8124dc3c63cdd82cd56246dabedba4448b90f4b57d5ee657243dc6515e3e6d8"
+    },
+    {
+      "filename": "V_ledger_064__legacy_intercompany_attribution.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_064__legacy_intercompany_attribution.sql",
+      "schema": "ledger",
+      "sha256": "9eff6a0938b47bec5a24c0797e625ea4e78cc6e23974c9e0c21a0f43711eca2b"
+    },
+    {
+      "filename": "V_ledger_065__consolidation_transitions.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_065__consolidation_transitions.sql",
+      "schema": "ledger",
+      "sha256": "f55f7aec08801a089a8e7ba44ed53650a94acad2316f4030d9e60211bd9f5f67"
+    },
+    {
+      "filename": "V_ledger_066__dedicated_consolidation_book_slots.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_066__dedicated_consolidation_book_slots.sql",
+      "schema": "ledger",
+      "sha256": "43fd9e796769b39a3f0661a30803d988920848acf5cb768cd7e48b954ad9a95d"
+    },
+    {
+      "filename": "V_ledger_067__period_balance_checkpoints.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_067__period_balance_checkpoints.sql",
+      "schema": "ledger",
+      "sha256": "90849042c6bf0b6f2ee2a1adbe8aff5951cc7faa41485a4ee9804a449b63b47f"
+    },
+    {
+      "filename": "V_ledger_068__period_close_snapshots.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_068__period_close_snapshots.sql",
+      "schema": "ledger",
+      "sha256": "9d08de1400940d2e67d1e31a76f623f76877193886209a4e724b5ab8cb07ca77"
+    },
+    {
+      "filename": "V_ledger_069__automated_posting_grants.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_069__automated_posting_grants.sql",
+      "schema": "ledger",
+      "sha256": "86aa3ca2e76b04ba1bfdc7001c5e55192dd6aba1a93b2229961241fe3a0d1469"
+    },
+    {
+      "filename": "V_ledger_070__automatic_policy_snapshot.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_070__automatic_policy_snapshot.sql",
+      "schema": "ledger",
+      "sha256": "a7918bb90763038f2c802f2bd639bc9d11c4aea60be8846143d97ba105df211d"
+    },
+    {
+      "filename": "V_ledger_071__fee_economic_identity.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_071__fee_economic_identity.sql",
+      "schema": "ledger",
+      "sha256": "d49f06f0e9e62cab5dc0d78e1b8b2d7a95926c5071334ae601ec49617c2c93a6"
+    },
+    {
+      "filename": "V_ledger_072__onboarding_workspaces.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_072__onboarding_workspaces.sql",
+      "schema": "ledger",
+      "sha256": "720f57be8f8ac59f1ca7c5dc4466adeae5f7c1ad8004e125da5fb3e723aee72b"
+    },
+    {
+      "filename": "V_ledger_073__intercompany_balance_confirmations.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_073__intercompany_balance_confirmations.sql",
+      "schema": "ledger",
+      "sha256": "9305e1acd0d4f9042339a16a40189f9f7c2a86f01e75b51a057011c709f17daf"
+    },
+    {
+      "filename": "V_ledger_074__recurring_journal_state.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_074__recurring_journal_state.sql",
+      "schema": "ledger",
+      "sha256": "9aa86de3db9ff19067d68bc714646c4df3baf0f101b1fbd74f39b82d68a4fa2e"
+    },
+    {
+      "filename": "V_ledger_075__journal_execution_lineage_indexes.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_075__journal_execution_lineage_indexes.sql",
+      "schema": "ledger",
+      "sha256": "7b4104398f58c0eb2f5488f2794b7b3d4c79b610b598483e826f24715a119875"
+    },
+    {
+      "filename": "V_ledger_076__intercompany_accrual_schedules.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_076__intercompany_accrual_schedules.sql",
+      "schema": "ledger",
+      "sha256": "7b6218194f4da89e0e8cf250e4550a06a682345a9dc364f3e5f52349610c0617"
+    },
+    {
+      "filename": "V_ledger_077__manual_journal_entry_drafts.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_077__manual_journal_entry_drafts.sql",
+      "schema": "ledger",
+      "sha256": "ccfdb826d9d13a6e1704d2fb385681f921eb6718a507c685582ef220b587ca40"
+    },
+    {
+      "filename": "V_ledger_078__intercompany_confirmation_close_policies.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_078__intercompany_confirmation_close_policies.sql",
+      "schema": "ledger",
+      "sha256": "1065f84b9843a822cc60ba5211727ad193ce128ca0c0715972f883263b609224"
+    },
+    {
+      "filename": "V_ledger_079__chart_codes_and_journal_memos.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_079__chart_codes_and_journal_memos.sql",
+      "schema": "ledger",
+      "sha256": "7993e3eda307955cc8284a85baae2dd80fc1904eff8f8f7963123937f135346e"
+    },
+    {
+      "filename": "V_ledger_080__fiscal_year_close_receipts.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_080__fiscal_year_close_receipts.sql",
+      "schema": "ledger",
+      "sha256": "1525d65283188ed4c99bbb41fc85b5dbfe6b03affa726acf3b464e2542290ae0"
+    },
+    {
+      "filename": "V_ledger_081__book_fx_settlement_receipts.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_081__book_fx_settlement_receipts.sql",
+      "schema": "ledger",
+      "sha256": "ed82952bf9c5f7f3276b59788a9f9f7b18c3bf6217e0f2badf83397dc1d1daa6"
+    },
+    {
+      "filename": "V_ledger_082__external_gl_posting.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_082__external_gl_posting.sql",
+      "schema": "ledger",
+      "sha256": "507b6512c2c48c05793fdae97ebcaf6c4ab46d705e33d7ea06c29a70d5d118a1"
+    },
+    {
+      "filename": "V_ledger_083__external_gl_evidence_truncate_guards.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_083__external_gl_evidence_truncate_guards.sql",
+      "schema": "ledger",
+      "sha256": "0ef40a4b577ae19b1c5c32e4eff5cf73d7e4a6fa11fa8412e9d6ef4b13fa0022"
+    },
+    {
+      "filename": "V_ledger_084__security_revision_workflow_scope.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_084__security_revision_workflow_scope.sql",
+      "schema": "ledger",
+      "sha256": "e8837484c7ea4a52d39f8d6967aadf1deac7baa7fb5075ef0ff3450e116cc358"
+    },
+    {
+      "filename": "V_ledger_085__security_id_account_keys.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_085__security_id_account_keys.sql",
+      "schema": "ledger",
+      "sha256": "c466e6203ca4bceeeb1a2f74c3b88c701d69be18d7c7859d8a3e673f27189dc7"
+    },
+    {
+      "filename": "V_ledger_086__tax_lot_account_rekey.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_086__tax_lot_account_rekey.sql",
+      "schema": "ledger",
+      "sha256": "5f7aabf163d44d18b85ff4cf6a0e875d81ab4073ed7191edf7dfac7789f0e863"
+    },
+    {
+      "filename": "V_ledger_087__intercompany_confirmation_party_companies.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql",
+      "schema": "ledger",
+      "sha256": "c769ecfb59fa17921b5e641ff86e3263ab70128d460926795a62e747cc3e9044"
+    },
+    {
+      "filename": "V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "schema": "ledger",
+      "sha256": "b11d5ff8571f6020aab1cebd1638aa57fc1abc9bacb9ad5d0bbe8f9179ee4757"
+    },
+    {
+      "filename": "V_ledger_089__private_capital_commitment_approval_review.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_089__private_capital_commitment_approval_review.sql",
+      "schema": "ledger",
+      "sha256": "866aa5b5a161fd682639357326ee6fba8ef4663ae962bbc33a901ed9d74cfd36"
+    },
+    {
+      "filename": "V_ledger_090__accounting_configuration_revisions.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_090__accounting_configuration_revisions.sql",
+      "schema": "ledger",
+      "sha256": "61b4a37e6b873555bb065a5529dd22823a0cbfbeea6bffd029f10ef8be6ebd69"
+    },
+    {
+      "filename": "V_ledger_091__ledger_book_identity_revisions.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_091__ledger_book_identity_revisions.sql",
+      "schema": "ledger",
+      "sha256": "63c9c9a2518c0cf5b3aa31ba194d68146276c6c3cc9bd2ae7376370b43b6dec2"
+    },
+    {
+      "filename": "V_ledger_092__ledger_book_policy_effective_dates.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_092__ledger_book_policy_effective_dates.sql",
+      "schema": "ledger",
+      "sha256": "784610909cf738a5e0cf2a45d4215081c49ce5b7714efd058ae149a59c568484"
+    },
+    {
+      "filename": "V_ledger_093__ledger_book_event_recognition_declarations.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_093__ledger_book_event_recognition_declarations.sql",
+      "schema": "ledger",
+      "sha256": "e8861c0b7c08c123d5e84f839a35f785db5904cc5fb72fff8ff3da04fead00e0"
+    },
+    {
+      "filename": "V_ledger_094__intercompany_settlement_instructions.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_094__intercompany_settlement_instructions.sql",
+      "schema": "ledger",
+      "sha256": "fc80004c0e4303e07d143b57fda987ca26d841903303c83211fddfe55cf82221"
+    },
+    {
+      "filename": "V_ledger_095__consolidation_v5_book_slots.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_095__consolidation_v5_book_slots.sql",
+      "schema": "ledger",
+      "sha256": "09a3d3a0a2c2553b235b4173d528285fe95f1df27c0496e1d71e3b49c384ec70"
+    },
+    {
+      "filename": "V_ledger_097__duplicate_index.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_097__duplicate_index.sql",
+      "schema": "ledger",
+      "sha256": "926bbf44acdc00c58565fb3a94f5823c0ee9261f525d3c2e4fd04114edf32eb9"
+    },
+    {
+      "filename": "V_ledger_098__ledger_audit_checks.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_098__ledger_audit_checks.sql",
+      "schema": "ledger",
+      "sha256": "e0848187b44fe82895bfac1bb218ead26e555e9762ca87f2c740876959543056"
+    },
+    {
+      "filename": "V_ledger_099__disposal_proceeds_decimals.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_099__disposal_proceeds_decimals.sql",
+      "schema": "ledger",
+      "sha256": "fc9afcb73dac03e0bd4c4dfb126ab4e02b80e4165593c866e8656ce290cf31af"
+    },
+    {
+      "filename": "V_ledger_100__ledger_history_guard.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_100__ledger_history_guard.sql",
+      "schema": "ledger",
+      "sha256": "009941bbe70431af2b1d686b1c6de54b92d405b2dca020941895389db3297be3"
+    },
+    {
+      "filename": "V_ledger_101__journal_balance_once.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_101__journal_balance_once.sql",
+      "schema": "ledger",
+      "sha256": "4907075051543b6c52c9f88f040d6b119f1f3d7c4231758acd2c14894297fabe"
+    },
+    {
+      "filename": "V_ledger_102__statement_accounting_decisions.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_102__statement_accounting_decisions.sql",
+      "schema": "ledger",
+      "sha256": "64ea024c0bf80a888cee1e6cbd427fe7bd190efff1b8b836276fe1aa3a8986bc"
+    },
+    {
+      "filename": "V_ledger_103__book_currency_integrity.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_103__book_currency_integrity.sql",
+      "schema": "ledger",
+      "sha256": "25f70dd70d14435a47957ac342367e39e6402d7f23a45cb489966d0f2b217632"
+    },
+    {
+      "filename": "V_ledger_104__normalized_posting_identity.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_104__normalized_posting_identity.sql",
+      "schema": "ledger",
+      "sha256": "e0ee74ec124f989145e4cf4596feb121e51f9d80dd2e1837f244998abc31f803"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -1160,6 +1934,51 @@
       "path": "src/Meridian.Storage/FundStructure/Migrations/005_tenant_backfill_receipts.sql",
       "schema": "fund_structure",
       "sha256": "3855a01189025fdd047b6cd4270de1cb6dd67a24502ac4e2475b9d58a479ae30"
+    },
+    {
+      "filename": "006_intercompany_agreements.sql",
+      "immutable": true,
+      "migration_set_id": "fund-structure",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundStructure/Migrations/006_intercompany_agreements.sql",
+      "schema": "fund_structure",
+      "sha256": "61fa511ef5c478c4828c521dc3850de05203afe078da24a93969176929784b60"
+    },
+    {
+      "filename": "007_entity_lifecycle.sql",
+      "immutable": true,
+      "migration_set_id": "fund-structure",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundStructure/Migrations/007_entity_lifecycle.sql",
+      "schema": "fund_structure",
+      "sha256": "f2f5fcd7434d7d0abb9ce143844fec07b720f634d04ebca522a66cd0416d70fa"
+    },
+    {
+      "filename": "008_intercompany_accounting_arrangements.sql",
+      "immutable": true,
+      "migration_set_id": "fund-structure",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundStructure/Migrations/008_intercompany_accounting_arrangements.sql",
+      "schema": "fund_structure",
+      "sha256": "1e740f559da78d0e04311b42baf60923189824ec45c977382cf2676cfee475ef"
+    },
+    {
+      "filename": "009_intercompany_rate_fixings.sql",
+      "immutable": true,
+      "migration_set_id": "fund-structure",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundStructure/Migrations/009_intercompany_rate_fixings.sql",
+      "schema": "fund_structure",
+      "sha256": "7fe2953738b221fba55970204a6b9137370bfe499eb7ae55dfd84a2219a4d91c"
+    },
+    {
+      "filename": "010_entity_master_links.sql",
+      "immutable": true,
+      "migration_set_id": "fund-structure",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundStructure/Migrations/010_entity_master_links.sql",
+      "schema": "fund_structure",
+      "sha256": "be725308a1b3c5aad9e836bda97e10e359be1a501047f3462a7b532456a6a8df"
     },
     {
       "filename": "001_fund_accounts.sql",
@@ -1234,6 +2053,150 @@
       "sha256": "4fc0e5464b31d9a5a068f7f8b0114001a25e72848e1ec185f3deb7930e0f48f4"
     },
     {
+      "filename": "009_custodian_snapshot_authority.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/009_custodian_snapshot_authority.sql",
+      "schema": "fund_accounts",
+      "sha256": "45207b1ce0f3618d05aa953a1cf117fc8c60df055d549d06500143b973b329e0"
+    },
+    {
+      "filename": "010_private_capital_records.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/010_private_capital_records.sql",
+      "schema": "fund_accounts",
+      "sha256": "31a9d472b7e4764219971282da4437974db73cfa1dc72e412d5dcd765d945f6d"
+    },
+    {
+      "filename": "011_bank_feed_delivery_receipts.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/011_bank_feed_delivery_receipts.sql",
+      "schema": "fund_accounts",
+      "sha256": "ed1e2014b5279d409f77793a30db08e5c712369b303ebd5ddd498f076aecd0b6"
+    },
+    {
+      "filename": "012_financial_sync_runs.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/012_financial_sync_runs.sql",
+      "schema": "fund_accounts",
+      "sha256": "6bd2b30fdc339a1fee477a7fa4281831dea170ce3a2b4b63335bde9af82b240e"
+    },
+    {
+      "filename": "013_financial_source_revisions.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/013_financial_source_revisions.sql",
+      "schema": "fund_accounts",
+      "sha256": "1823257d390a8fe6e158d18e824931f10505a87ed003c235366e9f75fd759c98"
+    },
+    {
+      "filename": "014_financial_import_controls.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/014_financial_import_controls.sql",
+      "schema": "fund_accounts",
+      "sha256": "abd2685a8a7140bb5a495794bf41a84d94b282630350a5d017f90960b1f0e9a4"
+    },
+    {
+      "filename": "015_financial_sync_publication.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/015_financial_sync_publication.sql",
+      "schema": "fund_accounts",
+      "sha256": "eba12bd82d96afba4fb239b20d72e4fa1c5d2b5f92a1a3fe2a019a73cfc8601e"
+    },
+    {
+      "filename": "016_financial_sync_recovery.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/016_financial_sync_recovery.sql",
+      "schema": "fund_accounts",
+      "sha256": "d5dcbcdc0bf9368f0d00ad85733aeb9e8796cfed523bb7498c116519d5823f22"
+    },
+    {
+      "filename": "017_financial_sync_catalog.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/017_financial_sync_catalog.sql",
+      "schema": "fund_accounts",
+      "sha256": "7468b56ba45855425e34a3f8b7a14e1aad3075ca1abf766a81842eed362b22a9"
+    },
+    {
+      "filename": "018_financial_activity_dispatch.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/018_financial_activity_dispatch.sql",
+      "schema": "fund_accounts",
+      "sha256": "23bb3ca2c0869fa1cabc498f84cd98caaab5e905f6226f3e0455c850fb3d0d76"
+    },
+    {
+      "filename": "019_bank_statement_publication.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/019_bank_statement_publication.sql",
+      "schema": "fund_accounts",
+      "sha256": "3b15e40cf0354caa54383ae98a43f8bdfb1553f0cf4a330da2326ee5182164fb"
+    },
+    {
+      "filename": "020_bank_balance_reassessment.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/020_bank_balance_reassessment.sql",
+      "schema": "fund_accounts",
+      "sha256": "99c9595ffeb6fc0c653b7fac0d33b72674e7b1b56ea7a1bd465ab2f1212c2a42"
+    },
+    {
+      "filename": "021_balance_observation_times.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/021_balance_observation_times.sql",
+      "schema": "fund_accounts",
+      "sha256": "2b6d380f5e44c53a9ed279fdb98e83b9fff2713af632b58bd8dad7e1b49cfd78"
+    },
+    {
+      "filename": "022_bank_statement_line_batch_index.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/022_bank_statement_line_batch_index.sql",
+      "schema": "fund_accounts",
+      "sha256": "4ec784987c93c7f4998e0ab6e8a028554bbdca47f10f987e33ef8d23f9c17563"
+    },
+    {
+      "filename": "023_balance_snapshot_amounts.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/023_balance_snapshot_amounts.sql",
+      "schema": "fund_accounts",
+      "sha256": "7a5c716fdd2d98699220c6d31fedd46a8171e0c060e69fd660adfa90e7c5ce86"
+    },
+    {
+      "filename": "024_exact_balance_reads.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/024_exact_balance_reads.sql",
+      "schema": "fund_accounts",
+      "sha256": "b82c81c08e49b4993d26083a9d6ec2666149473a1f704b1c6cfd3ebbf1c0fa31"
+    },
+    {
       "filename": "001_banking.sql",
       "immutable": true,
       "migration_set_id": "banking",
@@ -1259,6 +2222,69 @@
       "path": "src/Meridian.Storage/Banking/Migrations/003_payment_intent_integrity.sql",
       "schema": "banking",
       "sha256": "b6be816522f0070d1b7da2ddb59f573d4bfa6c3ab431f33eb709d1c61ef964f0"
+    },
+    {
+      "filename": "004_payment_book_binding.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/004_payment_book_binding.sql",
+      "schema": "banking",
+      "sha256": "216a9cb9f6d9aa02b363bb6f47e4d51d711a28ab9c96b96003b9c40a328a3751"
+    },
+    {
+      "filename": "005_payment_initiated_by.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/005_payment_initiated_by.sql",
+      "schema": "banking",
+      "sha256": "b61a078141d357c563757461e1419c474e2c72913880214ae83c95703af2f51b"
+    },
+    {
+      "filename": "006_payment_transfer_terms.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/006_payment_transfer_terms.sql",
+      "schema": "banking",
+      "sha256": "e923b744a59043c3fbe22d0b08e4dd24b749d3dd7fbbe2bb1de1f1c61ec16ae1"
+    },
+    {
+      "filename": "007_payment_request_key.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/007_payment_request_key.sql",
+      "schema": "banking",
+      "sha256": "848f3acc85df2b4cfe7c89cbf2b41cfc5b132fce2bb92672ca9dee7802729aa0"
+    },
+    {
+      "filename": "008_payment_amount_positive.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/008_payment_amount_positive.sql",
+      "schema": "banking",
+      "sha256": "56aab8c1b10797483f1efaf883441a844edbb279e8aac4aecf59ef2b29ed9f63"
+    },
+    {
+      "filename": "009_bank_transaction_guard.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/009_bank_transaction_guard.sql",
+      "schema": "banking",
+      "sha256": "c90b08327d7559bc0cc1906df5ea9b3b7daff8ab45cffd9780eb9d6ba968c7e5"
+    },
+    {
+      "filename": "010_payment_company_scope.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/010_payment_company_scope.sql",
+      "schema": "banking",
+      "sha256": "dcf0480a5d7fd9ac8341f6e428879009f9fc6631a4c52a2fa56a8c05d3bfdaa3"
     },
     {
       "filename": "001_money_market.sql",
@@ -1387,6 +2413,42 @@
       "sha256": "d263b7c9ebb519957950ff2a8f5a1826f003fc64a020ba00ad0a4a3d09e2a02e"
     },
     {
+      "filename": "014_duplicate_indexes.sql",
+      "immutable": true,
+      "migration_set_id": "reporting",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reporting/Migrations/014_duplicate_indexes.sql",
+      "schema": "reporting",
+      "sha256": "55cbf37bf3dd7c27a2b3b194210e31a2a51c824685bb90bb404f853779c5c051"
+    },
+    {
+      "filename": "015_reporting_financial_dependencies.sql",
+      "immutable": true,
+      "migration_set_id": "reporting",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reporting/Migrations/015_reporting_financial_dependencies.sql",
+      "schema": "reporting",
+      "sha256": "bd5cd450a2ed1937aa4abec517343a4326770cf789c9608889b288e26df8af4a"
+    },
+    {
+      "filename": "016_reporting_financial_impact_register.sql",
+      "immutable": true,
+      "migration_set_id": "reporting",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reporting/Migrations/016_reporting_financial_impact_register.sql",
+      "schema": "reporting",
+      "sha256": "debad08ccd3f4a5f3b7ad2bad7f61c3d12873ffd82176cf873ac07158cb52dd0"
+    },
+    {
+      "filename": "017_reporting_reader_isolation.sql",
+      "immutable": true,
+      "migration_set_id": "reporting",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reporting/Migrations/017_reporting_reader_isolation.sql",
+      "schema": "reporting",
+      "sha256": "8e4b21a68ec1951079866866baef80a7e0d8e5a796f859c30ebc4d2bb8ce77d7"
+    },
+    {
       "filename": "001_user_access_assignment.sql",
       "immutable": true,
       "migration_set_id": "identity-access",
@@ -1394,10 +2456,54 @@
       "path": "src/Meridian.Identity/Migrations/001_user_access_assignment.sql",
       "schema": "identity_access",
       "sha256": "58c0dcf87ba23c702f97f102778f3f8ff09b0e5c910a4e892f46157e43f2ce37"
+    },
+    {
+      "filename": "002_assignment_service_boundary.sql",
+      "immutable": true,
+      "migration_set_id": "identity-access",
+      "ordinal": null,
+      "path": "src/Meridian.Identity/Migrations/002_assignment_service_boundary.sql",
+      "schema": "identity_access",
+      "sha256": "a284808b32e7aa6ecb842e8892e9d6e9d78451702038103d224c7886378333fd"
+    },
+    {
+      "filename": "001_operator_triage.sql",
+      "immutable": true,
+      "migration_set_id": "operator-triage",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Workstation/Migrations/001_operator_triage.sql",
+      "schema": "operator_triage",
+      "sha256": "45827327de6385564826a009bdfe7037fbd62b9d4f0ad9dd56b76dce11cad600"
+    },
+    {
+      "filename": "001_reconciliation_break_queue.sql",
+      "immutable": true,
+      "migration_set_id": "reconciliation-casework",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reconciliation/Migrations/001_reconciliation_break_queue.sql",
+      "schema": "reconciliation_casework",
+      "sha256": "5c067c2941adecc3d91950a5062f016618ccf5646773a0a6af6c494d5224ce9d"
+    },
+    {
+      "filename": "002_financial_import_batches.sql",
+      "immutable": true,
+      "migration_set_id": "reconciliation-casework",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reconciliation/Migrations/002_financial_import_batches.sql",
+      "schema": "reconciliation_casework",
+      "sha256": "2e24112131a05ac093751a4044d0a6480a5229aa72702f81ced76b0b144fc0be"
+    },
+    {
+      "filename": "001_entity_master.sql",
+      "immutable": true,
+      "migration_set_id": "entity-master",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/EntityMaster/Migrations/001_entity_master.sql",
+      "schema": "entity_master",
+      "sha256": "629cf24e0dcf5607df9043491a9cada4fa6fcb1bd09666afaa6ba9c5e270c7c7"
     }
   ],
   "findings": [],
-  "fingerprint": "c4b3ae17df99f23c67e100768a3c435d518b103db1b6a3ebd1875991ecce904c",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -1477,7 +2583,7 @@
       ],
       "directory": "src/Meridian.Storage/Ledger/Migrations",
       "display_name": "Ledger and Operations Continuity",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "ledger",
       "immutable": true,
@@ -1631,15 +2737,78 @@
       "quote_schema": true,
       "schema": "identity_access",
       "track_ordinals": false
+    },
+    {
+      "connection_variables": [
+        "MERIDIAN_OPERATOR_TRIAGE_CONNECTION_STRING",
+        "MERIDIAN_OPERATOR_TRIAGE_SCHEMA",
+        "MERIDIAN_LEDGER_CONNECTION_STRING"
+      ],
+      "directory": "src/Meridian.Storage/Workstation/Migrations",
+      "display_name": "Operator Triage",
+      "drift_policy": "throw",
+      "glob": "*.sql",
+      "id": "operator-triage",
+      "immutable": true,
+      "ledger": {
+        "checksum_column": "checksum",
+        "checksum_required": false,
+        "key_column": "filename",
+        "ordinal_column": "ordinal",
+        "table": "operator_triage_schema_migrations"
+      },
+      "owner": "src/Meridian.Storage/Workstation",
+      "quote_schema": false,
+      "schema": "operator_triage",
+      "track_ordinals": false
+    },
+    {
+      "connection_variables": [
+        "MERIDIAN_RECONCILIATION_CONNECTION_STRING",
+        "MERIDIAN_RECONCILIATION_SCHEMA",
+        "MERIDIAN_LEDGER_CONNECTION_STRING"
+      ],
+      "directory": "src/Meridian.Storage/Reconciliation/Migrations",
+      "display_name": "Reconciliation Casework",
+      "drift_policy": "throw",
+      "glob": "*.sql",
+      "id": "reconciliation-casework",
+      "immutable": true,
+      "ledger": {
+        "checksum_column": "checksum",
+        "checksum_required": false,
+        "key_column": "filename",
+        "ordinal_column": "ordinal",
+        "table": "reconciliation_casework_schema_migrations"
+      },
+      "owner": "src/Meridian.Strategies/Services",
+      "quote_schema": false,
+      "schema": "reconciliation_casework",
+      "track_ordinals": false
+    },
+    {
+      "connection_variables": [
+        "MERIDIAN_SECURITY_MASTER_CONNECTION_STRING"
+      ],
+      "directory": "src/Meridian.Storage/EntityMaster/Migrations",
+      "display_name": "Entity Master",
+      "drift_policy": "reapply",
+      "glob": "*.sql",
+      "id": "entity-master",
+      "immutable": true,
+      "ledger": {
+        "checksum_column": "checksum",
+        "checksum_required": false,
+        "key_column": "filename",
+        "ordinal_column": "ordinal",
+        "table": "entity_master_schema_migrations"
+      },
+      "owner": "src/Meridian.Storage/EntityMaster",
+      "quote_schema": false,
+      "schema": "entity_master",
+      "track_ordinals": false
     }
   ],
-  "summary": {
-    "errors": 0,
-    "files": 155,
-    "migration_sets": 10,
-    "waivers": 27,
-    "warnings": 0
-  },
   "waivers": [
     {
       "category": "destructive_changes",
@@ -1650,9 +2819,86 @@
     },
     {
       "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Banking/Migrations/009_bank_transaction_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (PostgresBankingIntegrityTests.BankTransaction_CanOnlyBeVoided) attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/DirectLending/Migrations/015_duplicate_indexes.sql",
+      "reason": "Requires human schema/storage review. Drops five indexes that 005_direct_lending_operations and 005_direct_lending_workflows both built under different names. Each dropped index has the same columns, order, uniqueness and filter as the one that stays, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/DirectLending/Migrations/016_loan_event_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (LoanEventGuardMigrationTests) attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/023_balance_snapshot_amounts.sql",
+      "reason": "Both TRUNCATE matches declare events for keep_snapshot_amounts and keep_snapshot_precision_exceptions. Their shared function raises SQLSTATE 55000 before any row removal. The migration contains no data removal statement. database/tests/balance_snapshot_upgrade.sql exercises the refusal against populated PostgreSQL.",
+      "review_after": "2027-06-28",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
       "path": "src/Meridian.Storage/FundStructure/Migrations/005_tenant_backfill_receipts.sql",
       "reason": "The lexical TRUNCATE match is a BEFORE TRUNCATE guard trigger that rejects deletion of immutable tenant-backfill receipts. This migration truncates no data; PostgreSQL regression coverage attempts truncation and verifies refusal with the receipt retained.",
       "review_after": "2027-03-22",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundStructure/Migrations/006_intercompany_agreements.sql",
+      "reason": "The lexical TRUNCATE matches declare BEFORE TRUNCATE rejection triggers that preserve immutable agreement snapshots, approved revisions, audit events and command receipts. The migration truncates no data. This follows fund-structure migration 005; PostgreSQL regression coverage attempts truncation and verifies refusal with retained history unchanged.",
+      "review_after": "2027-02-12",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundStructure/Migrations/007_entity_lifecycle.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new entity lifecycle revision and legacy-baseline tables. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundStructure/Migrations/008_intercompany_accounting_arrangements.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new accounting-arrangement event-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundStructure/Migrations/008_intercompany_accounting_arrangements.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new accounting-arrangement event history. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundStructure/Migrations/009_intercompany_rate_fixings.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new intercompany rate-fixing version-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows 008's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-17",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundStructure/Migrations/009_intercompany_rate_fixings.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany rate-fixing version history. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows 008 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-17",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundStructure/Migrations/010_entity_master_links.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new, append-only legal-entity master links and entity-master link proposals (ADR-033 stage 2). The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (EntityMasterLinkStoreTests) exercises the append-only stores. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows 009 and is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-24",
       "rule_id": "migration-truncate"
     },
     {
@@ -1741,6 +2987,265 @@
     },
     {
       "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_057__intercompany_account_bindings.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new account-binding revision-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_057__intercompany_account_bindings.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany account-binding revision history. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_061__entity_controls.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new book-control activation receipts and controlled-close authorizations. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_062__intercompany_proposals.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new proposal, counterpart-reservation, link and retry-history protection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_062__intercompany_proposals.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany proposal sources, counterpart reservations, proposal links and retry history. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_063__consolidation_fx_rate_sets.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new approved FX rate-set and book-configuration revisions. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_064__legacy_intercompany_attribution.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new legacy attribution receipt protection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_064__legacy_intercompany_attribution.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new approved legacy intercompany attribution receipts. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_065__consolidation_transitions.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new consolidation transition previews and approved cutover receipts. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_066__dedicated_consolidation_book_slots.sql",
+      "reason": "Functional, row-preserving index replacement: drops only ux_ledger_books_fund_node_basis and recreates it in the same migration transaction as a partial unique index. Ordinary source/entity and Fund/Primary books retain the existing per-fund/node/basis uniqueness; the sole exclusion is Fund/Primary books with one of the four exact consolidation-v1/w10-v1 through consolidation-v4/w10-v4 policy pairs. A second unique index preserves distinct normalized reporting-book names within that excluded population. Every row satisfying the old unique index also satisfies both new indexes on first apply. No table, column, book, journal, overlay or receipt is removed or rewritten. The shared PostgreSQL migration runner holds its advisory migration lock and transaction through replacement and migration-ledger recording; failed creation rolls back the drop. DDL can wait for ledger_books users and requires a reviewed operational window. After multiple approved reporting books exist, do not restore the old all-books index by deleting books or history: retain them and use a reviewed forward correction. Exact policy-pair creation validation and reviewed cutover routing remain independent application controls; this exception does not widen them.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_067__period_balance_checkpoints.sql",
+      "reason": "The lexical TRUNCATE matches declare BEFORE TRUNCATE rejection triggers on the immutable balance checkpoint tables; this migration executes no data truncation. Separate AI schema review confirmed this bounded exception. PostgreSQL regression coverage attempts update, delete and truncate on both tables, requires the guard SQLSTATE 55000, and verifies that retained rows and balances remain unchanged.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_069__automated_posting_grants.sql",
+      "reason": "Scoped schema review exception for automatic synthetic fill accounting: replaces only ledger_event_audit_events_subject_kind_check with a strict superset preserving journal and period and admitting automation-grant. The migration runner performs drop and replacement within one transaction; no rows, columns, audit events or immutability triggers are removed. Failure rolls back the original constraint. PostgreSQL tests verify existing audit coverage and actor-attributed grant activation/revocation. Independent human schema/storage review remains pending before production activation; never narrow this check while grant audit events exist.",
+      "review_after": "2027-02-14",
+      "rule_id": "migration-drop-table-member"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_073__intercompany_balance_confirmations.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new balance-confirmation version-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_073__intercompany_balance_confirmations.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new reciprocal intercompany balance confirmation versions. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-13",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_074__recurring_journal_state.sql",
+      "reason": "Authorized by the repository owner on 2026-11-17. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the retained recurring journal state (W10-JRNL-001); this migration executes no data truncation. Without it, a truncated table would read as unprovisioned and explicit re-initialization would start from empty state, reissuing occurrence claims and draft identities. PostgreSQL regression coverage attempts delete and truncate, requires the guard SQLSTATE 55000, and verifies the retained document is unchanged.",
+      "review_after": "2027-05-17",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_076__intercompany_accrual_schedules.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new intercompany accrual-schedule version-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-17",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_076__intercompany_accrual_schedules.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany accrual-schedule version history. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-17",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_077__manual_journal_entry_drafts.sql",
+      "reason": "The single DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named trigger on the same table, making the new completed manual-journal command-receipt protection reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protection. No table, column, row, retained receipt or draft is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031's drop-and-recreate idiom and does not authorize omission of the replacement trigger.",
+      "review_after": "2027-05-18",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_078__intercompany_confirmation_close_policies.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new intercompany confirmation close-policy version-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-18",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_078__intercompany_confirmation_close_policies.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany confirmation close-policy version history. They execute no TRUNCATE command and remove no table, column, row or retained fact. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows V_ledger_030 and V_ledger_031 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-18",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_083__external_gl_evidence_truncate_guards.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS immediately recreates the same named BEFORE TRUNCATE protection trigger on the same table. The migration runner applies this DDL under its transaction and advisory migration lock, so a failed recreation restores the preceding protections. No table, column, row, mapping revision, package, decision or receipt is removed. This exact path/rule exception follows V_ledger_030/V_ledger_031 and permits only the documented replacement guards, not omission of a replacement trigger.",
+      "review_after": "2027-05-21",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_083__external_gl_evidence_truncate_guards.sql",
+      "reason": "The lexical TRUNCATE matches are BEFORE TRUNCATE rejection-trigger declarations on immutable external-GL mapping revisions, posting packages, decisions and provider receipts. They call the existing mutation-refusal function and execute no data truncation. PostgreSQL regression coverage requires direct and cascading truncation to refuse while retaining the original approvals and permitting ordinary appended revisions. This exact path/rule exception preserves all UPDATE/DELETE protections and authorizes no data removal.",
+      "review_after": "2027-05-21",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_084__security_revision_workflow_scope.sql",
+      "reason": "Row-preserving replacement of only ux_operations_continuity_open_workflow: the same transaction recreates close-lane uniqueness for workflows whose purpose is absent or Close and adds canonical-UUID uniqueness for each Security Master revision subject. New checks reject unknown or explicit-null purposes and malformed subject authority; subject and owning scope are immutable. No table, column, workflow or audit row is deleted or rewritten. This SQL was authored as ordinal 073 in the unmerged security-pack change (#3603) and is renumbered unchanged to 084 because main later took 073 and then 083. On 2026-11-26 the renumbered file was applied through the migration runner on a disposable local PostgreSQL 16 database carrying ledger migrations 001-083, and the three SecurityRevisionWorkflowPostgresTests passed against it: missing purpose retains Close uniqueness while distinct revision subjects coexist; null, unknown and incomplete purposes are refused at the database boundary; a retained subject and its accounting scope cannot be rewritten. Apply through the existing transactional/advisory-lock runner with purpose-aware consumers; do not delete retained revision workflows to restore the former all-purpose index. This exact path/rule exception is technical review, not a claim of independent human approval or live rollout.",
+      "review_after": "2027-05-26",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_085__security_id_account_keys.sql",
+      "reason": "Authorized by the repository owner on 2026-11-25 (Security Master review F2: key ledger security accounts by SecurityId). Replaces only ux_tax_lots_book_account_lot, ix_tax_lots_book_account_open and ux_tax_lot_policies_book_account_effective with equivalents keyed on coalesce(account_security_id::text, symbol, '') so a SecurityId-keyed account is one identity across ticker renames. The replacement indexes are created in the same migration transaction; no rows, columns, constraints or triggers are removed, and legacy ticker-keyed rows keep the same uniqueness they had. Failure rolls back the original indexes.",
+      "review_after": "2027-02-25",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_086__tax_lot_account_rekey.sql",
+      "reason": "Authorized by the repository owner on 2026-11-25 (Security Master review F2 tax-lot re-key). Replaces ck_atomic_tax_lot_batch_kind, ck_tax_lot_mutations_kind, ck_tax_lot_mutations_quantities and ck_tax_lot_mutations_cost with strict supersets that admit the AccountRekey kind, and adds ck_atomic_tax_lot_account_rekey_instruction (drop-if-exists for idempotent reapply). Every existing kind keeps its exact prior predicate. The migration runner performs drop and replacement within one transaction; no rows, columns or immutability triggers are removed. Never narrow these checks while AccountRekey batches exist.",
+      "review_after": "2027-02-25",
+      "rule_id": "migration-drop-table-member"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new intercompany obligation horizon setting version-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_078's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-30",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany obligation horizon setting version history. They execute no TRUNCATE command and remove no table, column, row or retained fact. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal. This exact path/rule exception follows V_ledger_078 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-30",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_093__ledger_book_event_recognition_declarations.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, immutable ledger book event-recognition declarations. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (MultiBookLedgerPostgresTests.Declarations_AreImmutablePerPolicyVersion_AndAnEntityWithoutThemClosesAsBefore) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-14",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_094__intercompany_settlement_instructions.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only intercompany settlement records (ADR-039). The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (PostgresIntercompanySettlementStoreTests.RetainedRecordsCannotBeRewrittenInTheDatabase) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-24",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_095__consolidation_v5_book_slots.sql",
+      "reason": "Requires human schema/storage review. Functional, row-preserving index replacement following V_ledger_066: drops only ux_ledger_books_fund_node_basis and ux_ledger_books_consolidation_name and recreates both in the same migration transaction with one more excluded policy pair, consolidation-v5/w10-v5. Ordinary source/entity and Fund/Primary books keep their per-fund/node/basis uniqueness, and every existing row satisfies both new predicates. No table, column, book, journal, overlay or receipt is removed or rewritten; a failed creation rolls back the drop. PostgreSQL regression coverage: ConsolidationBookCreationTests.PartialUniqueIndexPermitsOnlyExactFundPrimaryConsolidationPolicyPairs. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-24",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_097__duplicate_index.sql",
+      "reason": "Requires human schema/storage review. Drops ix_legacy_intercompany_attribution_scope, which has the same columns, order and filter as an index that stays and that also enforces uniqueness, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_098__ledger_audit_checks.sql",
+      "reason": "Authorized by the repository owner on 2026-12-25 as V_ledger_096; renumbered before merging, with the same statements, because V_ledger_097 merged first. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only ledger audit check results. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. Emptying the table would erase a failed check and unblock posting. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.CheckResults_CannotBeRewritten) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_100__ledger_history_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.LedgerHistory_CannotBeRewritten) attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_102__statement_accounting_decisions.sql",
+      "reason": "The only TRUNCATE keyword is in the BEFORE UPDATE OR DELETE OR TRUNCATE trigger on the new statement_accounting_decisions table. The trigger raises an exception to protect immutable decisions and journal reservations. No statements remove records. AccountingRuleBookTests verifies that PostgreSQL refuses each of the three operations and retains the accounting history.",
+      "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Reconciliation/Migrations/002_financial_import_batches.sql",
+      "reason": "The only TRUNCATE keyword declares a BEFORE trigger that refuses changes to financial_import_evidence. It raises an error before any rows can be removed. This migration adds two tables and deletes no data. FinancialImportBatchTests exercises direct updates, deletion and truncation against retained evidence and verifies the original can still be read and reused.",
+      "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Reporting/Migrations/014_duplicate_indexes.sql",
+      "reason": "Requires human schema/storage review. Drops ix_reporting_artifact_catalog_package and ix_reporting_governed_runs_series. Each has the same columns, order and filter as an index that stays and that also enforces uniqueness, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Reporting/Migrations/016_reporting_financial_impact_register.sql",
+      "reason": "The sole TRUNCATE keyword declares a BEFORE trigger that rejects attempts to clear the new reporting_financial_impact_revisions table. The function always raises an exception. It prevents loss of pending reviews and release history, and never removes rows. The PostgreSQL impact register tests exercise mutation refusal and reloading the retained review.",
+      "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
       "path": "src/Meridian.Storage/SecurityMaster/Migrations/032_security_master_normalized_primary_identifier_uniqueness.sql",
       "reason": "The migration drops only the superseded raw-value unique index and normalized non-unique index after its deterministic collision preflight succeeds, then immediately creates the normalized unique index. No table data or identifier history is removed.",
       "review_after": "2027-02-28",
@@ -1822,6 +3327,69 @@
       "reason": "Proposed exception submitted for independent human Security Master, cash-flow and schema/storage review; approval remains pending. Widens only direct_loan_principal_schedule_projection.amount and structured_credit_factor_schedule_projection.factor from bounded numeric typmods to unconstrained numeric, preserving every existing value and all accepted canonical decimal precision. No row, column or retained source document is removed. Apply through the transactional migration runner and advisory migration lock with a reviewed operational window for the ALTER TABLE locks; validate populated upgrade and fresh installation before rollout. Failed-upgrade rollback remains transactional. Do not downgrade after higher precision or larger principal values have been accepted. Previously rounded projection values are not reconstructed by this DDL; exact recovery requires separately governed replay from retained source terms.",
       "review_after": "2027-04-30",
       "rule_id": "migration-alter-column-type"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/059_security_events_append_only_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Security Master economic event log (security_events); no data is truncated. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-05-01",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/062_security_master_identifier_revisions.sql",
+      "reason": "Requires independent human schema/storage review. Authorized by the repository owner on 2026-11-11, who stated they had reviewed the migration and the findings of the agent-run technical review of 2026-11-10 (recorded in docs/architecture/security-master-extensibility-review.md). It found the DDL, the Baseline contents and the append-only guards sound and set three apply conditions: stop every Security Master writer while the migration runs, because the Baseline backfill can deadlock with a writer that holds a securities row lock; let no pre-062 binary write after it commits, because such a writer changes security_identifiers without recording a revision; and above about one million identifier rows raise the command timeout for that start. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only identifier revision history (security_identifier_revisions); no data is truncated. The migration creates the table, one index, three comments, the rejection function and two triggers, and appends Baseline revisions for existing security_identifiers rows; it changes nothing in security_identifiers. PostgreSQL regression coverage (SecurityIdentifierHistoryPostgresTests, SecurityMasterIdentifierRevisionMigrationTests) attempts update, delete and truncate, runs the backfill on a populated pre-062 schema across failure, retry and restart, and verifies refusal and retention.",
+      "review_after": "2027-05-04",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/066_corporate_action_cash_dividend_attestations.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers on the newly created bounded cash-dividend declaration history, reservations, event aliases, postings and attestation receipts. No TRUNCATE command or data removal is executed. UPDATE and DELETE guards remain intact. The real PostgreSQL native-post regression attempts UPDATE, DELETE and raw TRUNCATE CASCADE after a successful posting, requires SQLSTATE 55000 from the rejection triggers, and checks that every original row remains unchanged. This exception covers only this migration's truncation-rejection trigger declarations.",
+      "review_after": "2027-05-12",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_rate_repair_governance.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the frozen rate-repair manifests and retained execution progress. No TRUNCATE command or data removal is executed. Preserve these guards; this exception authorizes neither truncation nor a history-removing downgrade. These statements were authored inside 069_rate_repair_governance.sql in the unmerged security-pack change, whose 2026-11-14 AI schema/storage review applied to that text; they were moved unchanged into this file when the revision review-context columns were split into 069. On 2026-11-26 this file was applied through the migration runner to a disposable local PostgreSQL 16 database and exercised by the repository's rate-repair PostgreSQL tests. Full migration-catalog verification and repository-owner merge authority remain separate.",
+      "review_after": "2027-05-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/071_otc_decimal_precision.sql",
+      "reason": "Approved by the owner on 2026-11-29 after Security Master and schema/storage review. Widens only the numeric(28,10) amount, quantity and exposure columns of otc_collateral_agreements, otc_contracts, otc_exposure_snapshots, otc_collateral_balances and otc_margin_calls to unconstrained numeric, the same change migration 058 made to the schedule projections. Every existing value is preserved and no row, column or retained document is removed; numeric(p,s) to numeric needs no table rewrite, so the append-only snapshot triggers do not fire. Apply through the transactional migration runner and advisory migration lock; failed-upgrade rollback remains transactional. Do not downgrade after higher-precision values have been accepted. Values already rounded on write are not reconstructed by this DDL.",
+      "review_after": "2027-05-31",
+      "rule_id": "migration-alter-column-type"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/074_corporate_actions_append_only_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Security Master economic event log (security_events); no data is truncated. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-05-01",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_exact_term_projections.sql",
+      "reason": "Requires human schema/storage review. Widens 49 bounded numeric columns of the rebuildable reference projections to unconstrained numeric, following 058 and 071. PostgreSQL rewrites no table for this change and no stored value can be rejected or changed by it. The same migration then restores digits only where the canonical terms at the same version, rounded the old way, equal the stored value; canonical terms are only read. PostgreSQL regression coverage: ExactTermProjectionMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-alter-column-type"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/082_duplicate_indexes.sql",
+      "reason": "Requires human schema/storage review. Drops ix_security_events_security_id_sequence and ix_corporate_actions_supersedes. Each has the same columns, order and filter as an index that stays and that also enforces uniqueness, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/083_security_cashflow_source_history.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new append-only security_cashflow_source_history table. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (SecurityCashFlowSourceRecorderTests) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-14",
+      "rule_id": "migration-truncate"
     },
     {
       "category": "removed_migrations",

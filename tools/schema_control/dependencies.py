@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .common import fingerprint, normalize_text
+from .common import normalize_text
 
 
 def _schema_items(catalog: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -309,22 +309,8 @@ def build_dependency_manifest(
         "format": "meridian.schema-dependencies.v1",
         "nodes": ordered_nodes,
         "edges": ordered_edges,
-        "summary": {
-            "nodes": len(ordered_nodes),
-            "edges": len(ordered_edges),
-            "foreign_keys": sum(
-                item["kind"] == "foreign-key" for item in ordered_edges
-            ),
-            "contract_references": sum(
-                item["kind"] == "contract-reference" for item in ordered_edges
-            ),
-            "contract_set_memberships": sum(
-                item["kind"] == "contract-set-member" for item in ordered_edges
-            ),
-            "logical_references": sum(
-                item["kind"] == "logical-reference" for item in ordered_edges
-            ),
-        },
     }
-    result["fingerprint"] = fingerprint(result)
+    # Aggregate counts and a whole-file fingerprint were removed: every pull
+    # request that added a contract rewrote them, so they conflicted between
+    # otherwise independent branches. The sorted edge list merges cleanly.
     return result

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Workstation.Models;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -43,7 +44,7 @@ public sealed class AdminMaintenanceViewModel : BindableBase
     private bool _isQuickCheckBusy;
     private bool _isQuickCheckResultsVisible;
     private string _quickCheckIcon = "\uE73E";
-    private Color _quickCheckIconColor = Color.FromRgb(72, 187, 120);
+    private Color _quickCheckIconColor = BrushRegistry.Success.Color;
     private string _quickCheckStatusText = string.Empty;
     private string _quickCheckOverallText = string.Empty;
 
@@ -70,7 +71,7 @@ public sealed class AdminMaintenanceViewModel : BindableBase
     // ---- InfoBar ----
     private bool _isStatusVisible;
     private string _statusIcon = string.Empty;
-    private Color _statusColor = Color.FromRgb(72, 187, 120);
+    private Color _statusColor = BrushRegistry.Success.Color;
     private string _statusTitle = string.Empty;
     private string _statusMessage = string.Empty;
 
@@ -474,7 +475,7 @@ public sealed class AdminMaintenanceViewModel : BindableBase
 
         var isOk = result.Overall == "OK" || result.Overall == "Healthy";
         QuickCheckIcon = isOk ? "\uE73E" : "\uE7BA";
-        QuickCheckIconColor = isOk ? Color.FromRgb(72, 187, 120) : Color.FromRgb(237, 137, 54);
+        QuickCheckIconColor = isOk ? BrushRegistry.Success.Color : BrushRegistry.Warning.Color;
         QuickCheckStatusText = isOk ? "System Healthy" : "Issues Detected";
         QuickCheckOverallText = result.Overall;
 
@@ -488,8 +489,8 @@ public sealed class AdminMaintenanceViewModel : BindableBase
                 Details = c.Details ?? string.Empty,
                 StatusIcon = isPass ? "\uE73E" : "\uE7BA",
                 StatusColor = new SolidColorBrush(isPass
-                    ? Color.FromRgb(72, 187, 120)
-                    : Color.FromRgb(237, 137, 54))
+                    ? BrushRegistry.Success.Color
+                    : BrushRegistry.Warning.Color)
             });
         }
     }
@@ -505,8 +506,8 @@ public sealed class AdminMaintenanceViewModel : BindableBase
             {
                 ScheduleEnabled = result.Schedule.Enabled;
                 CronExpression = result.Schedule.CronExpression ?? "0 2 * * *";
-                NextRunText = result.Schedule.NextRunTime?.ToString("g") ?? "Not scheduled";
-                LastRunText = result.Schedule.LastRunTime?.ToString("g") ?? "Never";
+                NextRunText = result.Schedule.NextRunTime is { } nextRun ? FormatHelpers.FormatDisplayTimestamp(nextRun) : "Not scheduled";
+                LastRunText = result.Schedule.LastRunTime is { } lastRun ? FormatHelpers.FormatDisplayTimestamp(lastRun) : "Never";
 
                 var ops = result.Schedule.EnabledOperations;
                 RunCompression = ops.Contains("compression");
@@ -1108,15 +1109,15 @@ public sealed class AdminMaintenanceViewModel : BindableBase
                     HistoryItems.Add(new MaintenanceHistoryItem
                     {
                         RunId = r.RunId,
-                        TimeText = r.StartTime.ToString("g"),
+                        TimeText = FormatHelpers.FormatDisplayTimestamp(r.StartTime),
                         OperationsText = $"{r.OperationsCompleted} completed, {r.OperationsFailed} failed",
                         DurationText = r.EndTime.HasValue
                             ? $"{(r.EndTime.Value - r.StartTime).TotalMinutes:F1} min"
                             : "In progress",
                         StatusIcon = completed ? "\uE73E" : (failed ? "\uEA39" : "\uE895"),
                         StatusColor = new SolidColorBrush(completed
-                            ? Color.FromRgb(72, 187, 120)
-                            : (failed ? Color.FromRgb(245, 101, 101) : Color.FromRgb(88, 166, 255)))
+                            ? BrushRegistry.Success.Color
+                            : (failed ? BrushRegistry.Error.Color : BrushRegistry.Info.Color))
                     });
                 }
             }
@@ -1134,13 +1135,13 @@ public sealed class AdminMaintenanceViewModel : BindableBase
     // ---- InfoBar helpers ----
 
     public void ShowSuccess(string message) =>
-        SetStatus("\uE73E", Color.FromRgb(72, 187, 120), "Success", message);
+        SetStatus("\uE73E", BrushRegistry.Success.Color, "Success", message);
 
     public void ShowError(string title, string message) =>
-        SetStatus("\uEA39", Color.FromRgb(245, 101, 101), title, message);
+        SetStatus("\uEA39", BrushRegistry.Error.Color, title, message);
 
     public void ShowInfo(string title, string message) =>
-        SetStatus("\uE946", Color.FromRgb(88, 166, 255), title, message);
+        SetStatus("\uE946", BrushRegistry.Info.Color, title, message);
 
     public void DismissStatus() => IsStatusVisible = false;
 

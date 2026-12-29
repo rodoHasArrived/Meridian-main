@@ -56,6 +56,24 @@ public sealed class ProviderIntegrationPromotionReadinessServiceTests : IDisposa
     }
 
     [Fact]
+    public async Task PreviewAsync_UnsupportedCapabilityNamesNoConsumerAndRejectsHandoff()
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        await SeedStagingAsync(store);
+        var ready = (await store.ListStagingRecordsAsync("sync-run-promotion-1")).Single(row => row.StagingRecordId == "staging-ready");
+        await store.SaveStagingRecordAsync(ready with { Capability = ProviderCapabilityKindDto.Accounts });
+        var service = new ProviderIntegrationPromotionReadinessService(new(store));
+        var preview = await service.PreviewAsync("connection-alpha");
+        var unsupported = preview.Rows.Single(row => row.StagingRecordId == ready.StagingRecordId);
+        unsupported.Status.Should().Be(ProviderIntegrationPromotionReadinessStatusDto.Blocked);
+        unsupported.Issues.Should().Contain(issue => issue.Code == "handoff.destination.unsupported");
+        var result = await new ProviderIntegrationReconciliationHandoffService(store, service)
+            .HandoffAsync(new("connection-alpha", [ready.StagingRecordId], "operator", DateTimeOffset.UtcNow, "review-1", null, null));
+        result.Accepted.Should().BeFalse();
+        (await store.ListReconciliationHandoffRecordsAsync("connection-alpha")).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task PreviewAsync_ObservesCancellationBeforeResolvingRows()
     {
         var store = new FileProviderIntegrationManifestStore(testRoot);
@@ -76,6 +94,16 @@ public sealed class ProviderIntegrationPromotionReadinessServiceTests : IDisposa
         var manifestReference = ProviderIntegrationManifestIdentity.Create(manifest);
         await store.SaveManifestAsync(manifest).ConfigureAwait(false);
         await store.SaveConnectionAsync(CreateConnection()).ConfigureAwait(false);
+        await store.SaveRawPayloadAsync(new RawIngestionPayloadDto(
+            "payload-1", manifest.ProviderId, "connection-alpha", ProviderCapabilityKindDto.Positions,
+            "positions", "sync-run-promotion-1", DateTimeOffset.Parse("2026-06-16T12:00:00Z"),
+            new Dictionary<string, string> { ["statusCode"] = "200" },
+            Json("""{"positions":[{"account_id":"A1","position_id":"source-position-1","quantity":100},{"account_id":"A2","position_id":"source-position-2","quantity":50},{"position_id":"source-position-3","quantity":10}]}"""),
+            $"{manifest.ManifestId}:v{manifest.ManifestVersion}", ProviderIntegrationProcessingStatusDto.Received)
+        {
+            ManifestReference = manifestReference,
+            OriginalManifestReference = manifestReference
+        }).ConfigureAwait(false);
         await store.SaveSyncRunAsync(new ProviderIntegrationSyncRunDto(
             "sync-run-promotion-1",
             "manifest-custodian-abc-v1",

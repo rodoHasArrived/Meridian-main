@@ -33,6 +33,140 @@ public sealed class AssetOperationsMigrationRunnerTests : IAsyncLifetime
     }
 
     [AssetOperationsDatabaseFact]
+    public async Task LineageHistoryMigration_BackfillsRetainedPositionAndStateAndRejectsMutation()
+    {
+        var runner = new AssetOperationsMigrationRunner(_options);
+        await runner.EnsureMigratedAsync();
+        var store = new PostgresAssetOperationsProjectionStore(_options);
+        var first = InstrumentPositionProjectionFixture.Create();
+        var second = InstrumentPositionProjectionFixture.Advance(first);
+        await store.UpsertAsync(first, InstrumentPositionProjectionFixture.Approval);
+        await store.UpsertAsync(second, InstrumentPositionProjectionFixture.Approval);
+
+        await using var connection = new NpgsqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using (var revert = connection.CreateCommand())
+        {
+            revert.CommandText = $"""
+                drop table "{_options.Schema}".position_projection_lineages;
+                delete from "{_options.Schema}".asset_operations_schema_migrations
+                where migration_id = '007_position_projection_lineage_history.sql';
+                """;
+            await revert.ExecuteNonQueryAsync();
+        }
+
+        await runner.EnsureMigratedAsync();
+        var history = await store.GetSecurityAsync(first.Subject.SecurityId);
+        history.ProjectionLineages.Should().BeEquivalentTo(
+            first.ProjectionLineages.Concat(second.ProjectionLineages));
+
+        await using (var removeReceipt = connection.CreateCommand())
+        {
+            removeReceipt.CommandText = $"""
+                delete from "{_options.Schema}".asset_operations_schema_migrations
+                where migration_id = '007_position_projection_lineage_history.sql';
+                """;
+            await removeReceipt.ExecuteNonQueryAsync();
+        }
+        await runner.EnsureMigratedAsync();
+        (await store.GetSecurityAsync(first.Subject.SecurityId)).ProjectionLineages
+            .Should().BeEquivalentTo(history.ProjectionLineages);
+
+        foreach (var statement in new[]
+        {
+            $"update \"{_options.Schema}\".position_projection_lineages set payload = payload",
+            $"delete from \"{_options.Schema}\".position_projection_lineages",
+            $"truncate \"{_options.Schema}\".position_projection_lineages"
+        })
+        {
+            await using var mutation = new NpgsqlCommand(statement, connection);
+            var act = () => mutation.ExecuteNonQueryAsync();
+            (await act.Should().ThrowAsync<PostgresException>()).Which.SqlState
+                .Should().Be(PostgresErrorCodes.ObjectNotInPrerequisiteState);
+        }
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task SecurityVersionLookup_FindsPostedAndUnpostedEventsOfThatVersionOnly()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        var store = new PostgresAssetOperationsProjectionStore(_options);
+        var position = InstrumentPositionProjectionFixture.Create();
+        await store.UpsertAsync(position, InstrumentPositionProjectionFixture.Approval);
+        var securityId = InstrumentPositionProjectionFixture.SecurityId;
+        Guid bookA = Guid.NewGuid(), bookB = Guid.NewGuid(), posted = Guid.NewGuid(), open = Guid.NewGuid(), journal = Guid.NewGuid();
+        await using var connection = new NpgsqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await InsertAsync(posted, 1, 7, bookA, new DateOnly(2026, 6, 30), null, "Approved");
+        await InsertAsync(posted, 2, 7, bookA, new DateOnly(2026, 6, 30), journal, "Posted");
+        await InsertAsync(open, 1, 7, bookB, new DateOnly(2026, 9, 30), null, "Expected");
+        await InsertAsync(Guid.NewGuid(), 1, 8, bookA, new DateOnly(2026, 12, 31), null, "Expected");
+
+        (await store.ListBooksUsingSecurityVersionAsync(securityId, 7)).Should().BeEquivalentTo([bookA, bookB]);
+        (await store.ListBySecurityVersionAsync(securityId, 7, [bookA, bookB], 10)).Should().Equal(
+            new AssetAccountingEventRevisionUse(open, 1, 1, "Valuation", bookB, new DateOnly(2026, 9, 30), null, "Expected"),
+            new AssetAccountingEventRevisionUse(posted, 1, 2, "Valuation", bookA, new DateOnly(2026, 6, 30), journal, "Posted"));
+        (await store.ListBySecurityVersionAsync(securityId, 7, [bookA], 10)).Should().ContainSingle().Which.EventId.Should().Be(posted);
+        (await store.ListBySecurityVersionAsync(securityId, 7, [bookA, bookB], 1)).Should().ContainSingle();
+        (await store.ListBooksUsingSecurityVersionAsync(securityId, 6)).Should().BeEmpty();
+
+        async Task InsertAsync(Guid eventId, long spine, long securityVersion, Guid book, DateOnly date, Guid? journalId, string stage)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                insert into "{_options.Schema}".asset_accounting_event_projections (event_id, event_version, spine_version, prior_spine_version,
+                    event_kind, security_id, expected_security_version, book_position_id, expected_book_position_version, ledger_book_id, period_id,
+                    effective_date, event_amount, currency, source_content_hash, projection_run_id, projection_model_key, projection_model_version,
+                    posted_journal_entry_id, canonical_fingerprint, payload)
+                values (@event, 1, @spine, @spine - 1, 'Valuation', @security, @version, @position, 1, @book, @period, @date, 100, 'USD',
+                    repeat('c', 64), @run, 'valuation', 'v1', @journal, repeat('a', 64), jsonb_build_object('stages',
+                        jsonb_build_array(jsonb_build_object('stage', 'Projected'), jsonb_build_object('stage', @stage::text))));
+                """;
+            command.Parameters.AddWithValue("event", eventId);
+            command.Parameters.AddWithValue("spine", spine);
+            command.Parameters.AddWithValue("security", securityId);
+            command.Parameters.AddWithValue("version", securityVersion);
+            command.Parameters.AddWithValue("position", InstrumentPositionProjectionFixture.PositionId);
+            command.Parameters.AddWithValue("book", book);
+            command.Parameters.AddWithValue("period", Guid.NewGuid());
+            command.Parameters.AddWithValue("date", date);
+            command.Parameters.AddWithValue("run", Guid.NewGuid());
+            command.Parameters.AddWithValue("journal", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)journalId ?? DBNull.Value);
+            command.Parameters.AddWithValue("stage", stage);
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task LineageHistoryMigration_RejectsConflictingRetainedPayloads()
+    {
+        var runner = new AssetOperationsMigrationRunner(_options);
+        await runner.EnsureMigratedAsync();
+        var projection = InstrumentPositionProjectionFixture.Create();
+        await new PostgresAssetOperationsProjectionStore(_options)
+            .UpsertAsync(projection, InstrumentPositionProjectionFixture.Approval);
+
+        await using var connection = new NpgsqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using (var seed = connection.CreateCommand())
+        {
+            seed.CommandText = $"""
+                drop table "{_options.Schema}".position_projection_lineages;
+                update "{_options.Schema}".position_economic_state_projections
+                set payload = jsonb_set(payload, array['projectionLineage', 'modelVersion'], '"conflict"'::jsonb);
+                delete from "{_options.Schema}".asset_operations_schema_migrations
+                where migration_id = '007_position_projection_lineage_history.sql';
+                """;
+            await seed.ExecuteNonQueryAsync();
+        }
+
+        var migrate = () => runner.EnsureMigratedAsync();
+        var failure = await migrate.Should().ThrowAsync<PostgresException>();
+        failure.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        failure.Which.MessageText.Should().Contain("conflicting retained lineage");
+    }
+
+    [AssetOperationsDatabaseFact]
     public async Task EnsureMigratedAsync_CreatesGenericSecurityIdLineageTablesIdempotently()
     {
         var runner = new AssetOperationsMigrationRunner(_options);
@@ -101,7 +235,9 @@ public sealed class AssetOperationsMigrationRunnerTests : IAsyncLifetime
             "003_instrument_position_projection_guards.sql",
             "004_asset_accounting_event_spine.sql",
             "005_asset_operations_write_events.sql",
-            "006_asset_operations_write_events_truncate_guard.sql");
+            "006_asset_operations_write_events_truncate_guard.sql",
+            "007_position_projection_lineage_history.sql",
+            "008_asset_accounting_event_security_revision.sql");
 
         await using var guardColumnCommand = connection.CreateCommand();
         guardColumnCommand.CommandText =
@@ -330,38 +466,15 @@ public sealed class AssetOperationsDatabaseFactAttribute : FactAttribute
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionStringVariable)))
+        if (!string.IsNullOrWhiteSpace(PostgresTestServer.ResolveExternalConnectionString(ConnectionStringVariable)))
         {
             return;
         }
 
-        if (!IsDockerAvailable())
+        if (!DockerAvailability.IsDockerAvailable())
         {
             Skip = "Asset Operations PostgreSQL tests are skipped because Docker is unavailable. " +
                    $"Start Docker or set {ConnectionStringVariable} to an external Postgres instance.";
-        }
-    }
-
-    private static bool IsDockerAvailable()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                using var pipe = new System.IO.Pipes.NamedPipeClientStream(
-                    ".",
-                    "docker_engine",
-                    System.IO.Pipes.PipeDirection.InOut,
-                    System.IO.Pipes.PipeOptions.Asynchronous);
-                pipe.Connect(250);
-                return pipe.IsConnected;
-            }
-
-            return File.Exists("/var/run/docker.sock");
-        }
-        catch
-        {
-            return false;
         }
     }
 }

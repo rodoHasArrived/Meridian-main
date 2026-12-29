@@ -28,6 +28,23 @@ public sealed class ValidatedOrderTests
     }
 
     [Fact]
+    public void StopPricing_RetainsDistinctTriggerAndLimitWithoutRounding()
+    {
+        const decimal trigger = 189.99m;
+        const decimal limit = 190.000000000000000001m;
+        var request = Request(OrderType.StopLimit) with { StopPrice = trigger, LimitPrice = limit };
+
+        ValidatedOrder.TryCreate(request, out var order, out _).Should().BeTrue();
+        var pricing = order!.Pricing.Should().BeOfType<OrderPricing.StopLimit>().Which;
+        pricing.StopPrice.Should().Be(trigger);
+        pricing.LimitPrice.Should().Be(limit);
+
+        var market = request with { Type = OrderType.StopMarket, LimitPrice = null };
+        ValidatedOrder.TryCreate(market, out var stopMarket, out _).Should().BeTrue();
+        stopMarket!.Pricing.Should().BeOfType<OrderPricing.StopMarket>().Which.StopPrice.Should().Be(trigger);
+    }
+
+    [Fact]
     public void PercentageTrail_CarriesRequiredPercentage()
     {
         var request = Request(OrderType.TrailingStop) with { TrailPercent = 2.5m };
@@ -69,6 +86,34 @@ public sealed class ValidatedOrderTests
 
         order.Should().BeNull();
         errors.Should().ContainSingle(error => error.Field == nameof(OrderRequest.Symbol));
+    }
+
+    [Fact]
+    public void SpreadWithAnUndefinedLegSide_IsRejectedBeforePricing()
+    {
+        var request = Request(OrderType.Limit) with
+        {
+            LimitPrice = 1m,
+            Legs =
+            [
+                new OrderLeg { Symbol = "AAPL260116C00150000", Side = OrderSide.Buy, RatioQuantity = 1m },
+                new OrderLeg { Symbol = "AAPL260116C00155000", Side = (OrderSide)99, RatioQuantity = 1m }
+            ]
+        };
+
+        ValidatedOrder.TryCreate(request, out var order, out var errors).Should().BeFalse();
+
+        order.Should().BeNull();
+        errors.Should().ContainSingle(e => e.Field == "Legs[1].Side" && e.Code == "UNDEFINED_ENUM");
+    }
+
+    [Fact]
+    public void MissingOrderLeg_ReportsItsIndex()
+    {
+        var request = Request() with { Legs = [null!] };
+        ValidatedOrder.TryCreate(request, out var order, out var errors).Should().BeFalse();
+        order.Should().BeNull();
+        errors.Should().ContainSingle(e => e.Field == "Legs[0]" && e.Code == "REQUIRED");
     }
 
     [Fact]

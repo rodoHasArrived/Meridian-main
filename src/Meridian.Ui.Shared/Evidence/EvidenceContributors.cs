@@ -7,7 +7,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Meridian.Storage.Export;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
@@ -491,7 +491,7 @@ public sealed class ReportPackDeliveryEvidenceContributor : IEvidenceContributor
                 .OrderBy(static artifact => artifact.Format)
                 .ThenBy(static artifact => artifact.ArtifactName, StringComparer.OrdinalIgnoreCase)
                 .Select(artifact => DeliveryArtifact(
-                    $"{artifactsId}:{SanitizeDeliveryPart(artifact.ArtifactName)}",
+                    $"{artifactsId}:{EvidenceContributionHelpers.SanitizeNodePart(artifact.ArtifactName)}",
                     $"delivery-artifact-{artifact.Format.ToString().ToLowerInvariant()}",
                     context.Subject,
                     path: string.IsNullOrWhiteSpace(artifact.DownloadRoute) ? artifact.RetainedPath : null,
@@ -956,13 +956,6 @@ public sealed class ReportPackDeliveryEvidenceContributor : IEvidenceContributor
             Retained: retained,
             CanonicalSubjectKind: subject.SubjectKind,
             CanonicalSubjectId: subject.SubjectId);
-
-    private static string SanitizeDeliveryPart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>
@@ -1528,9 +1521,9 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             return Empty("Manual journal entry workbench service is not registered.");
         }
 
-        var fundProfileId = TryResolveFundProfileIdFromFundEventId(context.Subject.SubjectId);
-        var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, context.Subject.LedgerBookId, context.CancellationToken)
-            .ConfigureAwait(false);
+        var scope = EvidenceCallerScope.Resolve(_services);
+        var fundProfileId = EvidenceContributionHelpers.TryResolveFundProfileIdFromFundEventId(context.Subject.SubjectId);
+        var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, context.Subject.LedgerBookId, context.CancellationToken, scope.TenantId, scope.CompanyId).ConfigureAwait(false);
         var record = activity.FundEventRecords.FirstOrDefault(item =>
             string.Equals(item.FundEventId, context.Subject.SubjectId, StringComparison.OrdinalIgnoreCase));
         if (record is null)
@@ -1650,7 +1643,7 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             record.FundEvent.UpdatedAtUtc,
             artifacts: record.LedgerImpacts
                 .Select(impact => Artifact(
-                    $"{ledgerImpactId}:{SanitizeNodePart(impact.LedgerImpactId)}",
+                    $"{ledgerImpactId}:{EvidenceContributionHelpers.SanitizeNodePart(impact.LedgerImpactId)}",
                     "private-capital-ledger-impact-route",
                     route: record.ActivityRoute,
                     generatedAt: generatedAt))
@@ -1672,7 +1665,7 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             record.FundEvent.UpdatedAtUtc,
             artifacts: record.ReportOutputs
                 .Select(output => Artifact(
-                    $"{reportOutputId}:{SanitizeNodePart(output.ReportOutputId)}",
+                    $"{reportOutputId}:{EvidenceContributionHelpers.SanitizeNodePart(output.ReportOutputId)}",
                     output.IsPublished ? "published-report-output-route" : "report-output-route",
                     route: string.IsNullOrWhiteSpace(output.ReportOutputRoute)
                         ? output.ReportRoute
@@ -1747,27 +1740,6 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             ? Artifact(artifactId, "retained-evidence-link", route: link, generatedAt: generatedAt, retained: true)
             : Artifact(artifactId, "retained-evidence-link", path: link, generatedAt: generatedAt, retained: true);
     }
-
-    private static string? TryResolveFundProfileIdFromFundEventId(string fundEventId)
-    {
-        if (string.IsNullOrWhiteSpace(fundEventId))
-        {
-            return null;
-        }
-
-        var parts = fundEventId.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length >= 3 &&
-               string.Equals(parts[0], "fund-event", StringComparison.OrdinalIgnoreCase)
-            ? parts[1]
-            : null;
-    }
-
-    private static string SanitizeNodePart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>
@@ -1795,7 +1767,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
             return Empty("Manual journal entry workbench service is not registered.");
         }
 
-        var match = await ResolvePaymentIntentAsync(service, context.Subject.SubjectId, context.Subject.LedgerBookId, context.CancellationToken)
+        var match = await ResolvePaymentIntentAsync(service, EvidenceCallerScope.Resolve(_services), context.Subject.SubjectId, context.Subject.LedgerBookId, context.CancellationToken)
             .ConfigureAwait(false);
         if (match is null)
         {
@@ -1947,7 +1919,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
     }
 
     private static async Task<(PrivateCapitalActivityProjectionDto Activity, PaymentIntentWorkflowDto Workflow)?> ResolvePaymentIntentAsync(
-        IManualJournalEntryWorkbenchService service,
+        IManualJournalEntryWorkbenchService service, WorkstationTenantContext scope,
         string paymentIntentId,
         Guid? ledgerBookId,
         CancellationToken ct)
@@ -1955,7 +1927,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
         var fundProfileId = TryResolveFundProfileIdFromPaymentIntentId(paymentIntentId);
         if (!string.IsNullOrWhiteSpace(fundProfileId))
         {
-            var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct)
+            var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct, scope.TenantId, scope.CompanyId)
                 .ConfigureAwait(false);
             var workflow = activity.PaymentIntents.FirstOrDefault(item =>
                 string.Equals(item.PaymentIntentId, paymentIntentId, StringComparison.OrdinalIgnoreCase));
@@ -1967,9 +1939,9 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
 
         var fundProfileIds = await service.ListFundProfileIdsAsync(ct).ConfigureAwait(false);
         var activities = fundProfileIds.Count == 0
-            ? [await service.GetPrivateCapitalActivityAsync(ct: ct).ConfigureAwait(false)]
+            ? [await service.GetPrivateCapitalActivityAsync(ct: ct, tenantId: scope.TenantId, companyId: scope.CompanyId).ConfigureAwait(false)]
             : await Task.WhenAll(fundProfileIds.Select(id =>
-                service.GetPrivateCapitalActivityAsync(id, ledgerBookId: null, ct))).ConfigureAwait(false);
+                service.GetPrivateCapitalActivityAsync(id, ledgerBookId: null, ct, scope.TenantId, scope.CompanyId))).ConfigureAwait(false);
         foreach (var activity in activities)
         {
             var workflow = activity.PaymentIntents.FirstOrDefault(item =>
@@ -2060,7 +2032,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
             record.FundEvent.UpdatedAtUtc,
             artifacts: record.LedgerImpacts
                 .Select(impact => Artifact(
-                    $"{ledgerImpactId}:{SanitizeNodePart(impact.LedgerImpactId)}",
+                    $"{ledgerImpactId}:{EvidenceContributionHelpers.SanitizeNodePart(impact.LedgerImpactId)}",
                     "private-capital-ledger-impact-route",
                     route: record.ActivityRoute,
                     generatedAt: generatedAt))
@@ -2082,7 +2054,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
             record.FundEvent.UpdatedAtUtc,
             artifacts: record.ReportOutputs
                 .Select(output => Artifact(
-                    $"{reportOutputId}:{SanitizeNodePart(output.ReportOutputId)}",
+                    $"{reportOutputId}:{EvidenceContributionHelpers.SanitizeNodePart(output.ReportOutputId)}",
                     output.IsPublished ? "published-report-output-route" : "report-output-route",
                     route: string.IsNullOrWhiteSpace(output.ReportOutputRoute)
                         ? output.ReportRoute
@@ -2218,7 +2190,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
         DateTimeOffset generatedAt)
         => bankEvidence
             .Select((evidence, index) => BuildRouteOrPathArtifact(
-                    $"{nodeId}:{SanitizeNodePart(evidence.EvidenceId)}-{index + 1}",
+                    $"{nodeId}:{EvidenceContributionHelpers.SanitizeNodePart(evidence.EvidenceId)}-{index + 1}",
                     evidence.EvidenceKind,
                     evidence.EvidenceRoute,
                     evidence.RecordedAtUtc ?? generatedAt) with
@@ -2456,7 +2428,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
         => links
             .Where(static link => !string.IsNullOrWhiteSpace(link.EvidenceRoute))
             .Select((link, index) => BuildRouteOrPathArtifact(
-                $"{nodeId}:{SanitizeNodePart(link.LinkId)}-{index + 1}",
+                $"{nodeId}:{EvidenceContributionHelpers.SanitizeNodePart(link.LinkId)}-{index + 1}",
                 "payment-intent-reconciliation-route",
                 link.EvidenceRoute,
                 generatedAt))
@@ -2475,7 +2447,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
             {
                 index++;
                 artifacts.Add(BuildRouteOrPathArtifact(
-                    $"{nodeId}:{SanitizeNodePart(auditEvent.AuditEventId)}-{index}",
+                    $"{nodeId}:{EvidenceContributionHelpers.SanitizeNodePart(auditEvent.AuditEventId)}-{index}",
                     "payment-intent-audit-evidence-link",
                     link,
                     auditEvent.RecordedAtUtc));
@@ -2525,13 +2497,6 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
 
     private static EvidenceContribution Empty(string warning)
         => new([], [], [], [], [warning]);
-
-    private static string SanitizeNodePart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>
@@ -2620,7 +2585,7 @@ public sealed class EvidenceVaultEvidenceContributor : IEvidenceContributor
 
         foreach (var artifact in identity.Artifacts.OrderBy(static artifact => artifact.ArtifactId, StringComparer.OrdinalIgnoreCase))
         {
-            var artifactId = NodeId(context.Subject, $"artifact-{SanitizeNodePart(artifact.ArtifactId)}");
+            var artifactId = NodeId(context.Subject, $"artifact-{EvidenceContributionHelpers.SanitizeNodePart(artifact.ArtifactId)}");
             nodes.Add(Node(
                 context.Subject,
                 artifactId,
@@ -2648,17 +2613,40 @@ public sealed class EvidenceVaultEvidenceContributor : IEvidenceContributor
 
         return new EvidenceContribution(nodes, edges, [], required, []);
     }
-
-    private static string SanitizeNodePart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }
 
 internal static class EvidenceContributionHelpers
 {
+    private static readonly char[] NodePartSeparators =
+        Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray();
+
+    /// <summary>
+    /// Makes an identifier safe to embed in an evidence node or artifact id: separator and
+    /// file-name characters collapse to single hyphens, and a blank value becomes "artifact".
+    /// </summary>
+    public static string SanitizeNodePart(string value)
+        => string.IsNullOrWhiteSpace(value)
+            ? "artifact"
+            : string.Join("-", value.Trim().Split(NodePartSeparators, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>
+    /// Reads the fund profile id out of a <c>fund-event:{fundProfileId}:{eventId}</c> subject id.
+    /// Returns <see langword="null"/> for any other shape.
+    /// </summary>
+    public static string? TryResolveFundProfileIdFromFundEventId(string fundEventId)
+    {
+        if (string.IsNullOrWhiteSpace(fundEventId))
+        {
+            return null;
+        }
+
+        var parts = fundEventId.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 3 &&
+               string.Equals(parts[0], "fund-event", StringComparison.OrdinalIgnoreCase)
+            ? parts[1]
+            : null;
+    }
+
     public static string NodeId(EvidenceSubjectDto subject, string suffix)
         => $"{subject.SubjectKind}:{subject.SubjectId}:{suffix}";
 

@@ -66,6 +66,66 @@
       "target_schema": "banking"
     },
     {
+      "fingerprint": "8ba3a3109cd0bbadfc4a50929af9754aeec9c886a7748358a5f21c3bf68eb319",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.amount",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "cf50d1b5b2184f11693b9c2449f44c2cd80ccbb2bc0a0772321c93c984550de6",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.status",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "9bf034f9130255b3fecb174f292e34a951e267040b7b9d704392d6c5cc1a1e71",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.company_id",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "cb684a94bd56adda21f9758bcf9314b08bde6d457607d3a39548f8175a15e0ff",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.ledger_book_id",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "4791753390699ed7fb6148338126d40fd481c2f58de53819ecdb9c106bf1d9c1",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.tenant_id",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
       "fingerprint": "384fa8323142aad546a80c041af685071d595d6b8ed663d3bfdb08cc15c9f03b",
       "kind": "normal",
       "source": "banking.ck_pending_payments_currency on banking.pending_payments",
@@ -126,6 +186,30 @@
       "target_schema": "banking"
     },
     {
+      "fingerprint": "e26742759dc9031c3b0c8a3a34a41fc954ccfc25dce3b8d417dcdbe989208edf",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.direction",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "e9d2f4fd5b2de99f54a05c74101b6a6a21ffdacaa76f8f738f47940f77c0e832",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.external_bank_account_id",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
       "fingerprint": "2ffb2b4f1149d23d999460815cdae25ab79e1fe45c2f1e670548d6859c0ede82",
       "kind": "normal",
       "source": "banking.fk_bank_transactions_pending_payment on banking.bank_transactions",
@@ -154,9 +238,40 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "13eb851755849f99d829e419847342c0ee8065d83fcb48e16b188c7c1ea89b90",
   "foreign_tables": [],
-  "functions": [],
+  "functions": [
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "bbc4a46ada3037517449338051c202528537d0e909501ca23d2303fb0c17db95",
+      "fingerprint": "a86a3f35c16b51cd9ff3c6d38f0d3bdc9982c2fbc11ea8f4d3f7d689e0e116a9",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "refuse_bank_transaction_rewrite",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "banking",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "refuse_bank_transaction_rewrite()",
+      "strict": false,
+      "volatility": "volatile"
+    }
+  ],
   "logical_modules": [
     "banking"
   ],
@@ -543,7 +658,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "8399679df82e7bbc0b3c6d62341ad97c04c6709b1364998da4ee485225fc4fbe",
+      "fingerprint": "e4c2b82748c42e552194422b1b38961d92fa36bf5c5a329489ede95a62841489",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -672,7 +787,43 @@
       "schema": "banking",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+          "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+          "function_schema": "banking",
+          "function_signature": "refuse_bank_transaction_rewrite()",
+          "level": "row",
+          "name": "tr_bank_transactions_immutable",
+          "relation": "bank_transactions",
+          "schema": "banking",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+          "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+          "function_schema": "banking",
+          "function_signature": "refuse_bank_transaction_rewrite()",
+          "level": "statement",
+          "name": "tr_bank_transactions_no_truncate",
+          "relation": "bank_transactions",
+          "schema": "banking",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -959,10 +1110,165 @@
           "security_labels": [],
           "type_name": "timestamptz",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "3f3f4f0d0cadce108f557ecccc69406a8dacb84df9f3c3416a7a58ade3b94ccf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": true,
+          "ordinal_position": 16,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "5eb3a7b8ae05bd764bd4f1e018529bdb4ce52e9c992c4794ec01ff54e8791dd9",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": true,
+          "ordinal_position": 17,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "bacbf88be3e6ec701389564f2d4f24042b25208fc8ccc91eb67006020e91f068",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "ledger_book_id",
+          "nullable": true,
+          "ordinal_position": 18,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "eae117ebb2a138a53ed5310c9c57a6945b2fd208d8184332dd70fbc71bc146a5",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "initiated_by",
+          "nullable": true,
+          "ordinal_position": 19,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "direction",
+          "nullable": true,
+          "ordinal_position": 20,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "external_bank_account_id",
+          "nullable": true,
+          "ordinal_position": 21,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "1668480097edc2507742ab63cd6b1df32abc248d884d24d713abd2b32a6990eb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "request_key",
+          "nullable": true,
+          "ordinal_position": 22,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
       "constraints": [
+        {
+          "columns": [
+            "amount",
+            "status"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (amount > 0::numeric OR (status = ANY (ARRAY[2, 3]))) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_amount_positive",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
+        {
+          "columns": [
+            "tenant_id",
+            "company_id",
+            "ledger_book_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL OR tenant_id IS NOT NULL AND btrim(tenant_id) <> ''::text AND company_id IS NOT NULL AND btrim(company_id) <> ''::text) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "70a7a8fb7b01928cd68b181bb402abf57db7ac740f157b4c7cdc41b7ec238a38",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_company_scope",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
         {
           "columns": [
             "currency"
@@ -1008,6 +1314,27 @@
         },
         {
           "columns": [
+            "direction",
+            "external_bank_account_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (direction IS NULL AND external_bank_account_id IS NULL OR direction IS NOT NULL AND (direction = ANY (ARRAY['Debit'::text, 'Credit'::text])) AND external_bank_account_id IS NOT NULL AND btrim(external_bank_account_id) <> ''::text) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_transfer_terms",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
+        {
+          "columns": [
             "pending_payment_id"
           ],
           "comment": null,
@@ -1029,10 +1356,34 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "2ee6d7539cb127fd3267b26c497c546db925bab9a55a503e32d095eda995a103",
+      "fingerprint": "caa36aead15b46259cdbb4d61534e94521fc48646ca54e9a82dd11e4ea241e6d",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_pending_payments_company_pending ON banking.pending_payments USING btree (lower(btrim(tenant_id)), lower(btrim(company_id)), initiated_at) WHERE (status = 0)",
+          "expression": "lower(btrim(tenant_id)), lower(btrim(company_id))",
+          "fingerprint": "73ccd5693ed18505e1fed5cadcc2ac1b0781f3cee8a6b7e315233d4aaa00fa5c",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "lower(btrim(tenant_id))",
+            "lower(btrim(company_id))",
+            "initiated_at"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_pending_payments_company_pending",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "status = 0",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE INDEX ix_pending_payments_entity_id ON banking.pending_payments USING btree (entity_id)",
@@ -1049,6 +1400,28 @@
           "options": [],
           "owner": "meridian",
           "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_pending_payments_ledger_book_id ON banking.pending_payments USING btree (ledger_book_id) WHERE (ledger_book_id IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "45b5cc10174d6f0c313c8af6fad648110cb5f9350aac0fa7fe70ba564e9a9d60",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "ledger_book_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_pending_payments_ledger_book_id",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "ledger_book_id IS NOT NULL",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -1094,6 +1467,29 @@
           "owner": "meridian",
           "predicate": null,
           "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ux_pending_payments_request_key ON banking.pending_payments USING btree (entity_id, request_key) WHERE (request_key IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "fd04f66a92295b5ce4eb45f7c8d3db143e27f79c4ee40722de971a91dc46faa4",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "entity_id",
+            "request_key"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ux_pending_payments_request_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "request_key IS NOT NULL",
+          "primary": false,
           "ready": true,
           "security_labels": [],
           "unique": true,
@@ -1683,7 +2079,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "8399679df82e7bbc0b3c6d62341ad97c04c6709b1364998da4ee485225fc4fbe",
+      "fingerprint": "e4c2b82748c42e552194422b1b38961d92fa36bf5c5a329489ede95a62841489",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -1812,7 +2208,43 @@
       "schema": "banking",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+          "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+          "function_schema": "banking",
+          "function_signature": "refuse_bank_transaction_rewrite()",
+          "level": "row",
+          "name": "tr_bank_transactions_immutable",
+          "relation": "bank_transactions",
+          "schema": "banking",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+          "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+          "function_schema": "banking",
+          "function_signature": "refuse_bank_transaction_rewrite()",
+          "level": "statement",
+          "name": "tr_bank_transactions_no_truncate",
+          "relation": "bank_transactions",
+          "schema": "banking",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -2099,10 +2531,165 @@
           "security_labels": [],
           "type_name": "timestamptz",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "3f3f4f0d0cadce108f557ecccc69406a8dacb84df9f3c3416a7a58ade3b94ccf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": true,
+          "ordinal_position": 16,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "5eb3a7b8ae05bd764bd4f1e018529bdb4ce52e9c992c4794ec01ff54e8791dd9",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": true,
+          "ordinal_position": 17,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "bacbf88be3e6ec701389564f2d4f24042b25208fc8ccc91eb67006020e91f068",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "ledger_book_id",
+          "nullable": true,
+          "ordinal_position": 18,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "eae117ebb2a138a53ed5310c9c57a6945b2fd208d8184332dd70fbc71bc146a5",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "initiated_by",
+          "nullable": true,
+          "ordinal_position": 19,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "direction",
+          "nullable": true,
+          "ordinal_position": 20,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "external_bank_account_id",
+          "nullable": true,
+          "ordinal_position": 21,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "1668480097edc2507742ab63cd6b1df32abc248d884d24d713abd2b32a6990eb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "request_key",
+          "nullable": true,
+          "ordinal_position": 22,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
       "constraints": [
+        {
+          "columns": [
+            "amount",
+            "status"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (amount > 0::numeric OR (status = ANY (ARRAY[2, 3]))) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_amount_positive",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
+        {
+          "columns": [
+            "tenant_id",
+            "company_id",
+            "ledger_book_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL OR tenant_id IS NOT NULL AND btrim(tenant_id) <> ''::text AND company_id IS NOT NULL AND btrim(company_id) <> ''::text) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "70a7a8fb7b01928cd68b181bb402abf57db7ac740f157b4c7cdc41b7ec238a38",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_company_scope",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
         {
           "columns": [
             "currency"
@@ -2148,6 +2735,27 @@
         },
         {
           "columns": [
+            "direction",
+            "external_bank_account_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (direction IS NULL AND external_bank_account_id IS NULL OR direction IS NOT NULL AND (direction = ANY (ARRAY['Debit'::text, 'Credit'::text])) AND external_bank_account_id IS NOT NULL AND btrim(external_bank_account_id) <> ''::text) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_transfer_terms",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
+        {
+          "columns": [
             "pending_payment_id"
           ],
           "comment": null,
@@ -2169,10 +2777,34 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "2ee6d7539cb127fd3267b26c497c546db925bab9a55a503e32d095eda995a103",
+      "fingerprint": "caa36aead15b46259cdbb4d61534e94521fc48646ca54e9a82dd11e4ea241e6d",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_pending_payments_company_pending ON banking.pending_payments USING btree (lower(btrim(tenant_id)), lower(btrim(company_id)), initiated_at) WHERE (status = 0)",
+          "expression": "lower(btrim(tenant_id)), lower(btrim(company_id))",
+          "fingerprint": "73ccd5693ed18505e1fed5cadcc2ac1b0781f3cee8a6b7e315233d4aaa00fa5c",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "lower(btrim(tenant_id))",
+            "lower(btrim(company_id))",
+            "initiated_at"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_pending_payments_company_pending",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "status = 0",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE INDEX ix_pending_payments_entity_id ON banking.pending_payments USING btree (entity_id)",
@@ -2189,6 +2821,28 @@
           "options": [],
           "owner": "meridian",
           "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_pending_payments_ledger_book_id ON banking.pending_payments USING btree (ledger_book_id) WHERE (ledger_book_id IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "45b5cc10174d6f0c313c8af6fad648110cb5f9350aac0fa7fe70ba564e9a9d60",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "ledger_book_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_pending_payments_ledger_book_id",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "ledger_book_id IS NOT NULL",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -2234,6 +2888,29 @@
           "owner": "meridian",
           "predicate": null,
           "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ux_pending_payments_request_key ON banking.pending_payments USING btree (entity_id, request_key) WHERE (request_key IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "fd04f66a92295b5ce4eb45f7c8d3db143e27f79c4ee40722de971a91dc46faa4",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "entity_id",
+            "request_key"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ux_pending_payments_request_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "request_key IS NOT NULL",
+          "primary": false,
           "ready": true,
           "security_labels": [],
           "unique": true,
@@ -2418,6 +3095,42 @@
       "triggers": []
     }
   ],
-  "triggers": [],
+  "triggers": [
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+      "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+      "function_schema": "banking",
+      "function_signature": "refuse_bank_transaction_rewrite()",
+      "level": "row",
+      "name": "tr_bank_transactions_immutable",
+      "relation": "bank_transactions",
+      "schema": "banking",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+      "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+      "function_schema": "banking",
+      "function_signature": "refuse_bank_transaction_rewrite()",
+      "level": "statement",
+      "name": "tr_bank_transactions_no_truncate",
+      "relation": "bank_transactions",
+      "schema": "banking",
+      "timing": "before"
+    }
+  ],
   "views": []
 }

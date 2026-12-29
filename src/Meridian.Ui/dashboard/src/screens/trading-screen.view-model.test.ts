@@ -1,3 +1,5 @@
+import { ApiError } from "@/lib/api-errors";
+import { buildTradingLinkedContextItem } from "./trading-screen.linked-context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
 import {
@@ -8,7 +10,6 @@ import {
   buildStrategyLifecycleControlsState,
   buildTradingConfirmDialogState,
   buildTradingBlotterViewModel,
-  buildOrderPreview,
   buildOrderSubmitRequest,
   buildOrderTicketState,
   buildPromotionApprovalRequest,
@@ -44,7 +45,7 @@ import {
   type TradingConfirmServices,
   type TradingReadinessServices
 } from "@/screens/trading-screen.view-model";
-import type { ExecutionAuditEntry, ExecutionControlSnapshot, ExecutionPortfolioSnapshot, OperatorWorkItem, OperatorWorkItemKind, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, ReplayFileRecord, ReplayStatus, TradingActionResult, TradingOperatorReadiness, TradingPaperSessionReadiness, TradingPosition, TradingReplayReadiness, TradingRiskState, TradingTrustGateReadiness, TradingWorkspaceResponse, WorkstationBrokerageSyncStatus } from "@/types";
+import type { ExecutionAuditEntry, ExecutionControlSnapshot, ExecutionPortfolioSnapshot, OperatorWorkItem, OperatorWorkItemKind, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, ReplayFileRecord, ReplayStatus, TradingActionResult, TradingOperatorReadiness, TradingPaperSessionReadiness, TradingReplayReadiness, TradingTrustGateReadiness, TradingWorkspaceResponse, WorkstationBrokerageSyncStatus } from "@/types";
 
 const eligibleEvaluation: PromotionEvaluationResult = {
   runId: "run-1",
@@ -86,7 +87,8 @@ const livePromotionEvidenceReferences = [
   "EXCEPTION_HANDLING_REVIEWED:exceptions/live-readiness",
   "ROLLBACK_KILL_SWITCH_REVIEWED:controls/kill-switch/live-readiness",
   "AUDIT_RETENTION_REVIEWED:audit-retention/live-readiness",
-  "LIVE_OVERRIDE_REVIEWED:manual-override/override-9"
+  "LIVE_OVERRIDE_REVIEWED:manual-override/override-9",
+  "PAPER_EXECUTION_MODEL_REVIEWED:paper-match/1+paper-cost/1"
 ];
 
 const paperPromotionEvidenceReferences = paperPromotionApprovalChecklist.map(
@@ -119,7 +121,7 @@ describe("trading shell loading state", () => {
       routeLabel: "Risk guardrails",
       chips: [
         { label: "Route", value: "/trading/risk" },
-        { label: "Workstream", value: "Risk guardrails" },
+        { label: "Area", value: "Risk guardrails" },
         { label: "Snapshots", value: "Pending" }
       ]
     });
@@ -135,6 +137,8 @@ describe("trading shell loading state", () => {
     expect(shell.loadingState.routeLabel).toBe("Position book");
     expect(shell.loadingState.chips).toContainEqual({ label: "Snapshots", value: "Pending" });
     expect(shell.headerChips).toContainEqual({ label: "Account", value: "-" });
+    expect(shell.workflowStrip.chips).toContainEqual({ label: "Positions", value: "Not available" });
+    expect(shell.headerChips).not.toContainEqual(expect.objectContaining({ value: "0" }));
   });
 });
 
@@ -337,6 +341,8 @@ const executionControlsSnapshot: ExecutionControlSnapshot = {
 };
 
 const tradingWorkspace: TradingWorkspaceResponse = {
+  ordersAvailable: true,
+  positionsAvailable: true,
   metrics: [],
   positions: [
     {
@@ -418,9 +424,8 @@ describe("trading blotter view model", () => {
     expect(state.hasPositions).toBe(true);
     expect(state.hasOpenOrders).toBe(true);
     expect(state.hasFills).toBe(true);
-    expect(state.cancelAllDisabled).toBe(false);
-    expect(state.cancelAllDisabledReason).toBeNull();
-    expect(state.cancelAllAriaLabel).toBe("Cancel all 1 open orders");
+    expect(state.ordersAvailable).toBe(true);
+    expect(state.orderRows).toHaveLength(1);
     expect(state.positionRows[1]).toMatchObject({
       id: "tsla-short-1",
       isSelected: true,
@@ -437,12 +442,18 @@ describe("trading blotter view model", () => {
     expect(state.fillRows[0]).toMatchObject({
       id: "FL-1",
       isSelected: true,
-      detailPanelId: "trading-fill-detail",
-      ariaExpanded: true,
+      detailPanelId: "trading-execution-detail",
+      // Orders and fills share one pane; it shows the open order until a fill is selected.
+      ariaExpanded: false,
       selectAriaLabel: "Inspect fill FL-1"
     });
+    expect(state.orderRows[0]).toMatchObject({ detailPanelId: "trading-execution-detail", ariaExpanded: true });
+    expect(state.selectedExecutionKind).toBe("order");
+    expect(state.selectedExecution).toBe(state.selectedOrder);
+    expect(state.executionDetailId).toBe("trading-execution-detail");
     expect(state.selectedPosition).toEqual(expect.objectContaining({
       title: "TSLA",
+      subtitle: "Short · Quantity 25",
       statusLabel: "Review required",
       statusTone: "warning",
       ariaLabel: "Position detail for TSLA"
@@ -461,7 +472,69 @@ describe("trading blotter view model", () => {
       ariaLabel: "Fill detail for FL-1"
     }));
     expect(state.selectedFill?.fields).toContainEqual({ label: "Provider", value: "Interactive Brokers", tone: "muted" });
+    expect(state.selectedPosition).toMatchObject({ objectType: "Position", shownInRow: ["Side", "Mark readiness"] });
+    expect(state.selectedOrder).toMatchObject({ objectType: "Order", shownInRow: ["Symbol", "Side", "Type", "Status", "Submitted"] });
+    expect(state.selectedFill).toMatchObject({ objectType: "Fill" });
     expect(state.fillRows[0].cells).toEqual(["FL-1", "PO-0", "NVDA", "Sell", "10", "948.20", "NASDAQ", "09:40:10 ET"]);
+  });
+
+  it("keys the shared order and fill pane to the table selected last", () => {
+    const fillSelected = buildTradingBlotterViewModel({ data: tradingWorkspace, lastExecutionKind: "fill" });
+
+    expect(fillSelected.selectedExecutionKind).toBe("fill");
+    expect(fillSelected.selectedExecution).toBe(fillSelected.selectedFill);
+    expect(fillSelected.fillRows[0]?.ariaExpanded).toBe(true);
+    expect(fillSelected.orderRows[0]?.ariaExpanded).toBe(false);
+
+    // With no open orders the pane falls back to the latest fill, and the reverse.
+    const fillsOnly = buildTradingBlotterViewModel({ data: { ...tradingWorkspace, openOrders: [] }, lastExecutionKind: "order" });
+    expect(fillsOnly.selectedExecutionKind).toBe("fill");
+    expect(fillsOnly.selectedExecution?.objectType).toBe("Fill");
+    const ordersOnly = buildTradingBlotterViewModel({ data: { ...tradingWorkspace, fills: [] }, lastExecutionKind: "fill" });
+    expect(ordersOnly.selectedExecutionKind).toBe("order");
+
+    const empty = buildTradingBlotterViewModel({ data: { ...tradingWorkspace, openOrders: [], fills: [] } });
+    expect(empty.selectedExecution).toBeNull();
+    expect(empty.executionEmptyText).toBe("No open orders or recent fills in this session.");
+  });
+
+  it("withholds records and counts when positions are unavailable without hiding open orders", () => {
+    const withheld = { ...tradingWorkspace, positionsAvailable: false };
+    const blotter = buildTradingBlotterViewModel({ data: withheld, selectedPositionId: "tsla-short-1" });
+    expect(blotter).toMatchObject({
+      positionsAvailable: false, hasPositions: false, positionRows: [], selectedPosition: null,
+      selectedPositionRecord: null, selectedPositionRowId: null, positionEmptyText: "Positions unavailable."
+    });
+    expect(blotter.orderRows).toHaveLength(withheld.openOrders.length);
+    expect(blotter.fillRows).toHaveLength(withheld.fills.length);
+    const options = { pathname: "/trading", activeWorkflowPanel: null };
+    const shell = buildTradingScreenShellViewModel({ ...options, data: withheld });
+    expect(shell.workflowStrip.chips).toContainEqual({ label: "Positions", value: "Not available" });
+    const empty = buildTradingScreenShellViewModel({
+      ...options, data: { ...tradingWorkspace, positionsAvailable: true, positions: [] }
+    });
+    expect(empty.workflowStrip.chips).toContainEqual({ label: "Positions", value: "0" });
+  });
+
+  it("rejects obsolete placeholders, including in a partially populated position book", () => {
+    const placeholder = { ...tradingWorkspace.positions[0], positionKey: "—", symbol: "—", exposure: "No open positions" };
+    for (const positions of [[placeholder], [tradingWorkspace.positions[0], placeholder], []]) {
+      const blotter = buildTradingBlotterViewModel({ data: { ...tradingWorkspace, positionsAvailable: undefined, positions } });
+      expect(blotter).toMatchObject({ positionsAvailable: false, positionRows: [], selectedPosition: null });
+    }
+  });
+
+  it("does not allow cancellation or infer a verified order count from an incomplete response", () => {
+    for (const broken of [
+      { ...tradingWorkspace, fills: undefined as unknown as [] },
+      { ...tradingWorkspace, fills: [null] as unknown as [] },
+      { ...tradingWorkspace, openOrders: [{ ...tradingWorkspace.openOrders[0], orderId: "—" }] }
+    ]) {
+      expect(buildTradingLinkedContextItem(broken, "MSFT").statusLabel).toBe("Not available");
+      expect(buildTradingBlotterViewModel({ data: broken })).toMatchObject({
+        ordersAvailable: false, hasOpenOrders: false, orderRows: [], fillRows: [], selectedOrder: null
+      });
+    }
   });
 
   it("keeps unavailable and empty states in the view model", () => {
@@ -473,21 +546,20 @@ describe("trading blotter view model", () => {
     expect(unavailable.selectedPosition).toBeNull();
     expect(unavailable.selectedOrder).toBeNull();
     expect(unavailable.selectedFill).toBeNull();
-    expect(unavailable.cancelAllDisabled).toBe(true);
+    expect(unavailable.ordersAvailable).toBe(false);
     expect(unavailable.positionEmptyText).toBe("Trading workspace data unavailable.");
     expect(unavailable.orderEmptyText).toBe("Trading workspace data unavailable.");
     expect(unavailable.fillEmptyText).toBe("Trading workspace data unavailable.");
-    expect(unavailable.cancelAllDisabledReason).toBe("No open orders require cancellation.");
 
     const empty = buildTradingBlotterViewModel({
       data: { ...tradingWorkspace, positions: [], openOrders: [], fills: [] }
     });
 
-    expect(empty.positionEmptyText).toBe("No live positions in the active paper session.");
+    expect(empty.positionEmptyText).toBe("No open positions.");
     expect(empty.orderEmptyText).toBe("No open orders require operator action.");
     expect(empty.fillEmptyText).toBe("No recent fills have been reported for this session.");
-    expect(empty.cancelAllAriaLabel).toBe("No open orders to cancel");
-    expect(empty.cancelAllDisabledReason).toBe("No open orders require cancellation.");
+    expect(empty.ordersAvailable).toBe(true);
+    expect(empty.orderRows).toEqual([]);
   });
 });
 
@@ -500,11 +572,11 @@ describe("execution evidence view model", () => {
       errorText: null
     });
 
-    expect(state.controlsPanel?.statusLabel).toBe("Breaker Closed");
+    expect(state.controlsPanel?.statusLabel).toBe("Trading allowed · breaker closed");
     expect(state.controlsPanel?.ariaLabel).toContain("1 symbol limit");
     expect(state.controlsPanel?.rows).toContainEqual({ id: "default-limit", label: "Default limit", value: "5000" });
     expect(state.controlsPanel?.rows).toContainEqual({ id: "symbol-limits", label: "Symbol limits", value: "AAPL=2500" });
-    expect(state.controlsPanel?.rows).toContainEqual({ id: "active-overrides", label: "Active overrides", value: "BypassOrderControls (AAPL)" });
+    expect(state.controlsPanel?.rows).toContainEqual({ id: "active-overrides", label: "Active overrides", value: "Bypass order controls (AAPL)" });
     expect(state.auditRows[0]).toMatchObject({
       id: "audit-1",
       action: "Paper session replay",
@@ -514,7 +586,7 @@ describe("execution evidence view model", () => {
       technicalMetadataText: "2026-01-01T00:20:00Z · session sess-1"
     });
     expect(state.auditRows[0].ariaLabel).toContain("Replay matched current state");
-    expect(state.statusAnnouncement).toBe("Breaker Closed. 1 audit entry loaded.");
+    expect(state.statusAnnouncement).toBe("Trading allowed · breaker closed. 1 audit entry loaded.");
   });
 
   it("derives loading, empty, and error copy without raw component branching", () => {
@@ -527,7 +599,7 @@ describe("execution evidence view model", () => {
 
     expect(loading.auditEmptyText).toBe("Loading execution audit entries...");
     expect(loading.controlsEmptyText).toBe("Loading execution controls snapshot...");
-    expect(loading.refreshButtonLabel).toBe("Refreshing...");
+    expect(loading.refreshButtonLabel).toBe("Retrying...");
     expect(loading.refreshBusyLabel).toBe("Refreshing evidence...");
     expect(loading.refreshDisabled).toBe(true);
     expect(loading.refreshDisabledReason).toBe("Execution evidence refresh is already running.");
@@ -833,7 +905,7 @@ describe("trading readiness view model", () => {
       expect.objectContaining({ id: "paper", label: "Paper", value: "Not paper ready", level: "review" }),
       expect.objectContaining({ id: "live", label: "Live", value: "Not live ready", level: "review", ariaLabel: "Live operation readiness: Not live ready" }),
       expect.objectContaining({ id: "brokerage", label: "Brokerage", value: "Failed stale", level: "atRisk" }),
-      expect.objectContaining({ id: "as-of", label: "As of", value: "Apr 26, 16:05 UTC", level: "review", ariaLabel: "Readiness snapshot timestamp: Apr 26, 16:05 UTC" })
+      expect.objectContaining({ id: "as-of", label: "As of", value: "Apr 26, 2026, 16:05 UTC", level: "review", ariaLabel: "Readiness snapshot timestamp: Apr 26, 2026, 16:05 UTC" })
     ]);
     expect(state.workItems).toHaveLength(1);
     expect(state.warnings).toEqual(["Portfolio snapshot failed."]);
@@ -868,7 +940,7 @@ describe("trading readiness view model", () => {
         ariaLabel: "Trading readiness warning: Portfolio snapshot failed."
       }
     ]);
-    expect(state.statusAnnouncement).toBe("Trading readiness blocked as of Apr 26, 16:05 UTC.");
+    expect(state.statusAnnouncement).toBe("Trading readiness blocked as of Apr 26, 2026, 16:05 UTC.");
   });
 
   it("surfaces explicit live-readiness blockers in summary rows", () => {
@@ -993,8 +1065,8 @@ describe("trading readiness view model", () => {
       errorText: null
     });
 
-    expect(refreshing.refreshButtonLabel).toBe("Refreshing...");
-    expect(refreshing.refreshAriaLabel).toBe("Refreshing trading readiness");
+    expect(refreshing.refreshButtonLabel).toBe("Retrying...");
+    expect(refreshing.refreshAriaLabel).toBe("Retrying trading readiness");
     expect(refreshing.refreshBusyLabel).toBe("Refreshing readiness...");
     expect(refreshing.refreshDisabled).toBe(true);
     expect(refreshing.refreshDisabledReason).toBe("Trading readiness refresh is already running.");
@@ -1052,7 +1124,7 @@ describe("trading readiness view model", () => {
     });
 
     expect(result.current.readiness?.asOf).toBe("2026-04-26T16:10:00Z");
-    expect(result.current.statusAnnouncement).toBe("Trading readiness review required as of Apr 26, 16:10 UTC.");
+    expect(result.current.statusAnnouncement).toBe("Trading readiness review required as of Apr 26, 2026, 16:10 UTC.");
   });
 
   it("aborts and discards old account recovery when scope changes without a new workspace payload", async () => {
@@ -1075,6 +1147,33 @@ describe("trading readiness view model", () => {
     });
     expect(result.current.readiness).toBeNull();
     expect(result.current.refreshing).toBe(false);
+  });
+
+  it("rejects account mismatches on initial readiness and on later reads", async () => {
+    const foreign = { ...blockedReadiness, brokerageSync: { ...blockedReadiness.brokerageSync!, fundAccountId: "fund-2" } };
+    const foreignItem = { ...blockedReadiness, workItems: [{ ...blockedReadiness.workItems[0], fundAccountId: "fund-2" }] };
+    const services: TradingReadinessServices = { getTradingReadiness: vi.fn().mockResolvedValue(foreignItem) };
+    const { result } = renderHook(() => useTradingReadinessViewModel({ initialReadiness: foreign, fundAccountId: "fund-1", services }));
+    expect(result.current.readiness).toBeNull();
+    expect(result.current.workItems).toHaveLength(0);
+    await act(async () => result.current.refresh());
+    expect(result.current.readiness).toBeNull();
+    expect(result.current.errorText).toMatch(/does not match/);
+  });
+
+  it("discards readiness and stops automatic reads after a permission change", async () => {
+    vi.useFakeTimers();
+    const denied = new ApiError({ path: "/api/workstation/trading/readiness", status: 403 });
+    const services: TradingReadinessServices = { getTradingReadiness: vi.fn().mockRejectedValue(denied) };
+    const { result, unmount } = renderHook(() => useTradingReadinessViewModel({ initialReadiness: blockedReadiness, fundAccountId: "fund-1", services }));
+    try {
+      expect(result.current.workItems).toHaveLength(1);
+      await act(async () => result.current.refresh());
+      expect(result.current.readiness).toBeNull();
+      expect(result.current.workItems).toHaveLength(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(services.getTradingReadiness).toHaveBeenCalledOnce();
+    } finally { unmount(); vi.useRealTimers(); }
   });
 
   it("uses recovered server readiness only after synchronization completes and retains errors", async () => {
@@ -1339,6 +1438,72 @@ describe("trading confirmation view model", () => {
     expect(result.current.canConfirm).toBe(false);
   });
 
+  it("invalidates a pending close if the position book becomes unavailable", async () => {
+    const services: TradingConfirmServices = {
+      cancelOrder: vi.fn(), cancelAllOrders: vi.fn(), closePosition: vi.fn(),
+      pauseStrategy: vi.fn(), stopStrategy: vi.fn(), updateExecutionCircuitBreaker: vi.fn()
+    };
+    const { result, rerender } = renderHook((positionsAvailable: boolean) =>
+      useTradingConfirmViewModel({ services, positionsAvailable }), { initialProps: true });
+    act(() => {
+      result.current.openConfirm({ kind: "close-position", positionKey: "paper:AAPL", symbol: "AAPL" });
+      result.current.setReviewAcknowledged(true);
+    });
+    expect(result.current.canConfirm).toBe(true);
+    rerender(false);
+    expect(result.current.open).toBe(false);
+    expect(result.current.canConfirm).toBe(false);
+    rerender(true);
+    await act(() => result.current.executeConfirm());
+    expect(services.closePosition).not.toHaveBeenCalled();
+  });
+
+  it("retires a reviewed order when it leaves the authorized blotter or the account changes", async () => {
+    const services: TradingConfirmServices = {
+      cancelOrder: vi.fn(), cancelAllOrders: vi.fn(), closePosition: vi.fn(),
+      pauseStrategy: vi.fn(), stopStrategy: vi.fn(), updateExecutionCircuitBreaker: vi.fn()
+    };
+    const initialProps = { fundAccountId: "A", data: tradingWorkspace };
+    const { result, rerender } = renderHook(({ fundAccountId, data }) => useTradingConfirmViewModel({
+      services, fundAccountId, blotter: buildTradingBlotterViewModel({ data })
+    }), { initialProps });
+    for (const changed of [
+      { ...initialProps, data: { ...tradingWorkspace, openOrders: [] } },
+      { ...initialProps, data: { ...tradingWorkspace, ordersAvailable: false } },
+      { ...initialProps, fundAccountId: "B" }
+    ]) {
+      act(() => {
+        result.current.openConfirm({ kind: "cancel-order", orderId: "PO-1" });
+        result.current.setReviewAcknowledged(true);
+      });
+      expect(result.current.canConfirm).toBe(true);
+      const formerCallback = result.current.executeConfirm;
+      rerender(changed);
+      expect(result.current.open).toBe(false);
+      rerender(initialProps);
+      await act(() => formerCallback());
+      await act(() => result.current.executeConfirm());
+      expect(services.cancelOrder).not.toHaveBeenCalled();
+    }
+  });
+
+  it("retires a close when the same position key changes quantity", () => {
+    const { result, rerender } = renderHook((quantity: string) => useTradingConfirmViewModel({
+      blotter: buildTradingBlotterViewModel({ data: {
+        ...tradingWorkspace, positions: [{ ...tradingWorkspace.positions[0], positionKey: "AAPL", quantity }]
+      } })
+    }), { initialProps: "100" });
+    act(() => {
+      result.current.openConfirm({ kind: "close-position", positionKey: "AAPL", symbol: "AAPL", quantity: "100", side: "Long" });
+      result.current.setReviewAcknowledged(true);
+    });
+    expect(result.current.canConfirm).toBe(true);
+    rerender("20");
+    expect(result.current.open).toBe(false);
+    rerender("100");
+    expect(result.current.canConfirm).toBe(false);
+  });
+
   it("passes fund account scope into close-position confirmations", async () => {
     const acceptedResult: TradingActionResult = {
       actionId: "act-close",
@@ -1371,6 +1536,23 @@ describe("trading confirmation view model", () => {
 });
 
 describe("trading order ticket view model", () => {
+  it("rejects exponent, hex, signed, and separated numeric text for quantity and price", () => {
+    const base = { ...emptyOrderTicketForm, symbol: "AAPL", type: "Limit" as const, quantity: 10, limitPrice: 189.44 };
+
+    for (const malformed of ["1e3", "0x10", "+5", "-5", "1,000", "Infinity", "NaN", "0", ""]) {
+      const quantityForm = updateOrderTicketForm(base, "quantity", malformed);
+      expect(quantityForm.quantity).toBe(0);
+      expect(validateOrderTicketForm(quantityForm)).toBe("Enter an order quantity greater than zero.");
+
+      const priceForm = updateOrderTicketForm(base, "limitPrice", malformed);
+      expect(priceForm.limitPrice).toBeNull();
+      expect(validateOrderTicketForm(priceForm)).toBe("Enter a limit price greater than zero.");
+    }
+
+    expect(updateOrderTicketForm(base, "quantity", " 250 ").quantity).toBe("250");
+    expect(updateOrderTicketForm(base, "limitPrice", "190.25").limitPrice).toBe("190.25");
+  });
+
   it("normalizes order input and clears price for market orders", () => {
     const form = updateOrderTicketForm(
       {
@@ -1398,12 +1580,8 @@ describe("trading order ticket view model", () => {
       quantity: 10,
       fundAccountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749"
     });
-    expect(buildOrderSubmitRequest(form, "brokerage-account-label")).toEqual({
-      symbol: "AAPL",
-      side: "Buy",
-      type: "Market",
-      quantity: 10
-    });
+    expect(() => buildOrderSubmitRequest(form, "brokerage-account-label")).toThrow();
+    expect(() => buildOrderSubmitRequest(form, "00000000-0000-0000-0000-000000000000")).toThrow();
   });
 
   it("validates required symbol, quantity, and limit price fields", () => {
@@ -1413,7 +1591,7 @@ describe("trading order ticket view model", () => {
     expect(validateOrderTicketForm({
       ...emptyOrderTicketForm,
       symbol: "SPY",
-      type: "Stop",
+      type: "StopMarket",
       quantity: 5,
       limitPrice: null
     })).toBe("Enter a stop price greater than zero.");
@@ -1472,8 +1650,8 @@ describe("trading order ticket view model", () => {
     expect(submitting.submitButtonLabel).toBe("Submitting…");
     expect(submitting.submitBusy).toBe(true);
     expect(submitting.submitDisabledReason).toBe("Order submission is already running.");
-    expect(submitting.closeButtonLabel).toBe("Cancel");
-    expect(submitting.closeAriaLabel).toBe("Order submission is in progress.");
+    expect(submitting.closeButtonLabel).toBe("Close");
+    expect(submitting.closeAriaLabel).toBe("Close order ticket. Order submission is in progress.");
     expect(submitting.closeDisabledReason).toBe("Order submission is in progress.");
     expect(submitting.statusAnnouncement).toBe("Submitting order request.");
     expect(submitting.controls.limitPrice).toBeNull();
@@ -1502,6 +1680,7 @@ describe("trading order ticket view model", () => {
     expect(limitOrder.canSubmit).toBe(true);
     expect(limitOrder.submitDisabledReason).toBeNull();
     expect(limitOrder.closeAriaLabel).toBe("Close order ticket without submitting");
+    expect(limitOrder.closeAriaLabel).toContain(limitOrder.closeButtonLabel);
     expect(limitOrder.closeDisabledReason).toBeNull();
     expect(limitOrder.acknowledgement.checked).toBe(true);
     expect(limitOrder.controls.limitPrice).toMatchObject({
@@ -1556,10 +1735,150 @@ describe("trading order ticket view model", () => {
       symbol: "MSFT",
       side: "Buy",
       type: "Market",
-      quantity: 2,
+      quantity: "2",
       fundAccountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749"
     });
     expect(result.current.successText).toBe("Order submitted - ord-42.");
+  });
+
+  it("retains numeric editor text while applying strict validation and programmatic draft changes", async () => {
+    const services: OrderTicketServices = { submitOrder: vi.fn() };
+    const { result } = renderHook(() => useOrderTicketViewModel({ services }));
+
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", " aapl ");
+      result.current.updateField("type", "Limit");
+      result.current.updateField("quantity", "25.0");
+      result.current.updateField("limitPrice", "188.0");
+      result.current.setAcknowledged(true);
+    });
+    expect(result.current.form).toMatchObject({ quantity: "25.0", limitPrice: "188.0" });
+    expect(result.current.controls.quantity.value).toBe("25.0");
+    expect(result.current.controls.limitPrice?.value).toBe("188.0");
+
+    act(() => result.current.normalizeSymbol());
+    expect(result.current.form.symbol).toBe("AAPL");
+    expect(result.current.controls.limitPrice?.value).toBe("188.0");
+
+    act(() => result.current.updateField("limitPrice", "1e3"));
+    expect(result.current.form.limitPrice).toBeNull();
+    expect(result.current.validationError).toBe("Enter a limit price greater than zero.");
+    expect(result.current.acknowledgement.checked).toBe(false);
+    expect(result.current.acknowledgement.disabled).toBe(true);
+    await act(async () => { await result.current.submitOrder(); });
+    expect(services.submitOrder).not.toHaveBeenCalled();
+
+    act(() => result.current.updateField("limitPrice", "190.50"));
+    expect(result.current.form.limitPrice).toBe("190.50");
+    expect(result.current.controls.limitPrice?.value).toBe("190.50");
+    act(() => result.current.updateField("symbol", "MSFT"));
+    expect(result.current.controls.quantity.value).toBe("25.0");
+    expect(result.current.controls.limitPrice?.value).toBe("190.50");
+
+    act(() => result.current.updateField("limitPrice", "200.0"));
+    act(() => result.current.updateField("type", "Market"));
+    expect(result.current.form.limitPrice).toBeNull();
+    expect(result.current.controls.limitPrice).toBeNull();
+    act(() => result.current.updateField("type", "Limit"));
+    expect(result.current.controls.limitPrice?.value).toBe("");
+
+    act(() => result.current.updateField("limitPrice", "205.0"));
+    act(() => result.current.closeTicket());
+    act(() => result.current.openTicket());
+    expect(result.current.controls.limitPrice?.value).toBe("205.0");
+    expect(result.current.acknowledgement.checked).toBe(false);
+  });
+
+  it("discards the ticket review and rejects a held callback when a book is withheld", async () => {
+    const services: OrderTicketServices = { submitOrder: vi.fn() };
+    const { result, rerender } = renderHook(({ positionsAvailable }) => useOrderTicketViewModel({ services, positionsAvailable }),
+      { initialProps: { positionsAvailable: true } });
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", "AAPL");
+      result.current.updateField("quantity", "25");
+      result.current.setAcknowledged(true);
+    });
+    expect(result.current.canSubmit).toBe(true);
+    const submit = result.current.submitOrder;
+    rerender({ positionsAvailable: false });
+    expect(result.current.canSubmit).toBe(false);
+    expect(result.current.acknowledgement.checked).toBe(false);
+    rerender({ positionsAvailable: true });
+    await act(async () => submit());
+    expect(services.submitOrder).not.toHaveBeenCalled();
+    expect(result.current.canSubmit).toBe(false);
+  });
+
+  it("withholds prior numeric editor text and review in the first render of another account scope", () => {
+    const accountA = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
+    const accountB = "7a4c2251-17f6-4fb7-8dbe-6fb4966e2749";
+    const services: OrderTicketServices = { submitOrder: vi.fn() };
+    const rendered: Array<{ scope: string; price: string | undefined; acknowledged: boolean }> = [];
+    const { result, rerender } = renderHook(({ fundAccountId }) => {
+      const ticket = useOrderTicketViewModel({ fundAccountId, services });
+      rendered.push({ scope: fundAccountId, price: ticket.controls.limitPrice?.value, acknowledged: ticket.acknowledgement.checked });
+      return ticket;
+    }, { initialProps: { fundAccountId: accountA } });
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", "AAPL");
+      result.current.updateField("type", "Limit");
+      result.current.updateField("quantity", "25.0");
+      result.current.updateField("limitPrice", "188.0");
+      result.current.setAcknowledged(true);
+    });
+    expect(result.current.canSubmit).toBe(true);
+
+    const firstNewScopeRender = rendered.length;
+    rerender({ fundAccountId: accountB });
+    expect(rendered[firstNewScopeRender]).toEqual({ scope: accountB, price: undefined, acknowledged: false });
+    expect(rendered.slice(firstNewScopeRender).every((state) => !state.price && !state.acknowledged)).toBe(true);
+    expect(result.current.controls.quantity.value).toBe("");
+    expect(result.current.controls.symbol.value).toBe("");
+    expect(result.current.canSubmit).toBe(false);
+
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", "MSFT");
+      result.current.updateField("quantity", "2");
+      result.current.setAcknowledged(true);
+    });
+    expect(result.current.canSubmit).toBe(true);
+    rerender({ fundAccountId: accountA });
+    expect(result.current.controls.quantity.value).toBe("");
+    expect(result.current.controls.symbol.value).toBe("");
+    expect(result.current.controls.limitPrice).toBeNull();
+    expect(result.current.acknowledgement.checked).toBe(false);
+    expect(result.current.canSubmit).toBe(false);
+  });
+
+  it.each(["accepted", "parked"] as const)("clears numeric editor text after an %s order outcome", async (outcome) => {
+    const services: OrderTicketServices = {
+      submitOrder: vi.fn().mockResolvedValue({
+        success: outcome === "accepted",
+        requiresApproval: outcome === "parked",
+        orderId: "ord-editor-reset",
+        escalationId: outcome === "parked" ? "esc-editor-reset" : null
+      })
+    };
+    const { result } = renderHook(() => useOrderTicketViewModel({ services }));
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", "AAPL");
+      result.current.updateField("type", "Limit");
+      result.current.updateField("quantity", "25.0");
+      result.current.updateField("limitPrice", "188.05");
+      result.current.setAcknowledged(true);
+    });
+    await act(async () => { await result.current.submitOrder(); });
+    expect(services.submitOrder).toHaveBeenCalledWith({ symbol: "AAPL", side: "Buy", type: "Limit", quantity: "25.0", limitPrice: "188.05" });
+    expect(result.current.controls.quantity.value).toBe("");
+    act(() => result.current.openTicket());
+    act(() => result.current.updateField("type", "Limit"));
+    expect(result.current.controls.limitPrice?.value).toBe("");
+    expect(result.current.acknowledgement.checked).toBe(false);
   });
 
   it("reports a governed-approval park as parked rather than as a submission failure", async () => {
@@ -1594,9 +1913,56 @@ describe("trading order ticket view model", () => {
     expect(result.current.phase).toBe("parked");
     expect(result.current.errorText).toBeNull();
     expect(result.current.escalationId).toBe("esc-9001");
-    expect(result.current.parkedText).toContain("parked for governed risk approval");
+    expect(result.current.parkedText).toContain("parked for risk approval");
     expect(result.current.parkedText).toContain("esc-9001");
-    expect(result.current.statusAnnouncement).toContain("parked for governed risk approval");
+    expect(result.current.statusAnnouncement).toContain("parked for risk approval");
+  });
+
+  it.each(["Accepted", "Interrupted"])("restores the exact scoped command after a lost response and reports the %s receipt", async (status) => {
+    const submitOrder = vi.fn<OrderTicketServices["submitOrder"]>()
+      .mockRejectedValueOnce(new TypeError("Connection lost"))
+      .mockResolvedValueOnce({ success: true, orderId: "paper-1", reason: null, intentStatus: "Retained",
+        paperOrderInterrupted: status === "Interrupted" ? true : undefined });
+    const renderTicket = (scope = "synthetic-order-operator") => renderHook(() => useOrderTicketViewModel({
+      services: { submitOrder },
+      scopedPaperIntentKey: scope,
+      fundAccountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749"
+    }));
+    const { result, unmount } = renderTicket();
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", "MSFT");
+      result.current.updateField("quantity", "2");
+      result.current.setAcknowledged(true);
+    });
+
+    await act(async () => result.current.submitOrder());
+    expect(result.current.phase).toBe("reconciliation");
+    expect(result.current.submitButtonLabel).toBe("Check order outcome");
+    const original = submitOrder.mock.calls[0][0];
+    expect(original.intentId).toMatch(/^[0-9a-f-]{36}$/);
+    unmount();
+
+    const differentOperator = renderTicket("other-order-operator");
+    expect(differentOperator.result.current.phase).toBe("idle");
+    differentOperator.unmount();
+    const reopened = renderTicket();
+    expect(reopened.result.current.phase).toBe("reconciliation");
+    expect(reopened.result.current.open).toBe(true);
+    act(() => reopened.result.current.updateField("quantity", "3"));
+    await act(async () => reopened.result.current.submitOrder());
+    expect(submitOrder.mock.calls[1][0]).toEqual(original);
+    if (status === "Interrupted") {
+      expect(reopened.result.current.phase).toBe("interrupted");
+      expect(reopened.result.current.successText).toBeNull();
+      expect(reopened.result.current.statusAnnouncement).toContain("Paper order paper-1 was interrupted");
+      expect(reopened.result.current.statusAnnouncement).toContain("No order was resubmitted");
+      expect(reopened.result.current.statusAnnouncement).not.toContain("Order submitted");
+    } else {
+      expect(reopened.result.current.successText).toBe("Order submitted - paper-1.");
+    }
+    reopened.unmount();
+    expect(renderTicket().result.current.phase).toBe("idle");
   });
 
   it("keeps non-blocking risk warnings visible on an approved order", async () => {
@@ -1661,122 +2027,6 @@ describe("trading order ticket view model", () => {
     expect(result.current.phase).toBe("error");
     expect(result.current.parkedText).toBeNull();
     expect(result.current.errorText).toBe("Gross exposure limit exceeded.");
-  });
-});
-
-describe("buildOrderPreview", () => {
-  const longAaplPosition: TradingPosition = {
-    symbol: "AAPL",
-    side: "Long",
-    quantity: "100",
-    averagePrice: "188.10",
-    markPrice: "189.00",
-    dayPnl: "+$90",
-    unrealizedPnl: "+$90",
-    exposure: "$18,900"
-  };
-
-  const healthyRisk: TradingRiskState = {
-    state: "Healthy",
-    summary: "All clear.",
-    netExposure: "$0",
-    grossExposure: "$0",
-    var95: "$0",
-    maxDrawdown: "0%",
-    buyingPowerUsed: "12%",
-    activeGuardrails: []
-  };
-
-  it("returns an unavailable preview when symbol or quantity is missing", () => {
-    const preview = buildOrderPreview({
-      form: { ...emptyOrderTicketForm },
-      positions: [],
-      risk: null
-    });
-
-    expect(preview.available).toBe(false);
-    expect(preview.notional).toBeNull();
-    expect(preview.notionalLabel).toBe("—");
-    expect(preview.priceSource).toBe("none");
-    expect(preview.warnings).toEqual([]);
-    expect(preview.summaryLine).toMatch(/Order preview will appear/);
-  });
-
-  it("uses the limit price as the reference and computes notional for limit orders", () => {
-    const preview = buildOrderPreview({
-      form: { symbol: "MSFT", side: "Buy", type: "Limit", quantity: 10, limitPrice: 414.20 },
-      positions: [],
-      risk: healthyRisk
-    });
-
-    expect(preview.available).toBe(true);
-    expect(preview.priceSource).toBe("limit");
-    expect(preview.referencePrice).toBe(414.20);
-    expect(preview.notional).toBeCloseTo(4142, 2);
-    expect(preview.notionalLabel).toBe("$4,142.00");
-    expect(preview.effect).toBe("open-long");
-    expect(preview.effectLabel).toBe("Opens new long position");
-    expect(preview.resultingPositionLabel).toBe("Long 10 MSFT");
-    expect(preview.warnings).toEqual([]);
-    expect(preview.riskNote).toBe("Risk Healthy • Buying power used 12%");
-  });
-
-  it("derives reduce vs close vs flip effects against an existing long", () => {
-    const reduce = buildOrderPreview({
-      form: { symbol: "AAPL", side: "Sell", type: "Market", quantity: 25, limitPrice: null },
-      positions: [longAaplPosition],
-      risk: null
-    });
-    expect(reduce.effect).toBe("reduce-long");
-    expect(reduce.resultingPositionLabel).toBe("Long 75 AAPL");
-    expect(reduce.priceSource).toBe("mark");
-    expect(reduce.referencePrice).toBe(189);
-    expect(reduce.notionalLabel).toBe("$4,725.00");
-
-    const close = buildOrderPreview({
-      form: { symbol: "AAPL", side: "Sell", type: "Market", quantity: 100, limitPrice: null },
-      positions: [longAaplPosition],
-      risk: null
-    });
-    expect(close.effect).toBe("close-long");
-    expect(close.resultingPositionLabel).toBe("Flat AAPL");
-
-    const flip = buildOrderPreview({
-      form: { symbol: "AAPL", side: "Sell", type: "Market", quantity: 150, limitPrice: null },
-      positions: [longAaplPosition],
-      risk: null
-    });
-    expect(flip.effect).toBe("flip-to-short");
-    expect(flip.resultingPositionLabel).toBe("Short 50 AAPL");
-    expect(flip.warnings.find((w) => w.id === "position-flip")?.level).toBe("danger");
-  });
-
-  it("surfaces a warning when a market order has no reference price", () => {
-    const preview = buildOrderPreview({
-      form: { symbol: "ZZZ", side: "Buy", type: "Market", quantity: 5, limitPrice: null },
-      positions: [],
-      risk: null
-    });
-
-    expect(preview.priceSource).toBe("none");
-    expect(preview.notionalLabel).toBe("—");
-    expect(preview.warnings.find((w) => w.id === "no-reference-price")).toBeDefined();
-  });
-
-  it("emits a danger-level risk warning when the risk state is Constrained", () => {
-    const preview = buildOrderPreview({
-      form: { symbol: "AAPL", side: "Buy", type: "Limit", quantity: 5, limitPrice: 190 },
-      positions: [longAaplPosition],
-      risk: {
-        ...healthyRisk,
-        state: "Constrained",
-        summary: "Drawdown breach"
-      }
-    });
-
-    const warning = preview.warnings.find((w) => w.id === "risk-constrained");
-    expect(warning?.level).toBe("danger");
-    expect(warning?.message).toMatch(/Drawdown breach/);
   });
 });
 
@@ -2237,12 +2487,13 @@ describe("trading promotion gate view model", () => {
         "Reconciliation evidence",
         "Broker order parity",
         "Accounting records",
-        "Governed reporting",
+        "Reporting",
         "Governance sign-off",
         "Exception handling",
         "Rollback/kill-switch",
         "Audit retention",
-        "Live override"
+        "Live override",
+        "Paper execution model"
       ]);
       expect(checklist.find((item) => item.id === "broker-execution-reconciliation")).toMatchObject({
         label: "Broker order parity",
@@ -2771,6 +3022,29 @@ describe("promotion approval checklist", () => {
     expect(validatePromotionApproval(formWithChecklist, eligibleEvaluation)).toBeNull();
   });
 
+  it("requires each disclosed warning to be acknowledged and records which were", () => {
+    const disclosure = {
+      id: "FILL_PARITY:1a2b", code: "FILL_PARITY", severity: "warning", title: "Fills differ from the backtest",
+      detail: "2 backtest orders never filled in paper.", requiresAcknowledgement: true
+    };
+    const evaluation = { ...eligibleEvaluation, disclosures: [disclosure] };
+    const form = {
+      ...emptyPromotionGateForm,
+      runId: "run-1",
+      approvedBy: "operator-1",
+      approvalReason: "Meets risk criteria",
+      evidenceReferences: paperPromotionEvidenceReferences.join("\n"),
+      approvalChecklist: paperPromotionApprovalChecklist
+    };
+
+    expect(validatePromotionApproval(form, evaluation)).toBe('Acknowledge "Fills differ from the backtest" before approving.');
+    const acknowledged = { ...form, acknowledgedDisclosures: [disclosure.id] };
+    expect(validatePromotionApproval(acknowledged, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(acknowledged, evaluation).acknowledgedDisclosures).toEqual([disclosure.id]);
+    // A server that discloses nothing is sent no claim that anything was read.
+    expect(buildPromotionApprovalRequest(acknowledged, eligibleEvaluation)).not.toHaveProperty("acknowledgedDisclosures");
+  });
+
   it("includes approvalChecklist in the serialized request when populated", () => {
     const form = {
       ...emptyPromotionGateForm,
@@ -2855,7 +3129,8 @@ describe("promotion approval checklist", () => {
     expect(error).toContain("LIVE_OVERRIDE_REVIEWED must reference active manual override override-9");
   });
 
-  it("allows live approval when all live evidence references are attached", () => {
+  it("binds live approval to the reviewed artifact and an explicit mandate", () => {
+    const evaluation = { ...liveEligibleEvaluation, strategyArtifactId: "sa1-" + "a".repeat(64) };
     const form = {
       ...emptyPromotionGateForm,
       runId: "run-live-source",
@@ -2863,10 +3138,46 @@ describe("promotion approval checklist", () => {
       approvalReason: "Live readiness evidence reviewed",
       manualOverrideId: "override-9",
       evidenceReferences: livePromotionEvidenceReferences.join("\n"),
-      approvalChecklist: livePromotionApprovalChecklist
+      approvalChecklist: livePromotionApprovalChecklist,
+      liveSymbols: "aapl, MSFT aapl",
+      liveNotional: "1200",
+      liveExpiry: "2099-01-01T12:00"
     };
 
-    expect(validatePromotionApproval(form, liveEligibleEvaluation)).toBeNull();
+    expect(validatePromotionApproval(form, liveEligibleEvaluation)).toContain("retained strategy revision");
+    expect(validatePromotionApproval({ ...form, liveNotional: "0" }, evaluation)).toContain("positive USD");
+    expect(validatePromotionApproval(form, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(form, evaluation).liveAuthorization).toEqual({
+      expectedStrategyArtifactId: evaluation.strategyArtifactId,
+      allowedSymbols: ["AAPL", "MSFT"],
+      maxOrderNotional: 1200,
+      currency: "USD",
+      expiresAt: new Date(form.liveExpiry).toISOString()
+    });
+  });
+
+  it("sends a complete run budget, sends none when it is empty, and refuses half of one", () => {
+    const form = {
+      ...emptyPromotionGateForm,
+      runId: "run-live-source",
+      approvedBy: "operator-1",
+      approvalReason: "Live readiness evidence reviewed",
+      manualOverrideId: "override-9",
+      evidenceReferences: livePromotionEvidenceReferences.join("\n"),
+      liveSymbols: "AAPL",
+      liveNotional: "1200",
+      liveExpiry: "2099-01-01T12:00"
+    };
+    const evaluation = { ...liveEligibleEvaluation, strategyArtifactId: "sa1-" + "a".repeat(64) };
+
+    expect(validatePromotionApproval(form, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(form, evaluation)).not.toHaveProperty("runBudget");
+    expect(validatePromotionApproval({ ...form, budgetGross: "10000" }, evaluation)).toContain("run budget needs");
+    const complete = { ...form, budgetGross: "10000", budgetLoss: "500" };
+    expect(validatePromotionApproval(complete, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(complete, evaluation).runBudget).toEqual({ maxGrossNotional: 10000, maxLoss: 500 });
+    expect(buildPromotionApprovalRequest({ ...complete, budgetTraded: "50000" }, evaluation).runBudget)
+      .toEqual({ maxGrossNotional: 10000, maxLoss: 500, maxCumulativeNotional: 50000 });
   });
 
   it("omits approvalChecklist from the request when the form list is empty", () => {
@@ -3303,7 +3614,7 @@ describe("trading readiness blocker taxonomy parity", () => {
     expect(byId.get("provider-trust-degraded")?.action?.href).toBe("/data/providers");
 
     expect(byId.get("brokerage-sync-incomplete")?.tone).toBe("danger");
-    expect(byId.get("brokerage-sync-incomplete")?.action?.href).toBe("/portfolio/accounts/fund-1");
+    expect(byId.get("brokerage-sync-incomplete")?.action?.href).toBe("/portfolio/brokerage-sync?fundAccountId=fund-1");
   });
 });
 
@@ -3353,6 +3664,33 @@ describe("execution circuit breaker control", () => {
     expect(vm.resultPanel?.message).toContain("Verify the book at the broker");
   });
 
+  it.each([
+    { code: 0, status: "Completed", tone: "success" },
+    { code: 1, status: "Partial", tone: "warning" },
+    { code: 2, status: "Failed", tone: "warning" },
+    { code: 99, status: "Unknown", tone: "warning" }
+  ])("renders the host's numeric sweep outcome $code as $status", async ({ code, status, tone }) => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      haltPersisted: true,
+      sweep: {
+        outcome: code,
+        requested: code === 0 ? 0 : code === 1 ? 2 : 1,
+        cancelled: code === 1 ? 1 : 0,
+        stillWorking: code === 0 ? [] : [{ orderId: "PO-9", symbol: "SPY", reason: "Not cancelled." }],
+        localBookOnly: true
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toMatchObject({ status, tone });
+    expect(vm.resultPanel?.ariaLabel).toContain(`Action ${status.toLowerCase()}`);
+    if (code !== 0) expect(vm.resultPanel?.message).toContain("PO-9");
+    if (status === "Unknown") expect(vm.resultPanel?.message).toContain("Verify at the broker");
+  });
+
   it("passes a Partial sweep through and names the orders still working", async () => {
     const services = breakerServices(vi.fn().mockResolvedValue({
       ...executionControlsSnapshot,
@@ -3393,6 +3731,56 @@ describe("execution circuit breaker control", () => {
     expect(vm.resultPanel?.message).toContain("Gateway timed out.");
   });
 
+  it.each([
+    { label: "an empty uncertified listing", requested: 0, cancelled: 0 },
+    { label: "a known order cancelled against an uncertified listing", requested: 1, cancelled: 1 }
+  ])("requires broker verification after $label", async ({ requested, cancelled }) => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      sweep: {
+        outcome: "Completed",
+        requested,
+        cancelled,
+        stillWorking: [],
+        brokerVerified: false,
+        localBookOnly: false,
+        brokerViewUnavailable: false,
+        brokerListingUncertified: true
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    // Known cancellations still succeeded; only broker convergence is unproven.
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status: "Completed" }));
+    expect(vm.resultPanel?.message).toContain(`Cancelled ${cancelled} of ${requested}`);
+    expect(vm.resultPanel?.message).toContain("not certified complete");
+    expect(vm.resultPanel?.message).toContain("Verify at the broker.");
+  });
+
+  it("does not ask for broker verification after a certified empty listing", async () => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      sweep: {
+        outcome: "Completed",
+        requested: 1,
+        cancelled: 1,
+        stillWorking: [],
+        brokerVerified: true,
+        localBookOnly: false,
+        brokerViewUnavailable: false,
+        brokerListingUncertified: false
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status: "Completed" }));
+    expect(vm.resultPanel?.message).not.toContain("Verify at the broker");
+  });
+
   it("treats a bare snapshot with no sweep as a halt without a reported sweep", async () => {
     const services = breakerServices(vi.fn().mockResolvedValue({
       ...executionControlsSnapshot,
@@ -3418,6 +3806,120 @@ describe("execution circuit breaker control", () => {
     expect(vm.resultPanel?.message).toContain("Order submission can resume");
   });
 
+  it("offers an explicit acknowledgement when a reset is refused over an unresolved sweep", async () => {
+    const update = vi.fn()
+      .mockRejectedValueOnce(new ApiError({
+        path: "/api/execution/controls/circuit-breaker",
+        status: 409,
+        detail: "The kill-switch sweep ended Partial without establishing an empty broker book. Verify the broker book, then reset again acknowledging the unresolved sweep.",
+        responseBody: JSON.stringify({ type: "urn:meridian:execution:unresolved-kill-switch-sweep", status: 409, reviewedHalt: "2/123" })
+      }))
+      .mockResolvedValueOnce({
+        ...executionControlsSnapshot,
+        circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: false }
+      });
+    const services = breakerServices(update);
+    const { result } = renderHook(() => useTradingConfirmViewModel({ services }));
+
+    act(() => {
+      result.current.openConfirm({ kind: "close-circuit-breaker" });
+      result.current.setReviewAcknowledged(true);
+    });
+    await act(async () => {
+      await result.current.executeConfirm();
+    });
+
+    expect(update).toHaveBeenNthCalledWith(1, expect.not.objectContaining({ acknowledgeUnresolvedSweep: true }));
+    expect(result.current.state.action).toEqual({ kind: "close-circuit-breaker", acknowledgeUnresolvedSweep: true, reviewedHalt: "2/123" });
+    expect(result.current.state.acknowledged).toBe(false);
+    expect(result.current.state.error).toContain("without establishing an empty broker book");
+    expect(result.current.state.result).toBeNull();
+
+    act(() => {
+      result.current.setReviewAcknowledged(true);
+    });
+    await act(async () => {
+      await result.current.executeConfirm();
+    });
+
+    expect(update).toHaveBeenNthCalledWith(2, expect.objectContaining({ isOpen: false, acknowledgeUnresolvedSweep: true, reviewedHalt: "2/123" }));
+    expect(result.current.resultPanel).toEqual(expect.objectContaining({ status: "Completed" }));
+  });
+
+  it("does not offer the acknowledgement for a reset refused for another reason", async () => {
+    const update = vi.fn().mockRejectedValue(new ApiError({
+      path: "/api/execution/controls/circuit-breaker",
+      status: 400,
+      detail: "A reason is required to reset the execution circuit breaker."
+    }));
+    const vm = await runBreakerAction(breakerServices(update), { kind: "close-circuit-breaker" });
+
+    expect(vm.state.action).toEqual({ kind: "close-circuit-breaker" });
+    expect(vm.state.error).toContain("A reason is required");
+  });
+
+  it("does not offer the acknowledgement when the halt changed during the reset", async () => {
+    const update = vi.fn().mockRejectedValue(new ApiError({
+      path: "/api/execution/controls/circuit-breaker",
+      status: 409,
+      detail: "The circuit breaker changed while this reset was being checked. Review the current halt before resetting it.",
+      responseBody: JSON.stringify({ type: "urn:meridian:execution:circuit-breaker-changed", status: 409 })
+    }));
+    const vm = await runBreakerAction(breakerServices(update), { kind: "close-circuit-breaker" });
+
+    expect(vm.state.action).toEqual({ kind: "close-circuit-breaker" });
+    expect(vm.state.error).toContain("changed while this reset was being checked");
+  });
+
+  it("says so when the halt could not be saved", async () => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      haltPersisted: false,
+      haltPendingTripMarkerWritten: false,
+      sweep: {
+        outcome: "Completed",
+        requested: 0,
+        cancelled: 0,
+        stillWorking: [],
+        brokerVerified: true,
+        localBookOnly: false,
+        brokerViewUnavailable: false,
+        brokerListingUncertified: false
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status: "Partial" }));
+    expect(vm.resultPanel?.message).toContain("a restart would resume order submission");
+  });
+
+  it.each([
+    { outcome: "Completed", marker: true, status: "Partial", explanation: "recovery marker" },
+    { outcome: "Failed", marker: false, status: "Failed", explanation: "a restart would resume order submission" }
+  ])("warns about an unsaved halt without hiding a $outcome sweep", async ({ outcome, marker, status, explanation }) => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      haltPersisted: false,
+      haltPendingTripMarkerWritten: marker,
+      sweep: {
+        outcome,
+        requested: 1,
+        cancelled: outcome === "Completed" ? 1 : 0,
+        stillWorking: outcome === "Completed" ? [] : [{ orderId: "order-1", reason: "Cancellation refused" }],
+        brokerVerified: outcome === "Completed"
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status, tone: "warning" }));
+    expect(vm.resultPanel?.message).toContain(explanation);
+    if (outcome === "Failed") expect(vm.resultPanel?.message).toContain("order-1");
+  });
+
   it("publishes the breaker action, label, and aria label for both breaker states", () => {
     const closed = buildExecutionEvidenceState({
       auditEntries: [],
@@ -3427,7 +3929,7 @@ describe("execution circuit breaker control", () => {
     });
 
     expect(closed.controlsPanel?.breakerAction).toEqual({ kind: "open-circuit-breaker" });
-    expect(closed.controlsPanel?.breakerActionLabel).toBe("Open breaker");
+    expect(closed.controlsPanel?.breakerActionLabel).toBe("Halt trading (open breaker)");
     expect(closed.controlsPanel?.breakerActionDisabled).toBe(false);
     expect(closed.controlsPanel?.breakerActionAriaLabel).toContain("halt submission and cancel all open orders");
 
@@ -3442,7 +3944,7 @@ describe("execution circuit breaker control", () => {
     });
 
     expect(open.controlsPanel?.breakerAction).toEqual({ kind: "close-circuit-breaker" });
-    expect(open.controlsPanel?.breakerActionLabel).toBe("Reset breaker");
+    expect(open.controlsPanel?.breakerActionLabel).toBe("Resume trading (reset breaker)");
     expect(open.controlsPanel?.breakerActionAriaLabel).toContain("allow order submission to resume");
   });
 

@@ -79,6 +79,7 @@ public sealed class EtlRunResult
     public long RecordsAccepted { get; init; }
     public long RecordsRejected { get; init; }
     public long RecordsDeduplicated { get; init; }
+    public long RecordsOutsideDateRange { get; init; }
     public string[] Errors { get; init; } = [];
     public string[] Warnings { get; init; } = [];
     public EtlExportResult? ExportResult { get; init; }

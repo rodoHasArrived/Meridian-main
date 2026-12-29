@@ -107,12 +107,12 @@ public sealed class PortfolioImportReliabilityTests : IDisposable
     }
 
     [Fact]
-    public async Task AlpacaImport_PreservesMissingAndMalformedFieldHandling()
+    public async Task AlpacaImport_PreservesMissingOptionalFields()
     {
         using var client = Client((request, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("positions", StringComparison.Ordinal)
-                ? """[{"symbol":"AAPL","market_value":"bad","avg_entry_price":null,"unrealized_pl":"bad"}]"""
+                ? """[{"symbol":"AAPL","qty":"0","market_value":"bad","avg_entry_price":null,"unrealized_pl":"bad"}]"""
                 : """{"account_number":"test-account","portfolio_value":"bad"}""")
         }));
 
@@ -128,6 +128,45 @@ public sealed class PortfolioImportReliabilityTests : IDisposable
     }
 
     [Fact]
+    public async Task AlpacaImport_MissingQuantityFailsRatherThanInventingZero()
+    {
+        using var client = Client((request, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("positions", StringComparison.Ordinal)
+                ? """[{"symbol":"AAPL"}]""" : """{"account_number":"test-account"}""")
+        }));
+        var result = await Service(client).ImportFromAlpacaAsync(new());
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("quantity");
+    }
+
+    [Fact]
+    public async Task IbImport_FetchesAllPagesAndRetainsAccountCash()
+    {
+        var paths = new List<string>();
+        using var client = Client((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            paths.Add(path);
+            var json = path switch
+            {
+                "/v1/api/portfolio/accounts" => """[{"accountId":"test-account"}]""",
+                "/v1/api/portfolio/test-account/positions/0" => """[{"ticker":"AAPL","position":2,"avgCost":100,"currency":"USD","assetClass":"STK"}]""",
+                "/v1/api/portfolio/test-account/positions/1" => """[{"ticker":"MSFT","position":3,"avgCost":200,"currency":"USD","assetClass":"STK"}]""",
+                "/v1/api/portfolio/test-account/positions/2" => "[]",
+                "/v1/api/portfolio/test-account/summary" => """{"cashbalance":{"amount":123.45,"currency":"USD"},"netliquidation":{"amount":923.45,"currency":"USD"}}""",
+                _ => throw new InvalidOperationException(path)
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        });
+        var result = await Service(client).ImportFromInteractiveBrokersAsync(new(BrokerAccountId: "test-account"));
+        result.Success.Should().BeTrue();
+        result.Portfolio!.Positions.Should().HaveCount(2);
+        result.Portfolio.CashBalance.Should().Be(123.45m);
+        paths.Should().Contain("/v1/api/portfolio/test-account/positions/2");
+    }
+
+    [Fact]
     public async Task AlpacaImport_MalformedQuantityRemainsAnImportFailure()
     {
         using var client = Client((request, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
@@ -138,7 +177,56 @@ public sealed class PortfolioImportReliabilityTests : IDisposable
         (await Service(client).ImportFromAlpacaAsync(new())).Success.Should().BeFalse();
     }
 
-    private PortfolioImportService Service(HttpClient client)
+    [Theory]
+    [InlineData("U1")]
+    [InlineData("U2")]
+    [InlineData(null)]
+    public async Task AssignedComparisonSession_IsUnavailableToEveryLegacyImport(string? accountId)
+    {
+        var calls = 0;
+        using var client = Client((_, _) =>
+        {
+            calls++;
+            throw new InvalidOperationException("An assigned gateway cannot be queried.");
+        });
+        var service = Service(client, assigned: true);
+
+        service.GetAvailableBrokers().Should().NotContain("interactivebrokers");
+        (await service.GetPortfolioSummaryAsync("ib", accountId)).Should().BeNull();
+        (await service.GetPortfolioSummaryAsync("interactivebrokers", accountId)).Should().BeNull();
+        var result = await service.ImportFromInteractiveBrokersAsync(new(BrokerAccountId: accountId));
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("gateway assignment");
+        calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GatewayAssignedDuringAccountDiscovery_DoesNotReadPositionsOrCreateAnImport()
+    {
+        var calls = 0;
+        using var client = Client(async (_, ct) =>
+        {
+            calls++;
+            var store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
+            await store.UpdateRequiredAsync(config => (config with
+            {
+                IBClientPortal = config.IBClientPortal! with { AccountSyncBinding = GatewayOwner }
+            }, true));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"accountId":"U1"}]""")
+            };
+        });
+        var result = await Service(client).ImportFromInteractiveBrokersAsync(new(BrokerAccountId: "U1"));
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("gateway assignment");
+        calls.Should().Be(1);
+    }
+
+    private static ProviderRuntimeCredentialBinding GatewayOwner => new("ibkr-web", "tenant", "connection", "U1", "gateway", "revision");
+
+    private PortfolioImportService Service(HttpClient client, bool assigned = false)
     {
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, "appsettings.json");
@@ -147,6 +235,9 @@ public sealed class PortfolioImportReliabilityTests : IDisposable
             Alpaca = new AlpacaOptions("test-key", "test-secret"),
             IB = new(),
             IBClientPortal = new(Enabled: true, BaseUrl: "https://ib.invalid", AllowSelfSignedCertificates: false)
+            {
+                AccountSyncBinding = assigned ? GatewayOwner : null
+            }
         }));
         var store = new ConfigStore(path);
         return new PortfolioImportService(store, new WatchlistService(store), client);

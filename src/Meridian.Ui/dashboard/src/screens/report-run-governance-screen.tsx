@@ -1,3 +1,5 @@
+import { WorkflowJumps } from "@/components/meridian/workflow-jumps";
+import { TableWorkbench } from "@/components/meridian/table-workbench";
 import {
   useCallback,
   useEffect,
@@ -8,10 +10,12 @@ import {
 import { Link, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ReviewFacts } from "@/components/meridian/review-facts";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { describeApiError } from "@/lib/api-errors";
@@ -33,6 +37,13 @@ import {
   validateGovernedReportingRun
 } from "@/lib/reporting-governance-api";
 import { secureReportingArtifactDownloadPath } from "@/lib/reporting-governance-routes";
+import { ApprovedReviewEvidencePanel, ReportReviewPanel } from "@/screens/report-review-panel";
+import { ReportRunReleaseReview, type ReportRunReleaseResult } from "@/screens/report-run-release-review";
+import { describeApprovedMateriality, type ReportRunReview } from "@/lib/report-run-review-api";
+import { FinancialMovementPanel } from "@/screens/reporting-financial-movement";
+import { FinancialImpactRegisterPanel } from "@/screens/reporting-financial-register";
+import { FinancialTracePanel } from "@/screens/reporting-financial-trace";
+import { EvidenceDisclosure } from "@/screens/reporting-financial-evidence";
 import { ReportingIncomeComparisonPanel } from "@/screens/reporting-income-comparison";
 import { ReportingRetainedAmountsPanel } from "@/screens/reporting-retained-amounts";
 import { projectParameterEntries } from "@/screens/report-run-governance-parameters";
@@ -48,6 +59,7 @@ import type {
   SecureReportingDistributionCapabilityCatalog,
   SecureReportingIssuedAccessGrant
 } from "@/types/reporting-governance";
+import { formatDecimal, formatTimestamp as formatDisplayTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 
 type ResourcePhase = "loading" | "ready" | "unavailable";
 
@@ -129,14 +141,18 @@ export function ReportRunGovernanceScreen() {
   const [grantRevocationReason, setGrantRevocationReason] = useState("");
   const [selectedArtifactIds, setSelectedArtifactIds] = useState<string[] | null>(null);
   const [issuedGrant, setIssuedGrant] = useState<SecureReportingIssuedAccessGrant | null>(null);
+  const [releaseReviewVersion, setReleaseReviewVersion] = useState<number | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
 
   const refresh = useCallback(() => setRefreshSequence((current) => current + 1), []);
+  // Re-read on the header Refresh; a failed read offers "Retry authoritative load" below.
+  useOnGlobalRefresh(refresh);
 
   useEffect(() => {
     setSelectedArtifactIds(null);
     setIssuedGrant(null);
     setMutation(emptyMutation);
+    setReleaseReviewVersion(null);
   }, [runId]);
 
   useEffect(() => {
@@ -144,7 +160,7 @@ export function ReportRunGovernanceScreen() {
       setLoadState({
         ...initialLoadState(),
         phase: "error",
-        error: "A governed report run identifier is required. No report data was requested."
+        error: "A report run identifier is required. No report data was requested."
       });
       return;
     }
@@ -157,7 +173,10 @@ export function ReportRunGovernanceScreen() {
     }));
 
     const options = { signal: controller.signal };
-    const runPromise = getGovernedReportingRun(runId, options);
+    const runPromise = getGovernedReportingRun(runId, options).then(result => {
+      if (result.runId !== runId) throw new Error("The returned report does not match the requested run.");
+      return result;
+    });
     Promise.allSettled([
       runPromise,
       runPromise.then((governedRun) => getGovernedReportingSeriesHistory(governedRun.seriesId, options)),
@@ -174,7 +193,7 @@ export function ReportRunGovernanceScreen() {
           ...initialLoadState(),
           phase: "error",
           run: null,
-          error: describeFailure(runResult.reason, "The governed report run could not be loaded.")
+          error: describeFailure(runResult.reason, "The report run could not be loaded.")
         });
         return;
       }
@@ -207,7 +226,11 @@ export function ReportRunGovernanceScreen() {
 
   useEffect(() => () => mutationControllerRef.current?.abort(), []);
 
-  const run = loadState.run;
+  const [loadedReview, setReview] = useState<ReportRunReview | null>(null);
+  const run = loadState.run?.runId === runId ? loadState.run : null;
+  const review = run && loadedReview?.runId === run.runId && loadedReview.version === run.version
+    && loadedReview.periodId === run.scope.periodId && loadedReview.snapshotHash === run.snapshot.snapshotHash
+    ? loadedReview : null;
   const releaseArtifacts = run?.release?.artifacts ?? [];
   const clientPackageArtifactGate = resolveClientPackageArtifactGate(run);
   const effectiveArtifactIds = enforceClientPackageArtifactSelection(
@@ -282,21 +305,34 @@ export function ReportRunGovernanceScreen() {
   };
 
   const onApprove = () => {
-    if (!run || !approveDecision.allowed || !approvalNote.trim()) return;
+    if (!run || !approveDecision.allowed || !approvalNote.trim() || !review) return;
     void runMutation(
       "Approve report run",
-      (signal) => approveGovernedReportingRun(run.runId, run.version, approvalNote.trim(), { signal }),
+      (signal) => approveGovernedReportingRun(run.runId, run.version, approvalNote.trim(), { signal }, review.reviewId),
       "The independent approval and decision note were retained."
     );
   };
 
+  // Release is reviewed before it is sent; the review owns the command and reports back here.
   const onRelease = () => {
     if (!run || !releaseDecision.allowed) return;
-    void runMutation(
-      "Release report run",
-      (signal) => releaseGovernedReportingRun(run.runId, run.version, { signal }),
-      "The immutable report package was released and is eligible for governed distribution."
-    );
+    setReleaseReviewVersion(run.version);
+  };
+
+  const onReleaseSettled = (result: ReportRunReleaseResult) => {
+    const label = "Release report run";
+    setMutation(result.kind === "recorded"
+      ? { phase: "success", label, message: result.message }
+      : {
+          phase: "error",
+          label,
+          message: result.kind === "stale"
+            ? `${result.message} The retained version changed; refresh and review the current audit trail before retrying.`.trim()
+            : result.message
+        });
+    if (result.kind === "recorded" || result.kind === "stale") {
+      refresh();
+    }
   };
 
   const onRequestRestatement = () => {
@@ -319,7 +355,7 @@ export function ReportRunGovernanceScreen() {
     void runMutation(
       "Approve restatement",
       (signal) => approveGovernedReportingRestatement(request.requestId, request.version, { signal }),
-      "The restatement was approved and a new independently governed draft revision was created."
+      "The restatement was approved and a new independently controlled draft revision was created."
     );
   };
 
@@ -426,7 +462,7 @@ export function ReportRunGovernanceScreen() {
       <StatusBanner
         role="alert"
         tone="warning"
-        title="Select a governed report run"
+        title="Select a report run"
         detail="Open this route with a retained runId. Meridian will not substitute a recent fixture or another report run."
       />
     );
@@ -436,7 +472,7 @@ export function ReportRunGovernanceScreen() {
     return (
       <Card className="panel-surface" role="status" aria-busy="true" aria-live="polite">
         <CardHeader>
-          <CardTitle>Loading governed report run</CardTitle>
+          <CardTitle>Loading report run</CardTitle>
           <CardDescription>Verifying immutable scope, snapshot, readiness, artifacts, and distribution evidence.</CardDescription>
         </CardHeader>
       </Card>
@@ -449,7 +485,7 @@ export function ReportRunGovernanceScreen() {
         <StatusBanner
           role="alert"
           tone="danger"
-          title="Governed report run unavailable"
+          title="Report run unavailable"
           detail={loadState.error ?? "No authoritative report run was returned."}
         />
         <Button type="button" size="sm" variant="outline" onClick={refresh}>Retry authoritative load</Button>
@@ -459,7 +495,41 @@ export function ReportRunGovernanceScreen() {
 
   return (
     <div className="space-y-4" aria-busy={loadState.phase === "loading" || isMutating}>
-      <RunHeader run={run} onRefresh={refresh} refreshing={loadState.phase === "loading"} />
+      <section className="space-y-3 rounded-lg border border-border bg-card p-3" aria-label="Run progression">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="break-all text-base font-semibold">{run.templateId} · Revision {run.revision}</h2>
+          <span className="break-all text-xs text-muted-foreground">{run.runId} · Version {run.version}</span>
+        </div>
+        <ol className="grid gap-2 sm:grid-cols-5" aria-label="Report lifecycle">
+          {lifecycleSteps.map((step) => {
+            const current = step === run.governanceState;
+            return (
+              <li
+                key={step}
+                aria-current={current ? "step" : undefined}
+                className={current
+                  ? "rounded-md border border-primary bg-primary/10 px-3 py-2 text-sm font-semibold text-primary"
+                  : "rounded-md border border-border/70 bg-secondary/15 px-3 py-2 text-sm text-muted-foreground"}
+              >
+                {step === "InReview" ? "In review" : step}
+              </li>
+            );
+          })}
+        </ol>
+
+        <ReviewFacts lifecycle={run.governanceState === "InReview" ? "In review" : run.governanceState}
+          freshness={`Snapshot captured ${formatTimestamp(run.snapshot.capturedAtUtc)}`}
+          completeness={!run.snapshot.sourceCheckpointHash || !run.readiness?.isReady ||
+            (run.governanceState === "Released" && !run.release?.evidenceIds.length)
+            ? "Supporting evidence incomplete or unverified" : "Readiness checks passed"}
+          source={`${run.scope.fundId ?? run.scope.companyId ?? run.scope.organizationId} · ${run.scope.bookId} · ${run.scope.periodId}`} />
+        <p className="text-sm">{stageGuidance(run.governanceState)}</p>
+        <WorkflowJumps label="Run lifecycle sections" destinations={{
+          "run-review": "Review evidence", "run-decisions": "Approval and release", "run-certification": "Certification",
+          "run-artifacts": "Artifacts", "run-distribution": "Distribution", "run-audit": "Audit", "run-revisions": "Restatements"
+        }} />
+      </section>
+      <RunHeader run={run} />
 
       {mutation.phase !== "idle" ? (
         <StatusBanner
@@ -478,7 +548,7 @@ export function ReportRunGovernanceScreen() {
           title="One-time recipient link ready"
           detail={
             <span className="flex flex-wrap items-center gap-2">
-              <span>Expires {formatTimestamp(issuedGrant.expiresAtUtc)}. Share only with the governed audience.</span>
+              <span>Expires {formatTimestamp(issuedGrant.expiresAtUtc)}. Share only with the approved audience.</span>
               <a
                 className="font-semibold underline underline-offset-2"
                 href={issuedRecipientLink}
@@ -492,19 +562,38 @@ export function ReportRunGovernanceScreen() {
         />
       ) : null}
 
-      <LifecyclePanel
+      <div id="run-review" tabIndex={-1}>
+        <ReportReviewPanel key={JSON.stringify([run.runId, run.version, run.snapshot.snapshotHash, run.scope.periodId])}
+          periodId={run.scope.periodId} snapshotHash={run.snapshot.snapshotHash} runId={run.runId} version={run.version} onReview={setReview} />
+      </div>
+
+      <div id="run-decisions" tabIndex={-1}>
+        <LifecyclePanel
+          run={run}
+          review={review}
+          approvalNote={approvalNote}
+          onApprovalNoteChange={setApprovalNote}
+          decisions={{ validateDecision, submitDecision, approveDecision, releaseDecision }}
+          busy={isMutating}
+          onValidate={onValidate}
+          onSubmit={onSubmit}
+          onApprove={onApprove}
+          onRelease={onRelease}
+        />
+      </div>
+      <ReportRunReleaseReview
         run={run}
-        approvalNote={approvalNote}
-        onApprovalNoteChange={setApprovalNote}
-        decisions={{ validateDecision, submitDecision, approveDecision, releaseDecision }}
-        busy={isMutating}
-        onValidate={onValidate}
-        onSubmit={onSubmit}
-        onApprove={onApprove}
-        onRelease={onRelease}
+        reviewedVersion={releaseReviewVersion}
+        onClose={() => setReleaseReviewVersion(null)}
+        decision={releaseDecision}
+        review={review}
+        grantCount={loadState.grants.phase === "ready" ? loadState.grants.data.length : null}
+        refreshing={loadState.phase === "loading"}
+        release={(expectedVersion, signal) => releaseGovernedReportingRun(run.runId, expectedVersion, { signal })}
+        onSettled={onReleaseSettled}
       />
 
-      <section className="grid gap-4 xl:grid-cols-2" aria-label="Immutable certification evidence">
+      <section id="run-certification" tabIndex={-1} className="grid gap-4 xl:grid-cols-2" aria-label="Immutable certification evidence">
         <ParameterPanel run={run} entries={parameterEntries} />
         <ScopeAccessPanel run={run} />
         <SnapshotPanel run={run} />
@@ -513,105 +602,114 @@ export function ReportRunGovernanceScreen() {
 
       <ReportingRetainedAmountsPanel run={run} />
 
-      <ArtifactPanel
-        run={run}
-        selectedArtifactIds={effectiveArtifactIds}
-        clientPackageArtifactGate={clientPackageArtifactGate}
-        onToggleArtifact={(artifactId) => setSelectedArtifactIds((current) => {
-          if (clientPackageArtifactGate.requiredArtifactIds.includes(artifactId)) {
-            return current;
-          }
-          const selected = current ?? releaseArtifacts.map((artifact) => artifact.artifactId);
-          return selected.includes(artifactId)
-            ? selected.filter((candidate) => candidate !== artifactId)
-            : [...selected, artifactId];
-        })}
-      />
+      <div id="run-artifacts" tabIndex={-1}>
+        <ArtifactPanel
+          run={run}
+          selectedArtifactIds={effectiveArtifactIds}
+          clientPackageArtifactGate={clientPackageArtifactGate}
+          onToggleArtifact={(artifactId) => setSelectedArtifactIds((current) => {
+            if (clientPackageArtifactGate.requiredArtifactIds.includes(artifactId)) {
+              return current;
+            }
+            const selected = current ?? releaseArtifacts.map((artifact) => artifact.artifactId);
+            return selected.includes(artifactId)
+              ? selected.filter((candidate) => candidate !== artifactId)
+              : [...selected, artifactId];
+          })}
+        />
+      </div>
 
-      <AuditPanel run={run} />
+      <div id="run-audit" tabIndex={-1}>
+        <AuditPanel run={run} />
+      </div>
 
-      <ReportingIncomeComparisonPanel key={run.runId} currentRunId={run.runId} />
+      {run.templateId === "financial-statement-control-pack" ? (
+        <FinancialMovementPanel key={`movements:${run.runId}:${run.snapshot.snapshotHash}`} runId={run.runId} />
+      ) : null}
+      <EvidenceDisclosure key={`trace:${run.runId}:${run.snapshot.snapshotHash}`} label="Trace a financial source across reporting periods">
+        <FinancialTracePanel runId={run.runId} />
+      </EvidenceDisclosure>
+      <FinancialImpactRegisterPanel key={`impacts:${run.runId}:${run.snapshot.snapshotHash}:${run.version}`} run={run} />
 
-      <RestatementPanel
-        run={run}
-        series={loadState.series}
-        reason={restatementReason}
-        onReasonChange={setRestatementReason}
-        requestDecision={restatementDecision}
-        busy={isMutating}
-        onRequest={onRequestRestatement}
-        onApprove={onApproveRestatement}
-      />
+      <ReportingIncomeComparisonPanel key={`income-comparison:${run.runId}`} currentRunId={run.runId} />
 
-      <DistributionPanel
-        run={run}
-        transports={loadState.transports}
-        deliveries={loadState.deliveries}
-        grants={loadState.grants}
-        selectedArtifactIds={effectiveArtifactIds}
-        clientPackageArtifactGate={clientPackageArtifactGate}
-        transportId={effectiveTransportId}
-        onTransportIdChange={setTransportId}
-        distributionId={distributionId}
-        onDistributionIdChange={setDistributionId}
-        recipientPrincipalId={recipientPrincipalId}
-        onRecipientPrincipalIdChange={setRecipientPrincipalId}
-        recipientPrincipalKind={recipientPrincipalKind}
-        onRecipientPrincipalKindChange={setRecipientPrincipalKind}
-        destination={destination}
-        onDestinationChange={setDestination}
-        subject={subject}
-        onSubjectChange={setSubject}
-        body={body}
-        onBodyChange={setBody}
-        maxAttempts={maxAttempts}
-        onMaxAttemptsChange={setMaxAttempts}
-        grantLifetimeSeconds={grantLifetimeSeconds}
-        onGrantLifetimeSecondsChange={setGrantLifetimeSeconds}
-        grantMaxUses={grantMaxUses}
-        onGrantMaxUsesChange={setGrantMaxUses}
-        revocationReason={grantRevocationReason}
-        onRevocationReasonChange={setGrantRevocationReason}
-        busy={isMutating}
-        onQueueDelivery={onQueueDelivery}
-        onIssueGrant={onIssueGrant}
-        onRevokeGrant={onRevokeGrant}
-      />
+      <div id="run-revisions" tabIndex={-1}>
+        <RestatementPanel
+          run={run}
+          series={loadState.series}
+          reason={restatementReason}
+          onReasonChange={setRestatementReason}
+          requestDecision={restatementDecision}
+          busy={isMutating}
+          onRequest={onRequestRestatement}
+          onApprove={onApproveRestatement}
+        />
+      </div>
+
+      <div id="run-distribution" tabIndex={-1}>
+        <DistributionPanel
+          run={run}
+          transports={loadState.transports}
+          deliveries={loadState.deliveries}
+          grants={loadState.grants}
+          selectedArtifactIds={effectiveArtifactIds}
+          clientPackageArtifactGate={clientPackageArtifactGate}
+          transportId={effectiveTransportId}
+          onTransportIdChange={setTransportId}
+          distributionId={distributionId}
+          onDistributionIdChange={setDistributionId}
+          recipientPrincipalId={recipientPrincipalId}
+          onRecipientPrincipalIdChange={setRecipientPrincipalId}
+          recipientPrincipalKind={recipientPrincipalKind}
+          onRecipientPrincipalKindChange={setRecipientPrincipalKind}
+          destination={destination}
+          onDestinationChange={setDestination}
+          subject={subject}
+          onSubjectChange={setSubject}
+          body={body}
+          onBodyChange={setBody}
+          maxAttempts={maxAttempts}
+          onMaxAttemptsChange={setMaxAttempts}
+          grantLifetimeSeconds={grantLifetimeSeconds}
+          onGrantLifetimeSecondsChange={setGrantLifetimeSeconds}
+          grantMaxUses={grantMaxUses}
+          onGrantMaxUsesChange={setGrantMaxUses}
+          revocationReason={grantRevocationReason}
+          onRevocationReasonChange={setGrantRevocationReason}
+          busy={isMutating}
+          onQueueDelivery={onQueueDelivery}
+          onIssueGrant={onIssueGrant}
+          onRevokeGrant={onRevokeGrant}
+        />
+      </div>
     </div>
   );
 }
 
-function RunHeader({
-  run,
-  onRefresh,
-  refreshing
-}: {
-  run: GovernedReportingRun;
-  onRefresh: () => void;
-  refreshing: boolean;
-}) {
+function stageGuidance(state: string) {
+  switch (state) {
+    case "Draft": return "Check parameters, scope and the readiness receipt before validation.";
+    case "Validated": return "Check the certified snapshot and review evidence before submission.";
+    case "InReview": return "Compare the retained review with the certified snapshot before recording an approval decision.";
+    case "Approved": return "Confirm the reviewed version, recipients and artifacts before release.";
+    case "Released": return "Review the released artifacts and recipient access before distribution.";
+    default: return "Check the audit trail and the commands available for this version.";
+  }
+}
+
+function RunHeader({ run }: { run: GovernedReportingRun }) {
   return (
     <Card className="panel-surface">
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <CardTitle>Report Run Detail</CardTitle>
           <CardDescription>
-            Live governed revision {run.revision} of {run.templateId}; no workspace fixture or recent-run fallback is used.
+            Live revision {run.revision} of {run.templateId}; no workspace fixture or recent-run fallback is used.
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={governanceStateVariant(run.governanceState)}>{run.governanceState}</Badge>
           <Badge variant={executionStateVariant(run.executionState)}>{run.executionState}</Badge>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            busy={refreshing}
-            busyLabel="Refreshing…"
-            onClick={onRefresh}
-          >
-            Refresh retained state
-          </Button>
         </div>
       </CardHeader>
       <CardContent>
@@ -632,6 +730,7 @@ function RunHeader({
 
 function LifecyclePanel({
   run,
+  review,
   approvalNote,
   onApprovalNoteChange,
   decisions,
@@ -642,6 +741,7 @@ function LifecyclePanel({
   onRelease
 }: {
   run: GovernedReportingRun;
+  review: ReportRunReview | null;
   approvalNote: string;
   onApprovalNoteChange: (value: string) => void;
   decisions: {
@@ -656,36 +756,18 @@ function LifecyclePanel({
   onApprove: () => void;
   onRelease: () => void;
 }) {
-  const approvalReason = !approvalNote.trim()
-    ? "Enter an approval decision note."
-    : decisions.approveDecision.reason;
+  const approvalReason = !review ? "Load the retained review evidence before approving."
+    : !approvalNote.trim() ? "Enter an approval decision note." : decisions.approveDecision.reason;
 
   return (
     <Card className="panel-surface">
       <CardHeader>
-        <CardTitle>Governed lifecycle</CardTitle>
+        <CardTitle>Report lifecycle</CardTitle>
         <CardDescription>
-          Available commands come only from the authenticated server projection. Missing commands remain disabled.
+          Available commands come only from the authenticated server. Missing commands remain disabled.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <ol className="grid gap-2 sm:grid-cols-5" aria-label="Report lifecycle">
-          {lifecycleSteps.map((step) => {
-            const current = step === run.governanceState;
-            return (
-              <li
-                key={step}
-                aria-current={current ? "step" : undefined}
-                className={current
-                  ? "rounded-md border border-primary bg-primary/10 px-3 py-2 text-sm font-semibold text-primary"
-                  : "rounded-md border border-border/70 bg-secondary/15 px-3 py-2 text-sm text-muted-foreground"}
-              >
-                {step}
-              </li>
-            );
-          })}
-        </ol>
-
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
           <div className="flex flex-wrap items-end gap-2">
             <GovernedActionButton
@@ -724,11 +806,11 @@ function LifecyclePanel({
             <Button
               type="button"
               size="sm"
-              disabled={busy || !decisions.approveDecision.allowed || !approvalNote.trim()}
+              disabled={busy || !decisions.approveDecision.allowed || !approvalNote.trim() || !review}
               disabledReason={busy ? "Another reporting command is running." : approvalReason}
               onClick={onApprove}
             >
-              Approve independently
+              {review?.materialChangeCount === null || !review ? "Approve independently · materiality not assessed" : `Approve ${review.materialChangeCount} material line change${review.materialChangeCount === 1 ? "" : "s"}`}
             </Button>
           </div>
         </div>
@@ -738,14 +820,41 @@ function LifecyclePanel({
           <Fact label="Checker" value={run.approval?.authority.actorId ?? "Not approved"} />
           <Fact
             label="Decision note"
-            value={run.approval?.decisionNote
-              ? redactReportingCredentialText(run.approval.decisionNote)
+            value={run.approval
+              ? redactReportingCredentialText(run.approval.operatorNote ?? run.approval.decisionNote)
               : "No independent approval has been retained."}
           />
         </dl>
+        {run.approval ? <ApprovalReviewBinding run={run} /> : null}
       </CardContent>
     </Card>
   );
+}
+
+/**
+ * Which retained comparison the checker approved against, and a way to reopen exactly that
+ * comparison. An approval that bound no review says so instead of pointing at today's comparison.
+ */
+function ApprovalReviewBinding({ run }: { run: GovernedReportingRun }) {
+  const [open, setOpen] = useState(false);
+  const evidence = run.approval?.reviewEvidence ?? null;
+  if (!evidence) {
+    return <p className="text-sm text-muted-foreground" aria-label="Approval review binding">
+      This approval did not bind retained review evidence. It was recorded without a reviewed comparison, so there is no approved comparison to reopen.
+    </p>;
+  }
+  const policy = evidence.materialityPolicy === "NotConfigured" ? "no materiality policy configured" : `policy ${evidence.materialityPolicy}`;
+  return <div className="space-y-3" aria-label="Approval review binding">
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span>Approved against the review of version {evidence.reviewedVersion} · {describeApprovedMateriality(evidence.materialityOutcome)} · {policy}</span>
+      <span className="break-all font-mono text-xs text-muted-foreground">{evidence.reviewId.slice(0, 12)}</span>
+      <Button type="button" size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {open ? "Hide approved review evidence" : "Open approved review evidence"}
+      </Button>
+    </div>
+    {open ? <ApprovedReviewEvidencePanel key={evidence.reviewId} snapshotHash={run.snapshot.snapshotHash}
+      periodId={run.scope.periodId} runId={run.runId} evidence={evidence} /> : null}
+  </div>;
 }
 
 function GovernedActionButton({
@@ -798,7 +907,7 @@ function ParameterPanel({
             role="status"
             tone="warning"
             title="Normalized parameters unavailable"
-            detail="The server did not return an immutable normalized parameter projection. Values are not reconstructed from workspace state."
+            detail="The server did not return an immutable normalized parameter snapshot. Values are not reconstructed from workspace state."
           />
         )}
         <TechnicalDetails label="Parameter certification">
@@ -974,23 +1083,7 @@ function ArtifactPanel({
             ) : null}
             {release.artifacts.length > 0 ? (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[48rem] text-left text-sm">
-                  <caption className="sr-only">Immutable artifacts in the released report package</caption>
-                  <thead>
-                    <tr className="border-b border-border text-xs text-muted-foreground">
-                      <th scope="col" className="px-2 py-2">Include</th>
-                      <th scope="col" className="px-2 py-2">Artifact</th>
-                      <th scope="col" className="px-2 py-2">Bytes</th>
-                      <th scope="col" className="px-2 py-2">SHA-256</th>
-                      <th scope="col" className="px-2 py-2">Verified download</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {release.artifacts.map((artifact) => {
-                      const inputId = `report-artifact-${safeDomId(artifact.artifactId)}`;
-                      return (
-                        <tr key={artifact.artifactId} className="border-b border-border/60 align-top">
-                          <td className="px-2 py-2">
+                <TableWorkbench<(typeof release.artifacts)[number]> workbenchId="reporting-released-artifacts" sourceKey={JSON.stringify(release.artifacts)} rows={release.artifacts} columns={[{id:"field-0",label:"Include",render:(artifact)=>{const inputId = `report-artifact-${safeDomId(artifact.artifactId)}`;return <>
                             <input
                               id={inputId}
                               type="checkbox"
@@ -999,23 +1092,18 @@ function ArtifactPanel({
                               onChange={() => onToggleArtifact(artifact.artifactId)}
                               aria-label={`Include ${artifact.artifactId} in distribution`}
                             />
-                          </td>
-                          <td className="break-all px-2 py-2 font-mono text-xs">{artifact.artifactId}</td>
-                          <td className="px-2 py-2 font-mono text-xs">{formatBytes(artifact.byteLength)}</td>
-                          <td className="break-all px-2 py-2 font-mono text-xs">{artifact.artifactHash}</td>
-                          <td className="px-2 py-2">
+                          </>;}},
+{id:"field-1",label:"Artifact",exportValue:(artifact)=>artifact.artifactId,render:(artifact)=>{return <>{artifact.artifactId}</>;}},
+{id:"field-2",label:"Bytes",exportValue:(artifact)=>artifact.byteLength,render:(artifact)=>{return <>{formatBytes(artifact.byteLength)}</>;}},
+{id:"field-3",label:"SHA-256",exportValue:(artifact)=>artifact.artifactHash,render:(artifact)=>{return <>{artifact.artifactHash}</>;}},
+{id:"field-4",label:"Verified download",render:(artifact)=>{return <>
                             <a
                               className="font-semibold text-primary underline underline-offset-2"
                               href={secureReportingArtifactDownloadPath(run.runId, artifact.artifactId)}
                             >
                               Download exact bytes
                             </a>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                          </>;}}]} getRowId={(artifact)=>artifact.artifactId} getSearchText={(artifact)=>[artifact.artifactId,artifact.byteLength,artifact.artifactHash].join(" ")} completePopulation sourceDescription="Complete authorized retained report snapshot for the selected run or series; text follows credential redaction." ariaLabel="Immutable artifacts in the released report package" caption="Immutable artifacts in the released report package" emptyText="No retained records returned." />
               </div>
             ) : (
               <StatusBanner
@@ -1052,40 +1140,20 @@ function AuditPanel({ run }: { run: GovernedReportingRun }) {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[64rem] text-left text-sm">
-              <caption className="sr-only">Retained governed reporting audit events</caption>
-              <thead>
-                <tr className="border-b border-border text-xs text-muted-foreground">
-                  <th scope="col" className="px-2 py-2">Version</th>
-                  <th scope="col" className="px-2 py-2">When</th>
-                  <th scope="col" className="px-2 py-2">Action</th>
-                  <th scope="col" className="px-2 py-2">Actor</th>
-                  <th scope="col" className="px-2 py-2">Transition</th>
-                  <th scope="col" className="px-2 py-2">Note</th>
-                  <th scope="col" className="px-2 py-2">Hash</th>
-                </tr>
-              </thead>
-              <tbody>
-                {run.auditTrail.map((entry) => (
-                  <tr key={entry.eventId} className="border-b border-border/60 align-top">
-                    <td className="px-2 py-2 font-mono text-xs">{entry.aggregateVersion}</td>
-                    <td className="px-2 py-2">{formatTimestamp(entry.occurredAtUtc)}</td>
-                    <td className="px-2 py-2">
+            <TableWorkbench<(typeof run.auditTrail)[number]> tableClassName={"w-full min-w-[64rem] text-left text-sm"} maxVisibleRows={null}  workbenchId="reporting-run-audit" sourceKey={JSON.stringify(run.auditTrail)} rows={run.auditTrail} columns={[{id:"field-0",label:"Version",exportValue:(entry)=>entry.aggregateVersion,render:(entry)=>{return <>{entry.aggregateVersion}</>;}},
+{id:"field-1",label:"When",exportValue:(entry)=>entry.occurredAtUtc,render:(entry)=>{return <>{formatTimestamp(entry.occurredAtUtc)}</>;}},
+{id:"field-2",label:"Action",exportValue:(entry)=>entry.action,render:(entry)=>{return <>
                       <div>{entry.action}</div>
                       <div className="font-mono text-xs text-muted-foreground">{entry.permissionUsed}</div>
-                    </td>
-                    <td className="px-2 py-2">{entry.authority.actorId}</td>
-                    <td className="px-2 py-2">
+                    </>;}},
+{id:"field-3",label:"Actor",exportValue:(entry)=>entry.authority.actorId,render:(entry)=>{return <>{entry.authority.actorId}</>;}},
+{id:"field-4",label:"Transition",exportValue:(entry)=>presentTransition(entry.fromGovernanceState, entry.toGovernanceState),render:(entry)=>{return <>
                       {presentTransition(entry.fromGovernanceState, entry.toGovernanceState)}
-                    </td>
-                    <td className="max-w-xs px-2 py-2 text-muted-foreground">
+                    </>;}},
+{id:"field-5",label:"Note",exportValue:(entry)=>redactReportingCredentialText(entry.note ?? ""),render:(entry)=>{return <>
                       {entry.note ? redactReportingCredentialText(entry.note) : "No note"}
-                    </td>
-                    <td className="max-w-xs break-all px-2 py-2 font-mono text-xs">{entry.hash}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </>;}},
+{id:"field-6",label:"Hash",exportValue:(entry)=>entry.hash,render:(entry)=>{return <>{entry.hash}</>;}}]} getRowId={(entry)=>entry.eventId} getSearchText={(entry)=>[entry.aggregateVersion,entry.occurredAtUtc,entry.action,entry.authority.actorId,presentTransition(entry.fromGovernanceState, entry.toGovernanceState),redactReportingCredentialText(entry.note ?? ""),entry.hash].join(" ")} completePopulation sourceDescription="Complete authorized retained report snapshot for the selected run or series; text follows credential redaction." ariaLabel="Retained reporting audit events" caption="Retained reporting audit events" emptyText="No retained records returned." />
           </div>
         )}
       </CardContent>
@@ -1114,7 +1182,7 @@ function RestatementPanel({
 }) {
   const history = series.data;
   const requestDisabledReason = !reason.trim()
-    ? "Enter the business reason for a governed restatement."
+    ? "Enter the business reason for a restatement."
     : requestDecision.reason;
 
   return (
@@ -1147,7 +1215,7 @@ function RestatementPanel({
             disabledReason={busy ? "Another reporting command is running." : requestDisabledReason}
             onClick={onRequest}
           >
-            Request governed restatement
+            Request restatement
           </Button>
         </div>
 
@@ -1163,22 +1231,8 @@ function RestatementPanel({
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[42rem] text-left text-sm">
-                <caption className="sr-only">Governed revisions in this report series</caption>
-                <thead>
-                  <tr className="border-b border-border text-xs text-muted-foreground">
-                    <th scope="col" className="px-2 py-2">Revision</th>
-                    <th scope="col" className="px-2 py-2">Run</th>
-                    <th scope="col" className="px-2 py-2">Execution</th>
-                    <th scope="col" className="px-2 py-2">Governance</th>
-                    <th scope="col" className="px-2 py-2">Snapshot</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.runs.map((revision) => (
-                    <tr key={revision.runId} className="border-b border-border/60">
-                      <td className="px-2 py-2 font-mono text-xs">{revision.revision}</td>
-                      <td className="px-2 py-2">
+              <TableWorkbench<(typeof history.runs)[number]> tableClassName={"w-full min-w-[42rem] text-left text-sm"} maxVisibleRows={null}  workbenchId="reporting-series-revisions" sourceKey={JSON.stringify(history.runs)} rows={history.runs} columns={[{id:"field-0",label:"Revision",exportValue:(revision)=>revision.revision,render:(revision)=>{return <>{revision.revision}</>;}},
+{id:"field-1",label:"Run",exportValue:(revision)=>revision.runId,render:(revision)=>{return <>
                         {revision.runId === run.runId ? (
                           <span className="font-mono text-xs">{revision.runId} (current)</span>
                         ) : (
@@ -1189,14 +1243,10 @@ function RestatementPanel({
                             {revision.runId}
                           </Link>
                         )}
-                      </td>
-                      <td className="px-2 py-2">{revision.executionState}</td>
-                      <td className="px-2 py-2">{revision.governanceState}</td>
-                      <td className="max-w-xs break-all px-2 py-2 font-mono text-xs">{revision.snapshot.snapshotHash}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </>;}},
+{id:"field-2",label:"Execution",exportValue:(revision)=>revision.executionState,render:(revision)=>{return <>{revision.executionState}</>;}},
+{id:"field-3",label:"Governance",exportValue:(revision)=>revision.governanceState,render:(revision)=>{return <>{revision.governanceState}</>;}},
+{id:"field-4",label:"Snapshot",exportValue:(revision)=>revision.snapshot.snapshotHash,render:(revision)=>{return <>{revision.snapshot.snapshotHash}</>;}}]} getRowId={(revision)=>revision.runId} getSearchText={(revision)=>[revision.revision,revision.runId,revision.executionState,revision.governanceState,revision.snapshot.snapshotHash].join(" ")} completePopulation sourceDescription="Complete authorized retained report snapshot for the selected run or series; text follows credential redaction." ariaLabel="Revisions in this report series" caption="Revisions in this report series" emptyText="No retained records returned." />
             </div>
 
             {history.restatementRequests.length > 0 ? (
@@ -1417,7 +1467,7 @@ function DistributionPanel({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-foreground">{transport.displayName}</span>
                     <Badge variant={transport.isReady ? "success" : "warning"}>
-                      {transport.isReady ? "Ready" : "Unavailable"}
+                      {transport.isReady ? "Ready" : VALUE_STATE_LABELS.unavailable}
                     </Badge>
                   </div>
                   <div className="mt-1 font-mono text-xs text-muted-foreground">
@@ -1463,7 +1513,7 @@ function DistributionPanel({
                 autoComplete="off"
               />
             </FormRow>
-            <FormRow label="Recipient principal" labelFor="secure-report-recipient-principal" hint="Optional; the server resolves the governed audience.">
+            <FormRow label="Recipient principal" labelFor="secure-report-recipient-principal" hint="Optional; the server resolves the approved audience.">
               <Input
                 id="secure-report-recipient-principal"
                 value={recipientPrincipalId}
@@ -1491,8 +1541,8 @@ function DistributionPanel({
               hint={selectedTransport?.requiresDestination
                 ? "Required by the selected transport."
                 : selectedTransport?.isExternal
-                  ? "Optional equality assertion; the server resolves the governed recipient destination."
-                  : "Optional for governed portal delivery."}
+                  ? "Optional equality assertion; the server resolves the approved recipient destination."
+                  : "Optional for portal delivery."}
             >
               <Input
                 id="secure-report-destination"
@@ -1592,28 +1642,28 @@ function DistributionPanel({
             <p className="text-sm text-muted-foreground">No access grants are retained for this run.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[64rem] text-left text-sm">
-                <caption className="sr-only">Durable recipient access grants</caption>
-                <thead>
-                  <tr className="border-b border-border text-xs text-muted-foreground">
-                    <th scope="col" className="px-2 py-2">Grant</th>
-                    <th scope="col" className="px-2 py-2">Audience</th>
-                    <th scope="col" className="px-2 py-2">State</th>
-                    <th scope="col" className="px-2 py-2">Expiry</th>
-                    <th scope="col" className="px-2 py-2">Uses</th>
-                    <th scope="col" className="px-2 py-2">Artifacts</th>
-                    <th scope="col" className="px-2 py-2">Control</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {grants.data.map((grant) => {
-                    const revoked = Boolean(grant.revokedAtUtc) || normalizeToken(grant.state) === "revoked";
-                    const canRevoke = released
+              <TableWorkbench<(typeof grants.data)[number]> workbenchId="reporting-access-grants" sourceKey={JSON.stringify(grants.data)} rows={grants.data} columns={[{id:"field-0",label:"Grant",exportValue:(grant)=>grant.grantId,render:(grant)=>{return <>{grant.grantId}</>;}},
+{id:"field-1",label:"Audience",exportValue:(grant)=>grant.audience,render:(grant)=>{return <>{grant.audience}</>;}},
+{id:"field-2",label:"State",exportValue:(grant)=>grant.state,render:(grant)=>{const revoked = Boolean(grant.revokedAtUtc) || normalizeToken(grant.state) === "revoked";return <>
+                          <Badge variant={revoked ? "danger" : "outline"}>{grant.state}</Badge>
+                          {grant.revocationReason ? (
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {redactReportingCredentialText(grant.revocationReason)}
+                            </div>
+                          ) : null}
+                        </>;}},
+{id:"field-3",label:"Expiry",exportValue:(grant)=>grant.expiresAtUtc,render:(grant)=>{return <>{formatTimestamp(grant.expiresAtUtc)}</>;}},
+{id:"field-4",label:"Uses",exportValue:(grant)=>`${grant.useCount}/${grant.maxUses}`,render:(grant)=>{return <>{grant.useCount}/{grant.maxUses}</>;}},
+{id:"field-5",label:"Artifacts",exportValue:(grant)=>grant.artifactIds.join("; "),render:(grant)=>{return <>
+                          {grant.artifactIds.length} · {grant.allowPackageRead ? "package read" : "artifact only"}
+                        </>;}},
+{id:"field-6",label:"Control",render:(grant)=>{const revoked = Boolean(grant.revokedAtUtc) || normalizeToken(grant.state) === "revoked";
+const canRevoke = released
                       && transports.phase === "ready"
                       && transports.data.canRevokeAccessGrant
                       && !revoked
                       && Boolean(revocationReason.trim());
-                    const revokeReason = revoked
+const revokeReason = revoked
                       ? "This grant is already revoked."
                       : !released
                         ? "The owning run is not Released."
@@ -1623,25 +1673,7 @@ function DistributionPanel({
                             ? transports.data.actionDisabledReasonCode ?? "The server did not authorize access-grant revocation for this caller."
                             : !revocationReason.trim()
                               ? "Enter a revocation reason."
-                              : "Another reporting command is running.";
-                    return (
-                      <tr key={grant.grantId} className="border-b border-border/60 align-top">
-                        <td className="break-all px-2 py-2 font-mono text-xs">{grant.grantId}</td>
-                        <td className="break-all px-2 py-2">{grant.audience}</td>
-                        <td className="px-2 py-2">
-                          <Badge variant={revoked ? "danger" : "outline"}>{grant.state}</Badge>
-                          {grant.revocationReason ? (
-                            <div className="mt-1 text-xs text-muted-foreground">
-                              {redactReportingCredentialText(grant.revocationReason)}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="px-2 py-2">{formatTimestamp(grant.expiresAtUtc)}</td>
-                        <td className="px-2 py-2 font-mono text-xs">{grant.useCount}/{grant.maxUses}</td>
-                        <td className="px-2 py-2 font-mono text-xs">
-                          {grant.artifactIds.length} · {grant.allowPackageRead ? "package read" : "artifact only"}
-                        </td>
-                        <td className="px-2 py-2">
+                              : "Another reporting command is running.";return <>
                           <Button
                             type="button"
                             size="sm"
@@ -1652,12 +1684,7 @@ function DistributionPanel({
                           >
                             Revoke
                           </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        </>;}}]} getRowId={(grant)=>grant.grantId} getSearchText={(grant)=>[grant.grantId,grant.audience,grant.state,grant.expiresAtUtc,`${grant.useCount}/${grant.maxUses}`,grant.artifactIds.join("; ")].join(" ")} completePopulation sourceDescription="Complete authorized retained report snapshot for the selected run or series; text follows credential redaction." ariaLabel="Durable recipient access grants" caption="Durable recipient access grants" emptyText="No retained records returned." />
             </div>
           )}
         </section>
@@ -1678,29 +1705,13 @@ function DeliveryHistory({ resource }: { resource: ResourceState<SecureReporting
         <p className="text-sm text-muted-foreground">No durable delivery jobs are retained for this run.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[68rem] text-left text-sm">
-            <caption className="sr-only">Durable report deliveries and provider receipts</caption>
-            <thead>
-              <tr className="border-b border-border text-xs text-muted-foreground">
-                <th scope="col" className="px-2 py-2">Job</th>
-                <th scope="col" className="px-2 py-2">Transport</th>
-                <th scope="col" className="px-2 py-2">Recipient</th>
-                <th scope="col" className="px-2 py-2">State</th>
-                <th scope="col" className="px-2 py-2">Attempts</th>
-                <th scope="col" className="px-2 py-2">Provider reference</th>
-                <th scope="col" className="px-2 py-2">Receipts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {resource.data.map((delivery) => (
-                <tr key={delivery.jobId} className="border-b border-border/60 align-top">
-                  <td className="break-all px-2 py-2 font-mono text-xs">
+          <TableWorkbench<(typeof resource.data)[number]> tableClassName={"w-full min-w-[68rem] text-left text-sm"} maxVisibleRows={null}  workbenchId="reporting-delivery-history" sourceKey={JSON.stringify(resource.data)} rows={resource.data} columns={[{id:"field-0",label:"Job",exportValue:(delivery)=>delivery.jobId,render:(delivery)=>{return <>
                     <div>{delivery.jobId}</div>
                     <div className="mt-1 text-muted-foreground">release v{delivery.releaseVersion}</div>
                     <div className="mt-1">{delivery.artifactManifestHashSha256}</div>
-                  </td>
-                  <td className="px-2 py-2">{delivery.transportId}</td>
-                  <td className="px-2 py-2">
+                  </>;}},
+{id:"field-1",label:"Transport",exportValue:(delivery)=>delivery.transportId,render:(delivery)=>{return <>{delivery.transportId}</>;}},
+{id:"field-2",label:"Recipient",exportValue:(delivery)=>redactReportingCredentialText(delivery.recipient),render:(delivery)=>{return <>
                     <div>
                       <span className="text-xs text-muted-foreground">{delivery.recipientKind ?? "User"}</span>
                       {" · "}{redactReportingCredentialText(delivery.recipient)}
@@ -1708,8 +1719,8 @@ function DeliveryHistory({ resource }: { resource: ResourceState<SecureReporting
                     <div className="mt-1 break-all text-xs text-muted-foreground">
                       {redactReportingCredentialText(delivery.destination)}
                     </div>
-                  </td>
-                  <td className="px-2 py-2">
+                  </>;}},
+{id:"field-3",label:"State",exportValue:(delivery)=>delivery.state,render:(delivery)=>{return <>
                     <Badge variant={deliveryStateVariant(delivery.state)}>{delivery.state}</Badge>
                     {delivery.lastErrorCode ? <div className="mt-1 text-xs text-danger">{delivery.lastErrorCode}</div> : null}
                     {delivery.lastError ? (
@@ -1717,14 +1728,14 @@ function DeliveryHistory({ resource }: { resource: ResourceState<SecureReporting
                         {redactReportingCredentialText(delivery.lastError)}
                       </div>
                     ) : null}
-                  </td>
-                  <td className="px-2 py-2 font-mono text-xs">{delivery.attemptCount}/{delivery.maxAttempts}</td>
-                  <td className="break-all px-2 py-2 font-mono text-xs">
+                  </>;}},
+{id:"field-4",label:"Attempts",exportValue:(delivery)=>`${delivery.attemptCount}/${delivery.maxAttempts}`,render:(delivery)=>{return <>{delivery.attemptCount}/{delivery.maxAttempts}</>;}},
+{id:"field-5",label:"Provider reference",exportValue:(delivery)=>redactReportingCredentialText(delivery.providerMessageId ?? ""),render:(delivery)=>{return <>
                     {delivery.providerMessageId
                       ? redactReportingCredentialText(delivery.providerMessageId)
                       : "Pending"}
-                  </td>
-                  <td className="px-2 py-2">
+                  </>;}},
+{id:"field-6",label:"Receipts",exportValue:(delivery)=>JSON.stringify(delivery.receipts.map(receipt => ({id:receipt.receiptId,kind:receipt.kind,at:receipt.occurredAtUtc,reference:redactReportingCredentialText(receipt.providerReference ?? ""),detail:redactReportingCredentialText(receipt.detail ?? "")}))),render:(delivery)=>{return <>
                     {delivery.receipts.length > 0 ? (
                       <ul className="space-y-1" aria-label={`Receipts for ${delivery.jobId}`}>
                         {delivery.receipts.map((receipt) => (
@@ -1744,11 +1755,7 @@ function DeliveryHistory({ resource }: { resource: ResourceState<SecureReporting
                         ))}
                       </ul>
                     ) : "No receipts"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </>;}}]} getRowId={(delivery)=>delivery.jobId} getSearchText={(delivery)=>[delivery.jobId,delivery.transportId,redactReportingCredentialText(delivery.recipient),delivery.state,`${delivery.attemptCount}/${delivery.maxAttempts}`,redactReportingCredentialText(delivery.providerMessageId ?? "")].join(" ")} completePopulation sourceDescription="Complete authorized retained report snapshot for the selected run or series; text follows credential redaction." ariaLabel="Durable report deliveries and provider receipts" caption="Durable report deliveries and provider receipts" emptyText="No retained records returned." />
         </div>
       )}
     </section>
@@ -1851,14 +1858,14 @@ export function resolveServerAction(
     if (candidate.expectedVersion !== subject.version) {
       return {
         allowed: false,
-        reason: "The server action projection targets a different retained version. Refresh before continuing."
+        reason: "The server's allowed actions target a different retained version. Refresh before continuing."
       };
     }
 
     return {
       allowed: candidate.isAllowed,
       reason: candidate.isAllowed
-        ? "Authorized by the current server projection."
+        ? "Authorized by the current server state."
         : candidate.blockedReason?.trim()
           ? redactReportingCredentialText(candidate.blockedReason.trim())
           : "The server did not authorize this command."
@@ -1867,7 +1874,7 @@ export function resolveServerAction(
 
   return {
     allowed: false,
-    reason: "This command is absent from the server-owned allowed-action projection."
+    reason: "This command is absent from the server-owned allowed-action list."
   };
 }
 
@@ -1912,14 +1919,14 @@ function formatTimestamp(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+    : formatDisplayTimestamp(date);
 }
 
 function formatBytes(value: number): string {
-  if (!Number.isFinite(value) || value < 0) return "Unavailable";
+  if (!Number.isFinite(value) || value < 0) return VALUE_STATE_LABELS.unavailable;
   if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value < 1024 * 1024) return `${formatDecimal(value / 1024, 1)} KB`;
+  return `${formatDecimal(value / (1024 * 1024), 1)} MB`;
 }
 
 function presentTransition(from: string | null, to: string | null): string {

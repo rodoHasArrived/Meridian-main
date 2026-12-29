@@ -81,8 +81,8 @@ internal sealed class ExternalGlTestHandler(Func<HttpRequestMessage, string, Htt
     public static HttpResponseMessage Json(object value) => Raw(JsonSerializer.Serialize(value));
     public static HttpResponseMessage Raw(string value, HttpStatusCode status = HttpStatusCode.OK)
         => new(status) { Content = new StringContent(value, Encoding.UTF8, "application/json") };
-    public static HttpResponseMessage Page(object[] items, int offset = 0, bool more = false)
-        => Json(new { items, offset, count = items.Length, hasMore = more });
+    public static HttpResponseMessage Page(object[] items, int offset = 0, bool more = false, int? total = null)
+        => Json(new { items, offset, count = items.Length, totalResults = total ?? offset + items.Length, hasMore = more });
 }
 
 internal static class ExternalGlTestData

@@ -38,6 +38,14 @@ public sealed class OrderNotionalRule : IRiskRule
     /// <inheritdoc />
     public string RuleName => "OrderNotional";
 
+    /// <summary>Code for an order above the notional ceiling.</summary>
+    public const string ExceededCode = "ORDER_NOTIONAL_EXCEEDED";
+
+    /// <summary>Code for an order in the band that needs approval.</summary>
+    public const string EscalatedCode = "ORDER_NOTIONAL_ESCALATED";
+
+    private const string NotionalMeasure = "order notional";
+
     /// <inheritdoc />
     public RiskRuleSeverity Severity => RiskRuleSeverity.Error;
 
@@ -48,55 +56,51 @@ public sealed class OrderNotionalRule : IRiskRule
         var escalateAt = _escalateOrderNotional();
         if (maxNotional is null or <= 0m && escalateAt is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
-        var snapshot = _exposureProvider.GetSnapshot(request.FundAccountId);
-        var symbolExposure = snapshot.GetSymbolExposure(request.Symbol);
-
-        // An order pays the touch, not the midpoint: with a bid of $1 and an ask of $100 a
-        // market buy routes near $100, so measuring it at the $50.50 mid would let it
-        // through at roughly half its real size.
-        decimal? PriceForOrder(string symbol) => _exposureProvider.TryGetExecutablePrice(symbol, request.Side);
-        // A combination's legs each cross their own side of the book.
-        decimal? PriceForLeg(string symbol, OrderSide side) => _exposureProvider.TryGetExecutablePrice(symbol, side);
-
-        // A configured ceiling that an unmeasurable order sails past is not a ceiling. An
-        // order this resolver cannot value — a derivative, or anything with no current
-        // price — consumes no limit and still routes at whatever the market gives it, so
-        // refuse it instead of approving it unmeasured.
-        if (OrderNotionalResolver.DescribeUnmeasurable(request, snapshot, PriceForOrder, PriceForLeg) is { } unmeasurable)
+        var context = OrderNotionalResolver.CreateContext(
+            request, _exposureProvider, incremental: false, maxOrderNotional: maxNotional, escalateOrderNotional: escalateAt);
+        if (context is null)
         {
             _logger.LogWarning("Order notional rule rejected an order it cannot value against the configured limits");
-            return Task.FromResult(RiskValidationResult.Unmeasurable(unmeasurable));
+            return Task.FromResult(RiskValidationResult.Unmeasurable(OrderNotionalResolver.UnmeasurableReason));
         }
-        var context = Interop.RiskInterop.CreatePortfolioContext(
-            request,
-            portfolioExposure: snapshot.GrossExposure,
-            symbolExposure: symbolExposure.GrossExposure,
-            signedSymbolExposure: symbolExposure.ResolveSignedExposureFor(request.FundAccountId),
-            portfolioValue: snapshot.PortfolioValue,
-            orderNotional: OrderNotionalResolver.Resolve(request, snapshot, PriceForOrder, PriceForLeg),
-            signedOrderNotional: OrderNotionalResolver.ResolveSigned(request, snapshot, PriceForOrder, PriceForLeg),
-            maxGrossExposure: default,
-            maxSymbolConcentrationPercent: default,
-            maxOrderNotional: maxNotional,
-            escalateOrderNotional: escalateAt);
+
         var decision = Interop.RiskInterop.EvaluateOrderNotional(context);
 
         if (decision.Approved)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            // The nearer of the two thresholds is the one the order stayed under.
+            var ceiling = maxNotional is > 0m ? maxNotional : null;
+            var band = escalateAt is > 0m ? escalateAt : null;
+            var nearest = ceiling is { } c && band is { } b ? Math.Min(c, b) : ceiling ?? band;
+            return Task.FromResult(RiskValidationResult.ApprovedMeasured(
+                context.OrderNotional is { } notional ? notional.Value : null,
+                nearest,
+                NotionalMeasure));
         }
 
         var reason = decision.Reasons.FirstOrDefault() ?? "Order notional limit breached.";
         if (string.Equals(decision.DecisionKind, "escalate", StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning("Order notional rule escalated the order into the governed-approval band");
-            return Task.FromResult(RiskValidationResult.Escalated(reason));
+            return Task.FromResult(RiskValidationResult.Escalated(reason) with
+            {
+                Code = EscalatedCode,
+                ObservedValue = context.OrderNotional is { } banded ? banded.Value : null,
+                LimitValue = escalateAt,
+                Measure = NotionalMeasure,
+            });
         }
 
         _logger.LogWarning("Order notional rule rejected the order; the notional exceeds the configured ceiling");
-        return Task.FromResult(RiskValidationResult.Rejected(reason));
+        return Task.FromResult(RiskValidationResult.Rejected(reason) with
+        {
+            Code = ExceededCode,
+            ObservedValue = context.OrderNotional is { } refused ? refused.Value : null,
+            LimitValue = maxNotional,
+            Measure = NotionalMeasure,
+        });
     }
 }

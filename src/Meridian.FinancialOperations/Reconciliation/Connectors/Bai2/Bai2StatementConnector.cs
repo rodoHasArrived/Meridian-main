@@ -23,9 +23,12 @@ public sealed class Bai2StatementConnector : IStatementConnector
 {
     public const string ConnectorId = "bai2";
     private const string ClosingLedgerStatusCode = "015";
-    private const string ClosingAvailableStatusCode = "045";
+    internal const string ClosingAvailableStatusCode = "045";
+    private const string OpeningLedgerStatusCode = "010";
 
     private readonly StatementIngressLimits _limits;
+    private readonly string _ledgerStatusCode;
+    private readonly string? _availableStatusCode;
 
     public Bai2StatementConnector()
         : this(StatementIngressLimits.Default)
@@ -33,9 +36,25 @@ public sealed class Bai2StatementConnector : IStatementConnector
     }
 
     public Bai2StatementConnector(StatementIngressLimits limits)
+        : this(limits, StatementBalanceRole.Closing)
+    {
+    }
+
+    /// <summary>
+    /// Creates a connector that emits the closing ledger balance (015, falling back to 045; the default used
+    /// by every reconciliation run) or, only when explicitly requested, the opening ledger balance (010).
+    /// Opening available cash (040) cannot establish the opening booked balance.
+    /// </summary>
+    public Bai2StatementConnector(StatementIngressLimits limits, StatementBalanceRole balanceRole)
     {
         ArgumentNullException.ThrowIfNull(limits);
         _limits = limits;
+        (_ledgerStatusCode, _availableStatusCode) = balanceRole switch
+        {
+            StatementBalanceRole.Closing => (ClosingLedgerStatusCode, ClosingAvailableStatusCode),
+            StatementBalanceRole.Opening => (OpeningLedgerStatusCode, null),
+            _ => throw new ArgumentOutOfRangeException(nameof(balanceRole))
+        };
     }
 
     public StatementConnectorDescriptor Descriptor { get; } = new(
@@ -46,6 +65,9 @@ public sealed class Bai2StatementConnector : IStatementConnector
         SupportsRemoteFetch: false,
         RequiresMappingProfile: false,
         DefaultProfileId: null);
+
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Structure : StatementDocumentMatch.None;
 
     public bool CanHandle(StatementSourceDocument document)
     {
@@ -173,7 +195,7 @@ public sealed class Bai2StatementConnector : IStatementConnector
                 case "02":
                     groupCount++;
                     asOfDate = ParseBaiDate(FieldAt(fields, 4)) ?? asOfDate;
-                    groupCurrency = NormalizeCurrency(FieldAt(fields, 6), string.Empty);
+                    groupCurrency = NormalizeCurrency(FieldAt(fields, 6), string.Empty, document.RetainedReplay);
                     accountCurrency = groupCurrency;
                     break;
 
@@ -191,7 +213,14 @@ public sealed class Bai2StatementConnector : IStatementConnector
                     }
 
                     account = string.IsNullOrWhiteSpace(accountId) ? null : accountId.Trim();
-                    accountCurrency = NormalizeCurrency(FieldAt(fields, 2), groupCurrency);
+                    accountCurrency = NormalizeCurrency(FieldAt(fields, 2), groupCurrency, document.RetainedReplay);
+                    // BAI2 amounts are integers in the currency's own minor unit. A code that is itself a
+                    // minor unit does not say whether they are pence or hundredths of a penny.
+                    if (!StatementCurrencyReading.TryMajor(accountCurrency, document.RetainedReplay, out _, out var refusal))
+                    {
+                        issues.Add(StatementParseIssue.Error("BAI2_INVALID_CURRENCY", refusal!));
+                        return Task.FromResult(EmptyResult(issues));
+                    }
                     if (!CurrencyCodeCatalog.IsRecognized(accountCurrency))
                     {
                         issues.Add(StatementParseIssue.Error("BAI2_INVALID_CURRENCY",
@@ -213,7 +242,8 @@ public sealed class Bai2StatementConnector : IStatementConnector
                         return Task.FromResult(EmptyResult(issues));
                     }
 
-                    var balanceResult = ResolveClosingBalance(fields, out var balanceMinorUnits);
+                    var balanceResult = ResolveClosingBalance(fields, _ledgerStatusCode, _availableStatusCode,
+                        out var balanceMinorUnits, out var availableOnly);
                     if (balanceResult == Bai2BalanceResult.BadAmount)
                     {
                         issues.Add(StatementParseIssue.Error("BAI2_BAD_BALANCE_AMOUNT",
@@ -252,7 +282,8 @@ public sealed class Bai2StatementConnector : IStatementConnector
                             SettlementDate: null,
                             Currency: accountCurrency,
                             FeesCommission: null,
-                            ExternalTransactionId: null));
+                            ExternalTransactionId: null,
+                            ProviderActivityCode: availableOnly ? _availableStatusCode : null));
                     }
 
                     break;
@@ -550,13 +581,15 @@ public sealed class Bai2StatementConnector : IStatementConnector
         BadLayout,
     }
 
-    private static Bai2BalanceResult ResolveClosingBalance(string[] fields, out long minorUnits)
+    private static Bai2BalanceResult ResolveClosingBalance(string[] fields, string ledgerStatusCode, string? availableStatusCode,
+        out long minorUnits, out bool availableOnly)
     {
         // Walk status/amount/item-count/funds-type tuples. Searching every field for 015/045
         // mistakes an amount, count or availability value for a status code. Funds types S/V/D
         // have variable-width payloads, so a fixed four-field stride is not sufficient either.
         long? ledger = null;
         long? available = null;
+        availableOnly = false;
         minorUnits = 0;
         for (var index = 3; index < fields.Length;)
         {
@@ -569,18 +602,22 @@ public sealed class Bai2StatementConnector : IStatementConnector
             {
                 return Bai2BalanceResult.BadLayout;
             }
-            if (status is ClosingLedgerStatusCode or ClosingAvailableStatusCode)
+            if (status == ledgerStatusCode || status == availableStatusCode)
             {
                 if (!TryParseMinorUnits(FieldAt(fields, index + 1), out var amount))
                 {
                     return Bai2BalanceResult.BadAmount;
                 }
-                if (status == ClosingLedgerStatusCode)
+                if (status == ledgerStatusCode)
                 {
+                    if (ledger.HasValue && ledger.Value != amount)
+                        return Bai2BalanceResult.BadLayout;
                     ledger ??= amount;
                 }
                 else
                 {
+                    if (available.HasValue && available.Value != amount)
+                        return Bai2BalanceResult.BadLayout;
                     available ??= amount;
                 }
             }
@@ -592,6 +629,7 @@ public sealed class Bai2StatementConnector : IStatementConnector
         }
 
         var selected = ledger ?? available;
+        availableOnly = ledger is null && available.HasValue;
         minorUnits = selected ?? 0;
         return selected.HasValue ? Bai2BalanceResult.Ok : Bai2BalanceResult.Missing;
     }
@@ -649,17 +687,11 @@ public sealed class Bai2StatementConnector : IStatementConnector
         => long.TryParse(value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out minorUnits);
 
     // BAI2 expresses amounts in the currency's minor units, so the scale to major units follows the
-    // declared ISO 4217 currency, not an assumed two decimals: JPY has no minor unit (10000 is 10000
-    // yen, not 100), the Gulf dinars use three decimals, and CLF/UYW use four. Codes with no defined
-    // ISO minor-unit scale are rejected before conversion rather than assuming cents.
-    private static decimal ToMajorUnits(long minorUnits, string currency) => currency.Trim().ToUpperInvariant() switch
-    {
-        "JPY" or "KRW" or "CLP" or "ISK" or "VND" or "XAF" or "XOF" or "XPF"
-            or "BIF" or "DJF" or "GNF" or "KMF" or "PYG" or "RWF" or "UGX" or "UYI" or "VUV" => minorUnits,
-        "BHD" or "IQD" or "JOD" or "KWD" or "LYD" or "OMR" or "TND" => minorUnits / 1_000m,
-        "CLF" or "UYW" => minorUnits / 10_000m,
-        _ => minorUnits / 100m
-    };
+    // declared ISO 4217 currency, not an assumed two decimals: JPY and the retired BYR have no minor
+    // unit (10000 is 10000 yen, not 100), the Gulf dinars use three decimals, and CLF/UYW use four.
+    // Codes with no defined ISO minor-unit scale are rejected before conversion rather than assuming cents.
+    private static decimal ToMajorUnits(long minorUnits, string currency)
+        => minorUnits / (1m / Meridian.Core.Currency.CurrencyMinorUnits.OneMinorUnit(currency));
 
     private static DateOnly? ParseBaiDate(string? value)
     {
@@ -688,8 +720,8 @@ public sealed class Bai2StatementConnector : IStatementConnector
         }
     }
 
-    private static string NormalizeCurrency(string? value, string fallback)
-        => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim().ToUpperInvariant();
+    private static string NormalizeCurrency(string? value, string fallback, bool retainedReplay)
+        => StatementCurrencyReading.Label(value, retainedReplay) ?? fallback;
 
     private static string? FieldAt(string[] fields, int index) => index < fields.Length ? fields[index] : null;
 

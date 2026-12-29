@@ -20,6 +20,8 @@ namespace Meridian.Execution.Services;
 ///       fills.jsonl          — one versioned fill claim per line (legacy raw reports still read)
 ///       fills.applied.jsonl  — idempotent apply acknowledgements
 ///       orders.jsonl         — one OrderState JSON object per line (append-only)
+///       settlements.jsonl    — one daily variation-margin settlement per line (append-only)
+///       journal-batches/     — immutable, crash-atomic journal effect receipts
 /// </code>
 /// Atomic writes for <c>session.json</c> use write-to-temp-then-rename semantics
 /// to guard against partial writes on crash. JSONL appends are serialised per base
@@ -27,7 +29,7 @@ namespace Meridian.Execution.Services;
 /// Exactly one process may write a base directory; cross-process transactional locking
 /// is intentionally outside this local-file store's contract.
 /// </summary>
-public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
+public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> AppendLocks =
         new(StringComparer.OrdinalIgnoreCase);
@@ -98,12 +100,13 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
         await _appendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var existing = (await LoadFillRecordsCoreAsync(sessionId, ct).ConfigureAwait(false))
-                .FirstOrDefault(candidate => candidate.FillId == record.FillId);
-            if (existing is not null)
+            var index = await GetFillIndexUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+            var fills = index.Fills;
+            if (fills.TryGetValue(record.FillId, out var existing))
             {
                 return new PaperSessionFillAppendResult(
                     string.Equals(existing.CanonicalHash, record.CanonicalHash, StringComparison.Ordinal)
+                    && existing.HasSameAccountingProvenance(record)
                         ? PaperSessionFillAppendStatus.ExistingSame
                         : PaperSessionFillAppendStatus.Conflict,
                     existing.CanonicalHash);
@@ -113,7 +116,14 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
             var json = JsonSerializer.Serialize(
                 persisted,
                 ExecutionJsonContext.Default.PaperSessionFillRecord);
-            await AppendLineUnderLockAsync(FillsPath(sessionId), json, ct).ConfigureAwait(false);
+            await AppendIndexedLineUnderLockAsync(sessionId, FillsPath(sessionId), json, index.Claims, () =>
+            {
+                // Index what a reload would read back, not what the caller passed in.
+                var retained = JsonSerializer.Deserialize(json, ExecutionJsonContext.Default.PaperSessionFillRecord)
+                    ?? throw new InvalidDataException("A paper-session fill envelope was null.");
+                retained.Validate();
+                fills.Add(retained.FillId, retained with { IsApplied = false });
+            }, ct).ConfigureAwait(false);
             return new PaperSessionFillAppendResult(PaperSessionFillAppendStatus.Added);
         }
         finally
@@ -136,8 +146,9 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
         await _appendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var records = await LoadFillRecordsCoreAsync(sessionId, ct).ConfigureAwait(false);
-            var fill = records.FirstOrDefault(candidate => candidate.FillId == fillId)
+            var index = await GetFillIndexUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+            var fills = index.Fills;
+            var fill = fills.GetValueOrDefault(fillId)
                 ?? throw new InvalidDataException(
                     $"Cannot acknowledge unknown paper-session fill '{fillId:D}'.");
             if (!string.Equals(fill.CanonicalHash, canonicalHash, StringComparison.Ordinal))
@@ -157,7 +168,8 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
             var json = JsonSerializer.Serialize(
                 acknowledgement,
                 ExecutionJsonContext.Default.PaperSessionFillAppliedRecord);
-            await AppendLineUnderLockAsync(FillApplicationsPath(sessionId), json, ct).ConfigureAwait(false);
+            await AppendIndexedLineUnderLockAsync(sessionId, FillApplicationsPath(sessionId), json, index.Acknowledgements,
+                () => fills[fillId] = fill with { IsApplied = true }, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -170,12 +182,122 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
     {
         ArgumentNullException.ThrowIfNull(order);
         var json = JsonSerializer.Serialize(order, ExecutionJsonContext.Default.OrderState);
-        await AppendLineAsync(OrdersPath(sessionId), json, ct).ConfigureAwait(false);
+        await AppendOrderLineAsync(OrdersPath(sessionId), json, ct).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<PaperSessionSettlementAppendStatus> TryAppendSettlementAsync(
+        string sessionId,
+        PaperSessionSettlementRecord record,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        record.Validate();
+
+        await _appendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var existing = (await LoadSettlementsCoreAsync(sessionId, ct).ConfigureAwait(false))
+                .FirstOrDefault(candidate => string.Equals(candidate.Key, record.Key, StringComparison.Ordinal));
+            if (existing is not null)
+            {
+                return existing.SettlementPrice == record.SettlementPrice
+                    ? PaperSessionSettlementAppendStatus.ExistingSame
+                    : PaperSessionSettlementAppendStatus.Conflict;
+            }
+
+            var json = JsonSerializer.Serialize(record, ExecutionJsonContext.Default.PaperSessionSettlementRecord);
+            await AppendLineUnderLockAsync(SettlementsPath(sessionId), json, ct).ConfigureAwait(false);
+            return PaperSessionSettlementAppendStatus.Added;
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<PaperSessionSettlementAppendStatus> TryAppendSplitAsync(
+        string sessionId,
+        PaperSessionSplitRecord record,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        record.Validate();
+
+        await _appendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var existing = (await LoadSplitsCoreAsync(sessionId, ct).ConfigureAwait(false))
+                .FirstOrDefault(candidate => string.Equals(candidate.Key, record.Key, StringComparison.Ordinal));
+            if (existing is not null)
+            {
+                return existing.Ratio == record.Ratio
+                    ? PaperSessionSettlementAppendStatus.ExistingSame
+                    : PaperSessionSettlementAppendStatus.Conflict;
+            }
+
+            var json = JsonSerializer.Serialize(record, ExecutionJsonContext.Default.PaperSessionSplitRecord);
+            await AppendLineUnderLockAsync(SplitsPath(sessionId), json, ct).ConfigureAwait(false);
+            return PaperSessionSettlementAppendStatus.Added;
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<PaperSessionSplitRecord>> LoadSplitsAsync(string sessionId, CancellationToken ct = default)
+        => LoadSplitsCoreAsync(sessionId, ct);
+
+    private async Task<IReadOnlyList<PaperSessionSplitRecord>> LoadSplitsCoreAsync(string sessionId, CancellationToken ct)
+    {
+        var path = SplitsPath(sessionId);
+        if (!File.Exists(path))
+            return [];
+
+        _pathGuard.EnsurePath(path);
+        var results = new List<PaperSessionSplitRecord>();
+        var lineNumber = 0;
+        await using var fs = File.OpenRead(path);
+        using var reader = new StreamReader(fs, Encoding.UTF8);
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            lineNumber++;
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            PaperSessionSplitRecord? record;
+            try
+            {
+                record = JsonSerializer.Deserialize(line, ExecutionJsonContext.Default.PaperSessionSplitRecord);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException($"Paper session '{sessionId}' has a corrupt split record on line {lineNumber}.", ex);
+            }
+
+            if (record is null)
+                throw new InvalidDataException($"Paper session '{sessionId}' has an empty split record on line {lineNumber}.");
+            record.Validate();
+            results.Add(record);
+        }
+
+        return results;
+    }
+
+    private string SplitsPath(string sessionId) => _pathGuard.ResolvePath(sessionId, "splits.jsonl");
 
     // ------------------------------------------------------------------
     // Read operations
     // ------------------------------------------------------------------
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<PaperSessionSettlementRecord>> LoadSettlementsAsync(
+        string sessionId,
+        CancellationToken ct = default)
+        => LoadSettlementsCoreAsync(sessionId, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PersistedSessionRecord>> LoadAllSessionsAsync(CancellationToken ct = default)
@@ -301,6 +423,9 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
     private string FillApplicationsPath(string sessionId) =>
         _pathGuard.ResolvePath(sessionId, "fills.applied.jsonl");
 
+    private string SettlementsPath(string sessionId) =>
+        _pathGuard.ResolvePath(sessionId, "settlements.jsonl");
+
     private string LedgerPath(string sessionId) =>
         _pathGuard.ResolvePath(sessionId, "ledger.jsonl");
 
@@ -321,16 +446,18 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
         await AtomicFileWriter.WriteAsync(path, content, ct).ConfigureAwait(false);
     }
 
-    private async Task AppendLineAsync(string path, string line, CancellationToken ct)
+    // Appended and fsynced in place, so an update does not copy the session's whole order history. A crash
+    // part-way leaves an unterminated last line, which loading skips and the next append removes. The
+    // fill, acknowledgement, settlement and split logs refuse a damaged line instead of skipping it, so
+    // they keep the copy-and-replace append that cannot leave one.
+    private async Task AppendOrderLineAsync(string path, string line, CancellationToken ct)
     {
-        var dir = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(dir);
         _pathGuard.EnsurePath(path);
 
         await _appendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await AppendLineUnderLockAsync(path, line, ct).ConfigureAwait(false);
+            await JsonlAppendWriter.AppendLinesAsync(path, [line], ct).ConfigureAwait(false);
         }
         finally
         {
@@ -428,7 +555,8 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
 
             if (byId.TryGetValue(record.FillId, out var duplicate))
             {
-                if (!string.Equals(duplicate.CanonicalHash, record.CanonicalHash, StringComparison.Ordinal))
+                if (!string.Equals(duplicate.CanonicalHash, record.CanonicalHash, StringComparison.Ordinal)
+                    || !duplicate.HasSameAccountingProvenance(record))
                 {
                     throw new InvalidDataException(
                         $"Paper-session FillId '{record.FillId:D}' has conflicting durable records.");
@@ -505,6 +633,49 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
         return applications;
     }
 
+    /// <summary>
+    /// Reads every settlement strictly. A corrupt or invalid line fails the load instead of being
+    /// skipped: a dropped settlement would silently mis-state the session's cash on replay.
+    /// </summary>
+    private async Task<IReadOnlyList<PaperSessionSettlementRecord>> LoadSettlementsCoreAsync(
+        string sessionId,
+        CancellationToken ct)
+    {
+        var path = SettlementsPath(sessionId);
+        if (!File.Exists(path))
+            return [];
+
+        _pathGuard.EnsurePath(path);
+        var results = new List<PaperSessionSettlementRecord>();
+        var lineNumber = 0;
+        await using var fs = File.OpenRead(path);
+        using var reader = new StreamReader(fs, Encoding.UTF8);
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            lineNumber++;
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            PaperSessionSettlementRecord? record;
+            try
+            {
+                record = JsonSerializer.Deserialize(line, ExecutionJsonContext.Default.PaperSessionSettlementRecord);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException(
+                    $"Paper session '{sessionId}' has a corrupt settlement record on line {lineNumber}.", ex);
+            }
+
+            if (record is null)
+                throw new InvalidDataException($"Paper session '{sessionId}' has an empty settlement record on line {lineNumber}.");
+            record.Validate();
+            results.Add(record);
+        }
+
+        return results;
+    }
+
     private async Task<PersistedSessionRecord?> TryLoadMetadataAsync(string path, CancellationToken ct)
     {
         try
@@ -546,7 +717,7 @@ public sealed class JsonlFilePaperSessionStore : IPaperSessionStore
             }
             catch (JsonException ex)
             {
-                logger.LogWarning(ex, "Skipping corrupt JSONL record in {Path}", path);
+                logger.LogWarning("Skipping corrupt paper-session JSONL record ({FailureType}).", ex.GetType().Name);
             }
         }
 

@@ -129,6 +129,7 @@ public sealed class AlpacaCredentialAndReconnectTests
         var opts = new AlpacaOptions
         {
             KeyId = "AKTEST12345678",
+            SubscribeQuotes = true,
             SecretKey = "test-secret-key-value-12345"
         };
         var client = new AlpacaMarketDataClient(tradeCollector, quoteCollector, opts);

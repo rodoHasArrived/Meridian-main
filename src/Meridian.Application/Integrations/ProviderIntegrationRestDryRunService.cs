@@ -1,3 +1,4 @@
+using Meridian.Contracts.Calendars;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -5,7 +6,7 @@ using System.Text.Json.Nodes;
 using Meridian.Contracts.Integrations;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using static Meridian.Application.Integrations.ProviderIntegrationFieldTransforms;
+using static Meridian.Application.Integrations.ProviderIntegrationJsonMapping;
 using Meridian.Contracts.Integrity;
 
 namespace Meridian.Application.Integrations;
@@ -42,13 +43,25 @@ public sealed class ProviderIntegrationRestDryRunService
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly ILogger<ProviderIntegrationRestDryRunService> logger;
     private readonly IProviderIntegrationManifestStore store;
+    private readonly IBusinessDayCalendarSource? calendars;
     private readonly IProviderIntegrationHttpTransport transport;
+    private readonly IProviderIntegrationSecretSource secrets;
 
     public ProviderIntegrationRestDryRunService(
         IProviderIntegrationManifestStore store,
         IProviderIntegrationHttpTransport transport,
         ILogger<ProviderIntegrationRestDryRunService>? logger = null)
+        : this(store, transport, logger, null) { }
+
+    public ProviderIntegrationRestDryRunService(
+        IProviderIntegrationManifestStore store,
+        IProviderIntegrationHttpTransport transport,
+        ILogger<ProviderIntegrationRestDryRunService>? logger,
+        IBusinessDayCalendarSource? calendars = null,
+        IProviderIntegrationSecretSource? secrets = null)
     {
+        this.secrets = secrets ?? new EnvironmentProviderIntegrationSecretSource();
+        this.calendars = calendars;
         this.store = store ?? throw new ArgumentNullException(nameof(store));
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
         this.logger = logger ?? NullLogger<ProviderIntegrationRestDryRunService>.Instance;
@@ -108,6 +121,10 @@ public sealed class ProviderIntegrationRestDryRunService
                 StringComparer.OrdinalIgnoreCase.Equals(candidate.EndpointKey, request.EndpointKey) &&
                 candidate.Capability == request.Capability)
             ?? throw new InvalidOperationException($"Endpoint '{request.EndpointKey}' is not configured for {request.Capability}.");
+        // Refused before any run is claimed or request sent: a first page captured under pagination
+        // the run cannot follow would be retained as a whole population.
+        if (ProviderIntegrationPaginationSupport.DescribeUnsupported(endpoint) is { } unsupportedPagination)
+            throw new InvalidOperationException(unsupportedPagination);
         var mappings = manifest.FieldMappings
             .Where(mapping => mapping.Capability == request.Capability)
             .ToArray();
@@ -159,18 +176,21 @@ public sealed class ProviderIntegrationRestDryRunService
         var quarantined = 0;
         string? firstPayloadId = null;
         string? cursor = null;
+        // Resolved once for the run and added only to the outgoing request; retained evidence never holds it.
+        var (credential, credentialNotSent) = ProviderIntegrationRequestCredential.Resolve(
+            manifest.Auth, connection.CredentialSecretRef, ResolveApprovedBaseUri(manifest), tenantId, secrets);
         var maxPages = Math.Clamp(request.MaxPages <= 0 ? 1 : request.MaxPages, 1, 100);
         var dedupeValidator = new ProviderIntegrationStagingDedupeValidator();
+        var mappedRecordPreviews = new List<JsonElement>();
 
         for (var page = 1; page <= maxPages; page++)
         {
             ct.ThrowIfCancellationRequested();
-            var httpRequest = BuildHttpRequest(manifest, endpoint, request, cursor);
+            var httpRequest = BuildHttpRequest(manifest, endpoint, request, cursor, credential);
             var response = await transport.SendAsync(httpRequest, ct).ConfigureAwait(false);
-            using var document = JsonDocument.Parse(
-                response.Body,
-                new JsonDocumentOptions { MaxDepth = 64, CommentHandling = JsonCommentHandling.Disallow });
-            var responseBody = document.RootElement.Clone();
+            var incompleteResponse = ProviderIntegrationHttpCompleteness.IsIncomplete(response.StatusCode, response.Headers);
+            var failedResponse = incompleteResponse || response.StatusCode < 200 || response.StatusCode >= 300;
+            var responseBody = ParseBody(response.Body, failedResponse);
             var payloadId = StableId("raw-payload", request.SyncRunId, endpoint.EndpointKey, page.ToString(CultureInfo.InvariantCulture));
             firstPayloadId ??= payloadId;
 
@@ -189,6 +209,7 @@ public sealed class ProviderIntegrationRestDryRunService
                         ["path"] = httpRequest.Path,
                         ["page"] = page.ToString(CultureInfo.InvariantCulture),
                         ["statusCode"] = response.StatusCode.ToString(CultureInfo.InvariantCulture),
+                        [ProviderIntegrationHttpCompleteness.MetadataKey] = incompleteResponse ? "true" : "false",
                         ["requestedBy"] = request.RequestedBy
                     },
                     responseBody,
@@ -200,14 +221,16 @@ public sealed class ProviderIntegrationRestDryRunService
                 },
                 ct).ConfigureAwait(false);
 
-            if (response.StatusCode < 200 || response.StatusCode >= 300)
+            if (failedResponse)
             {
                 allIssues.Add(new ValidationIssueDto(
-                    "http.status.failed",
+                    incompleteResponse ? "http.response.incomplete" : "http.status.failed",
                     ProviderIntegrationIssueSeverityDto.Critical,
-                    $"Provider endpoint returned HTTP {response.StatusCode}.",
+                    incompleteResponse ? "Provider endpoint returned an incomplete response." : $"Provider endpoint returned HTTP {response.StatusCode}.",
                     null,
-                    "Confirm credentials, endpoint path, parameters, and provider availability before activation."));
+                    credentialNotSent is not null && response.StatusCode is 401 or 403
+                        ? "No credential was sent. " + credentialNotSent
+                        : "Confirm credentials, endpoint path, parameters, and provider availability before activation."));
                 break;
             }
 
@@ -223,7 +246,7 @@ public sealed class ProviderIntegrationRestDryRunService
             {
                 ct.ThrowIfCancellationRequested();
                 var rowIssues = new List<ValidationIssueDto>();
-                var mappedRecord = MapRecord(rawRecord, mappings, rowIssues);
+                var mappedRecord = MapJsonRecord(rawRecord, mappings, rowIssues);
                 foreach (var requiredField in requiredCanonicalFields)
                 {
                     if (!HasJsonPath(mappedRecord, requiredField))
@@ -237,9 +260,11 @@ public sealed class ProviderIntegrationRestDryRunService
                     }
                 }
 
-                ProviderIntegrationMappedRecordValidation.AddValidationIssues(request.Capability, mappedRecord, rowIssues);
+                ProviderIntegrationMappedRecordValidation.AddValidationIssues(request.Capability, mappedRecord, rowIssues, calendars);
                 allIssues.AddRange(rowIssues);
                 var mappedElement = ToJsonElement(mappedRecord);
+                if (mappedRecordPreviews.Count < 20)
+                    mappedRecordPreviews.Add(mappedElement);
                 var sourceRecordId = ProviderIntegrationMappedRecordIdentity.ResolveSourceRecordId(request.Capability, mappedRecord);
                 var recordOrdinal = (accepted + quarantined + 1).ToString(CultureInfo.InvariantCulture);
                 var dedupeKey = ProviderIntegrationMappedRecordIdentity.BuildDedupeKey(
@@ -304,9 +329,19 @@ public sealed class ProviderIntegrationRestDryRunService
             {
                 break;
             }
+
+            if (page == maxPages)
+            {
+                allIssues.Add(new ValidationIssueDto(
+                    "http.response.incomplete",
+                    ProviderIntegrationIssueSeverityDto.Critical,
+                    "Provider response pagination exceeded the dry-run page limit.",
+                    null,
+                    "Fetch complete source evidence before promoting or replaying this run."));
+            }
         }
 
-        if (received == 0 && allIssues.All(issue => issue.Code != "http.status.failed"))
+        if (received == 0 && allIssues.All(issue => issue.Code is not ("http.status.failed" or "http.response.incomplete")))
         {
             allIssues.Add(new ValidationIssueDto(
                 "response.no-records",
@@ -328,9 +363,20 @@ public sealed class ProviderIntegrationRestDryRunService
             accepted,
             quarantined,
             status,
-            allIssues);
+            allIssues)
+        {
+            MappedRecordPreviews = mappedRecordPreviews
+        };
         await scopedStore.SaveSyncRunAsync(
-            CreateSyncRun(request, manifest, manifestReference, connection, endpoint.EndpointKey, firstPayloadId, result), ct).ConfigureAwait(false);
+            CreateSyncRun(request, manifest, manifestReference, connection, endpoint.EndpointKey, firstPayloadId, result) with
+            {
+                AuthenticatedStatementSource = request.Capability == ProviderCapabilityKindDto.Transactions &&
+                    !string.IsNullOrWhiteSpace(tenantId) && credential is { } scoped &&
+                    !endpoint.Headers.Keys.Contains(scoped.Key, StringComparer.OrdinalIgnoreCase) &&
+                    manifest.State == ProviderIntegrationActivationStateDto.Active &&
+                    connection.State == ProviderIntegrationActivationStateDto.Active &&
+                    !string.IsNullOrWhiteSpace(connection.ApprovalEvidenceId)
+            }, ct).ConfigureAwait(false);
         return result;
     }
 
@@ -402,9 +448,10 @@ public sealed class ProviderIntegrationRestDryRunService
         ProviderIntegrationManifestDto manifest,
         EndpointDefinitionDto endpoint,
         ProviderIntegrationRestDryRunRequestDto request,
-        string? cursor)
+        string? cursor,
+        KeyValuePair<string, string>? credential)
     {
-        var path = endpoint.Path;
+        var path = WithBasePath(manifest, endpoint.Path);
         foreach (var parameter in request.PathParameters)
         {
             path = path.Replace($"{{{parameter.Key}}}", parameter.Value, StringComparison.OrdinalIgnoreCase);
@@ -427,13 +474,46 @@ public sealed class ProviderIntegrationRestDryRunService
             query[endpoint.Pagination.CursorParam] = cursor;
         }
 
+        var headers = new Dictionary<string, string>(endpoint.Headers, StringComparer.OrdinalIgnoreCase);
+        if (credential is { } header)
+            headers.TryAdd(header.Key, header.Value);
+
         return new ProviderIntegrationHttpRequest(
             endpoint.Method,
             path,
-            new Dictionary<string, string>(endpoint.Headers, StringComparer.OrdinalIgnoreCase),
+            headers,
             query,
             endpoint.RequestBodyTemplate,
             ResolveApprovedBaseUri(manifest));
+    }
+
+    // A failed response often has an empty or HTML body. It is retained as text, so the status and not the
+    // parser decides what the operator is told. A successful response must still be JSON.
+    private static JsonElement ParseBody(string body, bool failedResponse)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(
+                body, new JsonDocumentOptions { MaxDepth = 64, CommentHandling = JsonCommentHandling.Disallow });
+            return document.RootElement.Clone();
+        }
+        catch (JsonException) when (failedResponse)
+        {
+            return ToJsonElement(body);
+        }
+    }
+
+    // An API description gives paths relative to its server address, which can itself have a path. A
+    // path that already carries it, or a full address, is used as written.
+    private static string WithBasePath(ProviderIntegrationManifestDto manifest, string path)
+    {
+        if (!manifest.Auth.Metadata.TryGetValue("baseUrl", out var configured)
+            || !Uri.TryCreate(configured, UriKind.Absolute, out var baseUri)
+            || baseUri.AbsolutePath.TrimEnd('/') is not { Length: > 0 } basePath
+            || !path.StartsWith('/')
+            || path == basePath || path.StartsWith(basePath + "/", StringComparison.Ordinal))
+            return path;
+        return basePath + path;
     }
 
     private static string ResolveApprovedBaseUri(ProviderIntegrationManifestDto manifest)
@@ -454,216 +534,6 @@ public sealed class ProviderIntegrationRestDryRunService
             "or an absolute token URL from the same provider origin.");
     }
 
-    private static IReadOnlyList<JsonElement> ExtractRecords(JsonElement responseBody, string recordsPath)
-    {
-        if (string.IsNullOrWhiteSpace(recordsPath) ||
-            StringComparer.Ordinal.Equals(recordsPath.Trim(), "$"))
-        {
-            if (responseBody.ValueKind == JsonValueKind.Array)
-            {
-                return responseBody.EnumerateArray().Select(record => record.Clone()).ToArray();
-            }
-
-            return responseBody.ValueKind == JsonValueKind.Object ? [responseBody.Clone()] : [];
-        }
-
-        var current = responseBody;
-        foreach (var part in NormalizeSourcePath(recordsPath).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (current.ValueKind != JsonValueKind.Object ||
-                !current.TryGetProperty(part, out current))
-            {
-                return [];
-            }
-        }
-
-        if (current.ValueKind == JsonValueKind.Array)
-        {
-            return current.EnumerateArray().Select(record => record.Clone()).ToArray();
-        }
-
-        return current.ValueKind == JsonValueKind.Object ? [current.Clone()] : [];
-    }
-
-    private static JsonObject MapRecord(
-        JsonElement record,
-        IReadOnlyList<FieldMappingDto> mappings,
-        List<ValidationIssueDto> issues)
-    {
-        var mapped = new JsonObject();
-        foreach (var mapping in mappings)
-        {
-            var value = ResolveMappedValue(record, mapping);
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                if (mapping.Required)
-                {
-                    issues.Add(new ValidationIssueDto(
-                        "source.required.missing",
-                        ProviderIntegrationIssueSeverityDto.Critical,
-                        $"Required source path '{mapping.SourcePath}' is blank or missing.",
-                        mapping.TargetField,
-                        "Map a populated provider response field, provide a constant, or configure a default value."));
-                }
-
-                continue;
-            }
-
-            var transformed = ApplyTransform(value, mapping, record, issues);
-            if (transformed is not null)
-            {
-                SetJsonPath(mapped, mapping.TargetField, transformed);
-            }
-        }
-
-        return mapped;
-    }
-
-    private static string? ResolveMappedValue(JsonElement record, FieldMappingDto mapping)
-    {
-        if (!string.IsNullOrWhiteSpace(mapping.ConstantValue))
-        {
-            return mapping.ConstantValue;
-        }
-
-        var value = ReadJsonString(record, mapping.SourcePath);
-        return string.IsNullOrWhiteSpace(value) ? mapping.DefaultValue : value;
-    }
-
-    private static object? ApplyTransform(
-        string value,
-        FieldMappingDto mapping,
-        JsonElement record,
-        List<ValidationIssueDto> issues)
-    {
-        var transformType = mapping.Transform?.Type.Trim();
-        if (string.IsNullOrWhiteSpace(transformType))
-        {
-            return value;
-        }
-
-        return transformType.ToLowerInvariant() switch
-        {
-            "trim" => value.Trim(),
-            "uppercase" => value.Trim().ToUpperInvariant(),
-            "lowercase" => value.Trim().ToLowerInvariant(),
-            "decimal" or "decimalparsing" => ParseDecimal(value, mapping.TargetField, issues),
-            "signedamount" => ParseSignedAmount(
-                value,
-                mapping,
-                path => ReadJsonString(record, path),
-                issues),
-            "date" or "dateparsing" or "isodate" => ParseDate(value, mapping.TargetField, issues),
-            "enum" or "enummapping" => MapEnum(value, mapping, issues),
-            _ => value
-        };
-    }
-
-    private static object? MapEnum(string value, FieldMappingDto mapping, List<ValidationIssueDto> issues)
-    {
-        var normalized = value.Trim();
-        if (mapping.Transform?.Parameters.TryGetValue(normalized, out var mapped) == true ||
-            mapping.Transform?.Parameters.TryGetValue(normalized.ToUpperInvariant(), out mapped) == true)
-        {
-            return mapped;
-        }
-
-        issues.Add(new ValidationIssueDto(
-            "transform.enum.unmapped",
-            ProviderIntegrationIssueSeverityDto.Critical,
-            $"Value '{value}' is not mapped to an allowed canonical value.",
-            mapping.TargetField,
-            "Add this provider value to the enum mapping before activation."));
-        return null;
-    }
-
-    private static string? ReadJsonString(JsonElement root, string sourcePath)
-    {
-        var current = root;
-        foreach (var part in NormalizeSourcePath(sourcePath).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (current.ValueKind != JsonValueKind.Object ||
-                !current.TryGetProperty(part, out current))
-            {
-                return null;
-            }
-        }
-
-        return current.ValueKind switch
-        {
-            JsonValueKind.String => current.GetString(),
-            JsonValueKind.Number => current.GetRawText(),
-            JsonValueKind.True => bool.TrueString,
-            JsonValueKind.False => bool.FalseString,
-            _ => null
-        };
-    }
-
-    private static bool HasJsonPath(JsonObject root, string targetField)
-    {
-        JsonNode? current = root;
-        foreach (var part in targetField.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (current is not JsonObject currentObject ||
-                !currentObject.TryGetPropertyValue(part, out current) ||
-                current is null)
-            {
-                return false;
-            }
-        }
-
-        return current switch
-        {
-            JsonValue value when value.TryGetValue<string>(out var text) => !string.IsNullOrWhiteSpace(text),
-            _ => true
-        };
-    }
-
-    private static void SetJsonPath(JsonObject root, string targetField, object value)
-    {
-        var parts = targetField.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0)
-        {
-            return;
-        }
-
-        var current = root;
-        for (var index = 0; index < parts.Length - 1; index++)
-        {
-            if (current[parts[index]] is not JsonObject child)
-            {
-                child = [];
-                current[parts[index]] = child;
-            }
-
-            current = child;
-        }
-
-        current[parts[^1]] = value switch
-        {
-            decimal decimalValue => JsonValue.Create(decimalValue),
-            bool boolValue => JsonValue.Create(boolValue),
-            _ => JsonValue.Create(value.ToString())
-        };
-    }
-
-    private static string NormalizeSourcePath(string sourcePath)
-    {
-        var normalized = sourcePath.Trim();
-        if (normalized.StartsWith("$.", StringComparison.Ordinal))
-        {
-            normalized = normalized[2..];
-        }
-
-        if (normalized.StartsWith("$['", StringComparison.Ordinal) &&
-            normalized.EndsWith("']", StringComparison.Ordinal))
-        {
-            normalized = normalized[3..^2];
-        }
-
-        return normalized;
-    }
-
     private static JsonElement ToJsonElement<T>(T value)
     {
         var json = JsonSerializer.Serialize(value, JsonOptions);
@@ -671,7 +541,7 @@ public sealed class ProviderIntegrationRestDryRunService
         return document.RootElement.Clone();
     }
 
-    private static string StableId(params string[] parts)
+    internal static string StableId(params string[] parts)
     {
         var input = string.Join("|", parts);
         return Sha256Digest.ComputeUtf8(input)[..24];

@@ -6,7 +6,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Export;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,7 +53,10 @@ public sealed partial class ReconciliationEvidenceContributor
         var openExceptionCount = detail.Breaks?.Count(static item =>
             string.Equals(item.Status, "Open", StringComparison.OrdinalIgnoreCase)
             || string.Equals(item.Status, "InReview", StringComparison.OrdinalIgnoreCase)) ?? 0;
-        var status = openExceptionCount > 0 ? EvidenceStatusDto.ReviewRequired : EvidenceStatusDto.Ready;
+        // A run that stopped has no breaks because it compared nothing.
+        var stopped = detail.Status == StatementRunStatus.Failed;
+        var status = stopped ? EvidenceStatusDto.Blocked
+            : openExceptionCount > 0 || detail.Status == StatementRunStatus.ReviewRequired ? EvidenceStatusDto.ReviewRequired : EvidenceStatusDto.Ready;
         var generatedAt = detail.CompletedAtUtc ?? detail.ImportedAtUtc ?? detail.StartedAtUtc ?? DateTimeOffset.UtcNow;
         var route = $"/api/workstation/reconciliation/statement-runs/{Uri.EscapeDataString(runKey)}";
         var sourceFileHash = string.IsNullOrWhiteSpace(detail.SourceFileHash) ? null : detail.SourceFileHash;
@@ -62,7 +65,8 @@ public sealed partial class ReconciliationEvidenceContributor
             nodeId,
             "statement-run",
             status,
-            matchSummary is null
+            stopped ? "The run stopped before its comparison was finished, so the statement was not compared."
+                : matchSummary is null
                 ? $"{openExceptionCount} open exception(s)."
                 : $"{matchSummary.MatchedItemCount}/{matchSummary.StatementItemCount} item(s) matched; {matchSummary.BreakCount} break(s); {openExceptionCount} open exception(s).",
             "ReconciliationApiService",

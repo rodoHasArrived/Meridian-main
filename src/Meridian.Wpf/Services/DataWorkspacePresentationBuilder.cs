@@ -727,6 +727,7 @@ public static class DataWorkspacePresentationBuilder
         SecondaryCommands =
         [
             new WorkspaceCommandItem { Id = "Provider", Label = "Providers", Description = "Open providers", Glyph = "\uEC05" },
+            new WorkspaceCommandItem { Id = "DataQuality", Label = "Open Quality", Description = "Review validation signals and data integrity.", Glyph = "\uE9D2" },
             new WorkspaceCommandItem { Id = "Symbols", Label = "Symbols", Description = "Open symbols", Glyph = "\uE8AB" },
             new WorkspaceCommandItem { Id = "Storage", Label = "Storage", Description = "Open storage", Glyph = "\uEE94" },
             new WorkspaceCommandItem { Id = "CollectionSessions", Label = "Collection Sessions", Description = "Open sessions", Glyph = "\uE8EF" },
@@ -903,7 +904,7 @@ public static class DataWorkspacePresentationBuilder
         else if (data.LastBackfillStatus is { } lastBackfillStatus)
         {
             var timestamp = lastBackfillStatus.CompletedUtc ?? lastBackfillStatus.StartedUtc ?? data.RetrievedAt;
-            items.Add((timestamp, new WorkspaceRecentItem { Title = "Backfill result", Detail = $"{(lastBackfillStatus.Success ? "Completed" : "Failed")} via {lastBackfillStatus.Provider ?? "unknown provider"} after writing {lastBackfillStatus.BarsWritten:N0} bars.", Meta = $"{timestamp.LocalDateTime:g} · {(lastBackfillStatus.Success ? "Completed" : "Failed")}", Tone = lastBackfillStatus.Success ? WorkspaceTone.Info : WorkspaceTone.Warning, ActionId = "Backfill", ActionLabel = "Open Backfill" }));
+            items.Add((timestamp, new WorkspaceRecentItem { Title = "Backfill result", Detail = $"{(lastBackfillStatus.Success ? "Completed" : "Failed")} via {lastBackfillStatus.Provider ?? "unknown provider"} after writing {lastBackfillStatus.BarsWritten:N0} bars.", Meta = $"{FormatHelpers.FormatDisplayTimestamp(timestamp)} · {(lastBackfillStatus.Success ? "Completed" : "Failed")}", Tone = lastBackfillStatus.Success ? WorkspaceTone.Info : WorkspaceTone.Warning, ActionId = "Backfill", ActionLabel = "Open Backfill" }));
         }
 
         if (latestExportJob is not null)

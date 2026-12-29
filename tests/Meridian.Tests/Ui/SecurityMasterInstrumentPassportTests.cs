@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
@@ -124,6 +125,28 @@ public sealed class SecurityMasterInstrumentPassportTests
     }
 
     [Fact]
+    public async Task GetInstrumentPassportAsync_LegacyUnionPayload_IsDecodedOnceAndShownVerbatim()
+    {
+        // A retained free-text payload is the label itself. The trust snapshot's economic definition
+        // decodes it once; the passport summaries and classification profile must use that decoded
+        // value rather than decode it again (which would blank "None" and unwrap "Some(Equity)").
+        var securityId = Guid.Parse("0C5B7E16-2F4D-4E9B-9C1A-6D3B2A8E4F10");
+        var queryService = new StubSecurityMasterQueryService(
+            securityId,
+            assetFamily: "Some(OtherFamily \"Some(Equity)\")",
+            subType: "OtherSubType \"None\"");
+        var service = CreateService(queryService);
+
+        var passport = await service.GetInstrumentPassportAsync(securityId, fundProfileId: null);
+        var snapshot = await service.GetTrustSnapshotAsync(securityId, fundProfileId: null);
+
+        snapshot!.EconomicDefinition.AssetFamily.Should().Be("Some(Equity)");
+        snapshot.EconomicDefinition.SubType.Should().Be("None");
+        passport!.ClassificationProfile!.AssetFamily.Should().Be("Some(Equity)");
+        passport.ClassificationProfile.SubType.Should().Be("None");
+    }
+
+    [Fact]
     public async Task GetTrustSnapshotAsync_AttachesInstrumentPassportForSharedClients()
     {
         var securityId = Guid.Parse("E59D43D7-A357-4D9F-9398-CE2707B81555");
@@ -148,6 +171,8 @@ public sealed class SecurityMasterInstrumentPassportTests
         var runStore = new StrategyRunStore();
         await runStore.RecordRunAsync(FundRun("fund-b"));
         var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund-b", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership("fund-b", "tenant-b", null));
         registry.IsAccessibleAsync("fund-b", "tenant-a", Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(false);
         var service = CreateService(
@@ -178,6 +203,8 @@ public sealed class SecurityMasterInstrumentPassportTests
         var runStore = new StrategyRunStore();
         await runStore.RecordRunAsync(FundRun("fund-a"));
         var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund-a", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership("fund-a", "tenant-a", null));
         registry.IsAccessibleAsync("fund-a", "tenant-a", Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(true);
         var service = CreateService(
@@ -190,6 +217,58 @@ public sealed class SecurityMasterInstrumentPassportTests
 
         snapshot.Should().NotBeNull();
         snapshot!.DownstreamImpact.MatchedRunCount.Should().Be(1, "the caller owns the fund, so its runs are scoped in");
+        snapshot.DownstreamImpact.Severity.Should().Be(SecurityMasterImpactSeverity.Unknown);
+        snapshot.DownstreamImpact.Summary.Should().Contain("incomplete");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetTrustSnapshotAsync_WithholdsFundScopeWhenOwnershipCannotBeVerified(bool hasIdentity)
+    {
+        var id = Guid.NewGuid();
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund-a", Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<FundProfileOwnership?>(new InvalidOperationException("registry unavailable")));
+        var service = CreateService(new StubSecurityMasterQueryService(id),
+            tenancyRegistry: registry, httpContextAccessor: hasIdentity ? HttpContextForTenant("tenant-a") : null);
+
+        var snapshot = await service.GetTrustSnapshotAsync(id, "fund-a");
+        snapshot!.DownstreamImpact.IsScoped.Should().BeFalse();
+        snapshot.DownstreamImpact.Severity.Should().Be(SecurityMasterImpactSeverity.Unknown);
+        snapshot.DownstreamImpact.MatchedRunCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TrustSnapshot_FundKeyCannotExposeRunsFromAnotherCompany()
+    {
+        var id = Guid.Parse("d626fa33-38a5-4d28-b6a3-7f3226e02f61");
+        var store = new StrategyRunStore();
+        foreach (var company in new[] { "north", "south" })
+            await store.RecordRunAsync(FundRun("alpha") with
+            {
+                RunId = "run-" + company,
+                ParameterSet = new Dictionary<string, string>
+                {
+                    ["workstationTenantId"] = "tenant",
+                    ["workstationCompanyId"] = company
+                }
+            });
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("alpha", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("alpha", "tenant", "north"));
+        registry.IsAccessibleAsync("alpha", "tenant", "north", Arg.Any<CancellationToken>()).Returns(true);
+        var accessor = HttpContextForTenant("tenant");
+        accessor.HttpContext!.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "north";
+        var selected = await new SecurityWorkspaceSelectionReader(store, registry, accessor)
+            .CaptureAsync(id, "alpha", DateTimeOffset.UnixEpoch, default);
+        selected.Runs.Should().ContainSingle().Which.RunId.Should().Be("run-north");
+        var service = CreateService(new StubSecurityMasterQueryService(id), strategyRepository: store,
+            tenancyRegistry: registry, httpContextAccessor: accessor);
+
+        var result = await service.GetTrustSnapshotAsync(id, "alpha");
+
+        result!.DownstreamImpact.MatchedRunCount.Should().Be(1);
+        result.DownstreamImpact.Severity.Should().Be(SecurityMasterImpactSeverity.Unknown);
     }
 
     private static StrategyRunEntry FundRun(string fundProfileId)
@@ -295,13 +374,67 @@ public sealed class SecurityMasterInstrumentPassportTests
     }
 
     [Fact]
+    public async Task GetInstrumentPassportAsync_RoutesConflictsByDeclaredFieldNames_NotBySubstrings()
+    {
+        // The three paths are ones conflict detection writes. The word lists this replaces showed
+        // none of the first two in the terms panel (no listed word occurs in them) and put the third
+        // in the provider panel because it contains "provider".
+        var securityId = Guid.Parse("9B4F28C7-489F-4D0F-A0F9-BD3300665688");
+        var service = CreateService(
+            new StubSecurityMasterQueryService(securityId),
+            new StubSecurityMasterConflictService(
+            [
+                Conflict("EconomicTerms.issueDate", "2026-01-15", "2026-02-15"),
+                Conflict("EconomicTerms.dayCountConvention", "30/360", "ACT/360"),
+                Conflict("ProfileFields.providerName", "Fund Admin A", "Fund Admin B")
+            ]));
+
+        var passport = await service.GetInstrumentPassportAsync(securityId, fundProfileId: null);
+
+        var panels = passport!.OperationsWorkbench!.Panels;
+        var termsLabels = panels.Single(static panel => panel.PanelId == "terms").Items
+            .Where(static item => item.ItemId.StartsWith("terms-conflict-", StringComparison.Ordinal))
+            .Select(static item => item.Label);
+        termsLabels.Should().BeEquivalentTo(
+            "EconomicTerms.issueDate", "EconomicTerms.dayCountConvention", "ProfileFields.providerName");
+        panels.Single(static panel => panel.PanelId == "provider-evidence").Items
+            .Should().NotContain(static item => item.ItemId.StartsWith("provider-conflict-", StringComparison.Ordinal),
+                "a profile field is not provider evidence because its name contains the word");
+
+        SecurityMasterConflict Conflict(string fieldPath, string valueA, string valueB)
+            => new(Guid.NewGuid(), securityId, SecurityMasterConflictKinds.EconomicTermMismatch, fieldPath,
+                "fund-admin", valueA, "custodian", valueB, DateTimeOffset.UtcNow.AddMinutes(-5), "Open");
+    }
+
+    [Theory]
+    [InlineData("GBX", "250 currency per unit · GBX from lse")]
+    [InlineData(null, "250 currency per unit from lse")]
+    public async Task GetInstrumentPassportAsync_PricingSummary_NamesTheStatedQuoteCurrency(string? quoteCurrency, string expected)
+    {
+        var securityId = Guid.Parse("D85825FA-C568-4F9A-A7B8-2D988D975B6D");
+        var now = DateTimeOffset.UtcNow;
+        var hierarchy = new SecurityPricingHierarchyDto(securityId, null, [new PricingHierarchyEntryDto(1, "lse", "LSE", 3)], now.AddDays(-1), "pricing-ops");
+        var pricingService = Substitute.For<ISecurityMasterPricingService>();
+        pricingService.PreviewGoldenCopyPriceAsync(securityId, null, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(new SecurityPriceGoldenCopyDto(
+            securityId, 250m, SecurityPriceKind.MarketGoldenCopy, "lse", now.AddHours(-2), false, 0, [],
+            SecurityPriceUnit.CurrencyPerUnit, now, hierarchy.AsOf, now, HierarchySnapshot: hierarchy)
+        { QuoteCurrency = quoteCurrency });
+        var service = CreateService(new StubSecurityMasterQueryService(securityId), pricingService: pricingService, timeProvider: new ReadClock(now));
+
+        var passport = await service.GetInstrumentPassportAsync(securityId, fundProfileId: null);
+
+        passport!.ReferenceDataWorkbench!.Sections.Single(static section => section.SectionId == "pricing-hierarchy")
+            .Summary.Should().Contain(expected);
+    }
+
+    [Fact]
     public async Task GetInstrumentPassportAsync_AttachesReferenceDataControlSectionsWhenServicesAreRegistered()
     {
         var securityId = Guid.Parse("D85825FA-C568-4F9A-A7B8-2D988D975B6D");
         var queryService = new StubSecurityMasterQueryService(securityId);
         var now = DateTimeOffset.UtcNow;
         var pricingService = Substitute.For<ISecurityMasterPricingService>();
-        pricingService.GetGoldenCopyPriceAsync(securityId, null, Arg.Any<CancellationToken>())
+        pricingService.PreviewGoldenCopyPriceAsync(securityId, null, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<SecurityPriceGoldenCopyDto?>(new SecurityPriceGoldenCopyDto(
                 securityId,
                 150.25m,
@@ -310,7 +443,8 @@ public sealed class SecurityMasterInstrumentPassportTests
                 now.AddHours(-2),
                 false,
                 0,
-                [new SecurityComparisonPriceDto("bloomberg", 150.10m, now.AddHours(-3), -0.0998m)])));
+                [new SecurityComparisonPriceDto("bloomberg", 150.10m, now.AddHours(-3), -0.0998m)],
+                SecurityPriceUnit.CurrencyPerUnit, now, now, now)));
         pricingService.GetPricingHierarchyAsync(securityId, null, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<SecurityPricingHierarchyDto?>(new SecurityPricingHierarchyDto(
                 securityId,
@@ -355,7 +489,7 @@ public sealed class SecurityMasterInstrumentPassportTests
         var dataQualityService = Substitute.For<ISecurityMasterDataQualityService>();
         dataQualityService.GetLatestReportAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<SecurityMasterQualityReportDto?>(new SecurityMasterQualityReportDto(
-                now,
+                now.ToOffset(TimeSpan.FromHours(-4)),
                 1,
                 0,
                 [])));
@@ -364,10 +498,13 @@ public sealed class SecurityMasterInstrumentPassportTests
             pricingService: pricingService,
             cashFlowService: cashFlowService,
             entitlementService: entitlementService,
-            dataQualityService: dataQualityService);
+            dataQualityService: dataQualityService, timeProvider: new ReadClock(now));
 
         var passport = await service.GetInstrumentPassportAsync(securityId, fundProfileId: null);
 
+        await cashFlowService.Received(1).GetCashFlowSourceAsync(securityId, Arg.Any<CancellationToken>());
+        await pricingService.DidNotReceiveWithAnyArgs().GetGoldenCopyPriceAsync(default, default, default);
+        await pricingService.DidNotReceiveWithAnyArgs().GetGoldenCopyPriceAsOfAsync(default, default, default, default);
         var sections = passport!.ReferenceDataWorkbench!.Sections.ToDictionary(section => section.SectionId);
         sections.Keys.Should().Contain(
             [
@@ -381,6 +518,8 @@ public sealed class SecurityMasterInstrumentPassportTests
         sections["cash-flow-source-governance"].Summary.Should().Contain("ClientProvided");
         sections["vendor-entitlements"].Summary.Should().Contain("direct-client contract");
         sections["data-quality-controls"].Status.Should().Be("Ready");
+        sections["data-quality-controls"].Summary.Should().Contain(
+            $"from the {now.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC run");
         sections["manual-change-review"].Summary.Should().Contain("manual change");
         passport.OperatingModel.Should().NotBeNull();
         passport.OperatingModel!.ManualChangeApproval.PolicyKey.Should().Be("operations-continuity.security-master-override");
@@ -426,7 +565,12 @@ public sealed class SecurityMasterInstrumentPassportTests
         };
         var entitlementService = Substitute.For<IDataVendorEntitlementService>();
         entitlementService.GetAllAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<DataVendorEntitlementDto>>([globalEntitlement, fundEntitlement]));
+            .Returns(Task.FromResult<IReadOnlyList<DataVendorEntitlementDto>>(
+                [globalEntitlement, fundEntitlement,
+                fundEntitlement with { FundProfileId = "foreign", ContractReference = "withhold" },
+                fundEntitlement with { AccountId = "other-account", ContractReference = "withhold" },
+                fundEntitlement with { SecurityId = Guid.Empty, ContractReference = "withhold" },
+                fundEntitlement with { EffectiveFrom = now.AddDays(1), ContractReference = "withhold" }]));
         var service = CreateService(queryService, entitlementService: entitlementService);
 
         var passport = await service.GetInstrumentPassportAsync(securityId, fundProfileId: "fund-alpha");
@@ -434,6 +578,7 @@ public sealed class SecurityMasterInstrumentPassportTests
         passport!.OperatingModel.Should().NotBeNull();
         var operatingModel = passport.OperatingModel!;
         operatingModel.FundProfileId.Should().Be("fund-alpha");
+        operatingModel.EntitlementApplicability.Should().HaveCount(2).And.OnlyContain(row => row.ContractReference != "withhold");
         var applicable = operatingModel.EntitlementApplicability
             .Where(item => item.IsApplicable && item.VendorName == "LSEG/Refinitiv" && item.DataType == DataVendorDataType.Pricing)
             .ToArray();
@@ -491,6 +636,152 @@ public sealed class SecurityMasterInstrumentPassportTests
         operatingModel.ManualChangeApproval.PolicyKey.Should().Be("operations-continuity.security-master-override");
     }
 
+    [Fact]
+    public async Task TrustSnapshot_UsesOneReadTimeAndDoesNotRequestASelectionReceipt()
+    {
+        var id = Guid.Parse("315031da-e656-4828-81a4-210e76b5e939");
+        var asOf = new DateTimeOffset(2026, 6, 30, 23, 59, 59, TimeSpan.Zero);
+        var clock = new ReadClock(asOf);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        var hierarchy = new SecurityPricingHierarchyDto(id, "fund-alpha",
+            [new PricingHierarchyEntryDto(1, "market", "Market", 3)], asOf.AddDays(-1), "ops");
+        pricing.PreviewGoldenCopyPriceAsync(id, "fund-alpha", asOf, Arg.Any<CancellationToken>())
+            .Returns(new SecurityPriceGoldenCopyDto(id, 98m, SecurityPriceKind.MarketGoldenCopy, "market",
+                asOf.AddHours(-1), false, 0, [], SecurityPriceUnit.PercentOfPar, asOf, hierarchy.AsOf,
+                asOf, HierarchySnapshot: hierarchy));
+        var service = CreateService(new StubSecurityMasterQueryService(id), pricingService: pricing, timeProvider: clock);
+
+        var snapshot = await service.GetTrustSnapshotAsync(id, " fund-alpha ");
+
+        snapshot!.RetrievedAtUtc.Should().Be(asOf);
+        snapshot.OpenLotReadModel!.AsOfUtc.Should().Be(asOf);
+        var evidence = snapshot.InstrumentPassport!.ReferenceDataWorkbench!.Sections.Single(section => section.SectionId == "pricing-hierarchy");
+        evidence.Summary.Should().Contain("98").And.Contain("market");
+        evidence.Status.Should().Be("Ready");
+        evidence.EvidenceCount.Should().Be(2);
+        clock.Reads.Should().Be(1);
+        await pricing.DidNotReceiveWithAnyArgs().GetPricingHierarchyAsync(default, default, default);
+        await pricing.DidNotReceiveWithAnyArgs().GetGoldenCopyPriceAsync(default, default, default);
+        await pricing.DidNotReceiveWithAnyArgs().GetGoldenCopyPriceAsOfAsync(default, default, default, default);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("failure")]
+    [InlineData("security")]
+    [InlineData("fund")]
+    [InlineData("future")]
+    [InlineData("stale")]
+    [InlineData("cached")]
+    [InlineData("unscoped")]
+    [InlineData("no-hierarchy")]
+    [InlineData("source")]
+    public async Task TrustSnapshot_RefusesUnusableEvidenceWithoutLosingTheSelectedSecurity(string fault)
+    {
+        var id = Guid.Parse("315031da-e656-4828-81a4-210e76b5e939");
+        var asOf = new DateTimeOffset(2026, 6, 30, 0, 0, 0, TimeSpan.Zero);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        var hierarchy = new SecurityPricingHierarchyDto(id, fault == "fund" ? "other" : fault == "unscoped" ? null : "fund-alpha",
+            [new PricingHierarchyEntryDto(1, "market", "Market", 3)], asOf.AddDays(-1), "ops");
+        var price = new SecurityPriceGoldenCopyDto(fault == "security" ? Guid.Empty : id,
+            98m, SecurityPriceKind.MarketGoldenCopy, fault == "source" ? "fixture-source" : "market",
+            asOf.AddHours(fault == "future" ? 1 : -1), fault == "stale", 2, [],
+            SecurityPriceUnit.PercentOfPar, fault == "cached" ? asOf.AddDays(-1) : asOf, hierarchy.AsOf,
+            asOf, HierarchySnapshot: fault == "no-hierarchy" ? null : hierarchy);
+        pricing.PreviewGoldenCopyPriceAsync(id, "fund-alpha", asOf, Arg.Any<CancellationToken>())
+            .Returns(_ => fault == "failure"
+                ? Task.FromException<SecurityPriceGoldenCopyDto?>(new InvalidOperationException("private-detail"))
+                : Task.FromResult<SecurityPriceGoldenCopyDto?>(price));
+        var entitlements = Substitute.For<IDataVendorEntitlementService>();
+        entitlements.GetAllAsync(Arg.Any<CancellationToken>()).Returns(
+            Task.FromException<IReadOnlyList<DataVendorEntitlementDto>>(new InvalidOperationException("private-detail")));
+        var service = CreateService(new StubSecurityMasterQueryService(id), pricingService: fault == "missing" ? null : pricing,
+            entitlementService: entitlements, timeProvider: new ReadClock(asOf));
+
+        var snapshot = await service.GetTrustSnapshotAsync(id, "fund-alpha");
+
+        snapshot!.SecurityId.Should().Be(id);
+        var controls = snapshot.InstrumentPassport!.ReferenceDataWorkbench!.Sections.ToDictionary(s => s.SectionId);
+        controls["pricing-hierarchy"].BlockingIssueCount.Should().BePositive();
+        controls["pricing-hierarchy"].Status.Should().Be(fault == "stale" ? "Review" : "Unavailable");
+        controls["vendor-entitlements"].Status.Should().Be("Unavailable");
+        controls["vendor-entitlements"].BlockingIssueCount.Should().BePositive();
+        var readiness = snapshot.InstrumentPassport.OperationsWorkbench!.Readiness;
+        readiness.Single(row => row.ReadinessId == "valuation").IsReady.Should().BeFalse();
+        readiness.Single(row => row.ReadinessId == "close").IsReady.Should().BeFalse();
+        readiness.Single(row => row.ReadinessId == "close").Summary.Should().Contain("command center");
+        controls.Values.Should().OnlyContain(s => !s.Summary.Contains("private-detail"));
+        if (fault != "stale")
+            controls["pricing-hierarchy"].Summary.Should().NotContain("fixture-source");
+    }
+
+    [Fact]
+    public async Task TrustSnapshot_CancellationWhileReadingOptionalEvidencePropagates()
+    {
+        var id = Guid.NewGuid();
+        using var cancelled = new CancellationTokenSource();
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        pricing.PreviewGoldenCopyPriceAsync(id, null, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cancelled.Cancel();
+                return Task.FromCanceled<SecurityPriceGoldenCopyDto?>(cancelled.Token);
+            });
+        var service = CreateService(new StubSecurityMasterQueryService(id), pricingService: pricing);
+        var load = () => service.GetTrustSnapshotAsync(id, null, cancelled.Token);
+        await load.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task TrustSnapshot_AnExpiredContractCannotInheritCachedActiveStatus()
+    {
+        var id = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        var entitlements = Substitute.For<IDataVendorEntitlementService>();
+        entitlements.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new[]
+        {
+            new DataVendorEntitlementDto(Guid.NewGuid(), "synthetic", DataVendorDataType.Pricing, "expired",
+                now.AddDays(-100), now.AddMinutes(-1), null, true, null, 30,
+                DataVendorEntitlementStatus.Active, "ops", now.AddDays(-100))
+        });
+        var service = CreateService(new StubSecurityMasterQueryService(id), entitlementService: entitlements,
+            timeProvider: new ReadClock(now));
+
+        var passport = await service.GetInstrumentPassportAsync(id, "alpha");
+
+        passport!.OperatingModel!.EntitlementApplicability.Single().Status.Should().Be(DataVendorEntitlementStatus.Expired);
+        passport.ReferenceDataWorkbench!.Sections.Single(row => row.SectionId == "vendor-entitlements")
+            .BlockingIssueCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TrustSnapshot_FailedCashFlowAndQualityEvidenceCannotHideTheRestOfThePassport()
+    {
+        var id = Guid.NewGuid();
+        var cashFlows = Substitute.For<ISecurityMasterCashFlowService>();
+        var quality = Substitute.For<ISecurityMasterDataQualityService>();
+        cashFlows.GetCashFlowSourceAsync(id, Arg.Any<CancellationToken>()).Returns(
+            Task.FromException<SecurityCashFlowSourceDto?>(new InvalidOperationException("private-detail")));
+        quality.GetLatestReportAsync(Arg.Any<CancellationToken>()).Returns(
+            Task.FromException<SecurityMasterQualityReportDto?>(new InvalidOperationException("private-detail")));
+        var service = CreateService(new StubSecurityMasterQueryService(id), cashFlowService: cashFlows,
+            dataQualityService: quality);
+        var result = await service.GetTrustSnapshotAsync(id, null);
+
+        result!.CashFlowBlocker!.Code.Should().Be("CashFlowCalculationUnavailable");
+        var sections = result.InstrumentPassport!.ReferenceDataWorkbench!.Sections;
+        sections.Single(row => row.SectionId == "data-quality-controls").BlockingIssueCount.Should().BePositive();
+        sections.Single(row => row.SectionId == "cash-flow-source-governance").BlockingIssueCount.Should().BePositive();
+        sections.Should().OnlyContain(row => !row.Summary.Contains("private-detail"));
+        await cashFlows.Received(1).GetCashFlowSourceAsync(id, Arg.Any<CancellationToken>());
+    }
+
+    private sealed class ReadClock(DateTimeOffset now) : TimeProvider
+    {
+        public int Reads { get; private set; }
+        public override DateTimeOffset GetUtcNow() => now.AddDays(Reads++);
+    }
+
     private static SecurityMasterWorkbenchQueryService CreateService(
         StubSecurityMasterQueryService queryService,
         ISecurityMasterConflictService? conflictService = null,
@@ -500,7 +791,8 @@ public sealed class SecurityMasterInstrumentPassportTests
         ISecurityMasterDataQualityService? dataQualityService = null,
         IStrategyRepository? strategyRepository = null,
         IFundProfileTenancyRegistry? tenancyRegistry = null,
-        IHttpContextAccessor? httpContextAccessor = null) =>
+        IHttpContextAccessor? httpContextAccessor = null,
+        TimeProvider? timeProvider = null) =>
         new(
             queryService,
             new EmptySecurityValidationService(),
@@ -516,9 +808,12 @@ public sealed class SecurityMasterInstrumentPassportTests
             entitlementService,
             dataQualityService,
             tenancyRegistry,
-            httpContextAccessor);
+            httpContextAccessor, timeProvider: timeProvider);
 
-    private sealed class StubSecurityMasterQueryService(Guid securityId)
+    private sealed class StubSecurityMasterQueryService(
+        Guid securityId,
+        string? assetFamily = "Public Equity",
+        string subType = "CommonShare")
         : ContractSecurityMasterQueryService
     {
         private readonly DateTimeOffset _effectiveFrom = new(2026, 1, 2, 0, 0, 0, TimeSpan.Zero);
@@ -590,8 +885,8 @@ public sealed class SecurityMasterInstrumentPassportTests
                 ? new SecurityEconomicDefinitionRecord(
                     SecurityId: securityId,
                     AssetClass: "Equity",
-                    AssetFamily: "Public Equity",
-                    SubType: "CommonShare",
+                    AssetFamily: assetFamily,
+                    SubType: subType,
                     TypeName: "Common Share",
                     IssuerType: "Corporate",
                     RiskCountry: "US",
@@ -707,6 +1002,9 @@ public sealed class SecurityMasterInstrumentPassportTests
     {
         public Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct) =>
             Task.FromResult(conflicts);
+
+        public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+            => (await GetOpenConflictsAsync(ct)).Where(conflict => conflict.SecurityId == securityId).ToArray();
 
         public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct) =>
             Task.FromResult(conflicts.FirstOrDefault(conflict => conflict.ConflictId == conflictId));

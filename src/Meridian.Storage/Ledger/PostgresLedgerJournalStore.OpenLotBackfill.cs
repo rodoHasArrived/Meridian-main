@@ -19,7 +19,7 @@ public sealed partial class PostgresLedgerJournalStore
         lot_id, acquired_date, original_quantity, open_quantity, unit_cost, currency, source_journal_entry_id,
         evidence_ref, version, originating_mutation_batch_id, last_mutation_batch_id, created_at, updated_at,
         security_id, book_position_id, original_face, booked_factor, par_basis, acquisition_terms,
-        basis_adjustment, current_factor
+        basis_adjustment, current_factor, account_security_id
         """;
 
     public async Task<IReadOnlyList<OpenLotBackfillExceptionDto>> SurveyAsync(Guid ledgerBookId, CancellationToken ct = default)
@@ -296,6 +296,8 @@ public sealed partial class PostgresLedgerJournalStore
     {
         if (ledgerBookId == Guid.Empty)
             throw new LedgerValidationException("An exact ledger book is required for backfill.");
+        if (transaction is not null)
+            await CashDividendEntitlementLock.AcquireAsync(connection, transaction, ledgerBookId, false, ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"select base_currency from {Qualified("ledger_books")} where ledger_book_id = @book";

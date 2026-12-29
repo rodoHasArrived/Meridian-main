@@ -1,6 +1,7 @@
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage.Ledger;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -38,6 +39,7 @@ public sealed class AutomatedJournalScheduledWorker
     private readonly ILogger<AutomatedJournalScheduledWorker> _logger;
     private readonly IAutomatedJournalDividendPositionResolver? _dividendPositionResolver;
     private readonly RecurringJournalRunner? _recurring;
+    private readonly PeriodAdjustmentPreparationService? _periodAdjustments;
     private readonly SemaphoreSlim _runGate = new(1, 1);
 
     public AutomatedJournalScheduledWorker(
@@ -45,13 +47,17 @@ public sealed class AutomatedJournalScheduledWorker
         AutomatedJournalIntakeRunner intakeRunner,
         ILogger<AutomatedJournalScheduledWorker> logger,
         IAutomatedJournalDividendPositionResolver? dividendPositionResolver = null,
-        RecurringJournalRunner? recurring = null)
+        RecurringJournalRunner? recurring = null,
+        ILedgerJournalStore? periodAdjustmentJournalStore = null,
+        AutomatedJournalDraftIntakeService? periodAdjustmentIntake = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _intakeRunner = intakeRunner ?? throw new ArgumentNullException(nameof(intakeRunner));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _dividendPositionResolver = dividendPositionResolver;
         _recurring = recurring;
+        _periodAdjustments = periodAdjustmentJournalStore is null || periodAdjustmentIntake is null ? null
+            : new PeriodAdjustmentPreparationService(periodAdjustmentJournalStore, periodAdjustmentIntake, store);
     }
 
     public async Task<AutomatedJournalScheduledBatchResult> RunDueAsync(
@@ -149,6 +155,19 @@ public sealed class AutomatedJournalScheduledWorker
 
         try
         {
+            if (item.Kind == AutomatedJournalScheduleKind.PeriodEndMarkReversal)
+            {
+                if (_periodAdjustments is null || item.PeriodAdjustment is null
+                    || item.TenantId is null || item.CompanyId is null)
+                    throw new InvalidOperationException("The retained period-end mark reversal authority or durable ledger is unavailable.");
+                using var authority = Meridian.Contracts.Tenancy.FundScopeTenantAuthority.Enter(item.TenantId,
+                    $"period-mark-reversal:{item.ScheduleId}");
+                var prepared = await _periodAdjustments.PrepareAsync(item.PeriodAdjustment,
+                    item.CreatedBy ?? item.Actor, item.TenantId, item.CompanyId, ct).ConfigureAwait(false);
+                return await CompleteFromIntakeAsync(running, runKey,
+                    new AutomatedJournalIntakeRunResult([], prepared), nowUtc, ct).ConfigureAwait(false);
+            }
+
             AutomatedJournalDividendPositionResolution? dividendPositions = null;
             if (item.Kind == AutomatedJournalScheduleKind.DividendCapture)
             {
@@ -281,7 +300,14 @@ public sealed class AutomatedJournalScheduledWorker
                 WithholdingTaxRate: item.WithholdingTaxRate,
                 AsOf: evaluatedAtUtc,
                 MinimumEvidenceConfidence: item.MinimumCorporateActionConfidence,
-                MaximumPositionAgeDays: item.MaximumPositionAgeDays),
+                MaximumPositionAgeDays: item.MaximumPositionAgeDays)
+            {
+                ShortDividendAcknowledgements = item.ShortDividendAcknowledgements,
+                OtherPeriodJournalEntryIds = item.RunHistory
+                    .Where(history => !string.Equals(history.PeriodId ?? item.PeriodId, item.PeriodId, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(static history => history.JournalEntryIds)
+                    .ToArray()
+            },
             ct);
 
     private async Task<AutomatedJournalScheduledRunResult> CompleteFromIntakeAsync(
@@ -311,7 +337,13 @@ public sealed class AutomatedJournalScheduledWorker
             .Select(static skip => $"{skip.IdempotencyKey}: {skip.Reason}")
             .ToArray();
         var producerBlockers = run.ProducerSkips
+            .Where(static skip => !skip.IsInformational)
             .Select(static skip => $"{skip.Subject}: {skip.Reason}")
+            .ToArray();
+        var producerNotes = run.ProducerSkips
+            .Where(static skip => skip.IsInformational)
+            .Select(static skip => $"{skip.Subject}: {skip.Reason}")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var investigationAssessments = run.EvidenceAssessments.Values
             .Where(static assessment => assessment.RequiresInvestigation)
@@ -336,6 +368,7 @@ public sealed class AutomatedJournalScheduledWorker
                     AutomatedJournalDraftIntakeDisposition.ExistingDraftTerminal or
                     AutomatedJournalDraftIntakeDisposition.ExistingDraftReassessmentRequired)
                 .Select(static skip => skip.JournalEntryId))
+            .Concat(run.RecognizedJournalEntryIds)
             .Where(static id => id != Guid.Empty)
             .Distinct()
             .ToArray();
@@ -347,6 +380,8 @@ public sealed class AutomatedJournalScheduledWorker
             ? (AutomatedJournalEvidenceQualityDto?)null
             : run.EvidenceAssessments.Values.Min(static assessment => assessment.Quality);
 
+        // Once a month advances it cannot be re-armed, so an unrecorded payment in lieu holds it.
+        var owesPaymentInLieu = run.ProducerSkips.Any(static skip => skip is { PaymentInLieu: not null, IsInformational: false });
         AutomatedJournalScheduleStateDto state;
         string summary;
         IReadOnlyList<string> blockers;
@@ -397,12 +432,23 @@ public sealed class AutomatedJournalScheduledWorker
             blockers = [];
             summary = "Monthly fee calculation completed and both configured fees rounded to zero; no draft is required.";
         }
+        else if (producerNotes.Length > 0)
+        {
+            state = AutomatedJournalScheduleStateDto.NoDraftRequired;
+            blockers = [];
+            summary = $"Monthly {running.Kind} found source events but no entitled position; no draft is required.";
+        }
         else
         {
             state = AutomatedJournalScheduleStateDto.Blocked;
             blockers = ["No eligible corporate-action evidence was found for the configured positions and period."];
             summary = "Monthly dividend capture found no eligible corporate-action evidence; the absence is visible for operator review.";
         }
+
+        if (owesPaymentInLieu)
+            summary = $"{summary} The month stays open until each payment in lieu is recorded or acknowledged.";
+        if (producerNotes.Length > 0)
+            summary = $"{summary} Notes: {string.Join(" ", producerNotes)}";
 
         return await CompleteAsync(
             running,
@@ -415,7 +461,8 @@ public sealed class AutomatedJournalScheduledWorker
             blockers,
             evidenceConfidenceScore,
             evidenceQuality,
-            ct).ConfigureAwait(false);
+            ct,
+            holdPeriod: owesPaymentInLieu).ConfigureAwait(false);
     }
 
     private async Task<AutomatedJournalScheduledRunResult> CompleteAsync(
@@ -429,7 +476,8 @@ public sealed class AutomatedJournalScheduledWorker
         IReadOnlyList<string> blockers,
         decimal? evidenceConfidenceScore,
         AutomatedJournalEvidenceQualityDto? evidenceQuality,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool holdPeriod = false)
     {
         var prior = running.RunHistory.First(history => string.Equals(history.RunKey, runKey, StringComparison.OrdinalIgnoreCase));
         var completedHistory = prior with
@@ -458,7 +506,7 @@ public sealed class AutomatedJournalScheduledWorker
             LastEvidenceQuality = evidenceQuality,
             RunHistory = UpsertHistory(running.RunHistory, completedHistory)
         };
-        var next = ShouldAdvance(completedCycle, state, journalEntryIds)
+        var next = !holdPeriod && ShouldAdvance(completedCycle, state, journalEntryIds)
             ? AdvanceRecurringCycle(completedCycle)
             : completedCycle;
         var persisted = await _store.SaveAsync(next, ct).ConfigureAwait(false);
@@ -547,6 +595,7 @@ public sealed class AutomatedJournalScheduledWorker
             LastSummary = $"Next monthly {completed.Kind} cycle is scheduled for period '{nextPeriodId}'.",
             EvidenceLinks = [],
             Blockers = [],
+            ShortDividendAcknowledgements = [],
             BeginningNav = completed.Kind == AutomatedJournalScheduleKind.FeeAccrual ? null : completed.BeginningNav,
             EndingNavBeforeFees = completed.Kind == AutomatedJournalScheduleKind.FeeAccrual ? null : completed.EndingNavBeforeFees,
             HighWaterMark = completed.Kind == AutomatedJournalScheduleKind.FeeAccrual ? null : completed.HighWaterMark,

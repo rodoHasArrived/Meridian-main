@@ -11,7 +11,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task DisposalHistory_CarriedHoldingPeriodRequiresImmediateSourceAndRecipientEvidence()
     {
-        foreach (var scenario in new[] { "valid", "security", "sale-date", "account", "recipient", "window", "scope", "policy" })
+        await IndependentLedgerScenarios.RunAsync(new[] { "valid", "security", "sale-date", "account", "recipient", "window", "scope", "policy" }, async scenario =>
         {
             await using var database = await LedgerPostgresTestDatabase.CreateAsync();
             var (source, lots, _) = await PrepareProceedsDisposalAsync(database, precisePrice: false, washSale: true);
@@ -104,6 +104,6 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 result.EvidenceState.Should().Be("MissingEvidence", scenario);
                 result.Disposals.Should().BeEmpty();
             }
-        }
+        });
     }
 }

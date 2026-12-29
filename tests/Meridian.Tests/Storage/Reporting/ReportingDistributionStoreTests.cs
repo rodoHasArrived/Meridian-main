@@ -56,6 +56,56 @@ public sealed class ReportingDistributionStoreTests :
     }
 
     [ReportingDatabaseFact]
+    public async Task DeploymentProbe_IsNotBlockedByLockedSameNamedTablesInAnotherSchema()
+    {
+        // A second reporting schema on the same server, holding the tables the way a concurrent
+        // DROP SCHEMA ... CASCADE (another fixture's reset) or migration does. The probe must only
+        // read definitions inside its own schema, so these locks cannot reach it.
+        var siblingSchema = $"reporting_probe_sibling_{Guid.NewGuid():N}";
+        var siblingRunner = new ReportingMigrationRunner(new ReportingArtifactStoreOptions
+        {
+            ConnectionString = _database.Options.ConnectionString,
+            Schema = siblingSchema
+        });
+
+        try
+        {
+            await siblingRunner.EnsureMigratedAsync();
+            // Recreate this fixture's schema so its tables sort after the sibling's in pg_class
+            // (relname, relnamespace) order, the order in which the probe meets same-named tables.
+            await _database.ResetAsync();
+
+            await using var lockHolder = new NpgsqlConnection(_database.Options.ConnectionString);
+            await lockHolder.OpenAsync();
+            await using var transaction = await lockHolder.BeginTransactionAsync();
+            await using (var lockTables = lockHolder.CreateCommand())
+            {
+                lockTables.Transaction = transaction;
+                lockTables.CommandText =
+                    "lock table "
+                    + string.Join(
+                        ", ",
+                        PostgresReportingDeploymentProbe.RequiredTables.Select(
+                            table => $"\"{siblingSchema}\".\"{table}\""))
+                    + " in access exclusive mode;";
+                await lockTables.ExecuteNonQueryAsync();
+            }
+
+            var probe = new PostgresReportingDeploymentProbe(_database.Options).Probe();
+
+            probe.FailureCode.Should().BeNull(
+                "locks on another schema's same-named tables must not make this schema look unreachable");
+            probe.IsReachable.Should().BeTrue();
+            probe.MissingTriggers.Should().BeEmpty();
+            probe.MissingConstraints.Should().BeEmpty();
+        }
+        finally
+        {
+            await siblingRunner.ResetSchemaAsync();
+        }
+    }
+
+    [ReportingDatabaseFact]
     public async Task AccessGrantStore_PersistsOnlyHashAndEnforcesAtomicUseCounter()
     {
         var rawTokenBytes = RandomNumberGenerator.GetBytes(32);

@@ -1,19 +1,11 @@
+using System.Numerics;
+
 namespace Meridian.Execution.Allocation;
 
 /// <summary>
-/// Proportional allocation engine that distributes a block trade across destination
-/// slices in proportion to their normalized weights from an <see cref="AllocationRule"/>.
+/// Distributes whole units by exact largest remainder. Ties use the rule's explicit
+/// priority, then ordinal destination ID. The returned slices are in ordinal ID order.
 /// </summary>
-/// <remarks>
-/// <para>
-/// The engine uses a largest-remainder algorithm to ensure that integer lot quantities
-/// always sum to the total block size, even after rounding.
-/// </para>
-/// <para>
-/// Any rounding residual (at most +1 or −1 share) is assigned to the slice with the
-/// largest fractional remainder.
-/// </para>
-/// </remarks>
 public sealed class ProportionalAllocationEngine : IAllocationEngine
 {
     /// <inheritdoc/>
@@ -29,59 +21,44 @@ public sealed class ProportionalAllocationEngine : IAllocationEngine
         if (totalQuantity <= 0)
             throw new ArgumentOutOfRangeException(nameof(totalQuantity), "Must be positive.");
 
-        var normalized = rule.NormalizedWeights();
-        var slices = ComputeSlices(totalQuantity, fillPrice, normalized);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fillPrice);
+        var weights = new AllocationWeights(rule.SliceWeights);
+        var ranks = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var id in rule.RemainderPriority)
+        {
+            if (id is null || !weights.Numerators.ContainsKey(id) || !ranks.TryAdd(id, ranks.Count + 1))
+                throw new ArgumentException("Each priority must identify a distinct destination in the rule.", nameof(rule));
+        }
 
-        return new AllocationResult(
-            RuleId: rule.RuleId,
-            Symbol: symbol,
-            TotalQuantity: totalQuantity,
-            FillPrice: fillPrice,
-            Slices: slices,
-            AllocatedAt: allocatedAt);
-    }
+        // Even decimal multiplication can silently drop digits. Validate the block as
+        // well as each slice before returning any result to a potential ledger consumer.
+        var gross = AllocationWeights.Gross(totalQuantity, fillPrice);
+        var quotas = weights.Numerators.Select(pair =>
+        {
+            var floor = BigInteger.DivRem(totalQuantity * pair.Value, weights.Total, out var remainder);
+            return (Id: pair.Key, Weight: pair.Value, Floor: (long)floor, Remainder: remainder);
+        }).ToArray();
 
-    // -------------------------------------------------------------------------
-    // Private helpers
-    // -------------------------------------------------------------------------
+        // All fractions have the same denominator. The deficit is strictly less than
+        // the destination count and only positive remainders can receive an extra unit.
+        var remaining = checked((int)(totalQuantity - quotas.Sum(q => q.Floor)));
+        var recipients = quotas.OrderByDescending(q => q.Remainder)
+            .ThenBy(q => ranks.GetValueOrDefault(q.Id, int.MaxValue))
+            .ThenBy(q => q.Id, StringComparer.Ordinal)
+            .Take(remaining).Select(q => q.Id).ToHashSet(StringComparer.Ordinal);
 
-    private static IReadOnlyList<AllocationSlice> ComputeSlices(
-        long totalQuantity,
-        decimal fillPrice,
-        IReadOnlyDictionary<string, decimal> weights)
-    {
-        // Step 1: compute raw (fractional) quantities
-        var rawQuantities = weights
-            .Select(kvp => (kvp.Key, Weight: kvp.Value, Raw: (double)(totalQuantity * kvp.Value)))
-            .ToList();
-
-        // Step 2: floor each quantity
-        var floors = rawQuantities
-            .Select(x => (x.Key, x.Weight, Floor: (long)Math.Floor(x.Raw), Frac: x.Raw - Math.Floor(x.Raw)))
-            .ToList();
-
-        var allocated = floors.Sum(x => x.Floor);
-        var remaining = totalQuantity - allocated;
-
-        // Step 3: distribute residuals by largest remainder
-        var sorted = floors
-            .OrderByDescending(x => x.Frac)
-            .ToList();
-
-        var allocations = new Dictionary<string, long>(floors.Count);
-        foreach (var (key, _, floor, _) in floors)
-            allocations[key] = floor;
-
-        for (var i = 0; i < remaining; i++)
-            allocations[sorted[i].Key]++;
-
-        // Step 4: build result slices
-        return weights.Keys
-            .Select(id => new AllocationSlice(
-                DestinationId: id,
-                AllocatedQuantity: allocations[id],
-                AllocatedWeight: weights[id],
-                ProRataValue: allocations[id] * fillPrice))
-            .ToList();
+        var slices = quotas.OrderBy(q => q.Id, StringComparer.Ordinal).Select(q =>
+        {
+            var extra = recipients.Contains(q.Id);
+            var quantity = q.Floor + (extra ? 1 : 0);
+            return new AllocationSlice(q.Id, quantity, weights.DisplayWeight(q.Weight), AllocationWeights.Gross(quantity, fillPrice))
+            {
+                ReceivedResidualUnit = extra,
+                RemainderPriority = ranks.TryGetValue(q.Id, out var rank) ? rank : null
+            };
+        }).ToArray();
+        if (slices.Sum(s => s.ProRataValue) != gross)
+            throw new OverflowException("Summing the allocated values loses decimal precision.");
+        return new AllocationResult(rule.RuleId, symbol, totalQuantity, fillPrice, Array.AsReadOnly(slices), allocatedAt);
     }
 }

@@ -1,9 +1,29 @@
+import { OrderRecoveryProvider } from "@/hooks/order-recovery";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import userEvent from "@testing-library/user-event";
 import { resolveTradingRouteView, TradingScreen } from "@/screens/trading-screen";
 import * as api from "@/lib/api";
+import { createApiErrorFromResponseBody } from "@/lib/api-errors";
+import { getExecutionOrderTerms, previewExecutionOrder } from "@/lib/api/execution-workflows.api";
+import { paperOrderTerms, ticketAccount, ticketPreview } from "@/test/order-ticket";
 import { renderWithRouter, TestMemoryRouter, waitForAsyncEffects } from "@/test/render";
+import { backToWorkList, expectNarrowWorkbenchViewport, inspectSelection, installViewportMatchMedia } from "@/test/narrow-workbench";
+import { WorkspaceFigureContextProvider } from "@/lib/workspace-figure-context";
 import type { PaperSessionSummary, TradingOperatorReadiness, TradingWorkspaceResponse } from "@/types";
+import { getStrategyInterventionPreview } from "@/lib/api/trading-strategy.api";
+import { buildStrategyInterventionPreview } from "@/test/strategy-intervention-preview";
+
+vi.mock("@/lib/api/trading-strategy.api", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api/trading-strategy.api")>("@/lib/api/trading-strategy.api");
+  return { ...actual, getStrategyInterventionPreview: vi.fn() };
+});
+
+vi.mock("@/lib/api/execution-audit.api", () => ({
+  searchExecutionAuditTrail: vi.fn().mockResolvedValue({ asOf: "2026-01-01T00:00:00Z", totalMatched: 0, returned: 0, entries: [], sourceAvailability: { executionAudit: true, operationsContinuity: false } })
+}));
 
 const paperPromotionEvidenceReferences = [
   "DK1_TRUST_PACKET_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567",
@@ -12,8 +32,21 @@ const paperPromotionEvidenceReferences = [
   "RISK_CONTROLS_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567"
 ];
 
+vi.mock("@/lib/api/execution-workflows.api", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api/execution-workflows.api")>("@/lib/api/execution-workflows.api");
+  return { ...actual,
+    previewExecutionOrder: vi.fn(),
+    getExecutionOrderTerms: vi.fn(),
+    getJournal: vi.fn().mockResolvedValue([]),
+    getJournalSummary: vi.fn().mockResolvedValue({ orders: 0, fills: 0, coverage: "incomplete", method: "FIFO operational attribution" }),
+    getJournalExecutionQuality: vi.fn().mockResolvedValue({ orders: [], byStrategy: [], bySymbol: [], method: "Dispatch quote",
+      total: { key: null, filledOrders: 0, measuredOrders: 0, referenceValue: 0 } })
+  };
+});
+
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
+  const { buildSuccessfulVerifiedOperationOutcome } = await import("@/test/verified-operation-outcome");
   return {
     ...actual,
     cancelOrder: vi.fn().mockResolvedValue({ actionId: "a1", status: "Completed", message: "ok", occurredAt: new Date().toISOString() }),
@@ -94,6 +127,12 @@ vi.mock("@/lib/api", async () => {
       sweep: { outcome: "Partial", requested: 2, cancelled: 1, stillWorking: [{ orderId: "PO-9", symbol: "AAPL", reason: "Broker rejected the cancellation." }] }
     }),
     getExecutionControls: vi.fn().mockResolvedValue({
+      cancelAll: {
+        scope: "ConfiguredOrderManager", eligible: true,
+        scopeDescription: "All open orders across accounts, including other strategies.",
+        verificationLimit: "Broker-only orders may not appear in this list.",
+        observedAt: "2026-01-01T00:20:00Z", openOrderCount: 2, orderIds: ["PO-1", "OTHER-ACCOUNT"]
+      },
       circuitBreaker: { isOpen: false, reason: null, changedBy: "ops", changedAt: "2026-01-01T00:00:00Z" },
       defaultMaxPositionSize: 5000,
       symbolPositionLimits: { AAPL: 2500 },
@@ -150,6 +189,10 @@ vi.mock("@/lib/api", async () => {
     evaluatePromotion: vi.fn().mockResolvedValue({ runId: "run-1", strategyId: "strat-1", strategyName: "S1", sourceMode: "backtest", targetMode: "paper", isEligible: true, sharpeRatio: 1.2, maxDrawdownPercent: 5, totalReturn: 10, reason: "Eligible", found: true, ready: true }),
     approvePromotion: vi.fn().mockResolvedValue({ success: true, promotionId: "promo-1", newRunId: "paper-1", reason: "approved", auditReference: "audit-promo-1", approvedBy: "operator-7" }),
     rejectPromotion: vi.fn().mockResolvedValue({ success: true, promotionId: "promo-reject-1", newRunId: null, reason: "Promotion rejected: Run breached risk gate.", auditReference: "audit-reject-1", approvedBy: "operator-7" }),
+    revokeLiveAuthorization: vi.fn(),
+    recordWalkForwardEvidence: vi.fn(),
+    getWalkForwardReports: vi.fn().mockResolvedValue({ reports: [], candidates: [] }),
+    createWalkForwardReport: vi.fn(),
     getPromotionHistory: vi.fn().mockResolvedValue([{
       promotionId: "promo-1",
       strategyId: "strat-1",
@@ -170,17 +213,19 @@ vi.mock("@/lib/api", async () => {
       qualifyingTotalReturn: 10,
       promotedAt: "2026-01-01"
     }]),
-    pauseStrategy: vi.fn().mockResolvedValue({ strategyId: "s", action: "pause", success: true, reason: null }),
-    stopStrategy: vi.fn().mockResolvedValue({ strategyId: "s", action: "stop", success: true, reason: null })
+    pauseStrategy: vi.fn().mockResolvedValue(buildSuccessfulVerifiedOperationOutcome({ operationKind: "strategy.pause" })),
+    stopStrategy: vi.fn().mockResolvedValue(buildSuccessfulVerifiedOperationOutcome({ operationKind: "strategy.stop" }))
   };
 });
 
 const data: TradingWorkspaceResponse = {
+  positionsAvailable: true,
+  ordersAvailable: true,
   metrics: [
-    { id: "m1", label: "Net P&L", value: "+$3,100", delta: "+2.1%", tone: "success" },
-    { id: "m2", label: "Open Orders", value: "4", delta: "+1", tone: "default" },
-    { id: "m3", label: "Fills", value: "13", delta: "+3", tone: "success" },
-    { id: "m4", label: "Risk", value: "Observe", delta: "0%", tone: "warning" }
+    { id: "pnl", label: "Net P&L", value: "+$3,100", delta: "+2.1%", tone: "success" },
+    { id: "orders", label: "Open Orders", value: "4", delta: "+1", tone: "default" },
+    { id: "fills", label: "Fills", value: "13", delta: "+3", tone: "success" },
+    { id: "risk", label: "Risk", value: "Observe", delta: "0%", tone: "warning" }
   ],
   positions: [{ symbol: "AAPL", side: "Long", quantity: "100", averagePrice: "188.10", markPrice: "189.00", dayPnl: "+$90", unrealizedPnl: "+$90", exposure: "$18,900" }],
   openOrders: [{ orderId: "PO-1", symbol: "MSFT", side: "Buy", type: "Limit", quantity: "20", limitPrice: "414.20", status: "Working", submittedAt: "09:42:00 ET" }],
@@ -313,9 +358,19 @@ const serverReadinessData: TradingWorkspaceResponse = {
   }
 };
 
+// The test viewport is the constrained layout: each blotter workbench shows its queue or its
+// detail pane, not both (see @/test/narrow-workbench).
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getExecutionOrderTerms).mockResolvedValue(paperOrderTerms());
+  vi.mocked(previewExecutionOrder).mockImplementation(async request => ticketPreview(request));
   vi.mocked(api.getTradingReadiness).mockResolvedValue(serverReadinessData.readiness!);
+  expectNarrowWorkbenchViewport();
+  installViewportMatchMedia();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 async function renderTradingScreen(
@@ -323,9 +378,20 @@ async function renderTradingScreen(
   initialEntry = "/trading",
   fundAccountId?: string | null
 ) {
-  const result = renderWithRouter(<TradingScreen data={screenData} fundAccountId={fundAccountId} />, { initialEntries: [initialEntry] });
+  const result = renderWithRouter(<WithHeaderRefresh><TradingScreen data={screenData} fundAccountId={fundAccountId} /></WithHeaderRefresh>, { initialEntries: [initialEntry] });
   await waitForAsyncEffects();
   return result;
+}
+
+/** Stands in for the shell: its button is the header Refresh, the one refresh control. */
+function WithHeaderRefresh({ children }: { children: ReactNode }) {
+  const [sequence, setSequence] = useState(0);
+  return (
+    <OrderRecoveryProvider><GlobalRefreshProvider sequence={sequence}>
+      <button type="button" onClick={() => setSequence((value) => value + 1)}>Header refresh</button>
+      {children}
+    </GlobalRefreshProvider></OrderRecoveryProvider>
+  );
 }
 
 async function openPromotionGate(user: ReturnType<typeof userEvent.setup>) {
@@ -344,6 +410,54 @@ async function openStrategyControls(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("TradingScreen", () => {
+  it("reopens a closed tool on a second explicit visit to the same task link and preserves its draft", async () => {
+    const user = userEvent.setup();
+    const route = "/trading#promotion-gate-panel";
+    renderWithRouter(<WithHeaderRefresh>
+      <Link to={route}>Follow promotion task</Link>
+      <TradingScreen data={data} />
+    </WithHeaderRefresh>, { initialEntries: [route] });
+    const gate = await screen.findByRole("dialog", { name: /backtest.*paper promotion gate/i });
+    await user.type(within(gate).getByLabelText("Approval reason"), "Retained review draft");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: /backtest.*paper promotion gate/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Header refresh" }));
+    await waitForAsyncEffects();
+    expect(screen.queryByRole("dialog", { name: /backtest.*paper promotion gate/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Follow promotion task" }));
+    const reopened = await screen.findByRole("dialog", { name: /backtest.*paper promotion gate/i });
+    expect(within(reopened).getByLabelText("Approval reason")).toHaveValue("Retained review draft");
+    expect(api.approvePromotion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["#session-replay-panel", /session replay controls/i],
+    ["#promotion-gate-panel", /backtest.*paper promotion gate/i]
+  ])("opens the requested tool from an attention deep link %s", async (hash, name) => {
+    await renderTradingScreen(data, `/trading?fundAccountId=account-b${hash}`);
+    expect(await screen.findByRole("dialog", { name })).toBeVisible();
+    expect(api.approvePromotion).not.toHaveBeenCalled();
+    expect(api.startReplay).not.toHaveBeenCalled();
+  });
+
+  it("retains source order and fill prices and identifies their unavailable currency", async () => {
+    const user = userEvent.setup();
+    await renderTradingScreen(data, "/trading/orders");
+    const order = screen.getByRole("row", { name: /inspect order po-1/i });
+    const fill = screen.getByRole("row", { name: /inspect fill fl-1/i });
+    expect(within(order).getByText("414.20")).toBeInTheDocument();
+    expect(within(fill).getByText("948.20")).toBeInTheDocument();
+    expect(order).not.toHaveTextContent("$414.20");
+    expect(fill).not.toHaveTextContent("$948.20");
+    // The price basis is stated once for the page, not repeated under each table and the detail pane.
+    expect(screen.getAllByText("Prices are as quoted by the source; no currency was supplied.")).toHaveLength(1);
+    await user.click(fill);
+    await inspectSelection(user, fill);
+    expect(screen.getByRole("region", { name: /fill detail for fl-1/i })).toBeInTheDocument();
+  });
+
   it("renders a VM-owned pending state while the cockpit data loads", async () => {
     await renderTradingScreen(null, "/trading/positions");
 
@@ -351,29 +465,118 @@ describe("TradingScreen", () => {
     expect(loading).toHaveAttribute("aria-busy", "true");
     expect(loading).toHaveAttribute("aria-live", "polite");
     expect(within(loading).getByText("Loading Trading")).toBeInTheDocument();
+    expect(loading).toHaveTextContent("Loading positions.");
+    expect(api.getExecutionSessions).not.toHaveBeenCalled();
     expect(within(loading).getAllByText("Position book")).toHaveLength(2);
     expect(within(loading).getByLabelText("Trading loading dependencies")).toHaveTextContent("SnapshotsPending");
   });
 
-  it("renders the overview posture with the workflow strip and no blotters", async () => {
+  it.each([["failed", "Positions unavailable"], ["denied", "Access unavailable"], ["unavailable", "Positions unavailable"]] as const)(
+    "does not mount cached financial actions or a pending spinner for a %s read", async (readStatus, title) => {
+      renderWithRouter(<TradingScreen data={data} readStatus={readStatus} />, { initialEntries: ["/trading/positions"] });
+      expect(screen.getByRole("status", { name: title })).toHaveTextContent(title);
+      expect(screen.queryByText(/AAPL|No open positions|Loading Trading/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /close position/i })).not.toBeInTheDocument();
+      expect(api.getExecutionSessions).not.toHaveBeenCalled();
+    }
+  );
+
+  it("shows zero and no position actions only for a verified empty position book", async () => {
+    await renderTradingScreen({ ...data, positions: [] }, "/trading/positions");
+    const panel = screen.getByRole("region", { name: "Position book and selected detail" });
+    expect(panel).toHaveTextContent("Rows0");
+    expect(panel).toHaveTextContent("No open positions.");
+    expect(within(panel).queryByRole("button", { name: /close/i })).toBeNull();
+  });
+
+  it("keeps positions usable while withholding inaccessible orders, fills and their count", async () => {
+    await renderTradingScreen({ ...data, ordersAvailable: false });
+    const panel = screen.getByRole("region", { name: "Order blotter and selected detail" });
+    expect(panel).toHaveTextContent("Open orders unavailable.");
+    expect(panel).toHaveTextContent("Recent fills unavailable.");
+    expect(panel).not.toHaveTextContent(/PO-1|FL-1|Rows0|MSFT|NVDA/);
+    expect(within(panel).queryByRole("button", { name: /cancel|export/i })).toBeNull();
+    expect(screen.getByRole("region", { name: "Position book and selected detail" })).toHaveTextContent("AAPL");
+    expect(screen.getByLabelText("Trading data confidence")).toHaveTextContent("Orders and fills unavailable");
+    expect(screen.getByLabelText("Trading headline metrics").querySelector('[data-kpi-id="trading.open-orders"]'))
+      .toHaveAttribute("data-kpi-display", "Unavailable");
+  });
+
+  it("does not turn a connection label into a verified observation time", async () => {
+    await renderTradingScreen({ ...data, brokerage: { ...data.brokerage, lastHeartbeat: "live" } });
+    expect(screen.getByLabelText("Trading data confidence")).toHaveTextContent("Freshness unknown");
+    expect(screen.getByLabelText("Trading headline metrics").parentElement).toHaveTextContent("Unverified figures");
+  });
+
+  it("leads the overview with figures, then positions and orders, then secondary sections", async () => {
     await renderTradingScreen();
-    expect(screen.getByRole("region", { name: "Execution cockpit context" })).toBeInTheDocument();
+    const follows = (earlier: Element, later: Element) => Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const heading = screen.getByRole("region", { name: "Execution cockpit context" });
+    const headline = screen.getByLabelText("Trading headline metrics");
+    const positions = screen.getByRole("region", { name: "Position book and selected detail" });
+    const orders = screen.getByRole("region", { name: "Order blotter and selected detail" });
+    const posture = screen.getByRole("region", { name: "Trading readiness" });
+    const history = screen.getByRole("region", { name: "Paper session history and execution evidence" });
+    // One layout: title, headline figures, the main lists, then secondary sections.
+    expect([heading, headline, positions, orders, posture, history].every((element, index, all) => index === 0 || follows(all[index - 1], element))).toBe(true);
+    expect(within(positions).getByTestId("trading-position-source")).toHaveTextContent(/^Source: (Paper|Live) session/);
+    expect(within(positions).getByRole("link", { name: "Compare with Portfolio holdings" })).toHaveAttribute("href", "/portfolio#compare-sources");
+    expect(within(orders).getByRole("heading", { name: "Open orders" })).toBeInTheDocument();
+    // Secondary sections are collapsed by default, and no section is a heading with no content.
+    expect(posture.querySelector("details")).not.toHaveAttribute("open");
+    expect(history.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.queryByText("Trading readiness")).not.toBeInTheDocument();
+    // With no account in scope, one row picks it into the header scope; there is no picker box.
+    const accountSetup = screen.getByRole("region", { name: "Brokerage recovery" });
+    expect(within(accountSetup).queryByRole("heading", { name: "Brokerage recovery" })).not.toBeInTheDocument();
+    expect(follows(headline, accountSetup)).toBe(true);
     const workflowStrip = screen.getByRole("region", { name: "Workflow control strip" });
     expect(within(workflowStrip).getByRole("button", { name: /strategy controls/i })).toBeInTheDocument();
     expect(within(workflowStrip).getByRole("button", { name: /session replay/i })).toBeInTheDocument();
     expect(within(workflowStrip).getByRole("button", { name: /promotion gate/i })).toBeInTheDocument();
-    expect(within(workflowStrip).getByLabelText("Panel: None")).toBeInTheDocument();
+    expect(within(workflowStrip).queryByLabelText(/^Open panel:/)).not.toBeInTheDocument();
+    expect(within(workflowStrip).queryByText(/^Connection$/)).not.toBeInTheDocument();
     expect(within(workflowStrip).getByRole("button", { name: /open strategy controls panel/i })).toHaveAttribute("aria-expanded", "false");
-    // Route-scoped views: blotters live on their focused routes, not the overview.
-    expect(screen.queryByText("Live positions")).not.toBeInTheDocument();
-    expect(screen.queryByText("Open orders")).not.toBeInTheDocument();
+  });
+
+  it("keeps the blotter usable without claiming zero positions or offering position actions on a withheld book", async () => {
+    await renderTradingScreen({ ...data, positionsAvailable: false });
+    const positions = screen.getByRole("region", { name: "Position book and selected detail" });
+    expect(positions).toHaveTextContent("Positions unavailable.");
+    expect(positions).not.toHaveTextContent(/Rows0|AAPL|No live positions|0 positions/i);
+    expect(within(positions).queryByRole("button", { name: /close|export/i })).not.toBeInTheDocument();
+    const confidence = screen.getByLabelText("Trading data confidence");
+    expect(confidence).toHaveTextContent("Positions unavailable");
+    expect(confidence).not.toHaveTextContent(/0 positions|execution records loaded/i);
+    const orders = screen.getByRole("region", { name: "Order blotter and selected detail" });
+    expect(orders).toHaveTextContent("MSFT");
+
+    const user = userEvent.setup();
+    await user.click(within(orders).getByRole("button", { name: /new order/i }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "150");
+    const preview = screen.getByRole("region", { name: "Order impact preview" });
+    expect(preview).toHaveTextContent("Position impact unavailable");
+    expect(preview).not.toHaveTextContent(/flat|opens new|adds to|\$/i);
+    expect(screen.getByRole("button", { name: /submit order request/i })).toBeDisabled();
+    expect(orders).toHaveTextContent("Current positions and open orders must be verified before submission.");
   });
 
   it("renders the position book with wiring state on the positions route", async () => {
     await renderTradingScreen(data, "/trading/positions");
-    expect(screen.getByText("Live positions")).toBeInTheDocument();
+    expect(screen.getByTestId("trading-position-source")).toHaveTextContent(/^Source: (Paper|Live) session/);
+    expect(screen.queryByLabelText("Trading headline metrics")).not.toBeInTheDocument();
     expect(screen.queryByText("Open orders")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Workflow control strip" })).not.toBeInTheDocument();
+  });
+
+  it("keeps account setup visible on orders and links to the full recovery workspace", async () => {
+    await renderTradingScreen(data, "/trading/orders");
+    expect(screen.queryByLabelText("Trading headline metrics")).not.toBeInTheDocument();
+    const recovery = screen.getByRole("region", { name: "Brokerage recovery" });
+    expect(within(recovery).getByRole("status", { name: "Brokerage recovery readiness" })).toHaveTextContent("No fund account in scope");
+    expect(within(recovery).getByRole("link", { name: "Review brokerage recovery" })).toHaveAttribute("href", "/trading#brokerage-recovery");
+    expect(within(recovery).queryByRole("button", { name: "Synchronize and reconcile" })).not.toBeInTheDocument();
   });
 
   it("resolves route views by exact path segment, not substring", () => {
@@ -384,45 +587,77 @@ describe("TradingScreen", () => {
     // Sibling segments must not substring-match a view.
     expect(resolveTradingRouteView("/trading/positions-history")).toBe("overview");
     expect(resolveTradingRouteView("/trading/risky-widgets")).toBe("overview");
+    // Only the segment after /trading selects a view.
+    expect(resolveTradingRouteView("/trading/unknown/positions")).toBe("overview");
   });
 
-  it("navigates between route views from the tab strip", async () => {
-    const user = userEvent.setup();
-    await renderTradingScreen(data, "/trading?symbol=MSFT");
+  it("opens each route on its own job with the sidebar as the only sub-route navigation", async () => {
+    await renderTradingScreen(data, "/trading/orders?symbol=MSFT");
 
-    expect(screen.queryByText("Open orders")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "Orders" }));
-
+    // No in-page route tab strip duplicating the sidebar.
+    expect(screen.queryByRole("tablist", { name: "Trading routes" })).not.toBeInTheDocument();
+    // The route heading leads; workspace-wide metrics belong to the overview.
+    const heading = screen.getByRole("region", { name: "Execution cockpit context" });
+    expect(heading).toBeInTheDocument();
+    expect(screen.queryByLabelText("Trading headline metrics")).not.toBeInTheDocument();
     expect(await screen.findByText("Open orders")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Workflow control strip" })).not.toBeInTheDocument();
   });
 
-  it.each(["positions", "orders"])("keeps one compact %s inspector linked to the active row", async (route) => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-    try {
-      const user = userEvent.setup();
-      await renderTradingScreen(data, `/trading/${route}`);
-      const scroll = screen.getByRole("region", { name: `Scroll ${route} columns` });
-      expect(scroll).toHaveAttribute("tabindex", "0");
-      // jsdom does not evaluate the shell’s responsive CSS media query.
-      const inspect = screen.getByText("Inspect selection").closest("button")!;
-      const first = within(scroll).getByRole("row", { selected: true });
-      expect(inspect).toHaveAttribute("aria-controls", first.getAttribute("aria-controls"));
-      const row = route === "orders" ? screen.getByRole("row", { name: /inspect fill fl-1/i }) : first;
-      await user.click(row);
-      const id = row.getAttribute("aria-controls")!;
-      expect(inspect).toHaveAttribute("aria-controls", id);
-      inspect.focus();
-      await user.keyboard("{Enter}");
-      await waitFor(() => expect(document.getElementById(id)).toHaveFocus());
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(row).toHaveFocus());
-      await user.click(screen.getByText("About this view"));
-      await user.click(screen.getByText("About this view"));
-      expect(screen.getByText(/Live trading blocked/)).toBeVisible();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it.each(["live", "unknown", "simulation"] as const)("keeps brokerage recovery blocked for %s without an account", async (environment) => {
+    await renderTradingScreen({ ...data, brokerage: { ...data.brokerage, environment } }, "/trading/orders?symbol=MSFT");
+
+    const recovery = screen.getByRole("region", { name: "Brokerage recovery" });
+    expect(within(recovery).getByRole("status")).toHaveTextContent("Live trading blocked — recovery required");
+    // The full workspace (synchronize action, evidence) stays on the overview.
+    expect(within(recovery).queryByRole("button", { name: /synchronize and reconcile/i })).not.toBeInTheDocument();
+    expect(within(recovery).getByRole("link", { name: "Review brokerage recovery" }))
+      .toHaveAttribute("href", "/trading?symbol=MSFT#brokerage-recovery");
+  });
+
+  it("shows a paper brokerage with no account in scope as setup, not a recovery block", async () => {
+    await renderTradingScreen(data, "/trading/positions");
+
+    const recovery = screen.getByRole("region", { name: "Brokerage recovery" });
+    const status = within(recovery).getByRole("status", { name: "Brokerage recovery readiness" });
+    expect(status).toHaveTextContent("No fund account in scope");
+    expect(recovery).not.toHaveTextContent(/recovery required/i);
+    expect(recovery).not.toHaveTextContent("Live trading blocked");
+    // No scope picker is mounted here, so the row keeps its Review link to the overview.
+    expect(within(recovery).getByRole("link", { name: "Review brokerage recovery" }))
+      .toHaveAttribute("href", "/trading#brokerage-recovery");
+  });
+
+  it("shows the full brokerage recovery panel on the overview once a fund account is in scope", async () => {
+    await renderTradingScreen(data, "/trading?symbol=MSFT", "53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
+
+    const recovery = screen.getByRole("region", { name: "Brokerage recovery" });
+    expect(within(recovery).getByRole("heading", { name: "Brokerage recovery" })).toBeInTheDocument();
+    expect(within(recovery).queryByText("Choose a fund account")).not.toBeInTheDocument();
+    expect(within(recovery).queryByRole("link", { name: "Review brokerage recovery" })).not.toBeInTheDocument();
+  });
+
+  it.each(["positions", "orders"])("keeps compact %s inspection linked to the active row", async (route) => {
+    const user = userEvent.setup();
+    await renderTradingScreen(data, `/trading/${route}`);
+    const scroll = screen.getByRole("region", { name: `Scroll ${route} columns` });
+    expect(scroll).toHaveAttribute("tabindex", "0");
+    const inspect = screen.getByRole("button", { name: "Inspect selection" });
+    const first = within(scroll).getByRole("row", { selected: true });
+    expect(inspect).toHaveAttribute("aria-controls", first.getAttribute("aria-controls"));
+    const row = route === "orders" ? screen.getByRole("row", { name: /inspect fill fl-1/i }) : first;
+    await user.click(row);
+    const id = row.getAttribute("aria-controls")!;
+    expect(inspect).toHaveAttribute("aria-controls", id);
+    inspect.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(document.getElementById(id)).toHaveFocus());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(row).toHaveFocus());
+    await user.click(screen.getByText("About this view"));
+    await user.click(screen.getByText("About this view"));
+    expect(screen.getByRole("status", { name: "Brokerage recovery readiness" })).toBeVisible();
+    expect(screen.getByLabelText("Trading data confidence").querySelector("summary")).toHaveTextContent("DU1009034");
   });
 
   it("links position rows to the detail rail with keyboard selection", async () => {
@@ -442,9 +677,11 @@ describe("TradingScreen", () => {
     msftPosition.focus();
     await user.keyboard("{Enter}");
 
+    // Enter selects the row and switches the constrained workbench to its detail pane.
     await waitFor(() => expect(msftPosition).toHaveAttribute("aria-selected", "true"));
     expect(msftPosition).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: /position detail for msft/i })).toHaveAttribute("id", "trading-position-detail");
+    expect(screen.getByRole("button", { name: "Back to work list" })).toHaveAttribute("aria-expanded", "true");
   });
 
   it("links order and fill rows to the detail rail with keyboard selection", async () => {
@@ -461,26 +698,54 @@ describe("TradingScreen", () => {
       ]
     }, "/trading/orders");
 
+    // Orders and fills control one shared pane; it opens on the first open order.
     const queuedOrder = screen.getByRole("row", { name: /inspect order po-2/i });
-    expect(queuedOrder).toHaveAttribute("aria-controls", "trading-order-detail");
+    expect(queuedOrder).toHaveAttribute("aria-controls", "trading-execution-detail");
     expect(queuedOrder).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryAllByRole("region", { name: /detail for/i })).toHaveLength(0);
+    await inspectSelection(user, queuedOrder);
+    expect(screen.getAllByRole("region", { name: /detail for/i })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: /order detail for po-1/i })).toHaveAttribute("id", "trading-execution-detail");
+    await backToWorkList(user, queuedOrder);
 
     await user.click(queuedOrder);
 
     await waitFor(() => expect(queuedOrder).toHaveAttribute("aria-selected", "true"));
     expect(queuedOrder).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("region", { name: /order detail for po-2/i })).toHaveAttribute("id", "trading-order-detail");
+    await inspectSelection(user, queuedOrder);
+    const orderPane = screen.getByRole("region", { name: /order detail for po-2/i });
+    expect(orderPane).toHaveAttribute("id", "trading-execution-detail");
+    expect(within(orderPane).getByRole("heading", { name: "Order PO-2" })).toBeInTheDocument();
+    // The pane offers the next action and does not repeat the row's always-visible columns.
+    expect(within(orderPane).getByRole("button", { name: "Cancel order PO-2" })).toBeInTheDocument();
+    expect(within(orderPane).getByLabelText("Order details")).toHaveTextContent("Quantity10");
+    expect(within(orderPane).getByLabelText("Order details")).not.toHaveTextContent("Submitted");
+    await backToWorkList(user, queuedOrder);
 
     const secondFill = screen.getByRole("row", { name: /inspect fill fl-2/i });
-    expect(secondFill).toHaveAttribute("aria-controls", "trading-fill-detail");
+    expect(secondFill).toHaveAttribute("aria-controls", "trading-execution-detail");
     expect(secondFill).toHaveAttribute("aria-expanded", "false");
 
     secondFill.focus();
     await user.keyboard(" ");
 
+    // Selecting a fill switches the same pane to the fill; the order row is no longer expanded.
     await waitFor(() => expect(secondFill).toHaveAttribute("aria-selected", "true"));
     expect(secondFill).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("region", { name: /fill detail for fl-2/i })).toHaveAttribute("id", "trading-fill-detail");
+    expect(queuedOrder).toHaveAttribute("aria-selected", "true");
+    expect(queuedOrder).toHaveAttribute("aria-expanded", "false");
+    const fillPane = screen.getByRole("region", { name: /fill detail for fl-2/i });
+    expect(fillPane).toHaveAttribute("id", "trading-execution-detail");
+    expect(within(fillPane).getByRole("heading", { name: "Fill FL-2" })).toBeInTheDocument();
+    expect(within(fillPane).queryByRole("button", { name: /cancel order/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /order detail for/i })).not.toBeInTheDocument();
+
+    // Escape from the shared pane returns to the row it is showing, not the other table's.
+    fillPane.focus();
+    await user.keyboard("{Escape}");
+    // The constrained layout returns to the queue first, then restores focus on the next frame.
+    await waitFor(() => expect(secondFill).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Inspect selection" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("announces active workflow side panels from the trading shell view model", async () => {
@@ -494,7 +759,7 @@ describe("TradingScreen", () => {
     await user.click(strategyButton);
 
     expect(screen.getByRole("dialog", { name: /strategy lifecycle/i })).toHaveAttribute("id", "strategy-lifecycle-panel");
-    expect(within(workflowStrip).getByLabelText("Panel: Strategy controls")).toBeInTheDocument();
+    expect(within(workflowStrip).getByLabelText("Open panel: Strategy controls")).toBeInTheDocument();
     expect(within(workflowStrip).getByRole("button", { name: /strategy controls panel is open/i })).toHaveAttribute("aria-expanded", "true");
   });
 
@@ -521,10 +786,23 @@ describe("TradingScreen", () => {
     await renderTradingScreen(data, "/trading/risk");
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalled());
     expect(screen.getByText(/Execution controls snapshot/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Breaker Closed/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/breaker closed/i).length).toBeGreaterThan(0);
     const controls = screen.getByLabelText(/Execution controls snapshot: breaker closed/i);
     expect(within(controls).getByText("5000")).toBeInTheDocument();
-    expect(within(controls).getByText("BypassOrderControls (AAPL)")).toBeInTheDocument();
+    expect(within(controls).getByText("Bypass order controls (AAPL)")).toBeInTheDocument();
+  });
+
+  it("keeps the kill switch reachable when the trading host sends a list of brokerage notes", async () => {
+    await renderTradingScreen({
+      ...data,
+      brokerage: {
+        ...data.brokerage,
+        notes: [" Portfolio balances are reported by the selected book. ", "", "Live promotion remains blocked."]
+      }
+    }, "/trading/risk");
+
+    expect(screen.getByText("Portfolio balances are reported by the selected book. Live promotion remains blocked.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /open the execution circuit breaker to halt submission/i })).toBeEnabled();
   });
 
   it("exposes a reachable kill switch on the browser lane and routes it through the confirmation gate", async () => {
@@ -553,6 +831,39 @@ describe("TradingScreen", () => {
     ));
     // Settling the action re-reads the controls snapshot so the rendered breaker state is server truth.
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalledTimes(2));
+  });
+
+  it("requires a fresh broker acknowledgement in the reset dialog after an unresolved sweep", async () => {
+    const user = userEvent.setup();
+    const controls = await api.getExecutionControls();
+    vi.mocked(api.getExecutionControls).mockResolvedValueOnce({
+      ...controls, circuitBreaker: { ...controls.circuitBreaker, isOpen: true }
+    });
+    const update = vi.mocked(api.updateExecutionCircuitBreaker)
+      .mockRejectedValueOnce(createApiErrorFromResponseBody("/api/execution/controls/circuit-breaker", 409, JSON.stringify({
+        type: "urn:meridian:execution:unresolved-kill-switch-sweep",
+        detail: "One order needs verification at the broker.",
+        reviewedHalt: "4/123/"
+      })))
+      .mockResolvedValueOnce(controls);
+
+    await renderTradingScreen(data, "/trading/risk");
+    await user.click(await screen.findByRole("button", { name: /reset the execution circuit breaker/i }));
+    const dialog = within(await screen.findByRole("dialog", { name: /reset execution circuit breaker/i }));
+    const confirm = () => dialog.getByRole("button", { name: "Confirm reset execution circuit breaker" });
+    await user.click(dialog.getByRole("checkbox"));
+    await user.click(confirm());
+
+    const review = await dialog.findByRole("checkbox", { name: /I have verified at the broker/i });
+    expect(review).not.toBeChecked();
+    expect(confirm()).toBeDisabled();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenNthCalledWith(1, expect.not.objectContaining({ acknowledgeUnresolvedSweep: true }));
+    await user.click(review);
+    await user.click(confirm());
+    await waitFor(() => expect(update).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      isOpen: false, acknowledgeUnresolvedSweep: true, reviewedHalt: "4/123/"
+    })));
   });
 
   it("renders guardrail utilization bars from the live rule registry", async () => {
@@ -633,12 +944,14 @@ describe("TradingScreen", () => {
     expect(screen.getByText("Overall: Blocked")).toBeInTheDocument();
     expect(screen.getByText("Paper: Not paper ready")).toBeInTheDocument();
     expect(screen.getByText("Brokerage: No account sync")).toBeInTheDocument();
-    expect(screen.getByText("As of: Apr 26, 16:00 UTC")).toBeInTheDocument();
-    expect(screen.getByText("Replay verified")).toBeInTheDocument();
+    expect(screen.getByText("As of: Apr 26, 2026, 16:00 UTC")).toBeInTheDocument();
+    // A failing gate is titled by its problem, never by the condition it should meet.
+    expect(screen.getByText("Replay check blocked")).toBeInTheDocument();
+    expect(screen.queryByText("Replay verified")).not.toBeInTheDocument();
     expect(screen.getAllByText("Blocked").length).toBeGreaterThan(0);
     expect(screen.getByText("Replay mismatch in server gate.")).toBeInTheDocument();
     expect(screen.getByText("DK1 trust gate")).toBeInTheDocument();
-    expect(screen.getAllByText("Review required")).toHaveLength(2);
+    expect(within(screen.getByRole("region", { name: "Trading readiness" })).getAllByText("Review required")).toHaveLength(2);
     expect(screen.getByText("Operator work items")).toBeInTheDocument();
     expect(screen.getByText("Execution evidence incomplete")).toBeInTheDocument();
     expect(screen.getByText("OrderRejected is missing actor, scope, and rationale.")).toBeInTheDocument();
@@ -669,9 +982,98 @@ describe("TradingScreen", () => {
     expect(within(confidence).queryByText("Disconnected")).not.toBeInTheDocument();
     expect(within(confidence).getByText("Complete and consistent broker evidence")).toBeInTheDocument();
     expect(screen.getByText("Overall: Blocked")).toBeInTheDocument();
-    rerender(<TestMemoryRouter initialEntries={["/trading"]}><TradingScreen data={{ ...data, readiness }} fundAccountId="22222222-2222-2222-2222-222222222222" /></TestMemoryRouter>);
-    expect(within(confidence).queryByText("Connected · healthy")).not.toBeInTheDocument();
-    expect(within(confidence).getAllByText("Broker unavailable")[0]).toBeInTheDocument();
+    rerender(<TestMemoryRouter initialEntries={["/trading"]}><WithHeaderRefresh><TradingScreen data={{ ...data, readiness }} fundAccountId="22222222-2222-2222-2222-222222222222" /></WithHeaderRefresh></TestMemoryRouter>);
+    const updatedConfidence = screen.getByRole("region", { name: "Trading data confidence" });
+    expect(within(updatedConfidence).queryByText("Connected · healthy")).not.toBeInTheDocument();
+    expect(within(updatedConfidence).getAllByText("Broker unavailable")[0]).toBeInTheDocument();
+    expect(screen.queryByText("PA-404")).toBeNull();
+  });
+
+  it("dates the headline figures from the Trading payload's load, not a newer brokerage observation", async () => {
+    // The readiness projection observed the broker at 15:30; the Trading payload that supplies
+    // the headline values was last loaded at 15:00 and has not been reloaded since.
+    const accountId = "11111111-1111-1111-1111-111111111111";
+    const readiness: TradingOperatorReadiness = {
+      ...serverReadinessData.readiness!,
+      asOf: "2026-10-05T15:30:00Z",
+      brokerageRecovery: {
+        fundAccountId: accountId, providerId: "alpaca", externalAccountId: "PA-404", status: "Ready", detail: "Synchronized", blockingReasons: [], affectedRuns: [],
+        portfolio: { cash: 100, buyingPower: 200, portfolioValue: 300, currency: "USD", positionCount: 1, observedAt: "2026-10-05T15:30:00Z", expiresAt: "2026-10-05T15:30:30Z", lastAttemptedAt: null, lastSuccessfulAt: null, isComplete: true, isFresh: true, isConsistent: true, warnings: [] }
+      }
+    };
+    renderWithRouter(
+      <WorkspaceFigureContextProvider
+        value={{ freshness: "fresh", dataLabel: null, staleSources: [], sourceLoadedAt: { trading: "2026-10-05T15:00:00Z" } }}
+      >
+        <TradingScreen data={{ ...data, readiness }} fundAccountId={accountId} />
+      </WorkspaceFigureContextProvider>,
+      { initialEntries: ["/trading"] }
+    );
+    await waitForAsyncEffects();
+
+    const provenance = screen.getByLabelText("Trading headline metrics").parentElement!;
+    expect(provenance).toHaveTextContent("Source: Trading workspace · As of Oct 5, 2026, 15:00 UTC");
+    expect(provenance).not.toHaveTextContent("15:30 UTC");
+  });
+
+  it("keeps the headline figures unverified when the session's data source is unconfirmed, whatever the broker reports", async () => {
+    const accountId = "11111111-1111-1111-1111-111111111111";
+    const readiness: TradingOperatorReadiness = {
+      ...serverReadinessData.readiness!,
+      brokerageRecovery: {
+        fundAccountId: accountId, providerId: "alpaca", externalAccountId: "PA-404", status: "Ready", detail: "Synchronized", blockingReasons: [], affectedRuns: [],
+        portfolio: { cash: 100, buyingPower: 200, portfolioValue: 300, currency: "USD", positionCount: 1, observedAt: "2026-10-05T15:30:00Z", expiresAt: "2026-10-05T15:30:30Z", lastAttemptedAt: null, lastSuccessfulAt: null, isComplete: true, isFresh: true, isConsistent: true, warnings: [] }
+      }
+    };
+    const renderWithSession = (freshness: "fresh" | "unverified") => {
+      const result = renderWithRouter(
+        <WorkspaceFigureContextProvider
+          value={{ freshness, dataLabel: null, staleSources: [], sourceLoadedAt: { trading: "2026-10-05T15:00:00Z" } }}
+        >
+          <TradingScreen data={{ ...data, readiness }} fundAccountId={accountId} />
+        </WorkspaceFigureContextProvider>,
+        { initialEntries: ["/trading"] }
+      );
+      return result;
+    };
+
+    const unverified = renderWithSession("unverified");
+    await waitForAsyncEffects();
+    expect(screen.getByLabelText("Trading headline metrics").parentElement).toHaveTextContent("Unverified figures");
+    unverified.unmount();
+
+    // The same broker evidence with a confirmed session is fresh.
+    renderWithSession("fresh");
+    await waitForAsyncEffects();
+    expect(screen.getByLabelText("Trading headline metrics").parentElement).not.toHaveTextContent(/Unverified figures|Stale figures/);
+  });
+
+  it("quarantines a retained snapshot before rendering another account", async () => {
+    // The payload on screen was loaded for account A; the operator has selected account B and
+    // its payload has not loaded.
+    const accountA = "11111111-1111-1111-1111-111111111111";
+    const accountB = "22222222-2222-2222-2222-222222222222";
+    renderWithRouter(
+      <WorkspaceFigureContextProvider
+        value={{
+          freshness: "fresh",
+          dataLabel: null,
+          staleSources: [],
+          sourceLoadedAt: { trading: "2026-10-05T15:00:00Z" },
+          sourceScope: { trading: accountA }
+        }}
+      >
+        <TradingScreen data={data} fundAccountId={accountB} />
+      </WorkspaceFigureContextProvider>,
+      { initialEntries: ["/trading"] }
+    );
+    await waitForAsyncEffects();
+
+    expect(screen.getByRole("status", { name: "Trading unavailable" })).toBeVisible();
+    expect(screen.queryByLabelText("Trading headline metrics")).toBeNull();
+    expect(screen.queryByText(accountA)).toBeNull();
+    expect(screen.queryByText(/AAPL/)).toBeNull();
+    expect(api.getExecutionSessions).not.toHaveBeenCalled();
   });
 
   it("refreshes shared readiness and surfaces account brokerage posture", async () => {
@@ -717,12 +1119,12 @@ describe("TradingScreen", () => {
     });
 
     await renderTradingScreen(serverReadinessData);
-    await user.click(screen.getByRole("button", { name: /refresh trading readiness/i }));
+    await user.click(screen.getByRole("button", { name: "Header refresh" }));
 
     await waitFor(() => expect(api.getTradingReadiness).toHaveBeenCalledTimes(1));
     expect(screen.getByText("Overall: Review required")).toBeInTheDocument();
     expect(screen.getByText("Brokerage: Failed stale")).toBeInTheDocument();
-    expect(screen.getByText("As of: Apr 26, 16:05 UTC")).toBeInTheDocument();
+    expect(screen.getByText("As of: Apr 26, 2026, 16:05 UTC")).toBeInTheDocument();
     expect(screen.getByText("Brokerage sync failed")).toBeInTheDocument();
     expect(screen.getByText("Sync broker credentials before paper operation.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /open provider setup for brokerage sync failed/i }))
@@ -736,7 +1138,7 @@ describe("TradingScreen", () => {
     vi.mocked(api.getTradingReadiness).mockResolvedValueOnce(serverReadinessData.readiness!);
 
     await renderTradingScreen(serverReadinessData, "/trading", fundAccountId);
-    await user.click(screen.getByRole("button", { name: /refresh trading readiness/i }));
+    await user.click(screen.getByRole("button", { name: "Header refresh" }));
 
     await waitFor(() => expect(api.getTradingReadiness).toHaveBeenCalledTimes(1));
     expect(api.getTradingReadiness).toHaveBeenCalledWith(expect.objectContaining({
@@ -782,16 +1184,69 @@ describe("TradingScreen", () => {
     await screen.findByText(/notes: Checked replay consistency/i);
   });
 
+  it("retains the unconfirmed client identity through a failed poll without a paper intent key", async () => {
+    const user = userEvent.setup();
+    const account = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
+    const book = { ...data, fundAccountId: account, scopedPaperOrderIntentKey: null };
+    const { rerender } = await renderTradingScreen(book, "/trading/orders", account);
+    vi.mocked(api.submitOrder).mockRejectedValueOnce(new Error("Connection lost"));
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "10");
+    await screen.findByText("Checked; submission will revalidate.");
+    await user.click(screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i }));
+    await user.click(screen.getByRole("button", { name: "Submit order request" }));
+    const journal = within(await screen.findByRole("region", { name: "Order journal" }));
+    const id = vi.mocked(api.submitOrder).mock.calls[0][0].clientOrderId;
+    expect(id).toMatch(/^meridian-/);
+    expect(journal.getByRole("status")).toHaveTextContent(`Submission ${id} is unconfirmed.`);
+    expect(journal.getByRole("status")).toHaveTextContent("Do not resubmit.");
+    expect(journal.getByRole("button", { name: "Check journal" })).toBeEnabled();
+    const refresh = (status: "failed" | "available") => rerender(
+      <TestMemoryRouter initialEntries={["/trading/orders"]}><WithHeaderRefresh>
+        <TradingScreen data={status === "failed" ? null : book} readStatus={status} fundAccountId={account} />
+      </WithHeaderRefresh></TestMemoryRouter>
+    );
+    refresh("failed");
+    expect(screen.queryByRole("button", { name: "New order" })).not.toBeInTheDocument();
+    refresh("available");
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    expect(await screen.findByText(new RegExp("Submission " + id + " is unconfirmed"))).toBeVisible();
+    expect(screen.getByRole("button", { name: "Submit order request" })).toBeDisabled();
+    expect(api.submitOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an interrupted receipt and preserves earlier risk warnings without announcing a fresh submission", async () => {
+    const user = userEvent.setup();
+    const account = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
+    await renderTradingScreen({ ...data, fundAccountId: account }, "/trading/orders", account);
+    vi.mocked(api.submitOrder).mockResolvedValueOnce({
+      success: true, orderId: "SIM-1", reason: null, intentStatus: "Retained",
+      paperOrderInterrupted: true, riskWarnings: ["Account permission unknown"]
+    });
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "5");
+    await screen.findByText("Checked; submission will revalidate.");
+    await user.click(screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i }));
+    await user.click(screen.getByRole("button", { name: "Submit order request" }));
+    expect(await screen.findByText(/Paper order SIM-1 was interrupted.*No order was resubmitted/)).toBeVisible();
+    expect(screen.getByText("Account permission unknown")).toBeVisible();
+    expect(screen.queryByText(/^Order submitted/i)).not.toBeInTheDocument();
+    expect(api.submitOrder).toHaveBeenCalledTimes(1);
+  });
+
   it("refreshes execution controls after control-affecting actions", async () => {
     const user = userEvent.setup();
-    await renderTradingScreen(data, "/trading/orders");
+    await renderTradingScreen(data, "/trading/orders", "53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByRole("button", { name: /new order/i }));
     await user.type(screen.getByPlaceholderText("AAPL"), "AAPL");
-    const quantityInput = screen.getAllByRole("spinbutton")[0];
+    const quantityInput = screen.getByLabelText("Order quantity");
     await user.clear(quantityInput);
     await user.type(quantityInput, "10");
+    await waitFor(() => expect(screen.getByText("Checked; submission will revalidate.")).toBeVisible());
     const submitButton = screen.getByRole("button", { name: /submit order/i });
     expect(submitButton).toBeDisabled();
     expect(submitButton).toHaveAttribute("title", "Review the order preview and acknowledge before submitting.");
@@ -802,6 +1257,115 @@ describe("TradingScreen", () => {
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalledTimes(2));
   });
 
+  it("derives walk-forward evidence from retained backtests and shows the re-evaluated verdict", async () => {
+    const user = userEvent.setup();
+    const blocked = {
+      runId: "paper-7", strategyId: "strat-1", strategyName: "S1", sourceMode: "Paper", targetMode: "Live",
+      isEligible: false, sharpeRatio: 1.4, maxDrawdownPercent: 0.06, totalReturn: 0.12,
+      reason: "Promotion requires operator promotion review.", found: true, ready: true,
+      blockingReasons: ["No walk-forward/out-of-sample evidence is recorded for this run."],
+      requiresWalkForwardEvidence: true, walkForwardEvidence: null
+    };
+    const recorded = {
+      outOfSampleSharpeRatio: 0.92, outOfSampleMaxDrawdownPercent: 0.125, degradationRatio: 0.71,
+      windowCount: 6, recordedAt: "2026-12-20T10:00:00Z", sourceReference: "wf1-paper-7", reportId: "wf1-paper-7"
+    };
+    const report = {
+      reportId: "wf1-paper-7", runId: "paper-7", windows: [{
+        trainingRunId: "bt-1", trainFrom: "2025-01-01", trainTo: "2025-06-30", trainSharpeRatio: 1.3,
+        testRunId: "bt-2", testFrom: "2025-07-01", testTo: "2025-09-30", testSharpeRatio: 0.92
+      }],
+      outOfSampleSharpeRatio: 0.92, outOfSampleMaxDrawdownPercent: 0.125, degradationRatio: 0.71, outOfSampleDays: 63,
+      disclosures: ["Every window ran one fixed strategy revision."], recordedBy: "ops", recordedAt: "2026-12-20T10:00:00Z"
+    };
+    vi.mocked(api.getWalkForwardReports).mockResolvedValue({
+      reports: [],
+      candidates: [
+        { runId: "bt-1", from: "2025-01-01", to: "2025-06-30", sharpeRatio: 1.3 },
+        { runId: "bt-2", from: "2025-07-01", to: "2025-09-30", sharpeRatio: 0.92 }
+      ]
+    });
+    vi.mocked(api.evaluatePromotion)
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValueOnce({ ...blocked, blockingReasons: ["A manual override is required."], walkForwardEvidence: recorded });
+    vi.mocked(api.createWalkForwardReport)
+      .mockRejectedValueOnce(new Error("The windows cannot be stitched."))
+      .mockResolvedValueOnce(report);
+    vi.mocked(api.recordWalkForwardEvidence).mockResolvedValueOnce(recorded);
+
+    await renderTradingScreen();
+    const gate = within(await openPromotionGate(user));
+    fireEvent.change(gate.getByLabelText("Run id"), { target: { value: "paper-7" } });
+    await user.click(gate.getByRole("button", { name: /evaluate gate checks/i }));
+
+    const panel = within(await gate.findByRole("region", { name: "Walk-forward evidence" }));
+    expect(panel.getByText(/No walk-forward evidence is recorded on this run/)).toBeVisible();
+
+    await panel.findAllByRole("option", { name: /bt-1/ });
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("Choose a training and a test backtest for window 1.");
+    expect(api.createWalkForwardReport).not.toHaveBeenCalled();
+
+    await user.selectOptions(panel.getByLabelText("Window 1 training backtest"), "bt-1");
+    await user.selectOptions(panel.getByLabelText("Window 1 test backtest"), "bt-2");
+
+    // A server refusal keeps the chosen windows for correction and records nothing.
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("The windows cannot be stitched.");
+    expect(panel.getByLabelText("Window 1 training backtest")).toHaveValue("bt-1");
+    expect(api.recordWalkForwardEvidence).not.toHaveBeenCalled();
+    expect(api.evaluatePromotion).toHaveBeenCalledTimes(1);
+
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(api.createWalkForwardReport).toHaveBeenLastCalledWith("paper-7", { windows: [{ trainingRunId: "bt-1", testRunId: "bt-2" }] });
+    await waitFor(() => expect(api.recordWalkForwardEvidence).toHaveBeenCalledExactlyOnceWith("paper-7", { reportId: "wf1-paper-7" }));
+    await waitFor(() => expect(api.evaluatePromotion).toHaveBeenCalledTimes(2));
+    const refreshed = within(await gate.findByRole("region", { name: "Walk-forward evidence" }));
+    const evidence = within(await refreshed.findByLabelText("Recorded walk-forward evidence"));
+    expect(evidence.getByText("wf1-paper-7")).toBeVisible();
+    expect(evidence.getByText("12.5%")).toBeVisible();
+    expect(refreshed.getByText("Recorded walk-forward evidence meets the out-of-sample thresholds.")).toBeVisible();
+    expect(refreshed.getByRole("status")).toHaveTextContent("Recorded 6-window walk-forward evidence on paper-7");
+    expect(refreshed.getByRole("button", { name: "Derive a new report and re-evaluate" })).toBeVisible();
+    expect(refreshed.getByText("Attached to this run")).toBeVisible();
+  });
+
+  it("requires a reason to revoke a live grant and displays its retained outcome", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getPromotionHistory).mockResolvedValueOnce([{
+      promotionId: "live-grant-1",
+      strategyId: "buy-and-hold",
+      strategyName: "Buy and Hold",
+      sourceRunType: "Paper",
+      targetRunType: "Live",
+      qualifyingSharpe: 1.2,
+      qualifyingMaxDrawdownPercent: 5,
+      qualifyingTotalReturn: 10,
+      promotedAt: "2026-01-01",
+      liveAuthorizationStatus: { state: "Active" },
+      liveAuthorization: {
+        fundAccountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749", allowedSymbols: ["AAPL"],
+        maxOrderNotional: 1200, currency: "USD", expiresAt: "2026-01-02T00:00:00Z"
+      }
+    }]);
+    vi.mocked(api.revokeLiveAuthorization).mockResolvedValueOnce({
+      authorizationId: "live-grant-1", actor: "operator-7",
+      reason: "Account mandate ended", revokedAt: "2026-01-01T12:00:00Z"
+    });
+
+    await renderTradingScreen();
+    const promotion = within(await openPromotionGate(user));
+    await user.click(await promotion.findByText("Revoke live authorization"));
+    const confirm = promotion.getByRole("button", { name: "Confirm revocation" });
+    expect(confirm).toBeDisabled();
+    await user.type(promotion.getByLabelText("Revocation reason"), "Account mandate ended");
+    await user.click(confirm);
+
+    expect(api.revokeLiveAuthorization).toHaveBeenCalledWith("live-grant-1", "Account mandate ended");
+    expect(await promotion.findByText(/Live authorization Revoked.*Account mandate ended/)).toBeVisible();
+    expect(promotion.queryByText("Revoke live authorization")).not.toBeInTheDocument();
+  });
+
   it("passes valid operating fund account scope when submitting an order", async () => {
     const user = userEvent.setup();
     const fundAccountId = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
@@ -809,34 +1373,76 @@ describe("TradingScreen", () => {
 
     await user.click(screen.getByRole("button", { name: /new order/i }));
     await user.type(screen.getByPlaceholderText("AAPL"), "AAPL");
-    const quantityInput = screen.getAllByRole("spinbutton")[0];
+    const quantityInput = screen.getByLabelText("Order quantity");
     await user.clear(quantityInput);
     await user.type(quantityInput, "10");
+    await waitFor(() => expect(screen.getByText("Checked; submission will revalidate.")).toBeVisible());
     await user.click(screen.getByRole("checkbox", { name: /i reviewed the order preview and risk warnings/i }));
     await user.click(screen.getByRole("button", { name: /submit order/i }));
 
     await waitFor(() => expect(api.submitOrder).toHaveBeenCalledWith(expect.objectContaining({
       symbol: "AAPL",
-      quantity: 10,
-      fundAccountId
+      quantity: "10",
+      fundAccountId,
+      previewRevision: "review-v1"
     })));
   });
 
-  it("renders VM-owned disabled reasons for blocked trading commands", async () => {
-    await renderTradingScreen({ ...data, openOrders: [] }, "/trading/orders");
+  it("shows the server cancellation restriction even with visible orders", async () => {
+    const controls = await api.getExecutionControls();
+    vi.mocked(api.getExecutionControls).mockResolvedValueOnce({
+      ...controls, cancelAll: {
+        ...controls.cancelAll!, eligible: false, orderIds: null, openOrderCount: null, unavailableReason: "Order management permission is required."
+      }
+    });
+    await renderTradingScreen(data, "/trading/orders");
 
-    const cancelAll = screen.getByRole("button", { name: "No open orders to cancel" });
+    // Cancel all lives behind "More order actions"; its disabled reason is shown in the menu itself.
+    expect(screen.queryByRole("button", { name: /cancel all/i })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "More order actions" }));
+    const cancelAll = screen.getByRole("menuitem", { name: /cancel all open orders/i });
     expect(cancelAll).toBeDisabled();
-    expect(cancelAll).toHaveAttribute("title", "No open orders require cancellation.");
+    expect(cancelAll).toHaveTextContent("Order management permission is required.");
+    expect(api.cancelAllOrders).not.toHaveBeenCalled();
+  });
+
+  it("reviews the configured manager’s orders even when the selected blotter is empty, then exposes every recovery order", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.cancelAllOrders).mockResolvedValueOnce({
+      actionId: "sweep-12", status: "Partial", message: "Some orders remain open.", occurredAt: "2026-01-01T00:20:00Z",
+      brokerViewUnavailable: true, requested: 15, cancelled: 3,
+      stillWorking: Array.from({ length: 12 }, (_, i) => ({ orderId: `survivor-${i + 1}`, symbol: "MSFT", reason: `Reason ${i + 1}` }))
+    });
+    await renderTradingScreen({ ...data, openOrders: [] }, "/trading/orders");
+    await user.click(screen.getByRole("button", { name: "More order actions" }));
+    await user.click(screen.getByRole("menuitem", { name: /cancel all open orders/i }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Cancel all open orders" }));
+    expect(await dialog.findByText(/All open orders across accounts/)).toHaveTextContent("Broker-only orders may not appear");
+    expect(dialog.getByText(/All open orders across accounts/)).toHaveTextContent("circuit breaker unchanged");
+    await user.click(dialog.getByText("Review 2 open orders"));
+    expect(dialog.getByText("OTHER-ACCOUNT")).toBeVisible();
+    expect(api.cancelAllOrders).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole("checkbox", { name: "I reviewed this trading action" }));
+    await user.click(dialog.getByRole("button", { name: "Confirm cancel all open orders" }));
+    expect(await dialog.findByRole("status", { name: /Recovery required/ })).toHaveTextContent("Broker verification required");
+    const remaining = dialog.getByRole("list", { name: "Orders still working after cancellation" });
+    expect(remaining).toHaveAttribute("tabindex", "0");
+    expect(within(remaining).getAllByRole("listitem")).toHaveLength(12);
+    expect(remaining).toHaveTextContent("survivor-12 · MSFT — Reason 12");
+    expect(dialog.getByText("Action ID: sweep-12")).toBeVisible();
+    expect(dialog.getByText(/Verify current status and cancel working orders/)).toBeVisible();
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    expect(api.cancelAllOrders).toHaveBeenCalledTimes(1);
+    expect(api.updateExecutionCircuitBreaker).not.toHaveBeenCalled();
   });
 
   it("rejects direct order-ticket submits until the preview is acknowledged", async () => {
     const user = userEvent.setup();
-    await renderTradingScreen(data, "/trading/orders");
+    await renderTradingScreen(data, "/trading/orders", "53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
 
     await user.click(screen.getByRole("button", { name: /new order/i }));
     await user.type(screen.getByPlaceholderText("AAPL"), "AAPL");
-    const quantityInput = screen.getAllByRole("spinbutton")[0];
+    const quantityInput = screen.getByLabelText("Order quantity");
     await user.clear(quantityInput);
     await user.type(quantityInput, "10");
 
@@ -868,21 +1474,129 @@ describe("TradingScreen", () => {
     expect(screen.getByLabelText("Limit order price")).toBeInTheDocument();
   });
 
-  it("renders the order impact preview with notional, position effect, and warnings", async () => {
+  it.each([
+    { type: "Market", prices: {} },
+    { type: "Limit", prices: { limitPrice: "188.05" } },
+    { type: "StopMarket", prices: { stopPrice: "187.0125" } },
+    { type: "StopLimit", prices: { stopPrice: "187.0125", limitPrice: "188.05" } }
+  ] as const)("previews and submits only the exact $type ticket fields", async ({ type, prices }) => {
     const user = userEvent.setup();
-    await renderTradingScreen(data, "/trading/orders");
+    await renderTradingScreen(data, "/trading/orders", ticketAccount);
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "25");
+    const selector = screen.getByRole("combobox", { name: "Order type" });
+    expect(within(selector).queryByRole("option", { name: "Stop" })).not.toBeInTheDocument();
+    await user.selectOptions(selector, type);
+    const fields: Partial<Record<"stopPrice" | "limitPrice", string>> = prices;
+    for (const [label, key] of [["Stop order price", "stopPrice"], ["Limit order price", "limitPrice"]] as const) {
+      const value = fields[key];
+      if (!value) {
+        expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+        continue;
+      }
+      const field = screen.getByLabelText<HTMLInputElement>(label);
+      expect(field).toBeRequired();
+      await user.type(field, value);
+      expect(field.value).toBe(value);
+    }
+    const submit = screen.getByRole("button", { name: "Submit order request" });
+    expect(submit).toBeDisabled();
+    expect(api.submitOrder).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText("Checked; submission will revalidate.")).toBeVisible());
+    const previewed = vi.mocked(previewExecutionOrder).mock.lastCall?.[0];
+    expect(previewed).toEqual({
+      symbol: "AAPL", side: "Buy", type, quantity: "25", ...prices, fundAccountId: ticketAccount,
+      sessionIntent: "RegularOnly", clientOrderId: expect.stringMatching(/^meridian-/)
+    });
+    await user.click(screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i }));
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    await waitFor(() => expect(api.submitOrder).toHaveBeenCalledWith({ ...previewed, previewRevision: "review-v1" }));
+    expect(api.submitOrder).toHaveBeenCalledTimes(1);
+  });
 
+  it("limits stop choices to the types declared for this route", async () => {
+    vi.mocked(getExecutionOrderTerms).mockResolvedValue(paperOrderTerms({ orderTypes: ["Market", "Limit", "StopMarket"] }));
+    const user = userEvent.setup();
+    await renderTradingScreen(data, "/trading/orders", ticketAccount);
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    const options = within(screen.getByRole("combobox", { name: "Order type" }));
+    expect(await options.findByRole("option", { name: "Stop market" })).toBeEnabled();
+    expect(options.queryByRole("option", { name: "Stop limit" })).not.toBeInTheDocument();
+    expect(options.queryByRole("option", { name: "Stop" })).not.toBeInTheDocument();
+  });
+
+  it("blocks a direct submit when the gateway terms are unavailable", async () => {
+    vi.mocked(getExecutionOrderTerms).mockRejectedValue(new Error("Terms unavailable."));
+    const user = userEvent.setup();
+    await renderTradingScreen(data, "/trading/orders", ticketAccount);
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "1");
+    const submit = screen.getByRole("button", { name: "Submit order request" });
+    expect(submit).toBeDisabled();
+    expect(screen.queryByRole("option", { name: /stop/i })).not.toBeInTheDocument();
+    fireEvent.submit(submit.closest("form")!);
+    expect(api.submitOrder).not.toHaveBeenCalled();
+    expect(previewExecutionOrder).not.toHaveBeenCalled();
+  });
+
+  it("invalidates reviewed decimal inputs before allowing another submission", async () => {
+    const user = userEvent.setup();
+    const fundAccountId = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
+    await renderTradingScreen(data, "/trading/orders", fundAccountId);
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "25");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Order type" }), "Limit");
+    const price = screen.getByLabelText("Limit order price") as HTMLInputElement;
+    await user.type(price, "188.05");
+    const acknowledgement = screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i });
+    await waitFor(() => expect(screen.getByText("Checked; submission will revalidate.")).toBeVisible());
+    await user.click(acknowledgement);
+    const submit = screen.getByRole("button", { name: "Submit order request" });
+    expect(submit).toBeEnabled();
+
+    await user.clear(price);
+    await user.type(price, "0");
+    expect(price).toHaveAttribute("aria-invalid", "true");
+    expect(acknowledgement).not.toBeChecked();
+    expect(acknowledgement).toBeDisabled();
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(api.submitOrder).not.toHaveBeenCalled();
+
+    await user.clear(price);
+    await user.type(price, "188.05");
+    expect(price.value).toBe("188.05");
+    await screen.findByText("Checked; submission will revalidate.");
+    expect(acknowledgement).toBeEnabled();
+    expect(acknowledgement).not.toBeChecked();
+    expect(submit).toBeDisabled();
+  });
+
+  it("renders server-confirmed impact and warnings even when a same-symbol display row disagrees", async () => {
+    const user = userEvent.setup();
+    vi.mocked(previewExecutionOrder).mockImplementation(async request => ticketPreview(request, {
+      currentQuantity: "90", projectedQuantity: "-60", price: "188", priceBasis: "Bid",
+      observedAt: "2026-11-30T21:00:00Z", estimatedNotional: "28200.00"
+    }));
+    await renderTradingScreen(data, "/trading/orders", ticketAccount);
     await user.click(screen.getByRole("button", { name: /new order/i }));
     const preview = await screen.findByTestId("order-preview");
-
-    await user.type(within(preview.parentElement as HTMLElement).getByLabelText("Order symbol"), "AAPL");
-    await user.type(within(preview.parentElement as HTMLElement).getByLabelText("Order quantity"), "150");
-    await user.selectOptions(within(preview.parentElement as HTMLElement).getByRole("combobox", { name: "Order side" }), "Sell");
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Order side" }), "Sell");
+    await user.type(screen.getByLabelText("Order quantity"), "150");
+    await screen.findByText("Checked; submission will revalidate.");
 
     expect(within(preview).getByTestId("order-preview-effect")).toHaveTextContent(/Flips long position to short/i);
-    expect(within(preview).getByTestId("order-preview-detail")).toHaveTextContent(/100 AAPL long → 50 AAPL short/i);
-    expect(within(preview).getAllByText(/\$28,350\.00/).length).toBeGreaterThan(0);
-    expect(within(preview).getByTestId("order-preview-warnings")).toHaveTextContent(/exceeds open position/i);
+    expect(within(preview).getByTestId("order-preview-detail")).toHaveTextContent(/long 90 AAPL shares.*short 60 AAPL shares/i);
+    expect(preview).toHaveTextContent("$28,200.00");
+    expect(preview).not.toHaveTextContent("$28,350.00");
+    const warnings = within(preview).getByTestId("order-preview-warnings");
+    expect(within(warnings).getAllByRole("listitem").length).toBe(warnings.childElementCount);
+    expect(within(warnings).getByRole("alert")).toHaveTextContent(/reverse the current position/i);
   });
 
   it("shows error path when promotion evaluation fails", async () => {
@@ -1057,16 +1771,48 @@ describe("TradingScreen", () => {
     expect(confirmButton).toHaveAttribute("title", "Review and acknowledge the trading action before confirming.");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this trading action/i }));
     expect(confirmButton).toBeEnabled();
-    expect(confirmButton).toHaveClass("text-danger");
+    expect(confirmButton).toHaveClass("mds-btn--danger");
+  });
+
+  it("invalidates a reviewed cancellation when another account has the same order ID", async () => {
+    const accountA = "11111111-1111-1111-1111-111111111111";
+    const accountB = "22222222-2222-2222-2222-222222222222";
+    const user = userEvent.setup();
+    const { rerender } = await renderTradingScreen({ ...data, fundAccountId: accountA }, "/trading/orders", accountA);
+    await user.click(screen.getByTitle("Cancel order"));
+    await user.click(screen.getByRole("checkbox", { name: /I reviewed this trading action/i }));
+    expect(screen.getByRole("button", { name: /confirm cancel order po-1/i })).toBeEnabled();
+    rerender(<TestMemoryRouter initialEntries={["/trading/orders"]}><WithHeaderRefresh>
+      <TradingScreen data={{ ...data, fundAccountId: accountB }} fundAccountId={accountB} />
+    </WithHeaderRefresh></TestMemoryRouter>);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByTitle("Cancel order"));
+    expect(screen.getByRole("button", { name: /confirm cancel order po-1/i })).toBeDisabled();
+    expect(api.cancelOrder).not.toHaveBeenCalled();
   });
 
   it("marks financially destructive blotter actions before confirmation", async () => {
+    const user = userEvent.setup();
     await renderTradingScreen(data, "/trading/orders");
 
-    expect(screen.getByRole("button", { name: /cancel order po-1/i })).toHaveClass("text-danger");
-    expect(screen.getByRole("button", { name: /cancel all .* open orders/i })).toHaveClass("text-danger");
-    expect(screen.getByLabelText("Trading data confidence")).toHaveTextContent("positions");
-    expect(screen.getByLabelText("Trading data confidence")).toHaveTextContent("Latest brokerage heartbeat");
+    // The row and the detail pane both offer the cancel; each is marked destructive. The
+    // constrained layout shows the pane only after the operator inspects the selection.
+    const rowCancel = screen.getByRole("button", { name: /cancel order po-1/i });
+    expect(rowCancel).toHaveClass("mds-btn--danger");
+    await inspectSelection(user, rowCancel);
+    const paneCancel = screen.getByRole("button", { name: /cancel order po-1/i });
+    expect(paneCancel).not.toBe(rowCancel);
+    expect(paneCancel).toHaveClass("mds-btn--danger");
+    await backToWorkList(user, rowCancel);
+    await userEvent.setup().click(screen.getByRole("button", { name: "More order actions" }));
+    const cancelAll = screen.getByRole("menuitem", { name: /cancel all open orders/i });
+    expect(cancelAll).toHaveClass("text-danger");
+    await userEvent.setup().click(cancelAll);
+    // Choosing it opens the same confirmation step; nothing is cancelled yet.
+    expect(api.cancelAllOrders).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: /confirm cancel all open orders/i })).toBeDisabled();
+    // A relative heartbeat label cannot establish the age of this book.
+    expect(screen.getByLabelText("Trading data confidence")).toHaveTextContent("Freshness unknown");
   });
 
   it("keeps strategy lifecycle commands disabled until the view model has a strategy ID", async () => {
@@ -1083,7 +1829,47 @@ describe("TradingScreen", () => {
     expect(within(lifecycle).getByText("Ready to open lifecycle confirmation for mean-reversion-fx-01.")).toBeInTheDocument();
     await user.click(within(lifecycle).getByRole("button", { name: /open pause confirmation for strategy mean-reversion-fx-01/i }));
     const dialog = screen.getByRole("dialog", { name: /pause strategy - mean-reversion-fx-01/i });
-    expect(dialog).toHaveAccessibleDescription("The strategy will stop processing new signals until manually resumed. Open positions and orders remain unchanged.");
+    expect(dialog).toHaveAccessibleDescription("Pausing stops the strategy from acting on new market events until an operator resumes it. What it does and does not do to open orders and positions is listed below when it can be read.");
+  });
+
+  it("shows what a stop will affect inside the confirmation and reports the receipt", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyInterventionPreview).mockResolvedValue(buildStrategyInterventionPreview());
+    await renderTradingScreen();
+
+    const lifecycle = await openStrategyControls(user);
+    await user.type(within(lifecycle).getByLabelText("Strategy ID"), "mean-reversion-fx-01");
+    await user.click(within(lifecycle).getByRole("button", { name: /open stop confirmation for strategy mean-reversion-fx-01/i }));
+    const dialog = screen.getByRole("dialog", { name: /stop strategy - mean-reversion-fx-01/i });
+
+    const blocking = await within(dialog).findByRole("alert", { name: "Conditions that prevent a clean outcome" });
+    expect(blocking).toHaveTextContent("A paper run is not recorded as completed while it has working orders. Cancel them first.");
+    expect(vi.mocked(getStrategyInterventionPreview).mock.calls[0].slice(0, 2)).toEqual(["mean-reversion-fx-01", "stop"]);
+    const orders = within(dialog).getByRole("table", { name: "Open orders for this run" });
+    expect(within(orders).getByText("MSFT")).toBeInTheDocument();
+    expect(within(orders).getByText("60 of 100")).toBeInTheDocument();
+    expect(within(dialog).getByRole("list", { name: "This will not" })).toHaveTextContent("Stopping does not cancel the 1 order(s)");
+
+    const confirm = within(dialog).getByRole("button", { name: /confirm stop strategy - mean-reversion-fx-01/i });
+    expect(confirm).toBeDisabled();
+    await user.click(within(dialog).getByRole("checkbox", { name: /i reviewed this trading action/i }));
+    await user.click(confirm);
+    expect(await within(dialog).findByText("Strategy stopped.")).toBeInTheDocument();
+    expect(api.stopStrategy).toHaveBeenCalledWith("mean-reversion-fx-01");
+  });
+
+  it("keeps a pause available when its preview cannot be loaded", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyInterventionPreview).mockRejectedValue(new Error("Strategy lifecycle is not active."));
+    await renderTradingScreen();
+
+    const lifecycle = await openStrategyControls(user);
+    await user.type(within(lifecycle).getByLabelText("Strategy ID"), "mean-reversion-fx-01");
+    await user.click(within(lifecycle).getByRole("button", { name: /open pause confirmation for strategy mean-reversion-fx-01/i }));
+    const dialog = screen.getByRole("dialog", { name: /pause strategy - mean-reversion-fx-01/i });
+    expect(await within(dialog).findByText("The preview could not be loaded: Strategy lifecycle is not active. The command can still be sent; nothing is known about open orders or positions.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("checkbox", { name: /i reviewed this trading action/i }));
+    expect(within(dialog).getByRole("button", { name: /confirm pause strategy - mean-reversion-fx-01/i })).toBeEnabled();
   });
 
   // ─── Milestone 3: Stale-replay recovery as a cockpit-driven workflow ──────────
@@ -1128,7 +1914,7 @@ describe("TradingScreen", () => {
     await waitFor(() => expect(api.getPaperSessionReplayVerification).toHaveBeenCalledWith("sess-1"));
 
     // Operator refreshes readiness — stale work item clears
-    await user.click(screen.getByRole("button", { name: /refresh trading readiness/i }));
+    await user.click(screen.getByRole("button", { name: "Header refresh" }));
 
     await waitFor(() =>
       expect(screen.queryByText(/Replay stale/i)).not.toBeInTheDocument()

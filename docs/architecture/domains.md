@@ -348,6 +348,7 @@ public sealed record HistoricalBar : MarketEventPayload
     decimal Low;
     decimal Close;
     long Volume;
+    decimal? ExactVolume;
     string Source;
     long SequenceNumber;
 }
@@ -355,6 +356,7 @@ public sealed record HistoricalBar : MarketEventPayload
 
 Key points:
 
+- `ExactVolume` is set only when `Volume` dropped a fraction; `Quantity` returns the best available value.
 - Includes strict OHLC validation (`Low <= Open/Close <= High`, all positive).
 - Stores `SessionDate` rather than arbitrary timestamp.
 - `ToTimestampUtc()` maps session date to midnight UTC when timestamp normalization is required.
@@ -381,6 +383,8 @@ public sealed record AdjustedHistoricalBar(
     decimal? DividendAmount = null
 ) : MarketEventPayload;
 ```
+
+`ExactVolume` and `ExactAdjustedVolume` hold the reported values when the whole-share fields dropped a fraction.
 
 `AdjustedHistoricalBar.ToHistoricalBar(preferAdjusted: true)` (a method on `AdjustedHistoricalBar`) produces a `HistoricalBar` using adjusted values when present, clamping OHLC to maintain valid relationships in the face of rounding from split/dividend arithmetic. Pass `preferAdjusted: false` to get a `HistoricalBar` from the unadjusted raw fields instead.
 

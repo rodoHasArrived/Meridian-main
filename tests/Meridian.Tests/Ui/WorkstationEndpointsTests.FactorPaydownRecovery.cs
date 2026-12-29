@@ -236,6 +236,8 @@ public sealed partial class WorkstationEndpointsTests
             books.GetBookAsync(context.LedgerBookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(context.LedgerBookId,
                 "fund-alpha", context.FundStructureNodeId, context.FundStructureNodeKind, "GAAP", "USD", now, now,
                 AccountingBasis: AccountingBasisKindDto.Gaap, AccountingPolicyId: context.AccountingPolicyId, AccountingPolicyVersion: context.AccountingPolicyVersion));
+            books.GetBookAsOfAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+                .Returns(call => books.GetBookAsync(call.ArgAt<Guid>(0), call.ArgAt<CancellationToken>(2)));
             books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns([new LedgerPeriodDto(periodId,
                 context.LedgerBookId, 2026, 6, "June", new(2026, 6, 1), new(2026, 6, 30), LedgerPeriodStatusDto.Open, now, null, 1,
                 AccountingBasisKindDto.Gaap, context.AccountingPolicyId, context.AccountingPolicyVersion)]);
@@ -357,7 +359,13 @@ public sealed partial class WorkstationEndpointsTests
                 BookPositionId = request.BookPositionId,
                 EconomicEvent = request.EconomicEvent,
                 ProjectionLineage = request.ProjectionLineage,
-                RulePackReference = request.RulePackReference
+                RulePackReference = request.RulePackReference,
+                ResolvedAccounts = lines.Select((line, index) => new PostingLineAccountBindingDto(
+                    dryRun.GeneratedPostingLines[index].LineId, dryRun.GeneratedPostingLines[index].AccountPath,
+                    $"fixture:{line.Account.Name}", line.Account.Name, line.Account.AccountType.ToString(),
+                    line.Account.Symbol, line.Account.FinancialAccountId, line.Account.SecurityId,
+                    line.Account.Symbol, line.Account.FinancialAccountId, line.Debit, line.Credit,
+                    dryRun.GeneratedPostingLines[index].Currency, LedgerDimensionMapper.ToDto(line.Dimensions))).ToArray()
             };
             return new(candidate, write);
         }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.FixedIncome;
+using BondPricing = Meridian.FSharp.Pricing.FixedIncome;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster.Valuation;
@@ -17,7 +18,7 @@ namespace Meridian.Application.SecurityMaster.Valuation;
 public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
 {
     public const string Key = "discounted-cash-flow";
-    public const string Version = "v2";
+    public const string Version = "v3";
     public const string DiscountRole = "Discount";
 
     private const string FlatForwardRateSource = "flatForward:lastFixing";
@@ -186,24 +187,23 @@ public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
         }
 
         // 4. Discount the net schedule; a payment past the curve's last pillar blocks.
-        var presentValue = 0m;
-        foreach (var entry in projection.Schedule)
+        // Closing basis. The receipt still contains today's entitlement for cash reconciliation.
+        var remaining = projection.Schedule.Where(row => DateOnly.FromDateTime(row.PeriodDate.UtcDateTime) > asOfDate).ToArray();
+        var dueToday = projection.Schedule.Where(row => DateOnly.FromDateTime(row.PeriodDate.UtcDateTime) == asOfDate).ToArray();
+        if (dueToday.Length > 0)
+            diagnostics.Add(FormattableString.Invariant(
+                $"CashDueToday: {dueToday.Sum(row => row.PrincipalAmount + row.InterestAmount)} {security.Currency} excluded from closing value."));
+        var valuation = BondPricing.Discount(version, asOfDate, remaining, 0m, 0m);
+        if (valuation.PresentValue is not { } rawValue)
         {
-            var paymentDate = DateOnly.FromDateTime(entry.PeriodDate.UtcDateTime.Date);
-            var discountFactor = SecurityCurveRules.DiscountFactorAt(version, asOfDate, paymentDate);
-            if (discountFactor is null)
-            {
-                var lastPillar = version.Points.Max(static point => point.Date);
-                blockers.Add(new SecurityValuationBlockerDto(
-                    "DiscountCurveCoverage",
-                    $"Payment on {paymentDate:yyyy-MM-dd} lies beyond the discount curve's last pillar {lastPillar:yyyy-MM-dd} ('{version.CurveKey}' v{version.Version})."));
-                return Blocked();
-            }
-
-            presentValue += (entry.PrincipalAmount + entry.InterestAmount) * discountFactor.Value;
+            var lastPillar = version.Points.Max(static point => point.Date);
+            blockers.Add(new SecurityValuationBlockerDto(
+                "DiscountCurveCoverage",
+                $"Payment on {valuation.UncoveredPayment:yyyy-MM-dd} lies beyond the discount curve's last pillar {lastPillar:yyyy-MM-dd} ('{version.CurveKey}' v{version.Version})."));
+            return Blocked();
         }
 
-        presentValue = decimal.Round(presentValue, 2, MidpointRounding.AwayFromZero);
+        var presentValue = decimal.Round(rawValue, 2, MidpointRounding.AwayFromZero);
 
         // 5. A per-unit price on the projected basis.
         var descriptor = SecurityAssetClassCatalog.GetOrDefault(security.AssetClass);
@@ -219,7 +219,7 @@ public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
             // percent-of-par price is per 100 of that face, and the market value scales the quantity
             // by the same outstanding over the principal face, so the factor is applied exactly once.
             var face = terms?.PrincipalFace;
-            var outstanding = projection.Schedule.Sum(static entry => entry.PrincipalAmount);
+            var outstanding = remaining.Sum(static entry => entry.PrincipalAmount);
             priceUnit = SecurityPriceUnit.PercentOfPar;
             if (face is > 0m && outstanding > 0m)
             {
@@ -228,7 +228,9 @@ public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
             }
             else if (face is > 0m)
             {
-                diagnostics.Add(outstanding == 0m
+                diagnostics.Add(projection.StripKind == StructuredCreditStripKind.InterestOnly
+                    ? "NoPriceBasis: an interest-only strip repays no principal, so no percent-of-par price is derived; the present value stands on its own."
+                    : outstanding == 0m
                     ? "NoPriceBasis: the projection repays no principal from the valuation date (the pool is fully repaid, factor 0), so no per-unit price is derived; the present value stands on its own."
                     : string.Create(CultureInfo.InvariantCulture, $"NoPriceBasis: the projection's net principal from the valuation date is {outstanding}, not a positive outstanding face, so no per-unit price is derived; the present value stands on its own."));
                 priceUnit = SecurityPriceUnit.Unspecified;

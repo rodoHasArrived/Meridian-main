@@ -2,12 +2,31 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-09-28
+**Reviewed:** 2026-12-23
 
 This inventory describes the current `docs/` tree. It is deliberately compact: use it to decide
 which folder owns a document, whether the folder is canonical or supporting, and which remaining
 lanes are transitional. Detailed rebuild history is preserved in the
 [2026-07-19 inventory snapshot](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/summaries/documentation-inventory-2026-07-19.md).
+
+The 2026-12-17 repository-wide review confirmed that the primary audience lanes are coherent and
+canonical. The largest remaining risk is lifecycle drift across hundreds of specialist, dated and
+historical documents; lifecycle warnings do not by themselves indicate inaccurate behavior. The
+[dated review](engineering/documentation-review-2026-12-17.md) records the selected corrections and
+next high-priority work. The [2026-12-21 review](engineering/documentation-review-2026-12-21.md)
+found drift in hand-maintained maps and guides after new source projects and workflows were added. It
+added a module-map coverage check so that a new `src/` project cannot go unmapped. The
+[2026-12-23 review](engineering/documentation-review-2026-12-23.md) found that the configuration
+references omitted settings that source reads, and added a coverage check for them.
+
+Earlier dated reviews are records of their own baselines:
+[December 8](engineering/documentation-review-2026-12-08.md),
+[December 10](engineering/documentation-review-2026-12-10.md),
+[December 13](engineering/documentation-review-2026-12-13.md)
+([API authorization](engineering/documentation-review-2026-12-13-api-authorization.md),
+[recovery and validation](engineering/documentation-review-2026-12-13-recovery-validation.md)) and
+[December 14](engineering/documentation-review-2026-12-14.md)
+([providers and retention](engineering/documentation-review-2026-12-14-providers-retention.md)).
 
 ## Classification Key
 
@@ -16,7 +35,8 @@ lanes are transitional. Detailed rebuild history is preserved in the
 - `transitional`: a compatibility or migration lane retained because active tools, tests, or links
   still depend on it.
 - `generated`: content owned by registry data or automation; edit the input or generator.
-- `archived`: historical or superseded material under `archive/docs/`.
+- `archived`: no in-tree archive exists since 2026-11-25. Removed material is retained by git
+  history and commit-pinned links; historical ADRs still cited by source live in `docs/adr/historical/`.
 
 ## Current Folder Map
 
@@ -44,8 +64,6 @@ lanes are transitional. Detailed rebuild history is preserved in the
 | `docs/security/` | supporting | [Security](security/README.md) | Threat model, vulnerability posture, and compliance material. |
 | `docs/status/` | supporting / generated | [Status](status/README.md) | Automation-owned reports plus compatibility artifacts still consumed by tooling. |
 | `docs/testing/` | supporting | [Testing](testing/README.md) | Scenario-specific acceptance and release-gate references. |
-| `docs/operations/` | transitional | [Compatibility index](operations/README.md) | Legacy paths retained only where tests, monitoring, or active links still consume them. |
-| `docs/plans/` | transitional | [Plans index](plans/README.md) | Redirect stubs only, kept because tooling or the brainstorm ledger reads their paths. Plans live in `docs/engineering/blueprints/`, `docs/engineering/plans/`, and `docs/product/plans/`, all listed in the [Plans and Blueprints Register](engineering/blueprints/README.md). |
 
 ## Current Project-State Sources
 
@@ -71,19 +89,20 @@ same release commit.
 - File every plan or blueprint in its home folder and add a row to the
   [Plans and Blueprints Register](engineering/blueprints/README.md).
 - Do not hand-edit generated roadmap, source, status, screenshot, or repository-structure outputs.
-- Archive superseded material under the matching `archive/docs/<bucket>/` index and update links.
+- Retire superseded material by keeping it in place with a status note and replacement link, or by
+  deleting it with explicit approval and linking a commit-pinned permalink. Do not recreate `archive/`.
 - Use repository-relative paths in committed documentation; machine-specific checkout paths belong
   in local instructions, not portable docs.
 
 ## Remaining Organization Work
 
-1. Retire `docs/operations/` only after monitoring registries, route-consistency tests, and active
-   links no longer require its compatibility paths.
-2. Remove each remaining `docs/plans/` redirect stub once nothing reads its path; do not
-   bulk-move tool inputs.
-3. Continue adding lifecycle metadata to touched hand-authored documents rather than formatting the
-   entire tree in one churn-heavy pass.
-4. Run the structure validator and link checker after every folder move.
+1. Add lifecycle metadata as hand-authored documents are updated.
+2. Run the structure validator and link checker after every folder move.
+
+`docs/operations/` was retired on 2026-12-14: its maintenance guide moved to
+[`development/cleanup-and-maintenance.md`](development/cleanup-and-maintenance.md), its three
+redirect stubs were removed, and the [Operators](operators/README.md) legacy-path table keeps
+routing old paths. No transitional lane remains.
 
 ## Historical Rebuild Evidence
 

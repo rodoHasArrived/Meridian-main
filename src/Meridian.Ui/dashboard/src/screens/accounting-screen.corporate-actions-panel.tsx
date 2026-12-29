@@ -8,6 +8,7 @@ import type {
   CorporateActionsViewState,
 } from "@/screens/accounting-screen.view-model";
 
+import { VALUE_STATE_LABELS } from "@/lib/format";
 const corporateActionColumns: DenseDataTableColumn<CorporateActionRowViewModel>[] = [
   {
     id: "eventType",
@@ -15,13 +16,13 @@ const corporateActionColumns: DenseDataTableColumn<CorporateActionRowViewModel>[
     render: (row) => (
       <span className="block min-w-0">
         <span className="block font-semibold text-foreground">{row.eventTypeLabel}</span>
-        <span className="mt-1 block break-all font-mono text-[11px] text-muted-foreground">{row.corpActId}</span>
+        <span className="mt-1 block break-all font-mono text-xs text-muted-foreground">{row.corpActId}</span>
       </span>
     )
   },
   { id: "exDate", label: "Ex-date", render: (row) => <span className="font-mono text-muted-foreground">{row.exDateLabel}</span> },
   { id: "payDate", label: "Pay date", render: (row) => <span className="font-mono text-muted-foreground">{row.payDateLabel}</span> },
-  { id: "lifecycle", label: "Lifecycle", render: (row) => <Badge variant={row.lifecycleState ? "outline" : "warning"}>{row.lifecycleState ?? "Not supplied"}</Badge> },
+  { id: "lifecycle", label: "Lifecycle", render: (row) => <Badge variant={row.lifecycleState ? "outline" : "warning"}>{row.lifecycleState ?? VALUE_STATE_LABELS.unavailable}</Badge> },
   { id: "amount", label: "Amount", align: "right", render: (row) => <span className="font-mono tabular-nums text-foreground">{row.amountLabel}</span> }
 ];
 
@@ -92,7 +93,7 @@ export function CorporateActionsPanel({
                 />
               ) : (
                 <div role="region" aria-label={view.detailEmptyAriaLabel}>
-                  <div className="eyebrow-label">Corporate action detail</div>
+                  <div className="eyebrow-label eyebrow-label--sentence">Corporate action detail</div>
                   <h3 className="mt-2 text-sm font-semibold text-foreground">{view.detailEmptyTitle}</h3>
                   <p className="mt-2 text-sm leading-6 text-muted-foreground">{view.detailEmptyText}</p>
                 </div>

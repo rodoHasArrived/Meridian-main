@@ -486,12 +486,14 @@ public sealed class StrategyLifecycleManagerTests
     }
 
     [Theory]
-    [InlineData(StrategyStatus.Stopped, false)]
-    [InlineData(StrategyStatus.Registered, false)]
-    [InlineData(StrategyStatus.Stopped, true)]
-    [InlineData(StrategyStatus.Registered, true)]
+    [InlineData(StrategyStatus.Stopped, false, false)]
+    [InlineData(StrategyStatus.Registered, false, false)]
+    [InlineData(StrategyStatus.Stopped, true, false)]
+    [InlineData(StrategyStatus.Registered, true, false)]
+    [InlineData(StrategyStatus.Stopped, false, true)]
+    [InlineData(StrategyStatus.Registered, true, true)]
     public async Task StartAsync_AfterRestart_RecoveryRetainsConfiguredInputsAndEvidence(
-        StrategyStatus restoredStatus, bool scoped)
+        StrategyStatus restoredStatus, bool scoped, bool fromArtifact)
     {
         var dataRoot = Path.Combine(Path.GetTempPath(), "meridian-configured-recovery", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dataRoot);
@@ -504,6 +506,8 @@ public sealed class StrategyLifecycleManagerTests
                 original = original with { FundAccountId = Guid.NewGuid() };
                 original = original with { InputHashSha256 = StrategyRunEntry.ComputeAccountBoundInputHash(original) };
             }
+            if (fromArtifact)
+                original = original.WithStrategyArtifact("sa1-" + new string('a', 64));
             await repository.RecordRunAsync(original);
             var completed = original.Complete(null) with
             {
@@ -549,9 +553,8 @@ public sealed class StrategyLifecycleManagerTests
             recovered.PaperValidationReferences.Should().Equal(original.PaperValidationReferences);
             recovered.GovernedReportReferences.Should().Equal(original.GovernedReportReferences);
             recovered.ArtifactReferences.Should().Equal(original.ArtifactReferences);
-            recovered.InputHashSha256.Should().Be(scoped
-                ? StrategyRunEntry.ComputeAccountBoundInputHash(recovered)
-                : StrategyRunEntry.ComputeRealismBoundInputHash(recovered));
+            recovered.StrategyArtifactId.Should().Be(original.StrategyArtifactId);
+            recovered.InputHashSha256.Should().Be(StrategyRunEntry.ComputeBoundInputHash(recovered));
             recovered.InputHashSha256.Should().Be(original.InputHashSha256);
             recovered.EndedAt.Should().BeNull();
             recovered.TerminalStatus.Should().BeNull();

@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Meridian.Core.Config;
+using Meridian.Core.Diagnostics;
 using Meridian.Core.Logging;
 using Meridian.Infrastructure.Http;
 using Serilog;
@@ -634,18 +635,18 @@ public sealed class CredentialValidationService : IAsyncDisposable
     {
         try
         {
-            var doc = JsonDocument.Parse(content);
+            using var doc = JsonDocument.Parse(content);
             if (doc.RootElement.TryGetProperty("message", out var msg))
-                return msg.GetString() ?? "Unknown error";
+                return RuntimeDiagnosticRedactor.SanitizeText(msg.GetString() ?? "Unknown error");
             if (doc.RootElement.TryGetProperty("error", out var err))
-                return err.GetString() ?? "Unknown error";
+                return RuntimeDiagnosticRedactor.SanitizeText(err.GetString() ?? "Unknown error");
         }
         catch (JsonException ex)
         {
-            _log.Debug(ex, "Failed to parse error response as JSON, using raw content. Content: {Content}",
-                content.Length > 200 ? content[..200] + "..." : content);
+            _log.Debug(ex, "Failed to parse error response as JSON");
         }
 
+        content = RuntimeDiagnosticRedactor.SanitizeText(content);
         return content.Length > 100 ? content[..100] + "..." : content;
     }
 

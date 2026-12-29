@@ -5,7 +5,6 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `banking`.
-Catalogued objects: 11.
 
 ```mermaid
 classDiagram
@@ -40,30 +39,153 @@ classDiagram
         +IReadOnlyList~Guid~ ProcessedEntityIds
         +int TransactionsSeeded
     }
+    class Meridian_Contracts_Banking_CompanyPendingPayments["CompanyPendingPayments"] {
+        +bool HasUnattributed
+        +IReadOnlyList~PendingPaymentDto~ Payments
+    }
+    class Meridian_Contracts_Banking_ConfirmInstitutionRequest["ConfirmInstitutionRequest"] {
+        +Guid? AccountId
+        +Guid? FacilityId
+        +Guid InstitutionId
+        +string LegalName
+        +Guid ObservationId
+        +string Reference
+        +string SubjectVersion
+        +Guid? Supersedes
+    }
+    class Meridian_Contracts_Banking_ExactTreasuryNumberConverter["ExactTreasuryNumberConverter"] {
+    }
+    class Meridian_Contracts_Banking_ExternalFacilityKind["ExternalFacilityKind"] {
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityCurrencyTotalDto["ExternalLiabilityCurrencyTotalDto"] {
+        +decimal? AccruedInterest
+        +string Currency
+        +int FacilitiesWithUnknownAccruedInterest
+        +int FacilitiesWithUnknownPrincipal
+        +int FacilityCount
+        +DateOnly LatestAsOfDate
+        +DateOnly OldestAsOfDate
+        +decimal? PrincipalOutstanding
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityFacilityDto["ExternalLiabilityFacilityDto"] {
+        +ExternalLiabilityObservationDto Current
+        +Guid FacilityId
+        +IReadOnlyList~ExternalLiabilityObservationDto~ History
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityListDto["ExternalLiabilityListDto"] {
+        +IReadOnlyList~ExternalLiabilityFacilityDto~ Facilities
+        +string FundProfileId
+        +DateTimeOffset GeneratedAt
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityObservationDto["ExternalLiabilityObservationDto"] {
+        +decimal? AccruedInterest
+        +DateOnly AsOfDate
+        +string? CollateralDescription
+        +decimal? CollateralValue
+        +decimal? CommittedLimit
+        +string Currency
+        +string? EvidenceReference
+        +Guid FacilityId
+        +ExternalFacilityKind FacilityKind
+        +decimal? FixedRatePercent
+        +string? FloatingIndex
+        +string FundProfileId
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilitySource["ExternalLiabilitySource"] {
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityTotalsDto["ExternalLiabilityTotalsDto"] {
+        +IReadOnlyList~BrokerFinancingCurrencyDto~? BrokerMargin
+        +int? BrokerMarginAccountsNotReported
+        +IReadOnlyList~ExternalLiabilityCurrencyTotalDto~ ExternalLiabilities
+        +string FundProfileId
+        +DateTimeOffset GeneratedAt
+        +IReadOnlyList~string~ Notes
+    }
+    class Meridian_Contracts_Banking_ExternalRateBasis["ExternalRateBasis"] {
+    }
     class Meridian_Contracts_Banking_IBankTransactionSource["IBankTransactionSource"] {
     }
     class Meridian_Contracts_Banking_InitiatePaymentRequest["InitiatePaymentRequest"] {
         +decimal Amount
+        +string? BoundCompanyId
+        +string? BoundInitiatedBy
+        +string? BoundTenantId
         +string? Currency
+        +PaymentDirection? Direction
         +DateOnly EffectiveDate
+        +string? ExternalBankAccountId
         +string? ExternalRef
+        +Guid? LedgerBookId
         +string? Notes
+        +string? RequestKey
+    }
+    class Meridian_Contracts_Banking_LenderStatementPreviewDto["LenderStatementPreviewDto"] {
+        +bool AlreadyRecorded
+        +RecordExternalLiabilityRequest Observation
+    }
+    class Meridian_Contracts_Banking_LenderStatementPreviewRequest["LenderStatementPreviewRequest"] {
+        +string Csv
     }
     class Meridian_Contracts_Banking_PaymentApprovalStatus["PaymentApprovalStatus"] {
     }
+    class Meridian_Contracts_Banking_PaymentApproverSeparationDto["PaymentApproverSeparationDto"] {
+        +string Approver
+        +bool CanApprove
+        +string? Reason
+    }
+    class Meridian_Contracts_Banking_PaymentDirection["PaymentDirection"] {
+    }
     class Meridian_Contracts_Banking_PendingPaymentDto["PendingPaymentDto"] {
         +decimal Amount
+        +PaymentApproverSeparationDto? ApproverSeparation
+        +string? CompanyId
         +string? Currency
         +DateTimeOffset? CurrencyRemediatedAt
         +string? CurrencyRemediatedBy
         +string? CurrencyRemediationReason
+        +PaymentDirection? Direction
         +DateOnly EffectiveDate
         +Guid EntityId
+        +string? ExternalBankAccountId
         +string? ExternalRef
-        +DateTimeOffset InitiatedAt
-        +string? Notes
-        +Guid PendingPaymentId
-        +DateTimeOffset? ReviewedAt
+    }
+    class Meridian_Contracts_Banking_RecordExternalLiabilityRequest["RecordExternalLiabilityRequest"] {
+        +decimal? AccruedInterest
+        +DateOnly AsOfDate
+        +string? CollateralDescription
+        +decimal? CollateralValue
+        +decimal? CommittedLimit
+        +string Currency
+        +string? EvidenceReference
+        +Guid? FacilityId
+        +ExternalFacilityKind FacilityKind
+        +decimal? FixedRatePercent
+        +string? FloatingIndex
+        +string LenderName
+    }
+    class Meridian_Contracts_Banking_RecordFundingDateRequest["RecordFundingDateRequest"] {
+        +Guid AccountId
+        +string AccountVersion
+        +decimal Amount
+        +bool Closed
+        +string Currency
+        +string Description
+        +DateOnly Due
+        +Guid ObservationId
+        +string Reference
+        +Guid? Supersedes
+    }
+    class Meridian_Contracts_Banking_RecordHoldingPledgeRequest["RecordHoldingPledgeRequest"] {
+        +Guid AccountId
+        +DateOnly AsOf
+        +Guid FacilityId
+        +string HoldingId
+        +Guid LinkId
+        +Guid ObservationId
+        +decimal Quantity
+        +string Reference
+        +Guid? Supersedes
+        +string Symbol
     }
     class Meridian_Contracts_Banking_RecordPaymentBankEvidenceRequest["RecordPaymentBankEvidenceRequest"] {
         +OperationsActionOriginDto ActionOrigin
@@ -87,5 +209,147 @@ classDiagram
         +string Reason
         +string? RemediatedBy
     }
+    class Meridian_Contracts_Banking_TreasuryAccountReview["TreasuryAccountReview"] {
+        +string AccountCode
+        +Guid AccountId
+        +TreasuryCashRead? Balance
+        +string BaseCurrency
+        +string? Broker
+        +string? CashExcluded
+        +string? Environment
+        +IReadOnlyList~TreasuryHolding~ Holdings
+        +string? HoldingsNote
+        +string? InstitutionHint
+        +bool IsBank
+        +string? Margin
+    }
+    class Meridian_Contracts_Banking_TreasuryAmount["TreasuryAmount"] {
+    }
+    class Meridian_Contracts_Banking_TreasuryCalendarDate["TreasuryCalendarDate"] {
+        +string? ConfirmedInstitution
+        +string? Currency
+        +DateOnly Due
+        +string EntryId
+        +string Event
+        +string? Reference
+        +string? SignedAmount
+        +string Subject
+    }
+    class Meridian_Contracts_Banking_TreasuryCashRead["TreasuryCashRead"] {
+        +DateOnly AsOf
+        +string? Cash
+        +string? Currency
+        +DateTimeOffset? FetchedAt
+        +string? PendingSettlement
+        +DateTimeOffset? ProviderBalanceAt
+        +DateTimeOffset RecordedAt
+        +string? SelectedLessRead
+        +Guid SnapshotId
+        +string Source
+    }
+    class Meridian_Contracts_Banking_TreasuryCashTrace["TreasuryCashTrace"] {
+        +Guid AccountId
+        +IReadOnlyList~TreasuryCashRead~ Reads
+        +Guid SelectedSnapshotId
+    }
+    class Meridian_Contracts_Banking_TreasuryEntry["TreasuryEntry"] {
+        +string FundProfileId
+        +T Observation
+        +DateTimeOffset RecordedAt
+        +string RecordedBy
+    }
+    class Meridian_Contracts_Banking_TreasuryFacilityReview["TreasuryFacilityReview"] {
+        +Guid FacilityId
+        +string SubjectVersion
+    }
+    class Meridian_Contracts_Banking_TreasuryHolding["TreasuryHolding"] {
+        +string? Currency
+        +string HoldingId
+        +Guid LinkId
+        +string Pledged
+        +string Quantity
+        +DateTimeOffset ReadAt
+        +string Symbol
+        +string? Unpledged
+        +string? Warning
+    }
+    class Meridian_Contracts_Banking_TreasuryInstitutionTotal["TreasuryInstitutionTotal"] {
+        +string Currency
+        +DateOnly? FirstAsOf
+        +Guid InstitutionId
+        +string? KnownAmount
+        +DateOnly? LastAsOf
+        +string LegalName
+        +string Measure
+        +int Observations
+        +int Unknown
+    }
+    class Meridian_Contracts_Banking_TreasuryLedgerComparison["TreasuryLedgerComparison"] {
+        +string AccountingBasis
+        +string AccountName
+        +DateOnly AsOf
+        +string Currency
+        +string? Difference
+        +string? FinancialAccountId
+        +Guid LedgerBookId
+        +IReadOnlyList~TreasuryLedgerLine~ Lines
+        +Guid ObservationId
+        +string? PostedLiability
+        +string? Principal
+    }
+    class Meridian_Contracts_Banking_TreasuryLedgerLine["TreasuryLedgerLine"] {
+        +string Credit
+        +string Debit
+        +DateOnly EffectiveDate
+        +Guid JournalId
+        +Guid LineId
+        +Guid PeriodId
+    }
+    class Meridian_Contracts_Banking_TreasuryOverviewDto["TreasuryOverviewDto"] {
+        +IReadOnlyList~TreasuryAccountReview~ Accounts
+        +IReadOnlyList~TreasuryInstitutionTotal~ ByInstitution
+        +IReadOnlyList~TreasuryCalendarDate~ Calendar
+        +IReadOnlyList~TreasuryFacilityReview~ Facilities
+        +string FundProfileId
+        +DateTimeOffset GeneratedAt
+        +ExternalLiabilityListDto Liabilities
+        +IReadOnlyList~string~ Notes
+        +IReadOnlyList~ExternalLiabilityCurrencyTotalDto~ OutsideTotals
+        +TreasuryRegister Register
+    }
+    class Meridian_Contracts_Banking_TreasuryRegister["TreasuryRegister"] {
+        +IReadOnlyList~TreasuryEntry~RecordFundingDateRequest~~ Funding
+        +IReadOnlyList~TreasuryEntry~ConfirmInstitutionRequest~~ Institutions
+        +IReadOnlyList~TreasuryEntry~RecordHoldingPledgeRequest~~ Pledges
+    }
+    Meridian_Contracts_Banking_CompanyPendingPayments --> Meridian_Contracts_Banking_PendingPaymentDto
+    Meridian_Contracts_Banking_ExternalLiabilityFacilityDto --> Meridian_Contracts_Banking_ExternalLiabilityObservationDto
+    Meridian_Contracts_Banking_ExternalLiabilityListDto --> Meridian_Contracts_Banking_ExternalLiabilityFacilityDto
+    Meridian_Contracts_Banking_ExternalLiabilityObservationDto --> Meridian_Contracts_Banking_ExternalFacilityKind
+    Meridian_Contracts_Banking_ExternalLiabilityObservationDto --> Meridian_Contracts_Banking_ExternalLiabilitySource
+    Meridian_Contracts_Banking_ExternalLiabilityObservationDto --> Meridian_Contracts_Banking_ExternalRateBasis
+    Meridian_Contracts_Banking_ExternalLiabilityTotalsDto --> Meridian_Contracts_Banking_ExternalLiabilityCurrencyTotalDto
+    Meridian_Contracts_Banking_InitiatePaymentRequest --> Meridian_Contracts_Banking_PaymentDirection
+    Meridian_Contracts_Banking_LenderStatementPreviewDto --> Meridian_Contracts_Banking_RecordExternalLiabilityRequest
     Meridian_Contracts_Banking_PendingPaymentDto --> Meridian_Contracts_Banking_PaymentApprovalStatus
+    Meridian_Contracts_Banking_PendingPaymentDto --> Meridian_Contracts_Banking_PaymentApproverSeparationDto
+    Meridian_Contracts_Banking_PendingPaymentDto --> Meridian_Contracts_Banking_PaymentDirection
+    Meridian_Contracts_Banking_RecordExternalLiabilityRequest --> Meridian_Contracts_Banking_ExternalFacilityKind
+    Meridian_Contracts_Banking_RecordExternalLiabilityRequest --> Meridian_Contracts_Banking_ExternalLiabilitySource
+    Meridian_Contracts_Banking_RecordExternalLiabilityRequest --> Meridian_Contracts_Banking_ExternalRateBasis
+    Meridian_Contracts_Banking_TreasuryAccountReview --> Meridian_Contracts_Banking_TreasuryCashRead
+    Meridian_Contracts_Banking_TreasuryAccountReview --> Meridian_Contracts_Banking_TreasuryHolding
+    Meridian_Contracts_Banking_TreasuryCashTrace --> Meridian_Contracts_Banking_TreasuryCashRead
+    Meridian_Contracts_Banking_TreasuryLedgerComparison --> Meridian_Contracts_Banking_TreasuryLedgerLine
+    Meridian_Contracts_Banking_TreasuryOverviewDto --> Meridian_Contracts_Banking_ExternalLiabilityCurrencyTotalDto
+    Meridian_Contracts_Banking_TreasuryOverviewDto --> Meridian_Contracts_Banking_ExternalLiabilityListDto
+    Meridian_Contracts_Banking_TreasuryOverviewDto --> Meridian_Contracts_Banking_TreasuryAccountReview
+    Meridian_Contracts_Banking_TreasuryOverviewDto --> Meridian_Contracts_Banking_TreasuryCalendarDate
+    Meridian_Contracts_Banking_TreasuryOverviewDto --> Meridian_Contracts_Banking_TreasuryFacilityReview
+    Meridian_Contracts_Banking_TreasuryOverviewDto --> Meridian_Contracts_Banking_TreasuryInstitutionTotal
+    Meridian_Contracts_Banking_TreasuryOverviewDto --> Meridian_Contracts_Banking_TreasuryRegister
+    Meridian_Contracts_Banking_TreasuryRegister --> Meridian_Contracts_Banking_ConfirmInstitutionRequest
+    Meridian_Contracts_Banking_TreasuryRegister --> Meridian_Contracts_Banking_RecordFundingDateRequest
+    Meridian_Contracts_Banking_TreasuryRegister --> Meridian_Contracts_Banking_RecordHoldingPledgeRequest
+    Meridian_Contracts_Banking_TreasuryRegister --> Meridian_Contracts_Banking_TreasuryEntry
 ```

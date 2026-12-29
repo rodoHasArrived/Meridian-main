@@ -190,6 +190,33 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task CreatePackageAsync_EmbeddedManifest_ListsSupplementaryFiles()
+    {
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "AAPL", Price = 185.50m, Size = 100 }
+        });
+
+        var result = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "supplementary-inventory",
+            OutputDirectory = TestOutputDir,
+            IncludeLoaderScripts = true
+        });
+
+        result.Success.Should().BeTrue();
+        result.Manifest!.SupplementaryFiles.Should().NotBeNullOrEmpty();
+
+        // The copy inside the zip must carry the same inventory as the returned manifest.
+        using var archive = ZipFile.OpenRead(result.PackagePath!);
+        using var reader = new StreamReader(archive.GetEntry("manifest.json")!.Open());
+        using var json = JsonDocument.Parse(await reader.ReadToEndAsync());
+        json.RootElement.TryGetProperty("supplementaryFiles", out var embedded).Should().BeTrue();
+        embedded.ValueKind.Should().Be(JsonValueKind.Array);
+        embedded.GetArrayLength().Should().Be(result.Manifest.SupplementaryFiles!.Length);
+    }
+
+    [Fact]
     public async Task CreatePackageAsync_WithChecksums_ShouldComputeSha256()
     {
         // Arrange
@@ -212,6 +239,62 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
         result.Success.Should().BeTrue();
         result.PackageChecksum.Should().NotBeNullOrEmpty();
         result.Manifest!.Files.Should().AllSatisfy(f => f.ChecksumSha256.Should().NotBeNullOrEmpty());
+    }
+
+    [Fact]
+    public async Task CreatePackageAsync_ReportedChecksumAndSize_MatchFinalFileOnDisk()
+    {
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "AAPL", Price = 185.50m, Size = 100 }
+        });
+
+        var result = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "checksum-roundtrip",
+            OutputDirectory = TestOutputDir,
+            VerifyChecksums = true
+        });
+
+        result.Success.Should().BeTrue();
+        var bytes = await File.ReadAllBytesAsync(result.PackagePath!);
+        var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        result.PackageChecksum.Should().BeEquivalentTo(actual,
+            "ETL readback verification compares the reported checksum against the file on disk");
+        result.PackageSizeBytes.Should().Be(bytes.LongLength);
+        result.Manifest!.PackageChecksum.Should().BeEquivalentTo(actual);
+    }
+
+    [Fact]
+    public async Task CreatePackageAsync_WhenCancelled_LeavesNoPackageOrTempFile()
+    {
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "AAPL", Price = 185.50m, Size = 100 }
+        });
+        await CreateTestJsonlFileAsync("MSFT/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "MSFT", Price = 410.10m, Size = 50 }
+        });
+
+        using var cts = new CancellationTokenSource();
+        _packager.ProgressChanged += (_, e) =>
+        {
+            // Cancel once the first data file has been written into the archive.
+            if (e.Stage == PackageStage.Writing && e.FilesProcessed >= 1)
+                cts.Cancel();
+        };
+
+        var result = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "cancelled-package",
+            OutputDirectory = TestOutputDir,
+            IncludeQualityReport = false
+        }, cts.Token);
+
+        result.Success.Should().BeFalse();
+        Directory.EnumerateFiles(TestOutputDir).Should().BeEmpty(
+            "a cancelled run must not leave a truncated package or temp file behind");
     }
 
     [Fact]
@@ -251,6 +334,123 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task ImportPackageAsync_IntoDestinationWithDifferentFile_RefusesUnlessMergeAndNeverOverwrites()
+    {
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "AAPL", Price = 185.50m, Size = 100 }
+        });
+        var createResult = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "overwrite-test",
+            OutputDirectory = TestOutputDir,
+            VerifyChecksums = true
+        });
+        createResult.Success.Should().BeTrue();
+
+        var extractDir = Path.Combine(TestOutputDir, "live");
+        (await _packager.ImportPackageAsync(createResult.PackagePath!, extractDir)).Success.Should().BeTrue();
+
+        // Re-importing the same package is a no-op: identical files are already present.
+        var reimport = await _packager.ImportPackageAsync(createResult.PackagePath!, extractDir);
+        reimport.Success.Should().BeTrue();
+        reimport.FilesExtracted.Should().Be(0);
+
+        // Live data diverges from the package.
+        var liveFile = Directory.GetFiles(extractDir, "2026-01-03.jsonl", SearchOption.AllDirectories).Single();
+        const string liveContent = "{\"live\":true}\n";
+        await File.WriteAllTextAsync(liveFile, liveContent);
+
+        var refused = await _packager.ImportPackageAsync(createResult.PackagePath!, extractDir);
+        refused.Success.Should().BeFalse();
+        refused.Error.Should().Contain("overwrite");
+        (await File.ReadAllTextAsync(liveFile)).Should().Be(liveContent);
+
+        var merged = await _packager.ImportPackageAsync(
+            createResult.PackagePath!, extractDir, validateChecksums: true, mergeWithExisting: true);
+        merged.Success.Should().BeTrue();
+        (await File.ReadAllTextAsync(liveFile)).Should().Be(liveContent, "a merge keeps existing files");
+        Directory.GetDirectories(extractDir, ".meridian-import-*").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ImportPackageAsync_DestinationDirectorySyncFails_ReportsFailureAndRetryReSyncs()
+    {
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-04.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-04T10:00:00Z", Symbol = "AAPL", Price = 186.25m, Size = 50 }
+        });
+        var createResult = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "dirsync-test",
+            OutputDirectory = TestOutputDir,
+            VerifyChecksums = true
+        });
+        createResult.Success.Should().BeTrue();
+        var extractDir = Path.Combine(TestOutputDir, "dirsync-live");
+
+        ImportResult failed;
+        using (DirectorySyncFaults.FailWhen(dir => dir.StartsWith(extractDir, StringComparison.Ordinal)))
+            failed = await _packager.ImportPackageAsync(createResult.PackagePath!, extractDir);
+
+        failed.Success.Should().BeFalse("an import must not report success for moves that are not durable");
+
+        // The retry finds the identical files already in place; it must still sync their directory.
+        var synced = new List<string>();
+        ImportResult retried;
+        using (DirectorySyncFaults.FailWhen(dir =>
+               {
+                   synced.Add(dir);
+                   return false;
+               }))
+            retried = await _packager.ImportPackageAsync(createResult.PackagePath!, extractDir);
+
+        retried.Success.Should().BeTrue();
+        retried.FilesExtracted.Should().Be(0);
+        var imported = Directory.GetFiles(extractDir, "2026-01-04.jsonl", SearchOption.AllDirectories).Single();
+        synced.Should().Contain(dir => DirectorySyncFaults.SameDirectory(dir, Path.GetDirectoryName(imported)!));
+    }
+
+    [Fact]
+    public async Task ImportPackageAsync_WithADeclaredFileMissing_RefusesTheIncompletePackage()
+    {
+        // data-pipeline-013: a package truncated after creation used to import what was left and
+        // report success.
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "AAPL", Price = 185.50m, Size = 100 }
+        });
+        await CreateTestJsonlFileAsync("MSFT/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "MSFT", Price = 410.25m, Size = 50 }
+        });
+        var createResult = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "truncated-import",
+            OutputDirectory = TestOutputDir,
+            VerifyChecksums = true
+        });
+        createResult.Success.Should().BeTrue();
+
+        string removed;
+        using (var archive = System.IO.Compression.ZipFile.Open(createResult.PackagePath!, System.IO.Compression.ZipArchiveMode.Update))
+        {
+            var entry = archive.Entries.First(e => e.FullName.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase));
+            removed = entry.FullName;
+            entry.Delete();
+        }
+
+        var extractDir = Path.Combine(TestOutputDir, "extract-truncated");
+        var result = await _packager.ImportPackageAsync(createResult.PackagePath!, extractDir, validateChecksums: true);
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Contain("incomplete");
+        result.ValidationErrors.Should().ContainSingle(error => error.ErrorType == "MissingFile" && error.FilePath == removed);
+        (Directory.Exists(extractDir) ? Directory.GetFiles(extractDir, "*", SearchOption.AllDirectories) : [])
+            .Should().BeEmpty("an incomplete package must not partially import");
+    }
+
+    [Fact]
     public async Task ImportPackageAsync_WithPathTraversalEntry_ShouldRejectPackage()
     {
         var packagePath = Path.Combine(TestOutputDir, "path-traversal.zip");
@@ -281,7 +481,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
 
         result.Success.Should().BeFalse();
         result.ValidationFailures.Should().Be(1);
-        File.Exists(Path.Combine(extractDir, "AAPL/Trade/2026-01-03.jsonl")).Should().BeFalse();
+        File.Exists(Path.Combine(extractDir, "data/AAPL/Trade/2026-01-03.jsonl")).Should().BeFalse();
     }
 
     [Fact]
@@ -326,6 +526,31 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task ValidatePackageAsync_WhenCallerCancels_ThrowsInsteadOfReportingInvalidPackage()
+    {
+        // Arrange
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "AAPL", Price = 185.50m, Size = 100 }
+        });
+        var createResult = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "validate-cancel-test",
+            OutputDirectory = TestOutputDir
+        });
+        createResult.Success.Should().BeTrue();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        var validate = () => _packager.ValidatePackageAsync(createResult.PackagePath!, cts.Token);
+
+        // Assert: the package is valid, so "IsValid = false" would have been a wrong answer.
+        await validate.Should().ThrowAsync<OperationCanceledException>();
+        (await _packager.ValidatePackageAsync(createResult.PackagePath!)).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ValidatePackageAsync_WithNonExistentFile_ShouldFail()
     {
         // Arrange
@@ -367,6 +592,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
         contents.TotalFiles.Should().Be(1);
         contents.Symbols.Should().Contain("AAPL");
         contents.Files.Should().NotBeEmpty();
+        contents.PackageSizeBytes.Should().Be(new FileInfo(createResult.PackagePath!).Length);
     }
 
     [Fact]
@@ -634,7 +860,25 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
         await File.WriteAllTextAsync(fullPath, sb.ToString());
     }
 
-    private static async Task CreateTraversalPackageAsync(string packagePath)
+    [Theory]
+    [InlineData(".mdc/test.json")]
+    [InlineData("_wal/test.json")]
+    [InlineData("data/.mdc/test.json")]
+    [InlineData("data/../.mdc/test.json")]
+    [InlineData("data/..\\_wal/test.json")]
+    [InlineData("unknown/test.json")]
+    public async Task ImportPackageAsync_RefusesControlPathsEvenWhenDeclared(string path)
+    {
+        var package = Path.Combine(TestOutputDir, "control.zip");
+        var destination = Path.Combine(TestOutputDir, "control-import");
+        Directory.CreateDirectory(destination);
+        await CreateTraversalPackageAsync(package, path);
+        var result = await _packager.ImportPackageAsync(package, destination, validateChecksums: false);
+        result.Success.Should().BeFalse();
+        Directory.EnumerateFileSystemEntries(destination).Should().BeEmpty();
+    }
+
+    private static async Task CreateTraversalPackageAsync(string packagePath, string entryPath = "../escaped.txt")
     {
         var manifest = new PackageManifest
         {
@@ -645,7 +889,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
             {
                 new SupplementaryFileInfo
                 {
-                    Path = "../escaped.txt",
+                    Path = entryPath,
                     Type = "readme",
                     Description = "malicious"
                 }
@@ -661,7 +905,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
             await writer.WriteAsync(JsonSerializer.Serialize(manifest));
         }
 
-        var maliciousEntry = archive.CreateEntry("../escaped.txt");
+        var maliciousEntry = archive.CreateEntry(entryPath);
         await using (var maliciousStream = maliciousEntry.Open())
         await using (var writer = new StreamWriter(maliciousStream, Encoding.UTF8, 1024, leaveOpen: false))
         {
@@ -671,7 +915,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
 
     private static async Task CreateChecksumMismatchPackageAsync(string packagePath)
     {
-        const string filePath = "AAPL/Trade/2026-01-03.jsonl";
+        const string filePath = "data/AAPL/Trade/2026-01-03.jsonl";
         const string payload = "{\"symbol\":\"AAPL\",\"price\":185.50}\n";
 
         var manifest = new PackageManifest

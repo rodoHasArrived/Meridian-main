@@ -1,20 +1,20 @@
 using FluentAssertions;
 using Meridian.Contracts.Services;
 using Meridian.Platform.Scheduling;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Application.Services;
 
 public sealed class OperationalSchedulerTests
 {
-    private readonly Mock<IOperationalTradingCalendar> _calendarMock;
+    private readonly IOperationalTradingCalendar _calendarMock;
     private readonly OperationalScheduler _scheduler;
 
     public OperationalSchedulerTests()
     {
-        _calendarMock = new Mock<IOperationalTradingCalendar>();
-        _scheduler = new OperationalScheduler(_calendarMock.Object);
+        _calendarMock = Substitute.For<IOperationalTradingCalendar>();
+        _scheduler = new OperationalScheduler(_calendarMock);
     }
 
 
@@ -85,7 +85,7 @@ public sealed class OperationalSchedulerTests
     [Fact]
     public void IsWithinTradingHours_ShouldReturnFalse_WhenNotTradingDay()
     {
-        _calendarMock.Setup(c => c.IsTradingDay(It.IsAny<DateOnly>(), It.IsAny<string>()))
+        _calendarMock.IsTradingDay(Arg.Any<DateOnly>(), Arg.Any<string>())
             .Returns(false);
 
         _scheduler.IsWithinTradingHours.Should().BeFalse();
@@ -150,7 +150,7 @@ public sealed class OperationalSchedulerTests
     public async Task FindNextAvailableSlotAsync_Maintenance_ShouldFindNonTradingSlot()
     {
         // Set up a non-trading day (weekend)
-        _calendarMock.Setup(c => c.IsTradingDay(It.IsAny<DateOnly>(), It.IsAny<string>()))
+        _calendarMock.IsTradingDay(Arg.Any<DateOnly>(), Arg.Any<string>())
             .Returns(false);
 
         var slot = await _scheduler.FindNextAvailableSlotAsync(
@@ -164,7 +164,7 @@ public sealed class OperationalSchedulerTests
     [Fact]
     public void GetCurrentTradingSession_ShouldReturnNull_WhenNoSessionActive()
     {
-        _calendarMock.Setup(c => c.IsTradingDay(It.IsAny<DateOnly>(), It.IsAny<string>()))
+        _calendarMock.IsTradingDay(Arg.Any<DateOnly>(), Arg.Any<string>())
             .Returns(false);
 
         _scheduler.GetCurrentTradingSession().Should().BeNull();
@@ -176,9 +176,9 @@ public sealed class OperationalSchedulerTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var tomorrow = today.AddDays(1);
 
-        _calendarMock.Setup(c => c.IsTradingDay(today, "US")).Returns(false);
-        _calendarMock.Setup(c => c.GetNextTradingDay(today, "US")).Returns(tomorrow);
-        _calendarMock.Setup(c => c.GetTradingSessions(tomorrow, "US"))
+        _calendarMock.IsTradingDay(today, "US").Returns(false);
+        _calendarMock.GetNextTradingDay(today, "US").Returns(tomorrow);
+        _calendarMock.GetTradingSessions(tomorrow, "US")
             .Returns(new List<TradingSession>
             {
                 new("NYSE", "US", "Regular",
@@ -195,13 +195,13 @@ public sealed class OperationalSchedulerTests
     private void SetupTradingDay(bool isTrading)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        _calendarMock.Setup(c => c.IsTradingDay(today, It.IsAny<string>()))
+        _calendarMock.IsTradingDay(today, Arg.Any<string>())
             .Returns(isTrading);
 
         if (isTrading)
         {
             var now = DateTimeOffset.UtcNow;
-            _calendarMock.Setup(c => c.GetTradingSessions(today, It.IsAny<string>()))
+            _calendarMock.GetTradingSessions(today, Arg.Any<string>())
                 .Returns(new List<TradingSession>
                 {
                     new("NYSE", "US", "Regular",
@@ -211,7 +211,7 @@ public sealed class OperationalSchedulerTests
         }
         else
         {
-            _calendarMock.Setup(c => c.GetTradingSessions(today, It.IsAny<string>()))
+            _calendarMock.GetTradingSessions(today, Arg.Any<string>())
                 .Returns(new List<TradingSession>());
         }
     }

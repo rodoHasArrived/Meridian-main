@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using Meridian.Core.Config;
 using Meridian.Application.Config.Credentials;
+using Meridian.Application.ProviderRouting;
 using Meridian.DataIntegration.Credentials;
 using Meridian.DataIntegration.AccountingSystem;
 using Meridian.DataIntegration.Monitoring;
@@ -19,8 +20,10 @@ public sealed partial class ProviderConnectionLifecycleService
 {
     private const string AlpacaPaperTradingApiEndpoint = "https://paper-api.alpaca.markets/v2";
     private const string AlpacaLiveTradingApiEndpoint = "https://api.alpaca.markets/v2";
+    private const string ScopedVerificationUnavailable = "Connection-scoped live verification is not available for this provider.";
 
     private readonly IProviderCredentialStore _credentialStore;
+    private readonly IConnectionBrokerageSyncSource? _accountReaders;
     private readonly IProviderCredentialStore _rootCredentialStore;
     private readonly ConfigStore _configStore;
     private readonly IHttpClientFactory? _httpClientFactory;
@@ -28,6 +31,9 @@ public sealed partial class ProviderConnectionLifecycleService
     private readonly IProviderSetupRegistry _setupRegistry;
     private readonly ILogger<ProviderConnectionLifecycleService> _logger;
     private readonly ProviderCredentialScope? _ownershipScope;
+    private readonly Meridian.Application.ProviderRouting.ProviderCredentialOwnershipPolicy _ownershipPolicy;
+    private readonly Meridian.Application.ProviderRouting.ProviderRuntimeCredentialMutationGuard _mutationGuard;
+    private readonly (Guid SetupId, string Actor)? _templateSetup;
     private readonly ConcurrentDictionary<(string ProviderId, ProviderCredentialScope Scope), IAccountingSystemConnectionVerifier> _boundAccountingVerifiers = new();
 
     public ProviderConnectionLifecycleService(
@@ -37,28 +43,37 @@ public sealed partial class ProviderConnectionLifecycleService
         IHttpClientFactory? httpClientFactory = null,
         IEnumerable<IAccountingSystemProvider>? accountingSystemProviders = null,
         IProviderSetupRegistry? setupRegistry = null,
-        ProviderCredentialScope? ownershipScope = null)
+        ProviderCredentialScope? ownershipScope = null,
+        Meridian.Application.ProviderRouting.ProviderCredentialOwnershipPolicy? ownershipPolicy = null,
+        Meridian.Application.ProviderRouting.ProviderRuntimeCredentialMutationGuard? mutationGuard = null,
+        IConnectionBrokerageSyncSource? accountReaders = null)
     {
         ArgumentNullException.ThrowIfNull(credentialStore);
         _ownershipScope = ownershipScope;
+        _accountReaders = accountReaders;
+        _ownershipPolicy = ownershipPolicy ?? Meridian.Application.ProviderRouting.ProviderCredentialOwnershipPolicy.ForCurrentEnvironment();
         _rootCredentialStore = credentialStore;
         var selectedStore = ownershipScope is null ? credentialStore : new ScopedCredentialStore(
             credentialStore as IScopedProviderCredentialStore ?? throw new InvalidOperationException("Credential vault does not support scoped ownership."), ownershipScope);
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
-        _credentialStore = new OwnershipGuardedCredentialStore(selectedStore, AcquireOwnershipLeaseAsync);
+        _mutationGuard = mutationGuard ?? new(new Meridian.Application.UI.ConfigStore(configStore.ConfigPath), _ownershipPolicy);
+        _credentialStore = new OwnershipGuardedCredentialStore(selectedStore, AcquireOwnershipLeaseAsync, AcquireMutationOwnershipLeaseAsync,
+            providerId => _ownershipScope is null && _ownershipPolicy.ProhibitsLegacy(providerId));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _httpClientFactory = httpClientFactory;
         _accountingSystemProviders = accountingSystemProviders?.ToArray() ?? [];
         _setupRegistry = setupRegistry ?? new ProviderSetupRegistry(DefaultProviderSetupHandlers.Create());
     }
 
-    private ProviderConnectionLifecycleService(ProviderConnectionLifecycleService owner, ProviderCredentialScope scope)
+    private ProviderConnectionLifecycleService(ProviderConnectionLifecycleService owner, ProviderCredentialScope scope,
+        (Guid SetupId, string Actor)? templateSetup = null)
         : this(owner._rootCredentialStore, owner._configStore, owner._logger, owner._httpClientFactory,
-            owner._accountingSystemProviders, owner._setupRegistry, scope)
+            owner._accountingSystemProviders, owner._setupRegistry, scope, owner._ownershipPolicy, owner._mutationGuard, owner._accountReaders)
     {
         // ForConnection creates a lifecycle per request. Retain adapter instances across those
         // requests so each connection's refresh-token gate continues to serialize exchanges.
         _boundAccountingVerifiers = owner._boundAccountingVerifiers;
+        _templateSetup = templateSetup;
     }
 
     /// <summary>Binds the lifecycle to retained connection ownership after the HTTP boundary resolves its tenant.</summary>
@@ -91,6 +106,26 @@ public sealed partial class ProviderConnectionLifecycleService
             ExternalAccountId = connection.ExternalAccountId,
             Environment = connection.CredentialEnvironment
         };
+    }
+
+    /// <summary>
+    /// Lists the retained connections of one provider family that <paramref name="tenantId"/> owns
+    /// completely (unique id, external account and environment). Other tenants' connections,
+    /// unassigned connections and ambiguous duplicate ids are never returned.
+    /// </summary>
+    public IReadOnlyList<OwnedProviderConnection> GetOwnedConnectionsForTenant(string tenantId, string providerId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        var descriptor = RequireDescriptor(providerId);
+        return (ConfigStore.LoadConfig(_configStore.ConfigPath).ProviderConnections?.Connections ?? [])
+            .GroupBy(c => c.ConnectionId, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1).Select(group => group.Single())
+            .Where(c => string.Equals(c.TenantId, tenantId, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(c.ExternalAccountId) && !string.IsNullOrWhiteSpace(c.CredentialEnvironment) &&
+                string.Equals(ProviderCredentialCatalog.NormalizeProviderId(c.ProviderFamilyId), descriptor.ProviderId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(c => c.ConnectionId, StringComparer.OrdinalIgnoreCase)
+            .Select(c => new OwnedProviderConnection(c.ConnectionId, c.CredentialEnvironment!))
+            .ToArray();
     }
 
     private ProviderConnectionConfig RequireOwnedConnection(string connectionId, string tenantId)
@@ -188,6 +223,15 @@ public sealed partial class ProviderConnectionLifecycleService
         ArgumentNullException.ThrowIfNull(request);
         var descriptor = RequireDescriptor(providerId);
         var credentials = NormalizeCredentialFields(descriptor, request.Credentials ?? new Dictionary<string, string?>());
+        if (descriptor.SnapshotOnly)
+        {
+            if (_ownershipScope is null)
+                throw new ProviderCredentialOwnershipRequiredException();
+            if (!descriptor.RequiresCredentials || _ownershipScope.Environment != descriptor.DefaultEnvironment
+                || string.IsNullOrWhiteSpace(credentials.GetValueOrDefault("AccessToken"))
+                || descriptor.ProviderId == "schwab" && credentials.GetValueOrDefault("AccountCurrency") != "USD")
+                throw new ProviderCredentialValidationException(descriptor.ProviderId, []);
+        }
 
         await _credentialStore.SaveAsync(
             new ProviderCredentialSaveRequest(
@@ -207,6 +251,8 @@ public sealed partial class ProviderConnectionLifecycleService
         string? actor = null)
     {
         var descriptor = RequireDescriptor(providerId);
+        if (descriptor.SnapshotOnly)
+            return await VerifySnapshotAccountAsync(descriptor, actor, ct).ConfigureAwait(false);
         var read = await _credentialStore.ReadForProviderAsync(descriptor.ProviderId, ct).ConfigureAwait(false);
 
         if (!descriptor.RequiresCredentials)
@@ -231,7 +277,7 @@ public sealed partial class ProviderConnectionLifecycleService
                 ProviderVerificationStateDto.NotVerified,
                 ProviderContinuityHealthDto.Blocked,
                 LastVerifiedAt: null,
-                LastError: "Provider credentials are missing or incomplete.",
+                LastError: MissingCredentialsError,
                 ExternalAccountId: null,
                 Warnings: ["Add the required credential fields before verification."]);
         }
@@ -252,7 +298,7 @@ public sealed partial class ProviderConnectionLifecycleService
             if (accountingVerification is null)
                 return new ProviderCredentialVerificationResultDto(descriptor.ProviderId, false,
                     ProviderVerificationStateDto.NotVerified, ProviderContinuityHealthDto.Blocked, null,
-                    "Connection-scoped live verification is not available for this provider.", null,
+                    ScopedVerificationUnavailable, null,
                     ["Use a verifier bound to this retained connection before relying on these credentials."]);
         }
         else
@@ -356,7 +402,9 @@ public sealed partial class ProviderConnectionLifecycleService
 
         try
         {
-            using var client = _httpClientFactory?.CreateClient(nameof(ProviderConnectionLifecycleService)) ?? new HttpClient();
+            using var client = (_httpClientFactory ?? throw new InvalidOperationException(
+                "An HTTP client factory is required to verify a provider connection."))
+                .CreateClient(nameof(ProviderConnectionLifecycleService));
             using var request = new HttpRequestMessage(HttpMethod.Get, $"{AlpacaTradingApiEndpoint(environment)}/account");
             request.Headers.TryAddWithoutValidation("APCA-API-KEY-ID", keyId);
             request.Headers.TryAddWithoutValidation("APCA-API-SECRET-KEY", secretKey);
@@ -479,6 +527,14 @@ public sealed partial class ProviderConnectionLifecycleService
         ProviderCredentialStoreStatus status,
         ProviderMetrics? metrics)
     {
+        // A local gateway needs no vault entry. Only an explicit check can attest to its current session.
+        if (descriptor.SnapshotOnly)
+        {
+            metrics = null;
+            if (!descriptor.RequiresCredentials)
+                status = status with { VerificationState = ProviderVerificationStateDto.NotVerified };
+        }
+
         var health = ResolveHealth(status, metrics);
         var lastSuccessfulAt = status.LastSuccessfulAt ?? (metrics?.IsConnected == true ? metrics.Timestamp : null);
         var lastFailureAt = status.LastFailureAt ?? (metrics is { IsConnected: false, ConnectionFailures: > 0 } ? metrics.Timestamp : null);
@@ -505,7 +561,12 @@ public sealed partial class ProviderConnectionLifecycleService
             RecommendedAction: ResolveRecommendedAction(descriptor, status, health),
             ActionHref: descriptor.ResolvedActionHref,
             CredentialFields: setupDescriptor.AcceptedCredentialFields,
-            EnvironmentOptions: setupDescriptor.EnvironmentOptions);
+            EnvironmentOptions: setupDescriptor.EnvironmentOptions)
+        {
+            RotationDueAt = DateTimeOffset.TryParse(status.AuditMetadata.GetValueOrDefault("rotationDueAt"),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None,
+                out var rotationDueAt) ? rotationDueAt : null
+        };
     }
 
     private static ProviderContinuityHealthDto ResolveHealth(
@@ -545,6 +606,9 @@ public sealed partial class ProviderConnectionLifecycleService
         ProviderCredentialStoreStatus status,
         ProviderContinuityHealthDto health)
     {
+        if (descriptor is { SnapshotOnly: true, RequiresCredentials: false })
+            return descriptor.RecommendedActionWhenMissing;
+
         if (status.CredentialSource == ProviderCredentialSourceDto.Environment)
         {
             return "Migrate this legacy environment credential into the encrypted Meridian store.";
@@ -649,3 +713,6 @@ public sealed partial class ProviderConnectionLifecycleService
             => store.RecordScopedVerificationAsync(update, scope, ct);
     }
 }
+
+/// <summary>Identity of a retained connection one tenant owns; carries no credential material.</summary>
+public sealed record OwnedProviderConnection(string ConnectionId, string CredentialEnvironment);

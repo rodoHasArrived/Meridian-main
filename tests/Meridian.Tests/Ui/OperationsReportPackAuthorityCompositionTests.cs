@@ -7,7 +7,7 @@ using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -27,18 +27,18 @@ public sealed class OperationsReportPackAuthorityCompositionTests
         workstation.AddWorkstationSharedServices();
         IServiceCollection services = new ServiceCollection();
         services.Add(workstation.Single(descriptor => descriptor.ServiceType == typeof(IOperationsReportPackAuthority)));
-        var packages = new Mock<IAccountingReportPackageService>(MockBehavior.Strict);
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        var ownership = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        var journals = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
+        var packages = Substitute.For<IAccountingReportPackageService>();
+        var books = Substitute.For<ILedgerBookService>();
+        var ownership = Substitute.For<IFundProfileTenancyRegistry>();
+        var journals = Substitute.For<ILedgerJournalStore>();
         if (missing is not ("all" or "packages"))
-            services.AddSingleton(packages.Object);
+            services.AddSingleton(packages);
         if (missing is not ("all" or "books"))
-            services.AddSingleton(books.Object);
+            services.AddSingleton(books);
         if (missing is not ("all" or "ownership"))
-            services.AddSingleton(ownership.Object);
+            services.AddSingleton(ownership);
         if (missing is not ("all" or "journals"))
-            services.AddSingleton(journals.Object);
+            services.AddSingleton(journals);
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateOnBuild = true,
@@ -58,9 +58,9 @@ public sealed class OperationsReportPackAuthorityCompositionTests
         result.ReportPackId.Should().BeNull();
         result.EvidenceLinks.Should().BeEmpty();
         result.BlockingReason.Should().Contain("unavailable");
-        packages.VerifyNoOtherCalls();
-        books.VerifyNoOtherCalls();
-        ownership.VerifyNoOtherCalls();
-        journals.VerifyNoOtherCalls();
+        packages.ReceivedCalls().Should().BeEmpty();
+        books.ReceivedCalls().Should().BeEmpty();
+        ownership.ReceivedCalls().Should().BeEmpty();
+        journals.ReceivedCalls().Should().BeEmpty();
     }
 }

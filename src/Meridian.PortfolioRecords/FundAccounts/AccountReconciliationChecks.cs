@@ -24,6 +24,12 @@ internal static class AccountReconciliationChecks
         string.Equals(result.Status, StatusUnverified, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A break is a check where two independently sourced values were compared and disagreed.</summary>
+    /// <summary>Check categories whose variance is a cash amount (as opposed to a count).</summary>
+    internal static bool IsMonetaryCategory(string category) =>
+        string.Equals(category, "Cash", StringComparison.Ordinal) ||
+        string.Equals(category, "Continuity", StringComparison.Ordinal) ||
+        string.Equals(category, "SecuritiesValue", StringComparison.Ordinal);
+
     internal static bool IsBreak(AccountReconciliationResultDto result) =>
         !result.IsMatch && !IsUnverified(result);
 
@@ -111,7 +117,8 @@ internal static class AccountReconciliationChecks
         IReadOnlyList<AccountBalanceSnapshotDto> snapshots)
     {
         var runDerived = snapshots
-            .Where(static snapshot => !IsBrokerageSync(snapshot))
+            .Where(static snapshot => !IsBrokerageSync(snapshot) && !StatementBalanceSource.IsStatement(snapshot.Source)
+                && !ObservedBalanceSource.IsObserved(snapshot.Source))
             .OrderByDescending(static snapshot => snapshot.RecordedAt)
             .FirstOrDefault();
         var syncedSnapshots = snapshots.Where(IsBrokerageSync).ToArray();
@@ -144,6 +151,22 @@ internal static class AccountReconciliationChecks
 
     private static bool IsBrokerageSync(AccountBalanceSnapshotDto snapshot) =>
         snapshot.Source?.StartsWith("brokerage-sync:", StringComparison.OrdinalIgnoreCase) == true;
+
+    internal static (IReadOnlyList<CustodianPositionLineDto> Positions, IReadOnlyList<CustodianStatementBatchDto> Batches)
+        SelectCustodianState(Guid accountId, DateOnly date, IReadOnlyList<CustodianPositionLineDto> positions,
+            IReadOnlyList<CustodianStatementBatchDto> batches)
+    {
+        var fullStates = batches.Where(batch => batch.AccountId == accountId && batch.AsOfDate == date
+            && batch.Authority is { IsFullSnapshot: true }).ToArray();
+        if (fullStates.Length == 0)
+            return (positions, batches);
+        // Preserve legacy observation checks only where no canonical full state exists. Once a
+        // full state is declared, ambiguity, rejection or corrupt retained membership blocks the
+        // financial read instead of silently falling back to a union of historical observations.
+        var selected = CustodianHoldingSnapshotSelector.Select(accountId, date, null, fullStates, positions)
+            ?? throw new InvalidOperationException("Custodian reconciliation requires an accepted full statement for the exact date.");
+        return (selected.Lines, new[] { selected.Batch });
+    }
 
     /// <summary>
     /// Compares the custodian statement's declared line count (source A, batch header metadata
@@ -199,6 +222,28 @@ internal static class AccountReconciliationChecks
     }
 
     /// <summary>
+    /// Turns an operator's statement comparison into retained checks. The outcome comes from the two values,
+    /// so a caller can neither claim a match nor invent a break.
+    /// </summary>
+    internal static List<AccountReconciliationResultDto> BuildStatementTieOut(Guid runId, RecordStatementTieOutRequest request)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.RequestedBy);
+        if (request.Checks.Count == 0
+            || request.Checks.Any(static check => !StatementTieOut.IsTieOut(check.Label) || check.Tolerance < 0m)
+            || request.Checks.DistinctBy(static check => check.Label, StringComparer.OrdinalIgnoreCase).Count() != request.Checks.Count)
+            throw new ArgumentException("A statement check needs at least one uniquely named comparison.", nameof(request));
+
+        return request.Checks.Select(check =>
+        {
+            var variance = check.Recorded - check.Stated;
+            var matched = variance is { } difference && Math.Abs(difference) <= check.Tolerance;
+            return new AccountReconciliationResultDto(Guid.NewGuid(), runId, check.Label, matched, check.Category,
+                variance is null ? StatusUnverified : matched ? StatusMatched : StatusBreak,
+                check.Stated, check.Recorded, variance, check.Reason);
+        }).ToList();
+    }
+
+    /// <summary>
     /// Builds the run summary. A run is only "Matched" when at least one check ran and every
     /// check compared two independent values that agreed. Unverified checks demote the run to
     /// "Unverified" without counting as breaks; an empty run is likewise "Unverified" because
@@ -229,8 +274,11 @@ internal static class AccountReconciliationChecks
             TotalChecks: results.Count,
             TotalMatched: matched,
             TotalBreaks: breaks,
+            // A monetary total: only cash-denominated checks contribute. The position-count
+            // check's variance is a number of lines, and adding it to cash variances produced
+            // a figure in no unit at all.
             BreakAmountTotal: results
-                .Where(result => IsBreak(result) && result.Variance.HasValue)
+                .Where(result => IsBreak(result) && result.Variance.HasValue && IsMonetaryCategory(result.Category))
                 .Sum(static result => Math.Abs(result.Variance!.Value)),
             RequestedAt: now,
             CompletedAt: now,

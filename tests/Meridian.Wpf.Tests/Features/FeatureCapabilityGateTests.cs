@@ -21,6 +21,32 @@ public sealed class FeatureCapabilityGateTests
     }
 
     [Fact]
+    public void Constructor_WithCaseVariantOverrideKeys_KeepsTheFirstAndDoesNotThrow()
+    {
+        // Hand-edited configuration can hold keys that differ only by case. The gate shares the
+        // workstation API's normalization, so it keeps the first value instead of failing to build.
+        using var scope = CreateGate(new FeatureCapabilityOptions(new Dictionary<string, bool>(StringComparer.Ordinal)
+        {
+            ["desktop.test.optional"] = false,
+            ["DESKTOP.TEST.OPTIONAL"] = true
+        }));
+
+        scope.Gate.IsEnabled("desktop.test.optional").Should().BeFalse();
+        scope.Gate.IsEnabled(" Desktop.Test.Optional ").Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsEnabled_PermanentCapabilityConfiguredOff_StaysEnabled()
+    {
+        using var scope = CreateGate(new FeatureCapabilityOptions(new Dictionary<string, bool>
+        {
+            ["desktop.test.required"] = false
+        }));
+
+        scope.Gate.IsEnabled("desktop.test.required").Should().BeTrue();
+    }
+
+    [Fact]
     public void SetEnabled_ShouldPersistOverrideRoundTrip()
     {
         using var scope = CreateGate();
@@ -51,6 +77,54 @@ public sealed class FeatureCapabilityGateTests
 
         observer.Events.Should().ContainSingle().Which.Should().Be(
             new CapabilityChangedEvent("desktop.test.optional", false));
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_ShouldPersistOverrideAndDeliverChangeNotification()
+    {
+        using var scope = CreateGate();
+        var observer = new RecordingObserver();
+        using var subscription = scope.Gate.Changes.Subscribe(observer);
+
+        await scope.Gate.SetEnabledAsync("desktop.test.optional", false);
+
+        scope.Gate.IsEnabled("desktop.test.optional").Should().BeFalse();
+        ConfigStore.LoadConfig(scope.ConfigPath).FeatureCapabilities!.Overrides.Should()
+            .ContainKey("desktop.test.optional")
+            .WhoseValue.Should().BeFalse();
+        observer.Events.Should().ContainSingle().Which.Should().Be(
+            new CapabilityChangedEvent("desktop.test.optional", false));
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_AppliesTheOverrideInMemoryBeforeTheSaveCompletes()
+    {
+        using var scope = CreateGate();
+
+        var pending = scope.Gate.SetEnabledAsync("desktop.test.optional", false);
+
+        // The toggle must read back immediately, without waiting for the configuration file.
+        scope.Gate.IsEnabled("desktop.test.optional").Should().BeFalse();
+        await pending;
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_RapidToggles_LeaveTheLastValueOnDisk()
+    {
+        using var scope = CreateGate();
+
+        var saves = new List<Task>();
+        for (var i = 0; i < 20; i++)
+        {
+            saves.Add(scope.Gate.SetEnabledAsync("desktop.test.optional", i % 2 == 0));
+        }
+
+        await Task.WhenAll(saves);
+
+        // The last call (i = 19) disables it; an out-of-order save must not leave "enabled" behind.
+        scope.Gate.IsEnabled("desktop.test.optional").Should().BeFalse();
+        ConfigStore.LoadConfig(scope.ConfigPath).FeatureCapabilities!.Overrides["desktop.test.optional"]
+            .Should().BeFalse();
     }
 
     private static GateScope CreateGate(

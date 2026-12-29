@@ -40,13 +40,27 @@ adapters:
     the configured plan.
   - Unit and fixture evidence does not establish live execution acceptance; brokerage use remains subject to shared
     execution governance.
+  - Paper-environment REST evidence exists for brokerage orders, recovery, portfolio synchronization, symbol search,
+    option contract discovery and the activity statement, and market-data REST evidence for option chain snapshots
+    and quotes. The trade-update stream, market-data streaming and the live environment remain live-untested.
+  - Option chain snapshots and quotes depend on the underlying's latest trade; when the market-data API has none
+    for the underlying, no chain or quote is produced.
+  - The order manager classifies every Alpaca route, paper included, as live routing; a paper order needs the same
+    brokerage configuration, run id and readiness approval as a live one.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
   degradation: Missing credentials prevent credential-gated backfill/search activation. Asset-stream routing fails
     closed when the requested feed has no usable entitlement; diagnostics preserve the selected feed and entitlement.
     REST and trade-update errors remain observable. Corporate-action HTTP failures and non-cancellation exceptions
     are logged and return empty action collections; empty results must not be treated as verified absence of actions.
-    Cancellation propagates. Streaming readiness waits for authentication and full subscription acknowledgments;
+    Corporate-action ingest reads the fetch outcome instead, which reports missing credentials or a failed first
+    page as unavailable and a failed later page, repeated page token or page-limit overrun as incomplete. Malformed
+    populations and partial HTTP responses are refused; ingest records noncomplete outcomes as errors and withholds
+    their observations. The adapter remains review-only.
+    Cancellation propagates. Option contract discovery and chain snapshots return nothing rather than a partial
+    chain when a page fails or paging does not terminate. Asset search and contract discovery follow the selected
+    credential record's Trading API host, then ALPACA_TRADING_ENVIRONMENT; with neither, a paper key ID goes to
+    paper and anything else stays on the live host. Streaming readiness waits for authentication and full subscription acknowledgments;
     rejected or timed-out subscription changes invalidate readiness, while transient control errors remain retryable.
     Automatic correction/cancel channels are limited to requested trades; permanent request errors stop retries.
     Final subscription-reference removal sends an explicit upstream unsubscribe.
@@ -58,6 +72,24 @@ adapters:
   - path: src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaProviderModule.cs
     symbol: AlpacaProviderModule
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderStreamingCertificationTests.cs
+    symbol: ProviderStreamingCertificationTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaOptionsSimulationTests.cs
+    symbol: AlpacaOptionsSimulationTests
+    kind: test
+  - path: tests/Meridian.Execution.Tests/ProviderSimulationRecoveryTests.cs
+    symbol: ProviderSimulationRecoveryTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaBrokerageGatewayTests.WireMock.cs
+    symbol: AlpacaBrokerageGatewayTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaCorporateActionProviderTests.WireMock.cs
+    symbol: AlpacaCorporateActionProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs
+    symbol: ProviderAdmissionCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/AlpacaConnectionReadinessTests.cs
     symbol: AlpacaConnectionReadinessTests
     kind: test
@@ -79,9 +111,21 @@ adapters:
   - path: tests/Meridian.Tests/Infrastructure/Providers/AlpacaBrokerageGatewayTests.cs
     symbol: AlpacaBrokerageGatewayTests
     kind: test
-  - path: src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaOptionsChainProvider.cs
-    symbol: AlpacaOptionsChainProvider
-    kind: source
+  - path: tests/Meridian.Tests/Infrastructure/Providers/AlpacaOptionsChainProviderTests.cs
+    symbol: AlpacaOptionsChainProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Integration/AlpacaPaperSandboxTests.cs
+    symbol: AlpacaPaperSandboxTests
+    kind: test
+  - path: tests/Meridian.Tests/Integration/AlpacaPaperSandboxReferenceDataTests.cs
+    symbol: AlpacaPaperSandboxReferenceDataTests
+    kind: test
+  - path: tests/Meridian.Tests/Integration/AlpacaPaperSandboxOrderLifecycleTests.cs
+    symbol: AlpacaPaperSandboxOrderLifecycleTests
+    kind: test
+  - path: tests/Meridian.Tests/Integration/AlpacaOptionsMarketDataSandboxTests.cs
+    symbol: AlpacaOptionsMarketDataSandboxTests
+    kind: test
   owner: Data Confidence and Validation
   next_action: Retain account/feed-specific paper and live evidence and obtain operator acceptance before promoting
     operational readiness.
@@ -120,10 +164,13 @@ adapters:
   - Provider Note/Information payloads can represent quota exhaustion even when HTTP succeeds.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
-  degradation: Absent credentials or absent opt-in skip historical/search construction. Missing direct-call credentials
-    fail; quota responses become RateLimitException. Corporate-action fetches distinguish rate limits from empty/failure
-    results and propagate cancellation. Missing credentials and non-rate-limit fetch failures can return empty action
-    collections; an empty collection is not verified absence of actions.
+  degradation: >-
+    Absent credentials or absent opt-in skip historical/search construction. Missing direct-call credentials
+    fail; historical quota responses become RateLimitException. Corporate-action FetchWithOutcomeAsync
+    distinguishes complete supported adjusted-daily coverage from missing credentials, HTTP or provider
+    refusals, quota exhaustion, malformed responses or records, and internal timeouts. Its legacy FetchAsync
+    collection preserves typed rate-limit exceptions but cannot establish coverage. Caller cancellation
+    propagates, and observations remain review-only.
   registration:
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs
     symbol: ProviderCapabilityDescriptorCatalog
@@ -202,6 +249,47 @@ adapters:
     kind: test
   owner: Data Confidence and Validation
   next_action: Keep descriptor factories, identity aliases and contract/folder tests aligned when adding adapters.
+- folder: Ecb
+  provider_id: null
+  aliases: []
+  state: partial
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: None; the publisher's public reference-rate service needs no account or key.
+    optional_sdk: None; implemented using the repository HTTP client and shared .NET contracts.
+  risks:
+  - Reference fixings are set once per TARGET business day and are not tradable or accounting rates until an operator approves them.
+  - Exercised against synthetic responses only; the publisher's format can change without notice.
+  degradation: A response with a wrong series, a duplicate date or a malformed value is rejected whole. A date the
+    publisher did not fix is absent and never carried forward. A failed read surfaces as a conflict and records nothing.
+  registration:
+  - path: src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs
+    symbol: ReferenceRateServiceRegistration
+  evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs
+    symbol: PublicReferenceRateSourceTests
+    kind: test
+  - path: src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs
+    symbol: EcbReferenceFxSource
+    kind: source
+  owner: Data Confidence and Validation
+  next_action: Retain raw publisher responses as evidence and decide which approved rate set treasury conversion uses.
 - folder: Edgar
   provider_id: edgar
   aliases:
@@ -243,6 +331,9 @@ adapters:
   - path: src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs
     symbol: StorageFeatureRegistration
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AggregateProviderCertificationTests.cs
+    symbol: AggregateProviderCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/EdgarSymbolSearchProviderTests.cs
     symbol: EdgarSymbolSearchProviderTests
     kind: test
@@ -255,6 +346,61 @@ adapters:
   owner: Data Confidence and Validation
   next_action: Retain current SEC discovery and ingestion evidence, including source refresh behavior and deployment
     User-Agent policy.
+- folder: Declarative
+  provider_id: null
+  aliases: []
+  state: experimental
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: Each configured instance names a secret reference resolved at activation (default
+      MERIDIAN_CONNECTOR_SECRET__<REFERENCE>); definitions never contain credentials.
+    optional_sdk: None; definitions are data executed by the shared HTTP provider base.
+  risks:
+  - Each instance's financial meaning is only as accurate as its declared price basis, currency and timestamp semantics.
+  - Schema version 1 covers daily historical bars, cash dividends and splits, and reference exchange-rate fixings over REST.
+  - Exchange-rate fixings retain the configuration revision but no acquisition receipt, so instance health does not cover them.
+  - Vendor terms, entitlements and quotas must be checked by the operator for each configured instance.
+  degradation: Rows with missing, non-numeric, inconsistent, foreign-instrument or foreign-currency values are rejected
+    with reason codes rather than coerced; a non-empty response with no admissible row fails so composite routing tries
+    another provider. Requests are host-confined, never follow redirects and are bounded by timeout, size, page,
+    budget and concurrency limits.
+  registration:
+  - path: src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs
+    symbol: ProviderFactory
+  - path: src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs
+    symbol: DeclarativeConnectorRuntime
+  evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeHistoricalDataProviderTests.cs
+    symbol: DeclarativeHistoricalDataProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorRegistrationTests.cs
+    symbol: DeclarativeConnectorRegistrationTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorDocumentTests.cs
+    symbol: DeclarativeConnectorDocumentTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeFxFixingsTests.cs
+    symbol: DeclarativeFxFixingsTests
+    kind: test
+  owner: Data Confidence and Validation
+  next_action: Add interest-rate fixings and fixing receipts, then converge with ProviderIntegrationManifest
+    templates and connection activation.
 - folder: Failover
   provider_id: null
   aliases: []
@@ -331,10 +477,14 @@ adapters:
     discovery.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
-  degradation: Credential-gated construction skips missing keys; direct history calls reject missing keys. Rate
-    limits are surfaced by the shared HTTP boundary; unavailable or malformed provider data does not become fabricated
-    bars. Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty action collections;
-    empty results must not be treated as verified absence of actions. Cancellation propagates.
+  degradation: >-
+    Credential-gated construction skips missing keys; direct history calls reject missing keys. Rate limits
+    are surfaced by the shared HTTP boundary; unavailable or malformed provider data does not become
+    fabricated bars. Corporate-action FetchWithOutcomeAsync separates complete, failed and partial
+    dividend/split endpoint coverage, retaining usable observations alongside failure evidence when one
+    endpoint fails. Missing credentials, authorization or quota refusals, invalid responses or records, and
+    internal timeouts cannot imply absence of actions. The legacy collection cannot establish coverage. Caller
+    cancellation propagates, and observations remain review-only.
   registration:
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs
     symbol: ProviderCapabilityDescriptorCatalog
@@ -381,6 +531,13 @@ adapters:
   - Local historical/search pacing is 120 requests/minute.
   - Economic series are not exchange-traded price bars; release timing, revisions and missing observations require
     downstream interpretation.
+  - Batch N introduces native-level vintage research and immutable scoped receipts bound to an owned runtime credential
+    generation. Legacy synthetic bars are not point-in-time evidence; vintage dates are not publication timestamps or
+    contractual fixing authority.
+  - Incomplete economic admissions disqualify existing universe and signal scans. Composed research artifacts remain
+    ineligible for paper or live activation.
+  - Historical metadata changes and unsupported transformations are refused. Live conformance and regression execution
+    for the Batch N candidate remain outstanding.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
   degradation: Absent opt-in or credentials prevents factory activation; direct history calls reject missing keys.
@@ -392,15 +549,27 @@ adapters:
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs
     symbol: ProviderFactory
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs
+    symbol: ProviderAdmissionCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs
     symbol: FredHistoricalDataProviderTests
     kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/FredSymbolSearchProviderTests.cs
     symbol: FredSymbolSearchProviderTests
     kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/FredEconomicDatasetTests.cs
+    symbol: FredEconomicDatasetTests
+    kind: test
+  - path: tests/Meridian.Tests/Storage/FredEconomicDatasetStoreTests.cs
+    symbol: FredEconomicDatasetStoreTests
+    kind: test
+  - path: tests/Meridian.Backtesting.Tests/ComposedStrategyEconomicInputsTests.cs
+    symbol: ComposedStrategyEconomicInputsTests
+    kind: test
   owner: Data Confidence and Validation
-  next_action: Retain configured-series evidence including observation gaps and revision interpretation before operational
-    use.
+  next_action: Validate Batch N fixtures, live vintage response semantics, owned connector revision enforcement,
+    native desktop research, discovery qualification and complete generated outputs before operational use.
 - folder: InteractiveBrokers
   provider_id: ibkr
   aliases:
@@ -429,9 +598,11 @@ adapters:
   requirements:
     credentials: Authenticated TWS or IB Gateway session, configured host/port/client ID, account access and relevant
       market-data subscriptions; Flex reconciliation has separate credentials and identity.
+      The separate ibkr-web comparison requires a trusted local Client Portal Gateway and an explicit host assignment.
     optional_sdk: Official IBApi DLL/project for real TWS/Gateway connectivity with EnableIbApiVendor=true; EnableIbApiSmoke=true
       provides local-stub compile and reconnect verification, not the vendor runtime.
   risks:
+  - Client Portal requires manual sign-in. Its account reader cannot supply TWS trading readiness or order recovery.
   - Historical pacing is 60 requests/10 minutes with 15-second minimum spacing in the guidance surface.
   - Vendor version, local socket reachability, account permissions and live/frozen/delayed entitlements determine
     usable runtime behavior.
@@ -445,7 +616,15 @@ adapters:
     symbol: ProviderCapabilityDescriptorCatalog
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.Runtime.cs
     symbol: ProviderFactory
+  - path: src/Meridian/HostedConnectionBrokerageSyncSource.cs
+    symbol: HostedConnectionBrokerageSyncSource
   evidence:
+  - path: src/Meridian.Infrastructure/Adapters/InteractiveBrokers/ClientPortalSnapshotReader.cs
+    symbol: ClientPortalSnapshotReader
+    kind: source
+  - path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs
+    symbol: HostedSnapshotBrokerageTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/IBMarketDataClientContractTests.cs
     symbol: IBMarketDataClientContractTests
     kind: test
@@ -503,10 +682,13 @@ adapters:
     for the selected database.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
-  degradation: Limited history can be constructed without a key; search is skipped without credentials. Search preserves
-    exact dataset codes to avoid ticker ambiguity. Dataset dividend/split extraction does not imply coverage beyond
-    the selected dataset. Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty
-    action collections; empty results must not be treated as verified absence of actions. Cancellation propagates.
+  degradation: >-
+    Limited history can be constructed without a key; search is skipped without credentials. Search preserves
+    exact dataset codes to avoid ticker ambiguity. Dataset dividend/split extraction does not imply coverage
+    beyond the selected dataset. Corporate-action FetchWithOutcomeAsync distinguishes complete supported
+    dataset coverage from HTTP refusals, malformed datasets or rows, missing action columns, and internal
+    timeouts. The optional-key policy is unchanged; neither a failed fetch nor the legacy collection
+    establishes absence of actions. Caller cancellation propagates, and observations remain review-only.
   registration:
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs
     symbol: ProviderCapabilityDescriptorCatalog
@@ -525,6 +707,95 @@ adapters:
   owner: Data Confidence and Validation
   next_action: Select and verify a current entitled dataset and retain freshness/coverage evidence before operational
     acceptance.
+- folder: NasdaqTrader
+  provider_id: null
+  aliases: []
+  state: partial
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: No credentials; the public symbol-directory files are downloaded over HTTPS.
+    optional_sdk: None; implemented using the repository HTTP client and shared .NET contracts.
+  risks:
+  - Instrument kind is classified from the directory security name; results are proposals for Security Master review,
+    not prospectus terms.
+  - The directories are reference data only; preferred-share quotes and trades still require an equity market-data
+    provider.
+  degradation: A non-success response or a file without its File Creation Time trailer fails the run before any write,
+    so a truncated listing universe is never ingested. Already-mastered securities are skipped and per-row failures are
+    reported without stopping the run.
+  registration:
+  - path: src/Meridian.Application/Commands/SecurityMasterCommands.cs
+    symbol: SecurityMasterCommands
+  evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/NasdaqTraderSecurityMasterIngestProviderTests.cs
+    symbol: NasdaqTraderSecurityMasterIngestProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/SecurityMaster/NasdaqTraderIngestCreateValidationTests.cs
+    symbol: NasdaqTraderIngestCreateValidationTests
+    kind: test
+  - path: src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs
+    symbol: NasdaqTraderSecurityMasterIngestProvider
+    kind: source
+  owner: Data Confidence and Validation
+  next_action: Review classifier accuracy against each directory refresh and add a scheduled ingest once preferred
+    coverage is confirmed.
+- folder: NewYorkFed
+  provider_id: null
+  aliases: []
+  state: partial
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: None; the publisher's public reference-rate service needs no account or key.
+    optional_sdk: None; implemented using the repository HTTP client and shared .NET contracts.
+  risks:
+  - Rates are published the business day after the day they apply to; implements the typed rate observation contract only, not market-data capability contracts.
+  - Exercised against synthetic responses only; the publisher's format can change without notice.
+  degradation: A response with a wrong series, a duplicate date or a malformed value is rejected whole. A date the
+    publisher did not fix is absent and never carried forward. A failed read surfaces as a conflict and records nothing.
+  registration:
+  - path: src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs
+    symbol: ReferenceRateServiceRegistration
+  evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs
+    symbol: PublicReferenceRateSourceTests
+    kind: test
+  - path: src/Meridian.Infrastructure/Adapters/NewYorkFed/NewYorkFedReferenceRateProvider.cs
+    symbol: NewYorkFedReferenceRateProvider
+    kind: source
+  owner: Data Confidence and Validation
+  next_action: Retain raw publisher responses as evidence and surface resets whose fixing is still unrecorded.
 - folder: NYSE
   provider_id: nyse
   aliases:
@@ -625,6 +896,9 @@ adapters:
   - path: src/Meridian.Application/Composition/Features/SymbolManagementFeatureRegistration.cs
     symbol: SymbolManagementFeatureRegistration
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/FinancialConnectivitySimulationTests.cs
+    symbol: FinancialConnectivitySimulationTests
+    kind: test
   - path: tests/Meridian.Tests/SymbolSearch/OpenFigiClientTests.cs
     symbol: OpenFigiClientTests
     kind: test
@@ -671,11 +945,15 @@ adapters:
     before operation.
   degradation: Transport rejects unsuccessful HTTP responses and empty response bodies. Workstation services resolve
     required credentials and keep access tokens out of connection metadata; transfers remain governed by environment
-    and enablement checks.
+    and enablement checks. Balance refresh requires one current-balance observation per linked account,
+    with retained account/entity identity and matching currency; unavailable values are not zero or USD.
   registration:
   - path: src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs
     symbol: WorkstationServiceCollectionExtensions
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/FinancialConnectivitySimulationTests.cs
+    symbol: FinancialConnectivitySimulationTests
+    kind: test
   - path: tests/Meridian.Tests/Ui/PlaidWorkstationServiceTests.cs
     symbol: PlaidWorkstationServiceTests
     kind: test
@@ -722,7 +1000,7 @@ adapters:
     optional_sdk: None; implemented using the repository HTTP/WebSocket and shared .NET contracts.
   risks:
   - Historical local pacing defaults to 5 requests/minute; real-time/options availability is entitlement-dependent.
-  - Streaming supports equities/options; broader historical Forex/Crypto/Index coverage does not imply stream support.
+  - Historical aggregate admission covers US stocks. Intraday evidence is available through the direct adapter only.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
   degradation: Missing keys prevent credential-gated factory activation and direct history calls fail. Authentication/rate-limit
@@ -738,6 +1016,18 @@ adapters:
   - path: src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs
     symbol: StorageFeatureRegistration
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/CrossProviderSimulationTests.Closure.cs
+    symbol: CrossProviderSimulationTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs
+    symbol: PolygonAggregateIntegrityTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonOptionsChainProviderTests.WireMock.cs
+    symbol: PolygonOptionsChainProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderSimulationContractTests.cs
+    symbol: ProviderSimulationContractTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/PolygonTimestampIntegrityTests.cs
     symbol: PolygonTimestampIntegrityTests
     kind: test
@@ -834,6 +1124,92 @@ adapters:
   owner: Data Confidence and Validation
   next_action: Keep experimental opt-in posture and retain token/endpoint, options and brokerage reconciliation
     evidence before any promotion.
+- folder: Schwab
+  provider_id: null
+  aliases: []
+  state: experimental
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: Externally managed Trader API OAuth access token on the schwab connection for one confirmed USD account.
+    optional_sdk: None. Meridian reads balances and equity positions over HTTPS for comparison.
+  risks:
+  - The operator confirms USD because Schwab can omit currency. A conflicting currency blocks the read.
+  - Access and data quality depend on the external grant. Synthetic tests do not establish live access.
+  degradation: A failed read keeps the original date on retained amounts. No order gateway or alternate login is used.
+  registration:
+  - path: src/Meridian/HostedConnectionBrokerageSyncSource.cs
+    symbol: HostedConnectionBrokerageSyncSource
+  evidence:
+  - path: src/Meridian.Infrastructure/Adapters/Schwab/SchwabSnapshotReader.cs
+    symbol: SchwabSnapshotReader
+    kind: source
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Brokerage/BrokerageSnapshotReaderTests.cs
+    symbol: BrokerageSnapshotReaderTests
+    kind: test
+  - path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs
+    symbol: HostedSnapshotBrokerageTests
+    kind: test
+  owner: Brokerage account sync
+  next_action: Validate account identity, denomination and token expiry with authorized read access.
+- folder: SnapTrade
+  provider_id: null
+  aliases: []
+  state: experimental
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: Externally managed OAuth token with read access on the snaptrade connection.
+    optional_sdk: None. Meridian reads balances and equity positions over HTTPS for comparison.
+  risks:
+  - Broker data can be delayed. The older balance or position date determines comparison freshness.
+  - Access and data quality depend on the external grant. Synthetic tests do not establish live access.
+  degradation: A failed read keeps the original date on retained amounts. No order gateway or alternate login is used.
+  registration:
+  - path: src/Meridian/HostedConnectionBrokerageSyncSource.cs
+    symbol: HostedConnectionBrokerageSyncSource
+  evidence:
+  - path: src/Meridian.Infrastructure/Adapters/SnapTrade/SnapTradeSnapshotReader.cs
+    symbol: SnapTradeSnapshotReader
+    kind: source
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Brokerage/BrokerageSnapshotReaderTests.cs
+    symbol: BrokerageSnapshotReaderTests
+    kind: test
+  - path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs
+    symbol: HostedSnapshotBrokerageTests
+    kind: test
+  owner: Brokerage account sync
+  next_action: Validate read consent, account discovery and freshness against an authorized brokerage connection.
 - folder: Stooq
   provider_id: stooq
   aliases: []
@@ -1011,10 +1387,13 @@ adapters:
   - Adjusted-EOD dividend/split coverage and endpoint availability are vendor-dependent.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
-  degradation: Missing tokens skip credential-gated construction and direct history calls reject missing tokens.
-    Search skips malformed or inactive rows, filters client-side, and preserves shared error/rate-limit handling.
-    Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty action collections;
-    empty results must not be treated as verified absence of actions. Cancellation propagates.
+  degradation: >-
+    Missing tokens skip credential-gated construction and direct history calls reject missing tokens. Search
+    skips malformed or inactive rows, filters client-side, and preserves shared error/rate-limit handling.
+    Corporate-action FetchWithOutcomeAsync distinguishes complete supported adjusted-EOD coverage from missing
+    credentials, HTTP refusals, malformed responses or records, and internal timeouts. Partial results retain
+    usable observations and explicit failure evidence; the legacy collection cannot establish coverage. Caller
+    cancellation propagates, and observations remain review-only.
   registration:
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs
     symbol: ProviderCapabilityDescriptorCatalog
@@ -1158,10 +1537,16 @@ adapters:
   - Corporate-action entitlement is separate from basic history/search; symbol filters are applied client-side.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
-  degradation: Missing credentials skip history/search construction. Vendor status/error payloads are handled explicitly;
-    paid endpoint refusal cannot establish absence of corporate actions. Corporate-action failures remain logged
-    and cancellation propagates. Corporate-action HTTP failures and non-cancellation exceptions are logged and return
-    empty action collections; empty results must not be treated as verified absence of actions. Cancellation propagates.
+  degradation: >-
+    Missing credentials skip history/search construction. Daily history classifies HTTP-200 vendor error
+    payloads into credential or entitlement refusal, structured quota failure, supported no-data or unknown-
+    symbol outcomes, and other provider failures. Long date ranges use bounded overlapping daily windows,
+    merge identical boundary observations and reject conflicts; no collected history is returned if a later
+    window fails. Corporate-action FetchWithOutcomeAsync separates complete, failed and partial dividend/split
+    endpoint coverage, retaining usable observations alongside failure evidence. Missing credentials, paid-
+    endpoint refusals, quota errors, malformed responses or records, and internal timeouts cannot establish
+    absence of actions; the legacy collection cannot establish coverage. Caller cancellation propagates, and
+    observations remain review-only.
   registration:
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs
     symbol: ProviderCapabilityDescriptorCatalog

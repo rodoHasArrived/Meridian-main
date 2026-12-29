@@ -79,13 +79,25 @@ public sealed record AuditEvent(
     string Hash,
     string? PreviousHash);
 
+/// <summary>One page of the audit chain in append order.</summary>
+/// <param name="Events">The events on this page.</param>
+/// <param name="TotalCount">Events retained when the page was read.</param>
+/// <param name="NextAfter">Position to request next, or null when the page reached the end.</param>
+public sealed record AuditEventPage(IReadOnlyList<AuditEvent> Events, int TotalCount, int? NextAfter);
+
 public enum AccessReviewOutcome
 {
     NoActionRequired,
     RemediationApplied,
     RemediationPartiallyApplied,
     RemediationFailed,
-    VerificationFailed
+    VerificationFailed,
+
+    /// <summary>
+    /// Retained before the roles were changed. It stays the listed outcome only when the final result
+    /// could not be retained; the identity audit holds that result under the same review ID.
+    /// </summary>
+    RemediationStarted
 }
 
 public sealed record AccessReviewAssessment(

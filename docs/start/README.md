@@ -2,10 +2,27 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-31
+**Reviewed:** 2026-12-17
+
+This update reviewed entry paths and prerequisites.
 
 Use this page for the fastest safe orientation in a fresh Meridian checkout. Run commands from the
 repository root unless a command says otherwise.
+
+## Before You Interpret a Result
+
+There are four separate states for a Meridian capability:
+
+| State | What it establishes |
+| --- | --- |
+| **Source-present** | A project, contract, route or adapter exists in the checkout. It does not establish end-user completeness. |
+| **Locally verified** | A bounded test, build or synthetic workflow passed. It does not establish live vendor, operator or production behavior. |
+| **Accepted** | Recorded evidence and the relevant review requirements agree for a bounded workflow; independent or operator acceptance may still be separate. |
+| **Production-ready** | The release tracker, same-commit packaging evidence and hosted required checks agree. See [current readiness](../product/implementation-todo-list.md). |
+
+Use [Common Workflows](common-workflows.md) for task steps, [Validation and Evidence](../testing/validation-evidence-map.md)
+for what checks prove, and [Provider validation](../reference/provider-validation-matrix.md) before
+interpreting vendor or broker evidence.
 
 ## What Meridian Is
 
@@ -24,6 +41,28 @@ The active user-facing surfaces are:
 
 For the current product framing and capability thesis, use the [Meridian Design Document](../product/meridian-design-document.md) before planning changes.
 
+For a first check without a provider or browser bundle, build the host and
+[preview two synthetic daily bars](common-workflows.md#preview-a-synthetic-file-without-a-provider).
+For an interactive evaluation, use the seeded workspace below. A seeded run is suitable for
+[learning how to inspect evidence](../operators/strategy-run-evidence.md). It cannot certify
+broker execution or a posted financial account.
+
+## Choose an environment
+
+| Goal | Path | What to prepare |
+| --- | --- | --- |
+| Evaluate workflows with isolated synthetic data | [Seeded demo](#see-it-working-one-command-demo) | .NET and a browser bundle built from the same checkout. |
+| Develop the browser without a host | [Fixture-only browser development](../engineering/web-development.md) | Node.js, npm and Python. |
+| Develop the browser with the API or run the collector locally | [Local launch choices](#choose-a-launch-path) | .NET, plus the dependencies for the chosen mode and any explicit persistence profile. |
+| Develop the Windows desktop | [WPF development shell](#choose-a-launch-path) | Windows, .NET and PowerShell 7. |
+| Prepare an installed workstation | [Windows installer](../operators/browser-workstation-installer.md) and [operator preflight](../operators/preflight-checklist.md) | The intended installation, its PostgreSQL posture and a scoped operator session. |
+
+[ADR-019](../adr/019-production-support-matrix-and-deployment-posture.md) declares the Windows 11 x64
+first-release envelope. The [readiness tracker](../product/implementation-todo-list.md) owns
+certification status. Use [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) for
+the supervised host and database lifecycle and [Failover and Recovery](../operators/failover-and-recovery.md)
+for coordinated backup, restore and recovery receipts.
+
 ## Prerequisites
 
 - .NET SDK pinned by [global.json](../../global.json)
@@ -37,8 +76,10 @@ For the current product framing and capability thesis, use the [Meridian Design 
   for Make recipes, or use the direct PowerShell commands below.
 - Optional: one configured data provider for live or credentialed historical data.
 
-Install only the tools needed for your task: the tracked workstation demo needs .NET but no
-Node.js; fixture-only browser development needs Node.js and npm but no .NET or database.
+Install only the tools needed for your task. A source checkout needs Node.js, npm and Python to
+build the workstation assets once before the .NET demo can display its browser UI; alternatively,
+restore the browser CI artifact produced for the same commit. A published installation carries
+its assets. Fixture-only browser development needs Node.js, npm and Python but no .NET or database.
 Backend-connected browser development needs both .NET and Node.js. The dev container supplies
 PostgreSQL 16; database-backed integration checks use the version specified by their lane.
 The database-less demo does not need PostgreSQL.
@@ -67,7 +108,9 @@ dotnet build Meridian.WebWorkstation.slnf -c Debug --no-restore -p:EnableWindows
 ```
 
 These commands work in PowerShell or Bash from the repository root. They restore the solution
-and build the browser host and its dependencies. Choose a launch path below after the build.
+and build the browser host and its dependencies. Direct .NET builds do not implicitly invoke Node
+or generate browser assets. Prepare the [workstation bundle](#the-workstation-bundle-the-demo-serves)
+before launching its UI. Choose a launch path below after the build.
 For a first evaluation with no provider configuration, use the [seeded demo](#see-it-working-one-command-demo).
 
 For your own configuration, run auto-configuration:
@@ -80,9 +123,59 @@ dotnet run --project src/Meridian/Meridian.csproj -- --quickstart
 `config/appsettings.json.backup-<timestamp>` and replaces it with the newly detected configuration.
 It does not prove that persistence, operator authentication, or provider connectivity is ready;
 complete [operator preflight](../operators/preflight-checklist.md) before a non-demo launch.
+
 Use `config/appsettings.sample.json` as the template when configuring manually. Keep local
 configuration, configuration backups, secrets, provider credentials, logs, and generated data out
 of commits.
+
+#### Starting without a configuration file
+
+A configuration file is optional for a first start. When the selected path does not exist and nothing
+shows an earlier installation, the host logs a warning and runs on defaults, including the simulated
+`Synthetic` data source. Later starts without a file are allowed too.
+
+- Market-data and reference-data providers built from the provider catalog get no saved or environment
+  credentials until the file exists, because the file records which connection owns them. The hosted
+  Alpaca and Robinhood brokerage gateways still read their own credentials from the environment.
+- Saving provider credentials or connections is refused with a message. Create the file and restart first.
+- `/readyz` stays not ready, because its configuration check requires a file.
+- The [persistence requirement](#persistence-and-simulation-defaults) is unchanged.
+
+**When the file is missing from an existing installation, the workstation and desktop hosts refuse to
+start.** The lost file may have set production posture (`ApiHost:DeploymentMode`) or credential
+ownership, and the defaults are looser. Setting posture or a data root through environment variables
+does not bypass this. Any of these counts as an existing installation:
+
+- a saved provider credential vault;
+- a backup, last-known-good, set-aside or revision file beside the configuration path;
+- a record that a host started with a file: `appsettings.json.host-started` beside it, or
+  `.started-with-configuration` in the default data root or `MDC_DATA_ROOT`. The second one names each
+  file used with that data root. It is written when the data root is outside the file's directory, so
+  losing the whole directory is noticed, or when the directory is read-only. The seeded demo leaves none;
+- saved data under the default data root or `MDC_DATA_ROOT`, unless a host that was itself running
+  without a file saved it (`.started-without-configuration` in that data root). Host logs, the seeded
+  demo workspace and the lifecycle supervisor's own files are ignored;
+- any of these places that cannot be read.
+
+Without `--config` or `MDC_CONFIG_PATH`, Meridian looks for `config/appsettings.json` and then
+`appsettings.json` in the current directory and in every directory above it. All of those places are
+checked, so a file lost from `/opt/meridian/config` is noticed when the host starts in
+`/opt/meridian/bin`. In the directories above the current one, only what Meridian itself writes counts:
+the configuration copies and records above, and in `data` a credential vault, the
+`.started-with-configuration` record or the storage catalog (`_catalog/manifest.json`). Other files
+there, and a `data` directory that cannot be read, are ignored.
+
+An import or other one-shot command that saves data on a new installation, before any configuration
+file exists, leaves the `.started-without-configuration` record too, so the first host start after it is
+allowed. The record names the missing file. A later start with that file removes the record; a start with
+another configuration that shares the data root, such as the seeded demo, does not.
+
+To recover, restore the file at the path in the error message and start again. To start fresh on
+purpose, create a new file there from the sample, or run `--quickstart`. State the deployment mode
+again on a production host, because the new file replaces what the lost one said. One-shot commands,
+collector runs and backfills are not refused. Collector and backfill runs log a warning.
+
+A file that exists but is malformed or unreadable always stops startup; it is never replaced by defaults.
 
 ### Browser dependencies
 
@@ -92,6 +185,10 @@ For browser source development, install both lockfiles, then choose a mode:
 npm ci
 npm --prefix src/Meridian.Ui/dashboard ci
 ```
+
+The dashboard install generates its C# route and workspace catalog mirrors. The dev, lint,
+typecheck, test and build commands regenerate these local outputs before use; Python 3 must be
+available. Set `MERIDIAN_PYTHON` to select an executable explicitly.
 
 Before launching, run `npm run dev:doctor` for backend-connected prerequisites and port checks,
 or `npm run dev:fixtures -- --doctor` for fixture-only prerequisites. These commands report
@@ -146,8 +243,9 @@ npm --prefix src/Meridian.Ui/dashboard run test -- src/components/ui/button.test
 
 ## See It Working: One-Command Demo
 
-To evaluate Meridian end-to-end without wiring up providers or a database, seed a demo workspace and
-open the populated browser workstation with a single command:
+After preparing the [workstation bundle](#the-workstation-bundle-the-demo-serves), evaluate Meridian
+without wiring up providers or a database by seeding a demo workspace and opening the populated
+browser workstation:
 
 ```powershell
 dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo
@@ -155,7 +253,8 @@ dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo
 
 This provisions a durable, clearly-labelled **Seeded** demo workspace and then starts the browser
 workstation on it, so the first screen you see is a populated one — reconciliation casework in the
-control tower and a completed paper strategy run on the Strategy desk — not an empty shell or a
+control tower, a completed paper strategy run on the Strategy desk, and the sample holdings in
+Portfolio and Trading — not an empty shell or a
 fabricated default watchlist. Every seeded record carries `Seeded` provenance (source system
 `Meridian Seeded Demo`) so it is always distinguishable from real operator data.
 
@@ -176,6 +275,19 @@ Key properties:
   stacking sessions onto the previous seed. Seeded market history is written in the same
   `{SYMBOL}/{eventType}/{date}.jsonl` layout a live capture produces, so the Data desk reads
   it through its ordinary discovery rules; every seeded print carries the `SAMPLE` source.
+- **Dated sample holdings.** The demo opens its in-memory paper book with the four seeded holdings
+  and cash that setup shows. Their prices are fixed at 2 January 2026, so Portfolio marks them as
+  stale. Paper trades change the book until the host restarts, which restores the seeded holdings.
+- **Read-only personal state.** Without a sign-in you can open the inbox, but triaging an item
+  needs a signed-in operator. Investigations and preferences are kept in your browser.
+- **Relaxed local posture.** When you have not set them yourself, `--seed-demo` and `--demo` set
+  `DOTNET_ENVIRONMENT=Development`, `MDC_AUTH_MODE=optional`, `MDC_ANONYMOUS_ROLE=Admin` and, with
+  no `MERIDIAN_DATABASE_URL`, `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`; they always set
+  `MERIDIAN_DEMO=true`. An unauthenticated local caller therefore acts with **Admin** authority.
+  The host binds to loopback only (`http://localhost:8080`, or `--http-port`), and the effective
+  posture is printed at startup. Never point this posture at real data.
+- **Seed before reopening.** `--demo` exits with code 3 and asks you to run `--seed-demo` first when
+  the demo root has no `appsettings.demo.json`.
 - **Reversible and safe.** `--reset-demo` deletes only the demo workspace; a teardown guard refuses to
   touch any directory that is not the dedicated, sentinel-marked demo root.
 
@@ -196,18 +308,28 @@ choice provisions, so the demo and the guided first-run experience walk through 
 
 ### The workstation bundle the demo serves
 
-The browser workstation is served from one canonical, git-tracked bundle:
-`src/Meridian.Ui/wwwroot/workstation`. A fresh clone already carries it, so the demo reaches a
-populated `/workstation/` screen without Node.js installed, and the host resolves that same tree
-regardless of the directory you launch from. When you change dashboard source, regenerate and
-commit the bundle with:
+The browser workstation is served from one canonical build directory:
+`src/Meridian.Ui/wwwroot/workstation`. Its contents are ignored outputs produced from dashboard
+source. Before the first source launch, install the dashboard dependencies and build it:
 
 ```powershell
+npm --prefix src/Meridian.Ui/dashboard ci --include=optional
 npm --prefix src/Meridian.Ui/dashboard run build
 ```
 
-CI runs a freshness gate that fails when the tracked bundle lags `src/Meridian.Ui/dashboard`, so
-the served assets always match the same commit's dashboard source.
+Repeat the build after changing dashboard source. CI builds and validates the assets for each
+checked-out revision and publishes them with the browser lane artifacts; you may restore that
+revision's artifact at the canonical directory instead of building locally. Published and installed
+layouts already include the bundle. The host resolves the canonical tree independently of launch
+directory. Direct `dotnet run` does not install npm dependencies or build a missing bundle.
+
+For the complete maintained browser/documentation regeneration path, install its dependencies and
+run `python build/python/cli/buildctl.py regen --fix`. See
+[generated output and merge recovery](../engineering/generated-merge-recovery.md) for setup and
+the optional post-merge hook. Commit reviewed generated references when their freshness check
+requires it; workstation assets, trackers, mechanical manifests and operational reports stay out
+of commits. CI exports the declared machine outputs under `artifacts/docs/generated/` with the
+revision and file digests, plus actual source hashes in `artifacts/docs/source-hashes.json`.
 
 When updating a feature branch causes generated bundle, documentation or hash conflicts, use the
 [isolated repair command](../engineering/generated-merge-recovery.md). It prepares pinned merge
@@ -238,7 +360,7 @@ If `where.exe make` finds nothing, skip Make and use the underlying `dotnet`, `n
 | Goal | Command | Notes |
 | --- | --- | --- |
 | Seeded end-to-end demo (fastest evaluation) | `dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo` | Seeds an isolated, durable, `Seeded`-labelled demo workspace and opens the populated workstation. See [See It Working](#see-it-working-one-command-demo). |
-| Local host and browser-served workstation | `dotnet run --project src/Meridian/Meridian.csproj -- --mode workstation --http-port 8080` | Requires a persistence decision first — see [Persistence and simulation defaults](#persistence-and-simulation-defaults); bare, it fails closed at startup. Once configured, serves the host and `http://localhost:8080/workstation/` from the tracked canonical bundle (`src/Meridian.Ui/wwwroot/workstation`), independent of launch directory. |
+| Local host and browser-served workstation | `dotnet run --project src/Meridian/Meridian.csproj -- --mode workstation --http-port 8080` | Requires a persistence decision first — see [Persistence and simulation defaults](#persistence-and-simulation-defaults); bare, it fails closed at startup. Once configured and the dashboard is built, serves the host and `http://localhost:8080/workstation/` from the canonical build directory (`src/Meridian.Ui/wwwroot/workstation`), independent of launch directory. |
 | Desktop-local host mode | `dotnet run --project src/Meridian/Meridian.csproj -- --mode desktop --http-port 8080` | Use when intentionally running the desktop-local host and streaming collector together. |
 | Browser development with seeded backend | `npm run dev` | Coordinates seeding, backend watch/restarts, and Vite hot reload. See [browser development](../engineering/web-development.md) for prerequisites and options. |
 | Browser fixture-only development | `npm run dev:fixtures` | Starts Vite with explicit demo fixtures and no backend requests; .NET is not required. See [browser development](../engineering/web-development.md). |
@@ -258,12 +380,17 @@ Two defaults matter before you trust what a local launch shows you:
   connections are missing. `MERIDIAN_DATABASE_URL` can supply PostgreSQL across store domains;
   per-domain connection variables take precedence. The explicitly non-production
   `MERIDIAN_USE_INMEMORY_GOVERNANCE=true` option selects **file-backed** governance stores,
-  despite its name. Other money-path stores still need PostgreSQL for durability. See the
+  despite its name: fund accounts and fund structure persist to `governance/fund-accounts.json`
+  and `governance/fund-structure.json` under the data root. The demo's startup banner still prints
+  `governance stores: in-memory`; read that line as "no database", not "nothing is saved". Its
+  warning that posted money-path records do not survive restart applies to the other stores, which
+  still need PostgreSQL for durability. See the
   [environment reference](../reference/environment-variables.md) for exact precedence, affected
   stores, and startup behavior. Confirm the persistence summary and `/readyz` before relying on
   a configured host.
-- **Market data.** The default `ib` streaming source runs as a random-walk **simulator** in
-  standard builds (no IBAPI reference), and the `synthetic` source is always simulated.
+- **Market data.** The default data source is `Synthetic` (`AppConfig.DataSource`), which is always
+  simulated. A selected `ib` source also runs as a random-walk **simulator** in standard builds
+  (no official IBAPI reference).
   Simulated data is flagged in `/api/status` (`degradedMode.marketDataMode`) and by the same
   red workstation banner — never treat quotes, fills, or P&L from a simulated source as real.
 
@@ -328,6 +455,7 @@ build profiles and per-surface lanes for WPF, schema control, integration, and p
 
 | Audience | Continue with |
 | --- | --- |
+| Anyone with a concrete task | [Common Workflows](common-workflows.md) |
 | Developer or coding agent | [Engineering](../engineering/README.md) |
 | Product/stakeholder reviewer | [Product](../product/README.md) |
 | Operator or support user | [Operators](../operators/README.md) |
@@ -346,6 +474,8 @@ The pinned pages below preserve earlier setup guidance. Use this page and the au
 CI/CD validation ownership and administrator rollout are maintained in
 [CI/CD ownership and rollout](../engineering/ci-cd-optimization.md). Meridian CI owns the four canonical
 `scripts/ci.sh` lanes; legacy CI owns Secret Scan and nightly/manual coverage.
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
 Production Certification, including pull requests and merge groups.

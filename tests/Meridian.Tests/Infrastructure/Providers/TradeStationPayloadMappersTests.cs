@@ -61,6 +61,20 @@ public sealed class TradeStationPayloadMappersTests
         mapped.RealizedPnl.Should().Be(925m);
     }
 
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("ZAr", "ZAr")]
+    [InlineData("gbp", "GBP")]
+    [InlineData(" ", "USD")]
+    public void MapAccountAndPosition_KeepTheStatedCurrencyUnit(string stated, string expected)
+    {
+        TradeStationPayloadMappers.MapAccount(new TradeStationAccountPayload("A-1", "Main", "active", stated), DateTimeOffset.UnixEpoch)
+            .Currency.Should().Be(expected);
+        var position = TradeStationPayloadMappers.MapPosition(new TradeStationPositionPayload("LSEG", 1m, 250m, 250m, 250m, 0m, null, null, null, stated));
+        position.Currency.Should().Be(expected);
+        position.MarketPrice.Should().Be(250m, "the amount is labelled, never converted");
+    }
+
     [Fact]
     public void MapAccount_RequiresAccountId()
     {

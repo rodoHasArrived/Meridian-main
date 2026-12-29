@@ -159,6 +159,19 @@ public sealed record OptionsOverwriteParams
     [StrategyParameter("Risk-free rate", "Annual risk-free rate for Black-Scholes option pricing.")]
     public double RiskFreeRate { get; init; } = 0.04;
 
+    /// <summary>Annual continuous dividend yield as a fraction, distinct from the discrete assignment filter.</summary>
+    public double DividendYield { get; init; }
+
+    /// <summary>Zero preserves the European approximation. Use 2–2048 steps for American contracts.</summary>
+    public int AmericanExerciseSteps { get; init; }
+
+    public void ValidatePricing()
+    {
+        if (!double.IsFinite(RiskFreeRate) || !double.IsFinite(DividendYield))
+            throw new ArgumentException("Interest rate and dividend yield must be finite fractions.");
+        FSharp.Pricing.OptionPricing.Steps(Contracts.Domain.Enums.OptionStyle.American, AmericanExerciseSteps);
+    }
+
     // ------------------------------------------------------------------ //
     //  Helpers                                                             //
     // ------------------------------------------------------------------ //

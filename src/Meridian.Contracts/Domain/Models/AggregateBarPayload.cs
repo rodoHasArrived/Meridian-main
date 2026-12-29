@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Events;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Contracts.Domain.Models;
 
@@ -21,7 +23,65 @@ public sealed record AggregateBarPayload(
     AggregateTimeframe Timeframe,
     string Source,
     long SequenceNumber
-) : MarketEventPayload;
+) : MarketEventPayload
+{
+    /// <summary>The provider omitted these fields. The legacy zero values are not measurements.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TradeCountUnavailable { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool VwapUnavailable { get; init; }
+
+    /// <summary>Original whole-share fields remain available for legacy readers. Null means no exact evidence.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactAccumulatedVolume { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? AccumulatedVolume { get; init; }
+
+    /// <summary>Raw activity supplied with a quote-derived bar. No execution volume is established.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? QuoteActivity { get; init; }
+
+    /// <summary>The source omitted the end timestamp and the channel defines the duration.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EndTimeDerived { get; init; }
+
+    [JsonIgnore]
+    public decimal? TradedQuantity => QuoteActivity.HasValue ? null : Quantity;
+
+    [JsonIgnore]
+    public decimal Quantity => ExactVolume ?? Volume;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Feed { get; init; }
+
+    /// <summary>Examples include Alpaca daily updates observed while the window is still open.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPartial { get; init; }
+
+    /// <summary>Only a revision actually assigned by the source. A/AM have none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProviderRevision { get; init; }
+
+    /// <summary>Canonical financial row used for both live and retained backfill evidence.</summary>
+    public string ContentHash()
+    {
+        var row = FormattableString.Invariant(
+            $"aggregate|{StartTime.UtcTicks}|{EndTime.UtcTicks}|{Open:G29}|{High:G29}|{Low:G29}|{Close:G29}|{Volume}|{Vwap:G29}|{TradeCount}|{(byte)Timeframe}");
+        // Do not change the input bytes of a historical integer-only receipt.
+        if (ExactVolume.HasValue || ExactAccumulatedVolume.HasValue || AccumulatedVolume.HasValue)
+            row += FormattableString.Invariant($"|quantity:v1|{ExactVolume:G29}|{AccumulatedVolume}|{ExactAccumulatedVolume:G29}");
+        if (VwapUnavailable || TradeCountUnavailable)
+            row += $"|missing:v1|{(VwapUnavailable ? "vw" : "")}|{(TradeCountUnavailable ? "n" : "")}";
+        if (QuoteActivity.HasValue || EndTimeDerived)
+            row += FormattableString.Invariant($"|quote-bar:v1|{QuoteActivity}|{(EndTimeDerived ? 1 : 0)}");
+        return Sha256Digest.ComputeUtf8(IsPartial ? row + "|partial" : row);
+    }
+}
 
 /// <summary>
 /// Timeframe for aggregate bars.

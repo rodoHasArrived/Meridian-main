@@ -11,7 +11,7 @@ namespace Meridian.Wpf.Tests.ViewModels;
 /// Guards the paper trade order lifecycle scenario where operators select live blotter rows
 /// before flattening, upsizing, or leaving unsupported rows in review-only mode.
 /// </summary>
-public sealed class PositionBlotterViewModelTests
+public sealed partial class PositionBlotterViewModelTests
 {
     [Fact]
     public void SelectionReview_PaperTradeOrderLifecycle_NoSelectionKeepsActionsDisabled()

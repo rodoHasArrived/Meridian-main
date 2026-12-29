@@ -5,9 +5,13 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `fund_accounts`, `fund_structure`.
-Catalogued objects: 141.
 
-The catalog is split into 2 reviewable diagrams; no objects are omitted.
+The catalog is split into diagrams by the first letters of each contract's name; no objects are omitted.
 
-- [Page 1: objects 1-80](fund-governance-contracts-page-01.md)
-- [Page 2: objects 81-141](fund-governance-contracts-page-02.md)
+- [a-d](fund-governance-contracts-a-d.md)
+- [e-g](fund-governance-contracts-e-g.md)
+- [h](fund-governance-contracts-h.md)
+- [ia-im](fund-governance-contracts-ia-im.md)
+- [in-iz](fund-governance-contracts-in-iz.md)
+- [k-m](fund-governance-contracts-k-m.md)
+- [n-z](fund-governance-contracts-n-z.md)

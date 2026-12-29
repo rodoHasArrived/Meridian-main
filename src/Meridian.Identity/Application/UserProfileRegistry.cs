@@ -115,6 +115,24 @@ public sealed class UserProfileRegistry
         return account is null || account.IsDisabled ? null : CreateProfile(account);
     }
 
+    /// <summary>Returns only active usernames in the caller's company with one of the required permissions.</summary>
+    public IReadOnlyList<string> GetCompanyOperators(string companyId, UserPermission anyPermission)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
+        var accounts = LoadAccounts();
+        ValidateDeploymentScope(accounts);
+        return accounts
+            .Where(account => !account.IsDisabled &&
+                string.Equals(account.CompanyId?.Trim(), companyId.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Select(CreateProfile)
+            .OfType<UserProfile>()
+            .Where(profile => (profile.Permissions & anyPermission) != UserPermission.None)
+            .Select(profile => profile.Username)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
     // ── Private helpers ──────────────────────────────────────────────────────
 
     private UserAccountConfig[] LoadAccounts()

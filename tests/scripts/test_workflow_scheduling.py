@@ -32,7 +32,7 @@ class WorkflowSchedulingTests(unittest.TestCase):
         self.assertEqual(step["env"]["DISPATCH_REF"], "${{ github.ref }}")
         self.assertEqual(step["env"]["DISPATCH_SHA"], "${{ github.sha }}")
         self.assertNotIn("${{", step["run"], "Dispatch values must be passed as data, never shell source.")
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             output = Path(directory) / "output"
             result = subprocess.run(
                 ["bash", "-euo", "pipefail", "-c", step["run"]],
@@ -58,7 +58,7 @@ class WorkflowSchedulingTests(unittest.TestCase):
         )
         self.assertEqual(
             concurrency["cancel-in-progress"],
-            "${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}",
+            "${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && github.event_name != 'push' }}",
         )
 
     def test_meridian_manual_validation_cannot_be_cancelled_by_push(self) -> None:
@@ -67,9 +67,11 @@ class WorkflowSchedulingTests(unittest.TestCase):
             concurrency["group"],
             "${{ github.workflow }}-meridian-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'latest' }}",
         )
+        # Pushes to main never cancel a running verification: each merge's quality-gate
+        # completes and GitHub keeps only the newest pending run in the group.
         self.assertEqual(
             concurrency["cancel-in-progress"],
-            "${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}",
+            "${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && github.event_name != 'push' }}",
         )
 
     def test_manual_jobs_wait_for_identity_and_preserve_running_validation(self) -> None:

@@ -282,6 +282,50 @@ public sealed class AssetObligationProjectionServiceTests
     }
 
     [Fact]
+    public void ProjectFromSecurityMaster_StructuredCreditStrip_ProjectsNoPrincipal()
+    {
+        // Before the refusal the terms fallback paid the strip its full face at maturity.
+        var security = MakeStructuredCredit(new
+        {
+            structuredCreditKind = "InterestOnly",
+            tranche = "IO",
+            originalFace = 1_000_000m,
+            maturity = "2091-06-15"
+        });
+
+        var detail = new AssetObligationProjectionService().ProjectFromSecurityMaster(security);
+
+        detail.ProjectedCashFlows.Should().BeEmpty();
+        detail.CashFlowProjectionRuns.Should().ContainSingle().Which.Blocker!.Code
+            .Should().Be(SecurityStructuredCreditSupport.StripUnsupportedCode);
+    }
+
+    [Fact]
+    public void ProjectFromSecurityMaster_StructuredCreditCoupon_IsNotMeasuredOnAssumedConventions()
+    {
+        static SecurityDetailDto Pool(object terms) => MakeStructuredCredit(terms);
+        var withoutConventions = Pool(new { tranche = "A-1", originalFace = 1_000_000m, couponOrIndex = "6", maturity = "2091-06-15" });
+        var stated = Pool(new
+        {
+            tranche = "A-1",
+            originalFace = 1_000_000m,
+            couponOrIndex = "6",
+            maturity = "2091-06-15",
+            issueDate = "2020-06-15",
+            paymentFrequency = "Monthly",
+            dayCount = "30/360"
+        });
+
+        var refused = new AssetObligationProjectionService().ProjectFromSecurityMaster(withoutConventions);
+        var projected = new AssetObligationProjectionService().ProjectFromSecurityMaster(stated);
+
+        refused.ProjectedCashFlows.Should().BeEmpty();
+        refused.CashFlowProjectionRuns.Should().ContainSingle().Which.Blocker!.Code
+            .Should().Be(SecurityStructuredCreditSupport.ConventionsMissingCode);
+        projected.ProjectedCashFlows.Should().NotBeEmpty();
+    }
+
+    [Fact]
     public void ProjectFromSecurityMaster_CanonicalStructuredCreditRecord_ProjectsScheduledFactorPrincipal()
     {
         // The full stored path, not a hand-built DTO: the payload goes through the C# mapper into
@@ -372,11 +416,12 @@ public sealed class AssetObligationProjectionServiceTests
     }
 
     [Fact]
-    public void ProjectFromSecurityMaster_Deposit_ReadsAFractionalInterestRateAsPercentagePoints()
+    public void ProjectFromSecurityMaster_Deposit_ReadsItsDeclaredFractionAndRefusesAnOutOfRangeLegacyValue()
     {
-        // Deposit interestRate is written both as a fraction (0.045) and as percentage points (4.5);
-        // the bond projector expects percentage points, so the two spellings must project the same
-        // interest flows instead of the fraction producing a coupon a hundred times too small.
+        // Deposit interestRate declares Fraction (SecurityRateFieldUnits, review D10 slice 4). The
+        // fraction projects interest in the bond projector's percentage points; a legacy 4.5 written in
+        // percentage points is outside the declared range and is not reinterpreted by its magnitude
+        // (the retired heuristic converted it), so it projects no interest flows.
         static SecurityDetailDto Deposit(decimal interestRate) => MakeSecurity("Deposit", "Meridian 12M Term Deposit", new
         {
             depositType = "Term",
@@ -391,10 +436,51 @@ public sealed class AssetObligationProjectionServiceTests
         var percentagePoints = new AssetObligationProjectionService().ProjectFromSecurityMaster(Deposit(4.5m));
 
         var interestFlows = fraction.ProjectedCashFlows.Where(static flow => flow.FlowType != "Maturity").ToList();
-        interestFlows.Should().NotBeEmpty("a term deposit with a rate accrues interest flows");
-        interestFlows.Select(static flow => (flow.FlowType, flow.DueDate, flow.Amount))
-            .Should().Equal(percentagePoints.ProjectedCashFlows.Where(static flow => flow.FlowType != "Maturity")
-                .Select(static flow => (flow.FlowType, flow.DueDate, flow.Amount)));
+        interestFlows.Should().NotBeEmpty("a term deposit with a declared fractional rate accrues interest flows");
+        percentagePoints.ProjectedCashFlows.Where(static flow => flow.FlowType != "Maturity")
+            .Should().BeEmpty("an out-of-range legacy rate is flagged by the shared normalizer, not converted");
+    }
+
+    [Theory]
+    [InlineData("Floating")]
+    [InlineData("Step")]
+    [InlineData("InflationLinked")]
+    public void UndeclaredBondCouponDoesNotLookLikeADraftablePrincipalOnlyBond(string couponType)
+    {
+        var security = MakeSecurity("Bond", "Coupon needs evidence", new
+        {
+            couponType,
+            maturity = "2091-06-15",
+            par = 1_000_000m,
+            paymentFrequency = "SemiAnnual"
+        });
+        var result = new AssetObligationProjectionService().ProjectFromSecurityMaster(security);
+        result.ProjectedCashFlows.Should().BeEmpty();
+        var run = result.CashFlowProjectionRuns.Should().ContainSingle().Subject;
+        run.Status.Should().Be("Blocked");
+        run.Blocker!.Code.Should().Be("BondCouponScheduleRequired");
+        result.LedgerProjections.Should().OnlyContain(row => row.Status == "ManualReview");
+    }
+
+    [Fact]
+    public void ProjectFromSecurityMaster_NegativeDepositInterest_BlocksRatherThanProjectingPrincipalWithZeroInterest()
+    {
+        var security = MakeSecurity("Deposit", "Signed deposit", new
+        {
+            depositType = "Term",
+            institutionName = "Synthetic Bank",
+            maturity = "2091-06-15",
+            interestRate = -0.005m,
+            par = 1_000_000m,
+            isCallable = false
+        });
+
+        var result = new AssetObligationProjectionService().ProjectFromSecurityMaster(security);
+
+        result.ProjectedCashFlows.Should().BeEmpty();
+        result.CashFlowProjectionRuns.Should().ContainSingle().Which.Blocker
+            .Should().Be(SecurityInterestSupport.NegativeInterestBlocker);
+        result.CashFlowProjectionRuns.Single().Status.Should().Be("Blocked");
     }
 
     [Fact]
@@ -455,6 +541,35 @@ public sealed class AssetObligationProjectionServiceTests
             ("CorporateActionCheckpoint", Day(2026, 6, 1)),
             ("FactorUpdate", Day(2026, 6, 1)),
             ("CallPutReview", Day(2027, 1, 15)));
+
+    [Theory]
+    [Trait("Category", "KnownDefect")]
+    [InlineData("{\"mandatoryPutDate\":\"2027-03-15\"}", "2027-03-15")]
+    [InlineData("{\"preRefundDate\":\"2027-05-15\"}", "2027-05-15")]
+    [InlineData("{\"preRefundDate\":\"2027-05-15\",\"mandatoryPutDate\":\"2027-03-15\"}", "2027-03-15")]
+    [InlineData("{\"preRefundDate\":\"2027-05-15\",\"mandatoryPutDate\":\"2027-03-15\",\"callDate\":\"2027-07-15\"}", "2027-07-15")]
+    [InlineData("{\"mandatoryPutDate\":\"2027-03-15\",\"callDate\":\"2026-01-15\"}", null)]
+    public void BuildProjectedObligationEvents_FixedIncome_ScalarOptionDates_CurrentBehavior_AreConflatedIntoOneReview_SCH_DEF_012(
+        string payloadJson, string? expected)
+    {
+        // SCH-DEF-012. TARGET: an issuer call, a mandatory put and a pre-refunding are separate events,
+        // each on its own date, driven by declared call and put schedules. Today one CallPutReview is
+        // raised from the first of callDate, mandatoryPutDate and preRefundDate that is present, so a
+        // mandatory put is reported as the same review as a call, a later call hides an earlier
+        // mandatory put, and a call date already past hides every other date.
+        var reviews = ProjectSteps("Bond", JsonSerializer.Deserialize<JsonElement>(payloadJson), StepAsOf)
+            .Where(static row => row.Kind == "CallPutReview")
+            .ToArray();
+
+        if (expected is null)
+        {
+            reviews.Should().BeEmpty("CURRENT defective behavior: the elapsed call date is the only date probed");
+        }
+        else
+        {
+            reviews.Should().Equal(("CallPutReview", ParseDay(expected)));
+        }
+    }
 
     [Fact]
     public void BuildProjectedObligationEvents_DirectLoan_CovenantTestOnTheNextQuarterStart_PaymentEventsOneFrequencyStepOut()

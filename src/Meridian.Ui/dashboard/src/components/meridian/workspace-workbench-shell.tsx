@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useMoreBelow } from "@/components/meridian/use-more-below";
 import "@/styles/workspace-workbench-shell.css";
 
 export interface WorkspaceWorkbenchShellProps {
@@ -46,11 +47,15 @@ export function WorkspaceWorkbenchShell({
   const mainRef = useRef<HTMLElement>(null);
   const inspectorRef = useRef<HTMLElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const inspectorMoreBelow = useMoreBelow(inspectorRef, Boolean(inspector));
   const openInspector = () => {
     const selectedRows = mainRef.current?.querySelectorAll<HTMLElement>('tr[aria-selected="true"]');
-    returnFocus.current = Array.from(selectedRows ?? []).find(row =>
+    // Orders and fills remember their selections but share one panel. Only the
+    // row currently driving that panel is expanded.
+    const controllers = Array.from(selectedRows ?? []).filter(row =>
       !selectedPanelId || row.getAttribute("aria-controls") === selectedPanelId
-    ) ?? null;
+    );
+    returnFocus.current = controllers.find(row => row.getAttribute("aria-expanded") === "true") ?? controllers[0] ?? null;
     setDetailOpen(true);
     requestAnimationFrame(() => {
       const selectedPanel = selectedPanelId && document.getElementById(selectedPanelId);
@@ -179,8 +184,24 @@ export function WorkspaceWorkbenchShell({
             role={inspectorRole}
             aria-label={inspectorLabel}
             data-workbench-slot="inspector"
+            data-more-below={inspectorMoreBelow ? "true" : undefined}
           >
             {inspector}
+            {inspectorMoreBelow ? (
+              <div className="workspace-workbench-shell-more-below">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const panel = inspectorRef.current;
+                    panel?.scrollBy({ top: Math.round(panel.clientHeight * 0.8), behavior: "smooth" });
+                  }}
+                >
+                  More below
+                </Button>
+              </div>
+            ) : null}
           </aside>
         ) : null}
       </div>

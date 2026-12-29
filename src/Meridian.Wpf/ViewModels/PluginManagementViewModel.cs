@@ -1,6 +1,7 @@
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.ProviderSdk;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -9,8 +10,8 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class PluginItem
 {
-    private static readonly Brush SuccessBrush = MakeFrozen(Color.FromRgb(0x22, 0xC5, 0x5E));
-    private static readonly Brush FailureBrush = MakeFrozen(Color.FromRgb(0xF8, 0x71, 0x71));
+    private static readonly Brush SuccessBrush = BrushRegistry.Success;
+    private static readonly Brush FailureBrush = BrushRegistry.Error;
 
     /// <summary>Filename only (no directory path).</summary>
     public string AssemblyFile { get; init; } = "";
@@ -49,13 +50,6 @@ public sealed class PluginItem
 
     private static string ShortName(string fullName)
         => fullName.Contains('.') ? fullName[(fullName.LastIndexOf('.') + 1)..] : fullName;
-
-    private static SolidColorBrush MakeFrozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 }
 
 /// <summary>
@@ -63,7 +57,7 @@ public sealed class PluginItem
 /// All state, commands, and plugin orchestration live here; the code-behind is limited to
 /// <c>InitializeComponent()</c> and constructor wiring.
 /// </summary>
-public sealed class PluginManagementViewModel : BindableBase
+public sealed class PluginManagementViewModel : BindableBase, Meridian.Wpf.Contracts.IPageRefreshOptOut
 {
     private readonly IPluginLoaderService _pluginLoader;
 
@@ -128,6 +122,10 @@ public sealed class PluginManagementViewModel : BindableBase
 
     public IRelayCommand BrowseCommand { get; }
     public IAsyncRelayCommand LoadPluginsCommand { get; }
+    /// <summary>
+    /// Re-runs plugin loading from <see cref="PluginsDirectory"/>. This loads plugin assemblies, so the
+    /// shell Refresh control does not invoke it (see <see cref="Meridian.Wpf.Contracts.IPageRefreshOptOut"/>).
+    /// </summary>
     public IAsyncRelayCommand RefreshCommand { get; }
 
     // ── Command implementations ───────────────────────────────────────────────

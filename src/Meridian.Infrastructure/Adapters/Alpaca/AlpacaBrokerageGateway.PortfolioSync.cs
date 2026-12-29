@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Sdk;
 
 namespace Meridian.Infrastructure.Adapters.Alpaca;
@@ -7,7 +8,15 @@ public sealed partial class AlpacaBrokerageGateway
     /// <inheritdoc />
     public async Task<IReadOnlyList<BrokerageExternalAccountDto>> GetAccountsAsync(CancellationToken ct = default)
     {
-        var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
+        var (account, providerAccountId) = await ReadAccountAsync(null, ct).ConfigureAwait(false);
+        var metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["environment"] = CurrentCredentials.Environment,
+            ["broker"] = BrokerDisplayName
+        };
+        // Lets authorized discovery keep showing an account whose link was retained under the UUID.
+        if (providerAccountId is not null)
+            metadata[BrokerageExternalAccountMetadata.AccountIdAliases] = providerAccountId;
         return
         [
             new BrokerageExternalAccountDto(
@@ -17,11 +26,7 @@ public sealed partial class AlpacaBrokerageGateway
                 Status: account.Status,
                 Currency: account.Currency,
                 RetrievedAt: account.RetrievedAt,
-                Metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["environment"] = CurrentCredentials.Environment,
-                    ["broker"] = BrokerDisplayName
-                })
+                Metadata: metadata)
         ];
     }
 
@@ -33,7 +38,13 @@ public sealed partial class AlpacaBrokerageGateway
         ArgumentException.ThrowIfNullOrWhiteSpace(externalAccountId);
 
         var completenessIssues = new List<string>();
-        var account = await RequireRequestedAccountAsync(externalAccountId, ct, completenessIssues).ConfigureAwait(false);
+        var evidence = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["environment"] = CurrentCredentials.Environment,
+            ["sourceAuthority"] = "ProviderReported"
+        };
+        var account = await RequireRequestedAccountAsync(externalAccountId, ct, completenessIssues, evidence).ConfigureAwait(false);
+        var accountAsOf = DateTimeOffset.UtcNow;
         var positions = await GetPositionsCoreAsync(completenessIssues, ct).ConfigureAwait(false);
         var accountDto = new BrokerageExternalAccountDto(
             ProviderId: GatewayId,
@@ -50,6 +61,9 @@ public sealed partial class AlpacaBrokerageGateway
 
         var retrievedAt = DateTimeOffset.UtcNow;
         var restrictions = BuildAccountRestrictions(account);
+        // In Alpaca's single-currency account only reported cash can establish a debit or its absence.
+        decimal? marginDebit = (account.Gaps & (BrokerageBalanceGaps.Cash | BrokerageBalanceGaps.Currency)) == 0
+            ? Math.Max(0m, -account.Cash) : null;
         var marginRegime = account.MarginMultiplier switch
         {
             <= 1m => BrokerageMarginRegime.Cash,
@@ -64,7 +78,8 @@ public sealed partial class AlpacaBrokerageGateway
                 Equity: account.Equity,
                 BuyingPower: account.BuyingPower,
                 Currency: account.Currency,
-                MarginBalance: Math.Max(0m, -account.Cash)),
+                MarginBalance: marginDebit)
+            { Gaps = account.Gaps },
             Positions: positions
                 .Select(position => new BrokeragePositionSnapshotDto(
                     Symbol: position.Symbol,
@@ -79,14 +94,22 @@ public sealed partial class AlpacaBrokerageGateway
                     // Trading API stock/option dollar values are bound at this adapter;
                     // account base currency is not a general position denomination fallback.
                     Currency: string.Equals(account.Currency, "USD", StringComparison.Ordinal)
-                        && position.AssetClass is "us_equity" or "us_option" ? "USD" : null,
-                    Metadata: position.Metadata))
+                        && position.AssetClass is AlpacaAssetClassCodes.UsEquity or AlpacaAssetClassCodes.UsOption ? "USD" : null,
+                    Metadata: position.Metadata)
+                {
+                    AccruedInterest = position.AccruedInterest,
+                    ValuationBasis = position.ValuationBasis,
+                    UnderlyingSymbol = position.UnderlyingSymbol,
+                    Expiration = position.Expiration,
+                    Strike = position.Strike,
+                    Right = position.Right
+                })
                 .ToArray(),
             RetrievedAt: retrievedAt,
             AccountSnapshot: new BrokerageAccountSnapshotDto(
                 ProviderId: GatewayId,
                 AccountId: account.AccountId,
-                AsOf: retrievedAt,
+                AsOf: accountAsOf,
                 Currency: account.Currency,
                 Status: account.Status,
                 MarginRegime: marginRegime,
@@ -100,10 +123,11 @@ public sealed partial class AlpacaBrokerageGateway
                 MaintenanceMargin: account.MaintenanceMargin,
                 LastMaintenanceMargin: account.LastMaintenanceMargin,
                 ExcessLiquidity: account.MaintenanceMargin.HasValue
+                    && (account.Gaps & (BrokerageBalanceGaps.Equity | BrokerageBalanceGaps.Currency)) == 0
                     ? account.Equity - account.MaintenanceMargin.Value
                     : null,
                 SpecialMemorandumAccount: account.SpecialMemorandumAccount,
-                MarginLoan: account.Cash < 0m ? -account.Cash : null,
+                MarginLoan: marginDebit,
                 Multiplier: account.MarginMultiplier,
                 TradingBlocked: account.TradingBlocked,
                 TransfersBlocked: account.TransfersBlocked,
@@ -112,11 +136,8 @@ public sealed partial class AlpacaBrokerageGateway
                 OptionsApprovedLevel: account.OptionsApprovedLevel,
                 OptionsTradingLevel: account.OptionsTradingLevel,
                 Restrictions: restrictions,
-                SourceAttributes: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["environment"] = CurrentCredentials.Environment,
-                    ["sourceAuthority"] = "ProviderReported"
-                }),
+                SourceAttributes: evidence)
+            { Gaps = account.Gaps },
             BorrowPositions: positions
                 .Where(static position => position.Quantity < 0m)
                 .Select(position => new BrokerageBorrowPositionSnapshotDto(

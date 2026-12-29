@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Reporting;
 using Meridian.Contracts.Workstation;
 using Meridian.Reporting;
@@ -45,7 +46,7 @@ public sealed record ReportingScheduleReleaseHandoffRow(
 /// and mirrors server lifecycle state for command availability. It never evaluates authority,
 /// maker-checker, readiness, release, artifact-integrity, or distribution policy locally.
 /// </summary>
-public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
+public sealed partial class ReportingGovernanceWorkbenchViewModel : BindableBase
 {
     private const string ValidateRunAction = "ValidateRun";
     private const string SubmitRunAction = "SubmitRun";
@@ -139,6 +140,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         AssessReadinessCommand = new AsyncRelayCommand(AssessReadinessAsync, CanAssessReadiness);
         GenerateGovernedRunCommand = new AsyncRelayCommand(GenerateGovernedRunAsync, CanGenerateGovernedRun);
         LoadGovernedRunCommand = new AsyncRelayCommand(LoadGovernedRunAsync, CanLoadGovernedRun);
+        RefreshReviewCommand = new AsyncRelayCommand(RefreshReviewAsync, CanRefreshReview);
         GovernCompletedRunCommand = new AsyncRelayCommand(GovernCompletedRunAsync, CanGovernCompletedRun);
         ValidateCommand = new AsyncRelayCommand(ValidateAsync, CanValidate);
         SubmitCommand = new AsyncRelayCommand(SubmitAsync, CanSubmit);
@@ -163,6 +165,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
     public IAsyncRelayCommand AssessReadinessCommand { get; }
     public IAsyncRelayCommand GenerateGovernedRunCommand { get; }
     public IAsyncRelayCommand LoadGovernedRunCommand { get; }
+    public IAsyncRelayCommand RefreshReviewCommand { get; }
     public IAsyncRelayCommand GovernCompletedRunCommand { get; }
     public IAsyncRelayCommand ValidateCommand { get; }
     public IAsyncRelayCommand SubmitCommand { get; }
@@ -570,7 +573,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         ? "Maker-checker state is unavailable until a governed run is loaded."
         : CurrentRun.Approval is null
             ? $"Maker {CurrentRun.CreationAuthority.ActorId}; server requires a different authorized checker before approval."
-            : $"Maker {CurrentRun.CreationAuthority.ActorId} · checker {CurrentRun.Approval.Authority.ActorId} · approved {CurrentRun.Approval.ApprovedAtUtc:u}";
+            : $"Maker {CurrentRun.CreationAuthority.ActorId} · checker {CurrentRun.Approval.Authority.ActorId} · approved {CurrentRun.Approval.ApprovedAtUtc:u} · {ApprovalReviewBindingText(CurrentRun.Approval)}";
 
     public string ValidateTooltip =>
         RunActionTooltip(ValidateRunAction, "Have the server verify retained readiness and artifact evidence.");
@@ -578,6 +581,8 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         RunActionTooltip(SubmitRunAction, "Submit the validated run for independent review.");
     public string ApproveTooltip => !IsRunActionAllowed(ApproveRunAction)
         ? RunActionBlockedReason(ApproveRunAction)
+        : !HasCurrentReviewForApproval
+            ? "Load the exact current-version report comparison before approving."
         : string.IsNullOrWhiteSpace(ApprovalDecisionNote)
             ? "Enter an independent approval rationale."
             : "The server authorizes this caller and enforces maker-checker separation again on submission.";
@@ -671,6 +676,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
             if (SetProperty(ref _errorText, value))
             {
                 OnPropertyChanged(nameof(HasError));
+                OnPropertyChanged(nameof(ReviewEvidenceStatusText));
             }
         }
     }
@@ -764,6 +770,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                     await _apiClient.GovernCompletedRunAsync(CurrentRunId, ct).ConfigureAwait(true),
                     "Governance attachment");
                 ApplyCurrentRun(governed);
+                await LoadReviewEvidenceCoreAsync(governed, ct).ConfigureAwait(true);
                 await RefreshDistributionCapabilitiesCoreAsync(ct).ConfigureAwait(true);
                 StatusText = $"Governed reporting run {governed.RunId} is {governed.GovernanceState}.";
             }).ConfigureAwait(true);
@@ -779,10 +786,12 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                 var governed = RequireData(
                     await _apiClient.GetGovernedRunAsync(selectedRunId, ct).ConfigureAwait(true),
                     "Governed run load");
-                if (revision != _runSelectionRevision || CurrentRunId.Trim() != selectedRunId) return;
+                if (revision != _runSelectionRevision || CurrentRunId.Trim() != selectedRunId)
+                    return;
                 if (governed.RunId != selectedRunId)
                     throw new InvalidOperationException("The governed report response does not match the selected run.");
                 ApplyCurrentRun(governed);
+                await LoadReviewEvidenceCoreAsync(governed, ct).ConfigureAwait(true);
                 await RefreshDistributionCapabilitiesCoreAsync(ct).ConfigureAwait(true);
                 StatusText = $"Loaded {governed.RunId} at version {governed.Version}.";
             }).ConfigureAwait(true);
@@ -797,10 +806,12 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                 var governed = RequireData(
                     await _apiClient.GovernCompletedRunAsync(selectedRunId, ct).ConfigureAwait(true),
                     "Governance attachment");
-                if (revision != _runSelectionRevision || CurrentRunId.Trim() != selectedRunId) return;
+                if (revision != _runSelectionRevision || CurrentRunId.Trim() != selectedRunId)
+                    return;
                 if (governed.RunId != selectedRunId)
                     throw new InvalidOperationException("The governed report response does not match the selected run.");
                 ApplyCurrentRun(governed);
+                await LoadReviewEvidenceCoreAsync(governed, ct).ConfigureAwait(true);
                 await RefreshDistributionCapabilitiesCoreAsync(ct).ConfigureAwait(true);
                 StatusText = $"Governed reporting run {governed.RunId} is {governed.GovernanceState}.";
             }).ConfigureAwait(true);
@@ -828,15 +839,19 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
             {
                 var run = RequireCurrentRun();
                 var action = RequireAllowedRunAction(ApproveRunAction);
+                var review = _reportReview
+                    ?? throw new InvalidOperationException("The exact current-version report comparison must be loaded before approval.");
                 var updated = RequireData(
                     await _apiClient.ApproveAsync(
                             run.RunId,
                             action.ExpectedVersion,
                             ApprovalDecisionNote.Trim(),
+                            review.ReviewId,
                             ct)
                         .ConfigureAwait(true),
                     "Approval");
                 ApplyCurrentRun(updated);
+                await LoadReviewEvidenceCoreAsync(updated, ct).ConfigureAwait(true);
                 StatusText = $"Run {updated.RunId} is {updated.GovernanceState}; maker-checker evidence is retained by the server.";
             }).ConfigureAwait(true);
 
@@ -889,6 +904,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                 _currentRestatement = approved.Request;
                 OnPropertyChanged(nameof(CurrentRestatement));
                 ApplyCurrentRun(approved.DraftRun);
+                await LoadReviewEvidenceCoreAsync(approved.DraftRun, ct).ConfigureAwait(true);
                 await RefreshDistributionCapabilitiesCoreAsync(ct).ConfigureAwait(true);
                 StatusText = $"Restatement approved; new draft revision {approved.DraftRun.Revision} is active.";
             }).ConfigureAwait(true);
@@ -1002,6 +1018,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                     await transition(run.RunId, action.ExpectedVersion, ct).ConfigureAwait(true),
                     operation);
                 ApplyCurrentRun(updated);
+                await LoadReviewEvidenceCoreAsync(updated, ct).ConfigureAwait(true);
                 StatusText = $"Run {updated.RunId} is {updated.GovernanceState} at version {updated.Version}.";
             }).ConfigureAwait(true);
 
@@ -1040,7 +1057,8 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
     {
         // Preserve the existing single-operation policy. A competing Load or command cannot
         // replace an in-flight invocation or take ownership of its busy indicator.
-        if (IsBusy) return;
+        if (IsBusy)
+            return;
         var operation = new ReportingOperation(_runSelectionRevision);
         var previousContext = _operationContext.Value;
         _activeOperation = operation;
@@ -1060,13 +1078,15 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         }
         catch (OperationCanceledException)
         {
-            if (!IsCurrentOperation(operation)) return;
+            if (!IsCurrentOperation(operation))
+                return;
             StatusText = "Reporting operation cancelled.";
             throw;
         }
         catch (Exception ex)
         {
-            if (IsCurrentOperation(operation)) SetError(ex.Message);
+            if (IsCurrentOperation(operation))
+                SetError(ex.Message);
         }
         finally
         {
@@ -1075,16 +1095,19 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                 _activeOperation = null;
                 IsBusy = false;
             }
-            if (ReferenceEquals(_operationContext.Value, operation)) _operationContext.Value = previousContext;
+            if (ReferenceEquals(_operationContext.Value, operation))
+                _operationContext.Value = previousContext;
         }
     }
 
     private void AdoptGeneratedRun(string runId)
     {
         var operation = _operationContext.Value;
-        if (operation is null || !IsCurrentOperation(operation)) throw new StaleReportingSelectionException();
+        if (operation is null || !IsCurrentOperation(operation))
+            throw new StaleReportingSelectionException();
         CurrentRunId = runId;
-        if (CurrentRunId.Trim() != runId) throw new StaleReportingSelectionException();
+        if (CurrentRunId.Trim() != runId)
+            throw new StaleReportingSelectionException();
         // Only this still-current invocation may intentionally adopt its newly generated run.
         operation.SelectionRevision = _runSelectionRevision;
     }
@@ -1312,6 +1335,8 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         var runChanged = _currentRun is not null
             && run is not null
             && !string.Equals(_currentRun.RunId, run.RunId, StringComparison.Ordinal);
+        _reportReview = null;
+        _reviewEvidenceError = null;
         _currentRun = run;
         RetainedAmounts.SetRun(run);
         if (runChanged)
@@ -1360,6 +1385,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         OnPropertyChanged(nameof(ArtifactSummaryText));
         OnPropertyChanged(nameof(ReleasedArtifacts));
         OnPropertyChanged(nameof(MakerCheckerStatusText));
+        NotifyReviewEvidenceChanged();
         OnPropertyChanged(nameof(RestatementStatusText));
         NotifyCommandStates();
     }
@@ -1433,10 +1459,6 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
     private bool CanGovernCompletedRun() => !IsBusy && CurrentRun is null && !string.IsNullOrWhiteSpace(CurrentRunId);
     private bool CanValidate() => !IsBusy && IsRunActionAllowed(ValidateRunAction);
     private bool CanSubmit() => !IsBusy && IsRunActionAllowed(SubmitRunAction);
-    private bool CanApprove() =>
-        !IsBusy
-        && IsRunActionAllowed(ApproveRunAction)
-        && !string.IsNullOrWhiteSpace(ApprovalDecisionNote);
     private bool CanRelease() => !IsBusy && IsRunActionAllowed(ReleaseRunAction);
     private bool CanRequestRestatement() =>
         !IsBusy
@@ -1479,7 +1501,6 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
             : null;
 
     private bool IsRunActionAllowed(string action) => RunAction(action)?.IsAllowed == true;
-
     private bool IsRestatementActionAllowed(string action) => RestatementAction(action)?.IsAllowed == true;
 
     private string RunActionTooltip(string action, string allowedText) =>
@@ -1538,6 +1559,7 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         AssessReadinessCommand.NotifyCanExecuteChanged();
         GenerateGovernedRunCommand.NotifyCanExecuteChanged();
         LoadGovernedRunCommand.NotifyCanExecuteChanged();
+        RefreshReviewCommand.NotifyCanExecuteChanged();
         GovernCompletedRunCommand.NotifyCanExecuteChanged();
         ValidateCommand.NotifyCanExecuteChanged();
         SubmitCommand.NotifyCanExecuteChanged();
@@ -1792,6 +1814,12 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
     }
 
     private static string AllowedText(bool allowed) => allowed ? "allowed" : "blocked";
+
+    private static string ChangeCountText(int? count, string itemName) => count is null
+        ? $"{itemName} comparison unavailable."
+        : count == 0
+            ? $"No changes returned for {itemName}; check evidence availability."
+            : $"{count} {itemName}(s).";
 
     private static string ShortHash(string? value) =>
         string.IsNullOrWhiteSpace(value)

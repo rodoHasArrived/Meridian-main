@@ -65,6 +65,11 @@ public sealed record OptionCandidateInfo(
     /// <summary>Expected dividend amount. Null when unknown.</summary>
     decimal? NextDividendAmount = null)
 {
+    /// <summary>Missing provider measurements must not masquerade as measured zeros.</summary>
+    public bool DeltaAvailable { get; init; } = true;
+    public bool OpenInterestAvailable { get; init; } = true;
+    public bool VolumeAvailable { get; init; } = true;
+
     /// <summary>Mid-point price.</summary>
     public decimal Mid => Bid > 0 && Ask > 0 ? (Bid + Ask) / 2m : Bid;
 
@@ -244,5 +249,9 @@ public sealed record OptionsOverwriteMetrics(
     double AnnualizedTurnover,
 
     // ---- Portfolio equity curve ----
-    IReadOnlyList<(DateOnly Date, decimal StrategyEquity, decimal UnderlyingEquity)> EquityCurve
-);
+    IReadOnlyList<(DateOnly Date, decimal StrategyEquity, decimal UnderlyingEquity)> EquityCurve)
+{
+    public decimal MaxDrawdown { get; init; }
+    public int MaxDrawdownRecoveryDays { get; init; }
+    public bool HasAnnualizedRisk { get; init; } = true;
+}

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Store;
 using Microsoft.Extensions.Logging;
@@ -16,14 +15,9 @@ namespace Meridian.Strategies.Services;
 /// </summary>
 public sealed class FileReconciliationRunRepository
     : JsonFileSnapshotStore<FileReconciliationRunRepository.ReconciliationRunSnapshot>,
-      IReconciliationRunRepository
+      IDurableReconciliationRunRepository
 {
     private static readonly AsyncLocal<string?> ActiveLeaseCallbackPath = new();
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() }
-    };
 
     private readonly ILogger<FileReconciliationRunRepository> _logger;
     private readonly string _mutationLockPath;
@@ -31,7 +25,7 @@ public sealed class FileReconciliationRunRepository
     public FileReconciliationRunRepository(
         string dataDirectory,
         ILogger<FileReconciliationRunRepository> logger)
-        : base(GetSnapshotPath(dataDirectory), JsonOptions)
+        : base(GetSnapshotPath(dataDirectory), ReconciliationRunSnapshotCodec.Options)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Directory.CreateDirectory(dataDirectory);
@@ -50,16 +44,17 @@ public sealed class FileReconciliationRunRepository
     {
         ThrowIfLeaseCallbackReentry();
         ArgumentNullException.ThrowIfNull(detail);
+        ArgumentNullException.ThrowIfNull(detail.Summary);
         ArgumentException.ThrowIfNullOrWhiteSpace(detail.Summary.ReconciliationRunId);
 
         // Serialize the full read-normalize-write cycle across repository instances and processes,
         // such as the WPF and browser workstations sharing one data root.
-        await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+        await using var mutationLease = await ReconciliationMutationLease.AcquireAsync(_mutationLockPath, ct).ConfigureAwait(false);
         return await UpdateSnapshotAsync(snapshot =>
         {
             var normalized = ReconciliationRunContinuity.UpsertAndNormalize(
-                ToUniqueRuns(snapshot),
-                detail);
+                snapshot.Runs,
+                ReconciliationRunSnapshotCodec.Copy(detail));
             var persistedDetail = normalized.Single(run =>
                 string.Equals(
                     run.Summary.ReconciliationRunId,
@@ -78,9 +73,9 @@ public sealed class FileReconciliationRunRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(callback);
 
-        await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+        await using var mutationLease = await ReconciliationMutationLease.AcquireAsync(_mutationLockPath, ct).ConfigureAwait(false);
         var latest = await ReadSnapshotAsync(
-                snapshot => ToUniqueRuns(snapshot)
+                snapshot => snapshot.Runs
                     .Where(run => string.Equals(run.Summary.RunId, runId, StringComparison.Ordinal))
                     .OrderByDescending(static run => run.Summary.CreatedAt)
                     .FirstOrDefault(),
@@ -104,7 +99,7 @@ public sealed class FileReconciliationRunRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(reconciliationRunId);
 
         return await ReadSnapshotAsync(
-            snapshot => ToUniqueRuns(snapshot).FirstOrDefault(run =>
+            snapshot => snapshot.Runs.FirstOrDefault(run =>
                 string.Equals(
                     run.Summary.ReconciliationRunId,
                     reconciliationRunId,
@@ -116,7 +111,7 @@ public sealed class FileReconciliationRunRepository
         ThrowIfLeaseCallbackReentry();
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
-        return await ReadSnapshotAsync(snapshot => ToUniqueRuns(snapshot)
+        return await ReadSnapshotAsync(snapshot => snapshot.Runs
             .Where(run => string.Equals(run.Summary.RunId, runId, StringComparison.Ordinal))
             .OrderByDescending(static run => run.Summary.CreatedAt)
             .FirstOrDefault(), ct).ConfigureAwait(false);
@@ -127,7 +122,7 @@ public sealed class FileReconciliationRunRepository
         ThrowIfLeaseCallbackReentry();
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
-        return await ReadSnapshotAsync(snapshot => ToUniqueRuns(snapshot)
+        return await ReadSnapshotAsync(snapshot => snapshot.Runs
             .Where(run => string.Equals(run.Summary.RunId, runId, StringComparison.Ordinal))
             .OrderByDescending(static run => run.Summary.CreatedAt)
             .Select(static run => run.Summary)
@@ -138,8 +133,34 @@ public sealed class FileReconciliationRunRepository
 
     protected override ReconciliationRunSnapshot HandleCorruptSnapshot(JsonException exception)
     {
-        _logger.LogWarning(exception, "Discarding corrupt reconciliation run snapshot at {Path}; starting empty.", SnapshotPath);
-        return CreateEmptySnapshot();
+        _logger.LogError(exception, "Refusing to replace corrupt reconciliation history at {Path}.", SnapshotPath);
+        throw new InvalidDataException("The reconciliation history cannot be read. Restore the retained snapshot before continuing.", exception);
+    }
+
+    protected override ReconciliationRunSnapshot HandleNullSnapshot()
+        => HandleCorruptSnapshot(new JsonException("An existing reconciliation history cannot be JSON null."));
+
+    protected override ReconciliationRunSnapshot OnSnapshotLoaded(ReconciliationRunSnapshot snapshot)
+    {
+        if (snapshot.Runs is null)
+            return HandleCorruptSnapshot(new JsonException("A reconciliation history must contain a runs collection."));
+
+        var scopes = new Dictionary<string, (string, Guid?)>(StringComparer.Ordinal);
+        var unique = new List<ReconciliationRunDetail>(snapshot.Runs.Count);
+        foreach (var run in snapshot.Runs)
+        {
+            if (run?.Summary is not { } summary || string.IsNullOrWhiteSpace(summary.ReconciliationRunId)
+                || string.IsNullOrWhiteSpace(summary.RunId) || !ReconciliationRunContinuity.HasConsistentRows(run))
+                return HandleCorruptSnapshot(new JsonException("A retained run lacks required identity or comparison rows."));
+
+            // Keep the first (newest) legacy copy, but never resolve conflicting ownership by order.
+            var scope = (summary.RunId, summary.BankEntityId);
+            if (scopes.TryAdd(summary.ReconciliationRunId, scope))
+                unique.Add(run);
+            else if (scopes[summary.ReconciliationRunId] != scope)
+                return HandleCorruptSnapshot(new JsonException("A reconciliation ID has more than one strategy or bank scope."));
+        }
+        return new ReconciliationRunSnapshot(unique);
     }
 
     private static string GetSnapshotPath(string dataDirectory)
@@ -147,45 +168,6 @@ public sealed class FileReconciliationRunRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
 
         return Path.Combine(dataDirectory, "reconciliation-runs.json");
-    }
-
-    private async Task<FileStream> AcquireMutationLeaseAsync(CancellationToken ct)
-    {
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                return new FileStream(
-                    _mutationLockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    bufferSize: 1,
-                    FileOptions.Asynchronous);
-            }
-            catch (IOException)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(25), ct).ConfigureAwait(false);
-            }
-        }
-    }
-
-    private static IReadOnlyList<ReconciliationRunDetail> ToUniqueRuns(ReconciliationRunSnapshot snapshot)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var runs = new List<ReconciliationRunDetail>(snapshot.Runs.Count);
-        foreach (var run in snapshot.Runs)
-        {
-            if (!string.IsNullOrWhiteSpace(run.Summary.ReconciliationRunId)
-                && seen.Add(run.Summary.ReconciliationRunId))
-            {
-                // Snapshots are newest-first, so the first retained duplicate remains authoritative.
-                runs.Add(run);
-            }
-        }
-
-        return runs;
     }
 
     private void ThrowIfLeaseCallbackReentry()

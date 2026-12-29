@@ -7,24 +7,7 @@ namespace Meridian.PortfolioRecords.FundAccounts;
 
 using Meridian.PortfolioRecords.Accounts;
 using static Meridian.Contracts.Text.TextPrimitives;
-
-/// <summary>
-/// Reports an account operation rejected by operational-status policy, including whether backfill was attempted.
-/// </summary>
-public sealed class AccountStatusPolicyException : InvalidOperationException
-{
-    public AccountStatusPolicyException(AccountOperationalStatusDto status, string operation, bool backfillAttempted)
-        : base($"Operation '{operation}' is not allowed while account status is '{status}'.")
-    {
-        Status = status;
-        Operation = operation;
-        BackfillAttempted = backfillAttempted;
-    }
-
-    public AccountOperationalStatusDto Status { get; }
-    public string Operation { get; }
-    public bool BackfillAttempted { get; }
-}
+using static Meridian.PortfolioRecords.FundAccounts.AccountOperationRules;
 
 /// <summary>
 /// Thread-safe fund-account service backed by an in-memory working set with optional
@@ -272,6 +255,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
+        FundAccountStatementValidation.RequireMajorUnit(request.Currency, nameof(request.Currency));
 
         var dto = new AccountBalanceSnapshotDto(
             Guid.NewGuid(),
@@ -287,7 +271,9 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             DateTimeOffset.UtcNow,
             request.ExternalReference,
             request.UnrealizedPnl,
-            request.RealizedPnl);
+            request.RealizedPnl,
+            request.ProviderBalanceAt,
+            request.FetchedAt);
 
         (long Version, string Json)? snapshot = null;
         lock (_gate)
@@ -318,6 +304,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
                 .Where(s => (fromDate == null || s.AsOfDate >= fromDate)
                          && (toDate == null || s.AsOfDate <= toDate))
                 .OrderByDescending(s => s.AsOfDate)
+                .ThenByDescending(s => s.RecordedAt)
                 .ToList();
 
             return Task.FromResult<IReadOnlyList<AccountBalanceSnapshotDto>>(results);
@@ -358,13 +345,32 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             request.SourceFormat,
             request.Lines.Count,
             DateTimeOffset.UtcNow,
-            request.LoadedBy);
+            request.LoadedBy,
+            request.Authority,
+            BondHoldingNormalization.ContentHash(request));
 
         (long Version, string Json)? snapshot = null;
         lock (_gate)
         {
             var stored = RequireAccountLocked(request.AccountId);
             EnsureAllowed(stored.Summary, "ingest-custodian-statement", request.IsBackfill, allowSuspended: true);
+            if (_accounts.Values.Any(account => account.Summary.AccountId != request.AccountId
+                && account.CustodianBatches.Any(existing => existing.BatchId == batch.BatchId)))
+                throw new UnauthorizedAccessException("Custodian batch identity belongs to another account.");
+            var retained = stored.CustodianBatches.FirstOrDefault(b => b.BatchId == batch.BatchId);
+            if (retained is not null)
+            {
+                if (retained.ContentSha256 != batch.ContentSha256)
+                    throw new InvalidOperationException("Custodian batch identity already retains different content.");
+                return retained;
+            }
+            if (request.Authority?.SupersedesBatchId is { } predecessor
+                && !stored.CustodianBatches.Any(b => b.BatchId == predecessor && b.AsOfDate == batch.AsOfDate
+                    && b.Authority is { } prior && prior.Revision < request.Authority.Revision))
+                throw new InvalidOperationException("Superseded statement must belong to this account/date and have an earlier revision.");
+            if (_accounts.Values.SelectMany(a => a.CustodianPositions)
+                .Any(p => p.BatchId != batch.BatchId && request.Lines.Any(l => l.LineId == p.LineId)))
+                throw new InvalidOperationException("A custodian line identity cannot be reused by another batch.");
             stored.CustodianBatches.Add(batch);
             UpsertCustodianPositions(stored.CustodianPositions, request.Lines);
             snapshot = CaptureSnapshotLocked();
@@ -390,38 +396,23 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             DateTimeOffset.UtcNow,
             request.LoadedBy,
             request.StatementRevision,
-            request.IsTransactionFeed ? true : null);
+            request.IsTransactionFeed ? true : null,
+            FundAccountStatementValidation.FeedReceipt(request));
 
         (long Version, string Json)? snapshot = null;
         lock (_gate)
         {
             var stored = RequireAccountLocked(request.AccountId);
             EnsureAllowed(stored.Summary, "ingest-bank-statement", request.IsBackfill, allowSuspended: true);
-            var retained = stored.BankBatches.FirstOrDefault(existing => existing.BatchId == batch.BatchId);
-            // A feed batch's membership can shrink when a later delivery supersedes one of its transactions,
-            // and its header date is delivery metadata that moves when a redelivery re-dates a transaction.
-            if (retained is not null && (!request.IsTransactionFeed && retained.StatementDate != batch.StatementDate
-                || (retained.StatementRevision ?? 1) != batch.StatementRevision || retained.BankName != batch.BankName
-                || (retained.IsTransactionFeed ?? false) != request.IsTransactionFeed
-                || !request.IsTransactionFeed && (retained.LineCount != batch.LineCount
-                    || !stored.BankLines.Where(line => line.BatchId == batch.BatchId).Select(line => line.LineId).ToHashSet()
-                        .SetEquals(request.Lines.Select(line => line.LineId)))))
-            {
-                throw new InvalidOperationException("A retained bank statement's authority cannot change; use a new batch and revision.");
-            }
-            UpsertBankStatementLines(stored.BankLines, FundAccountStatementValidation.RetainAuthority(request));
-            if (retained is null)
-            {
-                stored.BankBatches.Add(batch);
-            }
-            else if (request.IsTransactionFeed && retained.StatementDate != batch.StatementDate)
-            {
-                stored.BankBatches[stored.BankBatches.IndexOf(retained)] = retained with
-                {
-                    StatementDate = batch.StatementDate,
-                    LineCount = batch.LineCount
-                };
-            }
+            if (FundAccountStatementValidation.StatesMinorUnit(request))
+                FundAccountStatementValidation.RequireMajorUnits(request, stored.BankLines);
+            var otherAccounts = _accounts.Values.Where(account => account.Summary.AccountId != request.AccountId);
+            if (otherAccounts.Any(account => account.BankBatches.Any(existing => existing.BatchId == batch.BatchId)))
+                throw new UnauthorizedAccessException("Bank statement batch identity belongs to another account.");
+            var incomingIds = request.Lines.Select(line => line.LineId).ToHashSet();
+            if (otherAccounts.Any(account => account.BankLines.Any(line => incomingIds.Contains(line.LineId))))
+                throw new InvalidOperationException("A retained bank statement line belongs to another account.");
+            batch = ApplyBankStatement(stored, request, batch);
             snapshot = CaptureSnapshotLocked();
         }
 
@@ -429,17 +420,82 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         return batch;
     }
 
-    private static void EnsureAllowed(AccountSummaryDto summary, string operation, bool isBackfill = false, bool allowSuspended = false)
+    private static BankStatementBatchDto ApplyBankStatement(
+        StoredAccount stored, IngestBankStatementRequest request, BankStatementBatchDto batch)
     {
-        if (summary.OperationalStatus == AccountOperationalStatusDto.Closed && !isBackfill)
+        var retained = stored.BankBatches.FirstOrDefault(existing => existing.BatchId == batch.BatchId);
+        if (retained is not null && (batch.FeedDelivery is not null || retained.FeedDelivery is not null))
         {
-            throw new AccountStatusPolicyException(summary.OperationalStatus, operation, isBackfill);
+            if (retained.FeedDelivery?.ContentSha256 != batch.FeedDelivery?.ContentSha256)
+                throw new InvalidOperationException("A retained feed delivery cannot change.");
+            return retained;
         }
-
-        if (summary.OperationalStatus == AccountOperationalStatusDto.Suspended && !allowSuspended)
+        // A feed batch's membership can shrink when a later delivery supersedes one of its transactions,
+        // and its header date is delivery metadata that moves when a redelivery re-dates a transaction.
+        if (retained is not null && (!request.IsTransactionFeed && retained.StatementDate != batch.StatementDate
+            || (retained.StatementRevision ?? 1) != batch.StatementRevision || retained.BankName != batch.BankName
+            || (retained.IsTransactionFeed ?? false) != request.IsTransactionFeed
+            || !request.IsTransactionFeed && (retained.LineCount != batch.LineCount
+                || !stored.BankLines.Where(line => line.BatchId == batch.BatchId).Select(line => line.LineId).ToHashSet()
+                    .SetEquals(request.Lines.Select(line => line.LineId)))))
         {
-            throw new AccountStatusPolicyException(summary.OperationalStatus, operation, isBackfill);
+            throw new InvalidOperationException("A retained bank statement's authority cannot change; use a new batch and revision.");
         }
+        var incoming = FundAccountStatementValidation.RetainAuthority(request);
+        if (request.IsTransactionFeed)
+        {
+            var batches = stored.BankBatches.ToDictionary(existing => existing.BatchId);
+            var incomingIds = incoming.Select(line => line.LineId).ToHashSet();
+            var removalIds = batch.FeedDelivery?.RemovedLineIds.ToHashSet();
+            var previous = new List<BankStatementLineDto>();
+            foreach (var line in stored.BankLines)
+            {
+                if (!incomingIds.Contains(line.LineId) && removalIds?.Contains(line.LineId) != true)
+                    continue;
+                if (!batches.TryGetValue(line.BatchId, out var owner) || owner.IsTransactionFeed != true
+                    || owner.BankName != batch.BankName || owner.FeedDelivery is not null && batch.FeedDelivery is null)
+                {
+                    if (incomingIds.Contains(line.LineId))
+                        throw new InvalidOperationException("A feed cannot replace a line belonging to another source.");
+                    continue;
+                }
+                previous.Add(line);
+            }
+            UpsertBankStatementLines(stored.BankLines, incoming);
+            if (batch.FeedDelivery is { } receipt)
+            {
+                var removed = previous.Where(line => removalIds!.Contains(line.LineId)).Select(line => line.LineId).ToHashSet();
+                stored.BankLines.RemoveAll(line => removed.Contains(line.LineId));
+                batch = batch with
+                {
+                    FeedDelivery = receipt with
+                    {
+                        SupersededLines = previous
+                    .OrderBy(line => line.TransactionDate)
+                    .ThenBy(line => line.Reference, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(line => line.LineId)
+                    .ToArray()
+                    }
+                };
+            }
+        }
+        else
+        {
+            UpsertBankStatementLines(stored.BankLines, incoming);
+        }
+        if (retained is null)
+        {
+            stored.BankBatches.Add(batch);
+        }
+        else if (request.IsTransactionFeed && retained.StatementDate != batch.StatementDate)
+        {
+            stored.BankBatches[stored.BankBatches.IndexOf(retained)] = retained with
+            {
+                StatementDate = batch.StatementDate,
+                LineCount = batch.LineCount
+            };
+        }
+        return batch;
     }
 
     private StoredAccount RequireAccountLocked(Guid accountId)
@@ -465,8 +521,22 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             var results = stored.CustodianPositions
                 .Where(p => p.AsOfDate == asOfDate)
                 .ToList();
+            var batches = stored.CustodianBatches.Where(b => b.AsOfDate == asOfDate).ToArray();
+            var current = AccountReconciliationChecks.SelectCustodianState(accountId, asOfDate, results, batches);
+            return Task.FromResult(current.Positions);
+        }
+    }
 
-            return Task.FromResult<IReadOnlyList<CustodianPositionLineDto>>(results);
+    public Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(Guid accountId, DateOnly asOf,
+        DateTimeOffset? knownAt = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (!_accounts.TryGetValue(accountId, out var stored))
+                return Task.FromResult<CustodianHoldingSnapshotDto?>(null);
+            return Task.FromResult(CustodianHoldingSnapshotSelector.Select(accountId, asOf, knownAt,
+                stored.CustodianBatches, stored.CustodianPositions));
         }
     }
 
@@ -523,6 +593,11 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
                 .Where(b => b.AsOfDate == request.AsOfDate)
                 .ToList();
 
+            var custodianState = AccountReconciliationChecks.SelectCustodianState(request.AccountId,
+                request.AsOfDate, positions, custodianBatches);
+            positions = custodianState.Positions.ToList();
+            custodianBatches = custodianState.Batches.ToList();
+
             bankLines = BankStatementClosingBalanceAuthority.ForStatementDate(BankLinesWithAuthority(stored), request.AsOfDate)
                 .ToList();
         }
@@ -551,10 +626,30 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         var run = AccountReconciliationChecks.BuildRunSummary(
             runId, request.AccountId, request.AsOfDate, request.RequestedBy, now, results);
 
+        await RetainReconciliationAsync(run, results, ct).ConfigureAwait(false);
+        return run;
+    }
+
+    public async Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(
+        RecordStatementTieOutRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        var runId = Guid.NewGuid();
+        var results = AccountReconciliationChecks.BuildStatementTieOut(runId, request);
+        var run = AccountReconciliationChecks.BuildRunSummary(
+            runId, request.AccountId, request.StatementDate, request.RequestedBy, DateTimeOffset.UtcNow, results);
+        await RetainReconciliationAsync(run, results, ct).ConfigureAwait(false);
+        return run;
+    }
+
+    private async Task RetainReconciliationAsync(
+        AccountReconciliationRunDto run, List<AccountReconciliationResultDto> results, CancellationToken ct)
+    {
         (long Version, string Json)? snapshotToPersist = null;
         lock (_gate)
         {
-            var stored = RequireAccountLocked(request.AccountId);
+            var stored = RequireAccountLocked(run.AccountId);
             stored.ReconciliationRuns.Add(run);
             AccountReconciliationResolution.Supersede(stored.ReconciliationRuns, stored.ReconciliationResults, run, results);
             stored.ReconciliationResults.AddRange(results);
@@ -562,21 +657,20 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         }
 
         await PersistSnapshotAsync(snapshotToPersist, ct).ConfigureAwait(false);
-        return run;
     }
 
     private static void UpsertCustodianPositions(
         List<CustodianPositionLineDto> existing,
         IReadOnlyList<CustodianPositionLineDto> incoming)
     {
-        var index = existing.ToDictionary(
-            static line => BuildCustodianDedupKey(line),
-            static line => line,
-            StringComparer.OrdinalIgnoreCase);
+        // A security may recur in successive full statements (or in distinct source rows).
+        // Retain every immutable line identity so knowledge-cutoff replay can reconstruct the
+        // earlier batch rather than losing its membership when a correction is ingested.
+        var index = existing.ToDictionary(static line => line.LineId);
 
         foreach (var line in incoming)
         {
-            index[BuildCustodianDedupKey(line)] = line;
+            index[line.LineId] = line;
         }
 
         existing.Clear();
@@ -631,9 +725,6 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             }
             : line);
     }
-
-    private static string BuildCustodianDedupKey(CustodianPositionLineDto line)
-        => $"{line.AccountId:N}|{line.AsOfDate:yyyyMMdd}|{line.IdentifierType}|{line.Identifier}".ToUpperInvariant();
 
     public Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(
         Guid accountId, CancellationToken ct = default)
@@ -758,22 +849,8 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         ct.ThrowIfCancellationRequested();
 
         var capability = RequireText(request.Capability, nameof(request.Capability));
-        var now = DateTimeOffset.UtcNow;
-        var attemptedAt = request.AttemptedAt ?? now;
-        var completedAt = request.CompletedAt ?? (request.Status == AccountSyncStatusDto.Pending ? null : now);
-        var correlationId = NormalizeOptional(request.CorrelationId);
-        var failureKind = request.Status == AccountSyncStatusDto.Failed && request.FailureKind == AccountSyncFailureKindDto.None
-            ? AccountSyncFailureKindDto.Unknown
-            : request.Status == AccountSyncStatusDto.Failed
-                ? request.FailureKind
-                : AccountSyncFailureKindDto.None;
-        var warnings = (request.Warnings ?? Array.Empty<string>())
-            .Where(static warning => !string.IsNullOrWhiteSpace(warning))
-            .Select(static warning => warning.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        AccountSyncHistoryEntryDto entry;
+        var entry = AccountOperationRules.CreateSyncHistory(request, capability, DateTimeOffset.UtcNow);
+        var correlationId = entry.CorrelationId;
         (long Version, string Json)? snapshot = null;
         lock (_gate)
         {
@@ -786,26 +863,6 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
                     && string.Equals(existing.Capability, capability, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(existing.CorrelationId, correlationId, StringComparison.OrdinalIgnoreCase));
 
-            entry = new AccountSyncHistoryEntryDto(
-                existingIndex >= 0 ? stored.SyncHistory[existingIndex].SyncHistoryId : Guid.NewGuid(),
-                request.AccountId,
-                capability,
-                request.Status,
-                request.ProviderLinkStatus,
-                NormalizeOptional(request.ProviderId),
-                NormalizeOptional(request.ExternalAccountId),
-                attemptedAt,
-                completedAt,
-                request.FreshUntil,
-                failureKind,
-                NormalizeOptional(request.FailureMessage),
-                correlationId,
-                NormalizeOptional(request.RequestedBy),
-                NormalizeOptional(request.RawEvidencePath),
-                NormalizeOptional(request.ProjectionEvidencePath),
-                Math.Max(0, request.SecurityMissingCount),
-                warnings);
-
             if (existingIndex >= 0)
             {
                 var retained = stored.SyncHistory[existingIndex];
@@ -814,7 +871,11 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
                         && (!entry.CompletedAt.HasValue || entry.CompletedAt < retained.CompletedAt)))
                     entry = retained;
                 else
-                    stored.SyncHistory[existingIndex] = entry = entry with { RequestedBy = retained.RequestedBy };
+                    stored.SyncHistory[existingIndex] = entry = entry with
+                    {
+                        SyncHistoryId = retained.SyncHistoryId,
+                        RequestedBy = retained.RequestedBy
+                    };
             }
             else
             {
@@ -904,23 +965,9 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
-        var currency = RequireText(request.Currency, nameof(request.Currency)).ToUpperInvariant();
+        var currency = FundAccountStatementValidation.RequireMajorUnit(
+            RequireText(request.Currency, nameof(request.Currency)), nameof(request.Currency)).ToUpperInvariant();
         var correlationId = NormalizeOptional(request.CorrelationId);
-        var requirements = (request.Requirements ?? Array.Empty<MarginRequirementDto>())
-            .Select(static requirement => requirement with
-            {
-                SecurityId = NormalizeOptional(requirement.SecurityId),
-                Symbol = NormalizeOptional(requirement.Symbol),
-                CollateralClass = NormalizeOptional(requirement.CollateralClass),
-                EvidencePath = NormalizeOptional(requirement.EvidencePath)
-            })
-            .ToArray();
-        var warnings = (request.Warnings ?? Array.Empty<string>())
-            .Where(static warning => !string.IsNullOrWhiteSpace(warning))
-            .Select(static warning => warning.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
         MarginSnapshotDto snapshot;
         (long Version, string Json)? persistedSnapshot;
         lock (_gate)
@@ -940,40 +987,15 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             {
                 throw new InvalidOperationException("A different margin snapshot already exists at the corrected effective time.");
             }
+            if (existingIndex < 0 && stored.MarginSnapshots.Any(existing => existing.EffectiveAt == request.EffectiveAt))
+            {
+                throw new InvalidOperationException("A different margin snapshot already exists at the requested effective time.");
+            }
 
-            snapshot = new MarginSnapshotDto(
+            snapshot = AccountOperationRules.CreateMarginSnapshot(
+                request, currency,
                 existingIndex >= 0 ? stored.MarginSnapshots[existingIndex].MarginSnapshotId : Guid.NewGuid(),
-                request.AccountId,
-                request.EffectiveAt,
-                request.RecordedAt ?? DateTimeOffset.UtcNow,
-                currency,
-                request.MarginType,
-                request.MarginCallStatus,
-                request.InitialMargin,
-                request.MaintenanceMargin,
-                request.ExcessLiquidity,
-                request.BuyingPower,
-                request.SpecialMemorandumAccount,
-                request.LoanBalance,
-                request.DebitBalance,
-                request.CreditBalance,
-                request.CollateralValue,
-                request.MarginableSecuritiesValue,
-                request.NonMarginableSecuritiesValue,
-                request.MarginUtilization,
-                Math.Max(0, request.MissingRequirementCount),
-                Math.Max(0, request.MissingCollateralClassificationCount),
-                Math.Max(0, request.ConcentrationLimitBreachCount),
-                request.IsLiveAccount,
-                request.ApprovedForLiveMargin,
-                requirements,
-                warnings,
-                NormalizeOptional(request.ProviderId),
-                NormalizeOptional(request.ExternalAccountId),
-                request.FreshUntil,
-                NormalizeOptional(request.AgreementEvidencePath),
-                NormalizeOptional(request.SnapshotEvidencePath),
-                correlationId);
+                DateTimeOffset.UtcNow);
 
             if (existingIndex >= 0)
             {
@@ -1046,340 +1068,10 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             .Where(static entry => entry.Status is AccountSyncStatusDto.Succeeded or AccountSyncStatusDto.Degraded)
             .OrderByDescending(static entry => entry.CompletedAt ?? entry.AttemptedAt)
             .FirstOrDefault();
-        var providerLinkStatus = latestSync?.ProviderLinkStatus ?? InferProviderLinkStatus(account);
-        var issues = AccountReadinessChecks.BuildStatusIssues(account, latestSync).ToList();
-
-        if (providerLinkStatus == AccountProviderLinkStatusDto.NotLinked)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.provider_link.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Provider link missing",
-                "Account is not linked to a provider, custodian, bank, or broker identity.",
-                account.AccountId,
-                Capability: latestSync?.Capability,
-                SuggestedAction: "Link the Meridian account to the external provider account before accepting sync readiness."));
-        }
-        else if (providerLinkStatus is AccountProviderLinkStatusDto.Unauthorized
-                 or AccountProviderLinkStatusDto.Revoked
-                 or AccountProviderLinkStatusDto.Expired
-                 or AccountProviderLinkStatusDto.Unsupported)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.provider_link.unavailable",
-                AccountReadinessSeverityDto.Critical,
-                "Provider link unavailable",
-                $"Provider link status is {providerLinkStatus}.",
-                account.AccountId,
-                latestSync?.ProviderId,
-                latestSync?.ExternalAccountId,
-                latestSync?.Capability,
-                "Repair or verify the provider link before running account sync.",
-                ResolveEvidenceLink(latestSync)));
-        }
-
-        if (latestSync is null)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.sync.never_run",
-                AccountReadinessSeverityDto.Warning,
-                "Account sync has not run",
-                "No durable account sync history exists for this account.",
-                account.AccountId,
-                SuggestedAction: "Run the account sync or import account evidence before using account data for downstream workflows."));
-        }
-        else
-        {
-            if (latestSync.Status == AccountSyncStatusDto.Failed)
-            {
-                issues.Add(new AccountReadinessIssueDto(
-                    "account.sync.failed",
-                    AccountReadinessSeverityDto.Critical,
-                    "Latest account sync failed",
-                    latestSync.FailureMessage ?? $"Latest {latestSync.Capability} sync failed with {latestSync.FailureKind}.",
-                    account.AccountId,
-                    latestSync.ProviderId,
-                    latestSync.ExternalAccountId,
-                    latestSync.Capability,
-                    "Review provider connectivity, credentials, and the sync evidence before retrying.",
-                    ResolveEvidenceLink(latestSync)));
-            }
-
-            if (latestSync.FreshUntil is { } freshUntil && freshUntil < now)
-            {
-                issues.Add(new AccountReadinessIssueDto(
-                    "account.sync.stale",
-                    AccountReadinessSeverityDto.Warning,
-                    "Account sync is stale",
-                    $"Latest {latestSync.Capability} sync was fresh until {freshUntil:O}.",
-                    account.AccountId,
-                    latestSync.ProviderId,
-                    latestSync.ExternalAccountId,
-                    latestSync.Capability,
-                    "Run account sync again before relying on balances, positions, activity, or margin state.",
-                    ResolveEvidenceLink(latestSync)));
-            }
-
-            if (latestSync.SecurityMissingCount > 0)
-            {
-                issues.Add(new AccountReadinessIssueDto(
-                    "account.security_master.coverage_missing",
-                    AccountReadinessSeverityDto.Warning,
-                    "Security Master coverage gap",
-                    $"{latestSync.SecurityMissingCount} synced position(s) are missing Security Master coverage.",
-                    account.AccountId,
-                    latestSync.ProviderId,
-                    latestSync.ExternalAccountId,
-                    latestSync.Capability,
-                    "Map missing securities before posting security-linked activity or accepting reconciliation.",
-                    ResolveEvidenceLink(latestSync)));
-            }
-        }
-
-        if (RequiresMarginReadiness(account, latestSync, latestMargin))
-        {
-            AddMarginReadinessIssues(account, latestSync, latestMargin, now, issues);
-        }
-
-        if (string.IsNullOrWhiteSpace(account.LedgerReference))
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.ledger_mapping.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Ledger mapping missing",
-                "Account does not have a ledger reference.",
-                account.AccountId,
-                latestSync?.ProviderId,
-                latestSync?.ExternalAccountId,
-                latestSync?.Capability,
-                "Map the account to a ledger reference before posting account activity."));
-        }
-
         var openBreakCount = stored.ReconciliationResults.Count(static r => r.IsOpenBreak);
-        if (openBreakCount > 0)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.reconciliation.breaks_open",
-                AccountReadinessSeverityDto.Warning,
-                "Unresolved reconciliation breaks",
-                $"{openBreakCount} account reconciliation break(s) remain open.",
-                account.AccountId,
-                latestSync?.ProviderId,
-                latestSync?.ExternalAccountId,
-                latestSync?.Capability,
-                "Review and resolve reconciliation breaks before accepting account readiness."));
-        }
-
-        return new AccountReadinessSnapshotDto(
-            account.AccountId,
-            now,
-            providerLinkStatus,
-            latestSync?.Status,
-            lastSuccessfulSync?.CompletedAt ?? lastSuccessfulSync?.AttemptedAt,
-            latestSync?.FreshUntil,
-            IsReady: issues.Count == 0,
-            Issues: issues);
+        return AccountReadinessAssembler.BuildReadinessSnapshot(
+            account, latestSync, latestMargin, lastSuccessfulSync, openBreakCount, now);
     }
-
-    private static bool RequiresMarginReadiness(
-        AccountSummaryDto account,
-        AccountSyncHistoryEntryDto? latestSync,
-        MarginSnapshotDto? latestMargin)
-        => account.AccountType == AccountTypeDto.Margin
-           || latestMargin is not null
-           || string.Equals(latestSync?.Capability, "margin-sync", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(latestSync?.Capability, "brokerage-margin", StringComparison.OrdinalIgnoreCase);
-
-    private static void AddMarginReadinessIssues(
-        AccountSummaryDto account,
-        AccountSyncHistoryEntryDto? latestSync,
-        MarginSnapshotDto? latestMargin,
-        DateTimeOffset now,
-        List<AccountReadinessIssueDto> issues)
-    {
-        if (latestMargin is null)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.snapshot.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Margin snapshot missing",
-                "Margin account does not have an effective-dated margin snapshot.",
-                account.AccountId,
-                latestSync?.ProviderId,
-                latestSync?.ExternalAccountId,
-                latestSync?.Capability,
-                "Import or sync margin requirements before accepting account readiness.",
-                ResolveEvidenceLink(latestSync)));
-            return;
-        }
-
-        var evidenceLink = ResolveMarginEvidenceLink(latestMargin) ?? ResolveEvidenceLink(latestSync);
-        if (latestMargin.MarginType == MarginModelTypeDto.Unsupported)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.model.unsupported",
-                AccountReadinessSeverityDto.Critical,
-                "Unsupported margin model",
-                "Latest margin snapshot uses an unsupported margin model.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Map the provider margin model to a supported Reg T, portfolio margin, or house margin policy.",
-                evidenceLink));
-        }
-
-        if (latestMargin.FreshUntil is { } freshUntil && freshUntil < now)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.snapshot.stale",
-                AccountReadinessSeverityDto.Warning,
-                "Margin snapshot is stale",
-                $"Latest margin snapshot was fresh until {freshUntil:O}.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Refresh margin state before relying on buying power, excess liquidity, or margin-call status.",
-                evidenceLink));
-        }
-
-        if (latestMargin.MissingRequirementCount > 0 || (latestMargin.Requirements.Count == 0 && latestMargin.MaintenanceMargin.GetValueOrDefault() > 0m))
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.requirements.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Margin requirement data missing",
-                latestMargin.MissingRequirementCount > 0
-                    ? $"{latestMargin.MissingRequirementCount} position-level margin requirement(s) are missing."
-                    : "Account-level maintenance margin exists without position-level margin requirements.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Sync or import provider position-level margin requirements before accepting readiness.",
-                evidenceLink));
-        }
-
-        if (latestMargin.ExcessLiquidity is < 0m)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.excess_liquidity.negative",
-                AccountReadinessSeverityDto.Critical,
-                "Negative excess liquidity",
-                $"Excess liquidity is {latestMargin.ExcessLiquidity.Value} {latestMargin.Currency}.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Review margin utilization and provider margin-call state before trading.",
-                evidenceLink));
-        }
-
-        if (latestMargin.MarginCallStatus is MarginCallStatusDto.Active or MarginCallStatusDto.Potential)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                latestMargin.MarginCallStatus == MarginCallStatusDto.Active
-                    ? "account.margin.call.active"
-                    : "account.margin.call.potential",
-                latestMargin.MarginCallStatus == MarginCallStatusDto.Active
-                    ? AccountReadinessSeverityDto.Critical
-                    : AccountReadinessSeverityDto.Warning,
-                latestMargin.MarginCallStatus == MarginCallStatusDto.Active
-                    ? "Margin call active"
-                    : "Potential margin call",
-                $"Latest margin snapshot reports {latestMargin.MarginCallStatus} margin-call status.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Resolve or approve the margin exception before accepting account readiness.",
-                evidenceLink));
-        }
-
-        if (latestMargin.MissingCollateralClassificationCount > 0)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.collateral_classification.missing",
-                AccountReadinessSeverityDto.Warning,
-                "Collateral classification missing",
-                $"{latestMargin.MissingCollateralClassificationCount} collateral or position classification(s) are missing.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Classify collateral eligibility and haircuts before relying on margin availability.",
-                evidenceLink));
-        }
-
-        if (latestMargin.ConcentrationLimitBreachCount > 0)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.concentration_limit.breached",
-                AccountReadinessSeverityDto.Warning,
-                $"{latestMargin.ConcentrationLimitBreachCount} concentration limit breach(es)",
-                "Latest margin snapshot reports concentration-limit pressure.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Review concentration limits and margin exception approval before accepting readiness.",
-                evidenceLink));
-        }
-
-        if (latestMargin.IsLiveAccount && !latestMargin.ApprovedForLiveMargin)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.live_approval.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Live margin approval missing",
-                "Live margin account has not been explicitly approved for governed live-account use.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Capture governance approval before using this live margin account for trading or posting.",
-                evidenceLink));
-        }
-
-        if (!string.IsNullOrWhiteSpace(latestSync?.ProviderId)
-            && !string.IsNullOrWhiteSpace(latestMargin.ProviderId)
-            && !string.Equals(latestSync.ProviderId, latestMargin.ProviderId, StringComparison.OrdinalIgnoreCase))
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.provider_mismatch",
-                AccountReadinessSeverityDto.Warning,
-                "Margin provider mismatch",
-                $"Latest sync provider is {latestSync.ProviderId}, but latest margin snapshot provider is {latestMargin.ProviderId}.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Verify provider account mapping before accepting margin readiness.",
-                evidenceLink));
-        }
-    }
-
-    private static AccountProviderLinkStatusDto InferProviderLinkStatus(AccountSummaryDto account)
-    {
-        if (!string.IsNullOrWhiteSpace(account.Institution))
-        {
-            return AccountProviderLinkStatusDto.Linked;
-        }
-
-        if (account.AccountType == AccountTypeDto.Bank && !string.IsNullOrWhiteSpace(account.BankDetails?.BankName))
-        {
-            return AccountProviderLinkStatusDto.Linked;
-        }
-
-        return AccountProviderLinkStatusDto.NotLinked;
-    }
-
-    private static string? ResolveEvidenceLink(AccountSyncHistoryEntryDto? latestSync)
-        => NormalizeOptional(latestSync?.RawEvidencePath) ?? NormalizeOptional(latestSync?.ProjectionEvidencePath);
-
-    private static string? ResolveMarginEvidenceLink(MarginSnapshotDto? latestMargin)
-        => NormalizeOptional(latestMargin?.SnapshotEvidencePath) ?? NormalizeOptional(latestMargin?.AgreementEvidencePath);
 
     private static string RequireText(string? value, string parameterName)
     {
@@ -1434,7 +1126,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
 
     private void LoadState()
     {
-        if (_persistencePath is null || !File.Exists(_persistencePath))
+        if (_persistencePath is null)
         {
             return;
         }
@@ -1443,22 +1135,34 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         {
             var json = File.ReadAllText(_persistencePath);
             var state = JsonSerializer.Deserialize<PersistedState>(json, JsonOptions);
-            if (state is null)
+            if (state is null || state.Version != 1 || state.Accounts is null)
             {
-                return;
+                throw new InvalidDataException("The fund-account snapshot is empty or has an unsupported format.");
             }
 
             foreach (var account in state.Accounts)
             {
-                _accounts[account.Summary.AccountId] = NormalizeStoredAccount(account);
+                if (account?.Summary is null || !_accounts.TryAdd(account.Summary.AccountId, NormalizeStoredAccount(account)))
+                {
+                    throw new InvalidDataException("The fund-account snapshot contains missing or duplicate account records.");
+                }
             }
 
             _stateVersion = 1;
             _persistedVersion = 1;
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Preserve startup availability for malformed or missing local snapshots.
+            // A new local store has no snapshot yet.
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        {
+            Serilog.Log.ForContext<InMemoryFundAccountService>().Error(ex,
+                "Cannot load fund-account snapshot {PersistencePath}; startup refused and the file left unchanged",
+                _persistencePath);
+            throw new InvalidDataException(
+                $"Cannot load fund-account snapshot '{_persistencePath}'. Restore or repair it before restarting; the file has been left unchanged.",
+                ex);
         }
     }
 
@@ -1476,19 +1180,6 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             SyncHistory = account.SyncHistory ?? [],
             MarginSnapshots = account.MarginSnapshots ?? []
         };
-        // Match the exact historical line and whole-delivery identities, as guarded SQL migration 008
-        // does. Name-only, incomplete or ambiguous evidence remains a statement requiring review.
-        var legacyFeeds = normalized.BankBatches
-            .Where(batch => normalized.BankBatches.Count(candidate => candidate.BatchId == batch.BatchId) == 1
-                && LegacyPlaidTransactionFeedBackfill.CanUpgrade(batch, normalized.BankLines, normalized.Summary.AccountId))
-            .Select(static batch => batch.BatchId)
-            .ToHashSet();
-        for (var i = 0; i < normalized.BankBatches.Count; i++)
-            if (legacyFeeds.Contains(normalized.BankBatches[i].BatchId))
-                normalized.BankBatches[i] = normalized.BankBatches[i] with { IsTransactionFeed = true };
-        for (var i = 0; i < normalized.BankLines.Count; i++)
-            if (legacyFeeds.Contains(normalized.BankLines[i].BatchId))
-                normalized.BankLines[i] = normalized.BankLines[i] with { IsTransactionFeed = true };
         var history = new List<AccountReconciliationResultDto>();
         foreach (var run in normalized.ReconciliationRuns.OrderBy(run => run.RequestedAt))
         {

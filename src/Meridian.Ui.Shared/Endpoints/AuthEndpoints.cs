@@ -27,7 +27,7 @@ public static class AuthEndpoints
         // GET /login – serve the login page
         app.MapGet(UiApiRoutes.AuthLoginPage, (HttpContext context) =>
         {
-            var returnUrl = context.Request.Query["returnUrl"].ToString();
+            var returnUrl = NormalizeLocalReturnUrl(context.Request.Query["returnUrl"].ToString());
             var hasError = context.Request.Query.ContainsKey("error");
             var html = HtmlTemplateGenerator.Login(returnUrl, hasError);
             return Results.Content(html, "text/html");
@@ -38,6 +38,16 @@ public static class AuthEndpoints
         // POST /api/auth/login – authenticate and issue a session cookie
         app.MapPost(UiApiRoutes.AuthApiLogin, async (HttpContext context, LoginSessionService sessionService) =>
         {
+            // Login is exempt from the double-submit CSRF check (no session exists yet), so a
+            // cross-site page could otherwise post an attacker's credentials and sign the
+            // victim's browser into the attacker's account. Browsers label such requests.
+            if (IsCrossSiteRequest(context.Request))
+            {
+                return Results.Json(
+                    new { error = "Cross-site sign-in requests are not accepted." },
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
+
             string? username, password, returnUrl;
 
             if (context.Request.HasJsonContentType())
@@ -54,6 +64,10 @@ public static class AuthEndpoints
                 password = form["password"].ToString();
                 returnUrl = form["returnUrl"].ToString();
             }
+
+            // Never carry a caller-supplied absolute or scheme-relative target through the
+            // sign-in flow: it would turn the login page into an open redirector.
+            returnUrl = NormalizeLocalReturnUrl(returnUrl);
 
             if (!sessionService.IsConfigured && !sessionService.AllowAnonymousWhenUnconfigured)
             {
@@ -140,9 +154,9 @@ public static class AuthEndpoints
                 });
             }
 
-            var redirect = string.IsNullOrWhiteSpace(returnUrl) ? "/workstation/" : returnUrl;
-            return Results.Redirect(redirect);
+            return Results.LocalRedirect(returnUrl ?? "/workstation/");
         }).ExcludeFromDescription()
+          .RequireRateLimiting(UiEndpoints.LoginRateLimitPolicy)
           .DeclarePermissionlessMutation(
               "Login is the seam that establishes the session permissions come from; requiring a " +
               "permission here would make authentication itself unreachable.");
@@ -185,7 +199,11 @@ public static class AuthEndpoints
                 companyId = profile.CompanyId,
                 passwordResetRequired = profile.PasswordResetRequired,
                 permissions = profile.Permissions.ToString(),
-                permissionNames = RolePermissions.GetPermissionNames(profile.Permissions).ToArray()
+                permissionNames = RolePermissions.GetPermissionNames(profile.Permissions).ToArray(),
+                // No one signed in: this host lets a local operator work without an account. Clients
+                // keep that operator's preferences in the browser, since the host saves them only for
+                // a signed-in one.
+                isLocalOperator = EndpointAuthorization.IsNonSessionPrincipal(context)
             });
         }).WithName("GetCurrentUser")
           .DeclareOpenRead("The caller's own profile, role and permissions; it discloses nothing the caller does not already carry, answers 401 without a session, and is how each shell learns its own authority.")
@@ -196,13 +214,14 @@ public static class AuthEndpoints
         // LoginSessionMiddleware exempts the whole /api/auth prefix before it validates a cookie, so
         // this route has to establish the session itself the way /api/auth/me does -- a declaration
         // alone enforces nothing here, and the catalog names the deployment's custom roles and the
-        // permissions each one grants.
+        // permissions each one grants. The seeded demo's local operator may read it too: that host has
+        // no accounts or custom roles of its own, and Settings opens on this catalog.
         app.MapGet(UiApiRoutes.AuthApiRoles, async (
                 HttpContext context,
                 LoginSessionService sessionService,
                 IRolePermissionProfileStore roleProfileStore,
                 CancellationToken ct) =>
-                EndpointAuthorization.IsNonSessionPrincipal(context) ||
+                (EndpointAuthorization.IsNonSessionPrincipal(context) && !EndpointAuthorization.IsDemoLocalOperator(context)) ||
                 ResolveCurrentProfile(context, sessionService) is null
                     ? Results.Json(new { error = "Not authenticated." }, statusCode: StatusCodes.Status401Unauthorized)
                     : Results.Ok(await roleProfileStore.GetCatalogAsync(ct).ConfigureAwait(false)))
@@ -220,7 +239,7 @@ public static class AuthEndpoints
                     IUserAccountStore accountStore,
                     CancellationToken ct) =>
                 {
-                    var auth = ResolveManageUsersActor(context, sessionService, requestedBy: "account-admin");
+                    var auth = ResolveManageUsersActor(context, sessionService);
                     if (auth.StatusCode is not null)
                     {
                         return ToAuthorizationFailure(auth.StatusCode.Value);
@@ -250,7 +269,7 @@ public static class AuthEndpoints
                         return Results.BadRequest(new { error = "Route username must match the request body." });
                     }
 
-                    var auth = ResolveManageUsersActor(context, sessionService, request.RequestedBy);
+                    var auth = ResolveManageUsersActor(context, sessionService);
                     if (auth.StatusCode is not null)
                     {
                         return ToAuthorizationFailure(auth.StatusCode.Value);
@@ -288,7 +307,7 @@ public static class AuthEndpoints
                         return Results.BadRequest(new { error = "Route username must match the request body." });
                     }
 
-                    var auth = ResolveManageUsersActor(context, sessionService, request.RequestedBy);
+                    var auth = ResolveManageUsersActor(context, sessionService);
                     if (auth.StatusCode is not null)
                     {
                         return ToAuthorizationFailure(auth.StatusCode.Value);
@@ -348,7 +367,7 @@ public static class AuthEndpoints
                         return Results.BadRequest(new { error = "Route username must match the request body." });
                     }
 
-                    var auth = ResolveManageUsersActor(context, sessionService, request.RequestedBy);
+                    var auth = ResolveManageUsersActor(context, sessionService);
                     if (auth.StatusCode is not null)
                     {
                         return ToAuthorizationFailure(auth.StatusCode.Value);
@@ -402,7 +421,7 @@ public static class AuthEndpoints
                     UserSessionRevokeRequestDto request,
                     CancellationToken ct) =>
                 {
-                    var auth = ResolveManageUsersActor(context, sessionService, request.RequestedBy);
+                    var auth = ResolveManageUsersActor(context, sessionService);
                     if (auth.StatusCode is not null)
                     {
                         return ToAuthorizationFailure(auth.StatusCode.Value);
@@ -433,7 +452,7 @@ public static class AuthEndpoints
                     int? limit,
                     CancellationToken ct) =>
                 {
-                    var auth = ResolveManageUsersActor(context, sessionService, requestedBy: "account-admin");
+                    var auth = ResolveManageUsersActor(context, sessionService);
                     if (auth.StatusCode is not null)
                     {
                         return ToAuthorizationFailure(auth.StatusCode.Value);
@@ -469,7 +488,7 @@ public static class AuthEndpoints
                         currentPermissions = contextPermissions;
                         actor = EndpointAuthorization.TryResolveActor(context, out var resolvedActor)
                             ? resolvedActor
-                            : request.RequestedBy;
+                            : null;
                     }
                     else
                     {
@@ -481,10 +500,16 @@ public static class AuthEndpoints
                         return EndpointHelpers.Forbidden();
                     }
 
+                    // The actor is audit evidence: never fall back to the body's RequestedBy.
+                    if (string.IsNullOrWhiteSpace(actor))
+                    {
+                        return Results.Unauthorized();
+                    }
+
                     try
                     {
                         var result = await roleProfileStore
-                            .UpsertAsync(request, actor ?? request.RequestedBy, ct)
+                            .UpsertAsync(request, actor, ct)
                             .ConfigureAwait(false);
                         return Results.Ok(result);
                     }
@@ -550,7 +575,7 @@ public static class AuthEndpoints
                     UserAccessAssignmentCreateRequestDto request,
                     CancellationToken ct) =>
                 {
-                    var auth = ResolveManageUsersActor(context, sessionService, request.RequestedBy);
+                    var auth = ResolveManageUsersActor(context, sessionService);
                     if (auth.StatusCode is not null)
                     {
                         return auth.StatusCode.Value switch
@@ -596,7 +621,7 @@ public static class AuthEndpoints
                         return Results.BadRequest(new { error = "Route assignment id must match the request body." });
                     }
 
-                    var auth = ResolveManageUsersActor(context, sessionService, request.RequestedBy);
+                    var auth = ResolveManageUsersActor(context, sessionService);
                     if (auth.StatusCode is not null)
                     {
                         return auth.StatusCode.Value switch
@@ -637,6 +662,54 @@ public static class AuthEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict);
+    }
+
+    /// <summary>
+    /// Returns <paramref name="returnUrl"/> only when it is a same-host, path-absolute URL
+    /// (<c>/workstation/...</c>); otherwise <see langword="null"/>. Scheme-relative
+    /// (<c>//host</c>), backslash (<c>/\host</c>, which browsers treat as <c>//host</c>),
+    /// absolute, and control-character-bearing values are rejected.
+    /// </summary>
+    internal static string? NormalizeLocalReturnUrl(string? returnUrl)
+    {
+        if (string.IsNullOrWhiteSpace(returnUrl))
+            return null;
+
+        if (returnUrl[0] != '/')
+            return null;
+
+        if (returnUrl.Length > 1 && (returnUrl[1] == '/' || returnUrl[1] == '\\'))
+            return null;
+
+        foreach (var ch in returnUrl)
+        {
+            // Browsers strip tabs/newlines while parsing URLs, so "/\t/host" becomes "//host".
+            if (char.IsControl(ch))
+                return null;
+        }
+
+        return returnUrl;
+    }
+
+    /// <summary>
+    /// True when the browser reports the request was initiated by a different site, either
+    /// through Fetch Metadata or an <c>Origin</c> whose host differs from the request host.
+    /// Non-browser clients send neither header and are unaffected.
+    /// </summary>
+    internal static bool IsCrossSiteRequest(HttpRequest request)
+    {
+        var fetchSite = request.Headers["Sec-Fetch-Site"].ToString();
+        if (!string.IsNullOrEmpty(fetchSite))
+            return fetchSite.Equals("cross-site", StringComparison.OrdinalIgnoreCase);
+
+        // Older browsers: fall back to Origin. Compare hosts only, so a same-site origin on
+        // another port (a local dev server) keeps working like it does with Sec-Fetch-Site.
+        var origin = request.Headers.Origin.ToString();
+        if (string.IsNullOrEmpty(origin))
+            return false;
+
+        return !Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
+            || !string.Equals(originUri.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string BuildLoginRedirect(string? returnUrl, bool error)
@@ -695,7 +768,7 @@ public static class AuthEndpoints
         {
             var http = invocation.HttpContext;
             var sessionService = http.RequestServices.GetRequiredService<LoginSessionService>();
-            var actor = ResolveManageUsersActor(http, sessionService, requestedBy: "account-admin");
+            var actor = ResolveManageUsersActor(http, sessionService);
             return actor.StatusCode is { } statusCode
                 ? ToAuthorizationFailure(statusCode)
                 : await next(invocation);
@@ -706,15 +779,14 @@ public static class AuthEndpoints
 
     private static ManageUsersActor ResolveManageUsersActor(
         HttpContext context,
-        LoginSessionService sessionService,
-        string requestedBy)
+        LoginSessionService sessionService)
     {
         // The filter is named for a session and must mean it: an API key or the optional-mode
         // anonymous actor carries a role snapshot with no operator behind it, so it can satisfy the
         // ManageUsers check below without anyone having signed in.
         if (EndpointAuthorization.IsNonSessionPrincipal(context))
         {
-            return new ManageUsersActor(requestedBy, StatusCodes.Status403Forbidden);
+            return new ManageUsersActor(string.Empty, StatusCodes.Status403Forbidden);
         }
 
         var currentProfile = ResolveCurrentProfile(context, sessionService);
@@ -729,7 +801,7 @@ public static class AuthEndpoints
             currentPermissions = contextPermissions;
             actor = EndpointAuthorization.TryResolveActor(context, out var resolvedActor)
                 ? resolvedActor
-                : requestedBy;
+                : null;
         }
         else
         {
@@ -738,10 +810,13 @@ public static class AuthEndpoints
 
         if ((currentPermissions & UserPermission.ManageUsers) != UserPermission.ManageUsers)
         {
-            return new ManageUsersActor(actor ?? requestedBy, StatusCodes.Status403Forbidden);
+            return new ManageUsersActor(actor ?? string.Empty, StatusCodes.Status403Forbidden);
         }
 
-        return new ManageUsersActor(actor ?? requestedBy, null);
+        // The actor is audit evidence: never fall back to a client-supplied RequestedBy.
+        return string.IsNullOrWhiteSpace(actor)
+            ? new ManageUsersActor(string.Empty, StatusCodes.Status401Unauthorized)
+            : new ManageUsersActor(actor, null);
     }
 
     private static IResult ToAuthorizationFailure(int statusCode)

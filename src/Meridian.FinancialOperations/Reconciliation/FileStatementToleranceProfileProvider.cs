@@ -10,6 +10,8 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// resolve the operator's thresholds instead of throwing and silently falling back to the defaults.
 /// </summary>
 /// <remarks>
+/// Hosts now resolve profiles through <see cref="StatementToleranceProfileStore"/>, which imports this
+/// file once and versions every later change; this loader remains for callers that read the file directly.
 /// The built-in <see cref="StatementToleranceProfile.Default"/> is always included, so
 /// <see cref="StatementToleranceProfile.DefaultProfileId"/> always resolves. A missing, empty, or
 /// malformed file yields a default-only provider, and an unknown profile id still fails closed at the

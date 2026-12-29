@@ -1,102 +1,98 @@
+using System.Collections.Concurrent;
 using Meridian.Contracts.Treasury;
 using Meridian.Storage.MoneyMarket;
 
 namespace Meridian.Instruments.MoneyMarketFunds;
 
+/// <summary>Current master terms, with a verified canonical rebuild for one fund.</summary>
+public interface IMoneyMarketFundDirectory
+{
+    Task<IReadOnlyList<MmfDetailDto>> ReadMoneyMarketFundsAsync(Guid? securityId, CancellationToken ct);
+    Task<long?> RebuildFundAsync(Guid securityId, CancellationToken ct);
+}
+
 /// <summary>
 /// PostgreSQL-backed implementation of <see cref="IMoneyMarketFundService"/>
 /// and <see cref="IMmfLiquidityService"/>.
-/// Fund records, liquidity overrides, and rebuild checkpoints are persisted
-/// in the <see cref="IMoneyMarketFundAuxStore"/>.
+/// Where Security Master is configured, it owns the fund directory. The Treasury store
+/// supplies overrides and checkpoints and remains usable by standalone legacy hosts.
 /// </summary>
 public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IMmfLiquidityService
 {
-    // WAM threshold (days) below which a fund is considered Liquid.
-    private const int LiquidWamThresholdDays = 60;
+    private readonly IMoneyMarketFundAuxStore? _store;
+    private readonly IMoneyMarketFundDirectory? _directory;
+    private readonly ConcurrentDictionary<Guid, MmfRebuildCheckpointDto> _localCheckpoints = new();
 
-    private readonly IMoneyMarketFundAuxStore _store;
-
-    public PostgresMoneyMarketFundService(IMoneyMarketFundAuxStore store)
+    public PostgresMoneyMarketFundService(IMoneyMarketFundAuxStore? store, IMoneyMarketFundDirectory? directory = null)
     {
-        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _directory = directory;
+        _store = store;
+        if (_directory is null && _store is null)
+            throw new ArgumentNullException(nameof(store));
     }
-
-    // ── IMoneyMarketFundService ──────────────────────────────────────────────
 
     public async Task<MmfDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default)
     {
-        var row = await _store.GetFundAsync(securityId, ct);
+        if (_directory is not null)
+            return (await _directory.ReadMoneyMarketFundsAsync(securityId, ct).ConfigureAwait(false)).SingleOrDefault();
+        var row = await _store!.GetFundAsync(securityId, ct).ConfigureAwait(false);
         return row is null ? null : ToDto(row.Value);
     }
+
+    private async Task<IReadOnlyList<MmfDetailDto>> ListAsync(CancellationToken ct)
+        => _directory is not null
+            ? await _directory.ReadMoneyMarketFundsAsync(null, ct).ConfigureAwait(false)
+            : (await _store!.GetAllFundsAsync(ct).ConfigureAwait(false)).Select(ToDto).ToArray();
+
+    private async Task<IReadOnlyDictionary<Guid, MmfLiquidityState>> OverridesAsync(CancellationToken ct)
+        => _store is null ? new Dictionary<Guid, MmfLiquidityState>()
+            : await _store.GetAllLiquidityOverridesAsync(ct).ConfigureAwait(false);
 
     public async Task<IReadOnlyList<MmfDetailDto>> SearchAsync(MmfSearchQuery query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var allFunds = await _store.GetAllFundsAsync(ct);
-        var overrides = await _store.GetAllLiquidityOverridesAsync(ct);
+        var allFunds = await ListAsync(ct).ConfigureAwait(false);
+        var overrides = await OverridesAsync(ct).ConfigureAwait(false);
 
-        IEnumerable<(Guid SecurityId, string DisplayName, string Currency, string? FundFamily,
-                     bool IsSweepEligible, int? WeightedAverageMaturityDays, bool HasLiquidityFee,
-                     bool IsActive, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo, long Version)> results = allFunds;
+        var family = MmfSearchRules.NormalizeFamily(query.FundFamily);
+        var results = allFunds.Where(f => MmfSearchRules.MatchesReference(
+            query, family, f.FundFamily, f.Status == "Active", f.IsSweepEligible, f.HasLiquidityFee));
 
-        if (query.ActiveOnly)
-            results = results.Where(static f => f.IsActive);
+        results = results.Where(f => MmfLiquidity.Matches(
+            query, f.SecurityId, f.Status == "Active", f.WeightedAverageMaturityDays, overrides));
 
-        if (query.FundFamily is not null)
-        {
-            var normalized = NormalizeFamily(query.FundFamily);
-            results = results.Where(f =>
-                string.Equals(f.FundFamily, normalized, StringComparison.Ordinal));
-        }
-
-        if (query.IsSweepEligible.HasValue)
-            results = results.Where(f => f.IsSweepEligible == query.IsSweepEligible.Value);
-
-        if (query.HasLiquidityFee.HasValue)
-            results = results.Where(f => f.HasLiquidityFee == query.HasLiquidityFee.Value);
-
-        if (query.MaxWamDays.HasValue)
-            results = results.Where(f =>
-                f.WeightedAverageMaturityDays.HasValue &&
-                f.WeightedAverageMaturityDays.Value <= query.MaxWamDays.Value);
-
-        if (query.LiquidityState.HasValue)
-            results = results.Where(f =>
-                ComputeLiquidityState(f, overrides) == query.LiquidityState.Value);
-
-        return results
+        return MmfSearchRules.Order(results, static f => f.DisplayName, static f => f.SecurityId)
             .Skip(query.Skip)
             .Take(query.Take)
-            .Select(ToDto)
             .ToArray();
     }
 
     public async Task<MmfLiquidityDto?> GetLiquidityAsync(Guid securityId, CancellationToken ct = default)
     {
-        var row = await _store.GetFundAsync(securityId, ct);
+        var row = await GetByIdAsync(securityId, ct).ConfigureAwait(false);
         if (row is null)
             return null;
 
-        var overrides = await _store.GetAllLiquidityOverridesAsync(ct);
+        var overrides = await OverridesAsync(ct).ConfigureAwait(false);
         return new MmfLiquidityDto(
-            row.Value.SecurityId,
-            ComputeLiquidityState(row.Value, overrides),
-            row.Value.WeightedAverageMaturityDays,
+            row.SecurityId,
+            MmfLiquidity.Classify(row.SecurityId, row.Status == "Active", row.WeightedAverageMaturityDays, overrides),
+            row.WeightedAverageMaturityDays,
             DateTimeOffset.UtcNow);
     }
 
     public async Task<MmfSweepProfileDto?> GetSweepProfileAsync(Guid securityId, CancellationToken ct = default)
     {
-        var row = await _store.GetFundAsync(securityId, ct);
+        var row = await GetByIdAsync(securityId, ct).ConfigureAwait(false);
         if (row is null)
             return null;
 
         return new MmfSweepProfileDto(
-            row.Value.SecurityId,
-            row.Value.IsSweepEligible,
-            row.Value.HasLiquidityFee,
-            row.Value.FundFamily,
+            row.SecurityId,
+            row.Status == "Active" && row.IsSweepEligible,
+            row.HasLiquidityFee,
+            row.FundFamily,
             DateTimeOffset.UtcNow);
     }
 
@@ -104,10 +100,11 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedFamilyName);
 
-        var family = NormalizeFamily(normalizedFamilyName)!;
-        var allFunds = await _store.GetAllFundsAsync(ct);
-        var members = allFunds
-            .Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal))
+        var family = MmfSearchRules.NormalizeFamily(normalizedFamilyName)!;
+        var allFunds = await ListAsync(ct).ConfigureAwait(false);
+        var members = MmfSearchRules.Order(
+                allFunds.Where(f => f.Status == "Active" && string.Equals(f.FundFamily, family, StringComparison.Ordinal)),
+                static f => f.DisplayName, static f => f.SecurityId)
             .Select(static f => f.SecurityId)
             .ToList();
 
@@ -118,19 +115,23 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
     }
 
     public Task<IReadOnlyList<MmfRebuildCheckpointDto>> GetRebuildCheckpointsAsync(CancellationToken ct = default)
-        => _store.GetRebuildCheckpointsAsync(ct);
+        => _store?.GetRebuildCheckpointsAsync(ct)
+            ?? Task.FromResult<IReadOnlyList<MmfRebuildCheckpointDto>>(_localCheckpoints.Values.OrderBy(row => row.SecurityId).ToArray());
 
     public async Task RebuildProjectionsAsync(Guid securityId, CancellationToken ct = default)
     {
-        var row = await _store.GetFundAsync(securityId, ct);
-        if (row is null)
-            return;
+        var version = _directory is null
+            ? (await GetByIdAsync(securityId, ct).ConfigureAwait(false))?.Version
+            : await _directory.RebuildFundAsync(securityId, ct).ConfigureAwait(false);
+        if (version is null)
+            throw new KeyNotFoundException($"Money market fund '{securityId:D}' could not be rebuilt.");
 
-        await _store.UpsertRebuildCheckpointAsync(new MmfRebuildCheckpointDto(
-            securityId,
-            row.Value.Version,
-            DateTimeOffset.UtcNow,
-            "postgres"), ct);
+        var checkpoint = new MmfRebuildCheckpointDto(securityId, version.Value, DateTimeOffset.UtcNow,
+            _directory is null ? "postgres" : "security-master");
+        if (_store is null)
+            _localCheckpoints[securityId] = checkpoint;
+        else
+            await _store.UpsertRebuildCheckpointAsync(checkpoint, ct).ConfigureAwait(false);
     }
 
     // ── IMmfLiquidityService ─────────────────────────────────────────────────
@@ -145,21 +146,23 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedFamilyName);
 
-        var family = NormalizeFamily(normalizedFamilyName)!;
-        var allFunds = await _store.GetAllFundsAsync(ct);
-        return allFunds
-            .Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal))
-            .Select(ToDto)
+        var family = MmfSearchRules.NormalizeFamily(normalizedFamilyName)!;
+        var allFunds = await ListAsync(ct).ConfigureAwait(false);
+        return MmfSearchRules.Order(
+                allFunds.Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal)),
+                static f => f.DisplayName, static f => f.SecurityId)
             .ToArray();
     }
 
     public async Task<IReadOnlyList<MmfLiquidityDto>> GetAllLiquidFundsAsync(CancellationToken ct = default)
     {
-        var allFunds = await _store.GetAllFundsAsync(ct);
-        var overrides = await _store.GetAllLiquidityOverridesAsync(ct);
+        var allFunds = await ListAsync(ct).ConfigureAwait(false);
+        var overrides = await OverridesAsync(ct).ConfigureAwait(false);
 
-        return allFunds
-            .Where(f => f.IsActive && ComputeLiquidityState(f, overrides) == MmfLiquidityState.Liquid)
+        return MmfSearchRules.Order(
+            allFunds.Where(f => MmfLiquidity.Classify(f.SecurityId, f.Status == "Active", f.WeightedAverageMaturityDays, overrides)
+                == MmfLiquidityState.Liquid),
+            static f => f.DisplayName, static f => f.SecurityId)
             .Select(f => new MmfLiquidityDto(
                 f.SecurityId,
                 MmfLiquidityState.Liquid,
@@ -170,26 +173,6 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    private static MmfLiquidityState ComputeLiquidityState(
-        (Guid SecurityId, string DisplayName, string Currency, string? FundFamily,
-         bool IsSweepEligible, int? WeightedAverageMaturityDays, bool HasLiquidityFee,
-         bool IsActive, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo, long Version) f,
-        IReadOnlyDictionary<Guid, MmfLiquidityState> overrides)
-    {
-        if (!f.IsActive)
-            return MmfLiquidityState.Inactive;
-
-        if (overrides.TryGetValue(f.SecurityId, out var overrideState))
-            return overrideState;
-
-        if (f.WeightedAverageMaturityDays.HasValue)
-            return f.WeightedAverageMaturityDays.Value <= LiquidWamThresholdDays
-                ? MmfLiquidityState.Liquid
-                : MmfLiquidityState.Restricted;
-
-        return MmfLiquidityState.Liquid;
-    }
-
     private static MmfDetailDto ToDto(
         (Guid SecurityId, string DisplayName, string Currency, string? FundFamily,
          bool IsSweepEligible, int? WeightedAverageMaturityDays, bool HasLiquidityFee,
@@ -198,7 +181,4 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
                f.IsSweepEligible, f.WeightedAverageMaturityDays, f.HasLiquidityFee,
                f.IsActive ? "Active" : "Inactive",
                f.Version, f.EffectiveFrom, f.EffectiveTo);
-
-    private static string? NormalizeFamily(string? name) =>
-        string.IsNullOrWhiteSpace(name) ? null : name.Trim().ToUpperInvariant();
 }

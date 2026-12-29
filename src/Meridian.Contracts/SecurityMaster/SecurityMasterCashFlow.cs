@@ -82,7 +82,43 @@ public sealed record SecurityCashFlowSourceDto(
     DateTimeOffset? LastUpdatedUtc,
     bool IsClientOverride,
     string? ClientConfirmedBy,
-    DateTimeOffset? ClientConfirmedAt);
+    DateTimeOffset? ClientConfirmedAt)
+{
+    /// <summary>
+    /// The signed-in person or workload that stored this assignment. <see cref="ClientConfirmedBy"/> is
+    /// the confirmer that request named. Null for an assignment stored before this was recorded; it is
+    /// then omitted, so a receipt retained before this field existed keeps its bytes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RecordedBy { get; init; }
+}
+
+/// <summary>
+/// Retained interest economics for one constant-principal portion of a coupon. Interest is
+/// measured over (<see cref="Start"/>, <see cref="End"/>]; the original coupon anchors remain
+/// explicit so subwindows use differences of cumulative day-count fractions rather than assume
+/// that a convention is additive across arbitrary dates. <see cref="ReferencePrincipal"/> is
+/// the balance before any principal payment on the segment's end date, and <see cref="Factor"/>
+/// is the pool factor carried by that balance. Interest remains unrounded until allocated to
+/// a holder; the rounded sum of segments reconciles to the schedule row's interest.
+/// </summary>
+public sealed record StructuredCashFlowInterestSegment(
+    DateOnly Start,
+    DateOnly End,
+    decimal ReferencePrincipal,
+    decimal UnroundedInterestAmount,
+    decimal Factor,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd)
+{
+    /// <summary>
+    /// Exact pool factor after principal movements on <see cref="End"/>, for reconciling the
+    /// closing lot state separately from the face that earned interest through that date.
+    /// Required on current segment evidence; omitted only when no such evidence was retained.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? FactorAfter { get; init; }
+}
 
 /// <summary>
 /// A single period in a structured cash flow schedule.
@@ -103,6 +139,67 @@ public sealed record StructuredCashFlowScheduleEntry(
     public DateOnly? AccrualEnd { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.FixedIncome.BondFloatingRateEvidence? RateEvidence { get; init; }
+
+    /// <summary>
+    /// Stored row contract. Zero denotes the frozen legacy shape; version 1 retains measured
+    /// interest intervals and version 2 retains interest-basis segments. Calculated projections
+    /// explicitly stamp their output version.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int RowVersion { get; init; }
+
+    /// <summary>The measured interest interval on calculated rows without declared accrual dates.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? InterestMeasuredFrom { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? InterestMeasuredTo { get; init; }
+
+    /// <summary>
+    /// Version-2 row evidence for allocating interest against dated holdings without applying a
+    /// pool factor twice. Null on historical rows and on calculations without segment evidence.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StructuredCashFlowInterestSegment>? InterestSegments { get; init; }
+
+    /// <summary>The start of the interval this row's interest accrues over, when it is known.</summary>
+    [JsonIgnore]
+    public DateOnly? InterestAccrualStart => AccrualStart ?? InterestMeasuredFrom;
+
+    /// <summary>The end of the interval this row's interest accrues over, when it is known.</summary>
+    [JsonIgnore]
+    public DateOnly? InterestAccrualEnd => AccrualEnd ?? InterestMeasuredTo;
+
+    public bool Equals(StructuredCashFlowScheduleEntry? other)
+        => ReferenceEquals(this, other) || other is not null
+            && PeriodDate == other.PeriodDate && PrincipalAmount == other.PrincipalAmount
+            && InterestAmount == other.InterestAmount && Factor == other.Factor
+            && UnadjustedStart == other.UnadjustedStart && UnadjustedEnd == other.UnadjustedEnd
+            && AccrualStart == other.AccrualStart && AccrualEnd == other.AccrualEnd
+            && RateEvidence == other.RateEvidence && RowVersion == other.RowVersion
+            && InterestMeasuredFrom == other.InterestMeasuredFrom && InterestMeasuredTo == other.InterestMeasuredTo
+            && (InterestSegments is null ? other.InterestSegments is null
+                : other.InterestSegments is not null && InterestSegments.SequenceEqual(other.InterestSegments));
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(PeriodDate);
+        hash.Add(PrincipalAmount);
+        hash.Add(InterestAmount);
+        hash.Add(Factor);
+        hash.Add(UnadjustedStart);
+        hash.Add(UnadjustedEnd);
+        hash.Add(AccrualStart);
+        hash.Add(AccrualEnd);
+        hash.Add(RateEvidence);
+        hash.Add(RowVersion);
+        hash.Add(InterestMeasuredFrom);
+        hash.Add(InterestMeasuredTo);
+        hash.Add(InterestSegments is not null);
+        foreach (var segment in InterestSegments ?? [])
+            hash.Add(segment);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>How a cash-flow leg's rate is determined.</summary>
@@ -158,6 +255,13 @@ public sealed record StructuredCashFlowLeg(
 
     [JsonIgnore]
     public SecurityCouponRateUnit RateUnit { get; init; }
+
+    /// <summary>
+    /// The currency the leg's amounts are in, as the record declares it; null when the leg declares
+    /// none and the security's currency applies. Read to refuse cross-currency netting, never to convert.
+    /// </summary>
+    [JsonIgnore]
+    public string? Currency { get; init; }
     [JsonIgnore]
     public bool HasDeclaredResetSchedule { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -196,7 +300,7 @@ public sealed record StructuredCashFlowResetFixing(DateOnly ResetDate, decimal? 
 
 /// <summary>A single leg's projected schedule, always unsigned (direction is carried alongside).</summary>
 /// <param name="RateSource">
-/// How the leg's rates were projected: <c>fixed</c>, <c>flatForward:lastFixing</c>, or the forward
+/// The rate source is <c>fixed</c>, <c>observedFixing</c>, <c>flatForward:lastFixing</c>, or the forward
 /// curve used (<see cref="SecurityForwardCurve.Describe"/>). Null on projections from older nodes.
 /// </param>
 public sealed record StructuredCashFlowLegSchedule(
@@ -279,6 +383,17 @@ public sealed record StructuredCashFlowProjectionDto(
     string? BlockedReason = null,
     bool IsNormalizedPer100 = false)
 {
+    /// <summary>Typed capability refusal; null on successful and older projections.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SecurityCashFlowBlockerDto? Blocker { get; init; }
+
+    /// <summary>
+    /// The strip whose single leg the schedule pays; null for a security that receives both. A strip
+    /// schedule is analytical and never posts.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StructuredCreditStripKind? StripKind { get; init; }
+
     /// <summary>Calendar and kernel evidence for a declared projection; absent on legacy projections.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StructuredCashFlowScheduleEvidence? ScheduleEvidence { get; init; }
@@ -286,49 +401,46 @@ public sealed record StructuredCashFlowProjectionDto(
     /// <summary>Exact dependencies selected by the context-aware calculation path.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Meridian.Contracts.FixedIncome.BondCalculationInput>? InputManifest { get; init; }
+
+    /// <summary>
+    /// ADR-034: the valid-time term periods a period-correct schedule was composed from, each row taking
+    /// the terms valid at its accrual start. Null when the terms never changed in valid time, so the
+    /// schedule was projected from one set of terms exactly as before.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StructuredCashFlowTermsPeriod>? TermsPeriods { get; init; }
+
+    /// <summary>
+    /// Evidence for calculated rows when a valid-time timeline was available. Null means
+    /// coverage was not assessed. Historical receipts do not acquire inferred evidence.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StructuredCashFlowTermsCoverage? TermsCoverage { get; init; }
 }
 
 /// <summary>
-/// One balanced ledger journal line projected from a structured cash flow accrual.
+/// Dates used to select terms, measured before netting. A key earlier than the first retained
+/// valid-from uses the earliest terms as a fallback. A key is the accrual start when known,
+/// otherwise the unadjusted start or UTC payment date. Counts use legs instead of net rows.
 /// </summary>
-public sealed record StructuredCashFlowLedgerLine(
-    string Account,
-    string AccountType,
-    string? Symbol,
-    string? FinancialAccountId,
-    decimal Debit,
-    decimal Credit);
+public sealed record StructuredCashFlowTermsCoverage(
+    DateTimeOffset FirstValidFrom,
+    DateOnly? EarliestRowKey,
+    int RowsBeforeFirstValidFrom);
 
 /// <summary>
-/// A balanced journal projection for one coupon-accrual period, ready to be routed to the ledger.
+/// One ADR-034 valid-time period a period-correct schedule used: the economic event (by stream
+/// version) whose full state applied over <c>[ValidFrom, ValidTo)</c>.
 /// </summary>
-public sealed record StructuredCashFlowLedgerPosting(
-    DateTimeOffset PeriodDate,
-    string Description,
-    decimal TotalDebits,
-    decimal TotalCredits,
-    bool IsBalanced,
-    IReadOnlyList<StructuredCashFlowLedgerLine> Lines);
+public sealed record StructuredCashFlowTermsPeriod(
+    long StreamVersion,
+    DateTimeOffset ValidFrom,
+    DateTimeOffset? ValidTo);
 
 /// <summary>
-/// Result of converting a structured cash flow projection into ledger-ready coupon-accrual postings.
-/// When <see cref="IsPostable"/> is <see langword="false"/>, <see cref="BlockedReason"/> explains
-/// the gate that stopped posting (stale source, non-base scenario, or no accruable periods) and
-/// <see cref="Postings"/> is empty.
-/// </summary>
-public sealed record StructuredCashFlowLedgerPostingResult(
-    Guid SecurityId,
-    bool IsPostable,
-    string? BlockedReason,
-    IReadOnlyList<StructuredCashFlowLedgerPosting> Postings)
-{
-    /// <summary>Creates a blocked result carrying the gate reason and no postings.</summary>
-    public static StructuredCashFlowLedgerPostingResult Blocked(Guid securityId, string reason)
-        => new(securityId, false, reason, Array.Empty<StructuredCashFlowLedgerPosting>());
-}
-
-/// <summary>
-/// Request to assign or update the cash flow source for a security.
+/// Request to assign or update the cash flow source for a security. The host replaces
+/// <see cref="Actor"/> with the authenticated identity; <see cref="ClientConfirmedBy"/> stays the
+/// confirmer the caller claims.
 /// </summary>
 public sealed record UpsertCashFlowSourceRequest(
     Guid SecurityId,

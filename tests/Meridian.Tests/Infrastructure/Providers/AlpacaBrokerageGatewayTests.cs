@@ -60,6 +60,20 @@ public sealed partial class AlpacaBrokerageGatewayTests
             status
         });
 
+    [Theory]
+    [InlineData("{}", null, null, null)]
+    [InlineData("{\"trading_blocked\":false,\"shorting_enabled\":false,\"options_approved_level\":0}", false, false, 0)]
+    public async Task AccountPermissionsPreserveExplicitDenialAndOmission(string json, bool? blocked,
+        bool? shorting, int? level)
+    {
+        await using var gateway = CreateSut(new ConstantStubHandler(HttpStatusCode.OK,
+            new StringContent(json, Encoding.UTF8, "application/json")));
+        var account = await gateway.GetAccountInfoAsync();
+        account.TradingBlocked.Should().Be(blocked);
+        account.ShortingEnabled.Should().Be(shorting);
+        account.OptionsApprovedLevel.Should().Be(level);
+    }
+
     private static StringContent BuildOrderResponse(
         string id = "order-001",
         string status = "accepted",
@@ -137,6 +151,16 @@ public sealed partial class AlpacaBrokerageGatewayTests
         sut.BrokerageCapabilities.SupportedAssetClasses.Should().Contain("equity");
         sut.BrokerageCapabilities.SupportedAssetClasses.Should().Contain("us_treasury");
         sut.BrokerageCapabilities.SupportedAssetClasses.Should().Contain("bond");
+    }
+
+    [Fact]
+    public void BrokerageCapabilities_DeclaresOvernightButNotTheEarlyCloseLateSession()
+    {
+        var sut = CreateSut(new ConstantStubHandler(HttpStatusCode.OK, new StringContent("{}")));
+
+        sut.BrokerageCapabilities.SupportsExtendedHours.Should().BeTrue();
+        sut.BrokerageCapabilities.SupportsOvernightTrading.Should().BeTrue();
+        sut.BrokerageCapabilities.SupportsEarlyCloseLateSession.Should().BeFalse("Alpaca has not confirmed that it runs");
     }
 
     [Fact]
@@ -1089,8 +1113,8 @@ public sealed partial class AlpacaBrokerageGatewayTests
             Metadata = new Dictionary<string, string> { ["asset_class"] = "treasury" },
         }, cts.Token);
 
-        await act.Should().ThrowAsync<NotSupportedException>()
-            .WithMessage("*fixed-income*market and limit*");
+        (await act.Should().ThrowAsync<BrokerageRequestNotSentException>()
+            .WithMessage("*fixed-income*market and limit*")).WithInnerException<NotSupportedException>();
         responses.Should().BeEmpty();
         await sut.DisposeAsync();
     }
@@ -1391,12 +1415,15 @@ public sealed partial class AlpacaBrokerageGatewayTests
             account.ProviderId == "alpaca" &&
             account.AccountId == "TEST123" &&
             account.Currency == "USD");
+        new Conformance.BrokerageAccountSyncConformance("alpaca", "TEST123")
+            .Portfolio(portfolio, 50000m, 100000m, 90000m, "USD");
         portfolio.Balance.Equity.Should().Be(100000m);
         portfolio.AccountSnapshot.Should().NotBeNull();
         portfolio.AccountSnapshot!.MarginRegime.Should().Be(BrokerageMarginRegime.RegulationT);
         portfolio.AccountSnapshot.MaintenanceMargin.Should().Be(10000m);
         portfolio.AccountSnapshot.ExcessLiquidity.Should().Be(90000m);
         portfolio.AccountSnapshot.ShortingEnabled.Should().BeTrue();
+        portfolio.AccountSnapshot.OptionsApprovedLevel.Should().Be(2);
         portfolio.AccountSnapshot.OptionsTradingLevel.Should().Be(2);
         portfolio.Positions.Should().ContainSingle(position =>
             position.Symbol == "AAPL" &&
@@ -1456,6 +1483,7 @@ public sealed partial class AlpacaBrokerageGatewayTests
         position.Currency.Should().Be(expectedCurrency);
         position.MarketValue.Should().Be(1850m);
         position.AverageEntryPrice.Should().Be(180m);
+        position.ValuationBasis.Should().Be(BrokeragePositionValuationBasis.ProviderReported);
     }
 
     [Fact]
@@ -1538,6 +1566,8 @@ public sealed partial class AlpacaBrokerageGatewayTests
     [InlineData(null, null, "")]
     [InlineData("", null, "")]
     [InlineData("EUR", null, "")]
+    [InlineData("USd", null, "")]
+    [InlineData("USD", "GBp", "GBp")]
     public async Task GetActivitySnapshotAsync_RichFillsUseOnlyVerifiedTradingAccountCurrency(
         string? accountCurrency, string? sourceCurrency, string expectedCurrency)
     {
@@ -1611,6 +1641,9 @@ public sealed partial class AlpacaBrokerageGatewayTests
         activity.CashTransactions.Select(transaction => transaction.TransactionId)
             .Should()
             .BeEquivalentTo("at-start", "inside-window");
+        activity.Cursor!.SourceRecordCount.Should().Be(4, "retrieval evidence counts the provider rows before the half-open filter");
+        activity.Cursor.LastEventId.Should().Be("inside-window");
+        activity.Cursor.HighWatermark.Should().Be(since.AddDays(1));
         activityPaths.Should().ContainSingle();
         activityPaths[0].Should().Contain(
             $"after={Uri.EscapeDataString(since.AddTicks(-1).UtcDateTime.ToString("O"))}",
@@ -1625,8 +1658,10 @@ public sealed partial class AlpacaBrokerageGatewayTests
         var activityPaths = new List<string>();
         var since = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
         var untilExclusive = new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        // Alpaca's descending pages end at the oldest row, while the resume watermark
+        // must identify the newest retained source activity.
         var firstPage = Enumerable.Range(0, 100)
-            .Select(index => BuildActivityResponse($"activity-{index:D3}", since.AddMinutes(index)))
+            .Select(index => BuildActivityResponse($"activity-{index:D3}", since.AddMinutes(100 - index)))
             .ToArray();
         var handler = new CapturingStubHandler(
             request =>
@@ -1651,7 +1686,7 @@ public sealed partial class AlpacaBrokerageGatewayTests
                 return request.RequestUri.Query.Contains("page_token=", StringComparison.Ordinal)
                     ? BuildJson(new[]
                     {
-                        BuildActivityResponse("activity-100", since.AddMinutes(100))
+                        BuildActivityResponse("activity-100", since)
                     })
                     : BuildJson(firstPage);
             });
@@ -1662,10 +1697,30 @@ public sealed partial class AlpacaBrokerageGatewayTests
             since,
             untilExclusive);
 
+        new Conformance.BrokerageAccountSyncConformance("alpaca", "TEST123")
+            .Activity(activity, true, new("activity-000", since.AddMinutes(100), 2, 101, true), new(since, untilExclusive));
         activity.CashTransactions.Should().HaveCount(101);
+        activity.Cursor.Should().NotBeNull();
+        activity.Cursor!.IsComplete.Should().BeTrue();
+        activity.Cursor.PageCount.Should().Be(2);
+        activity.Cursor.SourceRecordCount.Should().Be(101);
+        activity.Cursor.LastEventId.Should().NotBeNullOrWhiteSpace();
+        activity.Cursor.LastEventId.Should().Be("activity-000");
+        activity.Cursor.HighWatermark.Should().Be(since.AddMinutes(100));
         activityPaths.Should().HaveCount(2);
         activityPaths[1].Should().Contain(
             $"page_token={Uri.EscapeDataString("activity-099")}");
+    }
+
+    [Fact]
+    public async Task GetActivitySnapshotAsync_NullPageDoesNotCertifyCompleteEmptyHistory()
+    {
+        var handler = new CapturingStubHandler(_ => { }, request => request.RequestUri?.AbsolutePath == "/v2/account"
+            ? BuildAccountResponse() : request.RequestUri?.AbsolutePath == "/v2/account/activities"
+                ? new StringContent("null", System.Text.Encoding.UTF8, "application/json") : BuildJson(Array.Empty<object>()));
+        await using var sut = CreateSut(handler);
+        var read = () => sut.GetActivitySnapshotAsync("TEST123", DateTimeOffset.Parse("2026-11-10T00:00:00Z"), DateTimeOffset.Parse("2026-11-11T00:00:00Z"));
+        await read.Should().ThrowAsync<InvalidDataException>();
     }
 
     [Fact]

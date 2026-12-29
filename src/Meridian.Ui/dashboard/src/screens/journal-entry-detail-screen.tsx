@@ -1,6 +1,8 @@
+import { JournalExecutionLineage } from "@/components/meridian/journal-execution-lineage";
+import { DetailFieldItem } from "@/components/meridian/detail-pane";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { formatCurrency } from "@/lib/format";
+import { formatUtcDate } from "@/lib/format";
 import { LedgerTable, type LedgerRow } from "@/components/accounting/LedgerTable";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,31 +12,63 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { getManualJournalEntryWorkbench, getRunLedgerJournal } from "@/lib/api";
 import { getLedgerBooks, getLedgerPeriodJournalEntries } from "@/lib/ledger-reports-api";
-import { toLedgerJournalLine } from "@/screens/accounting-screen.posted-ledger.view-model";
+import { JournalCorrectionPanel } from "@/screens/reporting-financial-correction";
+import { JournalEntryPostingRule } from "@/screens/journal-entry-posting-rule";
 import { JournalEntryTaxResults } from "@/screens/journal-entry-tax-results";
 import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
+import { readPostedExplanationReturn, POSTED_EXPLANATION_RETURN_PARAM } from "@/lib/posted-explanation-navigation";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
 import {
   buildJournalEntryDetailViewState,
+  journalSummaryAmount,
   type JournalEntryDetailSourceKind
 } from "@/screens/journal-entry-detail-screen.view-model";
 import type { LedgerJournalLine, LedgerPostedJournalEntry, ManualJournalEntryDraft } from "@/types";
+import { cn } from "@/lib/utils";
+import { usesTrackedCaps } from "@/design-system/label-case";
 
 const JOURNAL_ENTRY_SOURCE_LABELS: Record<JournalEntryDetailSourceKind, string> = {
   "manual-draft": "Manual journal workbench",
-  "posted-journal": "Governed posted journal",
+  "posted-journal": "Posted journal",
   "run-summary": "Run ledger summary",
   none: "Unknown"
 };
 
 export function JournalEntryDetailScreen() {
   const [searchParams] = useSearchParams();
+  // Reset evidence before children can read a previous book under the new URL.
+  const scope = ["journalEntryId", "periodId", "ledgerBookId", "fundProfileId", "runId", "correctionSourceRun"].map(key => searchParams.get(key));
+  return <ScopedJournalEntryDetail key={JSON.stringify(scope)} searchParams={searchParams} />;
+}
+
+function journalIdKey(value: string): string {
+  return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value) ? value.toLowerCase() : value;
+}
+
+function validPostingLines(entry: LedgerPostedJournalEntry) {
+  if (!Array.isArray(entry.lines) || !entry.lines.length) return false;
+  const ids = new Set<string>();
+  for (const line of entry.lines) {
+    if (!line?.entryId || ids.has(journalIdKey(line.entryId)) || journalIdKey(line.journalEntryId) !== journalIdKey(entry.journalEntryId)
+      || !Number.isFinite(line.debit) || !Number.isFinite(line.credit)
+      || line.debit < 0 || line.credit < 0 || (line.debit > 0 && line.credit > 0)) return false;
+    ids.add(journalIdKey(line.entryId));
+  }
+  return true;
+}
+
+function ScopedJournalEntryDetail({ searchParams }: { searchParams: URLSearchParams }) {
   const journalEntryId = searchParams.get("journalEntryId") ?? "";
   const runId = searchParams.get("runId");
   // Trial Balance links posted entries with ?periodId=. Those live in the governed journal, not
   // in the manual workbench and not in any strategy run, so without this the fund's own postings
   // were the one kind of entry this screen could not open.
   const periodId = searchParams.get("periodId");
+  const fundProfileId = searchParams.get("fundProfileId");
+  const ledgerBookId = searchParams.get("ledgerBookId");
+  const comparisonReturn = readPostedExplanationReturn(searchParams.get(POSTED_EXPLANATION_RETURN_PARAM), ledgerBookId);
+  const comparisonReturnNotice = comparisonReturn ? <StatusBanner tone="info" title="Posted change investigation"
+    detail={<>This comparison is pinned to {formatDateTimeLabel(comparisonReturn.asOf)}. Journal proof evaluates currently retained evidence separately; it does not certify historical evidence at that cutoff. <Button asChild variant="outline" size="sm"><Link to={comparisonReturn.href}>Return to posted change</Link></Button></>} /> : null;
 
   const [draft, setDraft] = useState<ManualJournalEntryDraft | null>(null);
   const [journalLine, setJournalLine] = useState<LedgerJournalLine | null>(null);
@@ -73,23 +107,33 @@ export function JournalEntryDetailScreen() {
     // manual-workbench continuation meant an unavailable or forbidden workbench reported the
     // posted entry as unavailable without ever asking the period route.
     if (periodId) {
-      getLedgerPeriodJournalEntries(periodId)
+      getLedgerPeriodJournalEntries(periodId, {}, { allowDevelopmentFallback: false })
         .then((entries) => {
           if (cancelled) return;
-          const matched = entries.find((entry) => entry.journalEntryId === journalEntryId) ?? null;
-          setPostedEntry(matched);
-          setJournalLine(matched ? toLedgerJournalLine(matched) : null);
+          const matches = entries.filter(entry => entry && journalIdKey(entry.journalEntryId) === journalIdKey(journalEntryId));
+          const matched = matches[0];
+          // Period totals are derived from the returned lines. An empty or foreign posting
+          // cannot stand in for a strategy summary or authorize a tax evidence lookup.
+          if (matched && (matches.length !== 1 || journalIdKey(matched.periodId) !== journalIdKey(periodId)
+            || !matched.ledgerBookId?.trim() || (ledgerBookId && journalIdKey(matched.ledgerBookId) !== journalIdKey(ledgerBookId))
+            || !validPostingLines(matched))) {
+            setErrorText("The posted entry is incomplete or does not match the requested book and period. No posting detail is shown.");
+            return;
+          }
+          setPostedEntry(matched ?? null);
 
           // Fire-and-forget, deliberately not returned into this chain. The currency only decides
           // how the amounts are labelled, so awaiting it here would hold `loading` — and therefore
           // every piece of posting detail already in hand — behind a books request that may be
           // slow or never settle.
-          if (matched?.ledgerBookId) {
-            void getLedgerBooks()
+          const bookId = matched?.ledgerBookId;
+          if (bookId) {
+            void getLedgerBooks({ allowDevelopmentFallback: false })
               .then((books) => {
                 if (cancelled) return;
-                const book = books.find((candidate) => candidate.ledgerBookId === matched.ledgerBookId);
-                setPostedCurrency(book?.baseCurrency ?? null);
+                const matchingBooks = books.filter(book => journalIdKey(book.ledgerBookId) === journalIdKey(bookId));
+                const code = matchingBooks.length === 1 ? matchingBooks[0].baseCurrency : null;
+                setPostedCurrency(typeof code === "string" && /^[a-z]{3}$/i.test(code.trim()) ? code : null);
               })
               .catch(() => undefined);
           }
@@ -120,7 +164,7 @@ export function JournalEntryDetailScreen() {
     // for a run journal they could in fact read.
     let workbenchUnavailable = false;
 
-    getManualJournalEntryWorkbench({})
+    getManualJournalEntryWorkbench(fundProfileId && ledgerBookId ? { fundProfileId, ledgerBookId, journalEntryId } : {}, { allowDevelopmentFallback: false })
       .then((workbench) => workbench.drafts.find((candidate) => candidate.journalEntryId === journalEntryId) ?? null)
       .catch(() => {
         workbenchUnavailable = true;
@@ -139,10 +183,10 @@ export function JournalEntryDetailScreen() {
         }
 
         if (runId) {
-          return getRunLedgerJournal(runId)
+          return getRunLedgerJournal(runId, {}, { allowDevelopmentFallback: false })
             .then((lines) => {
               if (!cancelled) {
-                setJournalLine(lines.find((line) => line.journalEntryId === journalEntryId) ?? null);
+                setJournalLine(lines.find((line) => journalIdKey(line.journalEntryId) === journalIdKey(journalEntryId)) ?? null);
               }
             })
             .catch(() => {
@@ -162,7 +206,7 @@ export function JournalEntryDetailScreen() {
         if (workbenchUnavailable) {
           setJournalLine(null);
           setPostedEntry(null);
-          setErrorText("The journal-entry record could not be loaded from the governed workbench. No posting detail is shown until the source responds.");
+          setErrorText("The journal-entry record could not be loaded from the workbench. No posting detail is shown until the source responds.");
         }
 
         setLoading(false);
@@ -171,7 +215,7 @@ export function JournalEntryDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [journalEntryId, periodId, reloadVersion, runId]);
+  }, [journalEntryId, periodId, fundProfileId, ledgerBookId, reloadVersion, runId]);
 
   if (!journalEntryId) {
     return (
@@ -181,6 +225,7 @@ export function JournalEntryDetailScreen() {
           <CardDescription>Open this page from a trial balance, ledger, or reconciliation row to inspect one posting.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
+          {comparisonReturnNotice}
           <Button asChild size="sm">
             <Link to={WORKSTATION_ROUTE_CATALOG.accountingJournalEntries}>Open Journal Entries</Link>
           </Button>
@@ -205,6 +250,7 @@ export function JournalEntryDetailScreen() {
           <CardTitle id="journal-entry-loading-title">Loading journal entry</CardTitle>
           <CardDescription>Looking up the selected posting.</CardDescription>
         </CardHeader>
+        {comparisonReturnNotice ? <CardContent>{comparisonReturnNotice}</CardContent> : null}
       </Card>
     );
   }
@@ -217,6 +263,7 @@ export function JournalEntryDetailScreen() {
           <CardDescription>The selected posting reference could not be loaded.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          {comparisonReturnNotice}
           <StatusBanner role="alert" tone="danger" title="Source unavailable" detail={errorText} />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => setReloadVersion((current) => current + 1)}>Retry</Button>
@@ -233,6 +280,7 @@ export function JournalEntryDetailScreen() {
   const technicalSummaryFields = view.summaryFields.filter((field) => ["Journal entry", "Fund", "Ledger book"].includes(field.label));
   const operationalSummaryFields = view.summaryFields.filter((field) => !technicalSummaryFields.includes(field));
 
+  const postedPassports = new Map(postedEntry?.lines.map(line => [line.entryId, line.amountPassport]));
   const lineRows: LedgerRow[] = view.lines.map((line) => ({
     date: line.date ?? draft?.accountingDate ?? "",
     ref: "Current entry",
@@ -240,6 +288,7 @@ export function JournalEntryDetailScreen() {
     account: line.account,
     debit: line.debit,
     credit: line.credit,
+    amountPassport: postedEntry ? postedPassports.get(line.lineId) ?? null : undefined,
     evidenceSubject: draft ? { subjectKind: "journal-entry", subjectId: draft.journalEntryId, ledgerBookId: draft.ledgerBookId } : undefined
   }));
 
@@ -249,6 +298,7 @@ export function JournalEntryDetailScreen() {
       scope="Journal entry detail"
       actions={<Badge variant={view.statusTone} dot>{view.statusLabel}</Badge>}
     >
+      {comparisonReturnNotice}
       <Card className="panel-surface">
         <CardContent>
           {view.notFoundText ? (
@@ -267,7 +317,7 @@ export function JournalEntryDetailScreen() {
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {operationalSummaryFields.map((field) => (
                   <div key={field.label}>
-                    <dt className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{field.label}</dt>
+                    <dt className={cn("text-xs font-semibold text-muted-foreground", usesTrackedCaps(field.label) && "uppercase tracking-[0.08em]")}>{field.label}</dt>
                     <dd className="mt-1 text-sm text-foreground">{field.label === "Accounting date" ? presentJournalDate(field.value) : field.label === "Posted at" ? formatDateTimeLabel(field.value) : field.value}</dd>
                   </div>
                 ))}
@@ -286,16 +336,24 @@ export function JournalEntryDetailScreen() {
         </CardContent>
       </Card>
 
+      {postedEntry?.execution ? (
+        <Card className="panel-surface">
+          <CardContent className="pt-4">
+            <JournalExecutionLineage lineage={postedEntry.execution} journalEntryId={journalEntryId} />
+          </CardContent>
+        </Card>
+      ) : null}
+
       {view.dataCompleteness === "summary-only" ? (
         <Card className="panel-surface">
           <CardHeader>
             <CardTitle>Posting summary</CardTitle>
-            <CardDescription>System-posted totals from the run ledger. Line-level detail lives in the run&apos;s Ledger Explorer.</CardDescription>
+            <CardDescription>Run ledger totals. The ≈ symbol marks older values supplied without exact decimals.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <dl className="grid gap-3 sm:grid-cols-2">
-              <JournalEntryFact label="Total debits" value={formatCurrency(view.totalDebits)} />
-              <JournalEntryFact label="Total credits" value={formatCurrency(view.totalCredits)} />
+              <JournalEntryFact label="Total debits" value={journalSummaryAmount(view.totalDebits, journalLine?.totalDebitsExact)} />
+              <JournalEntryFact label="Total credits" value={journalSummaryAmount(view.totalCredits, journalLine?.totalCreditsExact)} />
             </dl>
             {runId ? (
               <Button asChild size="sm" variant="outline">
@@ -314,12 +372,45 @@ export function JournalEntryDetailScreen() {
           </CardHeader>
           <CardContent>
             <LedgerTable rows={lineRows} currency={view.currency} showAccount caption={`Lines for journal entry ${view.journalEntryId}`} />
+            {postedEntry?.lines.some(line => line.memo || line.chartAccount || line.currency) ? (
+              <TechnicalDetails label="Posting line evidence" className="mt-3">
+                <ul className="divide-y divide-border text-sm">
+                  {postedEntry.lines.filter(line => line.memo || line.chartAccount || line.currency).map(line => (
+                    <li key={line.entryId} className="space-y-1 py-2">
+                      <div className="font-medium">
+                        {[line.chartAccount?.accountCode, line.accountName, line.symbol].filter(Boolean).join(" · ")}
+                      </div>
+                      {line.memo ? <div>{line.memo}</div> : null}
+                      {line.chartAccount ? <div className="break-all text-xs text-muted-foreground">
+                        Chart node {line.chartAccount.nodeId} · revision {line.chartAccount.revision}
+                      </div> : null}
+                      {line.currency ? <div className="text-xs text-muted-foreground">
+                        {line.currency.transactionDebit ? "Debit" : "Credit"} {line.currency.transactionDebit || line.currency.transactionCredit} {line.currency.transactionCurrency}
+                        {line.currency.transactionCurrency !== line.currency.functionalCurrency
+                          ? ` · rate ${line.currency.fxRateToFunctional} to ${line.currency.functionalCurrency}` : ""}
+                      </div> : null}
+                      <div className="break-all font-mono text-xs text-muted-foreground">{line.entryId}</div>
+                    </li>
+                  ))}
+                </ul>
+              </TechnicalDetails>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
 
       {postedEntry?.ledgerBookId && periodId ? (
-        <JournalEntryTaxResults key={`${periodId}:${journalEntryId}`} ledgerBookId={postedEntry.ledgerBookId} periodId={periodId} journalEntryId={journalEntryId} />
+        <JournalCorrectionPanel
+          identity={{ journalEntryId: postedEntry.journalEntryId, ledgerBookId: postedEntry.ledgerBookId, periodId: postedEntry.periodId }}
+          sourceRunId={searchParams.get("correctionSourceRun") ?? undefined} />
+      ) : null}
+
+      {postedEntry?.ledgerBookId && periodId ? (
+        <JournalEntryPostingRule key={`rule:${periodId}:${journalEntryId}`} ledgerBookId={postedEntry.ledgerBookId} periodId={periodId} journalEntryId={journalEntryId} />
+      ) : null}
+
+      {postedEntry?.ledgerBookId && periodId ? (
+        <JournalEntryTaxResults key={`tax:${periodId}:${journalEntryId}`} ledgerBookId={postedEntry.ledgerBookId} periodId={periodId} journalEntryId={journalEntryId} />
       ) : null}
 
       {/* Lifecycle, Evidence and Approval belong to the manual workbench's workflow. A governed
@@ -466,10 +557,7 @@ export function JournalEntryDetailScreen() {
 
 function JournalEntryFact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid grid-cols-[minmax(0,0.65fr)_minmax(0,1fr)] items-start gap-3 rounded-md border border-border/70 bg-secondary/15 px-3 py-2">
-      <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{label}</dt>
-      <dd className="break-words text-right text-sm text-foreground">{value}</dd>
-    </div>
+    <DetailFieldItem label={label} value={value} />
   );
 }
 
@@ -481,5 +569,5 @@ function presentJournalDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+    : formatUtcDate(date);
 }

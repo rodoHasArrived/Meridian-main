@@ -28,6 +28,142 @@ public sealed class SecurityMasterPricingServiceTests
     }
 
     [Fact]
+    public async Task ObservationPicker_RetainsSourceChoicesWithExactQuotationAndFreshness()
+    {
+        var (sut, store, query) = BuildSut();
+        var asOf = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(BuildSecurity("Bond"));
+        var hierarchy = new SecurityPricingHierarchyDto(SecurityId, null,
+            [new(1, "dealer", "Dealer", 1), new(2, "evaluated", "Evaluated", 1)], asOf.AddDays(-10), "operator");
+        store.GetHierarchyAsOfAsync(SecurityId, null, asOf, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(hierarchy);
+        var quotation = new SecurityPriceQuotationEvidence(SecurityPriceBasis.Clean,
+            SecurityQuotationConvention.Per100Face, SecurityQuoteStatus.Bid, new(2026, 6, 2), "T+1");
+        store.GetRawPricesAsync(SecurityId, asOf, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(
+            new SecurityRawPriceDto[]
+            {
+                new("dealer", 98.5m, asOf, SecurityPriceUnit.PercentOfPar) { Quotation = quotation },
+                new("evaluated", 99m, asOf.AddDays(-3), SecurityPriceUnit.PercentOfPar)
+                    { Quotation = quotation with { Status = SecurityQuoteStatus.Evaluated } }
+            });
+        var observations = await sut.GetObservationSelectionsAsync(SecurityId, null, asOf);
+        observations.Should().HaveCount(2);
+        observations[0].Quotation.Should().Be(quotation);
+        observations[0].IsStaleFallback.Should().BeFalse();
+        observations[1].IsStaleFallback.Should().BeTrue();
+        observations[0].Freshness!.Outcome.Should().Be(MarkFreshness.Fresh);
+        observations[1].Freshness!.Outcome.Should().Be(MarkFreshness.Stale);
+        observations.Should().OnlyContain(row => StaleMarkPolicy.MatchesReceipt(row, null));
+        observations.Should().OnlyContain(row => row.SelectionReceiptId.HasValue && row.PriceKind == SecurityPriceKind.Raw);
+        await store.Received(2).RetainPriceSelectionAsync(Arg.Any<SecurityPriceGoldenCopyDto>(), null, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void LegacyQuotationSerialization_RemainsUnchangedWhenUnspecified()
+    {
+        var observation = new SecurityRawPriceDto("legacy", 100m, DateTimeOffset.UnixEpoch, SecurityPriceUnit.PercentOfPar);
+        System.Text.Json.JsonSerializer.Serialize(observation).Should().NotContain("Quotation");
+    }
+
+    [Theory]
+    [InlineData(72, MarkFreshness.Fresh)]
+    [InlineData(95, MarkFreshness.Fresh)]
+    [InlineData(96, MarkFreshness.Stale)]
+    public async Task StaleMarkBoundary_UsesWholeElapsedDaysAndOriginalScope(int hours, MarkFreshness expected)
+    {
+        var (sut, store, query) = BuildSut();
+        var asOf = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        var hierarchy = new SecurityPricingHierarchyDto(SecurityId, "A", [new(1, "source", "Source", 3)],
+            asOf.AddMonths(-1), "operator");
+        var observed = asOf.AddHours(-hours);
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(BuildSecurity("Equity"));
+        store.GetHierarchyAsOfAsync(SecurityId, "A", asOf, Arg.Any<CancellationToken>(), asOf).Returns(hierarchy);
+        store.GetRawPricesAsync(SecurityId, asOf, Arg.Any<CancellationToken>(), asOf)
+            .Returns(new[] { new SecurityRawPriceDto("source", 42m, observed, SecurityPriceUnit.CurrencyPerUnit) });
+
+        var receipt = await sut.GetGoldenCopyPriceAsOfAsync(SecurityId, "A", asOf, knownAt: asOf);
+        receipt.Should().NotBeNull();
+        var decision = receipt!.Freshness!;
+        decision.PolicyId.Should().Be("pricing-hierarchy-stale-mark");
+        decision.Version.Should().Be(1);
+        decision.Outcome.Should().Be(expected);
+        decision.Reason.Should().Be(expected == MarkFreshness.Fresh ? "WithinSourceLimit" : "SourceLimitExceeded");
+        decision.AgeDays.Should().Be(hours / 24);
+        decision.MaximumDays.Should().Be(3);
+        decision.EffectiveFrom.Should().Be(hierarchy.AsOf);
+        decision.AccountId.Should().Be("A");
+        receipt.IsStaleFallback.Should().Be(expected == MarkFreshness.Stale);
+
+        var scenario = hierarchy with { Entries = [new(1, "source", "Source", 0)] };
+        StaleMarkPolicy.Evaluate(SecurityId, "A", scenario, "source", observed, asOf).Outcome.Should().Be(MarkFreshness.Stale);
+        StaleMarkPolicy.MatchesReceipt(receipt, "A").Should().BeTrue();
+        StaleMarkPolicy.MatchesReceipt(receipt, "B").Should().BeFalse();
+        StaleMarkPolicy.MatchesReceipt(receipt with { HierarchySnapshot = scenario }, "A").Should().BeFalse();
+        StaleMarkPolicy.MatchesReceipt(receipt with { Freshness = decision with { Version = 2 } }, "A").Should().BeFalse();
+        StaleMarkPolicy.MatchesReceipt(receipt with { Freshness = decision with { Reason = "override" } }, "A").Should().BeFalse();
+        var preview = await sut.PreviewGoldenCopyPriceAsync(SecurityId, "A", asOf);
+        preview!.Freshness.Should().Be(decision);
+        preview.SelectionReceiptId.Should().BeNull();
+        await store.Received(1).RetainPriceSelectionAsync(receipt, "A", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task MissingOrForeignMarkEvidence_CannotRetainAnySelection()
+    {
+        var (sut, store, query) = BuildSut();
+        var asOf = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var foreign = new SecurityPricingHierarchyDto(SecurityId, "other", [new(1, "source", "Source", 0)], asOf, "operator");
+        var local = foreign with { AccountId = "A" };
+        StaleMarkPolicy.Evaluate(SecurityId, "A", foreign, "source", asOf, asOf).Reason.Should().Be("HierarchyScopeMismatch");
+        StaleMarkPolicy.Evaluate(Guid.NewGuid(), "A", local, "source", asOf, asOf).Outcome.Should().Be(MarkFreshness.Blocked);
+        StaleMarkPolicy.Evaluate(SecurityId, "A", local, "unknown", asOf, asOf).Reason.Should().Be("InvalidSourceLimit");
+        StaleMarkPolicy.Evaluate(SecurityId, "A", local, "source", default, asOf).Reason.Should().Be("MissingMarkInput");
+        StaleMarkPolicy.Evaluate(SecurityId, "A", local, "source", asOf.AddTicks(1), asOf).Reason.Should().Be("NotYetEffective");
+        StaleMarkPolicy.Evaluate(SecurityId, "A", null, "source", asOf, asOf).Outcome.Should().Be(MarkFreshness.Blocked);
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(BuildSecurity("Equity"));
+        store.GetHierarchyAsOfAsync(SecurityId, "A", asOf, Arg.Any<CancellationToken>(), asOf).Returns(foreign);
+        store.GetRawPricesAsync(SecurityId, asOf, Arg.Any<CancellationToken>(), asOf)
+            .Returns(new[] { new SecurityRawPriceDto("source", 100m, asOf, SecurityPriceUnit.PercentOfPar) });
+        (await sut.GetGoldenCopyPriceAsOfAsync(SecurityId, "A", asOf, knownAt: asOf)).Should().BeNull();
+        (await sut.GetObservationSelectionsAsync(SecurityId, "A", asOf, knownAt: asOf)).Should().BeEmpty();
+        await store.DidNotReceiveWithAnyArgs().RetainPriceSelectionAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task MalformedSourceRowsAndUndefinedUnits_CannotYieldRawOrGoldenSelections()
+    {
+        var (sut, store, query) = BuildSut();
+        var instant = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var source = new PricingHierarchyEntryDto(1, "feed", "Feed", 1);
+        var hierarchy = new SecurityPricingHierarchyDto(SecurityId, null, [source], instant, "operator");
+        var mark = new SecurityRawPriceDto("feed", 100m, instant, SecurityPriceUnit.PercentOfPar);
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(BuildSecurity("Equity"));
+        store.GetRawPricesAsync(SecurityId, instant, Arg.Any<CancellationToken>(), instant).Returns(new[] { mark });
+        foreach (var incomplete in new[]
+        {
+            hierarchy with { Entries = null! },
+            hierarchy with { Entries = [source, null!] },
+            hierarchy with { Entries = [source, source with { SourceId = " " }] }
+        })
+        {
+            StaleMarkPolicy.Evaluate(SecurityId, null, incomplete, "feed", instant, instant)
+                .Reason.Should().Be("MissingMarkInput");
+            await AssertNoSelection(incomplete);
+        }
+
+        store.GetRawPricesAsync(SecurityId, instant, Arg.Any<CancellationToken>(), instant)
+            .Returns(new[] { mark with { Unit = (SecurityPriceUnit)255 }, mark with { SourceId = null! } });
+        await AssertNoSelection(hierarchy);
+        await store.DidNotReceiveWithAnyArgs().RetainPriceSelectionAsync(default!, default, default);
+
+        async Task AssertNoSelection(SecurityPricingHierarchyDto input)
+        {
+            store.GetHierarchyAsOfAsync(SecurityId, null, instant, Arg.Any<CancellationToken>(), instant).Returns(input);
+            (await sut.GetGoldenCopyPriceAsOfAsync(SecurityId, null, instant, knownAt: instant)).Should().BeNull();
+            (await sut.GetObservationSelectionsAsync(SecurityId, null, instant, knownAt: instant)).Should().BeEmpty();
+        }
+    }
+
+    [Fact]
     public async Task GetGoldenCopyPriceAsync_ReturnsNull_WhenSecurityNotFound()
     {
         var (sut, _, queryService) = BuildSut();
@@ -147,7 +283,13 @@ public sealed class SecurityMasterPricingServiceTests
                 new("currency", 980m, asOf.AddDays(-1), SecurityPriceUnit.CurrencyPerUnit),
                 new("legacy", 100m, asOf.AddDays(-1), SecurityPriceUnit.Unspecified)
             });
-        var result = await sut.GetGoldenCopyPriceAsOfAsync(SecurityId, null, asOf);
+        var preview = await sut.PreviewGoldenCopyPriceAsync(SecurityId, null, asOf);
+        preview.Should().NotBeNull();
+        preview!.SelectionReceiptId.Should().BeNull();
+        await store.DidNotReceiveWithAnyArgs().RetainPriceSelectionAsync(default!, default, default);
+
+        var result = await sut.GetGoldenCopyPriceAsOfAsync(SecurityId, null, asOf, knownAt: asOf);
+        preview.Should().BeEquivalentTo(result! with { SelectionReceiptId = null });
         result!.GoldenCopyPrice.Should().Be(98m);
         result.Unit.Should().Be(SecurityPriceUnit.PercentOfPar);
         result.EvaluatedAsOf.Should().Be(asOf);

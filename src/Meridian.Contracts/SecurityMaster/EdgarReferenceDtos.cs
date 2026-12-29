@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.SecurityMaster;
 
 /// <summary>
@@ -9,7 +11,16 @@ public sealed record EdgarIngestRequest(
     string? Cik = null,
     int? MaxFilers = null,
     bool DryRun = false,
-    bool IncludeFilingDocuments = false);
+    bool IncludeFilingDocuments = false)
+{
+    /// <summary>
+    /// The person or workload on whose authority the ingest runs, recorded as the author of every
+    /// security, amendment and issuer link it writes. The host sets it from the authenticated session;
+    /// it is never read from, or written to, a request body. A run that writes is refused without it.
+    /// </summary>
+    [JsonIgnore]
+    public string? InitiatedBy { get; init; }
+}
 
 /// <summary>
 /// Summary returned after an EDGAR ingest run.
@@ -24,7 +35,30 @@ public sealed record EdgarIngestResult(
     int SecuritiesSkipped,
     int ConflictsDetected,
     bool DryRun,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors)
+{
+    /// <summary>ADR-033: securities newly linked to their issuer in the entity master (by CIK) during this run.</summary>
+    public int IssuersLinked { get; init; }
+
+    /// <summary>
+    /// New securities staged as governed creation drafts because the Institutional governance profile is
+    /// in force. In a dry run, the drafts the run would stage. None of them is created until an
+    /// independent reviewer approves the draft and it is published.
+    /// </summary>
+    public int CreationDraftsStaged { get; init; }
+
+    /// <summary>New securities skipped because an earlier run's creation draft is still open.</summary>
+    public int CreationDraftsPending { get; init; }
+
+    /// <summary>
+    /// New securities skipped because a reviewer rejected, or an operator discarded, a draft with the same
+    /// content. A row whose source changed is staged again.
+    /// </summary>
+    public int CreationDraftsRejected { get; init; }
+
+    /// <summary>New securities refused because governed creation is required and this host cannot stage drafts.</summary>
+    public int CreationsRefused { get; init; }
+}
 
 /// <summary>
 /// Local EDGAR filer reference record derived from the SEC submissions API.
@@ -53,7 +87,12 @@ public sealed record EdgarFilerRecord(
     IReadOnlyList<string> Exchanges,
     IReadOnlyList<EdgarFormerName> FormerNames,
     IReadOnlyList<EdgarFilingSummary> RecentFilings,
-    DateTimeOffset RetrievedAtUtc);
+    DateTimeOffset RetrievedAtUtc)
+{
+    /// <summary>True only when all explicitly referenced historical submission files were retrieved and checked.</summary>
+    public bool HistoricalFilesComplete { get; init; }
+    public string? SourceSha256 { get; init; }
+}
 
 public sealed record EdgarAddress(
     string? Street1,
@@ -95,7 +134,14 @@ public sealed record EdgarFilingSummary(
     long? Size,
     bool? IsXbrl,
     bool? IsInlineXbrl,
-    IReadOnlyList<string> SecurityDataTags);
+    IReadOnlyList<string> SecurityDataTags)
+{
+    // Acceptance is SEC filing-system time, not proof of public dissemination.
+    public DateTimeOffset? AcceptedAtUtc { get; init; }
+    public string? SourceSha256 { get; init; }
+    public string? SourceLocation { get; init; }
+    public bool IsAmendment => Form.EndsWith("/A", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>
 /// Security-specific data parsed from EDGAR filing documents and retained outside Security Master.
@@ -181,7 +227,11 @@ public sealed record EdgarXbrlFact(
     string? Form,
     string? AccessionNumber,
     DateOnly? FiledDate,
-    string? Frame);
+    string? Frame)
+{
+    public string? SourceSha256 { get; init; }
+    public string? SourceLocation { get; init; }
+}
 
 /// <summary>
 /// Common issuer-level facts selected from the full XBRL fact history for fast lookup.
@@ -213,7 +263,11 @@ public sealed record EdgarFactsRecord(
     string Cik,
     IReadOnlyList<EdgarXbrlFact> Facts,
     IssuerFactSnapshot? Snapshot,
-    DateTimeOffset RetrievedAtUtc);
+    DateTimeOffset RetrievedAtUtc)
+{
+    /// <summary>Content-addressed historical research dataset, when coverage was checked and retained.</summary>
+    public string? ResearchDatasetId { get; init; }
+}
 
 public sealed record EdgarReferenceDataManifest(
     DateTimeOffset UpdatedAtUtc,

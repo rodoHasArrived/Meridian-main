@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Application.Composition;
 using Meridian.Application.DirectLending;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Contracts.FundStructure;
@@ -28,6 +29,9 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
 
     internal const string TestSecuritySymbol = "DL-TEST";
 
+    /// <summary>The same instrument in yen: a loan journal needs a security in the loan's own currency.</summary>
+    internal static Guid YenSecurityId { get; } = Guid.Parse("d1643625-caa0-4fa5-98fb-64e202915a29");
+
     private static readonly ITransactionalLedgerJournalStore _noOpLedgerJournalStore = new InMemoryNoOpLedgerJournalStore();
     private static readonly Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService _securityMasterQueryService =
         new DeterministicSecurityMasterQueryService();
@@ -47,7 +51,8 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
             CurrentEventSchemaVersion = 1
         };
 
-        Store = new PostgresDirectLendingStateStore(Options, _noOpLedgerJournalStore);
+        Store = new PostgresDirectLendingStateStore(Options, _noOpLedgerJournalStore, new RetainedAuthorityFundScopeTenantAccessor());
+        IndexFixingStore = new PostgresDirectLendingIndexFixingStore(Options);
         Rebuilder = new DirectLendingEventRebuilder();
         QueryService = new PostgresDirectLendingQueryService(Store, Store, Rebuilder);
         CommandService = new PostgresDirectLendingCommandService(
@@ -58,7 +63,8 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
                 _noOpLedgerJournalStore,
                 new AccountingPolicyService(),
                 _securityMasterQueryService),
-            Options);
+            Options,
+            indexFixingStore: IndexFixingStore);
         Service = new PostgresDirectLendingService(CommandService, QueryService);
     }
 
@@ -66,9 +72,15 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
 
     public string Schema { get; }
 
+    internal string CreateSchemaName(string prefix) => _server.CreateSchemaName(prefix);
+
+    internal static Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService SecurityMaster => _securityMasterQueryService;
+
     public DirectLendingOptions Options { get; }
 
     public PostgresDirectLendingStateStore Store { get; }
+
+    public PostgresDirectLendingIndexFixingStore IndexFixingStore { get; }
 
     public DirectLendingEventRebuilder Rebuilder { get; }
 
@@ -228,7 +240,8 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
             EffectiveTo: null);
 
         public Task<SecurityDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default) =>
-            Task.FromResult<SecurityDetailDto?>(securityId == TestSecurityId ? TestSecurity : null);
+            Task.FromResult<SecurityDetailDto?>(securityId == TestSecurityId ? TestSecurity
+                : securityId == YenSecurityId ? TestSecurity with { SecurityId = YenSecurityId, Currency = "JPY" } : null);
 
         public Task<SecurityDetailDto?> GetByIdAsOfAsync(
             Guid securityId,

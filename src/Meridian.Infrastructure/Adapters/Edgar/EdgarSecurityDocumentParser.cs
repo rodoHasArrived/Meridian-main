@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -122,7 +123,7 @@ internal static class EdgarSecurityDocumentParser
 
         try
         {
-            var doc = XDocument.Parse(documentText, LoadOptions.None);
+            var doc = BoundedXml.Parse(documentText);
             var nportHoldings = doc
                 .Descendants()
                 .Where(e => LocalNameEquals(e, "invstOrSec"))

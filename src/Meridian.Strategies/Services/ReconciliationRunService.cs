@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using Meridian.Contracts.Banking;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
@@ -78,44 +76,64 @@ public sealed class ReconciliationRunService : IReconciliationRunService
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
 
-    public async Task<ReconciliationRunDetail?> RunAsync(ReconciliationRunRequest request, CancellationToken ct = default)
+    public Task<ReconciliationRunDetail?> RunAsync(ReconciliationRunRequest request, CancellationToken ct = default)
+        => RunCoreAsync(request, scope: null, ct);
+
+    public Task<ReconciliationRunDetail?> RunAsync(ReconciliationRunRequest request, StrategyRunReadScope scope, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        return RunCoreAsync(request, scope, ct);
+    }
+
+    private async Task<ReconciliationRunDetail?> RunCoreAsync(ReconciliationRunRequest request, StrategyRunReadScope? scope, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var runDetail = await _runReadService.GetRunDetailAsync(request.RunId, ct).ConfigureAwait(false);
+        var runDetail = scope is null
+            ? await _runReadService.GetRunDetailAsync(request.RunId, ct).ConfigureAwait(false)
+            : await _runReadService.GetRunDetailAsync(request.RunId, scope, ct).ConfigureAwait(false);
         if (runDetail is null)
         {
             return null;
         }
 
+        // Ask the existing retained-ledger reader for the portfolio's economic cut. A process
+        // completion timestamp and the last posting time are not independent snapshot clocks.
+        if (runDetail.Portfolio is { } portfolioCut)
+            runDetail = runDetail with
+            {
+                Ledger = scope is null
+                    ? await _runReadService.GetLedgerSummaryAsync(request.RunId, portfolioCut.AsOf, ct).ConfigureAwait(false)
+                    : await _runReadService.GetLedgerSummaryAsync(request.RunId, portfolioCut.AsOf, scope, ct).ConfigureAwait(false)
+            };
+
         var normalizedInputs = new ReconciliationNormalizedInputs(
             Portfolio: _portfolioAdapter.Adapt(runDetail),
             Ledger: _ledgerAdapter.Adapt(runDetail),
             InternalCashMovements: await _internalCashAdapter.GetCashMovementsAsync(request, ct).ConfigureAwait(false),
-            ExternalStatementRows: await _externalStatementAdapter.GetStatementRowsAsync(request, ct).ConfigureAwait(false));
+            ExternalStatementRows: await _externalStatementAdapter.GetStatementRowsAsync(request, ct).ConfigureAwait(false))
+        {
+            AmountTolerance = request.AmountTolerance
+        };
 
-        // ReconciliationProjectionService now operates on normalized inputs from adapter seams,
-        // keeping run-model traversal out of the hot-path check projection logic.
-        var allChecks = _projectionService.BuildChecks(normalizedInputs);
-
+        ct.ThrowIfCancellationRequested();
+        var projected = _projectionService.Project(normalizedInputs);
+        var metadata = projected.ToDictionary(static check => check.Input.CheckId, static check => check.Metadata, StringComparer.Ordinal);
         var results = LedgerInterop.ReconcilePortfolioLedgerChecks(
-            request.AmountTolerance, request.MaxAsOfDriftMinutes, allChecks);
+            request.AmountTolerance, request.MaxAsOfDriftMinutes, projected.Select(static check => check.Input));
+        if (results.Length != projected.Count)
+            throw new InvalidOperationException("Reconciliation did not evaluate the complete check population.");
+
         var observedAt = _timeProvider.GetUtcNow();
         var correlationKeys = new OperationsContinuityCorrelationKeysDto(RunId: request.RunId);
-
-        // Track which check IDs originated from the banking/cash layer.
-        var bankCheckIds = new HashSet<string>(
-            ["bank-net-vs-ledger-cash", "bank-ledger-coverage-missing", "bank-coverage-missing"],
-            StringComparer.Ordinal);
-
+        var bankBreakCount = 0;
         var matches = new List<ReconciliationMatchDto>(results.Length);
         var breaks = new List<ReconciliationBreakDto>();
         foreach (var result in results)
         {
-            var (bankEntityId, sourceScope) = ResolveLogicalBreakScope(
-                result.CheckId,
-                request,
-                normalizedInputs);
+            if (!metadata.Remove(result.CheckId, out var check))
+                throw new InvalidOperationException($"Unexpected reconciliation result '{result.CheckId}'.");
+            var (bankEntityId, sourceScope) = check.ResolveScope(request, normalizedInputs);
             var logicalBreakIdentity = ReconciliationLogicalBreakIdentity.Create(
                 result.CheckId,
                 bankEntityId,
@@ -143,19 +161,27 @@ public sealed class ReconciliationRunService : IReconciliationRunService
                 continue;
             }
 
+            if (check.CountsAsBankBreak)
+                bankBreakCount++;
+            var balancePopulationReason = check.RequiresBalancePopulation
+                ? normalizedInputs.Ledger?.BalanceComparisonUnavailableReason : null;
             breaks.Add(new ReconciliationBreakDto(
                 result.CheckId,
                 result.Label,
-                MapCategory(result.Category, result.MissingSource, result.CheckId, result.ExpectedSource, result.ActualSource),
+                balancePopulationReason is null
+                    ? check.MapCategory(result.Category, result.MissingSource, result.ExpectedSource, result.ActualSource)
+                    : ReconciliationBreakCategory.ClassificationGap,
                 MapStatus(result.Status, result.Category),
-                result.MissingSource,
+                balancePopulationReason is null ? result.MissingSource : "account-stock-population",
                 result.HasExpectedAmount ? result.ExpectedAmount : null,
                 result.HasActualAmount ? result.ActualAmount : null,
                 result.Variance,
                 MapSeverity(result.Severity),
-                result.Reason,
+                balancePopulationReason ?? result.Reason,
                 result.HasExpectedAsOf ? result.ExpectedAsOf : null,
-                result.HasActualAsOf ? result.ActualAsOf : null)
+                result.HasActualAsOf ? result.ActualAsOf : null,
+                Measures: balancePopulationReason is null ? null :
+                    [new(ReconciliationBreakMeasureKindDto.Value, null, null, null, null, "unknown", balancePopulationReason)])
             {
                 FirstObservedAt = observedAt,
                 LogicalBreakIdentity = logicalBreakIdentity,
@@ -165,8 +191,25 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             });
         }
 
+        foreach (var check in _projectionService.BuildPositionChecks(normalizedInputs, request))
+        {
+            var measure = check.Measure;
+            var identity = ReconciliationLogicalBreakIdentity.Create(check.CheckId, null, check.SourceScope, correlationKeys);
+            if (check.IsMatch)
+                matches.Add(new ReconciliationMatchDto(check.CheckId, check.Label, "portfolio", "ledger",
+                    measure.Expected, measure.Actual, measure.Variance ?? 0m, normalizedInputs.Portfolio?.AsOf, normalizedInputs.Ledger?.AsOf)
+                { Measures = [measure], SourceScope = check.SourceScope, LogicalBreakIdentity = identity, CorrelationKeys = correlationKeys });
+            else
+                breaks.Add(new ReconciliationBreakDto(check.CheckId, check.Label,
+                    measure.UnavailableReason is not null ? ReconciliationBreakCategory.ClassificationGap : ReconciliationBreakCategory.AmountMismatch,
+                    ReconciliationBreakStatus.Open, measure.UnavailableReason is not null ? "position-evidence" : string.Empty,
+                    measure.Expected, measure.Actual, measure.Variance ?? 0m, ReconciliationBreakSeverity.High,
+                    measure.UnavailableReason ?? $"{measure.Kind} differs beyond absolute tolerance {measure.Tolerance} {measure.Unit}.",
+                    normalizedInputs.Portfolio?.AsOf, normalizedInputs.Ledger?.AsOf, Measures: [measure])
+                { FirstObservedAt = observedAt, SourceScope = check.SourceScope, LogicalBreakIdentity = identity, CorrelationKeys = correlationKeys });
+        }
+
         var securityCoverageIssues = await BuildSecurityCoverageIssuesAsync(runDetail, request.RunId, ct).ConfigureAwait(false);
-        var bankBreakCount = breaks.Count(b => bankCheckIds.Contains(b.CheckId));
         var bankTransactionCount = normalizedInputs.InternalCashMovements.Count + normalizedInputs.ExternalStatementRows.Count;
 
         // Build Security Master classification map from already-resolved security references
@@ -197,7 +240,10 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             securityMasterAccountingResult?.Issues.Count ?? 0,
             securityMasterAccountingResult?.Issues.Count > 0)
         {
-            BankEntityId = request.BankEntityId
+            BankEntityId = request.BankEntityId,
+            HasExplicitCheckScopes = true,
+            StrictHistoricalPreview = request.StrictHistoricalPreview,
+            UnsupportedHistoricalPreviewCount = securityMasterAccountingResult?.UnsupportedHistoricalPreviewCount ?? 0
         };
 
         var detail = new ReconciliationRunDetail(summary, matches, breaks, securityCoverageIssues,
@@ -205,56 +251,46 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             securityMasterAccountingResult?.ExpectedEvents.Count > 0 ? securityMasterAccountingResult.ExpectedEvents : null,
             securityMasterAccountingResult?.AccrualCalculations.Count > 0 ? securityMasterAccountingResult.AccrualCalculations : null,
             securityMasterAccountingResult?.JournalPreviews.Count > 0 ? securityMasterAccountingResult.JournalPreviews : null,
-            securityMasterAccountingResult?.Issues.Count > 0 ? securityMasterAccountingResult.Issues : null);
+            securityMasterAccountingResult?.Issues.Count > 0 ? securityMasterAccountingResult.Issues : null)
+        {
+            TermsCoverage = securityMasterAccountingResult?.TermsCoverage ?? [],
+            AccrualComparisons = securityMasterAccountingResult?.AccrualComparisons is { Count: > 0 } comparisons
+                ? comparisons : null
+        };
+        ct.ThrowIfCancellationRequested();
         return await _repository.SaveWithFirstObservationContinuityAsync(detail, ct).ConfigureAwait(false);
     }
 
     public Task<ReconciliationRunDetail?> GetByIdAsync(string reconciliationRunId, CancellationToken ct = default) =>
         _repository.GetByIdAsync(reconciliationRunId, ct);
 
+    public async Task<ReconciliationRunDetail?> GetByIdAsync(string reconciliationRunId, StrategyRunReadScope scope, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var detail = await _repository.GetByIdAsync(reconciliationRunId, ct).ConfigureAwait(false);
+        return detail is not null && await _runReadService.IsRunAccessibleAsync(detail.Summary.RunId, scope, ct).ConfigureAwait(false)
+            ? detail : null;
+    }
+
     public Task<ReconciliationRunDetail?> GetLatestForRunAsync(string runId, CancellationToken ct = default) =>
         _repository.GetLatestForRunAsync(runId, ct);
+
+    public async Task<ReconciliationRunDetail?> GetLatestForRunAsync(string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        return await _runReadService.IsRunAccessibleAsync(runId, scope, ct).ConfigureAwait(false)
+            ? await _repository.GetLatestForRunAsync(runId, ct).ConfigureAwait(false) : null;
+    }
 
     public Task<IReadOnlyList<ReconciliationRunSummary>> GetHistoryForRunAsync(string runId, CancellationToken ct = default) =>
         _repository.GetHistoryForRunAsync(runId, ct);
 
-    private static ReconciliationBreakCategory MapCategory(
-        string category,
-        string missingSource = "",
-        string checkId = "",
-        string expectedSource = "",
-        string actualSource = "") => category switch
-        {
-            "amount_mismatch" when IsCashCheck(checkId)
-                => ReconciliationBreakCategory.CashMismatch,
-            "amount_mismatch" when IsExternalStatementSource(expectedSource) || IsExternalStatementSource(actualSource)
-                => ReconciliationBreakCategory.ExternalStatementMismatch,
-            "amount_mismatch" => ReconciliationBreakCategory.AmountMismatch,
-            "missing_ledger_coverage" when IsCashCheck(checkId)
-                => ReconciliationBreakCategory.MissingCashCoverage,
-            "missing_ledger_coverage" when IsExternalStatementSource(expectedSource) || IsExternalStatementSource(actualSource)
-                => ReconciliationBreakCategory.MissingExternalStatementCoverage,
-            "missing_ledger_coverage" => ReconciliationBreakCategory.MissingLedgerCoverage,
-            "missing_portfolio_coverage" when string.Equals(missingSource, "bank", StringComparison.OrdinalIgnoreCase)
-                => ReconciliationBreakCategory.MissingBankCoverage,
-            "missing_portfolio_coverage" when IsExternalStatementSource(expectedSource) || IsExternalStatementSource(actualSource)
-                => ReconciliationBreakCategory.MissingExternalStatementCoverage,
-            "missing_portfolio_coverage" when IsCashCheck(checkId)
-                => ReconciliationBreakCategory.MissingCashCoverage,
-            "missing_portfolio_coverage" => ReconciliationBreakCategory.MissingPortfolioCoverage,
-            "classification_gap" => ReconciliationBreakCategory.ClassificationGap,
-            "timing_mismatch" => ReconciliationBreakCategory.TimingMismatch,
-            "partial_match" => ReconciliationBreakCategory.PartialMatch,
-            _ => ReconciliationBreakCategory.ClassificationGap
-        };
-
-    private static bool IsCashCheck(string checkId) =>
-        checkId.Contains("cash", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsExternalStatementSource(string source) =>
-        string.Equals(source, "bank", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(source, "external_statement", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(source, "statement", StringComparison.OrdinalIgnoreCase);
+    public async Task<IReadOnlyList<ReconciliationRunSummary>> GetHistoryForRunAsync(string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        return await _runReadService.IsRunAccessibleAsync(runId, scope, ct).ConfigureAwait(false)
+            ? await _repository.GetHistoryForRunAsync(runId, ct).ConfigureAwait(false) : [];
+    }
 
     private static ReconciliationBreakStatus MapStatus(string status, string category = "")
     {
@@ -286,53 +322,6 @@ public sealed class ReconciliationRunService : IReconciliationRunService
     private static bool IsUnresolvedStatus(ReconciliationBreakStatus status) =>
         status is not ReconciliationBreakStatus.Matched and not ReconciliationBreakStatus.Resolved;
 
-    private static (Guid? BankEntityId, string? SourceScope) ResolveLogicalBreakScope(
-        string checkId,
-        ReconciliationRunRequest request,
-        ReconciliationNormalizedInputs inputs)
-    {
-        if (checkId.StartsWith("bank-", StringComparison.OrdinalIgnoreCase))
-        {
-            return (request.BankEntityId, "bank");
-        }
-
-        if (checkId.StartsWith("external-statement-", StringComparison.OrdinalIgnoreCase))
-        {
-            var sources = inputs.ExternalStatementRows
-                .Select(static row => row.Source)
-                .Where(static source => !string.IsNullOrWhiteSpace(source))
-                .Select(static source => source.Trim().ToLowerInvariant())
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            return (null, BuildExternalStatementSourceScope(sources));
-        }
-
-        return (null, null);
-    }
-
-    private static string BuildExternalStatementSourceScope(IReadOnlyList<string> sources)
-    {
-        if (sources.Count == 0)
-        {
-            return "external-statement";
-        }
-
-        var builder = new StringBuilder("external-statement:");
-        foreach (var source in sources)
-        {
-            // Length-prefix each provider name before adding a visual separator. Distinct source
-            // sets such as ["a,b", "c"] and ["a", "b,c"] must never collapse to one identity.
-            builder
-                .Append('|')
-                .Append(source.Length.ToString(CultureInfo.InvariantCulture))
-                .Append(':')
-                .Append(source);
-        }
-
-        return builder.ToString();
-    }
-
     private async Task<IReadOnlyList<ReconciliationSecurityCoverageIssueDto>> BuildSecurityCoverageIssuesAsync(
         StrategyRunDetail detail,
         string runId,
@@ -343,7 +332,7 @@ public sealed class ReconciliationRunService : IReconciliationRunService
         if (detail.Portfolio is not null)
         {
             issues.AddRange(
-                detail.Portfolio.Positions
+                EnumeratePortfolioSecurityPositions(detail.Portfolio)
                     .Where(static position =>
                         !string.IsNullOrWhiteSpace(position.Symbol) &&
                         position.Security is null)
@@ -379,8 +368,13 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             foreach (var scope in EnumerateSecurityScopes(detail))
             {
                 ct.ThrowIfCancellationRequested();
-                var validation = await _securityValidationGate
-                    .ValidateSymbolAsync(
+                if (scope.HasRetainedIdentityAuthority && (scope.SecurityId is null || scope.SecurityId == Guid.Empty))
+                    continue;
+                var validation = scope.HasRetainedIdentityAuthority
+                    ? await _securityValidationGate.ValidateSecurityAsync(scope.SecurityId!.Value,
+                        SecurityValidationWorkflowDto.ReconciliationBreakIntake, workflowReference: runId,
+                        actor: "reconciliation-run-service", persistSnapshot: false, symbol: scope.Symbol, ct: ct).ConfigureAwait(false)
+                    : await _securityValidationGate.ValidateSymbolAsync(
                         scope.Symbol,
                         SecurityValidationWorkflowDto.ReconciliationBreakIntake,
                         workflowReference: runId,
@@ -408,15 +402,27 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             .ToArray();
     }
 
-    private static IEnumerable<(string Source, string Symbol, string? AccountName)> EnumerateSecurityScopes(StrategyRunDetail detail)
+    private static IEnumerable<PortfolioPositionSummary> EnumeratePortfolioSecurityPositions(PortfolioSummary portfolio)
+        => portfolio.HasRetainedAccountingPositionPopulation
+            ? portfolio.Positions.Where(position => portfolio.AccountingPositions.Any(row =>
+                string.Equals(row.Symbol, position.Symbol, StringComparison.OrdinalIgnoreCase)))
+            : portfolio.Positions;
+
+    private static IEnumerable<(string Source, string Symbol, string? AccountName, Guid? SecurityId, bool HasRetainedIdentityAuthority)> EnumerateSecurityScopes(StrategyRunDetail detail)
     {
         if (detail.Portfolio is not null)
         {
-            foreach (var position in detail.Portfolio.Positions)
+            if (detail.Portfolio.HasRetainedAccountingPositionPopulation)
             {
-                if (!string.IsNullOrWhiteSpace(position.Symbol))
+                foreach (var position in detail.Portfolio.AccountingPositions.Where(static position => !string.IsNullOrWhiteSpace(position.Symbol)))
+                    yield return ("portfolio", position.Symbol.Trim().ToUpperInvariant(), null, position.SecurityId, true);
+            }
+            else
+            {
+                foreach (var position in detail.Portfolio.Positions)
                 {
-                    yield return ("portfolio", position.Symbol.Trim().ToUpperInvariant(), null);
+                    if (!string.IsNullOrWhiteSpace(position.Symbol))
+                        yield return ("portfolio", position.Symbol.Trim().ToUpperInvariant(), null, null, false);
                 }
             }
         }
@@ -427,7 +433,13 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             {
                 if (!string.IsNullOrWhiteSpace(line.Symbol))
                 {
-                    yield return ("ledger", line.Symbol!.Trim().ToUpperInvariant(), line.AccountName);
+                    var native = detail.Ledger.AccountingPositions.Where(position =>
+                        (position.QuantityUnit is not null || position.Multiplier is not null)
+                        && string.Equals(position.Symbol, line.Symbol, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(position.FinancialAccountId, line.FinancialAccountId, StringComparison.OrdinalIgnoreCase)).ToArray();
+                    var ids = native.Select(static position => position.SecurityId).Distinct().ToArray();
+                    yield return ("ledger", line.Symbol!.Trim().ToUpperInvariant(), line.AccountName,
+                        ids.Length == 1 ? ids[0] : null, native.Length > 0);
                 }
             }
         }
@@ -462,7 +474,10 @@ public sealed class ReconciliationRunService : IReconciliationRunService
         }
 
         ct.ThrowIfCancellationRequested();
-        return _securityMasterAccountingEventService.Generate(accountingRequest);
+        return _securityMasterAccountingEventService.Generate(accountingRequest with
+        {
+            StrictHistoricalPreview = request.StrictHistoricalPreview || accountingRequest.StrictHistoricalPreview
+        });
     }
 
     /// <summary>
@@ -477,7 +492,7 @@ public sealed class ReconciliationRunService : IReconciliationRunService
 
         if (detail.Portfolio is not null)
         {
-            foreach (var position in detail.Portfolio.Positions)
+            foreach (var position in EnumeratePortfolioSecurityPositions(detail.Portfolio))
             {
                 if (position.Security is not null &&
                     !string.IsNullOrWhiteSpace(position.Symbol) &&

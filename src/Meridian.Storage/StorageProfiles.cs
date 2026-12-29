@@ -46,6 +46,8 @@ public static class StorageProfilePresets
                 FilePrefix = options.FilePrefix,
                 RetentionDays = options.RetentionDays,
                 MaxTotalBytes = options.MaxTotalBytes,
+                WalArchiveRetentionDays = options.WalArchiveRetentionDays,
+                WalArchiveMaxBytes = options.WalArchiveMaxBytes,
                 Tiering = options.Tiering,
                 Quotas = options.Quotas,
                 Policies = options.Policies,
@@ -68,6 +70,8 @@ public static class StorageProfilePresets
                 FilePrefix = options.FilePrefix,
                 RetentionDays = options.RetentionDays,
                 MaxTotalBytes = options.MaxTotalBytes,
+                WalArchiveRetentionDays = options.WalArchiveRetentionDays,
+                WalArchiveMaxBytes = options.WalArchiveMaxBytes,
                 Tiering = options.Tiering,
                 Quotas = options.Quotas,
                 Policies = options.Policies,
@@ -90,6 +94,8 @@ public static class StorageProfilePresets
                 FilePrefix = options.FilePrefix,
                 RetentionDays = options.RetentionDays ?? 3650,
                 MaxTotalBytes = options.MaxTotalBytes ?? 2L * 1024L * 1024L * 1024L * 1024L,
+                WalArchiveRetentionDays = options.WalArchiveRetentionDays,
+                WalArchiveMaxBytes = options.WalArchiveMaxBytes,
                 Tiering = options.Tiering ?? new TieringOptions
                 {
                     Enabled = true,
@@ -97,8 +103,11 @@ public static class StorageProfilePresets
                     {
                         new() { Name = "hot", Path = Path.Combine(options.RootPath, "hot"), MaxAgeDays = 7, Format = "jsonl", Compression = CompressionCodec.None },
                         new() { Name = "warm", Path = Path.Combine(options.RootPath, "warm"), MaxAgeDays = 30, Format = "jsonl", Compression = CompressionCodec.Gzip },
-                        new() { Name = "cold", Path = Path.Combine(options.RootPath, "cold"), MaxAgeDays = 180, Format = "parquet", Compression = CompressionCodec.Zstd },
-                        new() { Name = "archive", Path = Path.Combine(options.RootPath, "archive"), Format = "parquet", Compression = CompressionCodec.Zstd }
+                        // Cold and archive stay jsonl + Gzip: TierMigrationService converts
+                        // only to jsonl and compresses only with Gzip, and rejects parquet or
+                        // Zstd targets, so those settings would fail every scheduled migration.
+                        new() { Name = "cold", Path = Path.Combine(options.RootPath, "cold"), MaxAgeDays = 180, Format = "jsonl", Compression = CompressionCodec.Gzip },
+                        new() { Name = "archive", Path = Path.Combine(options.RootPath, "archive"), Format = "jsonl", Compression = CompressionCodec.Gzip }
                     }
                 },
                 Quotas = options.Quotas,
@@ -152,8 +161,17 @@ public static class StorageProfilePresets
             RootPath = rootPath,
             Compress = compress ?? false
         };
-        return ApplyProfile(profileToUse, baseOptions, useDefaultIfEmpty: true);
+        return ApplyCompressionChoice(ApplyProfile(profileToUse, baseOptions, useDefaultIfEmpty: true), compress);
     }
+
+    /// <summary>
+    /// Applies the configured <c>Compress</c> value over a profile: an explicit <see langword="false"/>
+    /// wins. Compressed files are written plain while open and compressed after their period closes.
+    /// </summary>
+    internal static StorageOptions ApplyCompressionChoice(StorageOptions options, bool? compress) =>
+        compress == false
+            ? options with { Compress = false, CompressionCodec = CompressionCodec.None, CompressWhenClosed = false }
+            : options with { CompressWhenClosed = options.Compress };
 
     public static IReadOnlyList<StorageProfilePreset> GetPresets() => Presets;
 }

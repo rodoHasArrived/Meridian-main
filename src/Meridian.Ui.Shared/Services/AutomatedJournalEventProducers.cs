@@ -7,9 +7,16 @@ using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
-/// One position an automated producer could not turn into an event, with the reason.
+/// One position an automated producer did not turn into an event, with the reason. An
+/// <paramref name="IsInformational"/> entry records a correct absence (nothing was owed), so it is
+/// shown but never blocks a scheduled run.
 /// </summary>
-public sealed record AutomatedJournalEventProductionSkip(string Subject, string Reason);
+public sealed record AutomatedJournalEventProductionSkip(string Subject, string Reason, bool IsInformational = false)
+{
+    /// <summary>The payment in lieu this account owes because it was short before the ex-date; null for any other skip.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShortDividendObligation? PaymentInLieu { get; init; }
+}
 
 /// <summary>
 /// Events produced for automated journal intake plus the skips that need attention.
@@ -56,7 +63,8 @@ public sealed record CorporateActionDividendRequest(
 /// <summary>
 /// Produces <see cref="AutomatedJournalEventKind.DividendDeclared"/> events from the
 /// Security Master's corporate-action store: effective (non-cancelled, amendment-collapsed)
-/// dividend actions with an ex-date in the window, multiplied by the held quantity.
+/// dividend actions with an ex-date in the window, multiplied by the quantity held when the ex-date
+/// begins to trade on the listing market (<see cref="DividendEntitlementCutoff"/>).
 /// Unresolvable symbols and failed lookups surface as skips, never silently.
 /// </summary>
 public sealed class CorporateActionDividendEventProducer
@@ -113,10 +121,12 @@ public sealed class CorporateActionDividendEventProducer
             {
                 // A ticker without a security id is resolved as of the production instant, so the
                 // journal names the security that carried the ticker then.
-                var securityId = representative.SecurityId
-                    ?? (await _securityMaster
+                var resolvedByTicker = representative.SecurityId is null
+                    ? await _securityMaster
                         .GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, provider: null, ct, request.AsOf)
-                        .ConfigureAwait(false))?.SecurityId;
+                        .ConfigureAwait(false)
+                    : null;
+                var securityId = representative.SecurityId ?? resolvedByTicker?.SecurityId;
                 if (securityId is null)
                 {
                     skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -127,54 +137,131 @@ public sealed class CorporateActionDividendEventProducer
                 var actions = await _securityMaster
                     .GetCorporateActionsAsync(securityId.Value, ct)
                     .ConfigureAwait(false);
+                // The amount comes from the typed cash-distribution terms, not the wide per-event
+                // column, so every consumer reads one definition of "amount per unit".
                 var effectiveDividends = CorporateActionEffectiveStateProjector
                     .Project(actions, request.AsOf)
                     .Where(static state => !state.IsCancelled)
-                    .Where(state =>
-                        state.Effective.EventType is CorporateActionEventTypes.Dividend or CorporateActionEventTypes.SpecialDividend &&
-                        state.Effective.DividendPerShare is > 0m &&
-                        state.Effective.ExDate >= request.WindowStart &&
-                        state.Effective.ExDate <= request.WindowEnd);
+                    .Select(static state => (State: state, Terms: CorporateActionTerms.From(state.Effective) as CashDistributionCorporateActionTerms))
+                    .Where(candidate =>
+                        candidate.Terms is { EventType: CorporateActionEventTypes.Dividend or CorporateActionEventTypes.SpecialDividend, PositiveAmountPerUnit: not null } &&
+                        candidate.State.Effective.ExDate >= request.WindowStart &&
+                        candidate.State.Effective.ExDate <= request.WindowEnd)
+                    .ToArray();
+                if (effectiveDividends.Length == 0)
+                    continue;
 
-                foreach (var effectiveState in effectiveDividends)
+                // The held quantity is unitized through the asset-class registry, so a dividend is
+                // paid on economic units and only on lots counted in shares or fund units. An
+                // ID-keyed position reads the record as of the run, like a ticker-resolved one, so a
+                // later reclassification cannot change how a historical dividend is unitized.
+                var security = resolvedByTicker
+                    ?? await _securityMaster.GetByIdAsOfAsync(securityId.Value, request.AsOf, ct).ConfigureAwait(false);
+                if (security is null)
+                {
+                    skipped.Add(new AutomatedJournalEventProductionSkip(
+                        symbol, "The Security Master record is unavailable, so the held quantity cannot be unitized."));
+                    continue;
+                }
+
+                foreach (var (effectiveState, terms) in effectiveDividends)
                 {
                     var dividend = effectiveState.Effective;
-                    var exDateEndUtc = new DateTimeOffset(dividend.ExDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
-                    var minimumAsOfUtc = exDateEndUtc.AddDays(-request.MaximumPositionAgeDays);
+                    var amountPerUnit = terms!.PositiveAmountPerUnit!.Value;
+                    var entitlement = DividendEntitlementCutoff.For(dividend.ExDate, request.MaximumPositionAgeDays,
+                        DividendEntitlementCutoff.ListingMarketOf(security, dividend.ExDate));
                     var datedSamples = positionGroup
                         .Where(static position => position.PositionAsOfUtc.HasValue)
                         .ToArray();
                     var position = datedSamples.Length == 0
                         ? representative
                         : datedSamples
-                            .Where(sample => sample.PositionAsOfUtc!.Value.ToUniversalTime() <= exDateEndUtc &&
-                                             sample.PositionAsOfUtc.Value.ToUniversalTime() >= minimumAsOfUtc)
+                            .Where(sample => entitlement.Covers(sample.PositionAsOfUtc!.Value))
                             .OrderByDescending(static sample => sample.PositionAsOfUtc)
                             .FirstOrDefault();
                     if (position is null)
                     {
+                        var opening = entitlement.ListingMic is { } mic
+                            ? $"the ex-date opens on {mic}"
+                            : "the ex-date begins in UTC, because the listing market or its hours are not recorded";
                         skipped.Add(new AutomatedJournalEventProductionSkip(
                             symbol,
                             FormattableString.Invariant(
-                                $"No authoritative position snapshot at or before ex-date {dividend.ExDate:yyyy-MM-dd} falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
+                                $"No authoritative position snapshot from before ex-date {dividend.ExDate:yyyy-MM-dd} (before {entitlement.CutoffUtc:yyyy-MM-dd HH:mm}Z, when {opening}) falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
                         continue;
                     }
 
-                    // A zero or short quantity in the latest authoritative ex-date snapshot means
-                    // no dividend receivable is due for this account. It is not an evidence gap.
-                    if (position.Quantity <= 0m)
+                    // Without a listing market nobody knows which of these snapshots precede the opening.
+                    // Deciding on one of them could drop a dividend that is owed, or accrue one that is not.
+                    var candidates = datedSamples.Where(sample => entitlement.IsUncertain(sample.PositionAsOfUtc!.Value));
+                    if (position.PositionAsOfUtc is { } decided && entitlement.IsUncertain(decided)
+                        && datedSamples.Where(sample => entitlement.Covers(sample.PositionAsOfUtc!.Value) && sample.PositionAsOfUtc < entitlement.UncertainFromUtc)
+                            .MaxBy(static sample => sample.PositionAsOfUtc) is { } lastCertain)
+                        candidates = candidates.Append(lastCertain);
+                    string? uncertainty = null;
+                    DividendAccrualPosition? other = null;
+                    if (candidates.FirstOrDefault(sample => sample.Quantity != position.Quantity) is { } contradicting)
+                    {
+                        other = contradicting;
+                        uncertainty = FormattableString.Invariant(
+                            $"the snapshot at {position.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the one at {contradicting.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {contradicting.Quantity:0.########}. Record the security's primaryListingMic with a supported market, so the opening of the ex-date is known.");
+                    }
+                    // The next snapshot can show that the deciding one missed a trade made before the ex-date.
+                    else if (position.PositionAsOfUtc is { } decidedAsOf
+                        && datedSamples.Where(sample => sample.PositionAsOfUtc >= entitlement.CutoffUtc).MinBy(static sample => sample.PositionAsOfUtc) is { } next
+                        && entitlement.DoubtFrom(decidedAsOf, position.Quantity, next.PositionAsOfUtc!.Value, next.Quantity) is { } doubt)
+                    {
+                        other = next;
+                        uncertainty = FormattableString.Invariant(
+                            $"the snapshot at {decidedAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the next one at {next.PositionAsOfUtc.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {next.Quantity:0.########}; {doubt}. Confirm the quantity held before the ex-date.");
+                    }
+
+                    var basis = position.PositionAsOfUtc is { } snapshotAsOf
+                        ? FormattableString.Invariant($"in the latest snapshot before the ex-date ({snapshotAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z)")
+                        : "as supplied";
+                    // A short holder owes the dividend to the lender, so it is work to do, not a note. A short
+                    // that may have existed is named too, because the obligation is what keeps the month open.
+                    var shortPosition = position.Quantity < 0m ? position : other is { Quantity: < 0m } ? other : null;
+                    if (shortPosition is not null)
+                    {
+                        if (!ReferenceEquals(shortPosition, position))
+                            basis = FormattableString.Invariant($"in the snapshot at {shortPosition.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z");
+                        skipped.Add(OwePaymentInLieu(symbol, securityId.Value, security, shortPosition, dividend, terms, basis, uncertainty));
                         continue;
+                    }
+
+                    if (uncertainty is not null)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"The position held before ex-date {dividend.ExDate:yyyy-MM-dd} is uncertain on account {position.FinancialAccountId ?? "-"}: {uncertainty}")));
+                        continue;
+                    }
+
+                    // A zero quantity in the latest authoritative pre-ex-date snapshot means no dividend
+                    // receivable is due for this account. It is not an evidence gap, so the note is
+                    // informational: visible, but not something to investigate.
+                    if (position.Quantity == 0m)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"No dividend is receivable for ex-date {dividend.ExDate:yyyy-MM-dd} on account {position.FinancialAccountId ?? "-"}: the position is zero {basis}."),
+                            IsInformational: true));
+                        continue;
+                    }
+
                     if (datedSamples.Length > 0 && position.PositionEvidenceReferences.Count == 0)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
                             symbol,
-                            $"The authoritative ex-date position for {dividend.ExDate:yyyy-MM-dd} has no retained snapshot evidence."));
+                            $"The authoritative position held before ex-date {dividend.ExDate:yyyy-MM-dd} has no retained snapshot evidence."));
                         continue;
                     }
 
-                    var actionCurrency = string.IsNullOrWhiteSpace(dividend.Currency)
-                        ? null
-                        : dividend.Currency.Trim().ToUpperInvariant();
+                    // Retained actions can carry a provider's spelling; "GBp" is pence, not pounds.
+                    var actionCurrency = ProviderCurrencyCodes.Canonicalize(dividend.Currency);
                     if (!string.Equals(actionCurrency, expectedCurrency, StringComparison.Ordinal))
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -188,8 +275,24 @@ public sealed class CorporateActionDividendEventProducer
                     }
 
                     var currencySuffix = dividend.Currency is null ? "" : " " + dividend.Currency;
-                    var amount = decimal.Round(
-                        position.Quantity * dividend.DividendPerShare!.Value, 2, MidpointRounding.AwayFromZero);
+                    if (!LotQuantity.TryFor(security.AssetClass, position.Quantity, security.AssetSpecificTerms, out var holding, out var unitError))
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(symbol, unitError));
+                        continue;
+                    }
+
+                    if (terms.GrossAmountFor(holding) is not { } grossAmount)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"Corporate action {dividend.CorpActId:N} pays per unit, but {security.AssetClass} lots are measured in {holding.UnitKind}, which has no per-unit reading.")));
+                        continue;
+                    }
+
+                    // Round to the dividend currency's minor unit (verified equal to the scope
+                    // currency above): a JPY dividend is posted in whole yen, a KWD one in fils.
+                    var amount = RoundCurrency(grossAmount, expectedCurrency);
                     if (amount <= 0m)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -228,7 +331,7 @@ public sealed class CorporateActionDividendEventProducer
                         new DateTimeOffset(dividend.ExDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
                         FinancialAccountId: position.FinancialAccountId,
                         Description: FormattableString.Invariant(
-                            $"Dividend declared for {symbol}: {position.Quantity} × {dividend.DividendPerShare.Value}{currencySuffix} (ex {dividend.ExDate:yyyy-MM-dd})"),
+                            $"Dividend declared for {symbol}: {holding.EconomicUnits} × {amountPerUnit}{currencySuffix} (ex {dividend.ExDate:yyyy-MM-dd})"),
                         SecurityId: securityId,
                         SourceEventId: dividend.CorpActId.ToString("N"),
                         EffectiveDate: dividend.ExDate,
@@ -239,8 +342,7 @@ public sealed class CorporateActionDividendEventProducer
                     if (request.WithholdingTaxRate <= 0m)
                         continue;
 
-                    var withholding = decimal.Round(
-                        amount * request.WithholdingTaxRate, 2, MidpointRounding.AwayFromZero);
+                    var withholding = RoundCurrency(amount * request.WithholdingTaxRate, expectedCurrency);
                     if (withholding <= 0m)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -251,7 +353,7 @@ public sealed class CorporateActionDividendEventProducer
                     }
 
                     var withholdingIdempotencyKey = FormattableString.Invariant(
-                        $"corp-act-dividend-wht|{dividend.CorpActId:N}|{position.FinancialAccountId ?? "-"}");
+                        $"{AutomatedJournalEvent.DividendWithholdingAccrualKeyPrefix}{dividend.CorpActId:N}|{position.FinancialAccountId ?? "-"}");
                     events.Add(new AutomatedJournalEvent(
                         AutomatedJournalEventKind.WithholdingTaxAccrued,
                         symbol,
@@ -280,6 +382,29 @@ public sealed class CorporateActionDividendEventProducer
         }
 
         return new AutomatedJournalEventProduction(events, skipped, evidenceAssessments);
+    }
+
+    private static AutomatedJournalEventProductionSkip OwePaymentInLieu(
+        string symbol, Guid securityId, SecurityDetailDto security, DividendAccrualPosition position,
+        CorporateActionDto dividend, CashDistributionCorporateActionTerms terms, string basis, string? uncertainty)
+    {
+        var currency = ProviderCurrencyCodes.Canonicalize(dividend.Currency);
+        decimal? amount = currency is not null
+            && LotQuantity.TryFor(security.AssetClass, -position.Quantity, security.AssetSpecificTerms, out var borrowed, out _)
+            && terms.GrossAmountFor(borrowed) is { } gross
+                ? RoundCurrency(gross, currency) : null;
+        var owed = new ShortDividendObligation(
+            securityId, dividend.CorpActId, symbol, position.FinancialAccountId, dividend.ExDate, dividend.PayDate, amount, currency)
+        { IsUncertain = uncertainty is not null };
+        var payment = amount is { } value ? $"a payment in lieu of {ShortDividendObligation.Money(currency, value)}" : "a payment in lieu whose amount could not be resolved";
+        var nothingOwed = amount == 0m && uncertainty is null;
+        var note = uncertainty is null ? "" : $" The position is uncertain: {uncertainty}";
+        return new AutomatedJournalEventProductionSkip(
+            symbol,
+            FormattableString.Invariant(
+                $"Account {position.FinancialAccountId ?? "-"} is short {-position.Quantity:0.########} {basis}, so {payment} {(uncertainty is null ? "is" : "may be")} owed for ex-date {dividend.ExDate:yyyy-MM-dd} (pay date {(dividend.PayDate is { } payDate ? payDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "not declared")}).{note}"),
+            IsInformational: nothingOwed)
+        { PaymentInLieu = nothingOwed ? null : owed };
     }
 
     private static AutomatedJournalEvidenceAssessmentDto AssessEvidence(
@@ -315,7 +440,7 @@ public sealed class CorporateActionDividendEventProducer
         else
             confidence += 0.05m;
 
-        if (action.DividendPerShare is > 0m)
+        if (CorporateActionTerms.From(action) is CashDistributionCorporateActionTerms { PositiveAmountPerUnit: not null })
             confidence += 0.10m;
 
         confidence = Math.Min(1m, confidence);
@@ -349,7 +474,7 @@ public sealed class CorporateActionDividendEventProducer
 /// Request to produce period fee accruals from fund fee terms. Amount conventions match
 /// <see cref="PartnershipInvestorAccountingProjector"/>: the management fee is the period
 /// rate applied to beginning NAV; the performance fee applies to the high-water-mark
-/// excess net of the management fee.
+/// excess net of the management fee. Both round to the minor unit of <paramref name="Currency"/>.
 /// </summary>
 public sealed record FeeScheduleAccrualRequest(
     string FundId,
@@ -359,7 +484,8 @@ public sealed record FeeScheduleAccrualRequest(
     decimal EndingNavBeforeFees,
     decimal HighWaterMark,
     decimal ManagementFeeRate,
-    decimal PerformanceFeeRate);
+    decimal PerformanceFeeRate,
+    string Currency);
 
 /// <summary>
 /// Produces <see cref="AutomatedJournalEventKind.ManagementFeeAccrued"/> and
@@ -375,6 +501,8 @@ public sealed class FeeScheduleAccrualEventProducer
             throw new ArgumentException("Fund identifier is required.", nameof(request));
         if (string.IsNullOrWhiteSpace(request.PeriodId))
             throw new ArgumentException("Period identifier is required.", nameof(request));
+        if (string.IsNullOrWhiteSpace(request.Currency))
+            throw new ArgumentException("Currency is required.", nameof(request));
         if (request.BeginningNav < 0m || request.EndingNavBeforeFees < 0m || request.HighWaterMark < 0m)
             throw new ArgumentOutOfRangeException(nameof(request), "NAV figures cannot be negative.");
         if (request.ManagementFeeRate is < 0m or > 1m)
@@ -385,9 +513,9 @@ public sealed class FeeScheduleAccrualEventProducer
         var fundId = request.FundId.Trim();
         var periodId = request.PeriodId.Trim();
         var effectiveDate = DateOnly.FromDateTime(request.AsOf.UtcDateTime);
-        var managementFee = RoundCurrency(request.BeginningNav * request.ManagementFeeRate);
+        var managementFee = RoundCurrency(request.BeginningNav * request.ManagementFeeRate, request.Currency);
         var incentiveBase = Math.Max(0m, request.EndingNavBeforeFees - request.HighWaterMark - managementFee);
-        var performanceFee = RoundCurrency(incentiveBase * request.PerformanceFeeRate);
+        var performanceFee = RoundCurrency(incentiveBase * request.PerformanceFeeRate, request.Currency);
 
         var events = new List<AutomatedJournalEvent>(2);
         if (managementFee > 0m)

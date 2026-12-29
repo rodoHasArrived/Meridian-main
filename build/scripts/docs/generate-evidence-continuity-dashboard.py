@@ -23,11 +23,13 @@ from dashboard_rendering import (
     write_canonical_json,
 )
 
+from dk1_signoff_evidence import RUN_ROOT, latest_dk1_signoff
+
 
 DATA_SOURCES = [
     "docs/status/evidence/dk1-pilot-parity-runbook.md",
-    "docs/status/kernel-readiness-dashboard.md",
-    "docs/status/contract-compatibility-matrix.md",
+    RUN_ROOT,
+    "docs/reference/contract-compatibility-matrix.md",
     "scripts/dev/generate-dk1-pilot-parity-packet.ps1",
     "scripts/generate_contract_review_packet.py",
 ]
@@ -45,15 +47,9 @@ CHECKS = [
     {
         "id": "kernel-evidence-link",
         "category": "DK1 Evidence",
-        "label": "Kernel dashboard links the active DK1 packet and sign-off evidence",
-        "paths": ["docs/status/kernel-readiness-dashboard.md"],
-        "terms": [
-            "artifacts/provider-validation/_automation/2026-04-27",
-            "dk1-pilot-parity-packet.json",
-            "dk1-operator-signoff.json",
-        ],
+        "label": "Latest DK1 run retains its Wave 1 summary, parity packet, and bound sign-off",
         "weight": 2,
-        "remediation": "Update the readiness dashboard when the current DK1 evidence packet changes.",
+        "remediation": "Regenerate and retain the parity packet and its bound operator decisions for the latest run.",
     },
     {
         "id": "packet-generator",
@@ -83,7 +79,7 @@ CHECKS = [
         "category": "Shared Contracts",
         "label": "Shared-contract review packet has a repeatable generator and owner-decision trail",
         "paths": [
-            "docs/status/contract-compatibility-matrix.md",
+            "docs/reference/contract-compatibility-matrix.md",
             "scripts/generate_contract_review_packet.py",
         ],
         "terms": ["contract-review-packet", "readyForCadenceReview", "Owner decision"],
@@ -113,7 +109,10 @@ def build_dashboard(root: Path) -> dict:
             "Tracks whether DK1 and shared-contract evidence remain packet-bound, "
             "date-scoped, test-covered, and connected to current readiness dashboards."
         ),
-        checks=CHECKS,
+        checks=[
+            {**check, **latest_dk1_signoff(root)} if check["id"] == "kernel-evidence-link" else check
+            for check in CHECKS
+        ],
     )
 
 

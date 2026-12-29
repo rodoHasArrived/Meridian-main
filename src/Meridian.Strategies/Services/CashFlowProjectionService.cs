@@ -1,3 +1,4 @@
+using Meridian.Strategies.Models;
 using Meridian.Contracts.Workstation;
 using Meridian.FSharp.CashFlowInterop;
 
@@ -48,31 +49,93 @@ public sealed class CashFlowProjectionService
                 continue;
             }
 
-            var effectiveAsOf = asOf ?? run.StartedAt;
-            var effectiveCcy = string.IsNullOrWhiteSpace(currency) ? DefaultCurrency : currency!;
-            var effectiveBuckets = ClampBucketDays(effectiveAsOf, bucketDays ?? DefaultBucketDays);
-
-            var cashFlows = run.Metrics?.CashFlows ?? [];
-            var entries = BuildEntries(cashFlows, effectiveCcy);
-            var inputs = BuildProjectionInputs(cashFlows, effectiveCcy);
-            var ladder = CashFlowProjector.BuildLadder(effectiveAsOf, effectiveCcy, effectiveBuckets, inputs);
-
-            var totalInflows = entries.Sum(static e => e.Amount > 0m ? e.Amount : 0m);
-            var totalOutflows = entries.Sum(static e => e.Amount < 0m ? -e.Amount : 0m);
-
-            return new RunCashFlowSummary(
-                RunId: run.RunId,
-                AsOf: effectiveAsOf,
-                Currency: effectiveCcy,
-                TotalEntries: entries.Length,
-                TotalInflows: totalInflows,
-                TotalOutflows: totalOutflows,
-                NetCashFlow: totalInflows - totalOutflows,
-                Entries: entries,
-                Ladder: MapLadder(ladder, effectiveCcy, effectiveBuckets));
+            return Project(run, asOf, currency, bucketDays);
         }
 
         return null;
+    }
+
+    internal static RunCashFlowSummary Project(StrategyRunEntry run, DateTimeOffset? asOf = null,
+        string? currency = null, int? bucketDays = null)
+    {
+        var effectiveAsOf = asOf ?? run.StartedAt;
+        var effectiveCcy = string.IsNullOrWhiteSpace(currency) ? DefaultCurrency : currency!;
+        var effectiveBuckets = ClampBucketDays(effectiveAsOf, bucketDays ?? DefaultBucketDays);
+
+        var cashFlows = run.Metrics?.CashFlows ?? [];
+        var entries = BuildEntries(cashFlows, effectiveCcy);
+        var inputs = BuildProjectionInputs(cashFlows, effectiveCcy);
+        var ladder = CashFlowProjector.BuildLadder(effectiveAsOf, effectiveCcy, effectiveBuckets, inputs);
+
+        var totalInflows = entries.Sum(static e => e.Amount > 0m ? e.Amount : 0m);
+        var totalOutflows = entries.Sum(static e => e.Amount < 0m ? -e.Amount : 0m);
+
+        return new RunCashFlowSummary(
+            RunId: run.RunId,
+            AsOf: effectiveAsOf,
+            Currency: effectiveCcy,
+            TotalEntries: entries.Length,
+            TotalInflows: totalInflows,
+            TotalOutflows: totalOutflows,
+            NetCashFlow: totalInflows - totalOutflows,
+            Entries: entries,
+            Ladder: MapLadder(ladder, effectiveCcy, effectiveBuckets));
+    }
+
+    /// <summary>
+    /// Adds the desktop's existing aggregate of run cash-flow ladders to a treasury summary.
+    /// Run amounts use the per-run projection's display currency and start date and remain
+    /// separate from observed cash, pending settlement, and broker-reported margin.
+    /// </summary>
+    public static CashFinancingSummary WithFundCashFlows(
+        CashFinancingSummary treasury,
+        IReadOnlyList<RunCashFlowSummary?> cashFlows,
+        int bucketDays)
+    {
+        var cashFlowSummaries = cashFlows
+            .Where(static summary => summary is not null)
+            .Select(static summary => summary!)
+            .ToArray();
+
+        var projectedInflows = cashFlowSummaries.Sum(static summary => summary.TotalInflows);
+        var projectedOutflows = cashFlowSummaries.Sum(static summary => summary.TotalOutflows);
+        var projectedNetCashFlow = cashFlowSummaries.Sum(static summary => summary.NetCashFlow);
+        var aggregatedEntries = cashFlowSummaries
+            .SelectMany(static summary => summary.Entries)
+            .OrderBy(static entry => entry.Timestamp)
+            .ThenBy(static entry => entry.EventKind, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var aggregatedBuckets = cashFlowSummaries
+            .SelectMany(static summary => summary.Ladder.Buckets)
+            .GroupBy(
+                static bucket => (bucket.BucketStart, bucket.BucketEnd, bucket.Currency),
+                static bucket => bucket)
+            .OrderBy(static group => group.Key.BucketStart)
+            .Select(static group => new CashLadderBucketDto(
+                BucketStart: group.Key.BucketStart,
+                BucketEnd: group.Key.BucketEnd,
+                ProjectedInflows: group.Sum(static bucket => bucket.ProjectedInflows),
+                ProjectedOutflows: group.Sum(static bucket => bucket.ProjectedOutflows),
+                NetFlow: group.Sum(static bucket => bucket.NetFlow),
+                Currency: group.Key.Currency,
+                EventCount: group.Sum(static bucket => bucket.EventCount)))
+            .ToArray();
+
+        var cashFlowHighlight = cashFlowSummaries.Length == 0
+            ? "No run-derived cash-flow projections are available yet."
+            : $"{aggregatedEntries.Length} cash-flow event(s) are grouped into {aggregatedBuckets.Length} projection bucket(s).";
+
+        return treasury with
+        {
+            Highlights = [.. treasury.Highlights, cashFlowHighlight],
+            CashFlowEntryCount = aggregatedEntries.Length,
+            ProjectedInflows = projectedInflows,
+            ProjectedOutflows = projectedOutflows,
+            NetProjectedCashFlow = projectedNetCashFlow,
+            ProjectionBucketDays = bucketDays,
+            CashFlowBuckets = aggregatedBuckets,
+            CashFlowEntries = aggregatedEntries
+        };
     }
 
     private static int ClampBucketDays(DateTimeOffset asOf, int requestedBucketDays)

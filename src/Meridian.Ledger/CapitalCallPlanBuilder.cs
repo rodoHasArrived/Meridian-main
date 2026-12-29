@@ -63,6 +63,16 @@ public sealed record CapitalCallPlanRequest
             }
         }
 
+        // A call is a cash demand on investors, so it must be expressible in the currency's minor
+        // unit: a JPY call of 1,000.5 or a USD call of 100.005 cannot be paid, and allocating it
+        // would push the sub-minor-unit residue onto the last investor's notice.
+        if (RoundCurrency(amountToCall, currency!) != amountToCall)
+        {
+            throw new ArgumentException(
+                $"Amount to call {amountToCall} has more decimal places than {currency!.Trim().ToUpperInvariant()} supports ({CurrencyMinorUnits.GetPrecision(currency)}).",
+                nameof(amountToCall));
+        }
+
         CallId = callId.Trim();
         FundProfileId = normalizedFundProfileId;
         AmountToCall = amountToCall;
@@ -242,7 +252,9 @@ public static class CapitalCallPlanBuilder
                 var capacity = rollForward.Uncalled - amounts[rollForward.CommitmentId];
                 var share = index == open.Length - 1
                     ? remaining - placedThisRound
-                    : RoundCurrency(remaining * BasisWeight(request.AllocationBasis, rollForward) / weightTotal);
+                    // Each investor's share is rounded to the call currency's minor unit (0 for
+                    // JPY, 3 for KWD), not to cents: a cent-rounded yen share is not payable.
+                    : RoundCurrency(remaining * BasisWeight(request.AllocationBasis, rollForward) / weightTotal, request.Currency);
                 var placed = Math.Min(Math.Max(share, 0m), capacity);
                 amounts[rollForward.CommitmentId] += placed;
                 placedThisRound += placed;

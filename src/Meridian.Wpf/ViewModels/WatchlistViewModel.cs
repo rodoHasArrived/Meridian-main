@@ -12,6 +12,7 @@ using Meridian.Wpf.Models;
 using Meridian.Wpf.Views;
 using Meridian.Wpf.Workstation.Models;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -797,10 +798,10 @@ public sealed class WatchlistViewModel : BindableBase, IDisposable
     private static Color ParseColor(string? color)
     {
         if (string.IsNullOrEmpty(color))
-            return (Color)ColorConverter.ConvertFromString("#3A3A4E");
+            return BrushRegistry.MutedText.Color;
         try
         { return (Color)ColorConverter.ConvertFromString(color); }
-        catch { return (Color)ColorConverter.ConvertFromString("#3A3A4E"); }
+        catch { return BrushRegistry.MutedText.Color; }
     }
 
     private static string FormatModifiedDate(DateTimeOffset date)

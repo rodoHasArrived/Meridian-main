@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate browser workspace metadata from the shared C# workspace catalog.
 
-Run with --check to verify the committed mirror matches the contracts source
-without rewriting it (CI drift gate); exits 1 when regeneration is needed.
+Run with --check to verify a local generated mirror matches the contracts source
+without rewriting it; exits 1 when generation or regeneration is needed.
 """
 
 from __future__ import annotations
@@ -110,7 +110,10 @@ def main() -> int:
         print(f"OK: {OUTPUT_FILE.relative_to(REPO_ROOT)} is current.")
         return 0
 
-    OUTPUT_FILE.write_text(rendered, encoding="utf-8")
+    # Rewriting an identical file would let a concurrent reader (CI overlaps the dashboard's
+    # build, lint and typecheck, which each run this first) see it half written.
+    if not OUTPUT_FILE.exists() or OUTPUT_FILE.read_text(encoding="utf-8") != rendered:
+        OUTPUT_FILE.write_text(rendered, encoding="utf-8")
     return 0
 
 

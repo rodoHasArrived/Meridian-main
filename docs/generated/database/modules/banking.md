@@ -3,8 +3,8 @@
 # `banking` schema
 
 - Relations: 3
-- Functions/procedures: 0
-- Triggers: 0
+- Functions/procedures: 1
+- Triggers: 2
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -44,6 +44,13 @@ erDiagram
         text currency_remediated_by
         text currency_remediation_reason
         timestamp_with_time_zone currency_remediated_at
+        text tenant_id
+        text company_id
+        uuid ledger_book_id
+        text initiated_by
+        text direction
+        text external_bank_account_id
+        text request_key
     }
     banking_schema_migrations {
         text filename PK
@@ -56,5 +63,5 @@ erDiagram
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
 | `bank_transactions` | table | 15 | `bank_transaction_id` | 1 | 5 | - |
-| `pending_payments` | table | 15 | `pending_payment_id` | 0 | 3 | - |
+| `pending_payments` | table | 22 | `pending_payment_id` | 0 | 6 | - |
 | `schema_migrations` | table | 3 | `filename` | 0 | 1 | - |

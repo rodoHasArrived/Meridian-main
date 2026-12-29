@@ -294,6 +294,22 @@ public sealed class ImmutableAuditLogService
 
     public IReadOnlyList<AuditEvent> GetAll() => _events.ToArray();
 
+    /// <summary>
+    /// Reads up to <paramref name="limit"/> events after the first <paramref name="after"/> events of
+    /// the chain. The log is append-only, so a position never changes meaning: following
+    /// <see cref="AuditEventPage.NextAfter"/> returns every event once, including ones appended
+    /// between requests.
+    /// </summary>
+    public AuditEventPage GetPage(int after, int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(after);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        var events = _events.ToArray();
+        var page = events.Skip(after).Take(limit).ToArray();
+        var end = after + (long)page.Length;
+        return new AuditEventPage(page, events.Length, page.Length > 0 && end < events.Length ? (int)end : null);
+    }
+
     public bool VerifyIntegrity()
     {
         // A record that failed to parse on load broke the durable chain; the surviving in-memory

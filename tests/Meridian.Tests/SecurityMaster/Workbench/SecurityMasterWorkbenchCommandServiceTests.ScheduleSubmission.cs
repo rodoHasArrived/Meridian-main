@@ -3,7 +3,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Application.SecurityMaster;
 using Meridian.FinancialOperations.OperationsContinuity;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -55,8 +55,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             WorkflowId: Guid.NewGuid(), Reviewer: "independent-reviewer");
 
         await harness.Service.Invoking(service => service.SubmitForApprovalAsync(request)).Should().ThrowAsync<ArgumentException>();
-        harness.Workflow.Verify(workflow => workflow.SubmitForApprovalAsync(It.IsAny<Guid>(),
-            It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(),
+            Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(revision.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Draft);
     }
 }

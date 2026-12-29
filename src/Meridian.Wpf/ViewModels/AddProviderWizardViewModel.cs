@@ -1,5 +1,7 @@
 using Meridian.Ui.Services.Services;
+using Meridian.Contracts.Configuration;
 using ProviderIdentity = Meridian.Infrastructure.Adapters.Core.ProviderIdentity;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -17,11 +19,11 @@ public sealed partial class AddProviderWizardViewModel : BindableBase
     private const string ProviderFilterHistorical = "historical";
 
     // ---- Static brush constants (avoids FindResource in ViewModel) ----
-    private static readonly SolidColorBrush SuccessBrush = new(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush InfoBrush = new(Color.FromRgb(88, 166, 255));
-    private static readonly SolidColorBrush WarningBrush = new(Color.FromRgb(210, 153, 34));
-    private static readonly SolidColorBrush ErrorBrush = new(Color.FromRgb(248, 81, 73));
-    private static readonly SolidColorBrush MutedBrush = new(Color.FromRgb(139, 148, 158));
+    private static readonly SolidColorBrush SuccessBrush = BrushRegistry.Success;
+    private static readonly SolidColorBrush InfoBrush = BrushRegistry.Info;
+    private static readonly SolidColorBrush WarningBrush = BrushRegistry.Warning;
+    private static readonly SolidColorBrush ErrorBrush = BrushRegistry.Error;
+    private static readonly SolidColorBrush MutedBrush = BrushRegistry.MutedText;
 
     // ---- Backing fields ----
 
@@ -200,6 +202,30 @@ public sealed partial class AddProviderWizardViewModel : BindableBase
     }
 
     // ---- Connection test ----
+
+    private string? _credentialRotationText;
+    public string? CredentialRotationText
+    {
+        get => _credentialRotationText;
+        private set => SetProperty(ref _credentialRotationText, value);
+    }
+
+    private string _saveCredentialActionLabel = "Save selected connection credentials";
+    private string _testCredentialActionLabel = "Re-verify saved credentials";
+    public string SaveCredentialActionLabel
+    {
+        get => _saveCredentialActionLabel;
+        private set => SetProperty(ref _saveCredentialActionLabel, value);
+    }
+
+    public string TestCredentialActionLabel
+    {
+        get => _testCredentialActionLabel;
+        private set => SetProperty(ref _testCredentialActionLabel, value);
+    }
+
+    public void SetCredentialDraftPresence(bool hasDraft)
+        => TestCredentialActionLabel = hasDraft ? "Test draft credentials" : "Re-verify saved credentials";
 
     public Brush ConnectionTestDotBrush
     {
@@ -410,6 +436,28 @@ public sealed partial class AddProviderWizardViewModel : BindableBase
     {
         ConnectionTestDotBrush = MutedBrush;
         ConnectionTestStatusText = message;
+        SaveCredentialActionLabel = "Save selected connection credentials";
+    }
+
+    public void SetDraftTestResult(ProviderCredentialDraftStatusDto status, string message)
+    {
+        ConnectionTestDotBrush = status switch
+        {
+            ProviderCredentialDraftStatusDto.Verified => SuccessBrush,
+            ProviderCredentialDraftStatusDto.Rejected => ErrorBrush,
+            _ => WarningBrush
+        };
+        var label = status == ProviderCredentialDraftStatusDto.Unavailable ? "Verification unavailable" : status.ToString();
+        ConnectionTestStatusText = $"{label}. {message}";
+        SaveCredentialActionLabel = status == ProviderCredentialDraftStatusDto.Verified
+            ? "Save selected connection credentials" : "Save anyway";
+    }
+
+    public void SetCredentialRotation(DateTimeOffset? dueAt)
+    {
+        CredentialRotationText = dueAt is { } due && due <= DateTimeOffset.UtcNow.AddDays(14)
+            ? $"Credential rotation due {due.UtcDateTime:yyyy-MM-dd} UTC."
+            : null;
     }
 
     /// <summary>Marks the connection test as successful: verified by the service, or no credentials needed.</summary>
@@ -417,6 +465,7 @@ public sealed partial class AddProviderWizardViewModel : BindableBase
     {
         ConnectionTestDotBrush = SuccessBrush;
         ConnectionTestStatusText = "Credentials verified. Provider ready.";
+        SaveCredentialActionLabel = "Save selected connection credentials";
     }
 
     /// <summary>Marks credentials as saved but not verified by the authenticated service.</summary>
@@ -424,6 +473,7 @@ public sealed partial class AddProviderWizardViewModel : BindableBase
     {
         ConnectionTestDotBrush = WarningBrush;
         ConnectionTestStatusText = "Credentials saved but not verified. Live verification failed or is unavailable for this provider.";
+        SaveCredentialActionLabel = "Save selected connection credentials";
     }
 
     /// <summary>Marks the connection test as failed because the service did not confirm the save.</summary>
@@ -546,14 +596,14 @@ public sealed partial class AddProviderWizardViewModel : BindableBase
 /// </summary>
 public sealed class ProviderCatalogViewModel
 {
-    private static readonly Brush TierFreeBrush = CreateBrush(Color.FromArgb(40, 63, 185, 80));
-    private static readonly Brush TierLimitedBrush = CreateBrush(Color.FromArgb(40, 210, 153, 34));
-    private static readonly Brush TierPremiumBrush = CreateBrush(Color.FromArgb(40, 88, 166, 255));
-    private static readonly Brush TierFallbackBrush = CreateBrush(Color.FromArgb(40, 128, 128, 128));
-    private static readonly Brush CredentialConfiguredBrush = CreateBrush(Color.FromRgb(63, 185, 80));
-    private static readonly Brush CredentialPartialBrush = CreateBrush(Color.FromRgb(210, 153, 34));
-    private static readonly Brush CredentialMissingBrush = CreateBrush(Color.FromRgb(248, 81, 73));
-    private static readonly Brush CredentialUnknownBrush = CreateBrush(Color.FromRgb(139, 148, 158));
+    private static readonly Brush TierFreeBrush = BrushRegistry.SuccessBackground;
+    private static readonly Brush TierLimitedBrush = BrushRegistry.WarningBackground;
+    private static readonly Brush TierPremiumBrush = BrushRegistry.InfoBackground;
+    private static readonly Brush TierFallbackBrush = BrushRegistry.NeutralBackground;
+    private static readonly Brush CredentialConfiguredBrush = BrushRegistry.Success;
+    private static readonly Brush CredentialPartialBrush = BrushRegistry.Warning;
+    private static readonly Brush CredentialMissingBrush = BrushRegistry.Error;
+    private static readonly Brush CredentialUnknownBrush = BrushRegistry.MutedText;
 
     public ProviderCatalogViewModel(ProviderCatalogEntry entry, ProviderCredentialStatus? credStatus)
     {
@@ -602,11 +652,4 @@ public sealed class ProviderCatalogViewModel
     public Brush CredentialStatusBrush { get; }
     public Visibility StreamingVisibility { get; }
     public Visibility HistoricalVisibility { get; }
-
-    private static Brush CreateBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 }

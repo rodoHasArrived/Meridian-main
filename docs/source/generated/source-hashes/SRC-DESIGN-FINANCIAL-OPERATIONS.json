@@ -1,0 +1,7 @@
+{
+  "id": "SRC-DESIGN-FINANCIAL-OPERATIONS",
+  "path": "src/Meridian.FinancialOperations",
+  "readme": "src/Meridian.FinancialOperations/README.md",
+  "readme_hash": "346652d2f4df192a802d84ae3927e1c4f277e86ed448d08466d9367492a9c223",
+  "source_hash": "c8edeb19250ea3d2ba6af29a685586081b2eda23adec2bc9eb430f3e8898c39d"
+}

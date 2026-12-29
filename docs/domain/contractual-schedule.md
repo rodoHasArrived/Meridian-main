@@ -2,7 +2,7 @@
 
 **Status:** active guidance
 **Owner:** core-team
-**Reviewed:** 2026-10-28
+**Reviewed:** 2026-11-09
 
 ## Definition
 
@@ -108,7 +108,7 @@ declaring conventions, and its mapping is frozen as `security-master-declared-sc
 | --- | --- | --- | --- |
 | Issue-anchored forward | `ScheduleSpec.IssueAnchoredForward` | Security Master cash-flow projection | Routed: `SecurityMasterCashFlowService.BuildPaymentPeriods` delegates to it |
 | Compounded forward | `ScheduleSpec.CompoundedForward`, or `ScheduleGenerator.RollDates` in compounded mode, or one `ScheduleTenor.Advance` step at a time | Asset-operations bond projection, obligation timeline, fund-structure projected dates | Routed (increment 3): `AssetOperationsProjectionBuilder.BuildBondProjectedCashFlows` iterates `CompoundedForward` periods; the `AssetObligationProjectionService` steps and `InMemoryFundStructureService.RollProjectedScheduleDates` take `ScheduleTenor` steps |
-| Compounded forward | `ScheduleGenerator.RollDates` in compounded mode through `DirectLendingSchedulePeriods.LegacyCompounded` | Both direct-lending projections | Routed with legacy date and whole-period cutoff parity |
+| Compounded forward | `ScheduleGenerator.RollDates` in compounded mode through `DirectLendingSchedulePeriods.LegacyCompounded` | Both legacy direct-lending projections | Routed with legacy date and whole-period cutoff parity |
 | One-day forward | A one-day `ScheduleSpec` and `ScheduleDayCount` | Direct-lending daily PIK, cash-interest and commitment-fee accrual | Routed with formula-version-one parity; the terminal representable day retains its scalar edge handling |
 | Backward, end-of-month roll, short initial stub | `ScheduleSpec.BackwardFromTermination` with `ScheduleRoll.ForAnchor(maturity, true)` and a 1,200-period limit | `FaceValueLot` backward coupon dates, including the quasi-coupon date | Parity proven; call site unchanged |
 | Forward, regular periods only | Forward generation with `ScheduleStubPolicy.RequireRegular` | `FaceValueLot` regular coupon dates | Parity proven; call site unchanged |
@@ -158,13 +158,28 @@ write; source availability is not deployment evidence.
 Call and put entries retain the frozen window, exercise, clean-price, notice and calendar semantics
 in [ADR-025](../adr/025-contractual-schedule-kernel.md#applications). Write rules require exercise
 style, coherent windows and prices, and block payment calendars for American exercise or business-day
-notice. Until increment 8 implements redemption scenarios, exercise/notice date generation and
-make-whole amounts, consumers continue using scalar call terms and `mandatoryPutDate`. Declared
-calculated projections carry mapping, kernel and calendar evidence and remain blocked from ledger
-posting. Asset-operations and cash-ladder declaration support, period-keyed journal identity and
-retained posting evidence remain separate work.
+notice. For a Bond whose row decodes the arrays (terms version 3 or later), bond analytics, the cash
+ladder, the notice watch and the asset-operations obligation timeline resolve the same exercise and
+notice dates through `BondExerciseEconomics.TryResolveScenarios`: European and Bermudan whole
+redemptions at a fixed price in percent of par. American windows, make-whole, accreted-value and
+partial redemption are refused there and exist only in the
+[calculation-only contractual companion](contractual-cash-flow-projection.md). The timeline shows
+issuer-call and holder-put events with their notice deadlines for such a bond and does not consult
+its scalar call date; a schedule it cannot resolve is reported as blocked, with no option event. A
+bond that declares no schedule, and every CertificateOfDeposit and StructuredCredit, keeps the
+scalar `callDate`, `mandatoryPutDate` and `preRefundDate` probe (SCH-DEF-009 in the cash ladder,
+SCH-DEF-012 in the timeline). The adopted rules are in ADR-025's increment 8a entry.
 
-Both direct-lending projection loops use the shared compounded date grid. Daily PIK, cash-interest
+Declared calculated projections carry mapping, kernel and calendar evidence and remain blocked from
+ledger posting. Declared bonds in asset operations and the cash ladder read the shared Security
+Master calculation. Period-keyed journal identity and retained posting evidence remain separate
+work.
+
+The [version-two loan rules](../../src/Meridian.FSharp.DirectLending.Aggregates/README.md#contractual-calculations)
+use origination-anchored periods in both stores. The terms select the projection and daily
+accrual versions separately. The legacy pins in SCH-DEF-005 and SCH-DEF-006 remain active.
+
+Both version-one direct-lending projection loops use the shared compounded date grid. Daily PIK, cash-interest
 and commitment-fee accrual use one-day kernel periods while preserving formula-version-one amounts,
 including its retained Thirty360-as-Actual360 behavior. These migrations do not add missed-day
 catch-up or an automatic reset calendar. Manual rate resets retain the operator's explicit effective

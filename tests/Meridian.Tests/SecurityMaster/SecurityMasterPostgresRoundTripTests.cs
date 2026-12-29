@@ -5,6 +5,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -56,7 +57,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
                 new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "ACME", true, DateTimeOffset.UtcNow.AddDays(-1), null, null),
                 new SecurityIdentifierDto(SecurityIdentifierKind.Isin, "US0000000001", false, DateTimeOffset.UtcNow.AddDays(-1), null, null)
             },
-            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddMinutes(-2),
             "test",
             "codex",
             null,
@@ -81,7 +82,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             null,
             Array.Empty<SecurityIdentifierDto>(),
             Array.Empty<SecurityIdentifierDto>(),
-            DateTimeOffset.UtcNow.AddMinutes(1),
+            DateTimeOffset.UtcNow.AddMinutes(-1),
             "test",
             "codex",
             null,
@@ -90,14 +91,18 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         amended.Version.Should().Be(2);
         amended.DisplayName.Should().Be("Acme Common Updated");
 
-        await service.DeactivateAsync(new DeactivateSecurityRequest(
+        var future = new DeactivateSecurityRequest(
             securityId,
             2,
             DateTimeOffset.UtcNow.AddMinutes(2),
             "test",
             "codex",
             null,
-            "deactivate"));
+            "deactivate");
+        var premature = () => service.DeactivateAsync(future);
+        await premature.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*Future*");
+        (await store.GetDetailAsync(securityId))!.Status.Should().Be(SecurityStatusDto.Active);
+        await service.DeactivateAsync(future with { EffectiveTo = DateTimeOffset.UtcNow });
 
         var detail = await store.GetDetailAsync(securityId);
         detail.Should().NotBeNull();
@@ -235,13 +240,13 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
                 countryOfRisk = "US",
                 issuerName = "Acme Corp"
             }),
-            AssetSpecificTerms: JsonSerializer.SerializeToElement(new
+            AssetSpecificTerms: SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(new
             {
                 schemaVersion = 1,
                 shareClass = "Class T",
                 classification = "Other",
                 otherClassification = "TrackingStock"
-            }),
+            })),
             Provenance: JsonSerializer.SerializeToElement(new { sourceSystem = "test" }),
             Version: 1,
             EffectiveFrom: effectiveFrom,
@@ -264,11 +269,14 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
     }
 
     [SecurityMasterDatabaseFact]
-    public async Task UpsertProjection_PersistsTheTermsFormatColumn_FromTheTagOrTheShapeRule()
+    public async Task UpsertProjection_PersistsTheDeclaredTermsFormatColumn_AndTheDatabaseRefusesAnUntaggedPayload()
     {
-        // Migration 042 promotes the payload family to `terms_format`. A tagged payload stores its
-        // declared family; a payload that predates the tag stores what ResolveFormat infers, which is
-        // the same rule the migration backfill applied — so the column has one definition.
+        // Migration 042 promotes the payload family to `terms_format`; a tagged payload stores its
+        // declared family. Migration 068 backfilled the tag on every stored row and added
+        // ck_securities_terms_format_declared, so a payload that does not declare its family is
+        // refused instead of being classified by shape. Since ADR-024 amendment 2026-11-13 step 5 the
+        // store refuses it first, naming the security, and the constraint stays the backstop for any
+        // write that bypasses the store. The store still never adds the tag itself: writers own stamping.
         var store = new PostgresSecurityMasterStore(_fixture.Options);
         var tagged = Guid.NewGuid();
         var untagged = Guid.NewGuid();
@@ -279,18 +287,26 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             [SecurityTermsEnvelope.AssetClassTermsVersionKey] = SecurityAssetClassCatalog.GetOrDefault("Equity").TermsVersion,
             ["classification"] = "Common"
         })));
-        await store.UpsertProjectionAsync(TermsFormatProjection(untagged, "TFU", JsonSerializer.SerializeToElement(new
+        var upsertUntagged = () => store.UpsertProjectionAsync(TermsFormatProjection(untagged, "TFU", JsonSerializer.SerializeToElement(new
         {
             schemaVersion = 1,
             classification = "Common"
         })));
 
         (await ReadTermsFormatAsync(tagged)).Should().Be(SecurityTermsFormats.Flat);
-        (await ReadTermsFormatAsync(untagged)).Should().Be(SecurityTermsFormats.Flat);
+        (await upsertUntagged.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{untagged}'*cannot be stored*declare no termsFormat*"))
+            .WithInnerException<SecurityTermsFormatUndeclaredException>();
+        (await store.GetProjectionAsync(untagged)).Should().BeNull("the refused write leaves no row behind");
 
-        var stored = await store.GetProjectionAsync(untagged);
-        SecurityTermsEnvelope.GetDeclaredFormat(stored!.AssetSpecificTerms).Should().BeNull(
-            "the store never mutates the payload to add the tag; writers own stamping");
+        // A write that bypasses the store meets the constraint.
+        await using var connection = new NpgsqlConnection(_fixture.Options.ConnectionString);
+        await connection.OpenAsync();
+        await using var strip = connection.CreateCommand();
+        strip.CommandText = $"update {_fixture.Options.Schema}.securities set asset_specific_terms = asset_specific_terms - 'termsFormat' where security_id = @security_id;";
+        strip.Parameters.AddWithValue("security_id", tagged);
+        var bypass = () => strip.ExecuteNonQueryAsync();
+        (await bypass.Should().ThrowAsync<PostgresException>().WithMessage("*ck_securities_terms_format_declared*"))
+            .Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
     }
 
     [SecurityMasterDatabaseFact]
@@ -452,6 +468,15 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         var canonical = stored.Should().ContainSingle().Subject;
         new[] { firstAction.CorpActId, secondAction.CorpActId }
             .Should().Contain(canonical.CorpActId);
+
+        // The ordinary load keeps the established representation; record time is attached only
+        // for record-time cut-off revision queries.
+        canonical.RecordedAtUtc.Should().BeNull();
+        JsonSerializer.Serialize(canonical).Should().NotContain(nameof(CorporateActionDto.RecordedAtUtc));
+        var revision = (await firstStore.LoadCorporateActionRevisionsAsync(securityId)).Should().ContainSingle().Subject;
+        revision.RecordedAtUtc.Should().NotBeNull();
+        revision.RecordedAtUtc!.Value.Offset.Should().Be(TimeSpan.Zero);
+        JsonSerializer.Serialize(revision with { RecordedAtUtc = null }).Should().Be(JsonSerializer.Serialize(canonical));
         (await ReadFingerprintAsync(canonical.CorpActId))
             .Should().Be(CorporateActionEconomicFingerprint.Compute(firstAction));
     }
@@ -627,7 +652,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             PrimaryIdentifierKind: SecurityIdentifierKind.Ticker.ToString(),
             PrimaryIdentifierValue: $"CA{securityId:N}",
             CommonTerms: JsonSerializer.SerializeToElement(new { currency = "USD" }),
-            AssetSpecificTerms: JsonSerializer.SerializeToElement(new { schemaVersion = 1 }),
+            AssetSpecificTerms: SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(new { schemaVersion = 1 })),
             Provenance: JsonSerializer.SerializeToElement(new { sourceSystem = "test" }),
             Version: 1,
             EffectiveFrom: effectiveFrom,
@@ -705,6 +730,14 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
     {
         await using var connection = new NpgsqlConnection(_fixture.Options.ConnectionString);
         await connection.OpenAsync();
+        // Migration 074: corporate_actions is append-only; the maintenance switch is the one path that
+        // may rewrite a fingerprint, which is how this test simulates a legacy row.
+        await using (var enable = connection.CreateCommand())
+        {
+            enable.CommandText = "select set_config('meridian.corporate_action_normalization', 'on', false);";
+            await enable.ExecuteScalarAsync();
+        }
+
         await using var clearFingerprint = connection.CreateCommand();
         clearFingerprint.CommandText =
             $"""
@@ -723,6 +756,13 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         await using var connection = new NpgsqlConnection(_fixture.Options.ConnectionString);
         await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
+        await using (var enable = connection.CreateCommand())
+        {
+            enable.Transaction = transaction;
+            enable.CommandText = "set local meridian.corporate_action_normalization = 'on';";
+            await enable.ExecuteNonQueryAsync();
+        }
+
         await using (var clearFingerprint = connection.CreateCommand())
         {
             clearFingerprint.Transaction = transaction;
@@ -1255,6 +1295,57 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         return rows;
     }
 
+    [SecurityMasterDatabaseFact]
+    public async Task ShutdownDuringSnapshot_InsideCanonicalMutation_RollsBackProjectionAndEvents()
+    {
+        var id = Guid.NewGuid();
+        var events = new PostgresSecurityMasterEventStore(_fixture.Options);
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var snapshots = Substitute.For<ISecurityMasterSnapshotStore>();
+        var cache = new SecurityMasterProjectionCache();
+        using var service = new SecurityMasterService(
+            events, snapshots, store, new SecurityMasterAggregateRebuilder(events, snapshots),
+            _fixture.Options, NullLogger<SecurityMasterService>.Instance, projectionCache: cache);
+        snapshots.SaveAsync(Arg.Any<SecuritySnapshotRecord>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                service.Dispose();
+                return Task.FromCanceled(call.Arg<CancellationToken>());
+            });
+
+        var create = () => PostgresSecurityMasterMutation.ExecuteCanonicalAsync(_fixture.Options, id,
+            () => service.CreateAsync(MinimalSecurityRequest(id, DateTimeOffset.UtcNow)));
+
+        await create.Should().ThrowAsync<OperationCanceledException>();
+        await snapshots.Received(1).SaveAsync(Arg.Any<SecuritySnapshotRecord>(), Arg.Any<CancellationToken>());
+        (await store.GetProjectionAsync(id)).Should().BeNull();
+        (await events.LoadAsync(id)).Should().BeEmpty();
+        cache.Get(id).Should().BeNull("an uncommitted projection cannot be published to the host");
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task OuterMutation_PublishesTheProjectionOnlyAfterCommit()
+    {
+        var id = Guid.NewGuid();
+        var events = new PostgresSecurityMasterEventStore(_fixture.Options);
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(_fixture.Options);
+        var cache = new SecurityMasterProjectionCache();
+        using var service = new SecurityMasterService(
+            events, snapshots, store, new SecurityMasterAggregateRebuilder(events, snapshots),
+            _fixture.Options, NullLogger<SecurityMasterService>.Instance, projectionCache: cache);
+
+        await PostgresSecurityMasterMutation.ExecuteCanonicalAsync(_fixture.Options, id, async () =>
+        {
+            var created = await service.CreateAsync(MinimalSecurityRequest(id, DateTimeOffset.UtcNow));
+            (await store.GetProjectionAsync(id)).Should().NotBeNull();
+            cache.Get(id).Should().BeNull("only the transaction can see the new security");
+            return created;
+        });
+
+        cache.Get(id)!.SecurityId.Should().Be(id);
+    }
+
     private Task<SecurityDetailDto> CreateMinimalSecurityAsync(
         PostgresSecurityMasterStore store,
         Guid securityId,
@@ -1270,7 +1361,11 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             _fixture.Options,
             NullLogger<SecurityMasterService>.Instance);
 
-        return service.CreateAsync(new CreateSecurityRequest(
+        return service.CreateAsync(MinimalSecurityRequest(securityId, effectiveFrom));
+    }
+
+    private static CreateSecurityRequest MinimalSecurityRequest(Guid securityId, DateTimeOffset effectiveFrom)
+        => new(
             securityId,
             "Equity",
             JsonSerializer.SerializeToElement(new
@@ -1292,8 +1387,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             "test",
             "codex",
             null,
-            "alias history fixture"));
-    }
+            "alias history fixture");
 
     private async Task<object?> ReadAliasColumnAsync(Guid aliasId, string column)
     {
@@ -1352,6 +1446,15 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         var tied = await store.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, now, includeInactive: false);
         tied.Should().NotBeNull();
         tied!.SecurityId.Should().Be(tieBreakerLow, "equal claims fall back to the lowest security id");
+
+        // A ranked projection alone cannot establish ownership for a public lookup or trade.
+        var query = new SecurityMasterQueryService(eventStore, store, rebuilder);
+        var resolver = new SecurityResolver(store);
+        var request = new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, sharedTicker, null, now, ActiveOnly: true);
+        (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
+        (await resolver.ResolveAsync(request)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, sharedTicker, null)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, asOfUtc: now)).Should().BeNull();
     }
 
     private static async Task CreateWithTickersAsync(
@@ -1388,5 +1491,70 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             "codex",
             null,
             "create competing ticker claims"));
+    }
+
+    /// <summary>
+    /// Pins the store's single-aggregate retirement-gate count (ADR-024 decision 5, remediation
+    /// slice 9) to the C# declared-format verdict over every stored row. Since migration 068 a
+    /// payload with no <c>termsFormat</c> or a non-string tag, active or inactive, is refused by
+    /// <c>ck_securities_terms_format_declared</c>, so only stamped rows are stored and the count
+    /// stays at zero, exactly as <c>SecurityTermsEnvelope.GetDeclaredFormat</c> says. The row-by-row
+    /// parity of the count SQL on real untagged rows (absent, null and numeric tags, active and
+    /// inactive) is pinned on a pre-068 schema by
+    /// <c>SecurityMasterTermsFormatBackfillMigrationTests.UntaggedCount_OnAPre068Schema_MatchesTheDeclaredFormatVerdict_RowByRow</c>.
+    /// </summary>
+    [SecurityMasterDatabaseFact]
+    public async Task CountUntaggedAssetSpecificTerms_MatchesTheDeclaredFormatVerdict_RowByRow()
+    {
+        // Since migration 068 the database refuses an untagged row, so the decision-5 count stays at
+        // zero: the stamped row is stored, and the untagged active, untagged inactive and
+        // non-string-tag rows are refused rather than counted (by the store since ADR-024 amendment
+        // 2026-11-13 step 5, ahead of the constraint).
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        (await store.CountUntaggedAssetSpecificTermsAsync()).Should().Be(0);
+
+        var stamped = JsonDocument.Parse(SecurityTermsEnvelope.StampFlat(
+            """{"maturity":"2031-03-31"}""", "Bond")).RootElement.Clone();
+        await store.UpsertProjectionAsync(GateCountRow("Bond", stamped, SecurityStatusDto.Active));
+        foreach (var (terms, status) in new[]
+                 {
+                     (JsonSerializer.SerializeToElement(new { maturity = "2030-01-01" }), SecurityStatusDto.Active),
+                     (JsonSerializer.SerializeToElement(new { maturity = "2029-06-30" }), SecurityStatusDto.Inactive),
+                     (JsonSerializer.SerializeToElement(new { termsFormat = 123, maturity = "2028-12-31" }), SecurityStatusDto.Active)
+                 })
+        {
+            var upsert = () => store.UpsertProjectionAsync(GateCountRow("Bond", terms, status));
+            (await upsert.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cannot be stored*declare no termsFormat*"))
+                .WithInnerException<SecurityTermsFormatUndeclaredException>();
+        }
+
+        var count = await store.CountUntaggedAssetSpecificTermsAsync();
+        count.Should().Be(0, "only the stamped row was stored");
+
+        var rows = await store.LoadAllAsync();
+        count.Should().Be(
+            rows.Count(static row => SecurityTermsEnvelope.GetDeclaredFormat(row.AssetSpecificTerms) is null),
+            "the SQL aggregate and the C# declared-format verdict must agree over every stored row");
+    }
+
+    private static SecurityProjectionRecord GateCountRow(string assetClass, JsonElement terms, SecurityStatusDto status)
+    {
+        var securityId = Guid.NewGuid();
+        return new SecurityProjectionRecord(
+            SecurityId: securityId,
+            AssetClass: assetClass,
+            Status: status,
+            DisplayName: $"Gate count {securityId:N}",
+            Currency: "USD",
+            PrimaryIdentifierKind: "Ticker",
+            PrimaryIdentifierValue: $"GC{securityId.ToString("N")[..8].ToUpperInvariant()}",
+            CommonTerms: JsonSerializer.SerializeToElement(new { currency = "USD" }),
+            AssetSpecificTerms: terms,
+            Provenance: JsonSerializer.SerializeToElement(new { }),
+            Version: 1,
+            EffectiveFrom: DateTimeOffset.UtcNow.AddDays(-1),
+            EffectiveTo: null,
+            Identifiers: Array.Empty<SecurityIdentifierDto>(),
+            Aliases: Array.Empty<SecurityAliasDto>());
     }
 }

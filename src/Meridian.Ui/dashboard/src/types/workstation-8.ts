@@ -234,6 +234,7 @@ export interface QuantParameter {
 }
 
 export interface QuantRunResponse {
+  providerProvenanceReceipts?: import("./provider-provenance").ProviderProvenanceReceipt[];
   success: boolean;
   elapsedMs: number;
   compileTimeMs: number;
@@ -282,6 +283,7 @@ export interface StrategyDesignDocument {
   metadata?: Record<string, string> | null;
   createdAt: string;
   updatedAt: string;
+  revision?: string | null;
 }
 
 export interface StrategyDesignCell {
@@ -341,6 +343,7 @@ export interface StrategyDesignValidationResult {
 }
 
 export interface StrategyDesignDraftSummary {
+  retainedStrategyId?: string | null;
   documentId: string;
   name: string;
   version: string;
@@ -349,10 +352,12 @@ export interface StrategyDesignDraftSummary {
   transitionCount: number;
   updatedAt: string;
   validationSummary: string;
+  revision?: string | null;
 }
 
 export interface StrategyDesignDraftSaveRequest {
   document: StrategyDesignDocument;
+  expectedRevision?: string | null;
 }
 
 export interface StrategyDesignDraftSaveResponse {
@@ -398,6 +403,11 @@ export interface StrategyDesignPreviewResult {
 export interface StrategyDesignRunBacktestRequest {
   document: StrategyDesignDocument;
   parameters?: Record<string, string> | null;
+  fundAccountId?: string;
+  from?: string;
+  to?: string;
+  /** Cost and fill preset to run with; null or absent uses the host default preset. */
+  costPresetId?: string | null;
   operatorAcceptanceCriteria: string[];
   retainedEvidenceReferences: string[];
   accountingRecordReferences: string[];
@@ -407,6 +417,7 @@ export interface StrategyDesignRunBacktestRequest {
 }
 
 export interface StrategyDesignRunBacktestResponse {
+  providerProvenance?: import("./provider-provenance").ProviderProvenanceReceipt | null;
   success: boolean;
   runId: string | null;
   strategyId: string;
@@ -420,6 +431,9 @@ export interface StrategyDesignRunBacktestResponse {
   promotionCandidatePath: string | null;
   reviewPacketPath: string | null;
   biasDisclosure?: BiasDisclosure | null;
+  strategyVersionSha256?: string | null;
+  dataSnapshotSha256?: string | null;
+  dataProvenanceToken?: string | null;
 }
 
 // --- Quant Notebook ---
@@ -453,6 +467,7 @@ export interface NotebookCell {
   statusText: string;
   collapsed: boolean;
   output: CellOutput[];
+  outputSource?: string;
 }
 
 export interface CellSnippet {

@@ -47,9 +47,20 @@ public sealed class ForwardCurveCashFlowTests
         (await provider.GetForwardCurveAsync("EURIBOR", new DateOnly(2026, 3, 1))).Should().BeNull();
     }
 
+    // D3 (decided 2026-11-05): undeclared non-zero rates block. A Security Master swap leg can declare
+    // its rate unit only in a per-leg conventions block, which the engine refuses
+    // (LegConventionsNotFollowed), so every projecting swap below is blocked on its undeclared fixed
+    // rate until per-leg units are declarable. The amounts each test pinned before D3 are kept in its
+    // comment so the coverage can be restored when that write path exists.
+    private const string UndeclaredFixedLegReason =
+        "Rate legs.fixedRate = 0.04 on Swap has no declared unit (Fraction, Percent or BasisPoints). "
+        + "A legacy value is flagged rather than converted; its unit cannot be inferred from its magnitude.";
+
     [Fact]
-    public async Task FloatingLeg_ResetsFutureperiodsFromTheCurve_AndKeepsTheCurrentFixing()
+    public async Task FloatingLeg_ResetsFutureperiodsFromTheCurve_IsBlockedUntilPerLegRateUnitsAreDeclarable()
     {
+        // D3: blocked until per-leg units are declarable. Pinned before D3: the first quarter reset at
+        // 3.00% + 25bp, later quarters at the 4.00% curve + 25bp: 8,125, 10,625, 10,625, 10,625.
         var (security, effectiveDate) = FloatingSwap(currentIndexRate: 0.03m);
         var curves = new InMemorySecurityForwardCurveProvider();
         curves.Publish(new SecurityForwardCurve("SOFR", effectiveDate.AddMonths(-1),
@@ -57,29 +68,26 @@ public sealed class ForwardCurveCashFlowTests
 
         var projection = await Project(security, curves);
 
-        projection.BlockedReason.Should().BeNull();
-        var floating = projection.LegSchedules!.Single(static leg => leg.LegId == "pay-floating");
-        floating.RateSource.Should().Be($"forwardCurve:SOFR@{effectiveDate.AddMonths(-1):yyyy-MM-dd} (test-curve)");
-        // First quarter already reset at 3.00% + 25bp; later quarters reset at the 4.00% curve + 25bp.
-        floating.Schedule.Select(static payment => payment.InterestAmount).Should().Equal(8_125m, 10_625m, 10_625m, 10_625m);
-        projection.LegSchedules!.Single(static leg => leg.LegId == "receive-fixed").RateSource.Should().Be("fixed");
+        ShouldBeBlockedOnTheUndeclaredFixedLeg(projection);
     }
 
     [Fact]
-    public async Task FloatingLeg_WithoutACurve_StaysFlatForward()
+    public async Task FloatingLeg_WithoutACurve_IsBlockedUntilPerLegRateUnitsAreDeclarable()
     {
+        // D3: blocked until per-leg units are declarable. Pinned before D3: flat forward at the last
+        // fixing ("flatForward:lastFixing"), 8,125 a quarter.
         var (security, _) = FloatingSwap(currentIndexRate: 0.03m);
 
         var projection = await Project(security, new InMemorySecurityForwardCurveProvider());
 
-        var floating = projection.LegSchedules!.Single(static leg => leg.LegId == "pay-floating");
-        floating.RateSource.Should().Be("flatForward:lastFixing");
-        floating.Schedule.Should().OnlyContain(static payment => payment.InterestAmount == 8_125m);
+        ShouldBeBlockedOnTheUndeclaredFixedLeg(projection);
     }
 
     [Fact]
-    public async Task FloatingLeg_WithACurveButNoFixing_ProjectsInsteadOfBlocking()
+    public async Task FloatingLeg_WithACurveButNoFixing_IsBlockedUntilPerLegRateUnitsAreDeclarable()
     {
+        // D3: blocked until per-leg units are declarable. Pinned before D3: with the curve, four
+        // quarters of 10,625; without it, blocked for the missing index fixing.
         var (security, effectiveDate) = FloatingSwap(currentIndexRate: null);
         var curves = new InMemorySecurityForwardCurveProvider();
         curves.Publish(new SecurityForwardCurve("SOFR", effectiveDate.AddMonths(-1),
@@ -88,15 +96,15 @@ public sealed class ForwardCurveCashFlowTests
         var withCurve = await Project(security, curves);
         var withoutCurve = await Project(security, new InMemorySecurityForwardCurveProvider());
 
-        withCurve.BlockedReason.Should().BeNull();
-        withCurve.LegSchedules!.Single(static leg => leg.LegId == "pay-floating").Schedule
-            .Should().HaveCount(4).And.OnlyContain(static payment => payment.InterestAmount == 10_625m);
-        withoutCurve.BlockedReason.Should().Contain("index fixing");
+        ShouldBeBlockedOnTheUndeclaredFixedLeg(withCurve);
+        ShouldBeBlockedOnTheUndeclaredFixedLeg(withoutCurve);
     }
 
     [Fact]
-    public async Task FloatingLeg_UsesTheRecordedResetFixing_ForThePeriodAlreadyReset()
+    public async Task FloatingLeg_UsesTheRecordedResetFixing_IsBlockedUntilPerLegRateUnitsAreDeclarable()
     {
+        // D3: blocked until per-leg units are declarable. Pinned before D3: the first quarter reset at
+        // the recorded 3.50% + 25bp, later quarters flat forward at 3.00% + 25bp: 9,375, 8,125, 8,125, 8,125.
         var (security, _) = FloatingSwap(
             currentIndexRate: 0.03m,
             configureFloating: (leg, effectiveDate) => leg["resetSchedule"] = new object[]
@@ -106,14 +114,14 @@ public sealed class ForwardCurveCashFlowTests
 
         var projection = await Project(security, new InMemorySecurityForwardCurveProvider());
 
-        var floating = projection.LegSchedules!.Single(static leg => leg.LegId == "pay-floating");
-        // The first quarter reset at the recorded 3.50% + 25bp; later quarters stay flat forward at 3.00% + 25bp.
-        floating.Schedule.Select(static payment => payment.InterestAmount).Should().Equal(9_375m, 8_125m, 8_125m, 8_125m);
+        ShouldBeBlockedOnTheUndeclaredFixedLeg(projection);
     }
 
     [Fact]
-    public async Task AmortizingLeg_AccruesOnTheScheduledNotional_AndPaysTheStepDownAsPrincipal()
+    public async Task AmortizingLeg_OnTheScheduledNotional_IsBlockedUntilPerLegRateUnitsAreDeclarable()
     {
+        // D3: blocked until per-leg units are declarable. Pinned before D3: the fixed leg accrued 20,000
+        // then 10,000 on the stepped-down notional and paid 500,000 of principal twice.
         var (security, _) = FloatingSwap(
             currentIndexRate: 0.03m,
             configureFixed: (leg, effectiveDate) =>
@@ -127,9 +135,33 @@ public sealed class ForwardCurveCashFlowTests
 
         var projection = await Project(security, new InMemorySecurityForwardCurveProvider());
 
-        var fixedLeg = projection.LegSchedules!.Single(static leg => leg.LegId == "receive-fixed");
-        fixedLeg.Schedule.Select(static payment => payment.InterestAmount).Should().Equal(20_000m, 10_000m);
-        fixedLeg.Schedule.Select(static payment => payment.PrincipalAmount).Should().Equal(500_000m, 500_000m);
+        ShouldBeBlockedOnTheUndeclaredFixedLeg(projection);
+    }
+
+    [Fact]
+    public async Task FloatingLeg_DeclaredResetWithoutObservedFixing_BlocksInsteadOfSubstitutingTheLatestFixing()
+    {
+        // Review P3: a period that has already reset must use its observed fixing. The legacy leg walk
+        // used to substitute the latest fixing (or a forecast) and only relabelled the rate source.
+        // Both legs are floating so the walk reaches the reset check before any undeclared fixed rate.
+        var (security, _) = FloatingSwap(
+            currentIndexRate: 0.03m,
+            configureFixed: (leg, effectiveDate) =>
+            {
+                leg["legType"] = "Floating";
+                leg["index"] = "SOFR";
+                leg.Remove("fixedRate");
+                leg["currentIndexRate"] = 0.03m;
+                leg["resetSchedule"] = new object[] { new { resetDate = effectiveDate, fixingRate = (decimal?)null } };
+            });
+        var curves = new InMemorySecurityForwardCurveProvider();
+
+        var projection = await Project(security, curves);
+
+        projection.Blocker.Should().NotBeNull();
+        projection.Blocker!.Code.Should().Be("HistoricalFixingMissing");
+        projection.Schedule.Should().BeEmpty();
+        projection.BlockedReason.Should().Contain("receive-fixed").And.Contain("no observed fixing");
     }
 
     [Fact]
@@ -170,8 +202,11 @@ public sealed class ForwardCurveCashFlowTests
     }
 
     [Fact]
-    public async Task RateSource_CarriesCurveKeyVersionAndHash()
+    public async Task RateSource_CarriesCurveKeyVersionAndHash_IsBlockedUntilPerLegRateUnitsAreDeclarable()
     {
+        // D3: blocked until per-leg units are declarable. Pinned before D3: the floating leg's rate
+        // source named the stored curve key, version and hash, and paid 8,125, 10,625, 10,625, 10,625.
+        // The stored curve is still looked up before the leg walk blocks.
         var (security, effectiveDate) = FloatingSwap(currentIndexRate: 0.03m);
         var sofr = ValuationTestSecurities.ForwardDefinition("USD-SOFR-3M", "SOFR");
         var version = ValuationTestSecurities.Version(sofr, effectiveDate.AddMonths(-1), (effectiveDate, 0.04m), (effectiveDate.AddYears(1), 0.04m)) with { Version = 7 };
@@ -181,10 +216,97 @@ public sealed class ForwardCurveCashFlowTests
 
         var projection = await Project(security, new StoredSecurityForwardCurveProvider(store, NullLogger<StoredSecurityForwardCurveProvider>.Instance));
 
+        ShouldBeBlockedOnTheUndeclaredFixedLeg(projection);
+        await store.Received(1).GetLatestVersionAsOfAsync(sofr.CurveId, Arg.Any<DateOnly>(), null, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task EqualRatesWithQuarterlyAndSemiannualLegs_NetToZeroAcrossMidPeriodStep()
+    {
+        var (security, _) = SteppedSwap();
+        var result = await Project(security, new InMemorySecurityForwardCurveProvider());
+        result.BlockedReason.Should().BeNull();
+        result.Schedule.Should().HaveCount(4);
+        result.Schedule[0].InterestAmount.Should().Be(-1_000_000m);
+        result.Schedule.Take(2).Sum(row => row.InterestAmount).Should().Be(0m);
+    }
+
+    [Theory]
+    [InlineData("bond-cash-flow-context-v5", true)]
+    [InlineData("bond-cash-flow-context-v7", true)]
+    [InlineData("bond-cash-flow-context-v99", false)]
+    public async Task SteppedSwapReplay_UsesOnlyTheSchedulePolicyForTheRetainedVersion(string version, bool supported)
+    {
+        var (security, start) = SteppedSwap();
+        var asOf = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var store = Substitute.For<ISecurityCashFlowReceiptStore>();
+        var service = new SecurityMasterCashFlowService(Substitute.For<ISecurityMasterCashFlowStore>(),
+            [], Substitute.For<SecurityMasterQueryContract>(), NullLogger<SecurityMasterCashFlowService>.Instance,
+            receiptStore: store);
+        var current = await service.EvaluateProjectionAsync(security,
+            new(security.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet, asOf, false, null, null),
+            StructuredCashFlowScenario.Base, new(asOf));
+        current.ModelVersion.Should().Be("bond-cash-flow-context-v10");
+        var projection = current.Projection;
         projection.BlockedReason.Should().BeNull();
-        var floating = projection.LegSchedules!.Single(static leg => leg.LegId == "pay-floating");
-        floating.RateSource.Should().Be($"forwardCurve:SOFR@{effectiveDate.AddMonths(-1):yyyy-MM-dd} (USD-SOFR-3M v7 {version.ContentSha256[..12]})");
-        floating.Schedule.Select(static payment => payment.InterestAmount).Should().Equal(8_125m, 10_625m, 10_625m, 10_625m);
+        projection.Schedule.Take(2).Sum(row => row.InterestAmount).Should().Be(0m);
+
+        // A pre-split receipt earned 4% on the entire 100m for six months. Its pay leg
+        // already used the lower balance in quarter two, leaving a 200k net receipt.
+        var legacy = current with
+        {
+            ModelVersion = version,
+            Projection = projection with
+            {
+                LegSchedules = projection.LegSchedules!.Select(leg => leg.LegId == "receive-fixed"
+                    ? leg with { Schedule = [leg.Schedule[0] with { InterestAmount = 2_000_000.000m }, .. leg.Schedule.Skip(1)] }
+                    : leg).ToArray(),
+                Schedule = [projection.Schedule[0], projection.Schedule[1] with { InterestAmount = 1_200_000.0000m },
+                    .. projection.Schedule.Skip(2)],
+                InputManifest = projection.InputManifest!.Select(input => input.Kind == "CalculationModel"
+                    ? input with { Key = version } : input).ToArray()
+            }
+        };
+        legacy = legacy with { ContentSha256 = SecurityMasterCashFlowService.ReceiptHash(legacy) };
+        store.GetAsync(legacy.ContentSha256, Arg.Any<CancellationToken>()).Returns(legacy);
+
+        var replay = (await service.ReplayProjectionAsync(legacy.ContentSha256))!;
+        if (supported)
+        {
+            replay.BlockedReason.Should().BeNull();
+            replay.Schedule.Take(2).Sum(row => row.InterestAmount).Should().Be(200_000m);
+        }
+        else
+        {
+            replay.BlockedReason.Should().Contain("unsupported model");
+            replay.Schedule.Should().BeEmpty();
+        }
+    }
+
+    private static (SecurityDetailDto Security, DateOnly Start) SteppedSwap()
+    {
+        static void Configure(Dictionary<string, object?> leg, DateOnly start)
+        {
+            leg["legType"] = "Floating";
+            leg.Remove("fixedRate");
+            leg["index"] = "SOFR";
+            leg["currentIndexRate"] = 0.04m;
+            leg["spreadBps"] = 0m;
+            leg["notional"] = 100_000_000m;
+            leg["notionalSchedule"] = new[] { new { effectiveDate = start.AddMonths(3), notional = 80_000_000m } };
+        }
+        var (security, start) = FloatingSwap(0.04m, configureFixed: Configure, configureFloating: Configure);
+        var terms = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(security.AssetSpecificTerms)!;
+        terms["assetClassTermsVersion"] = JsonSerializer.SerializeToElement(4);
+        terms["rateUnit"] = JsonSerializer.SerializeToElement("Fraction");
+        return (security with { AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) }, start);
+    }
+
+    private static void ShouldBeBlockedOnTheUndeclaredFixedLeg(StructuredCashFlowProjectionDto projection)
+    {
+        projection.BlockedReason.Should().Be(UndeclaredFixedLegReason);
+        projection.Schedule.Should().BeEmpty();
+        projection.LegSchedules.Should().BeNull();
     }
 
     private static async Task<StructuredCashFlowProjectionDto> Project(SecurityDetailDto security, ISecurityForwardCurveProvider curves)

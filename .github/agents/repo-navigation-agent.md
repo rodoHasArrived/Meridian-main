@@ -17,14 +17,14 @@ Read these before doing broad search:
 3. `CLAUDE.md`
 4. `docs/ai/ai-known-errors.md`
 
-If MCP is available, prefer:
+If the Meridian MCP server (`src/Meridian.Mcp`) is connected, prefer:
 - `mdc://repo-navigation/quick-start`
 - `mdc://repo-navigation/catalog`
-- `find-subsystem`
-- `route-task`
-- `find-entrypoints`
-- `find-related-projects`
-- `find-authoritative-docs`
+- `find_subsystem`
+- `route_task`
+- `find_entrypoints`
+- `find_related_projects`
+- `find_authoritative_docs`
 
 ## Roles
 

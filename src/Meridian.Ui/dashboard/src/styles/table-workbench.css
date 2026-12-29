@@ -1,0 +1,122 @@
+.table-workbench { min-width: 0; }
+.table-workbench-toolbar { position:relative; display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin-bottom:.5rem; }
+.table-workbench-toolbar label { display:flex; align-items:center; gap:.35rem; font-size:.75rem; }
+.table-workbench-toolbar input:not([type=checkbox]), .table-workbench-toolbar select { border:1px solid hsl(var(--border)); background:hsl(var(--background)); color:hsl(var(--foreground)); padding:.3rem .4rem; min-width:0; max-width:16rem; }
+
+.table-workbench-disclosure > summary { cursor:pointer; border:1px solid hsl(var(--border)); padding:.35rem .6rem; font-size:.75rem; }
+.table-workbench-menu { position:absolute; right:0; top:100%; z-index:30; min-width:0; max-width:100%; max-height:min(24rem,60vh); overflow:auto; padding:.75rem; background:hsl(var(--card)); border:1px solid hsl(var(--border)); box-shadow:0 4px 12px hsl(var(--border)); display:grid; gap:.5rem; }
+.table-workbench-menu label { justify-content:flex-start; }
+.table-workbench-count { color:hsl(var(--muted-foreground)); font-size:.75rem; white-space:nowrap; }
+/* A table with a prose column narrows by wrapping that column, down to a readable minimum, before
+   it drops columns or scrolls. */
+.table-workbench.table-workbench--wrapping .dense-data-table { min-width:100%; }
+.table-workbench .dense-data-table td.table-workbench-cell--wrap,.table-workbench .dense-data-table tbody th.table-workbench-cell--wrap { white-space:normal; min-width:14rem; overflow-wrap:anywhere; }
+/* Presentation tools sit together at the row's end; a one-row table carries two small controls, not five. */
+.table-workbench-tools { display:flex; flex-wrap:wrap; min-width:0; align-items:center; gap:.4rem; margin-left:auto; }
+.table-workbench-disclosure > summary.table-workbench-more { list-style:none; min-width:2rem; text-align:center; font-size:1rem; line-height:1; padding:.3rem .5rem; }
+.table-workbench-disclosure > summary.table-workbench-more::-webkit-details-marker { display:none; }
+/* Bulk actions appear over the table foot only while rows are selected. */
+.table-workbench-selection { position:sticky; bottom:.5rem; z-index:20; display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; width:fit-content; max-width:100%; margin:.5rem auto 0; padding:.4rem .6rem; background:hsl(var(--card)); border:1px solid hsl(var(--border)); border-radius:var(--radius-card,2px); box-shadow:0 6px 18px hsl(var(--foreground) / .18); }
+.table-workbench-selection-count { font-size:.75rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.table-workbench .dense-data-table-wrap { position:relative; max-width:100%; overflow:auto; background:linear-gradient(to right,hsl(var(--card)) 30%,transparent),linear-gradient(to left,hsl(var(--card)) 30%,transparent),linear-gradient(to right,hsl(var(--border)),transparent),linear-gradient(to left,hsl(var(--border)),transparent); background-position:left center,right center,left center,right center; background-repeat:no-repeat; background-size:2rem 100%,2rem 100%,.5rem 100%,.5rem 100%; background-attachment:local,local,scroll,scroll; }
+.table-workbench .dense-data-table { min-width:max-content; border-collapse:separate; border-spacing:0; }
+.table-workbench .dense-data-table thead { z-index:3; background:hsl(var(--card)); }
+.table-workbench .dense-data-table th:first-child,.table-workbench .dense-data-table td:first-child { position:sticky; left:0; background:hsl(var(--card)); z-index:2; box-shadow:1px 0 hsl(var(--border)); }
+/* The sticky first column keeps the totals row's shade rather than the card background. */
+.table-workbench .dense-data-table .dense-data-table-footer td:first-child { background:var(--ws-surface-subtle); }
+.table-workbench .dense-data-table thead th:first-child { z-index:4; }
+.table-workbench .dense-data-table td { white-space:nowrap; font-family:var(--font-body,sans-serif); font-variant-numeric:tabular-nums; }
+.table-workbench .dense-data-table tbody .text-right .font-mono { font-family:var(--font-body,sans-serif); font-variant-numeric:tabular-nums; }
+.table-workbench .dense-data-table tbody th { white-space:nowrap; font-family:var(--font-body,sans-serif); font-variant-numeric:tabular-nums; font-weight:500; text-transform:none; letter-spacing:normal; border-top:1px solid hsl(var(--border)); }
+.table-workbench summary:focus-visible,.table-workbench input:focus-visible,.table-workbench select:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
+.detail-rail { min-width:0; border-left:1px solid hsl(var(--border)); padding-left:1rem; }
+.detail-rail-header { display:flex; align-items:flex-start; justify-content:space-between; gap:.5rem; }
+.detail-rail-header h3 { font-size:1rem; font-weight:600; }
+/* One key-value layout: label above value, in as many columns as fit at 10rem (160px) each. A
+   rail narrower than two such columns stacks to one, so a value is never squeezed or clipped. */
+.detail-rail-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr)); column-gap:1rem; margin-top:.75rem; }
+.detail-rail-fields > div { min-width:0; padding:.45rem 0; border-bottom:1px solid hsl(var(--border)); }
+.detail-rail-fields dt { font-size:.75rem; color:hsl(var(--muted-foreground)); }
+.detail-rail-fields dd { font-size:.8rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.detail-rail-fields > .detail-rail-field--wide { grid-column:1 / -1; }
+/* Long text wraps whole; it is not clipped behind a hidden scrollbar. */
+.detail-rail-fields > .detail-rail-field--wide dd { white-space:normal; }
+.detail-rail-fields .detail-rail-field--numeric dd { text-align:right; }
+.detail-rail-fields time { white-space:nowrap; }
+
+.table-workbench-frame { position:relative; min-width:0; }
+.table-workbench-frame::before,.table-workbench-frame::after { content:""; position:absolute; top:0; bottom:0; width:.65rem; z-index:5; pointer-events:none; opacity:0; }
+.table-workbench-frame::before { left:0; background:linear-gradient(to right,hsl(var(--foreground) / .18),transparent); }
+.table-workbench-frame::after { right:0; background:linear-gradient(to left,hsl(var(--foreground) / .18),transparent); }
+.table-workbench-frame[data-scroll-left="true"]::before,.table-workbench-frame[data-scroll-right="true"]::after { opacity:1; }
+.table-workbench .dense-data-table tbody td:first-child,.table-workbench .dense-data-table tbody th:first-child { background:inherit; }
+
+/* Dense review queues keep query controls in the row; presentation tools stay inspectable. */
+.table-workbench-toolbar--compact { gap:.4rem; margin-bottom:.35rem; }
+.table-workbench-toolbar--compact .table-workbench-search { flex:1 1 10rem; min-width:8rem; max-width:22rem; }
+.table-workbench-toolbar--compact .table-workbench-search input { flex:1; width:100%; min-width:0; }
+.table-workbench-options { width:min(21rem,calc(100vw - 2rem)); min-width:0; }
+.table-workbench-options fieldset { min-width:0; display:grid; gap:.4rem; border:0; padding:0; margin:0; }
+.table-workbench-options legend { margin-bottom:.4rem; font-weight:600; font-size:.75rem; }
+.table-workbench-options fieldset + fieldset { border-top:1px solid hsl(var(--border)); padding-top:.5rem; }
+.table-workbench-view-notice { font-size:.75rem; color:hsl(var(--muted-foreground)); }
+
+/* Use the same density tokens for figures, row headings and totals. */
+.table-workbench .dense-data-table tbody th,
+.table-workbench .dense-data-table td {
+  padding: var(--dense-cell-py) var(--dense-cell-px);
+}
+.table-workbench .dense-data-table .dense-data-table-numeric {
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+.table-workbench .dense-data-table .dense-data-table-footer td {
+  border-top: 2px solid var(--ws-border-strong);
+  background: var(--ws-surface-subtle);
+  font-weight: 600;
+}
+.table-workbench .dense-data-table thead th.table-column-sized {
+  padding-right: max(1rem, var(--dense-cell-px));
+}
+.table-workbench .dense-data-table thead th.table-column-sized:not(:first-child) {
+  position: relative;
+}
+/* Release only the horizontal inset. Totals must still stick to the bottom. */
+.table-workbench [data-pin-first="false"] .dense-data-table tr > :first-child,
+.table-workbench .dense-data-table-wrap[data-wide-first] .dense-data-table tr > :first-child {
+  left: auto;
+  box-shadow: none;
+}
+.table-column-resize {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: .875rem;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 1;
+}
+.table-column-resize::before {
+  content: "";
+  height: 50%;
+  border-right: 1px solid var(--ws-border-strong);
+}
+.table-column-resize:is(:hover,:active,:focus-visible)::before {
+  height: 100%;
+  border-right: 3px solid var(--interaction-focus);
+}
+.table-column-resize:focus-visible { outline: 2px solid var(--interaction-focus); outline-offset: -2px; }
+.table-column-option { display: grid; grid-template-columns: minmax(0,1fr) 5rem auto auto; align-items: center; gap: .25rem; font-size: .75rem; overflow-wrap: anywhere; }
+.table-column-option button { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-button); }
+.table-column-option button[aria-disabled="true"] { opacity: .45; cursor: default; }
+.table-column-option button:hover { background: var(--ws-row-hover); }
+.table-column-option button:focus-visible { outline: 2px solid var(--interaction-focus); }
+.table-column-option select { font-size: .75rem; height: 1.875rem; }
+.table-workbench-menu:has(.table-column-option) { width: min(21rem, calc(100vw - 2rem)); }
+.table-column-option > label:only-child { grid-column: 1 / -1; }
+/* A short table can sit inside a clipped card. Leave room to reach the last option. */
+.table-workbench:has(.table-workbench-disclosure[open]) .table-workbench-frame {
+  min-height: min(24rem, 60vh);
+}

@@ -1,0 +1,2468 @@
+{
+  "snapshot_time": "2026-12-20 21:06:27 -07:00",
+  "time_zone": "America/Phoenix",
+  "main": "7570ddb87d4b286593cb4a8fc9286053e81e7339",
+  "branch_incorporation_commit": "d233966ed1f247909c7a21f07fd1fee9d1c372d9",
+  "main_delta": {
+    "repository_full_name": "rodoHasArrived/Meridian-main",
+    "base": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+    "head": "7570ddb87d4b286593cb4a8fc9286053e81e7339",
+    "status": "ahead",
+    "ahead_by": 3,
+    "behind_by": 0,
+    "total_commits": 3,
+    "too_large": null,
+    "base_commit": {
+      "sha": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+      "url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/814e5b34700d98d46848c6b93c7eb8b67596b645",
+      "html_url": "https://github.com/rodoHasArrived/Meridian-main/commit/814e5b34700d98d46848c6b93c7eb8b67596b645"
+    },
+    "merge_base_commit": {
+      "sha": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+      "url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/814e5b34700d98d46848c6b93c7eb8b67596b645",
+      "html_url": "https://github.com/rodoHasArrived/Meridian-main/commit/814e5b34700d98d46848c6b93c7eb8b67596b645"
+    },
+    "files": [
+      {
+        "filename": "database/manifest/dependencies.json",
+        "status": "modified",
+        "additions": 18,
+        "deletions": 0,
+        "changes": 18,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-01.md",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-02.md",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-03.md",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 3,
+        "changes": 5,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-04.md",
+        "status": "modified",
+        "additions": 3,
+        "deletions": 3,
+        "changes": 6,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-05.md",
+        "status": "modified",
+        "additions": 3,
+        "deletions": 8,
+        "changes": 11,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-06.md",
+        "status": "modified",
+        "additions": 8,
+        "deletions": 8,
+        "changes": 16,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-07.md",
+        "status": "modified",
+        "additions": 8,
+        "deletions": 10,
+        "changes": 18,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-08.md",
+        "status": "modified",
+        "additions": 11,
+        "deletions": 6,
+        "changes": 17,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts-page-09.md",
+        "status": "modified",
+        "additions": 7,
+        "deletions": 1,
+        "changes": 8,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/contracts/security-master-contracts.md",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/diagrams/contracts-security-master-contracts-page-03.mmd",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 2,
+        "changes": 3,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/diagrams/contracts-security-master-contracts-page-04.mmd",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/diagrams/contracts-security-master-contracts-page-05.mmd",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 7,
+        "changes": 9,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/diagrams/contracts-security-master-contracts-page-06.mmd",
+        "status": "modified",
+        "additions": 7,
+        "deletions": 7,
+        "changes": 14,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/diagrams/contracts-security-master-contracts-page-07.mmd",
+        "status": "modified",
+        "additions": 7,
+        "deletions": 9,
+        "changes": 16,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/diagrams/contracts-security-master-contracts-page-08.mmd",
+        "status": "modified",
+        "additions": 10,
+        "deletions": 5,
+        "changes": 15,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/generated/database/diagrams/contracts-security-master-contracts-page-09.mmd",
+        "status": "modified",
+        "additions": 6,
+        "deletions": 0,
+        "changes": 6,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs",
+        "status": "modified",
+        "additions": 21,
+        "deletions": 3,
+        "changes": 24,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs",
+        "status": "modified",
+        "additions": 40,
+        "deletions": 5,
+        "changes": 45,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
+        "status": "modified",
+        "additions": 24,
+        "deletions": 21,
+        "changes": 45,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Backtesting/FillModels/BarMidpointFillModel.cs",
+        "status": "modified",
+        "additions": 3,
+        "deletions": 1,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Backtesting/FillModels/OrderBookFillModel.cs",
+        "status": "modified",
+        "additions": 3,
+        "deletions": 1,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Backtesting/FillModels/OrderFillRules.cs",
+        "status": "modified",
+        "additions": 4,
+        "deletions": 2,
+        "changes": 6,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Backtesting/FillModels/ReplayTickHistory.cs",
+        "status": "added",
+        "additions": 40,
+        "deletions": 0,
+        "changes": 40,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Contracts/SecurityMaster/ISecurityTradingParametersQueryService.cs",
+        "status": "modified",
+        "additions": 16,
+        "deletions": 1,
+        "changes": 17,
+        "previous_filename": null
+      },
+      {
+        "filename": "src/Meridian.Execution/Adapters/PaperTradingGatewaySupport.cs",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 2,
+        "changes": 3,
+        "previous_filename": null
+      },
+      {
+        "filename": "tests/Meridian.Backtesting.Tests/BacktestEngineIntegrationTests.cs",
+        "status": "modified",
+        "additions": 40,
+        "deletions": 0,
+        "changes": 40,
+        "previous_filename": null
+      },
+      {
+        "filename": "tests/Meridian.Backtesting.Tests/OrderBookFillRulesCharacterizationTests.cs",
+        "status": "modified",
+        "additions": 27,
+        "deletions": 0,
+        "changes": 27,
+        "previous_filename": null
+      },
+      {
+        "filename": "tests/Meridian.Tests/Execution/PaperGatewayTickSizeBoundaryTests.cs",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "tests/Meridian.Tests/Execution/PaperTradingGatewayTests.cs",
+        "status": "modified",
+        "additions": 4,
+        "deletions": 4,
+        "changes": 8,
+        "previous_filename": null
+      },
+      {
+        "filename": "tests/Meridian.Tests/Infrastructure/Providers/TradingParametersBackfillTests.cs",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "tests/Meridian.Tests/SecurityMaster/SecurityMasterQueryServiceAsOfTests.cs",
+        "status": "modified",
+        "additions": 74,
+        "deletions": 0,
+        "changes": 74,
+        "previous_filename": null
+      }
+    ]
+  },
+  "merged_pr": {
+    "number": 4482,
+    "html_url": "https://github.com/rodoHasArrived/Meridian-main/pull/4482",
+    "title": "[Level 2] SM-03 Apply historical Security Master ticks at each replay fill",
+    "state": "closed",
+    "merged": true,
+    "merged_at": "2026-12-21T03:45:22Z",
+    "merge_commit_sha": "7570ddb87d4b286593cb4a8fc9286053e81e7339"
+  },
+  "open_prs": [
+    {
+      "number": 4428,
+      "title": "[Level 2] Financial contract economics: payment-in-kind interest and break-even rate, spread and fee terms",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4428",
+      "draft": false,
+      "head": "8471cd9e130579172a594d1b09da9d1360a0af25",
+      "head_ref": "ccr-7a75b0c7-n74w31",
+      "base": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+      "files": [
+        "database/manifest/dependencies.json",
+        "docs/domain/financial-arrangement-builder.md",
+        "docs/status/financial-arrangement-opportunities.md",
+        "src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBreakEven.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementCapitalizedInterest.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementModels.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementObligations.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementTemplates.cs",
+        "src/Meridian.Ui.Shared/Endpoints/FinancialArrangementEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-break-even-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-break-even-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-builder.tsx",
+        "src/Meridian.Ui/dashboard/src/lib/api/financial-arrangement-break-even.api.ts",
+        "src/Meridian.Ui/dashboard/src/types.ts",
+        "src/Meridian.Ui/dashboard/src/types/financial-arrangement-break-even.types.ts",
+        "src/Meridian.Ui/dashboard/src/types/financial-arrangement.types.ts",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementBreakEvenTests.cs",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementCapitalizedInterestTests.cs",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementObligationTests.cs",
+        "tests/Meridian.Tests/Ui/FinancialArrangementBreakEvenEndpointTests.cs"
+      ]
+    },
+    {
+      "number": 4443,
+      "title": "Add retained report evidence to WPF approval",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4443",
+      "draft": false,
+      "head": "861589940d56e3f23592f507f9a208433fb3d2aa",
+      "head_ref": "codex/report-review-wpf-parity",
+      "base": "da2a6d035c06b3d5c33b96b36cd8b28133b03e80",
+      "files": [
+        ".agents/skills/meridian-brainstorm/brainstorm-history.jsonl",
+        ".claude/skills/meridian-brainstorm/brainstorm-history.jsonl",
+        "docs/diagrams/ui-implementation-flow.dot",
+        "docs/diagrams/ui-implementation-flow.svg",
+        "docs/diagrams/ui-navigation-map.dot",
+        "docs/diagrams/ui-navigation-map.svg",
+        "docs/diagrams/ui-wpf-screen-catalog.dot",
+        "docs/diagrams/ui-wpf-screen-catalog.svg",
+        "docs/diagrams/ui-wpf-screen-summary.dot",
+        "docs/diagrams/ui-wpf-screen-summary.svg",
+        "docs/diagrams/ui-wpf-screens-accounting.dot",
+        "docs/diagrams/ui-wpf-screens-accounting.svg",
+        "docs/diagrams/ui-wpf-screens-data.dot",
+        "docs/diagrams/ui-wpf-screens-data.svg",
+        "docs/diagrams/ui-wpf-screens-portfolio.dot",
+        "docs/diagrams/ui-wpf-screens-portfolio.svg",
+        "docs/diagrams/ui-wpf-screens-reporting.dot",
+        "docs/diagrams/ui-wpf-screens-reporting.svg",
+        "docs/diagrams/ui-wpf-screens-settings.dot",
+        "docs/diagrams/ui-wpf-screens-settings.svg",
+        "docs/diagrams/ui-wpf-screens-strategy.dot",
+        "docs/diagrams/ui-wpf-screens-strategy.svg",
+        "docs/diagrams/ui-wpf-screens-trading.dot",
+        "docs/diagrams/ui-wpf-screens-trading.svg",
+        "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+        "docs/product/brainstorms/README.md",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/README.md",
+        "src/Meridian.Wpf/Features/Reporting/ReportingGovernanceApiClient.cs",
+        "src/Meridian.Wpf/Features/Reporting/ReportingGovernanceWorkbenchViewModel.ReviewEvidence.cs",
+        "src/Meridian.Wpf/Features/Reporting/ReportingGovernanceWorkbenchViewModel.cs",
+        "src/Meridian.Wpf/Features/Reporting/Shell/ReportingWorkspaceShellPage.xaml",
+        "src/Meridian.Wpf/README.md",
+        "tests/Meridian.Wpf.Tests/Features/Reporting/ReportingGovernanceWorkbenchViewModelTests.cs",
+        "tests/Meridian.Wpf.Tests/Features/Reporting/ReportingWorkspaceGovernanceSurfaceTests.cs"
+      ]
+    },
+    {
+      "number": 4383,
+      "title": "[Level 2] Route incomplete and unsupported Polygon references to Security Master review",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4383",
+      "draft": false,
+      "head": "283b58b4f439e594fb1645f2b4ef6f1e8754d80c",
+      "head_ref": "codex/polygon-reference-review",
+      "base": "ccf5c5913de3e8bdd0f5768bc0a0166d58e1ee05",
+      "files": [
+        "docs/status/doc-health-dashboard.json",
+        "docs/status/doc-health-dashboard.md",
+        "scripts/polygon-reference-inventory.sql",
+        "src/Meridian.Application/Commands/SecurityMasterCommands.cs",
+        "src/Meridian.Infrastructure/Adapters/Polygon/PolygonSecurityMasterIngestProvider.cs",
+        "tests/Meridian.TestSupport/DockerAvailability.cs",
+        "tests/Meridian.Tests/Infrastructure/Providers/PolygonSecurityMasterIngestProviderTests.cs"
+      ]
+    },
+    {
+      "number": 4408,
+      "title": "[Level 2] Connect economic comparisons to linked brokerage evidence and scoped workstation receipts",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4408",
+      "draft": false,
+      "head": "88a93d56ebb7db748364613090a92797c4aa81c0",
+      "head_ref": "codex/governed-economic-scenarios",
+      "base": "fc6b0784034612142b6d090b8c93274999aa3d16",
+      "files": [
+        "docs/ai/context/README.md",
+        "docs/reference/decision-studies.md",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.DecisionStudies.cs",
+        "src/Meridian.Ui.Shared/Services/BrokerDecisionStudy.cs",
+        "src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.cs",
+        "src/Meridian.Ui.Shared/Services/ConnectedEconomics.cs",
+        "src/Meridian.Ui.Shared/Services/EconomicStudyReceipts.cs",
+        "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.decision-studies.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.decision-studies.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.economics.tsx",
+        "src/Meridian.Wpf/ViewModels/DecisionStudyPanelViewModel.cs",
+        "tests/Meridian.Tests/Ui/ConnectedEconomicsTests.cs",
+        "tests/Meridian.Tests/Ui/TradingBrokerageRecoveryEndpointTests.cs"
+      ]
+    },
+    {
+      "number": 4479,
+      "title": "[Level 2] Trace recurring portfolio cash shortfalls to their settlement evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4479",
+      "draft": true,
+      "head": "af1d2614eb554c5284d24ced65d6f402694e3f21",
+      "head_ref": "codex/workstation-investigation",
+      "base": "c272bbcc97c42c0c9506b3752dc4e91f72691e2b",
+      "files": [
+        "database/manifest/dependencies.json",
+        "docs/generated/database/contracts/asset-operations-contracts-page-01.md",
+        "docs/generated/database/contracts/asset-operations-contracts-page-02.md",
+        "docs/generated/database/contracts/asset-operations-contracts-page-03.md",
+        "docs/generated/database/contracts/asset-operations-contracts.md",
+        "docs/generated/database/diagrams/contracts-asset-operations-contracts-page-02.mmd",
+        "docs/generated/database/diagrams/contracts-asset-operations-contracts-page-03.mmd",
+        "src/Meridian.Contracts/AssetOperations/PortfolioCashLadderDtos.cs",
+        "src/Meridian.Instruments/AssetOperations/PortfolioCashLadderEngine.Liquidity.cs",
+        "src/Meridian.Instruments/AssetOperations/PortfolioCashLadderEngine.cs",
+        "src/Meridian.Ui/dashboard/README.md",
+        "src/Meridian.Ui/dashboard/src/screens/cash-ladder-screen.liquidity.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/cash-ladder-screen.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/cash-ladder-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/cash-ladder-screen.view-model.ts",
+        "src/Meridian.Ui/dashboard/src/types/portfolio-cash-ladder.types.ts",
+        "tests/Meridian.Tests/AssetOperations/PortfolioCashLadderLiquidityTests.cs",
+        "tests/Meridian.Tests/AssetOperations/PortfolioCashLadderReadServiceTests.cs"
+      ]
+    },
+    {
+      "number": 4448,
+      "title": "Add dashboard control adoption ratchet",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4448",
+      "draft": false,
+      "head": "fd8c6f297f1c512f81c1458709dfc433f0839bbd",
+      "head_ref": "copilot/ds-43-11-component-adoption-wave-2",
+      "base": "ef603280dbaf663d957089bdf90ae3b96b20213c",
+      "files": [
+        "docs/engineering/blueprints/README.md",
+        "docs/engineering/plans/design-system-adoption-wave-2.md",
+        "docs/status/doc-health-dashboard.json",
+        "docs/status/doc-health-dashboard.md",
+        "src/Meridian.Ui/dashboard/README.md",
+        "src/Meridian.Ui/dashboard/scripts/design-system-ratchets.baseline.json",
+        "src/Meridian.Ui/dashboard/scripts/design-system-ratchets.d.mts",
+        "src/Meridian.Ui/dashboard/scripts/design-system-ratchets.mjs",
+        "src/Meridian.Ui/dashboard/src/design-system/design-system-ratchets.test.ts",
+        "src/Meridian.Ui/dashboard/src/screens/accounting-screen.capital-liquidity.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/accounting-screen.manual-journal-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/data-screen.symbol-mapping-editor.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/data-screen.symbol-mapping-editor.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/options-screen.assessments.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/options-screen.assessments.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.audit-trace.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.audit-trace.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.confirm-dialog.tsx",
+        "src/Meridian.Ui/dashboard/src/styles/accounting-screen.css"
+      ]
+    },
+    {
+      "number": 4470,
+      "title": "[Level 2] Obligation agenda: investor capital-call funding from posted receipts",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4470",
+      "draft": false,
+      "head": "339331f657485918e1ab846cec67dfda82a67afe",
+      "head_ref": "ccr-47a70f6b-nqnnl7",
+      "base": "c5390856eecedd9fa7e1a00cb546e7de90a832ee",
+      "files": [
+        "docs/diagrams/ui-implementation-flow.dot",
+        "docs/diagrams/ui-implementation-flow.svg",
+        "docs/diagrams/ui-navigation-map.dot",
+        "docs/diagrams/ui-navigation-map.svg",
+        "docs/diagrams/ui-wpf-screen-catalog.dot",
+        "docs/diagrams/ui-wpf-screen-catalog.svg",
+        "docs/diagrams/ui-wpf-screen-summary.dot",
+        "docs/diagrams/ui-wpf-screen-summary.svg",
+        "docs/diagrams/ui-wpf-screens-accounting.dot",
+        "docs/diagrams/ui-wpf-screens-accounting.svg",
+        "docs/diagrams/ui-wpf-screens-data.dot",
+        "docs/diagrams/ui-wpf-screens-data.svg",
+        "docs/diagrams/ui-wpf-screens-portfolio.dot",
+        "docs/diagrams/ui-wpf-screens-portfolio.svg",
+        "docs/diagrams/ui-wpf-screens-reporting.dot",
+        "docs/diagrams/ui-wpf-screens-reporting.svg",
+        "docs/diagrams/ui-wpf-screens-settings.dot",
+        "docs/diagrams/ui-wpf-screens-settings.svg",
+        "docs/diagrams/ui-wpf-screens-strategy.dot",
+        "docs/diagrams/ui-wpf-screens-strategy.svg",
+        "docs/diagrams/ui-wpf-screens-trading.dot",
+        "docs/diagrams/ui-wpf-screens-trading.svg",
+        "docs/operators/reconciliation-operations.md",
+        "scripts/dev/desktop-workflows.json",
+        "src/Meridian.Contracts/Operations/FinancialObligationAgendaDtos.cs",
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PrivateCapital.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ObligationAgenda.cs",
+        "src/Meridian.Ui.Shared/Services/FinancialObligationAgendaComposer.cs",
+        "src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.tsx",
+        "src/Meridian.Wpf/Models/ShellNavigationCatalog.Workspaces.cs",
+        "src/Meridian.Wpf/ViewModels/ObligationAgendaViewModel.cs",
+        "src/Meridian.Wpf/Views/ObligationAgendaPage.xaml",
+        "tests/Meridian.Tests/Ui/FinancialObligationAgendaCapitalCallTests.cs",
+        "tests/Meridian.Tests/Ui/WorkstationObligationAgendaEndpointTests.cs"
+      ]
+    },
+    {
+      "number": 4469,
+      "title": "[Level 2] Record walk-forward evidence from the live promotion gate",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4469",
+      "draft": false,
+      "head": "ea2479b1679f01674de326e534325f91e379c88a",
+      "head_ref": "ccr-4807dc56-33aswp",
+      "base": "c5390856eecedd9fa7e1a00cb546e7de90a832ee",
+      "files": [
+        "docs/engineering/strategy-builder-research-evidence.md",
+        "src/Meridian.Strategies/Services/PromotionService.cs",
+        "src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/lib/api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/api/trading-strategy.api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.walk-forward-evidence-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.walk-forward-evidence.test.ts",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.walk-forward-evidence.ts",
+        "src/Meridian.Ui/dashboard/src/types/workstation-1.ts",
+        "tests/Meridian.Tests/Strategies/PromotionWalkForwardGateTests.cs",
+        "tests/Meridian.Tests/Ui/ExecutionWriteEndpointsTests.cs"
+      ]
+    },
+    {
+      "number": 4466,
+      "title": "[Level 2] Strategy and execution: approval readiness per item, random-timing comparison, and orders awaiting broker evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4466",
+      "draft": false,
+      "head": "0890c29403fdb529acde6f41a88c8810c66919b3",
+      "head_ref": "ccr-8b301da0-lskpar",
+      "base": "d4de49f4596027a77094a1cd72cf64d1637de715",
+      "files": [
+        "database/manifest/dependencies.json",
+        "docs/engineering/strategy-builder-research-evidence.md",
+        "docs/operators/provider-onboarding-alpaca.md",
+        "docs/product/review-history.md",
+        "docs/product/reviews/strategy-oms-governance-review-2026-12-20.md",
+        "docs/reference/api-reference.md",
+        "docs/reference/strategy-promotion-history.md",
+        "docs/status/doc-health-dashboard.json",
+        "docs/status/doc-health-dashboard.md",
+        "src/Meridian.Backtesting/README.md",
+        "src/Meridian.Backtesting/StrategyBuilder/PlaceboStatistics.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderJsonContext.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderPlaceboModels.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.Placebo.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/Workstation/TradingBrokerageRecoveryDtos.cs",
+        "src/Meridian.Execution/OrderManagementSystem.Recovery.cs",
+        "src/Meridian.Strategies/Services/PromotionService.ApprovalReadiness.cs",
+        "src/Meridian.Strategies/Services/PromotionService.cs",
+        "src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StrategyBuilder.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.TableViews.cs",
+        "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.BrokerageRecovery.cs",
+        "src/Meridian.Ui/dashboard/src/components/charts/Histogram.tsx",
+        "src/Meridian.Ui/dashboard/src/components/charts/charts.test.tsx",
+        "src/Meridian.Ui/dashboard/src/lib/api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/api/strategy-builder.api.test.ts",
+        "src/Meridian.Ui/dashboard/src/lib/api/strategy-builder.api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/api/trading-strategy.api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.strategy-builder.ts",
+        "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-placebo-study.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-placebo-study.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-placebo-study.view-model.test.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-placebo-study.view-model.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-screen.copy.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-studies.state.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-studies.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.brokerage-recovery.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.brokerage-recovery.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.promotion-evidence.ts",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.promotion-readiness-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.promotion-readiness.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.promotion-readiness.ts",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.view-model.test.ts",
+        "src/Meridian.Ui/dashboard/src/types.ts",
+        "src/Meridian.Ui/dashboard/src/types/brokerage-recovery.ts",
+        "src/Meridian.Ui/dashboard/src/types/promotion-readiness.ts",
+        "src/Meridian.Ui/dashboard/src/types/strategy-builder-placebo.types.ts",
+        "tests/Meridian.Backtesting.Tests/StrategyBuilderPlaceboStudyTests.cs",
+        "tests/Meridian.Tests/Execution/BrokerageOrderRecoveryTests.AwaitingEvidence.cs",
+        "tests/Meridian.Tests/Strategies/PromotionChecklistBrowserParityTests.cs",
+        "tests/Meridian.Tests/Strategies/PromotionServiceLiveGovernanceTests.ApprovalReadiness.cs",
+        "tests/Meridian.Tests/Strategies/PromotionServiceLiveGovernanceTests.cs",
+        "tests/Meridian.Tests/Strategies/PromotionServiceTests.ApprovalReadiness.cs",
+        "tests/Meridian.Tests/Strategies/PromotionServiceTests.cs",
+        "tests/Meridian.Tests/Ui/ExecutionWriteEndpointsTests.PromotionReadiness.cs",
+        "tests/Meridian.Tests/Ui/ExecutionWriteEndpointsTests.cs",
+        "tests/Meridian.Tests/Ui/StrategyBuilderWorkstationEndpointsTests.cs",
+        "tests/Meridian.Tests/Ui/TradingBrokerageOrdersAwaitingEvidenceTests.cs"
+      ]
+    },
+    {
+      "number": 4427,
+      "title": "[Level 2] Apply LEAN broker fee schedules in native backtests and presets (interop batch 6)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4427",
+      "draft": false,
+      "head": "0bce97835d3b7d0a58f806f64e5ada81303b9c44",
+      "head_ref": "claude/bold-ramanujan-hs22xw",
+      "base": "a8c65f5f299dd34d2b7638baa99bb0b5f67eeb19",
+      "files": [
+        "database/manifest/dependencies.json",
+        "docs/generated/database/data-object-catalog.md",
+        "docs/integrations/external-engine-interop.md",
+        "docs/reference/third-party-components.md",
+        "src/Meridian.Backtesting.Sdk/BacktestRequest.cs",
+        "src/Meridian.Backtesting.Sdk/CommissionScheduleSelection.cs",
+        "src/Meridian.Backtesting.Sdk/CostAndFillSettings.cs",
+        "src/Meridian.Backtesting.Sdk/ExecutionRealismDescriptor.cs",
+        "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
+        "src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs",
+        "src/Meridian.Backtesting/Portfolio/BrokerFees/BrokerFeeSchedule.cs",
+        "src/Meridian.Backtesting/Portfolio/BrokerFees/BrokerFeeScheduleSelection.cs",
+        "src/Meridian.Backtesting/Portfolio/BrokerFees/LeanUsEquityFeeSchedules.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+        "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
+        "src/Meridian.Strategies/Services/CostAndFillPresetStore.cs",
+        "src/Meridian.Strategies/Services/StrategyRunReadService.cs",
+        "src/Meridian.Strategies/Services/StrategyRunResearchComparisonService.cs",
+        "src/Meridian.Ui.Services/Services/CostAndFillPresetPresentation.cs",
+        "src/Meridian.Ui.Shared/Endpoints/CostAndFillPresetEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/components/meridian/run-execution-assumptions-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/run-execution-assumptions-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+        "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
+        "src/Meridian/ExternalEngineCli.cs",
+        "tests/Meridian.Backtesting.Tests/Interop/BrokerScheduleBacktestTests.cs",
+        "tests/Meridian.Tests/Ui/CostAndFillPresetEndpointsTests.cs",
+        "tests/Meridian.Tests/Ui/CostAndFillPresetStoreTests.cs",
+        "tests/Meridian.Ui.Tests/Services/CostAndFillPresetPresentationTests.cs"
+      ]
+    },
+    {
+      "number": 4396,
+      "title": "[financial-data-lifecycle] Bind desktop cleanup to host policy and preserve research and report evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4396",
+      "draft": false,
+      "head": "ce34b68524c13393a318387f622ebe0609e6d4af",
+      "head_ref": "codex/retention-preservation-followup",
+      "base": "0c2a2b7378b37325c2246036017a00b036dc50cb",
+      "files": [
+        "database/manifest/dependencies.json",
+        "docs/architecture/storage-design.md",
+        "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+        "docs/generated/database/data-object-catalog.md",
+        "docs/reference/api-reference.md",
+        "docs/source/data/source-modules.yml",
+        "docs/source/generated/source-hashes/SRC-APP.json",
+        "docs/source/generated/source-hashes/SRC-BACKTESTING.json",
+        "docs/source/generated/source-hashes/SRC-CONTRACTS.json",
+        "docs/source/generated/source-hashes/SRC-STORAGE.json",
+        "docs/source/generated/source-hashes/SRC-STRATEGIES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SERVICES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SHARED.json",
+        "docs/source/generated/source-hashes/SRC-WPF.json",
+        "docs/source/generated/source-roadmap-traceability.md",
+        "src/Meridian.Application/Composition/Features/MaintenanceFeatureRegistration.cs",
+        "src/Meridian.Application/README.md",
+        "src/Meridian.Backtesting/BacktestStudioRunOrchestrator.cs",
+        "src/Meridian.Backtesting/README.md",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderEvidenceService.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderEvidenceStore.Continuity.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderEvidenceStore.RetainedScopes.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderEvidenceStore.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchMarketDataDependencySource.cs",
+        "src/Meridian.Contracts/Api/RetentionScope.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/README.md",
+        "src/Meridian.Storage/Lifecycle/FileResearchWorkingSetStore.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataDependency.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataDependencyCoverage.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataDispositionAssessor.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataDispositionReceiptLog.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataEvidenceContinuity.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataEvidenceLock.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataPreservationHold.cs",
+        "src/Meridian.Storage/Lifecycle/ResearchWorkingSetSealedPartitions.cs",
+        "src/Meridian.Storage/Maintenance/MarketDataRetentionSweep.cs",
+        "src/Meridian.Storage/Maintenance/MarketDataScopedRetention.cs",
+        "src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.Disposition.cs",
+        "src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs",
+        "src/Meridian.Storage/Operations/FileOperationalCaseHistoryStore.cs",
+        "src/Meridian.Storage/Policies/JsonlStoragePolicy.cs",
+        "src/Meridian.Storage/Policies/MarketDataRetentionScope.cs",
+        "src/Meridian.Storage/README.md",
+        "src/Meridian.Storage/Services/FileMaintenanceService.Compression.cs",
+        "src/Meridian.Storage/Services/FileMaintenanceService.cs",
+        "src/Meridian.Storage/Services/JsonlPositionSnapshotStore.cs",
+        "src/Meridian.Storage/Services/LifecyclePolicyEngine.cs",
+        "src/Meridian.Storage/Services/MarketDataMaintenanceFiles.cs",
+        "src/Meridian.Storage/Services/TierMigrationService.cs",
+        "src/Meridian.Strategies/README.md",
+        "src/Meridian.Strategies/Storage/StrategyRunStore.cs",
+        "src/Meridian.Ui.Services/README.md",
+        "src/Meridian.Ui.Services/Services/ApiClientService.cs",
+        "src/Meridian.Ui.Services/Services/HttpClientConfiguration.cs",
+        "src/Meridian.Ui.Services/Services/RetentionAssuranceModels.cs",
+        "src/Meridian.Ui.Services/Services/RetentionScopeClient.cs",
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs",
+        "src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs",
+        "src/Meridian.Ui.Shared/Endpoints/StorageLifecycleEndpoints.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Strategy.cs",
+        "src/Meridian.Ui.Shared/README.md",
+        "src/Meridian.Ui.Shared/Services/DesignerBacktestService.cs",
+        "src/Meridian.Ui.Shared/Services/ReportingGovernanceCoordinatorService.ArtifactValidation.cs",
+        "src/Meridian.Ui.Shared/Services/ReportingGovernanceCoordinatorService.PackageVerification.cs",
+        "src/Meridian.Ui.Shared/Services/ReportingGovernanceCoordinatorService.cs",
+        "src/Meridian.Ui.Shared/Services/RetainedBacktestMarketDataDependencySource.cs",
+        "src/Meridian.Wpf/README.md",
+        "src/Meridian.Wpf/Services/RetentionAssuranceService.cs",
+        "src/Meridian.Wpf/ViewModels/RetentionAssuranceViewModel.cs",
+        "src/Meridian.Wpf/Views/RetentionAssurancePage.xaml",
+        "src/Meridian.Wpf/Views/RetentionAssurancePage.xaml.cs",
+        "tests/Meridian.Tests/Storage/FileMaintenanceHistoryTests.cs",
+        "tests/Meridian.Tests/Storage/JsonlAppendStreamTests.cs",
+        "tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionReceiptLogTests.cs",
+        "tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionTests.cs",
+        "tests/Meridian.Tests/Storage/Lifecycle/MarketDataEvidenceContinuityTests.cs",
+        "tests/Meridian.Tests/Storage/Lifecycle/StrategyBuilderResearchDependencyTests.cs",
+        "tests/Meridian.Tests/Storage/Maintenance/ScheduledArchiveMaintenanceServiceTests.cs",
+        "tests/Meridian.Tests/Storage/TierMigrationServiceTests.cs",
+        "tests/Meridian.Tests/Ui/ReportingGovernanceEndpointTests.cs",
+        "tests/Meridian.Tests/Ui/StatementToDeliveryAuthorityTests.cs",
+        "tests/Meridian.Tests/Ui/StorageLifecycleEndpointsTests.cs",
+        "tests/Meridian.Ui.Tests/Services/RetentionScopeClientTests.cs",
+        "tests/Meridian.Wpf.Tests/Services/RetentionAssuranceServiceTests.cs",
+        "tests/Meridian.Wpf.Tests/ViewModels/RetentionAssuranceViewModelTests.cs"
+      ]
+    },
+    {
+      "number": 4410,
+      "title": "[Level 2] Financial contract economics: retained call and prepayment scenarios in evidence, explicit installment authoring",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4410",
+      "draft": false,
+      "head": "647c0a5b8554871aa746eddf382667df519f3866",
+      "head_ref": "ccr-7a75b0c7-856bdk",
+      "base": "8da428de8a92bb9ef2b3f91154047e90ce93acb0",
+      "files": [
+        "database/manifest/dependencies.json",
+        "docs/domain/financial-arrangement-builder.md",
+        "docs/generated/database/data-object-catalog.md",
+        "docs/status/financial-arrangement-opportunities.md",
+        "src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementEvidence.Json.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementEvidence.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementEvidenceModels.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementEvidenceScenarios.cs",
+        "src/Meridian.Ui.Shared/Endpoints/FinancialArrangementEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-builder.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-builder.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-contingency-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-contingency-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-evidence-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-evidence-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-prepayment-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-prepayment-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/lib/api/financial-arrangement-evidence.api.ts",
+        "src/Meridian.Ui/dashboard/src/types/financial-arrangement-evidence.types.ts",
+        "src/Meridian.Ui/dashboard/src/types/financial-arrangement.types.ts",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementEvidenceScenarioTests.cs",
+        "tests/Meridian.Tests/Ui/FinancialArrangementEvidenceEndpointTests.cs",
+        "tests/scripts/test_validate_screenshot_captures.py"
+      ]
+    },
+    {
+      "number": 4377,
+      "title": "[Level 2] Preview revolving facility terms and replay Lending movements",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4377",
+      "draft": false,
+      "head": "3e5521fdbc6d8ab2ea3c97fa8276cba5ca0ccc5e",
+      "head_ref": "codex/facility-preview",
+      "base": "0c2a2b7378b37325c2246036017a00b036dc50cb",
+      "files": [
+        "database/manifest/dependencies.json",
+        "docs/ai/context/accounting-context.md",
+        "docs/domain/contractual-cash-flow-projection.md",
+        "docs/generated/database/contracts/direct-lending-contracts-page-01.md",
+        "docs/generated/database/contracts/direct-lending-contracts-page-02.md",
+        "docs/generated/database/contracts/direct-lending-contracts.md",
+        "docs/generated/database/data-object-catalog.md",
+        "docs/generated/database/diagrams/contracts-direct-lending-contracts-page-01.mmd",
+        "docs/generated/database/diagrams/contracts-direct-lending-contracts-page-02.mmd",
+        "docs/reference/api-reference.md",
+        "src/Meridian.Application/DirectLending/FacilityPreviewCalculator.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/DirectLending/FacilityPreview.cs",
+        "src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/lib/api/direct-lending.api.ts",
+        "src/Meridian.Ui/dashboard/src/screens/facility-editor.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/facility-editor.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/loan-book-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/types/direct-lending.types.ts",
+        "tests/Meridian.DirectLending.Tests/DirectLendingServiceTests.cs",
+        "tests/Meridian.Tests/Ui/DirectLendingEndpointsTests.cs"
+      ]
+    },
+    {
+      "number": 4382,
+      "title": "Require verified source coverage and retained dispositions for accounting close",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4382",
+      "draft": false,
+      "head": "7f2a21696a598c77f4efe8c92a21bf2703cb4c90",
+      "head_ref": "codex/source-coverage",
+      "base": "a413f8d7430e35f315ac5d0ccaeedb53363ab52f",
+      "files": [
+        "docs/ai/context/accounting-context.md",
+        "docs/diagrams/ui-implementation-flow.dot",
+        "docs/diagrams/ui-implementation-flow.svg",
+        "docs/diagrams/ui-navigation-map.dot",
+        "docs/diagrams/ui-navigation-map.svg",
+        "docs/diagrams/ui-wpf-screen-catalog.dot",
+        "docs/diagrams/ui-wpf-screen-catalog.svg",
+        "docs/diagrams/ui-wpf-screen-summary.dot",
+        "docs/diagrams/ui-wpf-screen-summary.svg",
+        "docs/diagrams/ui-wpf-screens-accounting.dot",
+        "docs/diagrams/ui-wpf-screens-accounting.svg",
+        "docs/diagrams/ui-wpf-screens-data.dot",
+        "docs/diagrams/ui-wpf-screens-data.svg",
+        "docs/diagrams/ui-wpf-screens-portfolio.dot",
+        "docs/diagrams/ui-wpf-screens-portfolio.svg",
+        "docs/diagrams/ui-wpf-screens-reporting.dot",
+        "docs/diagrams/ui-wpf-screens-reporting.svg",
+        "docs/diagrams/ui-wpf-screens-settings.dot",
+        "docs/diagrams/ui-wpf-screens-settings.svg",
+        "docs/diagrams/ui-wpf-screens-strategy.dot",
+        "docs/diagrams/ui-wpf-screens-strategy.svg",
+        "docs/diagrams/ui-wpf-screens-trading.dot",
+        "docs/diagrams/ui-wpf-screens-trading.svg",
+        "docs/operators/statement-reconciliation-report-operations.md",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/Workstation/IClosePublicationReadinessGuard.cs",
+        "src/Meridian.FinancialOperations/AccountingClose/AccountingCloseManagementService.CloseReadiness.cs",
+        "src/Meridian.FinancialOperations/AccountingClose/AccountingCloseManagementService.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/CloseReadinessProjection.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.CloseInputs.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/OperationsContinuityWorkflowService.CloseReadiness.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/OperationsContinuityWorkflowService.Transitions.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/OperationsContinuityWorkflowService.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/Alpaca/AlpacaActivityStatementConnector.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/IbFlex/IbFlexStatementConnector.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementCanonicalEvidenceReader.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementConnectorContracts.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementFetchScheduleRunner.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementImportService.Backfill.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementImportService.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/ReconciliationServiceRegistration.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/SourceCoverage.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SourceCoverage.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs",
+        "src/Meridian.Ui.Shared/Services/ClosePublicationReadinessGuard.cs",
+        "src/Meridian.Ui.Shared/Services/StatementCoverageService.cs",
+        "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
+        "src/Meridian.Wpf/Features/Accounting/AccountingFeatureModule.cs",
+        "tests/Meridian.Tests/FinancialOperations/AccountingClose/AccountingCloseServicesTests.Readiness.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.AcceptanceTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.ConfirmationClosePolicyTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.PublicationTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.ScopeTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.ShadowAgreementTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.SourceCoverageTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadServiceTests.cs",
+        "tests/Meridian.Tests/Reconciliation/Connectors/StatementImportServiceTests.cs",
+        "tests/Meridian.Tests/Reconciliation/SourceCoverageTests.cs",
+        "tests/Meridian.Tests/Ui/WorkstationEndpointsTests.CloseReadiness.cs",
+        "tests/Meridian.Wpf.Tests/Services/DesktopWorkstationTenantContextAccessorTests.cs"
+      ]
+    }
+  ],
+  "open_pr_checks": {
+    "4377": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/3e5521fdbc6d8ab2ea3c97fa8276cba5ca0ccc5e/check-runs?per_page=100&page=1",
+      "total_count": 0,
+      "checks": []
+    },
+    "4382": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/7f2a21696a598c77f4efe8c92a21bf2703cb4c90/check-runs?per_page=100&page=1",
+      "total_count": 17,
+      "checks": [
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829573/job/153309577059"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829573/job/153297936975"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829573/job/153297837562"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829573/job/153297836725"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829573/job/153297833263"
+        },
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829701/job/152984316152"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829701/job/152944307014"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829701/job/152944304638"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829701/job/152944304108"
+        },
+        {
+          "name": "CodeQL",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/runs/152935721950"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829575/job/152915667337"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829575/job/152915664116"
+        },
+        {
+          "name": "Analyze csharp",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829658/job/152915663548"
+        },
+        {
+          "name": "Analyze javascript-typescript",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829658/job/152915662972"
+        },
+        {
+          "name": "pipeline-budget",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829766/job/152915656441"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829661/job/152915656077"
+        },
+        {
+          "name": "schema-control",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829554/job/152915655472"
+        }
+      ]
+    },
+    "4383": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/283b58b4f439e594fb1645f2b4ef6f1e8754d80c/check-runs?per_page=100&page=1",
+      "total_count": 14,
+      "checks": [
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276847/job/156501976212"
+        },
+        {
+          "name": "CodeQL",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/runs/156496945065"
+        },
+        {
+          "name": "schema",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715277625/job/156494890761"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276828/job/156494890582"
+        },
+        {
+          "name": "Analyze csharp",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276870/job/156494888828"
+        },
+        {
+          "name": "Workflow Hygiene",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715277051/job/156494888815"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276782/job/156494888557"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276847/job/156494888442"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276847/job/156494888397"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276884/job/156494888383"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276847/job/156494888263"
+        },
+        {
+          "name": "Analyze javascript-typescript",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276870/job/156494888157"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276828/job/156494888018"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276847/job/156494887951"
+        }
+      ]
+    },
+    "4396": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/ce34b68524c13393a318387f622ebe0609e6d4af/check-runs?per_page=100&page=1",
+      "total_count": 0,
+      "checks": []
+    },
+    "4408": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/88a93d56ebb7db748364613090a92797c4aa81c0/check-runs?per_page=100&page=1",
+      "total_count": 18,
+      "checks": [
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539715/job/156493299817"
+        },
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539747/job/156488557808"
+        },
+        {
+          "name": "CodeQL",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/runs/156487837023"
+        },
+        {
+          "name": "Capture Web Workstation Screenshots",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539797/job/156486074364"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539760/job/156486073827"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539747/job/156486073163"
+        },
+        {
+          "name": "Validate Web Workstation Screenshots (pull request)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539797/job/156486072016"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539747/job/156486071859"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539760/job/156486071836"
+        },
+        {
+          "name": "Analyze javascript-typescript",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539697/job/156486071742"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539715/job/156486071695"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539715/job/156486071692"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539715/job/156486071686"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539700/job/156486071571"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539747/job/156486071518"
+        },
+        {
+          "name": "Analyze csharp",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539697/job/156486071481"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539715/job/156486071418"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539738/job/156486071225"
+        }
+      ]
+    },
+    "4410": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/647c0a5b8554871aa746eddf382667df519f3866/check-runs?per_page=100&page=1",
+      "total_count": 0,
+      "checks": []
+    },
+    "4427": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/0bce97835d3b7d0a58f806f64e5ada81303b9c44/check-runs?per_page=100&page=1",
+      "total_count": 19,
+      "checks": [
+        {
+          "name": "copilot",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50268476457/job/155044466301"
+        },
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420791/job/153286945706"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420888/job/153273627547"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420888/job/153273623835"
+        },
+        {
+          "name": "Analyze ${{ matrix.language }}",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420958/job/153273613717"
+        },
+        {
+          "name": "Capture Web Workstation Screenshots",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420844/job/153273553649"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420985/job/153273552689"
+        },
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420888/job/153273552680"
+        },
+        {
+          "name": "Validate Web Workstation Screenshots (pull request)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420844/job/153273552676"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420842/job/153273552618"
+        },
+        {
+          "name": "schema-control",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420818/job/153273551741"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420762/job/153273551246"
+        },
+        {
+          "name": "pipeline-budget",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420861/job/153273551128"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420888/job/153273551124"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420842/job/153273551078"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420791/job/153273548741"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420791/job/153273548695"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420791/job/153273548680"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420791/job/153273548100"
+        }
+      ]
+    },
+    "4428": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/8471cd9e130579172a594d1b09da9d1360a0af25/check-runs?per_page=100&page=1",
+      "total_count": 21,
+      "checks": [
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156522828254"
+        },
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342268/job/156519829515"
+        },
+        {
+          "name": "CodeQL",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/runs/156519756941"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342299/job/156517250695"
+        },
+        {
+          "name": "Capture Web Workstation Screenshots",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342275/job/156517250585"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342268/job/156517250354"
+        },
+        {
+          "name": "Analyze javascript-typescript",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342354/job/156517249812"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156517249729"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156517249695"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156517249667"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342332/job/156517249528"
+        },
+        {
+          "name": "Analyze csharp",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342354/job/156517249526"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156517249447"
+        },
+        {
+          "name": "schema-control",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342303/job/156517249439"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342268/job/156517249227"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342302/job/156517249141"
+        },
+        {
+          "name": "Validate Web Workstation Screenshots (pull request)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342275/job/156517249118"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342299/job/156517249033"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342268/job/156517248888"
+        },
+        {
+          "name": "schema",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342274/job/156517248881"
+        },
+        {
+          "name": "pipeline-budget",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342266/job/156517248859"
+        }
+      ]
+    },
+    "4443": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/861589940d56e3f23592f507f9a208433fb3d2aa/check-runs?per_page=100&page=1",
+      "total_count": 16,
+      "checks": [
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413839/job/156512743894"
+        },
+        {
+          "name": "CodeQL",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/runs/156506762559"
+        },
+        {
+          "name": "targeted-dotnet-filtered on windows-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718415317/job/156504868258"
+        },
+        {
+          "name": "Identify duplicate dispatch",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718415317/job/156504814379"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413851/job/156504805680"
+        },
+        {
+          "name": "schema",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413918/job/156504804626"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413839/job/156504804602"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413839/job/156504804535"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413839/job/156504804517"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413839/job/156504804304"
+        },
+        {
+          "name": "Analyze csharp",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413836/job/156504804269"
+        },
+        {
+          "name": "Analyze javascript-typescript",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413836/job/156504803872"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413842/job/156504803779"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413851/job/156504803756"
+        },
+        {
+          "name": "schema-control",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413849/job/156504803741"
+        },
+        {
+          "name": "pipeline-budget",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413858/job/156504803643"
+        }
+      ]
+    },
+    "4448": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/fd8c6f297f1c512f81c1458709dfc433f0839bbd/check-runs?per_page=100&page=1",
+      "total_count": 18,
+      "checks": [
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572681/job/156485263920"
+        },
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572516/job/156479221632"
+        },
+        {
+          "name": "CodeQL",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/runs/156478350682"
+        },
+        {
+          "name": "Capture Web Workstation Screenshots",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572606/job/156476749672"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572532/job/156476749583"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572516/job/156476749232"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572681/job/156476747627"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572681/job/156476747577"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572681/job/156476747479"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572532/job/156476747336"
+        },
+        {
+          "name": "Validate Web Workstation Screenshots (pull request)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572606/job/156476747199"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572681/job/156476747173"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572516/job/156476747134"
+        },
+        {
+          "name": "Analyze csharp",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572491/job/156476747117"
+        },
+        {
+          "name": "Analyze javascript-typescript",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572491/job/156476746843"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572535/job/156476746827"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572516/job/156476746770"
+        },
+        {
+          "name": "schema",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572460/job/156476746763"
+        }
+      ]
+    },
+    "4466": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/0890c29403fdb529acde6f41a88c8810c66919b3/check-runs?per_page=100&page=1",
+      "total_count": 21,
+      "checks": [
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864826/job/156420691018"
+        },
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864909/job/156416445064"
+        },
+        {
+          "name": "CodeQL",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/runs/156415518881"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864909/job/156414378374"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864856/job/156414377965"
+        },
+        {
+          "name": "Capture Web Workstation Screenshots",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864808/job/156414377755"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864909/job/156414376771"
+        },
+        {
+          "name": "schema",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864842/job/156414376616"
+        },
+        {
+          "name": "pipeline-budget",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864846/job/156414376379"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864856/job/156414376353"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864873/job/156414376335"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864909/job/156414376331"
+        },
+        {
+          "name": "Analyze csharp",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864824/job/156414376304"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864826/job/156414376247"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864826/job/156414376152"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864826/job/156414376139"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864822/job/156414376103"
+        },
+        {
+          "name": "Validate Web Workstation Screenshots (pull request)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864808/job/156414376098"
+        },
+        {
+          "name": "schema-control",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864819/job/156414376069"
+        },
+        {
+          "name": "Analyze javascript-typescript",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864824/job/156414375988"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864826/job/156414375890"
+        }
+      ]
+    },
+    "4469": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/ea2479b1679f01674de326e534325f91e379c88a/check-runs?per_page=100&page=1",
+      "total_count": 29,
+      "checks": [
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991935/job/156453783053"
+        },
+        {
+          "name": "CodeQL",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/runs/156452443959"
+        },
+        {
+          "name": "Capture Web Workstation Screenshots",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991993/job/156446397128"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991970/job/156446396969"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991935/job/156446396849"
+        },
+        {
+          "name": "Analyze csharp",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699992008/job/156446395766"
+        },
+        {
+          "name": "Analyze javascript-typescript",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699992008/job/156446395506"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991935/job/156446395365"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991960/job/156446395282"
+        },
+        {
+          "name": "Validate Web Workstation Screenshots (pull request)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991993/job/156446395200"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991970/job/156446395172"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991935/job/156446395116"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991931/job/156446395012"
+        },
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929929/job/156444551245"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929929/job/156437866365"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929929/job/156437866229"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929929/job/156437866119"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929929/job/156437865851"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929818/job/156436826017"
+        },
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929818/job/156436805335"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696930336/job/156436780004"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696930336/job/156436779627"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929863/job/156436777919"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929818/job/156436777902"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929818/job/156436777775"
+        },
+        {
+          "name": "Validate Web Workstation Screenshots (pull request)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929952/job/156436777743"
+        },
+        {
+          "name": "Capture Web Workstation Screenshots",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929952/job/156436777480"
+        },
+        {
+          "name": "verify-desktop (build/test WPF)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929837/job/156436777365"
+        },
+        {
+          "name": "Analyze ${{ matrix.language }}",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50696929826/job/156436777080"
+        }
+      ]
+    },
+    "4470": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/339331f657485918e1ab846cec67dfda82a67afe/check-runs?per_page=100&page=1",
+      "total_count": 0,
+      "checks": []
+    },
+    "4479": {
+      "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/af1d2614eb554c5284d24ced65d6f402694e3f21/check-runs?per_page=100&page=1",
+      "total_count": 18,
+      "checks": [
+        {
+          "name": "quality-gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294332/job/156489557996"
+        },
+        {
+          "name": "Validate Web Workstation Screenshots (pull request)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294418/job/156482217189"
+        },
+        {
+          "name": "Pilot Acceptance Evidence",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294403/job/156482214933"
+        },
+        {
+          "name": "schema",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294422/job/156482214118"
+        },
+        {
+          "name": "WPF W4 Acceptance",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294403/job/156482205353"
+        },
+        {
+          "name": "verify-full (coverage + scenario tests)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294534/job/156482197182"
+        },
+        {
+          "name": "Secret Scan",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294534/job/156482156207"
+        },
+        {
+          "name": "Seeded Demo Smoke",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294346/job/156482155964"
+        },
+        {
+          "name": "pipeline-budget",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294499/job/156482155422"
+        },
+        {
+          "name": "Analyze ${{ matrix.language }}",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294348/job/156482155196"
+        },
+        {
+          "name": "Pilot Acceptance Harness",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294403/job/156482154975"
+        },
+        {
+          "name": "schema-control",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294409/job/156482154884"
+        },
+        {
+          "name": "Capture Web Workstation Screenshots",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294418/job/156482154813"
+        },
+        {
+          "name": "Browser W4 Parity",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294403/job/156482154635"
+        },
+        {
+          "name": "verify-dotnet",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294332/job/156482152848"
+        },
+        {
+          "name": "integration-gate",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294332/job/156482152644"
+        },
+        {
+          "name": "verify-docs-workflows",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294332/job/156482152584"
+        },
+        {
+          "name": "verify-browser",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294332/job/156482152410"
+        }
+      ]
+    }
+  },
+  "main_checks": {
+    "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/7570ddb87d4b286593cb4a8fc9286053e81e7339/check-runs?per_page=100&page=1",
+    "total_count": 15,
+    "checks": [
+      {
+        "name": "Pilot Acceptance Evidence",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50724546982/job/156526765087"
+      },
+      {
+        "name": "WPF W4 Acceptance",
+        "status": "completed",
+        "conclusion": "skipped",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50724546982/job/156524231579"
+      },
+      {
+        "name": "Browser W4 Parity",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50724546982/job/156524230400"
+      },
+      {
+        "name": "Pilot Acceptance Harness",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50724546982/job/156524230148"
+      },
+      {
+        "name": "Refresh stale open PR branches after main advances",
+        "status": "completed",
+        "conclusion": "skipped",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50724402285/job/156523834053"
+      },
+      {
+        "name": "Validate and publish generated repair",
+        "status": "completed",
+        "conclusion": "skipped",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50724402285/job/156523820991"
+      },
+      {
+        "name": "Prepare generated repair patch",
+        "status": "completed",
+        "conclusion": "skipped",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50724396588/job/156523808716"
+      },
+      {
+        "name": "verify-dotnet",
+        "status": "in_progress",
+        "conclusion": null,
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50723341128/job/156520557827"
+      },
+      {
+        "name": "verify-docs-workflows",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50723341128/job/156520557784"
+      },
+      {
+        "name": "verify-browser",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50723341128/job/156520557746"
+      },
+      {
+        "name": "integration-gate",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50723341128/job/156520557469"
+      },
+      {
+        "name": "Validate and publish generated repair",
+        "status": "completed",
+        "conclusion": "skipped",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50723341157/job/156520420281"
+      },
+      {
+        "name": "verify-full (coverage + scenario tests)",
+        "status": "completed",
+        "conclusion": "skipped",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50723341202/job/156520420040"
+      },
+      {
+        "name": "Refresh stale open PR branches after main advances",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50723341157/job/156520418677"
+      },
+      {
+        "name": "Secret Scan",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50723341202/job/156520417983"
+      }
+    ]
+  },
+  "overlap": [
+    {
+      "pr": 4428,
+      "head": "8471cd9e130579172a594d1b09da9d1360a0af25",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    },
+    {
+      "pr": 4443,
+      "head": "861589940d56e3f23592f507f9a208433fb3d2aa",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": [
+        "docs/engineering/plans/wpf-web-ui-alignment-plan.md"
+      ]
+    },
+    {
+      "pr": 4383,
+      "head": "283b58b4f439e594fb1645f2b4ef6f1e8754d80c",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    },
+    {
+      "pr": 4408,
+      "head": "88a93d56ebb7db748364613090a92797c4aa81c0",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    },
+    {
+      "pr": 4479,
+      "head": "af1d2614eb554c5284d24ced65d6f402694e3f21",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    },
+    {
+      "pr": 4448,
+      "head": "fd8c6f297f1c512f81c1458709dfc433f0839bbd",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": [
+        "docs/engineering/blueprints/README.md",
+        "docs/engineering/plans/design-system-adoption-wave-2.md"
+      ]
+    },
+    {
+      "pr": 4470,
+      "head": "339331f657485918e1ab846cec67dfda82a67afe",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    },
+    {
+      "pr": 4469,
+      "head": "ea2479b1679f01674de326e534325f91e379c88a",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": [
+        "docs/engineering/strategy-builder-research-evidence.md"
+      ]
+    },
+    {
+      "pr": 4466,
+      "head": "0890c29403fdb529acde6f41a88c8810c66919b3",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": [
+        "docs/engineering/strategy-builder-research-evidence.md"
+      ]
+    },
+    {
+      "pr": 4427,
+      "head": "0bce97835d3b7d0a58f806f64e5ada81303b9c44",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    },
+    {
+      "pr": 4396,
+      "head": "ce34b68524c13393a318387f622ebe0609e6d4af",
+      "exact": [
+        "docs/source/data/source-modules.yml"
+      ],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": [
+        "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+        "docs/source/data/source-modules.yml",
+        "docs/source/generated/source-hashes/SRC-APP.json",
+        "docs/source/generated/source-hashes/SRC-BACKTESTING.json",
+        "docs/source/generated/source-hashes/SRC-CONTRACTS.json",
+        "docs/source/generated/source-hashes/SRC-STORAGE.json",
+        "docs/source/generated/source-hashes/SRC-STRATEGIES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SERVICES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SHARED.json",
+        "docs/source/generated/source-hashes/SRC-WPF.json",
+        "docs/source/generated/source-roadmap-traceability.md"
+      ]
+    },
+    {
+      "pr": 4410,
+      "head": "647c0a5b8554871aa746eddf382667df519f3866",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    },
+    {
+      "pr": 4377,
+      "head": "3e5521fdbc6d8ab2ea3c97fa8276cba5ca0ccc5e",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    },
+    {
+      "pr": 4382,
+      "head": "7f2a21696a598c77f4efe8c92a21bf2703cb4c90",
+      "exact": [],
+      "source": [],
+      "related": [],
+      "central": [],
+      "docs": []
+    }
+  ],
+  "compared_scope": {
+    "head": "25de1679e08c3d0dd2e64da4a4471cfeb3cf31e5",
+    "scope_base": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+    "live_object_present": false,
+    "files": [
+      "Directory.Packages.props",
+      "benchmarks/Meridian.Optimization.Probe/ExpectedShortfallProbe.cs",
+      "benchmarks/Meridian.Optimization.Probe/Program.cs",
+      "benchmarks/Meridian.Optimization.Probe/README.md",
+      "docs/engineering/README.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/README.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.csv",
+      "docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-contracts-optimization.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-connectivity-reference.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/expected-shortfall-probe-final.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/expected-shortfall-probe-summary.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/expected-shortfall-residual-analysis.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/highs-package-provenance.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/highs-signature.txt",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/optimization-vulnerabilities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/pr-overlap.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/quant-script-vulnerabilities-final.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/evidence/test-results.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/github-baseline.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/github-publication-snapshot.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/implementation.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/overlap.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/ranked-opportunities.csv",
+      "docs/engineering/open-source-acquisition-2026-12-20/ranked-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/roadmap.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/session-manifest.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/validation.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-research-infrastructure.md",
+      "docs/examples/README.md",
+      "docs/examples/quant-script/README.md",
+      "docs/examples/quant-script/expected-shortfall.csx",
+      "docs/source/data/source-modules.yml",
+      "docs/source/generated/source-hashes/SRC-OPTIMIZATION.json",
+      "docs/source/generated/source-hashes/SRC-QUANTSCRIPT.json",
+      "src/Meridian.Optimization/ContinuousOptimality.cs",
+      "src/Meridian.Optimization/Meridian.Optimization.csproj",
+      "src/Meridian.Optimization/OptimizationEngine.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallModel.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallModels.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallPortfolio.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallVerifier.cs",
+      "src/Meridian.Optimization/README.md",
+      "src/Meridian.Optimization/THIRD-PARTY-NOTICES.HiGHS.txt",
+      "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md",
+      "src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs",
+      "src/Meridian.QuantScript/README.md",
+      "tests/Meridian.Optimization.Tests/ContinuousOptimalityTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallFailureTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallGeneratedTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallPortfolioTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallPrecisionTests.cs",
+      "tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj",
+      "tests/Meridian.QuantScript.Tests/ScriptRunnerTests.cs"
+    ]
+  },
+  "comparison_with_previous_snapshot": {
+    "prior_snapshot_local": "2026-12-20 20:40:33 -07:00",
+    "removed_prs": [
+      4482
+    ],
+    "added_prs": [],
+    "changed_remaining_head_shas": [],
+    "material_checks_change": "#4428 now has 21 completed check runs with no failing/incomplete result returned; current main has only verify-dotnet in progress.",
+    "exact_file_collision_unchanged": {
+      "pr": 4396,
+      "path": "docs/source/data/source-modules.yml"
+    }
+  },
+  "source_urls": {
+    "valid_time_contract": "https://github.com/rodoHasArrived/Meridian-main/blob/7570ddb87d4b286593cb4a8fc9286053e81e7339/src/Meridian.Contracts/SecurityMaster/ISecurityTradingParametersQueryService.cs",
+    "replay_tick_history": "https://github.com/rodoHasArrived/Meridian-main/blob/7570ddb87d4b286593cb4a8fc9286053e81e7339/src/Meridian.Backtesting/FillModels/ReplayTickHistory.cs"
+  },
+  "limitations": "Open listing returned 14 of requested 100; changed-file connector paginates all files; check-run total counts equal returned counts. No more main refresh performed after root instruction.",
+  "required_branch_check_subset": "Not independently established; skipped/absent checks are not passes."
+}

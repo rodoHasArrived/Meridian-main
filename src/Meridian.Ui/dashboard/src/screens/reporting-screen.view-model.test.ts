@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import {
+  buildPublicationReviewPanel,
   buildRestatementReviewPanel,
   deriveRestatementSeriesJobId,
   hasRetainedReportingAsOfDate,
@@ -12,7 +13,6 @@ import {
   presentReportingIdentifier,
   presentReportingRunStatusLabel,
   presentReportingStatusLabel,
-  resolveReportingRunSeverityStatus,
   resolveReportPackProfileKeyCommand,
   useReportingScreenViewModel,
   type ReportingRunStatusRow
@@ -315,7 +315,6 @@ describe("Reporting presentation labels", () => {
     expect(presentReportingAsOfDate("As-of date unavailable")).toBe("No as-of date retained");
     expect(hasRetainedReportingAsOfDate("As-of date unavailable")).toBe(false);
     expect(presentReportingRunStatusLabel("Published", "As-of date unavailable")).toBe("Period confirmation required");
-    expect(resolveReportingRunSeverityStatus("Published", "As-of date unavailable")).toBe("ReviewRequired");
     expect(presentReportingRunStatusLabel("Published", "2026-07-31")).toBe("Published");
   });
 });
@@ -546,7 +545,7 @@ describe("useReportingScreenViewModel", () => {
 
     expect(result.current.accessAudit).toMatchObject({
       isAvailable: false,
-      evaluationScope: "Unavailable",
+      evaluationScope: "Not available",
       hiddenTotalLabel: "Counts unavailable",
       countRows: [],
       postureLabel: "Unknown"
@@ -680,7 +679,7 @@ describe("useReportingScreenViewModel", () => {
       deliveryTargetLabel: "board-reporting-committee via SecurePortal (Pdf/Xlsx/Csv)",
       datasetSourceLabel: "Portfolio reporting cuts (2)",
       accessPolicySnapshotLabel: "sha256:schedule-policy-1",
-      releaseGateLabel: "1 handoff awaiting governance release; 1 enqueued",
+      releaseGateLabel: "1 delivery awaiting governance release; 1 enqueued",
       releaseGateVariant: "warning",
       nextAsOfLabel: "Jun 1, 2026",
       lastRunLabel: "Not run"
@@ -864,7 +863,7 @@ describe("useReportingScreenViewModel", () => {
     expect(result.current.workflowTaskPanel?.actions[1]).toMatchObject({
       id: "run",
       isDisabled: true,
-      disabledReason: "Excel export requires loader automation evidence before running governed export analysis. Preview remains available.",
+      disabledReason: "Excel export requires loader automation evidence before running export analysis. Preview remains available.",
       statusBadgeLabel: "Gated",
       statusBadgeAriaLabel: "Excel export analysis is gated by missing evidence"
     });
@@ -972,7 +971,7 @@ describe("useReportingScreenViewModel", () => {
     expect(result.current.workflowTaskPanel?.restatementReview.changedLines).toEqual([
       expect.objectContaining({
         lineKey: "nav.total",
-        valueBridge: "1250000 -> 1249500",
+        valueBridge: "1250000 → 1249500",
         evidenceLabel: "1 evidence link",
         evidenceHref: "/reporting/evidence?subject=pricing"
       })
@@ -987,7 +986,7 @@ describe("useReportingScreenViewModel", () => {
       title: "Publication review",
       statusLabel: "Restated",
       statusVariant: "success",
-      summaryText: "Publication signed off by Reporting ops on May 28, 3:20 PM UTC.",
+      summaryText: "Publication signed off by Reporting ops on May 28, 2026, 15:20 UTC.",
       evidenceSummary: "1 evidence link / 1 provenance line",
       hasLineProvenance: true
     });
@@ -1134,7 +1133,7 @@ describe("useReportingScreenViewModel", () => {
       targetsEmptyText: "No report-pack recipients loaded. Configure distribution records before approving this packet.",
       targetsEmptyAriaLabel: "No report-pack distribution recipients",
       hasProfiles: false,
-      profilesEmptyText: "No export profiles are configured. Add a governed profile before report-pack approval.",
+      profilesEmptyText: "No export profiles are configured. Add a profile before report-pack approval.",
       profilesEmptyAriaLabel: "No report-pack export profiles"
     });
   });
@@ -1185,8 +1184,8 @@ describe("useReportingScreenViewModel", () => {
     const exportRoute = renderHook(() => useReportingScreenViewModel(reporting, undefined, "/reporting/exports"));
     expect(exportRoute.result.current.taskMode).toMatchObject({
       id: "exports",
-      label: "Exports",
-      routeLabel: "Exports"
+      label: "Report exports",
+      routeLabel: "Report exports"
     });
     const reportBuilderRoute = renderHook(() => useReportingScreenViewModel(reporting, undefined, "/reporting/report-builder"));
     expect(reportBuilderRoute.result.current.taskMode).toMatchObject({
@@ -1273,10 +1272,10 @@ describe("useReportingScreenViewModel", () => {
       label: "Run export",
       variant: "default",
       isDisabled: true,
-      disabledReason: "Excel export requires loader automation evidence before running governed export analysis. Preview remains available.",
+      disabledReason: "Excel export requires loader automation evidence before running export analysis. Preview remains available.",
       statusBadgeLabel: "Gated",
       statusBadgeAriaLabel: "Excel export analysis is gated by missing evidence",
-      descriptionText: "Excel export requires loader automation evidence before running governed export analysis. Preview remains available."
+      descriptionText: "Excel export requires loader automation evidence before running export analysis. Preview remains available."
     });
     expect(result.current.rows.find((r) => r.id === "excel")?.isSelected).toBe(true);
     expect(result.current.rows.find((r) => r.id === "excel")?.isExpanded).toBe(true);
@@ -1314,7 +1313,7 @@ describe("useReportingScreenViewModel", () => {
     act(() => { result.current.selectProfile("board-packet"); });
 
     expect(result.current.selectedProfile?.readinessSummary).toBe(
-      "Loader and dictionary evidence are ready for governed packet generation."
+      "Loader and dictionary evidence are ready for packet generation."
     );
     expect(result.current.selectedProfile?.actions[1]).toMatchObject({
       id: "run",
@@ -1653,7 +1652,7 @@ describe("useReportingScreenViewModel", () => {
       titleId: "reporting-loading-title",
       detailId: "reporting-loading-detail",
       title: "Loading Reporting",
-      detail: "Waiting for governed report-pack and export evidence.",
+      detail: "Waiting for report-pack and export evidence.",
       badgeLabel: "Loading",
       routeLabel: "Daily Reporting Cockpit"
     });
@@ -1703,4 +1702,17 @@ describe("latestReleasedRunsPerSeries", () => {
 
     expect(result.map((entry) => entry.id).sort()).toEqual(["a-v2", "b-v1"]);
   });
+});
+
+it("preserves publication but withholds ambiguous evidence and marks incomplete coverage", () => {
+  const record = structuredClone(restatedReporting.workflowRecords![0]!);
+  record.state = "Published";
+  const links = record.publication!.evidenceLinks!;
+  links.push({ ...links[0]!, route: "/other" });
+  expect(buildPublicationReviewPanel([record])).toMatchObject({
+    statusLabel: "Published", evidenceCoverage: "Incomplete evidence · 0/1 retained lines linked",
+    lineProvenanceRows: [{ evidenceHref: null }]
+  });
+  record.lineProvenance = [];
+  expect(buildPublicationReviewPanel([record]).evidenceCoverage).toContain("Incomplete evidence");
 });

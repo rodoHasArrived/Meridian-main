@@ -18,8 +18,32 @@ public sealed class ValidatedOrder
         Pricing = pricing;
     }
 
+    internal ValidatedOrder WithPaperConvention(
+        (string AssetClass, Meridian.Contracts.SecurityMaster.SecurityLotUnitKind UnitKind,
+            decimal Multiplier, Guid SecurityId)? convention, decimal? referencePrice, decimal? limit) =>
+        new(Request with
+        {
+            SecurityId = convention?.SecurityId ?? Request.SecurityId,
+            ResolvedMultiplier = convention?.Multiplier,
+            PaperConvention = convention,
+            PaperReferencePrice = referencePrice,
+            PaperNotionalLimit = limit,
+            PaperLookupCompleted = true
+        }, Pricing);
+
     public OrderRequest Request { get; }
     public OrderPricing Pricing { get; }
+
+    /// <summary>
+    /// Returns this validated order carrying the Security Master identity resolved at admission.
+    /// The identity does not affect pricing or sizing, so validation is unchanged.
+    /// </summary>
+    public ValidatedOrder WithSecurityId(Guid securityId)
+    {
+        if (securityId == Guid.Empty)
+            throw new ArgumentException("A Security Master identity is required.", nameof(securityId));
+        return Request.SecurityId == securityId ? this : new(Request with { SecurityId = securityId }, Pricing);
+    }
 
     /// <summary>Snapshots caller collections before validating the fields used downstream.</summary>
     public static bool TryCreate(
@@ -44,6 +68,16 @@ public sealed class ValidatedOrder
             failures.Add(new(nameof(OrderRequest.Symbol), "REQUIRED", "Symbol must not be blank."));
         if (!Enum.IsDefined(snapshot.Side))
             failures.Add(new(nameof(OrderRequest.Side), "UNDEFINED_ENUM", "Order side is not defined."));
+        if (snapshot.Legs is { } orderLegs)
+        {
+            for (var i = 0; i < orderLegs.Count; i++)
+            {
+                if (orderLegs[i] is not { } leg)
+                    failures.Add(new($"Legs[{i}]", "REQUIRED", "Order leg is required."));
+                else if (!Enum.IsDefined(leg.Side))
+                    failures.Add(new($"Legs[{i}].Side", "UNDEFINED_ENUM", "Order leg side is not defined."));
+            }
+        }
         if (!Enum.IsDefined(snapshot.Type))
             failures.Add(new(nameof(OrderRequest.Type), "UNDEFINED_ENUM", "Order type is not defined."));
         if (!Enum.IsDefined(snapshot.TimeInForce))

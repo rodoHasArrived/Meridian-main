@@ -1,6 +1,7 @@
 import { type HTMLAttributes, type ReactNode, useCallback, useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { resolveDialogTabTarget, resolveInitialDialogFocus } from "@/components/ui/dialog.view-model";
+import { isTopModalOverlay, isTopOverlay, useOverlayStackEntry } from "@/components/ui/overlay-stack";
 import { cn } from "@/lib/utils";
 
 /**
@@ -43,6 +44,7 @@ interface SheetProps {
 export function Sheet({ open, onOpenChange, side = "right", children }: SheetProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const overlayToken = useOverlayStackEntry(open, "sheet");
 
   const requestClose = useCallback(() => {
     onOpenChange?.(false);
@@ -50,6 +52,18 @@ export function Sheet({ open, onOpenChange, side = "right", children }: SheetPro
 
   const handleDocumentKeyDown = useCallback((event: KeyboardEvent) => {
     if (!open) {
+      return;
+    }
+
+    // Only the innermost open overlay handles Escape; a nested modal takes the Tab trap.
+    if (event.key === "Escape" ? !isTopOverlay(overlayToken) : !isTopModalOverlay(overlayToken)) {
+      return;
+    }
+
+    // Expanded calendars and comboboxes own their first Escape.
+    if (event.key === "Escape" && event.target instanceof Element &&
+      (event.target.closest('[role="combobox"][aria-expanded="true"]') ||
+        event.target.closest('[data-date-field-open="true"]'))) {
       return;
     }
 
@@ -70,7 +84,7 @@ export function Sheet({ open, onOpenChange, side = "right", children }: SheetPro
 
     event.preventDefault();
     nextFocus.focus();
-  }, [open, requestClose]);
+  }, [open, overlayToken, requestClose]);
 
   useEffect(() => {
     if (!open || typeof window === "undefined") return undefined;
@@ -199,7 +213,7 @@ export function SheetCloseButton({ label = "Close panel", className, onClick, ..
       aria-label={label}
       title={label}
       className={cn(
-        "absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-[2px] text-muted-foreground transition-colors [outline-offset:-2px] hover:bg-[var(--ws-row-hover)] hover:text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
+        "absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-[var(--radius-button)] text-muted-foreground transition-colors [outline-offset:-2px] hover:bg-[var(--ws-row-hover)] hover:text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--interaction-focus)]",
         className
       )}
       onClick={onClick}

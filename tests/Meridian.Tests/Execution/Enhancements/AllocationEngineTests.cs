@@ -13,10 +13,32 @@ namespace Meridian.Tests.Execution.Enhancements;
 public sealed class AllocationEngineTests
 {
     private readonly IAllocationEngine _engine = new ProportionalAllocationEngine();
+    // Block allocations post to SecurityId-keyed sleeve accounts, so they carry the admitted SecurityId (F2).
+    private static readonly Guid AaplSecurityId = Guid.Parse("f2f2f2f2-0000-4000-8000-0000000000a1");
 
     // -------------------------------------------------------------------------
     // AllocationRule
     // -------------------------------------------------------------------------
+
+    public static TheoryData<Dictionary<string, decimal>> InvalidWeights => new()
+    {
+        new Dictionary<string, decimal>(),
+        new Dictionary<string, decimal> { ["a"] = 0m, ["b"] = 0m },
+        new Dictionary<string, decimal> { ["a"] = 2m, ["b"] = -1m },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidWeights))]
+    public void Allocate_RuleBuiltWithPublicConstructor_RejectsInvalidWeights(Dictionary<string, decimal> weights)
+    {
+        // The positional constructor bypasses AllocationRule.Create's checks.
+        var rule = new AllocationRule(Guid.NewGuid(), "direct", weights);
+
+        var act = () => _engine.Allocate("AAPL", 100, 150m, rule, DateTimeOffset.UtcNow);
+
+        act.Should().Throw<ArgumentException>()
+            .Which.Should().NotBeOfType<IndexOutOfRangeException>();
+    }
 
     [Fact]
     public void AllocationRule_EqualWeight_DistributesEvenly()
@@ -178,7 +200,8 @@ public sealed class AllocationEngineTests
         forward.Slices.Sum(slice => slice.AllocatedQuantity).Should().Be(totalQuantity);
         reversed.Slices.Sum(slice => slice.AllocatedQuantity).Should().Be(totalQuantity);
         forward.Slices.Sum(slice => slice.ProRataValue).Should().Be(reversed.Slices.Sum(slice => slice.ProRataValue));
-        forward.Slices.Select(slice => slice.DestinationId).Should().BeEquivalentTo(reversed.Slices.Select(slice => slice.DestinationId));
+        forward.Slices.OrderBy(s => s.DestinationId, StringComparer.Ordinal).Should().Equal(
+            reversed.Slices.OrderBy(s => s.DestinationId, StringComparer.Ordinal));
     }
 
     // -------------------------------------------------------------------------
@@ -186,19 +209,31 @@ public sealed class AllocationEngineTests
     // -------------------------------------------------------------------------
 
     [Fact]
+    public void BlockTradeAllocator_ResidualUnitReachesOnlyThePrioritizedSleeve()
+    {
+        var book = new FundLedgerBook("FUND-001");
+        var rule = AllocationRule.EqualWeight("tie", ["A", "B"]) with { RemainderPriority = ["B"] };
+        var result = _engine.Allocate("AAPL", 1, 200m, rule, DateTimeOffset.UnixEpoch) with { SecurityId = AaplSecurityId };
+        BlockTradeAllocator.PostToSleeveLedgers(book, result, isBuy: true);
+
+        book.SleeveLedger("A").GetBalance(LedgerAccounts.Cash).Should().Be(0m);
+        book.SleeveLedger("B").GetBalance(LedgerAccounts.Cash).Should().Be(-200m);
+    }
+
+    [Fact]
     public void BlockTradeAllocator_PostToSleeveLedgers_PostsBuyEntries()
     {
         var book = new FundLedgerBook("FUND-001");
         var rule = AllocationRule.EqualWeight("2-sleeve", ["SleevA", "SleevB"]);
-        var result = _engine.Allocate("AAPL", 100, 200m, rule, DateTimeOffset.UtcNow);
+        var result = _engine.Allocate("AAPL", 100, 200m, rule, DateTimeOffset.UtcNow) with { SecurityId = AaplSecurityId };
 
         BlockTradeAllocator.PostToSleeveLedgers(book, result, isBuy: true);
 
         var sleeveA = book.SleeveLedger("SleevA");
         var sleeveB = book.SleeveLedger("SleevB");
 
-        sleeveA.GetBalance(LedgerAccounts.Securities("AAPL")).Should().Be(50 * 200m);
-        sleeveB.GetBalance(LedgerAccounts.Securities("AAPL")).Should().Be(50 * 200m);
+        sleeveA.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"))).Should().Be(50 * 200m);
+        sleeveB.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"))).Should().Be(50 * 200m);
     }
 
     [Fact]
@@ -206,7 +241,7 @@ public sealed class AllocationEngineTests
     {
         var book = new FundLedgerBook("FUND-001");
         var rule = AllocationRule.EqualWeight("2-sleeve", ["SleevA", "SleevB"]);
-        var result = _engine.Allocate("AAPL", 100, 200m, rule, DateTimeOffset.UtcNow);
+        var result = _engine.Allocate("AAPL", 100, 200m, rule, DateTimeOffset.UtcNow) with { SecurityId = AaplSecurityId };
 
         // First buy
         BlockTradeAllocator.PostToSleeveLedgers(book, result, isBuy: true);
@@ -216,7 +251,7 @@ public sealed class AllocationEngineTests
         var sleeveA = book.SleeveLedger("SleevA");
         sleeveA.GetBalance(LedgerAccounts.Cash).Should().Be(0m);
         // Securities debits == credits after buy+sell, net = 0
-        sleeveA.GetBalance(LedgerAccounts.Securities("AAPL")).Should().Be(0m);
+        sleeveA.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"))).Should().Be(0m);
     }
 
     private static Dictionary<string, decimal> BuildGeneratedWeights(int destinationSeed, int weightSeed)

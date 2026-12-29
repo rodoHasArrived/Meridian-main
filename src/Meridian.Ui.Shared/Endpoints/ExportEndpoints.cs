@@ -129,6 +129,14 @@ public static class ExportEndpoints
                 }
             }
 
+            if (!TryResolveIntendedUse(normalizedRequest.IntendedUse, out var intendedUse))
+            {
+                return Results.Json(
+                    CreateInvalidExportResponse(profile.Id, InvalidUseMessage(normalizedRequest.IntendedUse)),
+                    jsonOptions,
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
             var outputDir = Path.Combine(
                 Path.GetTempPath(),
                 "meridian-exports",
@@ -141,7 +149,8 @@ public static class ExportEndpoints
                 StartDate = normalizedRequest.StartDate ?? DateTime.UtcNow.AddDays(-7),
                 EndDate = normalizedRequest.EndDate ?? DateTime.UtcNow,
                 OutputDirectory = outputDir,
-                EventTypes = new[] { "Trade", "BboQuote" }
+                EventTypes = new[] { "Trade", "BboQuote" },
+                IntendedUse = intendedUse
             };
 
             var result = await exportService.ExportAsync(exportRequest, ct);
@@ -154,6 +163,47 @@ public static class ExportEndpoints
         .Produces(400)
         .Produces(503)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        // Usage-rights preview: which providers' records the scope holds and whether their declared
+        // rights cover the intended use. Read-only; the export itself enforces the same assessment.
+        group.MapGet(UiApiRoutes.ExportUsageRights, async (
+            string? symbols,
+            string? eventTypes,
+            DateTime? startDate,
+            DateTime? endDate,
+            string? use,
+            [FromServices] AnalysisExportService? exportService,
+            CancellationToken ct) =>
+        {
+            if (exportService is null)
+                return Results.Json(new { error = "Export service not available" }, jsonOptions, statusCode: StatusCodes.Status503ServiceUnavailable);
+            if (!TryResolveIntendedUse(use, out var intendedUse))
+                return Results.Json(new { error = InvalidUseMessage(use) }, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
+
+            var requestedSymbols = SplitCsv(symbols);
+            var requestedEventTypes = SplitCsv(eventTypes);
+            try
+            {
+                var assessment = await exportService.AssessUsageRightsAsync(new ExportRequest
+                {
+                    Symbols = requestedSymbols.Length > 0 ? requestedSymbols : null,
+                    EventTypes = requestedEventTypes.Length > 0 ? requestedEventTypes : new[] { "Trade", "BboQuote" },
+                    StartDate = startDate ?? DateTime.UtcNow.AddDays(-7),
+                    EndDate = endDate ?? DateTime.UtcNow,
+                    IntendedUse = intendedUse
+                }, ct);
+                return Results.Json(assessment, jsonOptions);
+            }
+            catch (InvalidOperationException)
+            {
+                return Results.Json(new { error = "Export usage rights are unavailable. Check the backfill configuration and retry." },
+                    jsonOptions, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .WithName("PreviewExportUsageRights").RequirePermission(UserPermission.ExportData)
+        .Produces<ExportUsageRightsAssessment>(200)
+        .Produces(400)
+        .Produces(503);
 
         // Available export formats — wired to real profiles from AnalysisExportService
         group.MapGet(UiApiRoutes.ExportFormats, ([FromServices] AnalysisExportService? exportService) =>
@@ -437,7 +487,6 @@ public static class ExportEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
 
-    private sealed record ExportPreviewRequest(string? ProfileId, string[]? Symbols, string[]? EventTypes, DateTime? StartDate, DateTime? EndDate, int? SampleSize);
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record QualityReportExportRequest(
         string? Format,
@@ -506,8 +555,27 @@ public static class ExportEndpoints
             symbols is { Length: > 0 } ? symbols! : null,
             request?.Format?.Trim(),
             request?.StartDate,
-            request?.EndDate);
+            request?.EndDate)
+        {
+            IntendedUse = request?.IntendedUse?.Trim()
+        };
     }
+
+    /// <summary>Resolves the intended use; an omitted use is internal research.</summary>
+    private static bool TryResolveIntendedUse(string? value, out string use)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            use = "research";
+            return true;
+        }
+
+        use = value.Trim().ToLowerInvariant();
+        return ExportUsageRightsEvaluator.ParseUse(use) is not null;
+    }
+
+    private static string InvalidUseMessage(string? value)
+        => $"Unsupported intended use: {value}. Choose from research, backtest, display, redistribution, valuation.";
 
     private static ExportAnalysisApiResponse CreateUnavailableExportResponse(string profileId)
         => new(
@@ -553,7 +621,9 @@ public static class ExportEndpoints
         return new ExportAnalysisApiResponse(
             JobId: result.JobId,
             Success: success,
-            Status: success ? "completed" : "failed",
+            Status: success
+                ? "completed"
+                : result.UsageRights is { IsPermitted: false } ? "usage-rights-review-required" : "failed",
             ProfileId: result.ProfileId,
             Symbols: result.Symbols,
             FilesGenerated: result.FilesGenerated,
@@ -569,7 +639,10 @@ public static class ExportEndpoints
                 f.Format,
                 f.SizeBytes,
                 f.RecordCount)).ToArray(),
-            Timestamp: DateTimeOffset.UtcNow);
+            Timestamp: DateTimeOffset.UtcNow)
+        {
+            UsageRights = result.UsageRights
+        };
     }
 
     private static SpecializedExportApiResponse CreateSpecializedExportResponse(

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarnOn>3390;$(WarnOn)</WarnOn>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- An incomplete pattern match (FS0025) is an error, as in Meridian.FSharp. -->
+    <WarningsAsErrors>$(WarningsAsErrors);FS0025</WarningsAsErrors>
+    <AssemblyName>Meridian.FSharp.Pricing</AssemblyName>
+    <RootNamespace>Meridian.FSharp.Pricing</RootNamespace>
+    <Version>1.0.0</Version>
+    <Description>Shared option and fixed-income pricing for Meridian.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Normal.fs" />
+    <Compile Include="BlackScholes.fs" />
+    <Compile Include="OptionModels.fs" />
+    <Compile Include="FixedIncome.fs" />
+    <Compile Include="RateLattice.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
+  </ItemGroup>
+</Project>

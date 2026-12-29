@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using Meridian.Contracts.Etl;
 using Meridian.Contracts.Integrity;
 using Meridian.Infrastructure.Etl.Sftp;
@@ -91,7 +92,13 @@ public sealed class SftpFileSourceReader : IEtlSourceReader
             await using (var temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose))
             {
                 ct.ThrowIfCancellationRequested();
-                client.DownloadFile(file.Path, temp);
+                if (file.ByteLimit is { } limit)
+                {
+                    using var bounded = new DownloadBudget(temp, limit, ct);
+                    client.DownloadFile(file.Path, bounded);
+                }
+                else
+                    client.DownloadFile(file.Path, temp);
                 ct.ThrowIfCancellationRequested();
                 temp.Position = 0;
                 return await _stagingStore.StageAsync(jobId, file, temp, ct).ConfigureAwait(false);
@@ -102,6 +109,26 @@ public sealed class SftpFileSourceReader : IEtlSourceReader
             client.Disconnect();
             if (File.Exists(tempPath))
                 File.Delete(tempPath);
+        }
+    }
+
+    private sealed class DownloadBudget(Stream destination, long limit, CancellationToken ct) : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => destination.Length;
+        public override long Position { get => destination.Position; set => throw new NotSupportedException(); }
+        public override void Flush() => destination.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (count > limit - destination.Position)
+                throw new InvalidDataException("The remote file exceeded the scheduled transfer size.");
+            destination.Write(buffer, offset, count);
         }
     }
 
@@ -278,13 +305,15 @@ public sealed class SftpFileSourceReader : IEtlSourceReader
             source.HostKeySha256Fingerprint));
     }
 
+    /// <summary>
+    /// Matches <paramref name="fileName"/> against a <c>;</c>-separated list of wildcard patterns
+    /// (<c>*</c> any run of characters, <c>?</c> one character) over the whole name, case-insensitive,
+    /// the same way <see cref="LocalFileSourceReader"/> lists local files. The previous matcher
+    /// understood only <c>*.ext</c> and treated everything else as a substring, so <c>*</c> and
+    /// <c>trades_*.csv</c> matched nothing and <c>trades.csv</c> also matched <c>old_trades.csv</c>.
+    /// </summary>
     private static bool MatchesAny(string fileName, string pattern)
         => pattern
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(part => Matches(fileName, part));
-
-    private static bool Matches(string fileName, string pattern)
-        => pattern.StartsWith("*.", StringComparison.Ordinal)
-            ? fileName.EndsWith(pattern[1..], StringComparison.OrdinalIgnoreCase)
-            : fileName.Contains(pattern, StringComparison.OrdinalIgnoreCase);
+            .Any(part => FileSystemName.MatchesSimpleExpression(part, fileName, ignoreCase: true));
 }

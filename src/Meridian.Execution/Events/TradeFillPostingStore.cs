@@ -141,6 +141,10 @@ public interface ITradeFillPostingStore : IAsyncDisposable
 
     Task MarkPostedAsync(Guid fillId, CancellationToken ct = default);
 
+    // Legacy/custom stores retain their existing acknowledgement behavior, without positive evidence.
+    Task MarkPostedWithEvidenceAsync(Guid fillId, IReadOnlyList<TradeFillConfirmedComponent> components, CancellationToken ct = default)
+        => MarkPostedAsync(fillId, ct);
+
     Task RecordFailureAsync(Guid fillId, string failure, CancellationToken ct = default);
 }
 
@@ -150,7 +154,7 @@ public interface ITradeFillPostingStore : IAsyncDisposable
 /// WAL append outage still leaves a fail-closed retained handoff that can replay after restart.
 /// Periodic WAL commit/truncation bounds completed history while pending fills remain lossless.
 /// </summary>
-public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
+public sealed partial class WalTradeFillPostingStore : ITradeFillPostingStore
 {
     private const int LegacySnapshotVersion = 1;
     private const int SnapshotVersion = 2;
@@ -167,7 +171,9 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
     private readonly object _disposeSync = new();
     private readonly Dictionary<Guid, PendingTradeFillPosting> _pending = [];
     private readonly HashSet<Guid> _walAccepted = [];
-    private readonly HashSet<Guid> _posted = [];
+    // Completed retries remain bounded by the same limit as their identity index. A fill id
+    // alone cannot certify a retry: exact basis, direction, fees and scope must still agree.
+    private readonly Dictionary<Guid, TradeExecutedEvent> _posted = [];
     private readonly Queue<Guid> _postedOrder = [];
     private Task? _initializationTask;
     private Task? _disposeTask;
@@ -207,6 +213,7 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tradeEvent);
+        tradeEvent = tradeEvent.FreezeFees();
         if (tradeEvent.FillId == Guid.Empty)
             throw new ArgumentException("A durable fill id is required.", nameof(tradeEvent));
 
@@ -216,8 +223,11 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
         try
         {
             ThrowIfDisposing();
-            if (_posted.Contains(tradeEvent.FillId))
+            if (_posted.TryGetValue(tradeEvent.FillId, out var completed))
+            {
+                EnsureSameEconomics(completed, tradeEvent);
                 return new TradeFillPostingAcceptance(null, ShouldEnqueue: false, WasAlreadyPosted: true);
+            }
             if (_pending.TryGetValue(tradeEvent.FillId, out var retained))
             {
                 EnsureSameEconomics(retained.TradeEvent, tradeEvent);
@@ -307,7 +317,13 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
         }
     }
 
-    public async Task MarkPostedAsync(Guid fillId, CancellationToken ct = default)
+    public Task MarkPostedAsync(Guid fillId, CancellationToken ct = default)
+        => MarkPostedCoreAsync(fillId, null, ct);
+
+    public Task MarkPostedWithEvidenceAsync(Guid fillId, IReadOnlyList<TradeFillConfirmedComponent> components,
+        CancellationToken ct = default) => MarkPostedCoreAsync(fillId, components, ct);
+
+    private async Task MarkPostedCoreAsync(Guid fillId, IReadOnlyList<TradeFillConfirmedComponent>? components, CancellationToken ct)
     {
         if (fillId == Guid.Empty)
             throw new ArgumentException("A durable fill id is required.", nameof(fillId));
@@ -318,10 +334,26 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
         try
         {
             ThrowIfDisposing();
-            if (_posted.Contains(fillId))
+            if (_posted.ContainsKey(fillId))
                 return;
             if (!_pending.TryGetValue(fillId, out var posting))
                 throw new InvalidOperationException($"Fill '{fillId:D}' is not pending and cannot be acknowledged.");
+
+            TradeFillAcknowledgement? receipt = null;
+            var alreadyStaged = false;
+            if (components is not null && ScopeIdentity.IsExact && posting.TradeEvent.Origin is not null)
+            {
+                await PublishAcknowledgementsAsync().ConfigureAwait(false);
+                if (_stagedAcknowledgements.Count >= MaximumStagedAcknowledgements)
+                    throw new InvalidDataException("Completion receipt publication is blocked; the fill remains pending.");
+                receipt = TradeFillAcknowledgement.Create(ScopeIdentity, posting, DateTimeOffset.UtcNow, components);
+                alreadyStaged = _stagedAcknowledgements.ContainsKey(fillId);
+                var previous = _stagedAcknowledgements.GetValueOrDefault(fillId)
+                    ?? await ReadReceiptAsync(fillId, ct).ConfigureAwait(false);
+                if (previous is not null && !previous.SameOrigin(receipt))
+                    throw new InvalidDataException("The accepted fill conflicts with an earlier retained receipt.");
+                _receiptFormat = true;
+            }
 
             var wasWalAccepted = _walAccepted.Contains(fillId);
             var walAcknowledgementPersisted = false;
@@ -332,9 +364,10 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
                     var payload = new TradeFillStatusWalPayload(
                         PostingScope,
                         fillId,
-                        DateTimeOffset.UtcNow,
+                        receipt?.AcknowledgedAt ?? DateTimeOffset.UtcNow,
                         null,
-                        ScopeIdentity);
+                        ScopeIdentity,
+                        receipt);
                     var record = await AppendWalAsync(
                             JsonSerializer.Serialize(payload, ExecutionJsonContext.Default.TradeFillStatusWalPayload),
                             PostedRecordType,
@@ -355,6 +388,8 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
 
             _pending.Remove(fillId);
             _walAccepted.Remove(fillId);
+            if (receipt is not null)
+                StageAcknowledgement(receipt);
             try
             {
                 // This is the durable acknowledgement. It is reached only after the consumer's
@@ -365,6 +400,8 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
             {
                 if (!walAcknowledgementPersisted)
                 {
+                    if (receipt is not null && !alreadyStaged)
+                        _stagedAcknowledgements.Remove(receipt.FillId);
                     _pending.Add(fillId, posting);
                     if (wasWalAccepted)
                         _walAccepted.Add(fillId);
@@ -377,7 +414,8 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
                     fillId);
             }
 
-            RememberPosted(fillId);
+            RememberPosted(posting.TradeEvent);
+            await PublishAcknowledgementsAsync().ConfigureAwait(false);
             await CompactSafelyAsync().ConfigureAwait(false);
         }
         finally
@@ -398,7 +436,7 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
         try
         {
             ThrowIfDisposing();
-            if (_posted.Contains(fillId))
+            if (_posted.ContainsKey(fillId))
                 return;
             if (!_pending.TryGetValue(fillId, out var posting))
                 throw new InvalidOperationException($"Fill '{fillId:D}' is not pending and cannot record a failure.");
@@ -514,6 +552,8 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
             await CompactSafelyAsync(force: true).ConfigureAwait(false);
         }
 
+        await PublishAcknowledgementsAsync().ConfigureAwait(false);
+        InvestigationView?.Publish(this);
         _logger.LogInformation(
             "Recovered {PendingCount} pending trade fill(s) for ledger posting scope {PostingScope}",
             _pending.Count,
@@ -540,9 +580,9 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
             throw new InvalidDataException("Trade-fill posting snapshot is invalid.", ex);
         }
 
-        if (snapshot.Version is not LegacySnapshotVersion and not SnapshotVersion)
+        if (snapshot.Version is not LegacySnapshotVersion and not SnapshotVersion and not ReceiptSnapshotVersion)
             throw new InvalidDataException($"Unsupported trade-fill posting snapshot version {snapshot.Version}.");
-        if (snapshot.Version == SnapshotVersion && snapshot.ScopeIdentity is null)
+        if (snapshot.Version >= SnapshotVersion && snapshot.ScopeIdentity is null)
             throw new InvalidDataException("Trade-fill posting snapshot has no durable scope identity state.");
 
         EnsureScopeIdentity(
@@ -557,6 +597,14 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
         _lastAppliedWalSequence = snapshot.AppliedThroughWalSequence;
         _snapshotAppliedThroughWalSequence = snapshot.AppliedThroughWalSequence;
         _nextStoreSequence = snapshot.NextStoreSequence;
+        _receiptFormat = snapshot.Version == ReceiptSnapshotVersion;
+        if (snapshot.Acknowledgements is not null)
+        {
+            if (!_receiptFormat || snapshot.Acknowledgements.Count > MaximumStagedAcknowledgements)
+                throw new InvalidDataException("Invalid acknowledgement snapshot.");
+            foreach (var receipt in snapshot.Acknowledgements)
+                StageAcknowledgement(receipt);
+        }
         foreach (var item in snapshot.Pending)
         {
             if (item is null || item.Posting is null || item.Posting.TradeEvent is null)
@@ -584,8 +632,16 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
                 $"WAL record {record.Sequence}");
             if (payload.TradeEvent.FillId == Guid.Empty)
                 throw new InvalidDataException($"Trade-fill WAL record {record.Sequence} has an empty fill id.");
-            if (_posted.Contains(payload.TradeEvent.FillId))
-                return;
+            if (_posted.Remove(payload.TradeEvent.FillId))
+            {
+                // WAL order is authoritative: a later accepted record must be verified again,
+                // even when a different restart cache limit remembers its earlier completion.
+                // Preserve the durable pending marker and let the journal target compare facts.
+                var retainedOrder = _postedOrder.Where(id => id != payload.TradeEvent.FillId).ToArray();
+                _postedOrder.Clear();
+                foreach (var id in retainedOrder)
+                    _postedOrder.Enqueue(id);
+            }
 
             if (_pending.TryGetValue(payload.TradeEvent.FillId, out var existing))
             {
@@ -622,15 +678,25 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
         {
             if (status.Failure is not null)
                 throw new InvalidDataException($"Trade-fill acknowledgement record {record.Sequence} contains failure data.");
-            if (_posted.Contains(status.FillId))
+            if (_posted.ContainsKey(status.FillId))
                 return;
-            if (!_pending.Remove(status.FillId))
+            if (!_pending.Remove(status.FillId, out var completedPosting))
             {
                 throw new InvalidDataException(
                     $"Trade-fill WAL acknowledgement record {record.Sequence} does not reference a pending fill.");
             }
             _walAccepted.Remove(status.FillId);
-            RememberPosted(status.FillId);
+            if (status.Acknowledgement is { } receipt)
+            {
+                receipt.Validate(ScopeIdentity);
+                var expected = TradeFillAcknowledgement.Create(ScopeIdentity, completedPosting, receipt.AcknowledgedAt, receipt.Components);
+                if (expected.StoreSequence != receipt.StoreSequence || expected.AcceptedAt != receipt.AcceptedAt
+                    || !expected.SameOrigin(receipt) || status.OccurredAtUtc != receipt.AcknowledgedAt)
+                    throw new InvalidDataException("WAL acknowledgement conflicts with accepted fill.");
+                _receiptFormat = true;
+                StageAcknowledgement(receipt);
+            }
+            RememberPosted(completedPosting.TradeEvent);
             return;
         }
 
@@ -652,7 +718,7 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
     private async Task PersistSnapshotAsync(CancellationToken ct)
     {
         var snapshot = new TradeFillPostingSnapshot(
-            SnapshotVersion,
+            _receiptFormat ? ReceiptSnapshotVersion : SnapshotVersion,
             PostingScope,
             _lastAppliedWalSequence,
             _nextStoreSequence,
@@ -662,12 +728,20 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
                     posting,
                     _walAccepted.Contains(posting.TradeEvent.FillId)))
                 .ToArray(),
-            ScopeIdentity);
+            ScopeIdentity,
+            _receiptFormat ? _stagedAcknowledgements.Values.OrderBy(r => r.StoreSequence).ToArray() : null);
         var json = JsonSerializer.Serialize(snapshot, ExecutionJsonContext.Default.TradeFillPostingSnapshot);
         if (_options.SnapshotWriteOverride is { } snapshotWriteOverride)
             await snapshotWriteOverride(json, ct).ConfigureAwait(false);
         else
+        {
             await AtomicFileWriter.WriteAsync(_options.SnapshotPath, json, ct).ConfigureAwait(false);
+            // The watermark below licenses WAL truncation. The snapshot's rename must be durable
+            // first, and the write above only makes that a best effort; a failure here leaves
+            // the watermark, and therefore the WAL records, where they were.
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(
+                Path.GetDirectoryName(_options.SnapshotPath) ?? ".", CancellationToken.None).ConfigureAwait(false);
+        }
         _snapshotAppliedThroughWalSequence = _lastAppliedWalSequence;
     }
 
@@ -715,6 +789,7 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
 
     private async Task DisposeCoreAsync()
     {
+        InvestigationView?.Unpublish(this);
         Task? initializationTask;
         lock (_initializationSync)
         {
@@ -785,9 +860,10 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
         }
     }
 
-    private void RememberPosted(Guid fillId)
+    private void RememberPosted(TradeExecutedEvent tradeEvent)
     {
-        if (!_posted.Add(fillId))
+        var fillId = tradeEvent.FillId;
+        if (!_posted.TryAdd(fillId, tradeEvent))
             return;
         _postedOrder.Enqueue(fillId);
         while (_postedOrder.Count > _options.MaxRememberedPostedFillIds
@@ -837,7 +913,7 @@ public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
 
     private static void EnsureSameEconomics(TradeExecutedEvent retained, TradeExecutedEvent candidate)
     {
-        if (retained != candidate)
+        if (!retained.HasSameEconomics(candidate))
         {
             throw new InvalidOperationException(
                 $"Fill '{candidate.FillId:D}' was replayed with different economic content.");
@@ -863,7 +939,9 @@ internal sealed record TradeFillStatusWalPayload(
     Guid FillId,
     DateTimeOffset OccurredAtUtc,
     string? Failure,
-    TradeFillPostingScopeIdentity? ScopeIdentity = null);
+    TradeFillPostingScopeIdentity? ScopeIdentity = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    TradeFillAcknowledgement? Acknowledgement = null);
 
 internal sealed record TradeFillPostingSnapshot(
     int Version,
@@ -871,7 +949,9 @@ internal sealed record TradeFillPostingSnapshot(
     long AppliedThroughWalSequence,
     long NextStoreSequence,
     IReadOnlyList<TradeFillPostingSnapshotItem> Pending,
-    TradeFillPostingScopeIdentity? ScopeIdentity = null);
+    TradeFillPostingScopeIdentity? ScopeIdentity = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<TradeFillAcknowledgement>? Acknowledgements = null);
 
 internal sealed record TradeFillPostingSnapshotItem(
     PendingTradeFillPosting Posting,

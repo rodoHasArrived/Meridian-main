@@ -1,10 +1,14 @@
 using FluentAssertions;
+using Meridian.Core.Config;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
 using Meridian.Infrastructure.Resilience;
 using Meridian.ProviderSdk;
 using Meridian.Tests.TestHelpers;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Infrastructure.Providers;
 
@@ -107,6 +111,52 @@ public sealed class IBMarketDataClientDiagnosticsTests
 /// </summary>
 public sealed class IBMarketDataClientRuntimeReconnectTests
 {
+    /// <summary>
+    /// The default build simulates streaming and opens no data socket, so the streaming half of
+    /// this check only has a client ID to read in the smoke and vendor builds.
+    /// </summary>
+    [Fact]
+    public async Task DefaultOptions_GiveEveryConnectionItsOwnClientId()
+    {
+        var options = new IBOptions();
+        var publisher = new TestMarketEventPublisher();
+        await using var data = new IBMarketDataClient(
+            publisher, new TradeDataCollector(publisher, null), new MarketDepthCollector(publisher), options: options);
+        await using var brokerage = new IBBrokerageGateway(options, NullLogger<IBBrokerageGateway>.Instance);
+        var factory = new ProviderFactory(new AppConfig(IB: options), Substitute.For<IProviderCredentialResolver>());
+        var backfill = factory.CreateIbBackfillProvider(options).Should().BeOfType<IBHistoricalDataProvider>().Subject;
+        using var dataServices = factory.CreateIbDataServicesConnection();
+
+        brokerage.ConnectionClientId.Should().Be(options.ClientId,
+            "TWS returns open orders only to the client ID that placed them");
+#if IBAPI_SMOKE
+        data.ConnectionClientId.Should().NotBeNull("the smoke build must exercise the live streaming client");
+#endif
+        var clientIds = new[] { brokerage.ConnectionClientId, data.ConnectionClientId, backfill.ConnectionClientId, dataServices.ClientId }
+            .Where(static id => id is not null).ToArray();
+        clientIds.Should().OnlyHaveUniqueItems().And.HaveCount(data.IsSimulation ? 3 : 4);
+    }
+
+    [Fact]
+    public async Task ConfiguredClientIds_ReachEachConnection()
+    {
+        var options = new IBOptions(Host: "10.0.0.5", Port: 4002, ClientIds: new IBClientIdOptions(21, 22, 23, 24));
+        var publisher = new TestMarketEventPublisher();
+        await using var data = new IBMarketDataClient(
+            publisher, new TradeDataCollector(publisher, null), new MarketDepthCollector(publisher), options: options);
+        await using var brokerage = new IBBrokerageGateway(options, NullLogger<IBBrokerageGateway>.Instance);
+        var factory = new ProviderFactory(new AppConfig(IB: options), Substitute.For<IProviderCredentialResolver>());
+        using var dataServices = factory.CreateIbDataServicesConnection();
+
+        brokerage.ConnectionClientId.Should().Be(21);
+        data.ConnectionClientId.Should().Be(data.IsSimulation ? null : 22);
+        factory.CreateIbBackfillProvider(options).Should().BeOfType<IBHistoricalDataProvider>()
+            .Which.ConnectionClientId.Should().Be(23);
+        dataServices.ClientId.Should().Be(24);
+        dataServices.Host.Should().Be("10.0.0.5");
+        dataServices.Port.Should().Be(4002);
+    }
+
     [Fact]
     public async Task RuntimeConnectionLoss_ReplaysEveryLiveSubscriptionInsideReconnectTransaction()
     {
@@ -165,6 +215,142 @@ public sealed class IBMarketDataClientRuntimeReconnectTests
         finally
         {
             requestEvent.RemoveEventHandler(manager, requestHandler);
+            restoredEvent.RemoveEventHandler(manager, restoredHandler);
+        }
+    }
+
+    [Fact]
+    public async Task UnsubscribeMarketDepth_StopsRoutingLateCallbacksForTheCancelledTicker()
+    {
+        var connectionClosed = typeof(EnhancedIBConnectionManager).GetMethod("connectionClosed");
+#if IBAPI_SMOKE
+        connectionClosed.Should().NotBeNull(
+            "EnableIbApiSmoke=true must exercise the IB API runtime callback surface");
+#else
+        if (connectionClosed is null)
+            return;
+#endif
+
+        var publisher = new TestMarketEventPublisher();
+        var depth = new MarketDepthCollector(publisher, requireExplicitSubscription: false);
+        var router = new IBCallbackRouter(depth, new TradeDataCollector(publisher, null), new QuoteCollector(publisher));
+        using var manager = new EnhancedIBConnectionManager(router, enableHeartbeat: false);
+        await manager.ConnectAsync();
+
+        var tickerId = manager.SubscribeMarketDepth(new Meridian.Contracts.Configuration.SymbolConfig("MSFT"));
+        manager.UnsubscribeMarketDepth(tickerId);
+        depth.ResetSymbolStream("MSFT");
+        router.UpdateMktDepth(tickerId, 0, 0, 0, 400.10, 100);
+
+        depth.GetCurrentSnapshot("MSFT").Should().BeNull("TWS can deliver callbacks after cancelMktDepth");
+    }
+
+    [Fact]
+    public async Task RuntimeConnectionLoss_ResetsDepthBooksBeforeReplay()
+    {
+        var connectionClosed = typeof(EnhancedIBConnectionManager).GetMethod("connectionClosed");
+#if IBAPI_SMOKE
+        connectionClosed.Should().NotBeNull(
+            "EnableIbApiSmoke=true must exercise the IB API runtime callback surface");
+#else
+        if (connectionClosed is null)
+            return;
+#endif
+
+        var publisher = new TestMarketEventPublisher();
+        var depth = new MarketDepthCollector(publisher, requireExplicitSubscription: false);
+        var router = new IBCallbackRouter(depth, new TradeDataCollector(publisher, null), new QuoteCollector(publisher));
+        using var manager = new EnhancedIBConnectionManager(router, enableHeartbeat: false);
+        var restored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoredEvent = typeof(EnhancedIBConnectionManager).GetEvent("ConnectionRestored");
+        restoredEvent.Should().NotBeNull();
+        EventHandler restoredHandler = (_, _) => restored.TrySetResult();
+        restoredEvent!.AddEventHandler(manager, restoredHandler);
+
+        try
+        {
+            await manager.ConnectAsync();
+            var tickerId = manager.SubscribeMarketDepth(new Meridian.Contracts.Configuration.SymbolConfig("MSFT"));
+            router.UpdateMktDepth(tickerId, 0, 0, 0, 400.10, 100);
+
+            connectionClosed!.Invoke(manager, null);
+            await restored.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            router.UpdateMktDepth(tickerId, 0, 0, 0, 400.10, 100); // TWS replays the book from position 0
+
+            depth.GetCurrentSnapshot("MSFT")!.Bids.Should().ContainSingle(
+                "the replayed level must replace, not duplicate, the one held before the drop");
+        }
+        finally
+        {
+            restoredEvent.RemoveEventHandler(manager, restoredHandler);
+        }
+    }
+
+    [Fact]
+    public async Task ConnectionLoss_UnregistersTickersAndClearsDepthBooks_UntilReplay()
+    {
+        var connectionClosed = typeof(EnhancedIBConnectionManager).GetMethod("connectionClosed");
+#if IBAPI_SMOKE
+        connectionClosed.Should().NotBeNull(
+            "EnableIbApiSmoke=true must exercise the IB API runtime callback surface");
+#else
+        if (connectionClosed is null)
+            return;
+#endif
+
+        var publisher = new TestMarketEventPublisher();
+        var depth = new MarketDepthCollector(publisher, requireExplicitSubscription: false);
+        var router = new IBCallbackRouter(depth, new TradeDataCollector(publisher, null), new QuoteCollector(publisher));
+        using var manager = new EnhancedIBConnectionManager(router, enableAutoReconnect: false, enableHeartbeat: false);
+        await manager.ConnectAsync();
+        var tickerId = manager.SubscribeMarketDepth(new Meridian.Contracts.Configuration.SymbolConfig("MSFT"));
+        router.UpdateMktDepth(tickerId, 0, 0, 0, 400.10, 100);
+
+        connectionClosed!.Invoke(manager, null);
+        router.UpdateMktDepth(tickerId, 0, 0, 0, 399.00, 50); // a straggler from the dead session
+
+        depth.GetCurrentSnapshot("MSFT").Should().BeNull(
+            "while the link is down the book is cleared, not left frozen, and nothing routes into it");
+    }
+
+    [Fact]
+    public async Task Reconnect_RoutesOnlyRetainedSubscriptions()
+    {
+        var connectionClosed = typeof(EnhancedIBConnectionManager).GetMethod("connectionClosed");
+#if IBAPI_SMOKE
+        connectionClosed.Should().NotBeNull(
+            "EnableIbApiSmoke=true must exercise the IB API runtime callback surface");
+#else
+        if (connectionClosed is null)
+            return;
+#endif
+
+        var publisher = new TestMarketEventPublisher();
+        var depth = new MarketDepthCollector(publisher, requireExplicitSubscription: false);
+        var router = new IBCallbackRouter(depth, new TradeDataCollector(publisher, null), new QuoteCollector(publisher));
+        using var manager = new EnhancedIBConnectionManager(router, enableHeartbeat: false);
+        var restored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoredEvent = typeof(EnhancedIBConnectionManager).GetEvent("ConnectionRestored");
+        restoredEvent.Should().NotBeNull();
+        EventHandler restoredHandler = (_, _) => restored.TrySetResult();
+        restoredEvent!.AddEventHandler(manager, restoredHandler);
+
+        try
+        {
+            await manager.ConnectAsync();
+            var retained = manager.SubscribeMarketDepth(new Meridian.Contracts.Configuration.SymbolConfig("MSFT"));
+            router.RegisterDepthTicker(9_999, "STRAY"); // a registration with no retained subscription
+
+            connectionClosed!.Invoke(manager, null);
+            await restored.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            router.UpdateMktDepth(retained, 0, 0, 0, 400.10, 100);
+            router.UpdateMktDepth(9_999, 0, 0, 0, 10.00, 1);
+
+            depth.GetCurrentSnapshot("MSFT").Should().NotBeNull("the retained subscription is replayed and routes again");
+            depth.GetCurrentSnapshot("STRAY").Should().BeNull("reconnect leaves only retained subscriptions routable");
+        }
+        finally
+        {
             restoredEvent.RemoveEventHandler(manager, restoredHandler);
         }
     }

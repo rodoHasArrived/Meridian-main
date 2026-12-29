@@ -1,9 +1,28 @@
+import {
+  validateBackfillSubmission, backfillRequestError, backfillResultMessage, backfillSucceeded,
+  buildBackfillSubmissionNotice, useBackfillNotices
+} from "./data-screen.backfill-outcome";
+import { buildBackfillLiveProgressState, buildBackfillRemediationQueueState, formatBackfillRange, formatBackfillValue } from "./data-screen.backfill-progress";
+export { buildBackfillLiveProgressState, buildBackfillRemediationQueueState } from "./data-screen.backfill-progress";
+import { isProviderSetUp, resolveProviderStatus, worstProviderStatus, type ListedProviderStatus } from "@/lib/cross-screen-counts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import * as workstationApi from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { openPlaidLink, type PlaidLinkSuccessMetadata } from "@/lib/plaid-link";
+import { providerActions, uniqueProviderRoute, type VerificationTarget } from "./data-screen.provider-actions";
+import { supportsProviderDraft } from "@/lib/provider-credential-scope";
 import { WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
+import { useProviderSetupDraftVerification } from "./data-screen.draft-verification";
+import {
+  ALL_CAPABILITIES,
+  defaultProviderSetupForm,
+  formatProviderCapabilityLabel,
+  PROVIDER_KIND_CATALOG,
+  resolveProviderKindMeta,
+  resolveProviderSetupNextStep
+} from "./data-screen.provider-setup.catalog";
+export { ALL_CAPABILITIES, PROVIDER_KIND_CATALOG } from "./data-screen.provider-setup.catalog";
 import {
   buildProviderReadinessSummaryText,
   credentialToneFromLabel,
@@ -12,7 +31,7 @@ import {
   formatLastGoodProviderResponse,
   formatProviderReasonLabel,
   formatProviderRoutingCapability,
-  formatProviderUtcMinute,
+  formatProviderMinute,
   joinProviderDetailSentences,
   normalizeProviderToken,
   normalizeProviderTrustScore,
@@ -29,6 +48,8 @@ import {
   uniqueStrings,
   verificationToneFromLabel
 } from "@/screens/data-provider-display-view-model";
+import { assessEvidenceStaleness, type ProviderEvidenceStaleness } from "@/screens/data-provider-display-view-model";
+export { PROVIDER_EVIDENCE_STALE_AFTER_MS, type ProviderEvidenceStaleness } from "@/screens/data-provider-display-view-model";
 import {
   buildDataLoadingState,
   buildRouteFocusCardState,
@@ -55,8 +76,10 @@ import type {
 import { buildDataUploadWorkbookReviewState } from "@/screens/data-screen.workbook-review";
 import type {
   BackfillPreviewResult,
+  BackfillProviderAlternative,
+  BackfillSubmissionReceipt,
+  BackfillSubmissionRequest,
   BackfillExecutionHistoryResponse,
-  BackfillProviderProgressSnapshot,
   BackfillProgressResponse,
   BackfillTriggerRequest,
   BackfillTriggerResult,
@@ -72,7 +95,6 @@ import type {
   ProviderConnectionRow,
   ProviderCredentialVerificationResult,
   ProviderReadinessRow,
-  ProviderReadinessStatus,
   ProviderReadinessSummary,
   ProviderKindMeta,
   PlaidInstitution,
@@ -85,6 +107,7 @@ import type {
   ProviderSetupResult
 } from "@/types";
 
+import { formatCount, formatDecimal, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 export {
   DATA_BACKFILL_ROUTE_FOCUS_CARD_ID,
   buildDataLoadingState,
@@ -127,6 +150,7 @@ export interface BackfillFormState {
   symbols: string;
   from: string;
   to: string;
+  resumeFromCheckpoint?: boolean;
 }
 
 export type BackfillPhase = "idle" | "previewing" | "running";
@@ -279,6 +303,7 @@ export interface BackfillRemediationQueueState {
 export interface BackfillTriggerServices {
   preview: (request: BackfillTriggerRequest) => Promise<BackfillPreviewResult>;
   run: (request: BackfillTriggerRequest) => Promise<BackfillTriggerResult>;
+  submit?: (request: BackfillSubmissionRequest) => Promise<BackfillSubmissionReceipt>;
   getProgress: (signal?: AbortSignal) => Promise<BackfillProgressResponse>;
   getExecutions?: (signal?: AbortSignal) => Promise<BackfillExecutionHistoryResponse>;
 }
@@ -288,6 +313,7 @@ export interface ProviderSetupLifecycleServices {
 }
 
 export interface DataOperationsProviderEvidence {
+  canManageCredentials?: boolean;
   providerConnections?: ProviderConnectionRow[] | null;
   providerReadiness?: ProviderReadinessSummary | null;
   providerRoutingConnections?: ProviderRoutingConnection[] | null;
@@ -327,6 +353,7 @@ export interface DataOperationsProviderSectionState extends DataOperationsSectio
   readinessSummary: string;
   statusLabel: string;
   statusTone: "success" | "warning" | "danger";
+  verification: VerificationTarget | null;
   commandActions: DataOperationsProviderCommandActionState[];
   providerOptions: DataOperationsProviderOptionState[];
   summaryCards: DataOperationsProviderSummaryCardState[];
@@ -337,13 +364,6 @@ export interface DataOperationsProviderSectionState extends DataOperationsSectio
   selectedDetail: DataOperationsProviderDetailState | null;
   detailEmptyState: DataOperationsEmptyState | null;
   diagnosticsSummary: string;
-  refreshAction: {
-    label: string;
-    ariaLabel: string;
-    busy: boolean;
-    disabled: boolean;
-    disabledReason: string | null;
-  };
 }
 
 export type DataOperationsProviderStatus = DataProviderRecord["status"] | "Blocked";
@@ -376,6 +396,13 @@ export interface DataOperationsProviderSummaryCardState {
 export interface DataOperationsProviderRow {
   providerId: string;
   provider: string;
+  /**
+   * True for a provider in use: one the Data workspace lists, or one with a saved connection,
+   * a routing connection or a trust snapshot. That is the population the server lists and the
+   * "Providers healthy" count covers. False for a provider known only from the readiness
+   * catalog, or one the server says nobody has set up: it is available, but not in use.
+   */
+  inUse: boolean;
   rowId: string;
   detailPanelId: string;
   status: DataOperationsProviderStatus;
@@ -387,10 +414,19 @@ export interface DataOperationsProviderRow {
   affectedWorkflowsText: string;
   actionLabel: string;
   actionHref: string;
+  /** Reported latency only; "Latency not reported" when the source reports none. Never a timestamp. */
   latencyText: string;
+  /** Reported latency, else the last successful (or last verified) time. Only for surfaces labelled "last good". */
+  latencyOrLastGoodText: string;
   trustScoreText: string;
   signalSourceText: string;
   note: string;
+  /** Why a provider reported healthy is shown as review: its newest evidence is past the staleness threshold. */
+  staleEvidenceReason: string | null;
+  /** Newest timestamped evidence for the provider, or null when none carries a time. */
+  latestEvidenceAt: string | null;
+  /** Whether that newest evidence is past the staleness threshold. */
+  evidenceStale: boolean;
   statusTone: "success" | "warning" | "danger";
   trustFields: DataOperationsDetailField[];
   reasonLabelText: string;
@@ -412,6 +448,7 @@ export interface DataOperationsBackfillRow {
   detailPanelId: string;
   scope: string;
   provider: string;
+  usedFallback: boolean;
   status: DataBackfillRecord["status"];
   rowClassName: DataOperationsStatusRowClassName;
   progress: string;
@@ -437,6 +474,7 @@ export interface DataOperationsBackfillDetailState {
 export interface DataOperationsProviderDetailState {
   id: string;
   providerId: string;
+  qualityProfileProviderId: string;
   title: string;
   subtitle: string;
   description: string;
@@ -450,6 +488,7 @@ export interface DataOperationsProviderDetailState {
   diagnosticsEmptyState: DataOperationsEmptyState | null;
   activeTab: DataOperationsProviderTabId;
   tabs: DataOperationsProviderTabState[];
+  targetDescription: string | null;
   verifyAction: DataOperationsProviderVerifyActionState;
   actionText: string;
   reasonLabelText: string;
@@ -457,7 +496,14 @@ export interface DataOperationsProviderDetailState {
   gateImpactText: string;
 }
 
-export type DataOperationsProviderTabId = "overview" | "credentials" | "diagnostics";
+const providerDetailTabLabels = {
+  overview: "Overview",
+  credentials: "Credentials",
+  diagnostics: "Diagnostics",
+  "quality-rules": "Data quality rules"
+} as const;
+
+export type DataOperationsProviderTabId = keyof typeof providerDetailTabLabels;
 
 export interface DataOperationsProviderTabState {
   id: DataOperationsProviderTabId;
@@ -475,6 +521,7 @@ export interface DataOperationsProviderDiagnosticRow {
 }
 
 export interface DataOperationsProviderVerifyActionState {
+  targetKey?: string | null;
   label: string;
   ariaLabel: string;
   busy: boolean;
@@ -639,98 +686,6 @@ export type DataOperationsStatusRowClassName =
   | "bg-danger/5"
   | "bg-paper/5";
 
-export const PROVIDER_KIND_CATALOG: ProviderKindMeta[] = [
-  {
-    kind: "polygon",
-    label: "Polygon.io",
-    description: "Real-time and historical US equities, options, forex, and crypto.",
-    needsApiKey: true,
-    needsApiSecret: false,
-    needsEndpoint: false,
-    defaultCapabilities: ["streaming", "backfill", "reference"]
-  },
-  {
-    kind: "databento",
-    label: "Databento",
-    description: "High-quality historical bars and tick data across asset classes.",
-    needsApiKey: true,
-    needsApiSecret: false,
-    needsEndpoint: false,
-    defaultCapabilities: ["backfill", "reference"]
-  },
-  {
-    kind: "alpaca",
-    label: "Alpaca",
-    description: "Commission-free US equities broker with market data and paper trading.",
-    needsApiKey: true,
-    needsApiSecret: true,
-    needsEndpoint: false,
-    defaultCapabilities: ["streaming", "backfill", "brokerage"]
-  },
-  {
-    kind: "interactivebrokers",
-    label: "Interactive Brokers",
-    description: "Full-service brokerage with live order routing and market data.",
-    needsApiKey: false,
-    needsApiSecret: false,
-    needsEndpoint: true,
-    defaultCapabilities: ["streaming", "brokerage"]
-  },
-  {
-    kind: "plaid",
-    label: "Plaid",
-    description: "Bank, balance, transaction, identity, and investment account evidence for treasury and reconciliation workflows.",
-    needsApiKey: true,
-    needsApiSecret: true,
-    needsEndpoint: false,
-    defaultCapabilities: ["banking", "identity", "investments"],
-    apiKeyLabel: "Client ID",
-    apiKeyAriaLabel: "Plaid client ID",
-    apiSecretLabel: "Secret",
-    apiSecretAriaLabel: "Plaid secret"
-  },
-  {
-    kind: "yahoo",
-    label: "Yahoo Finance",
-    description: "Free end-of-day historical prices. No API key required.",
-    needsApiKey: false,
-    needsApiSecret: false,
-    needsEndpoint: false,
-    defaultCapabilities: ["backfill"]
-  },
-  {
-    kind: "custom",
-    label: "Custom data connection",
-    description: "Connect a custom or internal data provider using its service URL.",
-    needsApiKey: true,
-    needsApiSecret: false,
-    needsEndpoint: true,
-    defaultCapabilities: []
-  }
-];
-
-export const ALL_CAPABILITIES: Array<{ id: string; label: string; description: string }> = [
-  { id: "streaming", label: "Live streaming", description: "Real-time price ticks and quote updates" },
-  { id: "backfill", label: "Historical backfill", description: "OHLCV bars and tick history" },
-  { id: "reference", label: "Reference data", description: "Security master, identifiers, corporate actions" },
-  { id: "brokerage", label: "Brokerage / order routing", description: "Order submission and fill feed" },
-  { id: "banking", label: "Bank account evidence", description: "Balances, transactions, and bank-link evidence" },
-  { id: "identity", label: "Identity verification", description: "Account-owner identity and verification evidence" },
-  { id: "investments", label: "Investment holdings", description: "Investment account holdings and activity" },
-  { id: "transfers", label: "Sandbox transfers", description: "Sandbox transfer authorization and payment evidence" }
-];
-
-const defaultProviderSetupForm: ProviderSetupFormState = {
-  kind: "yahoo",
-  displayName: "Yahoo Finance",
-  environment: "paper",
-  liveAcknowledged: false,
-  apiKey: "",
-  apiSecret: "",
-  endpoint: "",
-  capabilities: ["backfill"]
-};
-
 // --- Backfill setup defaults ---
 
 export const BACKFILL_PROVIDER_OPTIONS: BackfillProviderOptionState[] = [
@@ -769,6 +724,7 @@ export const BACKFILL_PROVIDER_OPTIONS: BackfillProviderOptionState[] = [
 const defaultBackfillServices: BackfillTriggerServices = {
   preview: (request) => workstationApi.previewBackfill(request),
   run: (request) => workstationApi.triggerBackfill(request),
+  submit: (request) => workstationApi.submitBackfill(request),
   getProgress: (signal) => workstationApi.getBackfillProgress({ signal }),
   getExecutions: (signal) => workstationApi.getBackfillExecutionHistory(100, { signal })
 };
@@ -792,7 +748,7 @@ export const defaultDataUploadTemplateCatalog: DataUploadTemplateCatalog = {
       label: "Trade data",
       description: "Executions or fills that should enter validation before paper or accounting workflows consume them.",
       dataDomain: "Trading",
-      targetWorkflow: "Import -> Validate -> Reconcile -> Approve -> Report",
+      targetWorkflow: "Import → Validate → Reconcile → Approve → Report",
       fileName: "meridian-trade-data-template.csv",
       contentType: "text/csv",
       headerLine: "trade_id,trade_date,account_code,symbol,side,quantity,price,currency,strategy_id,source_system,source_document_id",
@@ -822,7 +778,7 @@ export const defaultDataUploadTemplateCatalog: DataUploadTemplateCatalog = {
       label: "Transaction data",
       description: "Cash, dividend, fee, interest, transfer, or adjustment activity used as retained source evidence.",
       dataDomain: "Transactions",
-      targetWorkflow: "Import -> Validate -> Reconcile -> Approve -> Report",
+      targetWorkflow: "Import → Validate → Reconcile → Approve → Report",
       fileName: "meridian-transaction-data-template.csv",
       contentType: "text/csv",
       headerLine: "transaction_id,effective_date,account_code,transaction_type,amount,currency,security_id,counterparty,source_system,source_document_id",
@@ -851,7 +807,7 @@ export const defaultDataUploadTemplateCatalog: DataUploadTemplateCatalog = {
       label: "Asset information",
       description: "Security Master candidate facts and instrument metadata for operator review.",
       dataDomain: "Security Master",
-      targetWorkflow: "Import -> Validate -> Reconcile -> Approve -> Report",
+      targetWorkflow: "Import → Validate → Reconcile → Approve → Report",
       fileName: "meridian-asset-information-template.csv",
       contentType: "text/csv",
       headerLine: "asset_id,symbol,asset_name,asset_class,issuer,currency,country,maturity_date,coupon_rate,source_system",
@@ -871,7 +827,7 @@ export const defaultDataUploadTemplateCatalog: DataUploadTemplateCatalog = {
         "AST-30001,91282CHT1,US Treasury 4.25 2034,Bond,US Treasury,USD,US,2034-05-15,4.25,Custodian Security Master"
       ],
       validationNotes: [
-        "Asset information uploads are candidate facts and should not override governed Security Master approvals.",
+        "Asset information uploads are candidate facts and should not override Security Master approvals.",
         "Include durable source identifiers so conflicting facts can be traced during review."
       ]
     },
@@ -880,7 +836,7 @@ export const defaultDataUploadTemplateCatalog: DataUploadTemplateCatalog = {
       label: "Entity configuration",
       description: "Fund, vehicle, sleeve, legal entity, or account structure candidates for governance review.",
       dataDomain: "Entity setup",
-      targetWorkflow: "Import -> Validate -> Reconcile -> Approve -> Report",
+      targetWorkflow: "Import → Validate → Reconcile → Approve → Report",
       fileName: "meridian-entity-configuration-template.csv",
       contentType: "text/csv",
       headerLine: "entity_id,entity_name,entity_type,parent_entity_id,base_currency,jurisdiction,ownership_percent,effective_from,source_system",
@@ -956,13 +912,17 @@ export const DATA_BACKFILL_DETAIL_PANEL_ID = "data-backfill-detail-panel";
 export const DATA_EXPORT_DETAIL_PANEL_ID = "data-export-detail-panel";
 export const DATA_PROVIDER_DETAIL_PANEL_ID = "data-provider-detail-panel";
 
+// Matches the sentinel the server writes for providers without latency metrics
+// (src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.DataProviders.cs:128), so fixture and
+// production rows read the same.
+const LATENCY_NOT_REPORTED = "Latency not reported";
+
 export function useDataViewModel(
   data: DataWorkspaceResponse | null,
   pathname: string,
   services: BackfillTriggerServices = defaultBackfillServices,
   providerSetupLifecycle: ProviderSetupLifecycleServices = defaultProviderSetupLifecycle,
-  providerEvidence: DataOperationsProviderEvidence = {},
-  operatorIdentity: string | null = null
+  providerEvidence: DataOperationsProviderEvidence = {}
 ) {
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [selectedProviderTab, setSelectedProviderTab] = useState<DataOperationsProviderTabId>("overview");
@@ -971,6 +931,11 @@ export function useDataViewModel(
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState<BackfillFormState>(defaultBackfillForm);
   const [preview, setPreview] = useState<BackfillPreviewResult | null>(null);
+  const [submission, setSubmission] = useState<BackfillSubmissionReceipt | null>(null);
+  const [scheduleForLater, setScheduleForLater] = useState(false);
+  const [scheduledStart, setScheduledStart] = useState("");
+  const [approvedAlternative, setApprovedAlternative] = useState<(BackfillProviderAlternative & { original: string }) | null>(null);
+  const submissionAttempt = useRef<{ key: string; id: string } | null>(null);
   const [result, setResult] = useState<BackfillTriggerResult | null>(null);
   const [liveProgress, setLiveProgress] = useState<BackfillProgressResponse | null>(null);
   const [remediationHistory, setRemediationHistory] = useState<BackfillExecutionHistoryResponse | null>(null);
@@ -1023,9 +988,14 @@ export function useDataViewModel(
   // Provider setup state
   const [providerSetupOpen, setProviderSetupOpen] = useState(false);
   const [providerForm, setProviderForm] = useState<ProviderSetupFormState>(defaultProviderSetupForm);
+  const providerDraftTest = useProviderSetupDraftVerification();
+  const resetProviderDraftTest = providerDraftTest.reset;
+  const providerSupportsDraft = supportsProviderDraft(providerForm.kind);
   const [providerPhase, setProviderPhase] = useState<ProviderSetupPhase>("idle");
   const [providerSetupResult, setProviderSetupResult] = useState<ProviderSetupResult | null>(null);
   const [providerSetupError, setProviderSetupError] = useState<ApiErrorDisplay | null>(null);
+  const [investmentOnly, setInvestmentOnly] = useState(false);
+  const [plaidConnectionId, setPlaidConnectionId] = useState("");
   const [plaidInstitutionQuery, setPlaidInstitutionQuery] = useState("");
   const [plaidInstitutionResults, setPlaidInstitutionResults] = useState<PlaidInstitution[]>([]);
   const [selectedPlaidInstitutionId, setSelectedPlaidInstitutionId] = useState<string | null>(null);
@@ -1038,7 +1008,7 @@ export function useDataViewModel(
   const providerSetupCommandRevisionRef = useRef(0);
   const plaidInstitutionSearchRevisionRef = useRef(0);
   const plaidLinkTokenRevisionRef = useRef(0);
-  const [providerVerifyProviderId, setProviderVerifyProviderId] = useState<string | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<VerificationTarget | null>(null);
   const [providerVerifyBusy, setProviderVerifyBusy] = useState(false);
   const [providerVerifyResult, setProviderVerifyResult] = useState<ProviderCredentialVerificationResult | null>(null);
   const [providerVerifyError, setProviderVerifyError] = useState<ApiErrorDisplay | null>(null);
@@ -1047,6 +1017,12 @@ export function useDataViewModel(
     () => data?.providers ?? [],
     [data?.providers]
   );
+  const approvedProvider: BackfillProviderOptionState | undefined = useMemo(() => approvedAlternative ? {
+    value: normalizeBackfillProviderValue(approvedAlternative.provider),
+    label: approvedAlternative.displayName,
+    description: `Provider administrator approved this equivalent for ${approvedAlternative.original}.`,
+    badge: "Approved equivalent"
+  } : undefined, [approvedAlternative]);
 
 
   const nextProviderSetupCommandRevision = useCallback(() => {
@@ -1059,25 +1035,27 @@ export function useDataViewModel(
     providerSetupCommandRevisionRef.current === revision
   ), []);
 
+  const invalidateBackfill = backfillLifecycle.invalidate;
+  const invalidateUpload = uploadLifecycle.invalidate;
   useEffect(() => () => {
-    backfillLifecycle.invalidate();
-    uploadLifecycle.invalidate();
+    invalidateBackfill();
+    invalidateUpload();
     providerSetupCommandRevisionRef.current += 1;
     plaidInstitutionSearchRevisionRef.current += 1;
     plaidLinkTokenRevisionRef.current += 1;
     providerVerifyCommandRevisionRef.current += 1;
-  }, [backfillLifecycle.invalidate, uploadLifecycle.invalidate]);
+  }, [invalidateBackfill, invalidateUpload]);
 
   const workstream = useMemo(() => resolveDataWorkstream(pathname), [pathname]);
   const getBackfillExecutions = services.getExecutions;
-  const refreshRemediationHistory = useCallback(async (signal?: AbortSignal) => {
+  const refreshRemediationHistory = useCallback(async (signal?: AbortSignal, background = false) => {
     if (!getBackfillExecutions) {
       return;
     }
 
     const revision = remediationHistoryRevisionRef.current + 1;
     remediationHistoryRevisionRef.current = revision;
-    setRemediationHistoryLoading(true);
+    if (!background) setRemediationHistoryLoading(true);
     setRemediationHistoryError(null);
 
     try {
@@ -1109,6 +1087,27 @@ export function useDataViewModel(
     return () => controller.abort();
   }, [refreshRemediationHistory, workstream]);
 
+  const queuedBackfills = useMemo(
+    () => remediationHistory?.executions.filter((row) => row.submissionEstimate != null) ?? [],
+    [remediationHistory]
+  );
+  const latestSubmission = queuedBackfills.find(row => row.executionId === submission?.executionId);
+  const { notify, submissionNotice } = useBackfillNotices(preview, submission, latestSubmission);
+  const hasOutstandingBackfills = queuedBackfills.some((row) => ["Scheduled", "Queued", "Running", "Throttled"].includes(row.status)) ||
+    (submission !== null && !queuedBackfills.some((row) => row.executionId === submission.executionId));
+  useEffect(() => {
+    if ((workstream !== "backfills" && !submission) || !hasOutstandingBackfills) return;
+    const controller = new AbortController();
+    const refresh = async () => {
+      while (!controller.signal.aborted) {
+        await waitForBackfillProgressPoll(3000, controller.signal);
+        if (!controller.signal.aborted) await refreshRemediationHistory(controller.signal, true);
+      }
+    };
+    void refresh();
+    return () => controller.abort();
+  }, [hasOutstandingBackfills, refreshRemediationHistory, submission, workstream]);
+
   const remediationQueueState = useMemo(
     () => buildBackfillRemediationQueueState(remediationHistory, remediationQueueSort),
     [remediationHistory, remediationQueueSort]
@@ -1123,7 +1122,6 @@ export function useDataViewModel(
     () => resolveSelectedProvider(data?.providers ?? [], selectedProviderId),
     [data, selectedProviderId]
   );
-  const selectedProviderRowId = selectedProvider ? buildProviderRowId(selectedProvider.provider) : selectedProviderId;
   const selectedBackfill = useMemo(
     () => resolveSelectedBackfill(data?.backfills ?? [], selectedBackfillId),
     [data, selectedBackfillId]
@@ -1149,23 +1147,21 @@ export function useDataViewModel(
       selectedExport?.exportId ?? null,
       providerEvidence,
       selectedProviderTab,
-      buildProviderVerifyActionState(
-        providerVerifyBusy,
-        providerVerifyProviderId,
-        providerVerifyResult,
-        providerVerifyError
-      )
+      {
+        ...buildProviderVerifyActionState(providerVerifyBusy, verifyTarget?.providerId ?? null, providerVerifyResult, providerVerifyError),
+        targetKey: verifyTarget?.key ?? null
+      }
     ),
     [
       data,
       providerEvidence,
       providerVerifyBusy,
       providerVerifyError,
-      providerVerifyProviderId,
+      verifyTarget,
       providerVerifyResult,
       selectedBackfill?.jobId,
       selectedExport?.exportId,
-      selectedProviderRowId,
+      selectedProviderId,
       selectedProviderTab,
       workstream
     ]
@@ -1184,9 +1180,10 @@ export function useDataViewModel(
       preview,
       result,
       configuredProviders: configuredBackfillProviders,
+      approvedProvider,
       requestStatus: backfillLifecycle.status
     }),
-    [backfillLifecycle.status, busy, configuredBackfillProviders, error, form, phase, preview, result]
+    [approvedProvider, backfillLifecycle.status, busy, configuredBackfillProviders, error, form, phase, preview, result]
   );
   const previewResultCard = useMemo(
     () => preview ? buildBackfillResultCardState(preview, "preview") : null,
@@ -1230,19 +1227,34 @@ export function useDataViewModel(
   );
 
   const openBackfillDialog = useCallback(() => {
-    backfillLifecycle.invalidate();
+    invalidateBackfill();
     setDialogOpen(true);
     setPreview(null);
     setResult(null);
+    setSubmission(null);
+    setScheduleForLater(false);
+    setScheduledStart("");
     setLiveProgress(null);
     setError(null);
     setBusy(false);
     setPhase("idle");
-  }, [backfillLifecycle.invalidate]);
+  }, [invalidateBackfill]);
+
+  const openSymbolBackfill = useCallback((symbol: string, provider?: string | null) => {
+    openBackfillDialog();
+    setApprovedAlternative(null);
+    const selected = normalizeBackfillProviderValue(provider ?? "");
+    const configured = buildBackfillProviderOptions(selected, configuredBackfillProviders);
+    setForm({
+      ...defaultBackfillForm,
+      symbols: symbol,
+      provider: configured.some(option => option.value === selected) ? selected : ""
+    });
+  }, [configuredBackfillProviders, openBackfillDialog]);
 
   useEffect(() => {
     setForm((current) => {
-      const options = buildBackfillProviderOptions(current.provider, configuredBackfillProviders);
+      const options = buildBackfillProviderOptions(current.provider, configuredBackfillProviders, approvedProvider);
       if (options.length === 0) {
         return current.provider.length > 0 ? { ...current, provider: "" } : current;
       }
@@ -1253,9 +1265,10 @@ export function useDataViewModel(
         return current.provider === matchingOption.value ? current : { ...current, provider: matchingOption.value };
       }
 
-      return { ...current, provider: options[0].value };
+      // Never substitute another provider in an open request.
+      return { ...current, provider: dialogOpen ? "" : options[0].value };
     });
-  }, [configuredBackfillProviders]);
+  }, [approvedProvider, configuredBackfillProviders, dialogOpen]);
 
   const closeBackfillDialog = useCallback(() => {
     if (busy) {
@@ -1265,13 +1278,21 @@ export function useDataViewModel(
     setDialogOpen(false);
   }, [busy]);
 
-  const updateBackfillForm = useCallback((field: keyof BackfillFormState, value: string) => {
+  const updateBackfillForm = useCallback(<Field extends keyof BackfillFormState>(field: Field, value: BackfillFormState[Field]) => {
+    if (field === "provider" && value !== approvedProvider?.value) setApprovedAlternative(null);
     setForm((current) => ({ ...current, [field]: value }));
     setPreview(null);
     setResult(null);
+    setSubmission(null);
     setLiveProgress(null);
     setError(null);
-  }, []);
+  }, [approvedProvider?.value]);
+
+  const selectBackfillAlternative = useCallback((alternative: BackfillProviderAlternative) => {
+    if (!preview) return;
+    updateBackfillForm("provider", normalizeBackfillProviderValue(alternative.provider));
+    setApprovedAlternative({ ...alternative, original: preview.provider });
+  }, [preview, updateBackfillForm]);
 
   const selectUploadTemplate = useCallback((templateId: string) => {
     setSelectedUploadTemplateId(templateId);
@@ -1394,7 +1415,7 @@ export function useDataViewModel(
   ]);
 
   const previewBackfill = useCallback(async () => {
-    const validationError = validateBackfillForm(form, configuredBackfillProviders);
+    const validationError = validateBackfillForm(form, configuredBackfillProviders, approvedProvider);
     if (validationError) {
       setError(buildDataErrorState(validationError));
       return;
@@ -1413,6 +1434,9 @@ export function useDataViewModel(
         backfillLifecycle.markStale(token.version);
         return;
       }
+      if (!matchesBackfillPreview(form, nextPreview)) {
+        throw new Error("The preview must confirm the selected provider, symbols and date range. Review the request and preview again.");
+      }
       token.safeSetState(setPreview, nextPreview);
       backfillLifecycle.succeed(token, { message: "Historical backfill preview completed." });
     } catch (err) {
@@ -1430,10 +1454,10 @@ export function useDataViewModel(
       }
       backfillLifecycle.finish(token);
     }
-  }, [backfillLifecycle.fail, backfillLifecycle.finish, backfillLifecycle.markStale, backfillLifecycle.start, backfillLifecycle.succeed, configuredBackfillProviders, form, services]);
+  }, [approvedProvider, backfillLifecycle, configuredBackfillProviders, form, services]);
 
   const runBackfill = useCallback(async () => {
-    const validationError = validateBackfillForm(form, configuredBackfillProviders);
+    const validationError = validateBackfillForm(form, configuredBackfillProviders, approvedProvider);
     if (validationError) {
       setError(buildDataErrorState(validationError));
       return;
@@ -1444,12 +1468,60 @@ export function useDataViewModel(
       return;
     }
 
-    const token = backfillLifecycle.start({ runningMessage: "Running historical backfill request." });
+    const queuedSubmission = preview.quota && services.submit;
+    if (submission || result) return;
+    if (!matchesBackfillPreview(form, preview)) {
+      setError(buildDataErrorState("Preview the current provider, symbols and date range again."));
+      return;
+    }
+    const reviewed = { ...buildBackfillRequest(form), provider: preview.provider, from: preview.from, to: preview.to };
+
+    const scheduledTime = scheduleForLater ? new Date(`${scheduledStart}Z`).getTime() : null;
+    if (queuedSubmission && scheduledTime !== null && (!Number.isFinite(scheduledTime) || scheduledTime <= Date.now())) {
+      setError(buildDataErrorState("Choose a future UTC start time."));
+      return;
+    }
+
+    const token = backfillLifecycle.start({ busyMode: "drop", runningMessage: queuedSubmission ? "Submitting historical backfill." : "Running historical backfill request." });
     if (!token) return;
     token.safeSetState(setBusy, true);
     token.safeSetState(setPhase, "running");
     token.safeSetState(setError, null);
     token.safeSetState(setLiveProgress, null);
+
+    if (queuedSubmission) {
+      try {
+        const request = {
+          ...reviewed,
+          executionPolicy: scheduledTime === null ? "queued" as const : "scheduled" as const,
+          scheduledAt: scheduledTime === null ? null : new Date(scheduledTime).toISOString(),
+          approvedAlternativeFor: approvedAlternative?.original
+        };
+        const key = JSON.stringify(request);
+        if (submissionAttempt.current?.key !== key) submissionAttempt.current = { key, id: crypto.randomUUID() };
+        const submissionId = submissionAttempt.current.id;
+        const response = await queuedSubmission({ ...request, submissionId });
+        if (!token.isCurrent()) return;
+        const receipt = validateBackfillSubmission(response, submissionId, reviewed.provider);
+        token.safeSetState(setSubmission, receipt);
+        submissionAttempt.current = null;
+        const notice = buildBackfillSubmissionNotice(receipt.status);
+        if (notice.tone === "danger") backfillLifecycle.fail(token, new Error(notice.message), { retry: false });
+        else backfillLifecycle.succeed(token, { message: notice.message });
+        await refreshRemediationHistory(token.signal);
+      } catch (err) {
+        if (!token.isCurrent()) return;
+        const failure = backfillRequestError(err);
+        token.safeSetState(setError, failure);
+        notify(failure.summary, "danger");
+        backfillLifecycle.fail(token, err, { message: failure.summary });
+      } finally {
+        token.safeSetState(setBusy, false);
+        token.safeSetState(setPhase, "idle");
+        backfillLifecycle.finish(token);
+      }
+      return;
+    }
 
     const pollingController = new AbortController();
     const abortPolling = () => pollingController.abort();
@@ -1472,7 +1544,7 @@ export function useDataViewModel(
       }
     };
     try {
-      const runRequest = services.run(buildBackfillRequest(form));
+      const runRequest = services.run(reviewed);
       const pollingTask = pollProgress();
       const nextResult = await runRequest;
       if (!token.isCurrent()) {
@@ -1480,25 +1552,31 @@ export function useDataViewModel(
         return;
       }
       token.safeSetState(setResult, nextResult);
+      const succeeded = backfillSucceeded(nextResult);
+      const accepted = nextResult.httpStatus === 202;
+      const message = backfillResultMessage(nextResult);
+      notify(message, accepted ? "info" : succeeded ? "warning" : "danger");
       pollingController.abort();
       await pollingTask;
-      const finalProgress = await services.getProgress(token.signal).catch(() => null);
-      if (finalProgress && token.isCurrent()) {
-        token.safeSetState(setLiveProgress, finalProgress);
-      }
+      const finalProgress = succeeded ? await services.getProgress(token.signal).catch(() => null) : null;
+      token.safeSetState(setLiveProgress, finalProgress);
       await refreshRemediationHistory(token.signal);
       if (!token.isCurrent()) {
         backfillLifecycle.markStale(token.version);
         return;
       }
-      backfillLifecycle.succeed(token, { message: "Historical backfill run completed." });
+      if (succeeded || accepted) backfillLifecycle.succeed(token, { message });
+      else backfillLifecycle.fail(token, new Error(message), { retry: false });
     } catch (err) {
       if (!token.isCurrent()) {
         backfillLifecycle.markStale(token.version);
         return;
       }
-      token.safeSetState(setError, buildDataErrorState(err, "Backfill run failed."));
-      backfillLifecycle.fail(token, err, { fallback: "Backfill run failed." });
+      const failure = backfillRequestError(err);
+      token.safeSetState(setError, failure);
+      token.safeSetState(setLiveProgress, null);
+      notify(failure.summary, "danger");
+      backfillLifecycle.fail(token, err, { message: failure.summary });
     } finally {
       pollingController.abort();
       token.signal.removeEventListener("abort", abortPolling);
@@ -1508,44 +1586,56 @@ export function useDataViewModel(
       }
       backfillLifecycle.finish(token);
     }
-  }, [backfillLifecycle.fail, backfillLifecycle.finish, backfillLifecycle.markStale, backfillLifecycle.start, backfillLifecycle.succeed, configuredBackfillProviders, form, preview, refreshRemediationHistory, services]);
+  }, [approvedAlternative?.original, approvedProvider, backfillLifecycle, configuredBackfillProviders, form, notify, preview, refreshRemediationHistory, result, scheduleForLater, scheduledStart, services, submission]);
 
-  const resetPlaidInstitutionSearch = useCallback(() => {
-    plaidInstitutionSearchRevisionRef.current += 1;
+  const resetPlaidLink = useCallback(() => {
     plaidLinkTokenRevisionRef.current += 1;
-    setPlaidInstitutionQuery("");
-    setPlaidInstitutionResults([]);
-    setSelectedPlaidInstitutionId(null);
-    setPlaidInstitutionPhase("idle");
-    setPlaidInstitutionError(null);
     setPlaidLinkTokenPhase("idle");
     setPlaidLinkTokenResult(null);
     setPlaidExchangeResult(null);
     setPlaidLinkTokenError(null);
   }, []);
 
+  const resetPlaidInstitutionSearch = useCallback((query = "") => {
+    plaidInstitutionSearchRevisionRef.current += 1;
+    setPlaidInstitutionQuery(query);
+    setPlaidInstitutionResults([]);
+    setSelectedPlaidInstitutionId(null);
+    setPlaidInstitutionPhase("idle");
+    setPlaidInstitutionError(null);
+    resetPlaidLink();
+  }, [resetPlaidLink]);
+
   const openProviderSetup = useCallback(() => {
     nextProviderSetupCommandRevision();
+    resetProviderDraftTest();
     setProviderSetupOpen(true);
     setProviderForm(clearProviderSetupCredentials);
     setProviderSetupResult(null);
     setProviderSetupError(null);
     setProviderPhase("idle");
+    setPlaidConnectionId("");
+    setInvestmentOnly(false);
     resetPlaidInstitutionSearch();
-  }, [nextProviderSetupCommandRevision, resetPlaidInstitutionSearch]);
+  }, [nextProviderSetupCommandRevision, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
   const closeProviderSetup = useCallback(() => {
     if (providerPhase === "submitting") return;
     nextProviderSetupCommandRevision();
+    resetProviderDraftTest();
     setProviderForm(clearProviderSetupCredentials);
     setProviderSetupOpen(false);
     setProviderSetupResult(null);
     setProviderSetupError(null);
     setProviderPhase("idle");
+    setPlaidConnectionId("");
+    setInvestmentOnly(false);
     resetPlaidInstitutionSearch();
-  }, [nextProviderSetupCommandRevision, providerPhase, resetPlaidInstitutionSearch]);
+  }, [nextProviderSetupCommandRevision, providerPhase, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
   const updateProviderForm = useCallback((field: Exclude<keyof ProviderSetupFormState, "capabilities" | "liveAcknowledged">, value: string) => {
+    if (field === "kind" || (providerSupportsDraft && (field === "environment" || field === "apiKey" || field === "apiSecret")))
+      resetProviderDraftTest();
     setProviderForm((current) => {
       if (field === "kind") {
         const meta = PROVIDER_KIND_CATALOG.find((p) => p.kind === value);
@@ -1565,37 +1655,21 @@ export function useDataViewModel(
     });
     setProviderSetupResult(null);
     setProviderSetupError(null);
-    if (field === "kind" && value !== "plaid") {
+    if (field === "kind" || field === "environment") {
+      setPlaidConnectionId("");
+      setInvestmentOnly(false);
       resetPlaidInstitutionSearch();
     }
-  }, [resetPlaidInstitutionSearch]);
-
-  const updatePlaidInstitutionQuery = useCallback((value: string) => {
-    setPlaidInstitutionQuery(value);
-    setSelectedPlaidInstitutionId(null);
-    setPlaidInstitutionError(null);
-    setPlaidLinkTokenPhase("idle");
-    setPlaidLinkTokenResult(null);
-    setPlaidExchangeResult(null);
-    setPlaidLinkTokenError(null);
-    if (value.trim().length < 2) {
-      plaidInstitutionSearchRevisionRef.current += 1;
-      setPlaidInstitutionResults([]);
-      setPlaidInstitutionPhase("idle");
-    }
-  }, []);
+  }, [providerSupportsDraft, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
   const selectPlaidInstitution = useCallback((institutionId: string) => {
     const institution = plaidInstitutionResults.find((item) => item.institutionId === institutionId);
     setSelectedPlaidInstitutionId(institutionId);
-    setPlaidLinkTokenPhase("idle");
-    setPlaidLinkTokenResult(null);
-    setPlaidExchangeResult(null);
-    setPlaidLinkTokenError(null);
+    resetPlaidLink();
     if (institution) {
       setPlaidInstitutionQuery(institution.name);
     }
-  }, [plaidInstitutionResults]);
+  }, [plaidInstitutionResults, resetPlaidLink]);
 
   const searchPlaidInstitutions = useCallback(async () => {
     const query = plaidInstitutionQuery.trim();
@@ -1607,12 +1681,16 @@ export function useDataViewModel(
 
     const revision = plaidInstitutionSearchRevisionRef.current + 1;
     plaidInstitutionSearchRevisionRef.current = revision;
+    resetPlaidLink();
     setPlaidInstitutionPhase("searching");
+    setPlaidInstitutionResults([]);
     setPlaidInstitutionError(null);
     setSelectedPlaidInstitutionId(null);
 
     try {
-      const result = await workstationApi.searchPlaidInstitutions(query);
+      const result = plaidConnectionId
+        ? await workstationApi.searchPlaidInstitutions(query, { connectionId: plaidConnectionId, ...(investmentOnly && { investmentOnly }) })
+        : await workstationApi.searchPlaidInstitutions(query);
       if (plaidInstitutionSearchRevisionRef.current !== revision) {
         return;
       }
@@ -1631,12 +1709,23 @@ export function useDataViewModel(
       ));
       setPlaidInstitutionPhase("error");
     }
-  }, [plaidInstitutionQuery]);
+  }, [plaidConnectionId, plaidInstitutionQuery, resetPlaidLink, investmentOnly]);
 
+  const plaidConnections = (providerEvidence.providerRoutingConnections ?? []).filter(connection =>
+    connection.enabled && connection.tenantId && connection.providerFamilyId.toLowerCase() === "plaid");
+  const savedEnvironment = plaidConnectionId
+    ? plaidConnections.find(connection => connection.connectionId === plaidConnectionId)?.credentialEnvironment ?? "unknown"
+    : undefined;
   const createPlaidLinkToken = useCallback(async () => {
+    const access = plaidLinkAccess(providerForm, savedEnvironment);
+    if (access.blocked) {
+      setPlaidLinkTokenError(buildDataErrorState(access.blocked));
+      setPlaidLinkTokenPhase("error");
+      return;
+    }
     const selectedInstitution = plaidInstitutionResults.find((item) => item.institutionId === selectedPlaidInstitutionId);
     if (!selectedInstitution) {
-      setPlaidLinkTokenError(buildDataErrorState("Select a supported financial institution before opening the secure bank connection."));
+      setPlaidLinkTokenError(buildDataErrorState("Select a supported financial institution before opening Plaid Link."));
       setPlaidLinkTokenPhase("error");
       return;
     }
@@ -1650,11 +1739,12 @@ export function useDataViewModel(
 
     try {
       const result = await workstationApi.createPlaidLinkToken({
-        ...(operatorIdentity ? { userId: operatorIdentity } : {}),
+        ...(plaidConnectionId && { connectionId: plaidConnectionId }),
+        // No userId: the link-token route uses the authenticated session actor.
         clientName: "Meridian",
         language: "en",
         countryCodes: ["US"],
-        products: ["Transactions", "Auth", "Identity", "Investments"],
+        products: investmentOnly ? ["Investments"] : ["Transactions", "Auth", "Identity"],
         institutionId: selectedInstitution.institutionId,
         institutionName: selectedInstitution.name
       });
@@ -1662,6 +1752,14 @@ export function useDataViewModel(
         return;
       }
 
+      const reported = plaidEnvironment(result?.environment);
+      if (reported !== access.expected || !reported) {
+        setPlaidLinkTokenError(buildDataErrorState(
+          `Plaid Link stayed closed. The host reported ${reported ?? "an unknown environment"}. Check the saved credentials for ${access.expected}.`
+        ));
+        setPlaidLinkTokenPhase("error");
+        return;
+      }
       setPlaidLinkTokenResult(result);
       setPlaidLinkTokenPhase("opening");
 
@@ -1672,11 +1770,12 @@ export function useDataViewModel(
 
       setPlaidLinkTokenPhase("exchanging");
       const exchangeResult = await workstationApi.exchangePlaidPublicToken({
+        ...(plaidConnectionId && { connectionId: plaidConnectionId }),
         publicToken: linkResult.publicToken,
         institutionId: linkResult.metadata.institution?.institution_id ?? selectedInstitution.institutionId,
         institutionName: linkResult.metadata.institution?.name ?? selectedInstitution.name,
-        accounts: buildPlaidAccountLinkRequests(linkResult.metadata),
-        ...(operatorIdentity ? { requestedBy: operatorIdentity } : {})
+        accounts: buildPlaidAccountLinkRequests(linkResult.metadata)
+        // No requestedBy: the exchange route uses the authenticated session actor.
       });
       if (plaidLinkTokenRevisionRef.current !== revision) {
         return;
@@ -1693,11 +1792,11 @@ export function useDataViewModel(
       setPlaidExchangeResult(null);
       setPlaidLinkTokenError(buildDataErrorState(
         err,
-        "Secure bank connection could not be prepared. Confirm Plaid sandbox credentials are configured."
+        "Check the selected Plaid connection and its credentials. If Link already finished, review the item list before trying again."
       ));
       setPlaidLinkTokenPhase("error");
     }
-  }, [operatorIdentity, plaidInstitutionResults, selectedPlaidInstitutionId]);
+  }, [plaidConnectionId, savedEnvironment, plaidInstitutionResults, providerForm, selectedPlaidInstitutionId, investmentOnly]);
 
   function buildPlaidAccountLinkRequests(metadata: PlaidLinkSuccessMetadata) {
     return (metadata.accounts ?? []).map((account) => ({
@@ -1714,10 +1813,13 @@ export function useDataViewModel(
   }
 
   const setProviderLiveAcknowledged = useCallback((value: boolean) => {
+    if (providerForm.kind === "plaid" && (plaidLinkTokenPhase === "creating" || plaidLinkTokenPhase === "opening")) {
+      resetPlaidLink();
+    }
     setProviderForm((current) => ({ ...current, liveAcknowledged: value }));
     setProviderSetupResult(null);
     setProviderSetupError(null);
-  }, []);
+  }, [plaidLinkTokenPhase, providerForm.kind, resetPlaidLink]);
 
   const toggleProviderCapability = useCallback((capId: string) => {
     setProviderForm((current) => {
@@ -1791,20 +1893,22 @@ export function useDataViewModel(
   ), []);
 
   const verifySelectedProvider = useCallback(async () => {
-    const providerId = presentation.providerSection.selectedDetail?.providerId;
-    if (!providerId) {
-      setProviderVerifyError(buildDataErrorState("Select a provider before running verification."));
-      return;
-    }
-
+    const target = presentation.providerSection.verification;
+    if (!target || presentation.providerSection.selectedDetail?.verifyAction.disabled) return;
     const commandRevision = nextProviderVerifyCommandRevision();
-    setProviderVerifyProviderId(providerId);
+    setVerifyTarget(target);
     setProviderVerifyBusy(true);
     setProviderVerifyResult(null);
     setProviderVerifyError(null);
 
     try {
-      const response = await workstationApi.verifyProviderConnection(providerId);
+      const response = await workstationApi.verifyProviderConnection(target.providerId, {
+        connectionId: target.connectionId, allowDevelopmentFallback: false
+      });
+      if (response.providerId.toLowerCase() !== target.providerId.toLowerCase() ||
+          (response.externalAccountId && response.externalAccountId !== target.externalAccountId)) {
+        throw new Error("Verification did not match the selected provider and account.");
+      }
       if (!isCurrentProviderVerifyCommand(commandRevision)) {
         return;
       }
@@ -1827,7 +1931,7 @@ export function useDataViewModel(
         setProviderVerifyBusy(false);
       }
     }
-  }, [isCurrentProviderVerifyCommand, nextProviderVerifyCommandRevision, providerEvidence, presentation.providerSection.selectedDetail?.providerId]);
+  }, [isCurrentProviderVerifyCommand, nextProviderVerifyCommandRevision, providerEvidence, presentation.providerSection]);
 
   const providerSetupDialogState = useMemo(
     () => buildProviderSetupDialogState(
@@ -1836,6 +1940,8 @@ export function useDataViewModel(
       providerSetupResult,
       buildPlaidInstitutionSearchState({
         form: providerForm,
+        connectionEnvironment: savedEnvironment,
+        investmentOnly,
         query: plaidInstitutionQuery,
         phase: plaidInstitutionPhase,
         results: plaidInstitutionResults,
@@ -1848,6 +1954,8 @@ export function useDataViewModel(
       })
     ),
     [
+      savedEnvironment,
+      investmentOnly,
       plaidInstitutionError,
       plaidInstitutionPhase,
       plaidInstitutionQuery,
@@ -1868,7 +1976,7 @@ export function useDataViewModel(
     loadingState,
     selectedProvider,
     selectedProviderId,
-    selectedProviderRowId,
+    selectedProviderRowId: presentation.providerSection.selectedRowId,
     selectProvider: setSelectedProviderId,
     selectedProviderTab,
     selectProviderTab: setSelectedProviderTab,
@@ -1899,15 +2007,26 @@ export function useDataViewModel(
     workbookRequestStatus: workbookLifecycle.status,
     dialogOpen,
     openBackfillDialog,
+    openSymbolBackfill,
+    submissionNotice,
+    latestSubmission,
     closeBackfillDialog,
     form,
     updateBackfillForm,
+    selectBackfillAlternative,
+    submission,
+    scheduleForLater,
+    setScheduleForLater,
+    scheduledStart,
+    setScheduledStart,
+    queuedBackfills,
     preview,
     previewResultCard,
     result,
     runResultCard,
     liveProgressState,
     remediationQueueState,
+    retainedBackfillHistory: remediationHistory,
     remediationHistoryLoading,
     remediationHistoryError,
     remediationQueueSort,
@@ -1923,9 +2042,23 @@ export function useDataViewModel(
     openProviderSetup,
     closeProviderSetup,
     providerForm,
+    providerDraftTest,
     updateProviderForm,
+    plaidConnectionId,
+    plaidConnections,
+    investmentOnly,
+    selectInvestmentOnly: (selected: boolean) => {
+      resetPlaidInstitutionSearch();
+      setInvestmentOnly(selected && !!plaidConnectionId);
+    },
+    selectPlaidConnection: (id: string) => {
+      resetPlaidInstitutionSearch();
+      setProviderForm(current => ({ ...current, liveAcknowledged: false }));
+      setInvestmentOnly(false);
+      setPlaidConnectionId(id);
+    },
     plaidInstitutionQuery,
-    updatePlaidInstitutionQuery,
+    updatePlaidInstitutionQuery: resetPlaidInstitutionSearch,
     searchPlaidInstitutions,
     selectPlaidInstitution,
     createPlaidLinkToken,
@@ -2080,7 +2213,7 @@ export function buildDataUploadPanelState(
       : error
         ? error.summary
         : preview
-          ? `${preview.parsedRowCount.toLocaleString()} rows parsed from ${preview.fileName}. ${preview.nextAction}`
+          ? `${formatCount(preview.parsedRowCount)} rows parsed from ${preview.fileName}. ${preview.nextAction}`
           : selectedTemplate
             ? `${selectedTemplate.label} accepts ${resolvedCatalog.acceptedFileExtensions.join(", ")} files up to ${formatDataUploadFileSize(resolvedCatalog.maxFileBytes)}.`
             : "No upload templates are available.",
@@ -2206,29 +2339,24 @@ export function buildProviderSection(
   const records = buildProviderCenterRecords(providers, evidence);
   const selectedRecord = resolveSelectedProviderCenterRecord(records, selectedProviderId);
   const selectedRowId = selectedRecord ? buildProviderCenterRowId(selectedRecord) : null;
-  const rows = records.map((record) => buildProviderRow(record, selectedRowId));
-  const selectedDetail = buildSelectedProviderDetail(records, selectedRowId, selectedTab, verifyAction);
-  const blockedCount = rows.filter((row) => row.status === "Blocked").length;
-  const degradedCount = rows.filter((row) => row.status === "Degraded").length;
-  const reviewCount = rows.filter((row) => row.statusTone === "warning").length;
-  const readyCount = rows.filter((row) => row.statusTone === "success").length;
+  const actions = providerActions(selectedRecord, evidence);
+  const rows = records.map(record => {
+    const row = buildProviderRow(record, selectedRowId);
+    const destination = record === selectedRecord ? actions : providerActions(record, evidence);
+    return { ...row, actionHref: destination.href ?? WORKSTATION_ROUTE_CATALOG.dataProviders };
+  });
+  const currentAction = verifyAction.targetKey && verifyAction.targetKey !== actions.verification?.key
+    ? buildProviderVerifyActionState(false, null, null, null) : verifyAction;
+  const selectedDetail = selectedRecord ? buildSelectedProviderDetail(records, selectedRowId, selectedTab, currentAction, actions.target) : null;
+  if (selectedDetail && actions.verifyReason) {
+    selectedDetail.verifyAction = {
+      ...buildProviderVerifyActionState(false, null, null, null), disabled: true,
+      disabledReason: actions.verifyReason, statusLabel: actions.verifyReason,
+      ariaLabel: `Verify credentials for ${selectedDetail.title} (unavailable)`
+    };
+  }
+  const { blockedCount, degradedCount, reviewCount, readyCount, statusLabel, statusTone } = summarizeProviderRows(rows);
   const verifiedCount = rows.filter((row) => row.credentialText === "Verified" || row.credentialText === "Not required").length;
-  const statusLabel = rows.length === 0
-    ? "No providers"
-    : blockedCount > 0
-      ? `${blockedCount} blocked`
-      : degradedCount > 0
-        ? `${degradedCount} degraded`
-        : reviewCount > 0
-          ? `${reviewCount} need review`
-        : "Continuity ready";
-  const statusTone = rows.length === 0
-    ? "warning"
-    : blockedCount > 0 || degradedCount > 0
-      ? "danger"
-      : reviewCount > 0
-        ? "warning"
-        : "success";
 
   return {
     title: "Provider Management",
@@ -2242,6 +2370,7 @@ export function buildProviderSection(
     }),
     statusLabel,
     statusTone,
+    verification: actions.verification,
     commandActions: [
       {
         id: "add",
@@ -2253,34 +2382,35 @@ export function buildProviderSection(
         disabledReason: null,
         busy: false
       },
-      {
-        id: "refresh",
-        label: evidence.providerRoutingRefreshing ? "Refreshing..." : "Refresh Status",
-        ariaLabel: evidence.providerRoutingRefreshing ? "Provider status refresh in progress" : "Refresh provider status and routing evidence",
+      // The header Refresh re-reads provider status; a local control appears only while that evidence is missing.
+      ...(evidence.onProviderRoutingRefresh && evidence.providerConnections == null ? [{
+        id: "refresh" as const,
+        label: evidence.providerRoutingRefreshing ? "Retrying..." : "Retry",
+        ariaLabel: evidence.providerRoutingRefreshing ? "Provider status reload in progress" : "Retry loading provider status and routing evidence",
         href: null,
-        variant: "outline",
+        variant: "outline" as const,
         disabled: Boolean(evidence.providerRoutingRefreshing),
-        disabledReason: evidence.providerRoutingRefreshing ? "Provider routing refresh is already in progress." : null,
+        disabledReason: evidence.providerRoutingRefreshing ? "Provider status is already reloading." : null,
         busy: Boolean(evidence.providerRoutingRefreshing)
-      },
+      }] : []),
       {
         id: "diagnostics",
-        label: "Run Diagnostics",
-        ariaLabel: selectedDetail ? `Run diagnostics for ${selectedDetail.title}` : "Run diagnostics for the selected provider",
+        label: "View diagnostics",
+        ariaLabel: selectedDetail ? `View diagnostics for ${selectedDetail.title}` : "View diagnostics for the selected provider",
         href: null,
         variant: "outline",
         disabled: !selectedDetail,
-        disabledReason: selectedDetail ? null : "Select a provider before running diagnostics.",
-        busy: verifyAction.busy
+        disabledReason: selectedDetail ? null : "Select a provider before viewing diagnostics.",
+        busy: false
       },
       {
         id: "settings",
         label: "Open Settings",
-        ariaLabel: "Open provider settings and credential management",
-        href: WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup,
+        ariaLabel: selectedDetail ? `Open Settings for ${selectedDetail.title}` : "Open provider settings",
+        href: actions.href,
         variant: "outline",
-        disabled: false,
-        disabledReason: null,
+        disabled: !actions.href,
+        disabledReason: actions.settingsReason,
         busy: false
       }
     ],
@@ -2305,14 +2435,7 @@ export function buildProviderSection(
       : null,
     diagnosticsSummary: selectedDetail
       ? selectedDetail.diagnostics.map((item) => `${item.label}: ${item.statusLabel}`).join("; ")
-      : "Select a provider before running diagnostics.",
-    refreshAction: {
-      label: evidence.providerRoutingRefreshing ? "Refreshing..." : "Refresh Status",
-      ariaLabel: evidence.providerRoutingRefreshing ? "Provider status refresh in progress" : "Refresh provider status and routing evidence",
-      busy: Boolean(evidence.providerRoutingRefreshing),
-      disabled: Boolean(evidence.providerRoutingRefreshing),
-      disabledReason: evidence.providerRoutingRefreshing ? "Provider routing refresh is already in progress." : null
-    },
+      : "Select a provider before viewing diagnostics.",
     emptyState: {
       title: "No providers configured",
       description: "Add a provider before relying on live quotes, historical backfill, brokerage, Security Master, or export data."
@@ -2320,9 +2443,51 @@ export function buildProviderSection(
   };
 }
 
+/** The posture of a set of provider rows: counts per status and the one-line label. */
+export function summarizeProviderRows(rows: readonly DataOperationsProviderRow[]) {
+  const blockedCount = rows.filter((row) => row.status === "Blocked").length;
+  const degradedCount = rows.filter((row) => row.status === "Degraded").length;
+  const reviewCount = rows.filter((row) => row.statusTone === "warning").length;
+  const readyCount = rows.filter((row) => row.statusTone === "success").length;
+  const statusLabel = rows.length === 0
+    ? "No providers"
+    : blockedCount > 0
+      ? `${blockedCount} blocked`
+      : degradedCount > 0
+        ? `${degradedCount} degraded`
+        : reviewCount > 0
+          ? `${reviewCount} need review`
+        : "Continuity ready";
+  const statusTone: "success" | "warning" | "danger" = rows.length === 0
+    ? "warning"
+    : blockedCount > 0 || degradedCount > 0
+      ? "danger"
+      : reviewCount > 0
+        ? "warning"
+        : "success";
+  return { blockedCount, degradedCount, reviewCount, readyCount, statusLabel, statusTone };
+}
+
+/**
+ * The providers in use, each with the status the page shows. The overview's health cards and the
+ * "Providers healthy" figure both read this list, so the figure is a count of the cards beneath
+ * it. Providers that are only available to set up are not in it.
+ */
+export function selectProvidersInUse(rows: readonly DataOperationsProviderRow[]): DataOperationsProviderRow[] {
+  return rows.filter((row) => row.inUse);
+}
+
+/** The provider's evidence times (last response, verification, readiness evidence) judged for staleness. */
+export function assessProviderEvidenceStaleness(record: DataOperationsProviderCenterRecord, now: number = Date.now()): ProviderEvidenceStaleness {
+  const connection = resolveProviderConnection(record);
+  return assessEvidenceStaleness([connection?.lastSuccessfulAt, connection?.lastVerifiedAt,
+    ...(record.readiness?.evidence ?? []).map((item) => item.observedAt)], now);
+}
+
 export function buildProviderRow(
   provider: DataProviderRecord | DataOperationsProviderCenterRecord,
-  selectedProviderId: string | null = null
+  selectedProviderId: string | null = null,
+  now: number = Date.now()
 ): DataOperationsProviderRow {
   const record = isProviderCenterRecord(provider) ? provider : buildProviderCenterRecordFromWorkspace(provider);
   const rowId = buildProviderCenterRowId(record);
@@ -2331,7 +2496,11 @@ export function buildProviderRow(
   const readiness = record.readiness;
   const trust = record.trustSnapshot;
   const bindings = record.bindings;
-  const latencyText = formatProviderValue(providerRecord?.latency, connection ? formatLastGoodProviderResponse(connection) : "Latency not reported");
+  const providerLatency = formatProviderValue(providerRecord?.latency, "");
+  const reportedLatency = providerLatency === LATENCY_NOT_REPORTED ? "" : providerLatency;
+  const latencyText = reportedLatency || LATENCY_NOT_REPORTED;
+  const latencyOrLastGoodText = reportedLatency
+    || (connection ? formatLastGoodProviderResponse(connection) : LATENCY_NOT_REPORTED);
   const trustScoreText = trust
     ? `${normalizeProviderTrustScore(trust.score)}% · ${trust.healthStatus}`
     : readiness?.degradationScore !== null && readiness?.degradationScore !== undefined
@@ -2345,8 +2514,12 @@ export function buildProviderRow(
   const reasonCodeText = readiness
     ? `READINESS_${readiness.status.toUpperCase()}`
     : formatProviderValue(providerRecord?.reasonCode, record.routingConnection?.productionReady === false ? "CERTIFICATION_PENDING" : "Reason code not reported");
-  const reasonLabelText = formatProviderReasonLabel(reasonCodeText);
-  const recommendedActionText = readiness?.recommendedAction
+  // A provider reported healthy on evidence past the staleness threshold is capped at review.
+  const reportedStatus = resolveProviderDisplayStatus(record);
+  const staleness = assessProviderEvidenceStaleness(record, now);
+  const cappedByStaleEvidence = reportedStatus === "Healthy" && staleness.stale;
+  const reasonLabelText = cappedByStaleEvidence ? "Evidence is stale" : formatProviderReasonLabel(reasonCodeText);
+  const recommendedActionText = cappedByStaleEvidence ? `${staleness.reason} Run verification to refresh it.` : readiness?.recommendedAction
     ?? (record.routingConnection
       ? providerRoutingRecommendedAction(record.routingConnection, trust, bindings, record.routingConnection.enabled)
       : connection
@@ -2356,7 +2529,7 @@ export function buildProviderRow(
     ? `Impacts ${readiness.affectedWorkflows.join(", ")}.`
     : formatProviderValue(providerRecord?.gateImpact, providerGateImpactText(record.routingConnection, trust));
   const selected = rowId === selectedProviderId;
-  const status = resolveProviderDisplayStatus(record);
+  const status: DataOperationsProviderStatus = cappedByStaleEvidence ? "Warning" : reportedStatus;
   const statusTone = resolveProviderStatusTone(status);
   const credentialText = connection ? providerCredentialLabel(connection.credentialState) : "Not reported";
   const verificationText = connection ? providerVerificationLabel(connection.verificationState) : providerRoutingVerificationLabel(record.routingConnection, trust);
@@ -2368,6 +2541,10 @@ export function buildProviderRow(
   return {
     providerId: record.providerId,
     provider: record.displayName,
+    inUse: Boolean(record.routingConnection || trust || (providerRecord && !isProviderSetUp(providerRecord)
+      // Credentials saved since the list was read put the provider in use.
+      ? record.connection && record.connection.credentialState !== "Missing"
+      : providerRecord || record.connection)),
     rowId,
     detailPanelId: DATA_PROVIDER_DETAIL_PANEL_ID,
     status,
@@ -2380,9 +2557,13 @@ export function buildProviderRow(
     actionLabel: primaryAction?.label ?? (connection?.providerId === "alpaca" ? "Manage Alpaca" : "View Details"),
     actionHref: primaryAction?.target ?? connection?.actionHref ?? readiness?.actionHref ?? `/settings#provider-${record.providerId}-connection`,
     latencyText,
+    latencyOrLastGoodText,
     trustScoreText,
     signalSourceText,
     note: recommendedActionText ?? providerRecord?.note ?? "No operator action reported",
+    staleEvidenceReason: cappedByStaleEvidence ? staleness.reason : null,
+    latestEvidenceAt: staleness.latestEvidenceAt,
+    evidenceStale: staleness.stale,
     statusTone,
     trustFields: [
       {
@@ -2419,7 +2600,7 @@ export function buildProviderRow(
       providerRecord?.note ?? recommendedActionText,
       `Credential ${credentialText}`,
       `Verification ${verificationText}`,
-      `Latency ${latencyText}`,
+      latencyText === LATENCY_NOT_REPORTED ? LATENCY_NOT_REPORTED : `Latency ${latencyText}`,
       `Trust score ${trustScoreText}`,
       `Gate impact ${gateImpactText}`,
       `Recommended action ${recommendedActionText}`
@@ -2435,7 +2616,8 @@ export function buildSelectedProviderDetail(
   providers: DataProviderRecord[] | DataOperationsProviderCenterRecord[],
   selectedProviderId: string | null,
   selectedTab: DataOperationsProviderTabId = "overview",
-  verifyAction: DataOperationsProviderVerifyActionState = buildProviderVerifyActionState(false, null, null, null)
+  verifyAction: DataOperationsProviderVerifyActionState = buildProviderVerifyActionState(false, null, null, null),
+  target: VerificationTarget | null = null
 ): DataOperationsProviderDetailState | null {
   const records = providers.length > 0 && isProviderCenterRecord(providers[0])
     ? providers as DataOperationsProviderCenterRecord[]
@@ -2449,12 +2631,16 @@ export function buildSelectedProviderDetail(
   const rowId = buildProviderCenterRowId(selected);
   const row = buildProviderRow(selected, rowId);
   const overviewFields = buildProviderOverviewFields(selected, row);
-  const credentialFields = buildProviderCredentialFieldsForDetail(selected, row);
+  const credentialFields = buildProviderCredentialFieldsForDetail(selected, row, target);
   const diagnostics = buildProviderDiagnostics(selected);
 
   return {
     id: DATA_PROVIDER_DETAIL_PANEL_ID,
     providerId: selected.providerId,
+    qualityProfileProviderId: selected.workspaceProvider?.routingSummary?.providerFamilyId ??
+      (selected.routingConnection?.connectionId === selected.providerId
+        ? selected.routingConnection.providerFamilyId
+        : selected.providerId),
     title: selected.displayName,
     subtitle: row.capability,
     description: joinProviderDetailSentences(row.note, row.gateImpactText),
@@ -2467,17 +2653,20 @@ export function buildSelectedProviderDetail(
     diagnostics,
     diagnosticsEmptyState: buildProviderDiagnosticsEmptyState(selected),
     activeTab: selectedTab,
-    tabs: (["overview", "credentials", "diagnostics"] satisfies DataOperationsProviderTabId[]).map((tab) => ({
+    tabs: (Object.keys(providerDetailTabLabels) as DataOperationsProviderTabId[]).map((tab) => ({
       id: tab,
-      label: tab === "overview" ? "Overview" : tab === "credentials" ? "Credentials" : "Diagnostics",
+      label: providerDetailTabLabels[tab],
       selected: selectedTab === tab,
       ariaControls: `${DATA_PROVIDER_DETAIL_PANEL_ID}-${tab}`
     })),
-    verifyAction: resolveProviderConnection(selected) ? verifyAction : {
+    targetDescription: target
+      ? `Connection ${target.connectionId} · Account ${target.externalAccountId} · Environment ${target.environment}`
+      : null,
+    verifyAction: resolveProviderConnection(selected) || selected.routingConnection ? verifyAction : {
       ...verifyAction,
       disabled: true,
       disabledReason: "This provider row does not have a credential connection record yet.",
-      ariaLabel: `Provider verification unavailable for ${selected.displayName}`
+      ariaLabel: `Verify credentials for ${selected.displayName} (unavailable)`
     },
     actionText: row.recommendedActionText,
     reasonLabelText: row.reasonLabelText,
@@ -2501,6 +2690,8 @@ function isProviderCenterRecord(value: unknown): value is DataOperationsProvider
   return Boolean(value && typeof value === "object" && "providerId" in value && "displayName" in value && "workspaceProvider" in value);
 }
 
+function providerIdentity(value: string): string { return value.trim().toLowerCase(); }
+
 function buildProviderCenterRecords(
   providers: DataProviderRecord[],
   evidence: DataOperationsProviderEvidence
@@ -2517,31 +2708,29 @@ function buildProviderCenterRecords(
   const workspaceByProviderId = new Map(
     providers
       .filter((provider) => Boolean(provider.providerId))
-      .map((provider) => [normalizeProviderToken(provider.providerId ?? ""), provider] as const)
+      .map((provider) => [providerIdentity(provider.providerId ?? ""), provider] as const)
   );
   const connectionByProviderId = new Map(
-    providerConnections.map((connection) => [normalizeProviderToken(connection.providerId), connection] as const)
+    providerConnections.map((connection) => [providerIdentity(connection.providerId), connection] as const)
   );
 
   const records = readinessRows.map((readiness) => {
-    const readinessKey = normalizeProviderToken(readiness.providerId);
+    const readinessKey = providerIdentity(readiness.providerId);
     matchedReadiness.add(readinessKey);
     const connection = connectionByProviderId.get(readinessKey) ?? null;
     if (connection) {
-      matchedConnections.add(normalizeProviderToken(connection.providerId));
+      matchedConnections.add(providerIdentity(connection.providerId));
     }
 
     const workspaceProvider = workspaceByProviderId.get(readinessKey)
       ?? (connection ? findWorkspaceProviderForConnection(connection, providers) : findWorkspaceProviderForReadiness(readiness, providers));
     if (workspaceProvider) {
-      matchedWorkspace.add(normalizeProviderToken(workspaceProvider.providerId ?? workspaceProvider.provider));
+      matchedWorkspace.add(providerIdentity(workspaceProvider.providerId ?? workspaceProvider.provider));
     }
 
-    const routingConnection = connection
-      ? findRoutingConnectionForProviderConnection(connection, routingConnections)
-      : findRoutingConnectionForReadiness(readiness, routingConnections);
+    const routingConnection = uniqueProviderRoute(readiness.providerId, routingConnections);
     if (routingConnection) {
-      matchedRouting.add(normalizeProviderToken(routingConnection.connectionId));
+      matchedRouting.add(providerIdentity(routingConnection.connectionId));
     }
 
     return buildProviderCenterRecord({
@@ -2557,7 +2746,7 @@ function buildProviderCenterRecords(
   });
 
   for (const connection of providerConnections) {
-    const connectionKey = normalizeProviderToken(connection.providerId);
+    const connectionKey = providerIdentity(connection.providerId);
     if (matchedConnections.has(connectionKey) || matchedReadiness.has(connectionKey)) {
       continue;
     }
@@ -2565,12 +2754,12 @@ function buildProviderCenterRecords(
     const workspaceProvider = workspaceByProviderId.get(connectionKey)
       ?? findWorkspaceProviderForConnection(connection, providers);
     if (workspaceProvider) {
-      matchedWorkspace.add(normalizeProviderToken(workspaceProvider.providerId ?? workspaceProvider.provider));
+      matchedWorkspace.add(providerIdentity(workspaceProvider.providerId ?? workspaceProvider.provider));
     }
 
-    const routingConnection = findRoutingConnectionForProviderConnection(connection, routingConnections);
+    const routingConnection = uniqueProviderRoute(connection.providerId, routingConnections);
     if (routingConnection) {
-      matchedRouting.add(normalizeProviderToken(routingConnection.connectionId));
+      matchedRouting.add(providerIdentity(routingConnection.connectionId));
     }
 
     records.push(buildProviderCenterRecord({
@@ -2586,11 +2775,11 @@ function buildProviderCenterRecords(
   }
 
   for (const provider of providers) {
-    const providerKey = normalizeProviderToken(provider.providerId ?? provider.provider);
+    const providerKey = providerIdentity(provider.providerId ?? provider.provider);
     if (!matchedWorkspace.has(providerKey)) {
-      const routingConnection = findRoutingConnectionForWorkspaceProvider(provider, routingConnections);
+      const routingConnection = uniqueProviderRoute(provider.providerId ?? provider.provider, routingConnections);
       if (routingConnection) {
-        matchedRouting.add(normalizeProviderToken(routingConnection.connectionId));
+        matchedRouting.add(providerIdentity(routingConnection.connectionId));
       }
 
       records.push(buildProviderCenterRecord({
@@ -2607,10 +2796,11 @@ function buildProviderCenterRecords(
   }
 
   for (const routingConnection of routingConnections) {
-    if (!matchedRouting.has(normalizeProviderToken(routingConnection.connectionId))) {
+    if (!matchedRouting.has(providerIdentity(routingConnection.connectionId))) {
       records.push(buildProviderCenterRecord({
         providerId: routingConnection.connectionId,
-        displayName: routingConnection.displayName,
+        displayName: routingConnections.some(other => other !== routingConnection && other.displayName === routingConnection.displayName)
+          ? `${routingConnection.displayName} · ${routingConnection.connectionId}` : routingConnection.displayName,
         workspaceProvider: null,
         connection: null,
         readiness: null,
@@ -2651,14 +2841,14 @@ function buildProviderCenterRecord({
     connection,
     readiness,
     routingConnection,
-    bindings: routingBindings.filter((binding) => normalizeProviderToken(binding.connectionId) === normalizeProviderToken(connectionId)),
-    trustSnapshot: trustSnapshots.find((snapshot) => normalizeProviderToken(snapshot.connectionId) === normalizeProviderToken(connectionId)) ?? null
+    bindings: routingBindings.filter((binding) => providerIdentity(binding.connectionId) === providerIdentity(connectionId)),
+    trustSnapshot: trustSnapshots.find((snapshot) => providerIdentity(snapshot.connectionId) === providerIdentity(connectionId)) ?? null
   };
 }
 
 function buildProviderCenterRecordFromWorkspace(provider: DataProviderRecord): DataOperationsProviderCenterRecord {
   return {
-    providerId: provider.providerId ?? (normalizeProviderToken(provider.provider) || provider.provider),
+    providerId: provider.providerId ?? (providerIdentity(provider.provider) || provider.provider),
     displayName: provider.displayName ?? provider.provider,
     workspaceProvider: provider,
     connection: provider.connectionSummary ?? null,
@@ -2677,12 +2867,10 @@ function findWorkspaceProviderForConnection(
   const displayName = normalizeProviderToken(connection.displayName);
   return providers.find((provider) => {
     const directId = normalizeProviderToken(provider.providerId ?? "");
-    if (directId.length > 0 && directId === providerId) {
-      return true;
-    }
+    if (directId.length > 0) return directId === providerId;
 
     const normalized = normalizeProviderToken(provider.displayName ?? provider.provider);
-    return normalized === providerId || normalized === displayName || normalized.includes(providerId) || providerId.includes(normalized);
+    return normalized === providerId || normalized === displayName;
   }) ?? null;
 }
 
@@ -2694,66 +2882,10 @@ function findWorkspaceProviderForReadiness(
   const displayName = normalizeProviderToken(readiness.displayName);
   return providers.find((provider) => {
     const directId = normalizeProviderToken(provider.providerId ?? "");
-    if (directId.length > 0 && directId === providerId) {
-      return true;
-    }
+    if (directId.length > 0) return directId === providerId;
 
     const normalized = normalizeProviderToken(provider.displayName ?? provider.provider);
-    return normalized === providerId || normalized === displayName || normalized.includes(providerId) || providerId.includes(normalized);
-  }) ?? null;
-}
-
-function findRoutingConnectionForProviderConnection(
-  connection: ProviderConnectionRow,
-  routingConnections: ProviderRoutingConnection[]
-): ProviderRoutingConnection | null {
-  const providerId = normalizeProviderToken(connection.providerId);
-  const displayName = normalizeProviderToken(connection.displayName);
-  return routingConnections.find((routingConnection) => {
-    const connectionId = normalizeProviderToken(routingConnection.connectionId);
-    const familyId = normalizeProviderToken(routingConnection.providerFamilyId);
-    const routingName = normalizeProviderToken(routingConnection.displayName);
-    return connectionId === providerId ||
-      familyId === providerId ||
-      routingName === displayName ||
-      connectionId.includes(providerId) ||
-      providerId.includes(familyId);
-  }) ?? null;
-}
-
-function findRoutingConnectionForReadiness(
-  readiness: ProviderReadinessRow,
-  routingConnections: ProviderRoutingConnection[]
-): ProviderRoutingConnection | null {
-  const providerId = normalizeProviderToken(readiness.providerId);
-  const displayName = normalizeProviderToken(readiness.displayName);
-  return routingConnections.find((routingConnection) => {
-    const connectionId = normalizeProviderToken(routingConnection.connectionId);
-    const familyId = normalizeProviderToken(routingConnection.providerFamilyId);
-    const routingName = normalizeProviderToken(routingConnection.displayName);
-    return connectionId === providerId ||
-      familyId === providerId ||
-      routingName === displayName ||
-      connectionId.includes(providerId) ||
-      providerId.includes(familyId);
-  }) ?? null;
-}
-
-function findRoutingConnectionForWorkspaceProvider(
-  provider: DataProviderRecord,
-  routingConnections: ProviderRoutingConnection[]
-): ProviderRoutingConnection | null {
-  const providerId = normalizeProviderToken(provider.providerId ?? provider.provider);
-  const displayName = normalizeProviderToken(provider.displayName ?? provider.provider);
-  const providerName = normalizeProviderToken(provider.provider);
-  return routingConnections.find((routingConnection) => {
-    const connectionId = normalizeProviderToken(routingConnection.connectionId);
-    const familyId = normalizeProviderToken(routingConnection.providerFamilyId);
-    const routingName = normalizeProviderToken(routingConnection.displayName);
-    return connectionId === providerId ||
-      familyId === providerId ||
-      routingName === displayName ||
-      routingName === providerName;
+    return normalized === providerId || normalized === displayName;
   }) ?? null;
 }
 
@@ -2769,15 +2901,16 @@ function resolveSelectedProviderCenterRecord(
     return records[0];
   }
 
-  const normalized = normalizeProviderToken(selectedProviderId.replace(/^provider-row-/, ""));
-  return records.find((record) =>
-    normalizeProviderToken(buildProviderCenterRowId(record)) === normalizeProviderToken(selectedProviderId) ||
-    normalizeProviderToken(record.providerId) === normalized ||
-    normalizeProviderToken(record.displayName) === normalized) ?? records[0];
+  const matches = records.filter(record => buildProviderCenterRowId(record) === selectedProviderId ||
+    record.providerId === selectedProviderId || record.displayName === selectedProviderId);
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function buildProviderCenterRowId(record: DataOperationsProviderCenterRecord): string {
-  return buildProviderRowId(record.connection?.providerId ?? record.providerId ?? record.routingConnection?.connectionId ?? record.displayName);
+  if (record.routingConnection && !record.connection && !record.workspaceProvider && !record.readiness) {
+    return `connection-row-${encodeURIComponent(record.routingConnection.connectionId)}`;
+  }
+  return buildProviderRowId(record.providerId);
 }
 
 function resolveProviderConnection(record: DataOperationsProviderCenterRecord): ProviderConnectionRow | null {
@@ -2813,44 +2946,25 @@ function providerConnectionFromReadiness(readiness: ProviderReadinessRow): Provi
   };
 }
 
+/**
+ * The status a provider row shows: the worst of everything known about it. The Data workspace's
+ * own status (already the server's worse-of listed and readiness), the connection health and the
+ * readiness status this page loaded may be of different ages, so the page takes the worst rather
+ * than letting a fresher "ready" hide an older warning. With none of those, routing trust decides.
+ * Same rule as the server's provider list, through the shared resolveProviderStatus.
+ */
 function resolveProviderDisplayStatus(record: DataOperationsProviderCenterRecord): DataOperationsProviderStatus {
-  if (record.readiness) {
-    return dataProviderStatusFromReadiness(record.readiness.status);
+  const connectionHealth = record.connection && record.connection.health !== "Unknown" ? record.connection.health : null;
+  const listed = [record.workspaceProvider?.status, connectionHealth]
+    .filter((status): status is NonNullable<typeof status> => status != null)
+    .reduce<ListedProviderStatus | null>((worst, status) => worst === null ? worstProviderStatus(status, status) : worstProviderStatus(worst, status), null);
+  if (listed === null && !record.readiness) {
+    return record.trustSnapshot ? record.trustSnapshot.isHealthy ? "Healthy" : "Degraded" : "Warning";
   }
-
-  if (record.connection) {
-    switch (record.connection.health) {
-      case "Healthy":
-        return "Healthy";
-      case "Blocked":
-        return "Blocked";
-      case "Degraded":
-        return "Degraded";
-      case "Warning":
-        return "Warning";
-      default:
-        return record.workspaceProvider?.status ?? "Warning";
-    }
-  }
-
-  if (record.trustSnapshot) {
-    return record.trustSnapshot.isHealthy ? "Healthy" : "Degraded";
-  }
-
-  return record.workspaceProvider?.status ?? "Warning";
-}
-
-function dataProviderStatusFromReadiness(status: ProviderReadinessStatus): DataOperationsProviderStatus {
-  switch (status) {
-    case "Ready":
-      return "Healthy";
-    case "Blocked":
-      return "Blocked";
-    case "Degraded":
-      return "Degraded";
-    default:
-      return "Warning";
-  }
+  // A provider known only from readiness has no listed warning to keep, so readiness decides.
+  return record.readiness
+    ? resolveProviderStatus(listed ?? "Healthy", record.readiness.status) as ListedProviderStatus
+    : listed ?? "Warning";
 }
 
 function resolveProviderCapability(record: DataOperationsProviderCenterRecord): string {
@@ -2902,8 +3016,8 @@ function buildProviderSummaryCards(
   if (!detail) {
     return [
       { id: "health", label: "Connection Health", value: "No provider", detail: "Add or select a provider.", tone: "warning" },
-      { id: "credentials", label: "Credential State", value: "Unavailable", detail: "No credential record loaded.", tone: "warning" },
-      { id: "verification", label: "Verification State", value: "Unavailable", detail: "Verification needs a provider row.", tone: "warning" },
+      { id: "credentials", label: "Credential State", value: VALUE_STATE_LABELS.unavailable, detail: "No credential record loaded.", tone: "warning" },
+      { id: "verification", label: "Verification State", value: VALUE_STATE_LABELS.unavailable, detail: "Verification needs a provider row.", tone: "warning" },
       { id: "latency", label: "Latency / Last Response", value: "Not reported", detail: "No response evidence loaded.", tone: "default" },
       { id: "workflows", label: "Affected Workflows", value: "None", detail: "No downstream workflow impact loaded.", tone: "default" },
       { id: "action", label: "Recommended Action", value: "Add provider", detail: "Configure a provider before routing workflows.", tone: "warning" }
@@ -2911,15 +3025,15 @@ function buildProviderSummaryCards(
   }
 
   const health = findField(detail.overviewFields, "health") ?? detail.status;
-  const credential = findField(detail.credentialFields, "credential-state") ?? "Not reported";
-  const verification = findField(detail.credentialFields, "verification-state") ?? "Not reported";
+  const credential = findField(detail.overviewFields, "credential-state") ?? "Not reported";
+  const verification = findField(detail.overviewFields, "verification-state") ?? "Not reported";
   const latency = findField(detail.overviewFields, "last-response") ?? "Not reported";
   const workflows = findField(detail.overviewFields, "workflows") ?? "Workflow impact not declared";
   return [
     { id: "health", label: "Connection Health", value: health, detail: detail.description, tone: detail.statusTone },
-    { id: "credentials", label: "Credential State", value: credential, detail: `${verifiedCount}/${rows.length} providers are verified or credential-free.`, tone: credentialToneFromLabel(credential) },
-    { id: "verification", label: "Verification State", value: verification, detail: "Verification is separate from configured state.", tone: verificationToneFromLabel(verification) },
-    { id: "latency", label: "Latency / Last Response", value: latency, detail: "Last successful heartbeat or reported latency.", tone: "default" },
+    { id: "credentials", label: detail.targetDescription ? "Provider credential state" : "Credential State", value: credential, detail: `${verifiedCount}/${rows.length} providers are verified or credential-free.`, tone: credentialToneFromLabel(credential) },
+    { id: "verification", label: detail.targetDescription ? "Provider verification" : "Verification State", value: verification, detail: "Verification is separate from configured state.", tone: verificationToneFromLabel(verification) },
+    { id: "latency", label: "Latency / Last Response", value: latency, detail: "Last successful call or verification.", tone: "default" },
     { id: "workflows", label: "Affected Workflows", value: workflows, detail: "Workflow impact before routing changes.", tone: "default" },
     { id: "action", label: "Recommended Action", value: detail.actionText, detail: detail.gateImpactText, tone: detail.statusTone }
   ];
@@ -2942,9 +3056,9 @@ function buildProviderOverviewFields(
     },
     { id: "credential-state", label: "Credential state", value: row.credentialText },
     { id: "verification-state", label: "Verification", value: row.verificationText },
-    { id: "last-verified", label: "Last verified", value: formatProviderUtcMinute(connection?.lastVerifiedAt) },
+    { id: "last-verified", label: "Last verified", value: formatProviderMinute(connection?.lastVerifiedAt) },
     { id: "last-response", label: "Last successful call", value: row.lastSuccessfulText },
-    { id: "last-failure", label: "Last failure", value: formatProviderUtcMinute(connection?.lastFailureAt) },
+    { id: "last-failure", label: "Last failure", value: formatProviderMinute(connection?.lastFailureAt) },
     { id: "last-error", label: "Last error", value: connection?.lastError ?? "None reported" },
     {
       id: "fallback",
@@ -2972,8 +3086,17 @@ function buildProviderOverviewFields(
 
 function buildProviderCredentialFieldsForDetail(
   record: DataOperationsProviderCenterRecord,
-  row: DataOperationsProviderRow
+  row: DataOperationsProviderRow,
+  target: VerificationTarget | null
 ): DataOperationsDetailField[] {
+  // The tenant catalog can retain a provider-wide credential even for a single owned route.
+  // Only the scoped Settings read can establish this connection's key and credential state.
+  if (target) return [
+    { id: "connection-id", label: "Selected connection", value: target.connectionId },
+    { id: "external-account", label: "External account ID", value: target.externalAccountId },
+    { id: "environment", label: "Environment", value: target.environment },
+    { id: "safe-action", label: "Credential details", value: "Open Settings to check credentials for this connection." }
+  ];
   const connection = resolveProviderConnection(record);
   const fields: DataOperationsDetailField[] = [
     { id: "credential-source", label: "Credential source", value: connection ? providerCredentialSourceLabel(connection.credentialSource) : "Routing API only" },
@@ -2982,7 +3105,7 @@ function buildProviderCredentialFieldsForDetail(
     { id: "masked-key", label: "Masked key preview", value: connection?.maskedKeyPreview ?? "Hidden after save" },
     { id: "environment", label: "Environment", value: connection?.environment ? connection.environment.toUpperCase() : providerRoutingEnvironmentLabel(record.routingConnection) },
     { id: "external-account", label: "External account ID", value: connection?.externalAccountId ?? record.routingConnection?.externalAccountId ?? "Not linked" },
-    { id: "safe-action", label: "Safe action", value: connection ? "Verify credentials through the shared provider route." : "Open Settings to configure credentials first." }
+    { id: "safe-action", label: "Safe action", value: "Select an owned connection to manage credentials." }
   ];
 
   const metadata = connection?.credentialFields ?? record.readiness?.credentialFields ?? [];
@@ -3027,7 +3150,7 @@ function buildProviderDiagnostics(record: DataOperationsProviderCenterRecord): D
       statusLabel: providerReadinessStatusLabel(item.status),
       detail: [
         item.detail,
-        item.observedAt ? `Observed ${formatProviderUtcMinute(item.observedAt)}.` : null
+        item.observedAt ? `Observed ${formatProviderMinute(item.observedAt)}.` : null
       ].filter(Boolean).join(" ")
     }));
   }
@@ -3107,7 +3230,7 @@ function buildProviderVerifyActionState(
   if (busy) {
     return {
       label: "Verifying...",
-      ariaLabel: providerId ? `Provider verification in progress for ${providerId}` : "Provider verification in progress",
+      ariaLabel: providerId ? `Verifying... ${providerId}` : "Verifying...",
       busy: true,
       disabled: true,
       disabledReason: "Provider verification is already running.",
@@ -3119,8 +3242,8 @@ function buildProviderVerifyActionState(
 
   if (error) {
     return {
-      label: "Run Verification",
-      ariaLabel: "Run provider credential verification",
+      label: "Verify credentials",
+      ariaLabel: "Verify credentials",
       busy: false,
       disabled: false,
       disabledReason: null,
@@ -3132,8 +3255,8 @@ function buildProviderVerifyActionState(
 
   if (result) {
     return {
-      label: "Run Verification",
-      ariaLabel: `Run provider credential verification for ${result.providerId}`,
+      label: "Verify credentials",
+      ariaLabel: `Verify credentials for ${result.providerId}`,
       busy: false,
       disabled: false,
       disabledReason: null,
@@ -3148,8 +3271,8 @@ function buildProviderVerifyActionState(
   }
 
   return {
-    label: "Run Verification",
-    ariaLabel: "Run provider credential verification",
+    label: "Verify credentials",
+    ariaLabel: "Verify credentials",
     busy: false,
     disabled: false,
     disabledReason: null,
@@ -3176,6 +3299,7 @@ export function buildBackfillSection(
         detailPanelId: DATA_BACKFILL_DETAIL_PANEL_ID,
         scope: backfill.scope,
         provider: backfill.provider,
+        usedFallback: backfill.providerProvenance?.fallbackOccurred === true,
         status: backfill.status,
         rowClassName: backfillRowClassName(backfill.status),
         progress: backfill.progress,
@@ -3220,7 +3344,7 @@ export function buildSelectedBackfillDetail(
     description,
     ariaLabel: `Backfill detail for ${selected.jobId}: ${selected.scope}. ${description}`,
     statusLabel: selected.status,
-    statusVariant: selected.status === "Review" ? "warning" : selected.status === "Running" ? "default" : "outline",
+    statusVariant: selected.status === "Review" || selected.status === "Failed" ? "warning" : selected.status === "Running" ? "default" : "outline",
     rows: [
       { id: "provider", label: "Provider", value: selected.provider },
       { id: "status", label: "Status", value: selected.status },
@@ -3294,7 +3418,7 @@ export function buildExportSection(
     detailEmptyState: exports.length === 0
       ? {
           title: "No export selected",
-          description: "Generated packages and governed export evidence will appear here after a report or package job runs."
+          description: "Generated packages and export evidence will appear here after a report or package job runs."
         }
       : null
   };
@@ -3363,7 +3487,7 @@ function backfillRowClassName(status: DataBackfillRecord["status"]): DataOperati
     return "bg-paper/5";
   }
 
-  if (status === "Review") {
+  if (status === "Review" || status === "Failed") {
     return "bg-warning/5";
   }
 
@@ -3388,7 +3512,7 @@ function exportActionText(status: DataExportRecord["status"]): string {
   }
 
   if (status === "Running") {
-    return "Wait for the package writer to finish before handoff.";
+    return "Wait for the package writer to finish before delivery.";
   }
 
   return "Review export profile and target before report-pack use.";
@@ -3398,12 +3522,14 @@ export function resolveSelectedProvider(
   providers: DataProviderRecord[],
   selectedProviderId: string | null
 ): DataProviderRecord | null {
-  return providers.find((provider) => (
+  if (!selectedProviderId) return providers[0] ?? null;
+  const matches = providers.filter((provider) => (
     provider.providerId === selectedProviderId ||
     provider.provider === selectedProviderId ||
     (provider.displayName ?? provider.provider) === selectedProviderId ||
     buildProviderRowId(provider.providerId ?? provider.displayName ?? provider.provider) === selectedProviderId
-  )) ?? providers[0] ?? null;
+  ));
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function resolveSelectedBackfill(
@@ -3430,6 +3556,7 @@ export function buildBackfillTriggerState({
   preview,
   result,
   configuredProviders = [],
+  approvedProvider,
   requestStatus
 }: {
   form: BackfillFormState;
@@ -3439,9 +3566,10 @@ export function buildBackfillTriggerState({
   preview: BackfillPreviewResult | null;
   result: BackfillTriggerResult | null;
   configuredProviders?: DataProviderRecord[];
+  approvedProvider?: BackfillProviderOptionState;
   requestStatus?: RequestLifecycleStatus;
 }): BackfillTriggerState {
-  const validationError = validateBackfillForm(form, configuredProviders);
+  const validationError = validateBackfillForm(form, configuredProviders, approvedProvider);
   const feedbackText = error?.summary ?? null;
   const feedbackDetails = error?.details ?? [];
   const feedbackTone = error
@@ -3456,7 +3584,7 @@ export function buildBackfillTriggerState({
     feedbackDetails,
     feedbackTone,
     canPreview: !busy && validationError === null,
-    canRun: !busy && preview !== null && validationError === null,
+    canRun: !busy && !result && preview !== null && validationError === null,
     previewButtonLabel: phase === "previewing" ? "Previewing..." : "Preview",
     runButtonLabel: phase === "running" ? "Running..." : "Run backfill",
     previewButtonAriaLabel: phase === "previewing"
@@ -3473,7 +3601,7 @@ export function buildBackfillTriggerState({
           : "Run previewed backfill request",
     symbolsHelpText: "Separate symbols with spaces or commas. At least one symbol is required.",
     statusAnnouncement: buildBackfillStatusAnnouncement({ phase, error, preview, result }),
-    dialogState: buildBackfillDialogState({ form, busy, phase, validationError, preview, error, result, configuredProviders }),
+    dialogState: buildBackfillDialogState({ form, busy, phase, validationError, preview, error, result, configuredProviders, approvedProvider }),
     requestStatus: requestStatus ?? idleBackfillRequestStatus
   };
 }
@@ -3486,7 +3614,8 @@ export function buildBackfillDialogState({
   preview,
   error = null,
   result = null,
-  configuredProviders = []
+  configuredProviders = [],
+  approvedProvider
 }: {
   form: BackfillFormState;
   busy: boolean;
@@ -3496,10 +3625,11 @@ export function buildBackfillDialogState({
   error?: ApiErrorDisplay | null;
   result?: BackfillTriggerResult | null;
   configuredProviders?: DataProviderRecord[];
+  approvedProvider?: BackfillProviderOptionState;
 }): BackfillDialogState {
   const previewDisabledReason = resolveBackfillPreviewDisabledReason({ busy, phase, validationError });
   const runDisabledReason = resolveBackfillRunDisabledReason({ busy, phase, validationError, preview });
-  const providerOptions = buildBackfillProviderOptions(form.provider, configuredProviders);
+  const providerOptions = buildBackfillProviderOptions(form.provider, configuredProviders, approvedProvider);
   const fieldDisabledReason = busy
     ? "Backfill request is running; wait for the current request to finish before editing."
     : providerOptions.length === 0
@@ -3512,7 +3642,9 @@ export function buildBackfillDialogState({
     formLabel: "Backfill request form",
     closeButtonLabel: "Close backfill dialog",
     closeButtonDisabledReason: busy ? "Backfill request is running; wait for the current request to finish before closing." : null,
-    summaryItems: buildBackfillDialogSummaryItems(form, configuredProviders),
+    summaryItems: buildBackfillDialogSummaryItems(
+      preview ? { ...form, from: preview.from, to: preview.to } : form, configuredProviders, approvedProvider
+    ),
     providerField: {
       id: "backfill-provider",
       label: "Provider",
@@ -3522,7 +3654,7 @@ export function buildBackfillDialogState({
       disabledReason: fieldDisabledReason
     },
     providerOptions,
-    selectedProviderDetail: buildBackfillProviderDetail(form.provider, configuredProviders),
+    selectedProviderDetail: buildBackfillProviderDetail(form.provider, configuredProviders, approvedProvider),
     symbolsField: {
       id: "backfill-symbols",
       label: "Symbols",
@@ -3580,14 +3712,15 @@ export function buildBackfillDialogState({
 
 export function buildBackfillDialogSummaryItems(
   form: BackfillFormState,
-  configuredProviders: DataProviderRecord[] = []
+  configuredProviders: DataProviderRecord[] = [],
+  approvedProvider?: BackfillProviderOptionState
 ): BackfillDialogSummaryItemState[] {
-  const providerOptions = buildBackfillProviderOptions(form.provider, configuredProviders);
+  const providerOptions = buildBackfillProviderOptions(form.provider, configuredProviders, approvedProvider);
   const provider = providerOptions.length > 0
-    ? resolveBackfillProviderLabel(form.provider, configuredProviders)
+    ? resolveBackfillProviderLabel(form.provider, configuredProviders, approvedProvider)
     : "None configured";
   const symbols = parseSymbols(form.symbols);
-  const range = formatBackfillRange(form.from.trim() || null, form.to.trim() || null);
+  const range = form.from || form.to ? formatBackfillRange(form.from.trim() || null, form.to.trim() || null) : "Default date range";
 
   return [
     { id: "provider", label: "Provider", value: provider, tone: providerOptions.length > 0 ? "default" : "warning" },
@@ -3603,7 +3736,8 @@ export function buildBackfillDialogSummaryItems(
 
 export function buildBackfillProviderOptions(
   selectedProvider: string,
-  configuredProviders: DataProviderRecord[] = []
+  configuredProviders: DataProviderRecord[] = [],
+  approvedProvider?: BackfillProviderOptionState
 ): BackfillProviderOptionState[] {
   const options = new Map<string, BackfillProviderOptionState>();
 
@@ -3624,37 +3758,36 @@ export function buildBackfillProviderOptions(
     });
   }
 
-  const selected = normalizeBackfillProviderValue(selectedProvider);
-  const result = Array.from(options.values());
-  if (!selected || options.has(selected)) {
-    return result;
+  if (approvedProvider?.value === normalizeBackfillProviderValue(selectedProvider)) {
+    options.set(approvedProvider.value, approvedProvider);
   }
-
-  return result;
+  return Array.from(options.values());
 }
 
 export function buildBackfillProviderDetail(
   provider: string,
-  configuredProviders: DataProviderRecord[] = []
+  configuredProviders: DataProviderRecord[] = [],
+  approvedProvider?: BackfillProviderOptionState
 ): string {
-  const options = buildBackfillProviderOptions(provider, configuredProviders);
+  const options = buildBackfillProviderOptions(provider, configuredProviders, approvedProvider);
   if (options.length === 0) {
     return NO_CONFIGURED_BACKFILL_PROVIDER_MESSAGE;
   }
 
   const selected = normalizeBackfillProviderValue(provider);
-  const option = options.find((item) => item.value === selected) ?? options[0];
-  return option.description;
+  const option = options.find((item) => item.value === selected);
+  return option?.description ?? SELECT_CONFIGURED_BACKFILL_PROVIDER_MESSAGE;
 }
 
 function resolveBackfillProviderLabel(
   provider: string,
-  configuredProviders: DataProviderRecord[] = []
+  configuredProviders: DataProviderRecord[] = [],
+  approvedProvider?: BackfillProviderOptionState
 ): string {
   const trimmed = provider.trim();
-  const options = buildBackfillProviderOptions(provider, configuredProviders);
+  const options = buildBackfillProviderOptions(provider, configuredProviders, approvedProvider);
   const option = options.find((item) => item.value === normalizeBackfillProviderValue(trimmed));
-  return option?.label ?? (trimmed.length > 0 ? trimmed : "Default provider");
+  return option?.label ?? (trimmed.length > 0 ? trimmed : "Select a provider");
 }
 
 function normalizeBackfillProviderValue(provider: string): string {
@@ -3743,13 +3876,7 @@ export function buildBackfillFormStatusLabel({
     return error.summary;
   }
 
-  if (result?.success) {
-    return "Backfill completed successfully.";
-  }
-
-  if (result && !result.success) {
-    return "Backfill completed with an error.";
-  }
+  if (result) return backfillResultMessage(result);
 
   if (preview) {
     return "Preview is ready. Review the summary before running.";
@@ -3775,13 +3902,8 @@ function resolveBackfillFormStatusTone({
   preview: BackfillPreviewResult | null;
   result: BackfillTriggerResult | null;
 }): BackfillDialogState["formStatusTone"] {
-  if (error || (result && !result.success)) {
-    return "danger";
-  }
-
-  if (result?.success) {
-    return "success";
-  }
+  if (error) return "danger";
+  if (result) return resolveBackfillResultTone(result, "result");
 
   if (phase === "previewing" || phase === "running" || preview || validationError) {
     return "warning";
@@ -3796,29 +3918,34 @@ export function buildBackfillResultCardState(
 ): BackfillResultCardState {
   const providerText = formatBackfillValue(result.provider, "Provider not reported");
   const isPreview = kind === "preview";
+  const accepted = !isPreview && (result as BackfillTriggerResult).httpStatus === 202;
   const symbolsText = isPreview
     ? ((result as BackfillPreviewResult).symbols.map((entry) => entry.symbol).join(", ") || "No symbols reported")
-    : ((result as BackfillTriggerResult).symbols.join(", ") || "No symbols reported");
+    : ((result as BackfillTriggerResult).symbols?.join(", ") || "No symbols reported");
   const barsText = isPreview
-    ? (result as BackfillPreviewResult).symbols.reduce((total, entry) => total + entry.estimatedBars, 0).toLocaleString()
-    : (result as BackfillTriggerResult).barsWritten.toLocaleString();
+    ? formatCount((result as BackfillPreviewResult).symbols.reduce((total, entry) => total + entry.estimatedBars, 0))
+    : accepted ? null : formatCount((result as BackfillTriggerResult).barsWritten);
   const rangeText = formatBackfillRange(result.from, result.to);
-  const timingText = isPreview
-    ? `${(result as BackfillPreviewResult).estimatedDurationSeconds.toLocaleString()} sec est.`
-    : formatBackfillTiming((result as BackfillTriggerResult).startedUtc, (result as BackfillTriggerResult).completedUtc);
+  const timingText = isPreview || accepted ? null : formatBackfillTiming((result as BackfillTriggerResult).startedUtc, (result as BackfillTriggerResult).completedUtc);
   const tone = isPreview ? "warning" : resolveBackfillResultTone(result as BackfillTriggerResult, kind);
   const statusLabel = isPreview ? "Preview only" : resolveBackfillResultStatusLabel(result as BackfillTriggerResult, kind);
+  const acquisitions = !isPreview && (result as BackfillTriggerResult).providerProvenance?.acquisitions;
+  const evidence = acquisitions && acquisitions.length
+    ? [...new Set(acquisitions.map(a => a.completeness + (a.evidence === "Failed" ? " (retention failed)" : "")))].join(", ")
+    : null;
   const title = kind === "preview"
     ? `Preview ready — ${providerText}`
-    : (result as BackfillTriggerResult).success
-      ? `Backfill complete — ${providerText}`
-      : `Backfill failed — ${providerText}`;
+    : accepted
+      ? `Backfill accepted — ${providerText}`
+      : backfillSucceeded(result as BackfillTriggerResult)
+        ? evidence ? `Backfill finished · ${evidence} — ${providerText}` : `Backfill complete — ${providerText}`
+        : `Backfill unsuccessful — ${providerText}`;
   const rows = [
     { id: "provider", label: "Provider", value: providerText },
     { id: "symbols", label: "Symbols", value: symbolsText },
     { id: "range", label: "Range", value: rangeText },
-    { id: "bars", label: "Bars", value: barsText },
-    { id: "timing", label: "Timing", value: timingText }
+    ...(barsText === null ? [] : [{ id: "bars", label: "Bars", value: barsText }]),
+    ...(timingText === null ? [] : [{ id: "timing", label: "Timing", value: timingText }])
   ];
 
   return {
@@ -3831,144 +3958,12 @@ export function buildBackfillResultCardState(
       title,
       `Status ${statusLabel}`,
       `Symbols ${symbolsText}`,
-      `Bars ${barsText}`,
+      barsText ? `Bars ${barsText}` : null,
       `Range ${rangeText}`,
-      `Timing ${timingText}`,
+      timingText ? `Timing ${timingText}` : null,
       !isPreview && (result as BackfillTriggerResult).error ? `Error ${(result as BackfillTriggerResult).error}` : null
     ].filter(Boolean).join(". ")
   };
-}
-
-export function buildBackfillLiveProgressState(
-  response: BackfillProgressResponse | null
-): BackfillLiveProgressState | null {
-  const snapshot = response?.providerProgress;
-  if (!snapshot) {
-    return null;
-  }
-
-  const symbols = Object.values(snapshot.symbols)
-    .sort((left, right) => left.symbol.localeCompare(right.symbol))
-    .map((symbol) => ({
-      symbol: symbol.symbol,
-      range: formatBackfillRange(symbol.rangeStart, symbol.rangeEnd),
-      provider: formatBackfillValue(symbol.currentProvider, "Waiting for provider"),
-      attempt: symbol.providerAttempt > 0
-        ? `Attempt ${symbol.providerAttempt}${symbol.retryRound > 0 ? `, retry ${symbol.retryRound}` : ""}`
-        : "Not started",
-      status: resolveBackfillProviderProgressStatus(symbol),
-      progress: `${clampBackfillProgress(symbol.percentComplete).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`,
-      error: symbol.error
-    }));
-  const recentAttempts = snapshot.recentProviderAttempts.slice(-8).reverse().map((attempt) => ({
-    id: [attempt.symbol, attempt.provider, attempt.providerAttempt, attempt.retryRound, attempt.observedAt].join("-"),
-    label: `${attempt.symbol} · ${attempt.provider}`,
-    detail: [
-      formatBackfillRange(attempt.rangeStart, attempt.rangeEnd),
-      `attempt ${attempt.providerAttempt}${attempt.retryRound > 0 ? `, retry ${attempt.retryRound}` : ""}`,
-      attempt.status ?? attempt.operation ?? "provider update",
-      `${attempt.barsDownloaded.toLocaleString()} bars`,
-      attempt.error
-    ].filter(Boolean).join(" · "),
-    tone: attempt.error
-      ? "danger" as const
-      : attempt.status?.toLowerCase().includes("skip")
-        ? "warning" as const
-        : "default" as const
-  }));
-  const overallPercent = clampBackfillProgress(snapshot.overallPercentComplete);
-  const active = response.isActive ?? response.active ?? false;
-  const observedAt = formatBackfillProgressTimestamp(snapshot.timestamp || response.timestamp);
-
-  return {
-    ariaLabel: `Live backfill provider progress. ${snapshot.completedSymbols} of ${snapshot.totalSymbols} symbols complete. ${overallPercent.toLocaleString(undefined, { maximumFractionDigits: 1 })} percent.`,
-    title: active ? "Live provider progress" : "Final provider progress",
-    summary: `${snapshot.completedSymbols} of ${snapshot.totalSymbols} symbols complete · ${snapshot.failedSymbols} failed · ${overallPercent.toLocaleString(undefined, { maximumFractionDigits: 1 })}% overall`,
-    active,
-    overallPercent,
-    symbols,
-    recentAttempts,
-    droppedNotificationWarning: snapshot.droppedProviderNotifications > 0
-      ? `${snapshot.droppedProviderNotifications.toLocaleString()} older provider notification${snapshot.droppedProviderNotifications === 1 ? " was" : "s were"} dropped from the bounded live stream; the latest per-symbol state remains authoritative.`
-      : null,
-    observedAt
-  };
-}
-
-export function buildBackfillRemediationQueueState(
-  response: BackfillExecutionHistoryResponse | null,
-  sort: BackfillRemediationQueueSortState = { columnId: "tier", direction: "asc" }
-): BackfillRemediationQueueState | null {
-  if (!response) return null;
-
-  const defaultProvider = formatBackfillValue(response.autoRemediation.defaultProvider, "Not configured");
-  const rows = response.executions
-    .filter((execution) => execution.autoRemediationSla !== null)
-    .map((execution): BackfillRemediationQueueRow => {
-      const sla = execution.autoRemediationSla!;
-      const dueAt = new Date(sla.dueAtUtc);
-      const deadlineSort = Number.isNaN(dueAt.getTime()) ? Number.MAX_SAFE_INTEGER : dueAt.getTime();
-      return {
-        executionId: execution.executionId,
-        symbols: execution.symbols.length > 0 ? execution.symbols.join(", ") : `${execution.symbolsProcessed} symbol${execution.symbolsProcessed === 1 ? "" : "s"}`,
-        provider: formatBackfillValue(sla.provider, defaultProvider),
-        tier: sla.tier === "SameBusinessDay" ? "Same business day" : "Standard",
-        tierSort: sla.tier === "SameBusinessDay" ? 0 : 1,
-        status: formatBackfillRemediationStatus(sla.status),
-        deadline: Number.isNaN(dueAt.getTime()) ? "Deadline unavailable" : `${formatUtcMinute(dueAt)} UTC`,
-        deadlineSort,
-        workflow: formatBackfillValue(sla.downstreamWorkflow, "Unassigned"),
-        owner: sla.requiresOwnerAssignment ? "Assignment required" : "Not required",
-        outcome: formatBackfillValue(execution.autoRemediationLastOutcome, execution.status),
-        evidence: [
-          formatBackfillValue(sla.reasonCode, "Reason unavailable"),
-          sla.triggerSource,
-          sla.isCompatibilityDerived ? "Compatibility-derived legacy evidence" : null
-        ].filter(Boolean).join(" · ")
-      };
-    });
-
-  const direction = sort.direction === "asc" ? 1 : -1;
-  rows.sort((left, right) => {
-    const comparison = sort.columnId === "deadline"
-      ? left.deadlineSort - right.deadlineSort
-      : left.tierSort - right.tierSort || left.deadlineSort - right.deadlineSort;
-    return comparison === 0
-      ? left.executionId.localeCompare(right.executionId)
-      : comparison * direction;
-  });
-
-  return {
-    rows,
-    summary: `${rows.length} retained remediation execution${rows.length === 1 ? "" : "s"}; ${response.autoRemediation.withReason} carry typed reason evidence.`,
-    defaultProvider,
-    observedAt: formatBackfillProgressTimestamp(response.timestamp)
-  };
-}
-
-function formatBackfillRemediationStatus(status: string): string {
-  return status
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/^./, (value) => value.toUpperCase());
-}
-
-function resolveBackfillProviderProgressStatus(
-  symbol: BackfillProviderProgressSnapshot["symbols"][string]
-): string {
-  if (symbol.isFailed) return "Failed";
-  if (symbol.isSkipped) return "Skipped";
-  if (symbol.isCompleted) return "Completed";
-  return symbol.currentStatus ?? symbol.operation ?? "Pending";
-}
-
-function clampBackfillProgress(value: number): number {
-  return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
-}
-
-function formatBackfillProgressTimestamp(value: string | null | undefined): string {
-  if (!value) return "Time unavailable";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "Time unavailable" : `${formatUtcMinute(parsed)} UTC`;
 }
 
 function waitForBackfillProgressPoll(delayMs: number, signal: AbortSignal): Promise<void> {
@@ -3987,20 +3982,31 @@ function waitForBackfillProgressPoll(delayMs: number, signal: AbortSignal): Prom
   });
 }
 
+function matchesBackfillPreview(form: BackfillFormState, preview: BackfillPreviewResult): boolean {
+  const symbols = new Set(parseSymbols(form.symbols));
+  const reviewed = new Set(preview.symbols.map(row => row.symbol.trim().toUpperCase()));
+  return normalizeBackfillProviderValue(form.provider) === normalizeBackfillProviderValue(preview.provider)
+    && isValidDateInput(preview.from) && isValidDateInput(preview.to) && preview.from <= preview.to
+    && (!form.from || form.from === preview.from) && (!form.to || form.to === preview.to)
+    && reviewed.size === symbols.size && [...symbols].every(symbol => reviewed.has(symbol));
+}
+
 export function buildBackfillRequest(form: BackfillFormState): BackfillTriggerRequest {
   return {
     provider: form.provider.trim() || null,
     symbols: parseSymbols(form.symbols),
     from: form.from.trim() || null,
-    to: form.to.trim() || null
+    to: form.to.trim() || null,
+    ...(form.resumeFromCheckpoint ? { resumeFromCheckpoint: true } : {})
   };
 }
 
 export function validateBackfillForm(
   form: BackfillFormState,
-  configuredProviders: DataProviderRecord[] = []
+  configuredProviders: DataProviderRecord[] = [],
+  approvedProvider?: BackfillProviderOptionState
 ): string | null {
-  const providerOptions = buildBackfillProviderOptions(form.provider, configuredProviders);
+  const providerOptions = buildBackfillProviderOptions(form.provider, configuredProviders, approvedProvider);
   if (providerOptions.length === 0) {
     return NO_CONFIGURED_BACKFILL_PROVIDER_MESSAGE;
   }
@@ -4031,6 +4037,14 @@ export function validateBackfillForm(
 }
 
 export function buildBackfillNarrative(backfill: DataBackfillRecord): string {
+  if (backfill.status === "Completed") {
+    return `Historical backfill completed for ${backfill.scope}.`;
+  }
+
+  if (backfill.status === "Failed") {
+    return `Historical backfill ended with failures for ${backfill.scope}.`;
+  }
+
   if (backfill.status === "Running") {
     return `Replay is currently advancing for ${backfill.scope}; monitor provider pressure before adding more symbols.`;
   }
@@ -4081,30 +4095,6 @@ function formatProviderValue(value: string | null | undefined, fallback: string)
   return trimmed ? trimmed : fallback;
 }
 
-function formatBackfillValue(value: string | null | undefined, fallback: string): string {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : fallback;
-}
-
-function formatBackfillRange(from: string | null, to: string | null): string {
-  const fromText = formatBackfillValue(from, "");
-  const toText = formatBackfillValue(to, "");
-
-  if (fromText && toText) {
-    return `${fromText} to ${toText}`;
-  }
-
-  if (fromText) {
-    return `From ${fromText}`;
-  }
-
-  if (toText) {
-    return `Through ${toText}`;
-  }
-
-  return "Full available history";
-}
-
 function formatBackfillTiming(startedUtc: string, completedUtc: string): string {
   const started = new Date(startedUtc);
   const completed = new Date(completedUtc);
@@ -4114,19 +4104,9 @@ function formatBackfillTiming(startedUtc: string, completedUtc: string): string 
   }
 
   const elapsedSeconds = Math.max(0, Math.round((completed.getTime() - started.getTime()) / 1000));
-  return `${formatUtcMinute(started)} · ${elapsedSeconds}s elapsed`;
+  return `${formatTimestamp(started)} · ${elapsedSeconds}s elapsed`;
 }
 
-function formatUtcMinute(date: Date): string {
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const month = months[date.getUTCMonth()];
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const year = date.getUTCFullYear();
-  const hour = String(date.getUTCHours()).padStart(2, "0");
-  const minute = String(date.getUTCMinutes()).padStart(2, "0");
-
-  return `${month} ${day}, ${year} ${hour}:${minute} UTC`;
-}
 
 function dataUploadField(
   name: string,
@@ -4221,7 +4201,7 @@ function formatDataUploadFileSize(bytes: number): string {
 
   if (bytes >= 1024 * 1024) {
     const megabytes = bytes / (1024 * 1024);
-    return `${Number.isInteger(megabytes) ? megabytes.toFixed(0) : megabytes.toFixed(1)} MB`;
+    return `${formatDecimal(megabytes, Number.isInteger(megabytes) ? 0 : 1)} MB`;
   }
 
   return `${Math.ceil(bytes / 1024)} KB`;
@@ -4262,19 +4242,14 @@ function resolveBackfillResultTone(
   result: BackfillTriggerResult,
   kind: "preview" | "result"
 ): BackfillResultCardTone {
-  if (!result.success || result.error) {
-    return "danger";
-  }
-
-  return kind === "preview" ? "warning" : "success";
+  if (kind === "preview" || result.httpStatus === 202 || backfillSucceeded(result)) return "warning";
+  return "danger";
 }
 
 function resolveBackfillResultStatusLabel(result: BackfillTriggerResult, kind: "preview" | "result"): string {
-  if (!result.success || result.error) {
-    return "Failed";
-  }
-
-  return kind === "preview" ? "Preview only" : "Written";
+  if (kind === "preview") return "Preview only";
+  if (result.httpStatus === 202) return "Completion pending";
+  return backfillSucceeded(result) ? "Verification pending" : "Failed";
 }
 
 function buildBackfillStatusAnnouncement({
@@ -4297,11 +4272,11 @@ function buildBackfillStatusAnnouncement({
   }
 
   if (error) {
-    return `Backfill request failed: ${error.summary}`;
+    return error.summary;
   }
 
   if (result) {
-    return `Backfill complete for ${result.symbols.join(", ")}.`;
+    return [backfillResultMessage(result), result.symbols?.join(", ")].filter(Boolean).join(" ");
   }
 
   if (preview) {
@@ -4319,8 +4294,11 @@ export function validateProviderSetupForm(form: ProviderSetupFormState): string 
   }
 
   const meta = PROVIDER_KIND_CATALOG.find((p) => p.kind === form.kind);
+  if (!meta) {
+    return "This form cannot set up that provider type. Choose one from the list.";
+  }
 
-  if (meta?.needsApiKey && !form.apiKey.trim()) {
+  if (meta.needsApiKey && !form.apiKey.trim()) {
     return providerSetupCredentialRequiredMessage(providerSetupApiKeyLabel(meta), meta.label);
   }
 
@@ -4388,7 +4366,7 @@ export function buildProviderSetupDialogState(
       id: "provider-setup-kind",
       label: "Provider type",
       ariaLabel: "Select provider type",
-      description: providerMeta?.description ?? "Custom provider type selected.",
+      description: providerMeta?.description ?? "This form cannot set up that provider type.",
       options: PROVIDER_KIND_CATALOG.map((provider) => ({
         value: provider.kind,
         label: provider.label
@@ -4491,7 +4469,7 @@ export function buildProviderSetupWorkflowSteps(phase: ProviderSetupPhase): Prov
     {
       id: "validate-data",
       label: "Validate Data",
-      description: "Verify credential posture, trust score, freshness, and quality gates.",
+      description: "Verify credential status, trust score, freshness, and quality gates.",
       status: "pending",
       statusLabel: "Pending"
     },
@@ -4579,21 +4557,21 @@ export function buildProviderSetupSummary(
   form: ProviderSetupFormState,
   meta: ProviderKindMeta | undefined
 ): ProviderSetupSummaryState {
-  const providerLabel = meta?.label ?? (form.displayName.trim() || "Custom provider");
+  const providerLabel = meta?.label ?? (form.displayName.trim() || "Unsupported provider");
   const credentialText = meta
     ? [
         meta.needsApiKey ? providerSetupApiKeyLabel(meta) : null,
         meta.needsApiSecret ? providerSetupApiSecretSummaryLabel(meta) : null,
         meta.needsEndpoint ? "service URL" : null
       ].filter(Boolean).join(" + ") || "No credentials required"
-    : "Depends on custom data connection";
+    : "Not available";
   const capabilityText = form.capabilities.length > 0
     ? form.capabilities.map(formatProviderCapabilityLabel).join(", ")
     : "No capabilities selected";
 
   return {
     providerLabel,
-    description: meta?.description ?? "Custom provider type selected.",
+    description: meta?.description ?? "This form cannot set up that provider type.",
     rows: [
       { id: "credentials", label: "Required", value: credentialText },
       { id: "capabilities", label: "Enabled for", value: capabilityText },
@@ -4646,42 +4624,6 @@ function isValidEndpointUrl(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-function resolveProviderKindMeta(kind: ProviderSetupFormState["kind"]): ProviderKindMeta | undefined {
-  return PROVIDER_KIND_CATALOG.find((provider) => provider.kind === kind);
-}
-
-function formatProviderCapabilityLabel(capabilityId: string): string {
-  return ALL_CAPABILITIES.find((capability) => capability.id === capabilityId)?.label ?? capabilityId;
-}
-
-function resolveProviderSetupNextStep(capabilities: string[]): string {
-  if (capabilities.includes("banking") || capabilities.includes("identity") || capabilities.includes("investments")) {
-    return "Link account evidence";
-  }
-
-  if (capabilities.includes("transfers")) {
-    return "Review sandbox transfers";
-  }
-
-  if (capabilities.includes("backfill")) {
-    return "Preview a historical backfill";
-  }
-
-  if (capabilities.includes("streaming")) {
-    return "Validate live quotes";
-  }
-
-  if (capabilities.includes("brokerage")) {
-    return "Check Trading readiness";
-  }
-
-  if (capabilities.includes("reference")) {
-    return "Review Security Master";
-  }
-
-  return "Select a capability";
 }
 
 export function buildProviderSetupSuccessActions(form: ProviderSetupFormState): ProviderSetupNextActionState[] {
@@ -4824,5 +4766,6 @@ function providerSetupCredentialRequiredMessage(label: string, providerLabel: st
   const article = label.toUpperCase().startsWith("API") ? "An" : "A";
   return `${article} ${label} is required for ${providerLabel}.`;
 }
-import { buildPlaidInstitutionSearchState } from "./data-screen.plaid-institution-search";
+import { buildPlaidInstitutionSearchState, plaidLinkAccess } from "./data-screen.plaid-institution-search";
+import { plaidEnvironment } from "./data-screen.plaid-snapshot";
 export { buildPlaidInstitutionSearchState } from "./data-screen.plaid-institution-search";

@@ -1,0 +1,82 @@
+{
+  "schema": "meridian.engine-run-manifest/v1",
+  "provenance": "external-simulation-observation",
+  "runId": "synthetic.round-trip.meridian.native-backtest.20261211T002755112Z",
+  "scenario": {
+    "id": "synthetic.round-trip",
+    "version": "1",
+    "contentHash": "7ce6f8bc4ad5b6bd9b15cd56ac13556c14cabc7d02f275498165ad4feda934eb",
+    "synthetic": true,
+    "dataProvenance": "meridian:SyntheticEngineScenarios.RoundTrip",
+    "instrument": "SYNTH",
+    "canonicalSecurityId": null,
+    "currency": "USD",
+    "startingCash": "100000",
+    "from": "2026-01-05",
+    "to": "2026-01-08"
+  },
+  "engine": {
+    "componentId": "meridian.native-backtest",
+    "version": "1.0.0.0",
+    "adapterVersion": "1.2.0",
+    "license": "MIT",
+    "mechanism": "MeridianNative",
+    "upstream": "https://github.com/rodoHasArrived/Meridian-main"
+  },
+  "effectiveAssumptions": {
+    "accountType": "cash",
+    "currency": "USD",
+    "feePerUnit": "0.005",
+    "fillConvention": "next-bar-open-close-midpoint",
+    "meridian.executionModel": "BarMidpoint",
+    "meridian.fillTiming": "NextBar",
+    "slippageBps": "0"
+  },
+  "assumptionsHash": "f6ead374cdb40154fbe5e6fee9e8ea7c737cd230fbeba2be4c15c7e849c4dd0b",
+  "reproducibilityKey": "ad7656d2de13101391d13964d6fa606baee1bf7b85cee4098985b3b6d1ee8ab9",
+  "status": "Completed",
+  "resultContentHash": "f732e0712159fc1df978985607308ddaad408251a2420647028447823bb7919e",
+  "fills": [
+    {
+      "submittedBarIndex": 0,
+      "orderType": "market",
+      "limitPrice": null,
+      "stopPrice": null,
+      "side": "buy",
+      "quantity": "100",
+      "price": "101.175",
+      "fee": "0.5",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-01-06T21:00:00.0000000\u002B00:00"
+    },
+    {
+      "submittedBarIndex": 2,
+      "orderType": "market",
+      "limitPrice": null,
+      "stopPrice": null,
+      "side": "sell",
+      "quantity": "100",
+      "price": "101.7",
+      "fee": "0.5",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-01-08T21:00:00.0000000\u002B00:00"
+    }
+  ],
+  "endingCash": {
+    "USD": "100051.5"
+  },
+  "warnings": [],
+  "unsupported": [],
+  "errors": [],
+  "againstReference": {
+    "left": "meridian.reference-calculation@1.2.0",
+    "right": "meridian.native-backtest@1.0.0.0 (adapter 1.2.0)",
+    "bothCompleted": true,
+    "assumptionsComparable": true,
+    "agrees": true,
+    "unexplainedCount": 0,
+    "discrepancies": []
+  },
+  "runtime": ".NET 10.0.0; Debian GNU/Linux 13 (trixie)",
+  "recordedAtUtc": "2026-12-11T00:27:55.1137077\u002B00:00"
+}

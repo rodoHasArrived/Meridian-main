@@ -1,9 +1,8 @@
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Instruments.AssetOperations;
+using Actions = Meridian.FSharp.Ledger.CorporateActions;
 using ILivePositionCorporateActionAdjuster = Meridian.Contracts.SecurityMaster.ILivePositionCorporateActionAdjuster;
-using PositionCorporateActionAdjustment = Meridian.Application.SecurityMaster.CorporateActions.PositionCorporateActionAdjustment;
-using LegacyAdjuster = Meridian.Application.SecurityMaster.CorporateActions.ILivePositionCorporateActionAdjuster;
 
 namespace Meridian.Backtesting;
 
@@ -11,23 +10,12 @@ namespace Meridian.Backtesting;
 /// Adjusts historical bar prices and volumes for corporate actions (stock splits and dividends)
 /// using Security Master data.
 /// </summary>
-#pragma warning disable CS0618 // Public signatures remain compatible through forwarded Contracts-owned types.
-public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmentService, LegacyAdjuster
+public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmentService, ILivePositionCorporateActionAdjuster
 {
     private readonly ISecurityCorporateActionsQueryService _queryService;
     private readonly ISecurityResolver _resolver;
     private readonly ILogger<CorporateActionAdjustmentService> _logger;
     private readonly IFactorPaydownProjectionService _factorPaydownProjector;
-
-    /// <summary>Retains the aggregate-query and resolver constructor used by compiled consumers.</summary>
-    public CorporateActionAdjustmentService(
-        ISecurityMasterQueryService queryService,
-        Meridian.Application.SecurityMaster.ISecurityResolver resolver,
-        ILogger<CorporateActionAdjustmentService> logger,
-        IFactorPaydownProjectionService? factorPaydownProjector = null)
-        : this((ISecurityCorporateActionsQueryService)queryService, (ISecurityResolver)resolver, logger, factorPaydownProjector)
-    {
-    }
 
     public CorporateActionAdjustmentService(
         ISecurityCorporateActionsQueryService queryService,
@@ -45,22 +33,42 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         _factorPaydownProjector = factorPaydownProjector ?? new FactorPaydownProjectionService();
     }
 
-    public async Task<CorporateActionAdjustmentPlan> PrepareAsync(
+    public Task<CorporateActionAdjustmentPlan> PrepareAsync(
         IReadOnlyList<HistoricalBar> bars,
         string ticker,
         DateTimeOffset effectiveThroughUtc,
         CancellationToken ct = default)
+        => PrepareResearchAsync(bars, ticker, effectiveThroughUtc, CorporateActionInformation.EndOfPeriodRestated, ct);
+
+    public Task<CorporateActionAdjustmentPlan> PrepareResearchAsync(
+        IReadOnlyList<HistoricalBar> bars,
+        string ticker,
+        DateTimeOffset effectiveThroughUtc,
+        CorporateActionInformation information,
+        CancellationToken ct = default)
+        => PrepareForSecurityAsync(bars, ticker, null, effectiveThroughUtc, information, ct);
+
+    /// <inheritdoc />
+    public async Task<CorporateActionAdjustmentPlan> PrepareForSecurityAsync(
+        IReadOnlyList<HistoricalBar> bars,
+        string ticker,
+        Guid? securityId,
+        DateTimeOffset effectiveThroughUtc,
+        CorporateActionInformation information,
+        CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(information);
+        information = new(RecordedThroughUtc: information.RecordedThroughUtc?.ToUniversalTime());
         ArgumentNullException.ThrowIfNull(bars);
         ArgumentException.ThrowIfNullOrWhiteSpace(ticker);
         ct.ThrowIfCancellationRequested();
 
         var normalizedTicker = ticker.Trim().ToUpperInvariant();
         var effectiveThrough = effectiveThroughUtc.ToUniversalTime();
-        var sortedActions = await GetSortedCorporateActionsAsync(normalizedTicker, effectiveThrough, ct)
+        var states = await GetVisibleStatesAsync(normalizedTicker, securityId, Sessions(bars), effectiveThrough, information, ct)
             .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        return PreparePlan(bars, normalizedTicker, effectiveThrough, sortedActions, ct);
+        return PreparePlan(bars, normalizedTicker, effectiveThrough, information, states, ct);
     }
 
     public async Task<IReadOnlyList<HistoricalBar>> AdjustAsync(
@@ -103,22 +111,27 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
 
         var normalizedTicker = ticker.Trim().ToUpperInvariant();
         var effectiveThrough = DateTimeOffset.UtcNow;
-        var sortedActions = await GetSortedCorporateActionsAsync(normalizedTicker, effectiveThrough, ct)
+        var information = CorporateActionInformation.EndOfPeriodRestated;
+        // The first bar says from when the ticker's holder matters.
+        await using var source = bars.GetAsyncEnumerator(ct);
+        var buffered = new List<HistoricalBar>();
+        if (await source.MoveNextAsync().ConfigureAwait(false))
+            buffered.Add(source.Current);
+        var states = await GetVisibleStatesAsync(normalizedTicker, null, buffered is [var opening] ? (opening.SessionDate, null) : null, effectiveThrough, information, ct)
             .ConfigureAwait(false);
-        if (sortedActions.Count == 0)
+        if (!states.Any(state => IsEligible(state, DateOnly.FromDateTime(effectiveThrough.UtcDateTime))))
         {
-            await foreach (var bar in bars.WithCancellation(ct).ConfigureAwait(false))
+            foreach (var bar in buffered)
                 yield return bar;
+            while (await source.MoveNextAsync().ConfigureAwait(false))
+                yield return source.Current;
             yield break;
         }
 
-        var buffered = new List<HistoricalBar>();
-        await foreach (var bar in bars.WithCancellation(ct).ConfigureAwait(false))
-        {
-            buffered.Add(bar);
-        }
+        while (await source.MoveNextAsync().ConfigureAwait(false))
+            buffered.Add(source.Current);
 
-        var plan = PreparePlan(buffered, normalizedTicker, effectiveThrough, sortedActions, ct);
+        var plan = PreparePlan(buffered, normalizedTicker, effectiveThrough, information, states, ct);
         foreach (var bar in buffered)
         {
             ct.ThrowIfCancellationRequested();
@@ -126,15 +139,18 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         }
     }
 
-    private async Task<IReadOnlyList<CorporateActionDto>> GetSortedCorporateActionsAsync(
+    private async Task<IReadOnlyList<CorporateActionEffectiveState>> GetVisibleStatesAsync(
         string ticker,
+        Guid? securityId,
+        (DateOnly First, DateOnly? Last)? sessions,
         DateTimeOffset effectiveThroughUtc,
+        CorporateActionInformation information,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(ticker))
             return [];
 
-        var securityId = await _resolver.ResolveAsync(
+        securityId ??= await _resolver.ResolveAsync(
             new ResolveSecurityRequest(
                 IdentifierKind: SecurityIdentifierKind.Ticker,
                 IdentifierValue: ticker,
@@ -142,8 +158,14 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
                 AsOfUtc: effectiveThroughUtc),
             ct).ConfigureAwait(false);
 
+        if (securityId is null && !information.RecordedThroughUtc.HasValue)
+            securityId = await FindOwnerSinceAsync(ticker, sessions, effectiveThroughUtc, ct).ConfigureAwait(false);
+
         if (securityId is null)
         {
+            if (information.RecordedThroughUtc.HasValue)
+                throw new InvalidOperationException($"Cannot establish corporate-action history for unresolved ticker {ticker}.");
+
             _logger.LogWarning(
                 "Security not found in master for ticker {Ticker} at effective-through {EffectiveThroughUtc}",
                 ticker,
@@ -151,33 +173,105 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
             return [];
         }
 
-        var actions = await _queryService.GetCorporateActionsAsync(securityId.Value, ct)
-            .ConfigureAwait(false);
+        // Only a record-time cut-off asks for record times; the ordinary query keeps the
+        // established corporate-action representation.
+        var actions = information.RecordedThroughUtc.HasValue
+            ? await _queryService.GetCorporateActionRevisionsAsync(securityId.Value, ct).ConfigureAwait(false)
+            : await _queryService.GetCorporateActionsIncludingMergedAsync(securityId.Value, ct).ConfigureAwait(false);
 
-        // Freeze one query result, then accept only authoritative (confirmed/legacy) terms that
-        // are economically effective by the requested cutoff. The query contract does not expose
-        // storage transaction time, so this deliberately makes no claim about which revisions
-        // existed historically at that cutoff. An announcement alone is never execution authority.
-        var effectiveThrough = DateOnly.FromDateTime(effectiveThroughUtc.UtcDateTime);
-        return CorporateActionEffectiveStateProjector
-            .Project(actions, effectiveThroughUtc)
-            .Where(static state =>
-                !state.IsCancelled &&
-                state.Effective.LifecycleState is null or CorporateActionLifecycleStates.Confirmed)
-            .Select(static state => state.Effective)
-            .Where(action => action.ExDate <= effectiveThrough)
-            .OrderBy(static a => a.ExDate)
-            .ThenBy(static a => a.CorpActId)
-            .ToArray();
+        // Filter before projecting. A later cancellation must not hide its earlier confirmed parent.
+        if (information.RecordedThroughUtc is { } cutoff)
+        {
+            // Two histories cannot be read as one at a past record time: the merge itself was recorded later.
+            foreach (var merged in await _queryService.FindMergedSecurityIdsAsync(securityId.Value, ct).ConfigureAwait(false) ?? [])
+            {
+                if ((await _queryService.GetCorporateActionRevisionsAsync(merged, ct).ConfigureAwait(false)).Count > 0)
+                    throw new InvalidOperationException($"Corporate actions of {ticker} are also stored for {merged}, which was merged with it. A record-time cutoff cannot combine them.");
+            }
+
+            if (actions.Any(a => a.RecordedAtUtc is null || a.RecordedAtUtc == DateTimeOffset.MinValue))
+                throw new InvalidOperationException($"Corporate-action record time is missing for {ticker}.");
+
+            actions = actions.Where(a => a.RecordedAtUtc <= cutoff).ToArray();
+            var visible = actions.ToDictionary(a => a.CorpActId);
+            var superseded = new HashSet<Guid>();
+            foreach (var action in actions)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (action.SecurityId != securityId ||
+                    (action.SupersedesCorpActId is { } parentId &&
+                     (!visible.TryGetValue(parentId, out var parent) ||
+                      parent.RecordedAtUtc > action.RecordedAtUtc || !superseded.Add(parentId))))
+                    throw new InvalidOperationException($"Incomplete or ambiguous corporate-action history for {ticker}.");
+            }
+        }
+
+        var states = CorporateActionEffectiveStateProjector.Project(actions, effectiveThroughUtc);
+        if (information.RecordedThroughUtc.HasValue && states.Sum(state => state.Timeline.Count) != actions.Count)
+            throw new InvalidOperationException($"Cyclic corporate-action history for {ticker}.");
+
+        return states;
     }
+
+    private static (DateOnly First, DateOnly? Last)? Sessions(IReadOnlyList<HistoricalBar> bars)
+        => bars.Count == 0 ? null : (bars.Min(static bar => bar.SessionDate), bars.Max(static bar => bar.SessionDate));
+
+    /// <summary>
+    /// Whose ticker it was when the last day names nobody: the only holder during the bars (a stream does not
+    /// know its last one, so it counts holders until the last day), or the security
+    /// the engine assumes when all of them were loaded later.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Several securities held it, so the bars cannot be adjusted for one of them.</exception>
+    private async Task<Guid?> FindOwnerSinceAsync(
+        string ticker, (DateOnly First, DateOnly? Last)? sessions, DateTimeOffset effectiveThroughUtc, CancellationToken ct)
+    {
+        if (sessions is { } span && AppliedOn.StartOf(span.First).Instant is var from && from <= effectiveThroughUtc
+            && await _resolver.FindClaimWindowsAsync(SecurityIdentifierKind.Ticker, ticker, ct).ConfigureAwait(false) is { } windows)
+        {
+            var through = span.Last is { } last && AppliedOn.StartOf(last.AddDays(1)).Instant.AddTicks(-1) is var end && end < effectiveThroughUtc
+                ? end : effectiveThroughUtc;
+            var owners = SecurityIdentityClaims.InWindow(windows, from, through);
+            if (owners.Count > 1)
+                throw new InvalidOperationException(FormattableString.Invariant(
+                    $"Ticker {ticker} belonged to {owners.Count} securities from {from:yyyy-MM-dd} to {through:yyyy-MM-dd} ({string.Join(", ", owners.Select(static owner => owner.SecurityId))}), so its prices cannot be adjusted. Split the period by security."));
+            if (owners is [var only])
+                return only.SecurityId;
+        }
+
+        return await SecurityReplayTerms.FindAssumedOwnerAsync(_resolver, ticker, new(effectiveThroughUtc), ct).ConfigureAwait(false);
+    }
+
+    private static bool IsEligible(CorporateActionEffectiveState state, DateOnly effectiveThrough)
+        => !state.IsCancelled &&
+           state.Effective.LifecycleState is null or CorporateActionLifecycleStates.Confirmed &&
+           state.Effective.ExDate <= effectiveThrough;
 
     private static CorporateActionAdjustmentPlan PreparePlan(
         IReadOnlyList<HistoricalBar> bars,
         string normalizedTicker,
         DateTimeOffset effectiveThroughUtc,
-        IReadOnlyList<CorporateActionDto> sortedActions,
+        CorporateActionInformation information,
+        IReadOnlyList<CorporateActionEffectiveState> states,
         CancellationToken ct)
     {
+        var effectiveThrough = DateOnly.FromDateTime(effectiveThroughUtc.UtcDateTime);
+        var sortedActions = states.Where(state => IsEligible(state, effectiveThrough))
+            .Select(state => state.Effective).ToArray();
+
+        if (sortedActions.Any(static action =>
+            CorporateActionTypeDescriptorCatalog.TryNormalize(action.EventType, out var descriptor) &&
+            ((descriptor.AdjustmentBehavior == CorporateActionAdjustmentBehavior.PriceScaling && action.SplitRatio is > 0m and not 1m) ||
+             (descriptor.AdjustmentBehavior == CorporateActionAdjustmentBehavior.CashDistribution && action.DividendPerShare is > 0m))))
+        {
+            // Validate the complete history before adjusted/unknown closes could enter a
+            // dividend reference factor or a partially prepared plan could escape to replay.
+            foreach (var bar in bars)
+            {
+                ct.ThrowIfCancellationRequested();
+                CorporateActionAdjustmentPlan.RequireRawPriceBasis(bar);
+            }
+        }
+
         var dividendFactors = BuildDividendFactors(bars, sortedActions, ct);
         var steps = new List<(DateOnly ExDate, decimal SplitDivisor, decimal DividendFactor)>();
         foreach (var group in sortedActions.GroupBy(static action => action.ExDate))
@@ -194,12 +288,38 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
                 steps.Add((group.Key, splitDivisor, dividendFactor));
         }
 
+        var decisions = new List<CorporateActionDecision>(states.Count);
+        foreach (var state in states)
+        {
+            var action = state.Effective;
+            var recognized = CorporateActionTypeDescriptorCatalog.TryNormalize(action.EventType, out var descriptor);
+            var outcome = state switch
+            {
+                { IsCancelled: true } => "Cancelled",
+                _ when action.LifecycleState is not (null or CorporateActionLifecycleStates.Confirmed) => "Unconfirmed",
+                _ when action.ExDate > effectiveThrough => "AfterEconomicCutoff",
+                _ when !recognized => "Unsupported",
+                _ => descriptor.AdjustmentBehavior switch
+                {
+                    CorporateActionAdjustmentBehavior.PriceScaling when action.SplitRatio is > 0m => "Split",
+                    CorporateActionAdjustmentBehavior.CashDistribution when action.DividendPerShare is > 0m =>
+                        dividendFactors.ContainsKey(action.ExDate) ? "Dividend" : "NoValidDividendFactor",
+                    _ => "NoAdjustment"
+                }
+            };
+            decisions.Add(new(information, effectiveThroughUtc, action.SecurityId, state.Timeline[0].CorpActId,
+                action.CorpActId, action.SupersedesCorpActId, action.RecordedAtUtc?.ToUniversalTime(),
+                action.ExDate, action.EventType, action.LifecycleState, action.SplitRatio, action.DividendPerShare, outcome));
+        }
+
         return new CorporateActionAdjustmentPlan(
             normalizedTicker,
             effectiveThroughUtc,
-            HashPlanContent(normalizedTicker, effectiveThroughUtc, bars, sortedActions, ct),
+            HashPlanContent(normalizedTicker, effectiveThroughUtc, bars, information, states, ct),
             bars.Count,
-            steps);
+            steps,
+            information,
+            decisions.AsReadOnly());
     }
 
     private static IReadOnlyDictionary<DateOnly, decimal> BuildDividendFactors(
@@ -237,11 +357,7 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
             }
             var dividendAmount = dividendGroup.Sum(static action => action.DividendPerShare!.Value);
 
-            if (previousClose is not > 0m)
-                continue;
-
-            var factor = 1m - (dividendAmount / previousClose.Value);
-            if (factor is > 0m and <= 1m)
+            if (Actions.DividendFactor(previousClose, dividendAmount) is { } factor)
                 factors[dividendGroup.Key] = factor;
         }
 
@@ -252,7 +368,8 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         string ticker,
         DateTimeOffset effectiveThroughUtc,
         IReadOnlyList<HistoricalBar> bars,
-        IReadOnlyList<CorporateActionDto> actions,
+        CorporateActionInformation information,
+        IReadOnlyList<CorporateActionEffectiveState> states,
         CancellationToken ct)
     {
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
@@ -260,7 +377,39 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         CorporateActionContentHasher.AppendValue(hash, ticker);
         CorporateActionContentHasher.AppendValue(hash, effectiveThroughUtc.ToUniversalTime().Ticks.ToString(invariant));
         CorporateActionContentHasher.AppendValue(hash, bars.Count.ToString(invariant));
-        CorporateActionContentHasher.AppendValue(hash, actions.Count.ToString(invariant));
+
+        // End-of-period restatement keeps the established content version: only the eligible
+        // effective actions, without record times or revision roots. Record-time fields enter
+        // the hash only when a cut-off is requested.
+        if (information.RecordedThroughUtc is not { } recordedThrough)
+        {
+            var eligible = states.Where(state => IsEligible(state, DateOnly.FromDateTime(effectiveThroughUtc.UtcDateTime)))
+                .Select(static state => state.Effective)
+                .OrderBy(static a => a.ExDate)
+                .ThenBy(static a => a.CorpActId)
+                .ToArray();
+            CorporateActionContentHasher.AppendValue(hash, eligible.Length.ToString(invariant));
+            foreach (var bar in bars)
+            {
+                ct.ThrowIfCancellationRequested();
+                CorporateActionContentHasher.AppendBar(hash, bar);
+            }
+
+            foreach (var action in eligible)
+            {
+                ct.ThrowIfCancellationRequested();
+                CorporateActionContentHasher.AppendValue(hash, action.CorpActId.ToString("N"));
+                CorporateActionContentHasher.AppendValue(hash, action.SupersedesCorpActId?.ToString("N"));
+                CorporateActionContentHasher.AppendValue(hash, action.LifecycleState);
+                CorporateActionContentHasher.AppendValue(hash, CorporateActionEconomicFingerprint.Compute(action));
+            }
+
+            return CorporateActionContentHasher.Complete(hash);
+        }
+
+        CorporateActionContentHasher.AppendValue(hash, information.Mode);
+        CorporateActionContentHasher.AppendValue(hash, recordedThrough.UtcTicks.ToString(invariant));
+        CorporateActionContentHasher.AppendValue(hash, states.Count.ToString(invariant));
 
         foreach (var bar in bars)
         {
@@ -268,9 +417,12 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
             CorporateActionContentHasher.AppendBar(hash, bar);
         }
 
-        foreach (var action in actions)
+        foreach (var state in states)
         {
             ct.ThrowIfCancellationRequested();
+            var action = state.Effective;
+            CorporateActionContentHasher.AppendValue(hash, state.Timeline[0].CorpActId.ToString("N"));
+            CorporateActionContentHasher.AppendValue(hash, action.RecordedAtUtc?.UtcTicks.ToString(invariant));
             CorporateActionContentHasher.AppendValue(hash, action.CorpActId.ToString("N"));
             CorporateActionContentHasher.AppendValue(hash, action.SupersedesCorpActId?.ToString("N"));
             CorporateActionContentHasher.AppendValue(hash, action.LifecycleState);
@@ -356,8 +508,9 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
                 action.SplitRatio.HasValue &&
                 action.SplitRatio.Value != 0m)
             {
-                adjustedQuantity *= action.SplitRatio.Value;
-                adjustedCostBasis /= action.SplitRatio.Value;
+                var split = Actions.Split(adjustedQuantity, adjustedCostBasis, adjustedTotalCostBasis, action.SplitRatio.Value);
+                adjustedQuantity = split.Quantity;
+                adjustedCostBasis = split.UnitBasis;
                 appliedActions++;
             }
             else if (eventType == CorporateActionEventTypes.MergerAbsorption &&
@@ -443,4 +596,3 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
     }
 }
 
-#pragma warning restore CS0618

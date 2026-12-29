@@ -5,6 +5,8 @@
   items:
     - name: Start Here
       href: start/README.md
+    - name: Common Workflows
+      href: start/common-workflows.md
     - name: Command Reference
       href: HELP.md
 
@@ -35,6 +37,8 @@
       href: development/README.md
     - name: Testing Guidance
       href: testing/README.md
+    - name: Validation and Evidence Map
+      href: testing/validation-evidence-map.md
     - name: Source Documentation Mesh
       href: source/README.md
 
@@ -48,6 +52,20 @@
       href: operators/deployment-packaging.md
     - name: Provider Credentials
       href: operators/provider-credentials.md
+    - name: Investigate a Strategy Run
+      href: operators/strategy-run-evidence.md
+    - name: Losses on past market days
+      href: operators/holdings-loss-study.md
+    - name: Room left before each risk limit
+      href: operators/risk-limit-board.md
+    - name: Replay a past period
+      href: operators/holdings-period-replay.md
+    - name: What if the market moves
+      href: operators/holdings-scenario.md
+    - name: Trades side by side
+      href: operators/holdings-choices.md
+    - name: Whole quantities for target weights
+      href: operators/whole-unit-allocation.md
     - name: Reconciliation Operations
       href: operators/reconciliation-operations.md
     - name: Failover and Recovery

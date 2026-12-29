@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Catalog;
 
 namespace Meridian.Core.Config;
@@ -14,13 +15,27 @@ namespace Meridian.Core.Config;
 /// <param name="EnableFallback">When true and using composite provider, automatically try alternative providers on failure.</param>
 /// <param name="PreferAdjustedPrices">Prefer providers that return adjusted prices (for splits/dividends).</param>
 /// <param name="EnableSymbolResolution">Use OpenFIGI to normalize symbols across providers.</param>
-/// <param name="ProviderPriority">Custom provider priority order for fallback (overrides defaults).</param>
+/// <param name="ProviderPriority">Deprecated. Accepted when reading existing files. Routing uses the priority on each provider.</param>
 /// <param name="EnableRateLimitRotation">Automatically rotate to next provider when approaching rate limits.</param>
 /// <param name="RateLimitRotationThreshold">Usage threshold (0.0-1.0) at which to start rotating providers.</param>
 /// <param name="SkipExistingData">Check existing archives and skip dates that already have data.</param>
 /// <param name="FillGapsOnly">Only fill detected gaps in existing data (vs. full backfill).</param>
 /// <param name="Jobs">Job management configuration.</param>
 /// <param name="Providers">Configuration for individual data providers.</param>
+/// <param name="OperationalBudgets">Provider administrator policies keyed by historical provider ID.</param>
+/// <param name="DeclarativeConnectors">
+/// Configuration-only historical providers: each entry is a provider instance backed by a
+/// declarative connector definition file. See docs/development/declarative-connectors.md.
+/// </param>
+/// <param name="PricingPlans">
+/// Operator-declared commercial pricing plans keyed by historical provider ID. Used only to model
+/// acquisition cost in previews and receipts; never to purchase, change, or enforce a subscription.
+/// </param>
+/// <param name="EnableCrossValidation">
+/// Compares fresh daily composite results with another provider of the same evidence type under
+/// <c>CrossProviderTolerancePolicy</c> and records the outcome on the run's provenance receipt.
+/// Off by default. When eligible, it adds one comparison request per symbol.
+/// </param>
 public sealed record BackfillConfig(
     bool Enabled = false,
     string Provider = "composite",
@@ -39,8 +54,80 @@ public sealed record BackfillConfig(
     BackfillJobsConfig? Jobs = null,
     BackfillProvidersConfig? Providers = null,
     SymbolResolutionMode SymbolResolutionMode = SymbolResolutionMode.Compare,
-    AutoGapRemediationConfig? AutoRemediation = null
+    AutoGapRemediationConfig? AutoRemediation = null,
+    IReadOnlyDictionary<string, ProviderValidationProfile>? ValidationProfiles = null,
+    ProviderValidationProfileAudit[]? ValidationProfileAudit = null,
+    Dictionary<string, BackfillOperationalBudgetConfig>? OperationalBudgets = null,
+    DeclarativeConnectorInstanceConfig[]? DeclarativeConnectors = null,
+    HistoricalSourceDeclarationConfig[]? SourceDeclarations = null,
+    Dictionary<string, ProviderPricingPlanConfig[]>? PricingPlans = null,
+    bool EnableCrossValidation = false
 );
+
+/// <summary>
+/// Operator declaration for a compiled (built-in) historical provider: what the organization's
+/// licence covers and, when known, the currency its prices are in. Source resolution uses it for
+/// requests that require a use or currency. It grants no technical capability.
+/// </summary>
+/// <param name="ProviderId">Provider name as used by backfill (for example <c>tiingo</c>).</param>
+/// <param name="PermittedUses">
+/// <c>research</c>, <c>backtest</c>, <c>display</c>, <c>redistribution</c>, <c>valuation</c>. When
+/// omitted, internal use only (research, backtest, display) is assumed.
+/// </param>
+/// <param name="Currency">ISO 4217 currency of the provider's prices for the instruments requested from it, when known.</param>
+public sealed record HistoricalSourceDeclarationConfig(
+    string ProviderId,
+    string[]? PermittedUses = null,
+    string? Currency = null);
+
+/// <summary>Shared historical backfill policy managed in the host configuration.</summary>
+/// <param name="EnforceDailyAllowance">
+/// When true, a workstation submission is refused if its estimate exceeds the provider's daily
+/// backfill allowance left after outstanding jobs for the same day. When false (the default),
+/// over-allowance jobs are queued and paced by the shared rate limiter.
+/// </param>
+public sealed record BackfillOperationalBudgetConfig(
+    int ReserveHeadroomPercent = 0,
+    int? MaxConcurrentRequests = null,
+    string[]? ApprovedEquivalentProviders = null,
+    bool EnforceDailyAllowance = false);
+
+/// <summary>
+/// One operator-declared revision of a provider account's commercial terms. Every monetary field is in
+/// <paramref name="Currency"/>; no conversion is applied. A null allowance, usage, or overage price
+/// means "not known", never zero, and the modeled cost reports the gap instead of hiding it.
+/// </summary>
+/// <param name="PlanName">Operator label for the plan, for example the vendor tier name.</param>
+/// <param name="Currency">ISO 4217 currency code of every monetary amount in this plan.</param>
+/// <param name="BillingPeriod"><c>monthly</c> (UTC calendar month), <c>daily</c> (UTC day), or <c>annual</c> (UTC calendar year).</param>
+/// <param name="UsageUnit"><c>requests</c> or <c>credits</c>: the unit in which the allowance and overage are metered.</param>
+/// <param name="FixedFeePerPeriod">Recurring subscription fee. Never counted as the marginal cost of an acquisition.</param>
+/// <param name="IncludedUnitsPerPeriod">Units included in the fixed fee; null when unknown, 0 when none are included.</param>
+/// <param name="OverageUnitPrice">Price of each unit beyond the allowance; null when unknown.</param>
+/// <param name="OverageAllowed">False when the plan refuses usage beyond the allowance instead of billing it.</param>
+/// <param name="UnitsPerHistoricalRequest">Units consumed by one historical request (credits per call). Default 1.</param>
+/// <param name="UnitsUsedThisPeriod">Operator-entered usage already consumed in the current period, if known.</param>
+/// <param name="UsageAsOf">When <paramref name="UnitsUsedThisPeriod"/> was read. Usage read in an earlier period is ignored.</param>
+/// <param name="Verification"><c>verified</c>, <c>user-configured</c>, <c>vendor-documented</c>, <c>estimated</c>, or <c>unverified</c>.</param>
+/// <param name="SourceUrl">Where the terms came from, for example a vendor pricing page or contract reference.</param>
+/// <param name="EffectiveFrom">First UTC date on which these terms apply (inclusive).</param>
+/// <param name="EffectiveTo">Last UTC date on which these terms apply (inclusive).</param>
+public sealed record ProviderPricingPlanConfig(
+    string PlanName,
+    string Currency = "USD",
+    string BillingPeriod = "monthly",
+    string UsageUnit = "requests",
+    decimal? FixedFeePerPeriod = null,
+    long? IncludedUnitsPerPeriod = null,
+    decimal? OverageUnitPrice = null,
+    bool OverageAllowed = true,
+    int UnitsPerHistoricalRequest = 1,
+    long? UnitsUsedThisPeriod = null,
+    DateTimeOffset? UsageAsOf = null,
+    string Verification = "user-configured",
+    string? SourceUrl = null,
+    DateOnly? EffectiveFrom = null,
+    DateOnly? EffectiveTo = null);
 
 /// <summary>
 /// Host configuration for automatic, quality-triggered backfill remediation. Primitive time
@@ -141,7 +228,8 @@ public sealed record BackfillProvidersConfig(
     FinnhubConfig? Finnhub = null,
     FredConfig? Fred = null,
     SyntheticMarketDataConfig? Synthetic = null,
-    RobinhoodConfig? Robinhood = null
+    RobinhoodConfig? Robinhood = null,
+    TwelveDataConfig? TwelveData = null
 );
 
 /// <summary>
@@ -152,8 +240,9 @@ public sealed record BackfillProvidersConfig(
 /// <param name="RateLimitPerHour">Maximum requests per hour.</param>
 public sealed record YahooFinanceConfig(
     bool Enabled = true,
-    int Priority = 10,
-    int RateLimitPerHour = 2000
+    int Priority = BackfillProviderCatalog.YahooPriority,
+    int RateLimitPerHour = BackfillProviderCatalog.YahooPerHour,
+    string TierId = "free"
 );
 
 /// <summary>
@@ -167,7 +256,7 @@ public sealed record NasdaqDataLinkConfig(
     bool Enabled = true,
     string? ApiKey = null,
     string Database = "WIKI",
-    int Priority = 30
+    int Priority = BackfillProviderCatalog.NasdaqPriority
 );
 
 /// <summary>
@@ -178,7 +267,7 @@ public sealed record NasdaqDataLinkConfig(
 /// <param name="DefaultMarket">Default market suffix (e.g., "us" for US equities).</param>
 public sealed record StooqConfig(
     bool Enabled = true,
-    int Priority = 20,
+    int Priority = BackfillProviderCatalog.StooqPriority,
     string DefaultMarket = "us"
 );
 
@@ -191,7 +280,9 @@ public sealed record StooqConfig(
 public sealed record OpenFigiConfig(
     bool Enabled = true,
     string? ApiKey = null,
-    bool CacheResults = true
+    bool CacheResults = true,
+    string TierId = "free",
+    int? RateLimitPerMinute = null
 );
 
 /// <summary>
@@ -200,7 +291,7 @@ public sealed record OpenFigiConfig(
 /// <param name="Enabled">Enable this provider.</param>
 /// <param name="KeyId">API Key ID (falls back to ALPACA_KEY_ID env var).</param>
 /// <param name="SecretKey">API Secret Key (falls back to ALPACA_SECRET_KEY env var).</param>
-/// <param name="Feed">Data feed: "iex" (free), "sip" (paid), or "delayed_sip" (free, 15-min delay).</param>
+/// <param name="Feed">Explicit v2 historical feed (iex, sip, boats or otc). An omitted feed inherits the stock selection.</param>
 /// <param name="Adjustment">Price adjustment: "raw", "split", "dividend", or "all".</param>
 /// <param name="Priority">Priority in fallback chain (lower = tried first).</param>
 /// <param name="RateLimitPerMinute">Maximum requests per minute.</param>
@@ -208,11 +299,32 @@ public sealed record AlpacaBackfillConfig(
     bool Enabled = true,
     string? KeyId = null,
     string? SecretKey = null,
-    string Feed = "iex",
+    string? Feed = null,
     string Adjustment = "all",
-    int Priority = 5,
-    int RateLimitPerMinute = 200
-);
+    int Priority = BackfillProviderCatalog.AlpacaPriority,
+    int RateLimitPerMinute = BackfillProviderCatalog.AlpacaPerMinute,
+    string TierId = "free"
+)
+{
+    /// <summary>Range reads accept a different set of sources from latest stock data and streaming.</summary>
+    public static bool SupportsRange(string? feed) => feed?.ToLowerInvariant() is "iex" or "sip" or "boats" or "otc";
+
+    /// <summary>
+    /// Preserve the module override for feeds common to history and streaming.
+    /// An explicit backfill configuration can supply a separate historical source for
+    /// delayed SIP or derived overnight streams. Without one, retain the unsupported
+    /// name so acquisition fails closed instead of substituting a different feed.
+    /// </summary>
+    public static string ResolveFeed(string? moduleFeed, string? backfillFeed, string? stockFeed)
+    {
+        if (!string.IsNullOrWhiteSpace(moduleFeed) &&
+            (moduleFeed.ToLowerInvariant() is not ("delayed_sip" or "overnight") || string.IsNullOrWhiteSpace(backfillFeed)))
+            return moduleFeed;
+        if (!string.IsNullOrWhiteSpace(backfillFeed))
+            return backfillFeed;
+        return string.IsNullOrWhiteSpace(stockFeed) ? "iex" : stockFeed;
+    }
+}
 
 /// <summary>
 /// Tiingo provider configuration.
@@ -226,8 +338,9 @@ public sealed record AlpacaBackfillConfig(
 public sealed record TiingoConfig(
     bool Enabled = true,
     string? ApiToken = null,
-    int Priority = 15,
-    int RateLimitPerHour = 50
+    int Priority = BackfillProviderCatalog.TiingoPriority,
+    int RateLimitPerHour = BackfillProviderCatalog.TiingoPerHour,
+    string TierId = "free"
 );
 
 /// <summary>
@@ -242,8 +355,9 @@ public sealed record TiingoConfig(
 public sealed record PolygonConfig(
     bool Enabled = true,
     string? ApiKey = null,
-    int Priority = 12,
-    int RateLimitPerMinute = 5
+    int Priority = BackfillProviderCatalog.PolygonPriority,
+    int RateLimitPerMinute = BackfillProviderCatalog.PolygonPerMinute,
+    string TierId = "free"
 );
 
 /// <summary>
@@ -255,14 +369,19 @@ public sealed record PolygonConfig(
 /// <param name="ApiKey">API key (falls back to ALPHA_VANTAGE_API_KEY env var).</param>
 /// <param name="Priority">Priority in fallback chain (lower = tried first).</param>
 /// <param name="RateLimitPerMinute">Maximum requests per minute.</param>
-/// <param name="RateLimitPerDay">Maximum requests per day (free tier is very limited).</param>
+/// <param name="RateLimitPerDay">Deprecated compatibility field. Daily limits are configured in ProviderQuotas.AlphaVantage.</param>
 public sealed record AlphaVantageConfig(
     bool Enabled = true,
     string? ApiKey = null,
-    int Priority = 25,
-    int RateLimitPerMinute = 5,
-    int RateLimitPerDay = 25
-);
+    int Priority = BackfillProviderCatalog.AlphaVantagePriority,
+    int RateLimitPerMinute = BackfillProviderCatalog.AlphaVantagePerMinute,
+    int RateLimitPerDay = BackfillProviderCatalog.AlphaVantageFreeDailyRequests
+)
+{
+    /// <summary>Declared vendor tier used to validate physical request pacing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TierId { get; init; }
+}
 
 /// <summary>
 /// Finnhub provider configuration.
@@ -276,8 +395,9 @@ public sealed record AlphaVantageConfig(
 public sealed record FinnhubConfig(
     bool Enabled = true,
     string? ApiKey = null,
-    int Priority = 18,
-    int RateLimitPerMinute = 60
+    int Priority = BackfillProviderCatalog.FinnhubPriority,
+    int RateLimitPerMinute = BackfillProviderCatalog.FinnhubPerMinute,
+    string TierId = "free"
 );
 
 /// <summary>
@@ -287,7 +407,7 @@ public sealed record FinnhubConfig(
 /// <param name="Enabled">Enable this provider.</param>
 /// <param name="ApiKey">API key (falls back to FRED_API_KEY env var).</param>
 /// <param name="Priority">Priority in fallback chain (lower = tried first).</param>
-/// <param name="RateLimitPerMinute">Maximum requests per minute.</param>
+/// <param name="RateLimitPerMinute">Deprecated compatibility field. The adapter owns its request pacing.</param>
 public sealed record FredConfig(
     bool Enabled = true,
     string? ApiKey = null,
@@ -307,4 +427,12 @@ public sealed record RobinhoodConfig(
     bool Enabled = false,
     int Priority = 35,
     int RateLimitPerHour = 100
+);
+
+/// <summary>Twelve Data options; credentials are resolved separately from the provider settings UI.</summary>
+public sealed record TwelveDataConfig(
+    bool Enabled = true,
+    int Priority = BackfillProviderCatalog.TwelveDataPriority,
+    int RateLimitPerMinute = BackfillProviderCatalog.TwelveDataPerMinute,
+    string TierId = "free"
 );

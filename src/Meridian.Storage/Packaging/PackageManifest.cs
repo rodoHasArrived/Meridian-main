@@ -9,11 +9,20 @@ namespace Meridian.Storage.Packaging;
 /// </summary>
 public sealed class PackageManifest
 {
+    [JsonPropertyName("ledgerSnapshotPath")]
+    public string? LedgerSnapshotPath { get; set; }
+
+    [JsonPropertyName("ledgerSnapshotSha256")]
+    public string? LedgerSnapshotSha256 { get; set; }
+
+    [JsonPropertyName("ledgerBalanceChecksumSha256")]
+    public string? LedgerBalanceChecksumSha256 { get; set; }
+
     /// <summary>
     /// Package manifest version.
     /// </summary>
     [JsonPropertyName("packageVersion")]
-    public string PackageVersion { get; set; } = "1.0.0";
+    public string PackageVersion { get; set; } = PackageFormatCompatibility.CurrentFormatVersion;
 
     /// <summary>
     /// Unique identifier for this package.
@@ -43,7 +52,7 @@ public sealed class PackageManifest
     /// Version of Meridian that created the package.
     /// </summary>
     [JsonPropertyName("creatorVersion")]
-    public string CreatorVersion { get; set; } = "1.6.1";
+    public string CreatorVersion { get; set; } = PackageFormatCompatibility.ReaderVersion;
 
     /// <summary>
     /// Machine/hostname that created the package.
@@ -72,12 +81,17 @@ public sealed class PackageManifest
     /// <summary>
     /// SHA256 checksum of the entire package file.
     /// </summary>
+    /// <remarks>
+    /// Set on the manifest returned with a <see cref="PackageResult"/>. The copy embedded in
+    /// the package leaves it empty, because a file cannot contain its own checksum.
+    /// </remarks>
     [JsonPropertyName("packageChecksum")]
     public string? PackageChecksum { get; set; }
 
     /// <summary>
     /// Total size of the package file in bytes.
     /// </summary>
+    /// <remarks>Like <see cref="PackageChecksum"/>, set on the returned manifest only.</remarks>
     [JsonPropertyName("packageSizeBytes")]
     public long PackageSizeBytes { get; set; }
 

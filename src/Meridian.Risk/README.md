@@ -6,15 +6,61 @@ module_id: SRC-RISK
 path: src/Meridian.Risk
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-08-11
+last_reviewed: 2026-12-07
 ---
 
 # src/Meridian.Risk
+
+Each portfolio rule takes one account snapshot and values the order once. The C# adapter
+fetches each leg's executable price on that leg's side. F# `OrderValuation` applies broker
+sizing, percentage-of-par and contract multipliers. A missing price that leaves any leg
+unmeasurable blocks a configured limit, including on amendment. Gross exposure and
+concentration use the reservation delta when available. Multi-leg amounts always add to
+gross because a package has no single direction. The per-order ceiling uses the full amount.
+
+F# `BracketRules` orders checks so an inverted pair needs no quote and a crossed stop
+takes precedence over its limit. The C# rule obtains the requested observations and emits
+the existing rejection codes. The parent and its exit legs use the same price bands.
+
+The drawdown guardrail has one implementation: `Meridian.Ui.Shared.Services.DrawdownGuardrailRule`, which reports under the rule name `DrawdownCircuitBreaker`. The unused loss-since-inception `Meridian.Risk.Rules.DrawdownCircuitBreaker` class was removed on 2026-12-15.
+
+The enforced guardrail measures drawdown from a persisted equity high-water mark, not loss since
+inception. The peak is held as peak cumulative P&L (floored at zero, so deposits and withdrawals do
+not move it) in `<snapshot-name>.drawdown-hwm.json` beside the risk-rule snapshot (`risk-rules.drawdown-hwm.json` by default), and an unreadable file fails
+startup closed. It is cleared only by an audited operator reset:
+`PUT /api/risk/rules/DrawdownCircuitBreaker/config` with `resetDrawdownHighWaterMark: true` and a
+`reason`. The peak advances when an order is evaluated or the risk dashboard is read; a background
+evaluation timer is a planned follow-up.
+A portfolio that marks itself `INonCumulativePnlPortfolioState` (the live brokerage projection,
+whose realised P&L is always zero) is measured on equity instead: P&L is equity minus a persisted
+equity anchor, so closing a winning position is not mistaken for a drawdown.
+A breach still admits an order confirmed to reduce the current position without crossing zero, counting
+reductions already working. An admitted reduction does not trip the circuit breaker; the next order that
+adds risk is refused and trips it. Once the breaker is open, flattening needs an order-control override.
+Reductions with bracket or other child orders are not admitted. Repricing a working close is not recognized
+as a reduction, because the order counts against itself: it is refused and trips the breaker. Cancel it and
+submit a new close instead.
+
+`RequiredLiveLimitsRule` refuses live orders while the order-notional or gross-exposure limit is unset,
+except confirmed reductions. Paper orders are unaffected. Trading readiness lists every limit that is
+unset and checks nothing under `controls.inactiveControls`.
+
+`PositionLimitRule` optionally measures the limit against the filled position plus same-side working orders (via an `IOrderManager` accessor), excluding the order being amended. A pending amendment counts as its larger-quantity outcome (`IOrderManager.GetUnitReservingOrders`).
+
+A zero or negative limit means "no limit configured" in every rule, `PositionLimitRule` included,
+matching the operator control service, which stores such limits as unset. `GrossExposureRule`
+rejections carry `Code = GROSS_EXPOSURE_EXCEEDED`, the projected gross exposure as
+`ObservedValue`, and the ceiling as `LimitValue`.
 
 `BrokeragePortfolioStateRule` requires a current, complete and reconciled account snapshot before
 live admission, independently of configurable exposure ceilings. Scoped exposure uses broker
 holdings, cash, buying power and currency, with remaining working orders reserved in the same
 account. Local paper projections keep their existing aggregation behavior.
+
+Risk admission depends on `Meridian.Execution.Sdk` contracts, including explicit circuit-breaker,
+approval-queue and audit authorities. Concrete Execution services stay at the host composition
+boundary. Rebuild all host/plugin consumers after the constructor contract extraction described in
+[boundary extractions](../../docs/architecture/review-boundary-extractions.md).
 
 ## Purpose
 
@@ -28,7 +74,16 @@ This layer owns risk decision logic and reusable rules. It should stay independe
 
 - `Rules/` - individual risk rules: position limit, drawdown circuit breaker, order-rate
   throttle, the order-entry fat-finger gate, the price collar, the bracket child-limb price
-  gate, and the portfolio-aware gross-exposure, symbol-concentration, and order-notional gates.
+  gate, the portfolio-aware gross-exposure, symbol-concentration, and order-notional gates, and
+  `AccountEntitlementRule` (priority -90), which refuses short, option and margin-dependent orders
+  the synchronized brokerage account is not entitled to. An unreported or stale permission is
+  unknown: it refuses on a live account and only warns on a paper account.
+- `Rules/StrategyRunBudgetRule.cs` - holds each strategy run to its own share of the account. See
+  [Strategy run budgets](#strategy-run-budgets).
+- `Scenarios/` - margin stress scenarios (`MarginStressScenarioService`, `LinearAccountStressModel`,
+  `MarginStressProposalModel`, `MarginStressRunStore`).
+- `KillSwitchSweepTripHandler.cs` - the production circuit-breaker trip handler: sweeps open orders
+  through the order manager's kill-switch cancel-all and audits the sweep's actual outcome.
 - `PortfolioExposure.cs` - `IPortfolioExposureProvider` and the exposure snapshot the
   portfolio-aware rules consume (fed from `IAggregatePortfolioService` by the host).
 - Risk interfaces and shared validation primitives.
@@ -112,9 +167,20 @@ trip the circuit breaker.
 
 ## Important workflows
 
+`CompositeRiskValidator.PreviewResolvedOrderAsync` observes the gateway-resolved order through
+non-reserving rule evaluation. It consumes no approval releases, enqueues no escalations, and
+neither trips the circuit breaker nor retries a pending trip. Refusals and warnings remain visible;
+an actual submission still enters the ordinary validation, reservation and approval path.
+
 Use this module for pre-trade checks, limits, safety gates, and execution-control evidence.
+`CompositeRiskValidator.PreviewResolvedOrderAsync` evaluates risk after gateway sizing without
+taking reservations, consuming approval tokens, parking escalations or tripping execution controls;
+a pending critical halt still rejects the preview. It can report required approval without creating
+a queue entry. Submission reruns admission and risk validation with the reservation and control
+behavior described below. See [execution workflows](../../docs/engineering/execution-workflows.md).
+
 Composite risk validation runs rules by priority and uses synchronous fast paths when a rule
-exposes one. Rule severity maps to a real outcome in `CompositeRiskValidator`:
+exposes one. During submission admission, rule severity maps to an outcome in `CompositeRiskValidator`:
 
 - `Info`/`Warning` - the breach becomes a warning flag on the result; evaluation continues.
 - `Error` - the order is rejected.
@@ -127,7 +193,9 @@ exposes one. Rule severity maps to a real outcome in `CompositeRiskValidator`:
   `ICircuitBreakerTripHandler` is composed (the workstation registers `KillSwitchSweepTripHandler`),
   the trip is followed by the same kill-switch cancel-all sweep of the open book the operator
   breaker endpoint performs, with the sweep outcome audited as `controls/CircuitBreakerCancelAll`;
-  the sweep runs strictly after the trip and can never delay, block, or revert it.
+  the sweep runs strictly after the trip and can never delay, block, or revert it. The sweep runs
+  under kill-switch authority naming what tripped the breaker, which the OMS records on every
+  cancellation it makes.
 
 Portfolio-aware rules read a `PortfolioExposureSnapshot` per evaluation, so thresholds tuned
 through the UI runtime service apply immediately and enforcement always sees the same
@@ -143,13 +211,20 @@ rule in priority order — the severity map above is unchanged — but the full 
 declared severity and a stable code. Evaluation is side-effect free by contract, which is what makes
 evaluating past a block safe.
 
-Rules that consume finite capacity (the order-rate window) implement `IReservingRiskRule` and
-reserve atomically during evaluation. The validator releases those reservations on every
-non-approved decision and on any exception, and otherwise transfers them to the caller on
+During admission, rules that consume finite capacity (the order-rate window) implement
+`IReservingRiskRule` and reserve atomically during evaluation. The validator releases those
+reservations on every non-approved decision and on any exception, and otherwise transfers them to the caller on
 `RiskValidationResult.Reservations`; the OMS commits only once the order has actually routed. A rule
 that throws or exceeds the per-rule timeout yields a fail-closed `RISK_RULE_EVALUATION_FAILED`
 refusal that is deliberately *unmeasurable* rather than a breach — the rule established nothing, so
 a flaky rule refuses its own orders without tripping the circuit breaker and halting the desk.
+
+`CompositeRiskValidator.PreviewResolvedOrderAsync` implements `IRiskPreviewValidator` through
+observation-only rule evaluation. It checks current capacity without reserving it, consumes no
+approval tokens, parks no escalations and never trips controls or retries a pending halt. A pending
+halt still refuses the preview; an escalation reports `RequiresApproval` with no `EscalationId`.
+Submission performs admission again and can reserve capacity, park approvals or trip controls.
+See [execution workflows](../../docs/engineering/execution-workflows.md) for the shared preview path.
 
 The per-rule timeout bounds *asynchronous* evaluation only. It does not bound `TryEvaluate`, nor any
 synchronous work a rule performs before returning its `Task`: both run on the calling thread, and a
@@ -162,6 +237,37 @@ Risk decisions are log evidence, so the gate renders caller-supplied text throug
 `LogSanitizer.Sanitize` before logging it. Both the symbol and a rule's reason can carry it — the
 F# position-limit rule embeds the symbol in its reason — and an unconstrained value containing a
 line break would otherwise render as a second log line that reads like a risk decision.
+
+**Position limit and bracket legs.** When `PositionLimitRule` sums same-side working orders,
+broker-side exit legs of one parent (`OrderState.ParentOrderId`) are one-cancels-other, so each
+parent contributes only its largest leg. A long protected by a take-profit and a stop-loss is not
+read as an oversized short.
+
+### Strategy run budgets
+
+Several strategy runs can trade one account. A run approved with a `StrategyRunBudget` may use only its
+own share. `StrategyRunBudgetRule` measures the run's own fills and orders, not the account:
+
+| Limit | What counts | Refusal code |
+| --- | --- | --- |
+| Largest position value | Open positions at the current price, plus working orders that could add to them | `SLEEVE_BUDGET_EXHAUSTED` |
+| Loss limit | Realised plus unrealised loss, commissions included | `SLEEVE_LOSS_LIMIT_REACHED` |
+| Total traded (optional) | Every fill since the run started, plus working orders | `SLEEVE_BUDGET_EXHAUSTED` |
+
+- An order that only reduces the run's own position is admitted whatever the limits, prices or other symbols say.
+  The other rules still apply. There are two exceptions. The run's position must be known, which it is not when it
+  traded before its fills were recorded; close such a position with an order of your own. And orders already
+  working must not close it first: a replacement exit is held to the limits until the old one is confirmed cancelled.
+- If the run's usage cannot be measured, new risk is refused with `SLEEVE_STATE_UNAVAILABLE`. Examples are a
+  held symbol without a current price, or a run that traded before its fills were recorded.
+- Fills the run has not booked yet count, including those executed while the host was down.
+- A refusal affects that order only. It does not trip the circuit breaker, stop the run or close positions.
+- The loss limit is checked on each order. If prices recover, the run may add risk again.
+- Broker fees reported apart from a fill's commission, and financing charges, are not in the loss figure.
+- A run that stopped, or could not start, stays under its budget for any order it left behind, until the host restarts.
+- Amounts are added in the account's currency. An order that states another one is refused, but prices carry no
+  currency, so an order that states none is not caught.
+- A run without a budget, and an order that no run placed, are held only to the account-wide limits.
 
 ## Diagrams
 
@@ -187,6 +293,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 
 ```bash
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "Category!=Integration" --logger "console;verbosity=normal"
+dotnet test tests/Meridian.Execution.Tests/Meridian.Execution.Tests.csproj --filter "FullyQualifiedName~Meridian.Tests.Execution.ExecutionWorkflowTests" --logger "console;verbosity=normal"
 ```
 
 ## Change rules
@@ -195,5 +302,45 @@ Risk changes must be deterministic, explainable, and covered by scenario tests b
 
 ## Related docs
 
-- `docs/plans/paper-trading-cockpit-reliability-sprint.md`
+- [Wave 2 Cockpit Reliability Evidence Runbook](../../docs/testing/wave2-cockpit-reliability-evidence-runbook.md)
+- [Wave 2 cockpit reliability evidence runbook](../../docs/testing/wave2-cockpit-reliability-evidence-runbook.md)
 - `docs/source/generated/source-roadmap-traceability.md`
+
+## Hypothetical account stress (`Scenarios/`)
+
+`LinearAccountStressModel` evaluates operator-defined scenarios against retained brokerage
+account snapshots: linear price shocks (uniform or per symbol), a simplified maintenance model
+(Reg T 25%/130%, portfolio margin 12%, cash 0%, or scenario overrides), financing on the reported
+margin loan at assumed simple rates over a horizon, and two closed-form reverse-stress figures
+(the uniform move and the financing rate at which modeled headroom reaches zero). Stressed equity
+is reported equity plus revalued position changes, so cash and the loan stay as reported. Options,
+other-currency and unvalued positions are listed but not revalued, and an unvalued position makes
+modeled headroom unavailable rather than zero. Totals are formed only within one currency.
+
+`MarginStressScenarioService` reads baselines through `IMarginStressBaselineSource` (the host
+adapts the Margin Control Center read), and `MarginStressRunStore` retains runs write-once under
+`risk/margin-stress-runs/`. Each baseline carries a SHA-256 fingerprint of the inputs the model
+reads, so verification can recompute a retained run and report evidence drift. Nothing here
+creates orders, transfers, borrowing, journal entries or certifications; the model id and version
+are retained with every run, and a model change must raise `ModelVersion`.
+
+An optional `SourceRunId` selects the complete, authorized baseline set of a retained run instead
+of current observations. `MarginStressScenarioService.RetainedBaselines.cs` validates saved
+identity, owners, fingerprints and reproducible results before revision; it never repairs a
+historical input from a current source. A revision receives a new ID and source lineage. Current
+model compatibility is required, while older results remain readable. `CompareAsync` in the
+comparison partial pairs explicit scenarios only on identical owner/account populations,
+baseline evidence, currency and model; incompatible runs return explanations without deltas.
+Account deltas are candidate minus reference, unavailable metrics stay null, and native currencies
+remain separate. The store publishes complete JSON with a create-only final move to prevent
+concurrent replacement. It keeps each listed run's summary and owners in memory, so a listing reads only new or
+changed files; who may see a run is decided on every request. See [methodology, operator workflow and validation](../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+
+Model v3 adds two hypothetical decision aids. `LinearAccountStressModel.SolveCure` reports, per
+scenario, the cash deposit and the pro-rata reduction of revalued longs at which headroom (after
+horizon financing when known) is exactly zero, solved piecewise on whether the loan is fully
+repaid. `MarginStressProposalModel` applies deposits, withdrawals, reductions and additions to a
+copy of one baseline and evaluates it under the run's scenarios beside the current result. Trades
+are at reported value with no costs; proceeds repay the loan first and any borrowing a proposal
+needs is an assumption. Verification of v1/v2 runs ignores the cure fields they never produced.
+

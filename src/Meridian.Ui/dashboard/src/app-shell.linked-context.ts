@@ -1,4 +1,5 @@
 import { appendRouteQuery } from "@/lib/workspace";
+import { normalizeSubjectSymbol } from "@/lib/market-symbol";
 
 import type { WorkflowContinuityStepStatusTone } from "@/app-shell.workflow-continuity";
 
@@ -50,6 +51,5 @@ export function isSameLinkedContextSymbol(value: string | null | undefined, symb
 }
 
 export function normalizeLinkedContextSymbol(value: string | null | undefined): string | null {
-  const normalized = value?.trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "") ?? "";
-  return normalized.length > 0 ? normalized.slice(0, 16) : null;
+  return normalizeSubjectSymbol(value);
 }

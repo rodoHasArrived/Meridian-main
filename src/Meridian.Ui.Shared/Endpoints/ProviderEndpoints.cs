@@ -26,6 +26,8 @@ public static class ProviderEndpoints
     /// Route previews embedded in provider diagnostics use only the authenticated tenant's retained
     /// connections. Without tenant scope no connection is disclosed: the preview is returned empty and
     /// not routable, matching the dedicated route-preview endpoint's refusal of unscoped callers.
+    /// External account numbers are included only for callers with <see cref="UserPermission.ManageCredentials"/>,
+    /// which the binding and route-preview endpoints require.
     /// </summary>
     internal static async Task<RoutePreviewResponse> PreviewRouteForRequestAsync(
         ProviderRouteExplainabilityService explainabilityService,
@@ -35,7 +37,11 @@ public static class ProviderEndpoints
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         if (tenant.HasTenantScope)
-            return await explainabilityService.PreviewForTenantAsync(request, tenant.TenantId!, ct).ConfigureAwait(false);
+        {
+            var preview = await explainabilityService.PreviewForTenantAsync(request, tenant.TenantId!, ct).ConfigureAwait(false);
+            return EndpointAuthorization.HasPermission(context, UserPermission.ManageCredentials) ? preview : WithoutAccounts(preview);
+        }
+
         const string reason = "Route preview requires an authenticated tenant scope.";
         return new RoutePreviewResponse(
             Capability: request.Capability,
@@ -51,6 +57,14 @@ public static class ProviderEndpoints
             Candidates: [],
             RankedAlternatives: []);
     }
+
+    private static RoutePreviewResponse WithoutAccounts(RoutePreviewResponse preview)
+        => preview with
+        {
+            SelectedExternalAccountId = null,
+            Candidates = preview.Candidates.Select(static candidate => candidate with { ExternalAccountId = null }).ToArray(),
+            RankedAlternatives = preview.RankedAlternatives?.Select(static candidate => candidate with { ExternalAccountId = null }).ToArray()
+        };
 
     private static DataSourceConfig RedactSecrets(DataSourceConfig source)
     {
@@ -72,12 +86,18 @@ public static class ProviderEndpoints
         };
     }
 
+    private static DataSourceConfig PreserveSourceAlpacaSettings(DataSourceConfig source, AlpacaOptionsDto? requested, DataSourceConfig existing)
+        => source.Provider == DataSourceKind.Alpaca && existing.Provider == DataSourceKind.Alpaca
+            ? source with { Alpaca = requested?.ToDomain(existing.Alpaca) ?? existing.Alpaca }
+            : source;
+
     /// <summary>
     /// Maps all provider and data source API endpoints.
     /// </summary>
     public static void MapProviderEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
         var group = app.MapGroup("").WithTags("Providers");
+        group.AddEndpointFilter(new ProviderConfigurationCredentialFilter());
         group.RequireWorkstationTenantScope();
 
         // Get all data sources
@@ -141,21 +161,21 @@ public static class ProviderEndpoints
                 Tags: req.Tags
             );
 
-            await store.UpdateAsync(cfg =>
+            var changeStatus = await store.UpdateWithChangeStatusAsync(cfg =>
             {
                 var dataSources = cfg.DataSources ?? new DataSourcesConfig();
                 var sources = (dataSources.Sources ?? Array.Empty<DataSourceConfig>()).ToList();
 
                 var idx = sources.FindIndex(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
                 if (idx >= 0)
-                    sources[idx] = source;
+                    sources[idx] = PreserveSourceAlpacaSettings(source, req.Alpaca, sources[idx]);
                 else
                     sources.Add(source);
 
                 return cfg with { DataSources = dataSources with { Sources = sources.ToArray() } };
             }, context.RequestAborted);
 
-            return Results.Ok(new { id });
+            return Results.Ok(new { id, changeImpact = ProviderActivation(changeStatus) });
         })
         .WithName("UpsertDataSource").RequirePermission(UserPermission.ManageProviders)
         .WithDescription("Creates or updates a data source configuration entry.")
@@ -176,7 +196,7 @@ public static class ProviderEndpoints
                 return authorizationFailure;
             }
 
-            await store.UpdateAsync(cfg =>
+            var changeStatus = await store.UpdateWithChangeStatusAsync(cfg =>
             {
                 var dataSources = cfg.DataSources ?? new DataSourcesConfig();
                 var sources = (dataSources.Sources ?? Array.Empty<DataSourceConfig>()).ToList();
@@ -186,7 +206,7 @@ public static class ProviderEndpoints
                 return cfg with { DataSources = dataSources with { Sources = sources.ToArray() } };
             }, context.RequestAborted);
 
-            return Results.Ok();
+            return Results.Ok(ProviderActivation(changeStatus));
         })
         .WithName("DeleteDataSource").RequirePermission(UserPermission.ManageProviders)
         .WithDescription("Removes a data source configuration by ID.")
@@ -207,7 +227,7 @@ public static class ProviderEndpoints
                 return authorizationFailure;
             }
 
-            var outcome = await store.UpdateAsync<IResult?>(cfg =>
+            var (outcome, changeStatus) = await store.UpdateWithChangeStatusAsync<IResult?>(cfg =>
             {
                 var dataSources = cfg.DataSources ?? new DataSourcesConfig();
                 var sources = (dataSources.Sources ?? Array.Empty<DataSourceConfig>()).ToList();
@@ -222,7 +242,7 @@ public static class ProviderEndpoints
                 return (cfg with { DataSources = dataSources with { Sources = sources.ToArray() } }, null);
             }, context.RequestAborted);
 
-            return outcome ?? Results.Ok();
+            return outcome ?? Results.Ok(ProviderActivation(changeStatus));
         })
         .WithName("ToggleDataSource").RequirePermission(UserPermission.ManageProviders)
         .WithDescription("Toggles the enabled/disabled state of a data source.")
@@ -243,7 +263,7 @@ public static class ProviderEndpoints
                 return authorizationFailure;
             }
 
-            await store.UpdateAsync(cfg =>
+            var changeStatus = await store.UpdateWithChangeStatusAsync(cfg =>
             {
                 var dataSources = cfg.DataSources ?? new DataSourcesConfig();
 
@@ -251,13 +271,13 @@ public static class ProviderEndpoints
                 {
                     DataSources = dataSources with
                     {
-                        DefaultRealTimeSourceId = req.DefaultRealTimeSourceId,
-                        DefaultHistoricalSourceId = req.DefaultHistoricalSourceId
+                        DefaultRealTimeSourceId = req.UpdateRealTime ? req.DefaultRealTimeSourceId : dataSources.DefaultRealTimeSourceId,
+                        DefaultHistoricalSourceId = req.UpdateHistorical ? req.DefaultHistoricalSourceId : dataSources.DefaultHistoricalSourceId
                     }
                 };
             }, context.RequestAborted);
 
-            return Results.Ok();
+            return Results.Ok(ProviderActivation(changeStatus));
         })
         .WithName("SetDefaultSources").RequirePermission(UserPermission.ManageProviders)
         .WithDescription("Sets the default real-time and historical data source IDs.")
@@ -277,7 +297,7 @@ public static class ProviderEndpoints
                 return authorizationFailure;
             }
 
-            await store.UpdateAsync(cfg =>
+            var changeStatus = await store.UpdateWithChangeStatusAsync(cfg =>
             {
                 var dataSources = cfg.DataSources ?? new DataSourcesConfig();
 
@@ -291,7 +311,7 @@ public static class ProviderEndpoints
                 };
             }, context.RequestAborted);
 
-            return Results.Ok();
+            return Results.Ok(ProviderActivation(changeStatus));
         })
         .WithName("UpdateFailoverSettings").RequirePermission(UserPermission.ManageProviders)
         .WithDescription("Updates automatic failover settings including timeout and enable/disable.")
@@ -318,6 +338,10 @@ public static class ProviderEndpoints
                 try
                 {
                     result = await setupService.ConfigureForConnectionAsync(req, connectionIds[0]!, tenant.TenantId!, actor, context.RequestAborted).ConfigureAwait(false);
+                }
+                catch (ProviderRuntimeCredentialQuiescenceException error)
+                {
+                    return Results.Conflict(new { code = "ProviderCredentialMaintenanceRequired", error = error.Message });
                 }
                 catch (UnauthorizedAccessException)
                 {
@@ -423,6 +447,36 @@ public static class ProviderEndpoints
         .WithName("GetProviderReadiness").RequireAnyPermission(UserPermission.ViewConfig, UserPermission.ViewDiagnostics, UserPermission.ManageProviders, UserPermission.ManageCredentials, UserPermission.AdminMaintenance)
         .WithDescription("Returns the shared provider readiness command-center model across credentials, health, degradation, and evidence.")
         .Produces<ProviderReadinessSummaryDto>(200);
+
+        // GET /api/providers/instrument-availability[?instrumentType=Bond] — implemented vs ready, per workflow
+        group.MapGet(UiApiRoutes.ProviderInstrumentAvailability, async (
+            HttpContext context,
+            ConfigStore store,
+            [FromServices] ProviderReadinessService readinessService,
+            [FromServices] IProviderInstrumentCapabilityMatrixService? matrixService,
+            string? instrumentType,
+            CancellationToken ct) =>
+        {
+            if (instrumentType is { Length: > 64 } || (instrumentType?.Any(char.IsControl) ?? false))
+                return ApiProblemDetails.Validation(context, "instrumentType", "instrumentType must be at most 64 characters without control characters.");
+
+            // Catalog declarations only: tenant-scoped fixed-income connection evidence is not used here.
+            var matrix = (matrixService ?? new ProviderInstrumentCapabilityMatrixService()).GetMatrix();
+            var config = store.Load();
+            var readiness = await readinessService.GetInstrumentAvailabilityReadinessAsync(config, ct).ConfigureAwait(false);
+            var report = InstrumentCapabilityAvailability.Compose(matrix, readiness, instrumentType, DateTimeOffset.UtcNow, config);
+            if (report is null)
+            {
+                var known = string.Join(", ", Meridian.Contracts.SecurityMaster.InstrumentTypeDescriptorCatalog.All.Select(static d => d.InstrumentType.ToString()));
+                return ApiProblemDetails.Validation(context, "instrumentType", $"Unknown instrument type. Known instrument types: {known}.");
+            }
+
+            return Results.Json(report, jsonOptions);
+        })
+        .WithName("GetProviderInstrumentAvailability").RequireAnyPermission(UserPermission.ViewConfig, UserPermission.ViewDiagnostics, UserPermission.ManageProviders, UserPermission.ManageCredentials, UserPermission.AdminMaintenance)
+        .WithDescription("Returns, per instrument type and data workflow, which providers implement it and whether any is usable here now (Available, Impaired, NotConfigured, Unsupported), joining the capability matrix with provider readiness.")
+        .Produces<InstrumentCapabilityAvailabilityReportDto>(200)
+        .Produces(StatusCodes.Status400BadRequest);
 
         // Provider status
         group.MapGet(UiApiRoutes.ProviderStatus, (ConfigStore store, [FromServices] ProviderRegistry? registry) =>
@@ -740,21 +794,21 @@ public static class ProviderEndpoints
                 Tags: req.Tags
             );
 
-            await store.UpdateAsync(cfg =>
+            var changeStatus = await store.UpdateWithChangeStatusAsync(cfg =>
             {
                 var dataSources = cfg.DataSources ?? new DataSourcesConfig();
                 var sources = (dataSources.Sources ?? Array.Empty<DataSourceConfig>()).ToList();
 
                 var idx = sources.FindIndex(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
                 if (idx >= 0)
-                    sources[idx] = source;
+                    sources[idx] = PreserveSourceAlpacaSettings(source, req.Alpaca, sources[idx]);
                 else
                     sources.Add(source);
 
                 return cfg with { DataSources = dataSources with { Sources = sources.ToArray() } };
             }, context.RequestAborted);
 
-            return Results.Ok(new { id });
+            return Results.Ok(new { id, changeImpact = ProviderActivation(changeStatus) });
         })
         .WithName("UpsertDataSourceAlias").RequirePermission(UserPermission.ManageProviders)
         .WithDescription("Alias for /api/config/datasources POST for backward compatibility.")
@@ -765,12 +819,23 @@ public static class ProviderEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
 
-    private static IReadOnlyList<ProviderStreamStatusResponse>? ToStreamResponses(
+    private static object ProviderActivation(Meridian.Contracts.Configuration.ConfigurationChangeStatus status) =>
+        new { status.Revision, status.RuntimeState, status.CollectorAcknowledgement };
+
+    internal static IReadOnlyList<ProviderStreamStatusResponse>? ToStreamResponses(
         IReadOnlyList<ProviderStreamDiagnostics>? streams)
         => streams?.Select(stream => new ProviderStreamStatusResponse(
             stream.AssetClass.ToString(), stream.Feed, stream.Entitlement,
             stream.LifecycleState.ToString(), stream.IsConnected, stream.IsDegraded,
-            RuntimeDiagnosticRedactor.SanitizeText(stream.DegradationReason))).ToArray();
+            RuntimeDiagnosticRedactor.SanitizeText(stream.DegradationReason))
+        {
+            RequestedSubscriptions = stream.RequestedSubscriptions,
+            AcknowledgedSubscriptions = stream.AcknowledgedSubscriptions,
+            // A module can supply its own diagnostics. Only publish known control codes.
+            LastControlRejection = stream.LastControlRejection is { } code &&
+                code != nameof(StreamControlRejection.None) && Enum.IsDefined(typeof(StreamControlRejection), code)
+                ? code : null
+        }).ToArray();
 
     internal static ProviderRegistrationReportDto CreateRegistrationReportDto(ProviderRegistrationReport report)
     {

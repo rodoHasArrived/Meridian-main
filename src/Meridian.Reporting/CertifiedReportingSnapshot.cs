@@ -54,4 +54,5 @@ internal sealed record ReportingSnapshotRowInput(
     string? Symbol,
     decimal NetBalance,
     LedgerDimensionSetDto? Dimensions,
-    SecurityMasterReportingReference? SecurityReference);
+    SecurityMasterReportingReference? SecurityReference,
+    Guid? SecurityId = null);

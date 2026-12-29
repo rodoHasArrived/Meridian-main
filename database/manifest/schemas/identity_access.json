@@ -14,16 +14,73 @@
     }
   ],
   "comment": null,
-  "comments": [],
+  "comments": [
+    {
+      "comment": "Owner-managed authenticated PostgreSQL service logins allowed to use the cross-scope identity directory after cutover.",
+      "fingerprint": "ca4bc42506446e4299fad4bc99445603326b5c408c31f5ffcb80f34454278c28",
+      "object": "identity_access.assignment_service_logins",
+      "object_type": "table"
+    }
+  ],
   "composite_types": [],
   "dependencies": [],
   "domains": [],
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "bef1840f1d596ac2e7b79b3ecdba3ac043c249c8af855df99fa7781e576a992c",
   "foreign_tables": [],
-  "functions": [],
+  "functions": [
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "5fed2845b9a9dd15aad8890aec81a473fd22a168a777939d81df354c906d3c3d",
+      "fingerprint": "2069af67be37d5234b2949ed29a7697348b9add9e3e5c49db86ef10557d05112",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "activate_assignment_service_isolation",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "void",
+      "schema": "identity_access",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "activate_assignment_service_isolation()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "d719f49cb87e809dd230e2ab167ab7d832a981e374792cde82e48159120bb07f",
+      "fingerprint": "1fc22189f73927b2bd6fe1720b6600eede67e3b1ebdc193928ed5ad0742fcd1b",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "require_assignment_service",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "boolean",
+      "schema": "identity_access",
+      "security_definer": true,
+      "security_labels": [],
+      "signature": "require_assignment_service()",
+      "strict": false,
+      "volatility": "stable"
+    }
+  ],
   "logical_modules": [
     "identity-access"
   ],
@@ -34,6 +91,194 @@
   "policies": [],
   "procedures": [],
   "relations": [
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "oid",
+          "default": null,
+          "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "login_oid",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "oid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.C",
+          "comment": null,
+          "data_type": "name",
+          "default": null,
+          "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "login_name",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "name",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Owner-managed authenticated PostgreSQL service logins allowed to use the cross-scope identity directory after cutover.",
+      "constraints": [
+        {
+          "columns": [
+            "login_oid"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (login_oid)",
+          "delete_action": null,
+          "fingerprint": "439f08b9021f88d9091682663c91ae0f35d0fae446940eafc77d27086e54a777",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "assignment_service_logins_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "login_name"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (login_name)",
+          "delete_action": null,
+          "fingerprint": "ad874973b2def4f9781655478d8b05f4f7102957616426faced922d03fed7997",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "assignment_service_logins_login_name_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "cc1f3d0842f089ca08429d75e2b2d4d728e01df15739484bcc58d3690967d93e",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX assignment_service_logins_login_name_key ON identity_access.assignment_service_logins USING btree (login_name)",
+          "expression": null,
+          "fingerprint": "5311cef2ca8fe5d5886244c5352ba3d99bde57f2fd2ad298eb938fce115a6221",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "login_name"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "assignment_service_logins_login_name_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX assignment_service_logins_pkey ON identity_access.assignment_service_logins USING btree (login_oid)",
+          "expression": null,
+          "fingerprint": "a35c83342634ad18c9f58465dedec38ca1e8faf77fac87d8f2f76cc56e8c82ca",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "login_oid"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "assignment_service_logins_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "assignment_service_logins",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": true,
+      "rls_forced": false,
+      "schema": "identity_access",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
     {
       "acl": [
         {
@@ -721,6 +966,14 @@
   ],
   "row_level_security": [
     {
+      "enabled": true,
+      "fingerprint": "8cf9cacafd6fe6d486577331fe40ad8bcc18d2392d69820c3899341c7fade61f",
+      "forced": false,
+      "policies": [],
+      "relation": "assignment_service_logins",
+      "schema": "identity_access"
+    },
+    {
       "enabled": false,
       "fingerprint": "9e4b1c94e5a18eec8d3ebf0138c6cda3f5dd1216df9cb250448174acc75532c2",
       "forced": false,
@@ -740,6 +993,194 @@
   "security_labels": [],
   "sequences": [],
   "tables": [
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "oid",
+          "default": null,
+          "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "login_oid",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "oid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.C",
+          "comment": null,
+          "data_type": "name",
+          "default": null,
+          "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "login_name",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "name",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Owner-managed authenticated PostgreSQL service logins allowed to use the cross-scope identity directory after cutover.",
+      "constraints": [
+        {
+          "columns": [
+            "login_oid"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (login_oid)",
+          "delete_action": null,
+          "fingerprint": "439f08b9021f88d9091682663c91ae0f35d0fae446940eafc77d27086e54a777",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "assignment_service_logins_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "login_name"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (login_name)",
+          "delete_action": null,
+          "fingerprint": "ad874973b2def4f9781655478d8b05f4f7102957616426faced922d03fed7997",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "assignment_service_logins_login_name_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "cc1f3d0842f089ca08429d75e2b2d4d728e01df15739484bcc58d3690967d93e",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX assignment_service_logins_login_name_key ON identity_access.assignment_service_logins USING btree (login_name)",
+          "expression": null,
+          "fingerprint": "5311cef2ca8fe5d5886244c5352ba3d99bde57f2fd2ad298eb938fce115a6221",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "login_name"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "assignment_service_logins_login_name_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX assignment_service_logins_pkey ON identity_access.assignment_service_logins USING btree (login_oid)",
+          "expression": null,
+          "fingerprint": "a35c83342634ad18c9f58465dedec38ca1e8faf77fac87d8f2f76cc56e8c82ca",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "login_oid"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "assignment_service_logins_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "assignment_service_logins",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": true,
+      "rls_forced": false,
+      "schema": "identity_access",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
     {
       "acl": [
         {

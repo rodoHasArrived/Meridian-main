@@ -7,6 +7,81 @@ namespace Meridian.DirectLending.Tests;
 [Trait("Category", "Scenario")]
 public sealed class DirectLendingWorkflowTests
 {
+    [Theory]
+    [InlineData(2026, 6136.99)]
+    [InlineData(2024, 6338.80)]
+    public async Task ContractualProjection_AnchorsToOriginationAndUsesActualYear(int year, decimal expected)
+    {
+        var start = new DateOnly(year, 1, 31);
+        var service = new InMemoryDirectLendingService();
+        var template = BuildCreateRequest();
+        var loan = await service.CreateLoanAsync(template with
+        {
+            EffectiveDate = start,
+            Terms = template.Terms with
+            {
+                OriginationDate = start,
+                MaturityDate = start.AddMonths(3),
+                DayCountBasis = DayCountBasis.ActualActualISDA,
+                PaymentFrequency = PaymentFrequency.Monthly,
+                AmortizationType = AmortizationType.StraightLine,
+                ProjectionVersion = 2
+            }
+        });
+        await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(start));
+        await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(1_000_000m, start, start, "wire"));
+        var run = await service.RequestProjectionAsync(loan.LoanId, start);
+        var flows = await service.GetProjectedCashFlowsAsync(run.ProjectionRunId);
+        var coupons = flows.Where(flow => flow.FlowType == "Interest").ToArray();
+        coupons.Select(flow => flow.DueDate).Should().Equal(start.AddMonths(1), start.AddMonths(2), start.AddMonths(3));
+        coupons[0].Amount.Should().Be(expected);
+        coupons[1].PrincipalBasis.Should().Be(666_666.67m);
+        flows.Where(flow => flow.FlowType == "Principal").Sum(flow => flow.Amount).Should().Be(1_000_000m);
+        var partial = await service.RequestProjectionAsync(loan.LoanId, start.AddDays(10));
+        var first = (await service.GetProjectedCashFlowsAsync(partial.ProjectionRunId)).First();
+        first.DueDate.Should().Be(start.AddMonths(1));
+        first.AccrualStartDate.Should().Be(start.AddDays(10));
+    }
+
+    [Fact]
+    public async Task AccrualV2_CarriesFeesAndInterestAcrossDraws_AndResetsAtPeriodBoundary()
+    {
+        var start = new DateOnly(2026, 1, 1);
+        var service = new InMemoryDirectLendingService();
+        var template = BuildCreateRequest();
+        var loan = await service.CreateLoanAsync(template with
+        {
+            EffectiveDate = start,
+            Terms = template.Terms with
+            {
+                OriginationDate = start,
+                MaturityDate = start.AddMonths(2),
+                PaymentFrequency = PaymentFrequency.Monthly,
+                FixedAnnualRate = 0.06m,
+                DayCountBasis = DayCountBasis.Thirty360,
+                AccrualFormulaVersion = 2
+            }
+        });
+        var id = loan.LoanId;
+        await service.ActivateLoanAsync(id, new ActivateLoanRequest(start));
+        await service.BookDrawdownAsync(id, new BookDrawdownRequest(400_000m, start, start, "first"));
+        for (int i = 0; i < 31; i++)
+        {
+            var date = start.AddDays(i);
+            if (i == 15)
+                await service.BookDrawdownAsync(id, new BookDrawdownRequest(400_000m, date, date, "second"));
+            await service.PostDailyAccrualAsync(id, new PostDailyAccrualRequest(date));
+        }
+        var state = (await service.GetServicingStateAsync(id))!;
+        state.Balances.InterestAccruedUnpaid.Should().Be(3_000m);
+        state.Balances.CommitmentFeeAccruedUnpaid.Should().Be(1_000m);
+        var next = await service.PostDailyAccrualAsync(id, new PostDailyAccrualRequest(start.AddMonths(1)));
+        next!.InterestAmount.Should().Be(133.33m);
+        next.PeriodTotals!.PeriodStart.Should().Be(start.AddMonths(1));
+        var invalid = () => service.PostDailyAccrualAsync(id, new PostDailyAccrualRequest(start.AddMonths(2)));
+        await invalid.Should().ThrowAsync<DirectLendingCommandException>();
+    }
+
     [Fact]
     public async Task ApplyMixedPaymentAsync_ShouldPersistCashTransactionsAndAllocations()
     {
@@ -16,6 +91,7 @@ public sealed class DirectLendingWorkflowTests
         await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(250_000m, new DateOnly(2026, 3, 23), new DateOnly(2026, 3, 23), "wire-1"));
         await service.AssessFeeAsync(loan.LoanId, new AssessFeeRequest("Origination", 1_500m, new DateOnly(2026, 3, 24), "Upfront"));
         await service.PostDailyAccrualAsync(loan.LoanId, new PostDailyAccrualRequest(new DateOnly(2026, 3, 24)));
+        var owed = (await service.GetServicingStateAsync(loan.LoanId))!.Balances;
 
         var servicing = await service.ApplyMixedPaymentAsync(
             loan.LoanId,
@@ -31,8 +107,71 @@ public sealed class DirectLendingWorkflowTests
         servicing.Should().NotBeNull();
         servicing!.Balances.PrincipalOutstanding.Should().Be(246_650m);
         cash.Should().ContainSingle(x => x.TransactionType == "MixedPayment" && x.Amount == 5_000m);
-        allocations.Should().HaveCount(4);
+        allocations.Should().HaveCount(5);
+
+        // One day of accrual owes less than the 100 interest and 50 commitment fee requested.
+        // Manual lines are capped at what is owed, so no phantom income is allocated. Since
+        // PRD-115 the shortfall against the 5,000 received is held as tracked unapplied cash (the
+        // default excess rule), with its own allocation row.
+        var expectedInterest = Math.Min(100m, owed.InterestAccruedUnpaid);
+        var expectedCommitmentFee = Math.Min(50m, owed.CommitmentFeeAccruedUnpaid);
+        allocations.Single(x => x.TargetType == "InterestAccrued").AllocatedAmount.Should().Be(expectedInterest);
+        allocations.Single(x => x.TargetType == "CommitmentFeeAccrued").AllocatedAmount.Should().Be(expectedCommitmentFee);
+        var expectedUnapplied = 5_000m - (expectedInterest + expectedCommitmentFee + 1_500m + 3_350m);
+        allocations.Single(x => x.TargetType == "UnappliedCash").AllocatedAmount.Should().Be(expectedUnapplied);
         allocations.Sum(x => x.AllocatedAmount).Should().Be(5_000m);
+        servicing.Balances.UnappliedCash.Should().Be(expectedUnapplied);
+    }
+
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(150, false)]
+    [InlineData(150, true)]
+    public async Task Reconciliation_AfterApplyingHeldCash_UsesRetainedFundingOnce(int received, bool splitApplication)
+    {
+        var service = new InMemoryDirectLendingService();
+        var request = BuildCreateRequest();
+        var maturity = new DateOnly(2026, 3, 25);
+        var loan = await service.CreateLoanAsync(request with
+        { Terms = request.Terms with { MaturityDate = maturity, FixedAnnualRate = 0m, CommitmentFeeRate = 0m } });
+        await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 23)));
+        await service.ApplyMixedPaymentAsync(loan.LoanId,
+            new ApplyMixedPaymentRequest(received, new DateOnly(2026, 3, 23), new(0m, 0m, 0m, 0m, 0m), "held-funding"));
+        await service.BookDrawdownAsync(loan.LoanId,
+            new BookDrawdownRequest(100m, new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 24), "draw-after-funding"));
+        var projection = await service.RequestProjectionAsync(loan.LoanId, maturity);
+        var principal = (await service.GetProjectedCashFlowsAsync(projection.ProjectionRunId)).Single(flow => flow.FlowType == "Principal");
+        var cash = (await service.GetCashTransactionsAsync(loan.LoanId)).Single();
+        var allocation = (await service.GetPaymentAllocationsAsync(loan.LoanId)).Single();
+
+        var before = await service.ReconcileAsync(loan.LoanId);
+        (await service.GetReconciliationResultsAsync(before!.ReconciliationRunId))
+            .Single(row => row.ProjectedCashFlowId == principal.ProjectedCashFlowId).MatchStatus.Should().Be("MissingCash");
+        decimal[] applicationAmounts = splitApplication ? [40m, 60m] : [100m];
+        foreach (var amount in applicationAmounts)
+        {
+            var metadata = new DirectLendingCommandMetadataDto(Guid.NewGuid(), null, null, "synthetic-held-cash", false);
+            var application = new ApplyUnappliedCashRequest(amount, maturity, new(0m, 0m, 0m, 0m, amount), "apply-held");
+            await service.ApplyUnappliedCashAsync(loan.LoanId, application, metadata);
+            await service.ApplyUnappliedCashAsync(loan.LoanId, application, metadata);
+        }
+        var applicationEvents = (await service.GetHistoryAsync(loan.LoanId)).Where(item => item.EventType == "loan.unapplied-cash-applied").ToArray();
+        applicationEvents.Should().HaveCount(applicationAmounts.Length);
+        var run = await service.ReconcileAsync(loan.LoanId);
+        var results = await service.GetReconciliationResultsAsync(run!.ReconciliationRunId);
+
+        var matched = results.Single(row => row.ProjectedCashFlowId == principal.ProjectedCashFlowId);
+        matched.MatchStatus.Should().Be("Matched");
+        matched.ActualAmount.Should().Be(100m);
+        matched.ActualDate.Should().Be(maturity);
+        matched.CashTransactionId.Should().Be(cash.CashTransactionId);
+        matched.PaymentAllocationId.Should().Be(allocation.AllocationId);
+        foreach (var applicationEvent in applicationEvents)
+            matched.Notes.Should().Contain(note => note.Contains(applicationEvent.EventId.ToString("D")));
+        results.Where(row => row.MeasurementKind == "cash-disposition").Sum(row => row.ActualAmount).Should().Be(received - 100m);
+        (await service.GetCashTransactionsAsync(loan.LoanId)).Should().ContainSingle().Which.Should().Be(cash);
+        (await service.GetPaymentAllocationsAsync(loan.LoanId)).Should().ContainSingle().Which.Should().Be(allocation);
+        (await service.GetServicingStateAsync(loan.LoanId))!.Balances.UnappliedCash.Should().Be(received - 100m);
     }
 
     [Fact]
@@ -240,6 +379,42 @@ public sealed class DirectLendingWorkflowTests
         ex.Error.Code.Should().Be(DirectLendingErrorCode.Validation);
     }
 
+
+    [Fact]
+    public async Task PostDailyAccrualAsync_NegativeAllInRate_RefusesInsteadOfPostingZero()
+    {
+        // Review P3 / owner decision 2026-11-11 ("never floor"): a negative all-in rate used to post
+        // a silent zero accrual because the day-count kernel returns 0 for a non-positive rate.
+        var service = new InMemoryDirectLendingService();
+        var request = BuildCreateRequest();
+        var loan = await service.CreateLoanAsync(request with { Terms = request.Terms with { FixedAnnualRate = -0.001m } });
+        await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 23)));
+        await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(250_000m, new DateOnly(2026, 3, 23), new DateOnly(2026, 3, 23), "wire-neg"));
+
+        var act = () => service.PostDailyAccrualAsync(loan.LoanId, new PostDailyAccrualRequest(new DateOnly(2026, 3, 24)));
+
+        var failure = await act.Should().ThrowAsync<DirectLendingCommandException>();
+        failure.Which.Error.Code.Should().Be(DirectLendingErrorCode.NegativeInterestUnsupported);
+        (await service.GetServicingStateAsync(loan.LoanId))!.AccrualEntries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PostDailyAccrualAsync_NegativeRateWithDeclaredFloor_AccruesAtTheFloor()
+    {
+        var service = new InMemoryDirectLendingService();
+        var request = BuildCreateRequest();
+        var loan = await service.CreateLoanAsync(request with
+        {
+            Terms = request.Terms with { FixedAnnualRate = -0.001m, EffectiveRateFloor = 0m }
+        });
+        await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 23)));
+        await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(250_000m, new DateOnly(2026, 3, 23), new DateOnly(2026, 3, 23), "wire-floor"));
+
+        var entry = await service.PostDailyAccrualAsync(loan.LoanId, new PostDailyAccrualRequest(new DateOnly(2026, 3, 24)));
+
+        entry.Should().NotBeNull("a declared contractual floor is the one sanctioned way to floor the rate");
+        entry!.InterestAmount.Should().Be(0m);
+    }
 
     private static CreateLoanRequest BuildCreateRequest() =>
         new(

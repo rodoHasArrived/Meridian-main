@@ -8,6 +8,7 @@ using System.Threading;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Exceptions;
+using Meridian.Core.Config;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
@@ -47,11 +48,17 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
     EnvironmentVariables = new[] { "ALPACA_SECRET_KEY", "APCA_API_SECRET_KEY", "ALPACA__SECRETKEY" },
     DisplayName = "API Secret Key",
     Description = "Alpaca API secret key from https://app.alpaca.markets/brokerage/papers")]
-public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
+public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream, ISubscriptionReadiness
 {
     private readonly TradeDataCollector _tradeCollector;
+    private Func<bool>? _canPublish;
+
+    void ISubscriptionReadiness.BindPublicationGate(Func<bool> canPublish) =>
+        _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
+
     private readonly QuoteCollector _quoteCollector;
     protected readonly AlpacaOptions Options;
+    private readonly ProviderValidationProfile _validationProfile;
     private readonly object _subscriptionSync = new();
     private readonly SemaphoreSlim _subscriptionGate = new(1, 1);
     private Dictionary<string, HashSet<string>> _sentSubscriptions = new(StringComparer.OrdinalIgnoreCase);
@@ -60,8 +67,19 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     private long _connectionGeneration;
     private readonly object _controlSync = new();
     private PendingSubscription? _pendingSubscription;
+    private HashSet<string> _acknowledgedTradeLifecycle = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Deadline for Alpaca to acknowledge a subscription control command.
+    /// </summary>
     internal TimeSpan ControlAcknowledgmentTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Deadline for Alpaca to acknowledge WebSocket authentication. It is separate from
+    /// <see cref="ControlAcknowledgmentTimeout"/> so a short subscription deadline does not also
+    /// bound the authentication round trip.
+    /// </summary>
+    internal TimeSpan AuthenticationAcknowledgmentTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
     private sealed class PendingSubscription(Dictionary<string, HashSet<string>> expected,
         HashSet<string> requiredChannels, CancellationTokenSource cancellation)
@@ -71,38 +89,38 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         internal CancellationTokenSource Cancellation { get; } = cancellation;
         internal TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Invalidated { get; set; }
+        internal HashSet<string> TradeLifecycleSymbols { get; } =
+            new(expected.GetValueOrDefault("trades") ?? [], StringComparer.OrdinalIgnoreCase);
     }
 
-    // Content-based trade deduplication: sliding window keyed on (symbol, price, size, timestamp).
-    // Alpaca's WebSocket is known to re-deliver identical trade messages during reconnections and
-    // under high load. Using a bounded HashSet avoids double-counting duplicates without the
-    // overhead of the sequence-based PersistentDedupLedger (which won't catch trades that arrive
-    // with the same content but different assigned sequence numbers).
-    private readonly HashSet<(string symbol, decimal price, long size, DateTimeOffset ts)> _recentTrades = new();
-    private readonly Queue<(string symbol, decimal price, long size, DateTimeOffset ts)> _recentTradeOrder = new();
-    private const int MaxDedupWindowSize = 2048;
+    private readonly StreamTradeWindow _recentTrades = new();
 
-    public AlpacaMarketDataClient(TradeDataCollector tradeCollector, QuoteCollector quoteCollector, AlpacaOptions opt)
-        : this(tradeCollector, quoteCollector, opt, WebSocketConnectionConfig.Default) { }
+    public AlpacaMarketDataClient(TradeDataCollector tradeCollector, QuoteCollector quoteCollector, AlpacaOptions opt, ProviderValidationProfile? validationProfile = null,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
+        : this(tradeCollector, quoteCollector, opt,
+            WebSocketConnectionConfig.Default with { MaxReconnectAttempts = maxReconnectAttempts }, validationProfile)
+    { }
 
     protected AlpacaMarketDataClient(TradeDataCollector tradeCollector, QuoteCollector quoteCollector,
-        AlpacaOptions opt, WebSocketConnectionConfig connectionConfig)
+        AlpacaOptions opt, WebSocketConnectionConfig connectionConfig, ProviderValidationProfile? validationProfile = null)
         : base(
             providerName: "Alpaca",
-            config: connectionConfig,
+            config: connectionConfig with { UseProtocolKeepAlive = true, RequireTextMessages = connectionConfig.BinaryCodec is null },
             subscriptionStartId: ProviderSubscriptionRanges.AlpacaStart)
     {
         _tradeCollector = tradeCollector ?? throw new ArgumentNullException(nameof(tradeCollector));
         _quoteCollector = quoteCollector ?? throw new ArgumentNullException(nameof(quoteCollector));
         Options = opt ?? throw new ArgumentNullException(nameof(opt));
+        _validationProfile = validationProfile ?? ProviderValidationProfile.Default;
+        _validationProfile.Validate();
+        Log.Information("Applying provider validation profile {Provider} {@ValidationProfile}", "alpaca", _validationProfile);
         if (string.IsNullOrWhiteSpace(Options.KeyId) || string.IsNullOrWhiteSpace(Options.SecretKey))
             throw new ArgumentException("Alpaca KeyId/SecretKey required.");
         ConnectionDiagnosticsChanged += OnConnectionDiagnosticsChanged;
     }
 
-
     /// <inheritdoc/>
-    public override bool IsEnabled => true;
+    public override bool IsEnabled => IsSubscriptionAvailable;
 
     /// <summary>The asset class served by this independent WebSocket adapter.</summary>
     public virtual MarketDataAssetClass AssetClass => MarketDataAssetClass.Equities;
@@ -110,8 +128,8 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     /// <summary>Instrument types this stream is permitted to publish.</summary>
     public virtual IReadOnlyList<Meridian.Contracts.Domain.Enums.InstrumentType> SupportedInstrumentTypes => [Meridian.Contracts.Domain.Enums.InstrumentType.Equity];
 
-    /// <summary>Whether this stream has a configured entitlement usable for subscription.</summary>
-    public virtual bool IsSubscriptionAvailable => IsConfiguredFeed(Options.EquitiesFeed);
+    /// <summary>Whether this feed accepts subscription requests. Only the server can confirm access.</summary>
+    public virtual bool IsSubscriptionAvailable => AlpacaOptions.IsEquityMarketFeed(Options.EquitiesFeed);
 
     /// <inheritdoc/>
     public override string ProviderId => "alpaca";
@@ -126,27 +144,56 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     public override int ProviderPriority => 10;
 
     /// <inheritdoc/>
-    public override ProviderCapabilities ProviderCapabilities { get; } = ProviderCapabilities.Streaming(
-        trades: true,
-        quotes: true,
-        depth: false) with
+    public override ProviderCapabilities ProviderCapabilities
     {
-        SupportedMarkets = new[] { "US" },
-        MaxRequestsPerWindow = 200,
-        RateLimitWindow = TimeSpan.FromMinutes(1),
-        MinRequestDelay = TimeSpan.FromMilliseconds(300)
-    };
+        get
+        {
+            if (!IsSubscriptionAvailable)
+                return ProviderCapabilities.None;
+            var feed = AlpacaStreamProfiles.FeedFor(Options, AssetClass);
+            var coverage = feed switch
+            {
+                "iex" => "IEX venue only.",
+                "boats" => "Blue Ocean ATS only.",
+                "overnight" => "Derived overnight feed.",
+                "opra" => "OPRA options in contracts.",
+                "sip" or "delayed_sip" => "Consolidated US equities.",
+                _ when AssetClass == MarketDataAssetClass.News => "News only.",
+                _ => "Crypto venue data in base-asset units."
+            };
+            return StreamCapabilityProfiles.Describe(new ProviderCapabilities
+            {
+                MaxRequestsPerWindow = 200,
+                RateLimitWindow = TimeSpan.FromMinutes(1),
+                MinRequestDelay = TimeSpan.FromMilliseconds(300)
+            }, AssetClass, feed, delayed: feed == "delayed_sip", consolidated: feed is "sip" or "delayed_sip" or "opra",
+                trades: AssetClass != MarketDataAssetClass.News, quotes: AssetClass != MarketDataAssetClass.News && Options.SubscribeQuotes,
+                bars: AssetClass == MarketDataAssetClass.Equities && Options.SubscribeBars, coverage: coverage);
+        }
+    }
 
     /// <summary>
-    /// Returns diagnostics for every distinct Alpaca asset-class stream. Equities is backed by
-    /// this live adapter; options, crypto, and news remain separately visible rather than being
-    /// incorrectly reported as covered by the equities socket.
+    /// Report channel evidence for this socket and configuration only for the other streams.
     /// </summary>
     public override WebSocketConnectionDiagnostics GetConnectionDiagnosticsSnapshot()
     {
         var snapshot = base.GetConnectionDiagnosticsSnapshot();
-        return snapshot with { Streams = AlpacaStreamProfiles.Create(Options, snapshot, AssetClass) };
+        var requests = Subscriptions.GetAllSubscriptions();
+        var active = 0;
+        if (snapshot.IsConnected)
+        {
+            lock (_controlSync)
+                if (_subscriptionsInitialized && !_controlRefused)
+                    active = requests.Count(IsAcknowledged);
+        }
+        return WithSubscriptionEvidence(snapshot, AlpacaStreamProfiles.Create(Options, snapshot, AssetClass),
+            AssetClass, requests.Count, active, LastControlRejection);
     }
+
+    // Caller holds _controlSync. A local ID alone cannot prove coverage.
+    private bool IsAcknowledged(Subscription request) =>
+        _sentSubscriptions.TryGetValue(request.Kind, out var symbols) && symbols.Contains(request.Symbol) &&
+        (ProviderId != "alpaca" || request.Kind != "trades" || _acknowledgedTradeLifecycle.Contains(request.Symbol));
 
     /// <inheritdoc/>
     public ProviderCredentialField[] ProviderCredentialFields => new[]
@@ -163,13 +210,10 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         "IEX feed is free; SIP feed requires subscription."
     };
 
-
-
     /// <inheritdoc/>
     protected override Uri BuildWebSocketUri()
     {
-        var host = Options.UseSandbox ? "stream.data.sandbox.alpaca.markets" : "stream.data.alpaca.markets";
-        var uri = new Uri($"wss://{host}/v2/{Options.Feed}");
+        var uri = EquityEndpoint;
         Log.Information("Connecting to Alpaca {AssetClass} WebSocket at {Uri} (Sandbox: {UseSandbox})", AssetClass, uri, Options.UseSandbox);
         return uri;
     }
@@ -181,6 +225,7 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         {
             _subscriptionsInitialized = false;
             _connectionGeneration++;
+            _controlRefused = false;
         }
         base.ConfigureWebSocket(webSocket);
     }
@@ -189,7 +234,7 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     protected override async Task AuthenticateAsync(CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(ControlAcknowledgmentTimeout);
+        timeout.CancelAfter(AuthenticationAcknowledgmentTimeout);
         try
         {
             await SendAsync(BuildAuthenticationMessage(Options), timeout.Token).ConfigureAwait(false);
@@ -199,7 +244,9 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 if (message is null)
                     throw new WebSocketException("Alpaca closed the WebSocket before acknowledging authentication.");
 
-                using var document = JsonDocument.Parse(message);
+                using var document = JsonDocument.Parse(message, new JsonDocumentOptions { AllowDuplicateProperties = false });
+                if (FindControlError(document.RootElement) is { } refusal)
+                    throw refusal;
                 JsonElement[] elements = document.RootElement.ValueKind == JsonValueKind.Array
                     ? document.RootElement.EnumerateArray().ToArray()
                     : [document.RootElement];
@@ -209,9 +256,6 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                     if (element.ValueKind != JsonValueKind.Object ||
                         !element.TryGetProperty("T", out var type))
                         continue;
-
-                    if (type.GetString() == "error")
-                        throw CreateControlError(element);
 
                     if (type.GetString() == "success" &&
                         element.TryGetProperty("msg", out var status) &&
@@ -225,6 +269,10 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                     return;
                 }
             }
+        }
+        catch (JsonException)
+        {
+            throw new JsonException("Invalid Alpaca authentication response.");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
         {
@@ -243,29 +291,36 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         // Alpaca sends arrays of objects: [{"T":"success",...}, {"T":"t",...}]
         try
         {
-            using var doc = JsonDocument.Parse(message);
-            HandleControlMessages(doc.RootElement);
+            using var doc = StreamControlFields.ParseFrame(message, out var inspectNames);
+            var admitted = _canPublish?.Invoke() != false;
+            if (inspectNames && StreamControlFields.Ambiguous(doc.RootElement, "T"u8))
+            {
+                RejectAmbiguousControl();
+                admitted = false;
+            }
+            else
+                admitted &= HandleControlMessages(doc.RootElement);
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
             {
                 foreach (var element in doc.RootElement.EnumerateArray())
-                    if (element.ValueKind == JsonValueKind.Object)
-                        HandleMessage(element);
+                    AdmitElement(element, admitted, inspectNames);
             }
             else if (doc.RootElement.ValueKind == JsonValueKind.Object)
             {
-                HandleMessage(doc.RootElement);
+                AdmitElement(doc.RootElement, admitted, inspectNames);
             }
         }
         catch (JsonException ex)
         {
             lock (_controlSync)
                 _pendingSubscription?.Completion.TrySetException(ex);
-            Log.Warning(ex, "Failed to parse Alpaca WebSocket message. Raw JSON: {RawJson}. " +
-                "This may indicate a protocol change or malformed message.",
-                message.Length > 500 ? message[..500] + "..." : message);
+            RecordParseFailure();
+            // A malformed frame can end inside a credential. Never log its raw contents.
+            Log.Warning(ex, "Failed to parse Alpaca WebSocket message ({Length} characters)", message.Length);
         }
         catch (Exception ex)
         {
+            RecordParseFailure();
             Log.Error(ex, "Unexpected error processing Alpaca WebSocket message");
         }
 
@@ -280,7 +335,11 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         {
             // A new transport has no upstream subscriptions, even when the previous one did.
             _subscriptionsInitialized = false;
-            _sentSubscriptions.Clear();
+            lock (_controlSync)
+            {
+                _sentSubscriptions.Clear();
+                _acknowledgedTradeLifecycle.Clear();
+            }
             var initialReplay = true;
             while (true)
             {
@@ -334,13 +393,12 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     /// <inheritdoc/>
     public override void UnsubscribeMarketDepth(int subscriptionId) => Unsubscribe(subscriptionId);
 
-    protected virtual string BuildSubscriptionPayload() => BuildSubscriptionMessage(
-        Options.SubscribeQuotes, Subscriptions.GetSymbolsByKind("trades"), Subscriptions.GetSymbolsByKind("quotes"));
+    protected virtual string BuildSubscriptionPayload() => BuildSubscriptionChange("subscribe", GetDesiredSubscriptions());
 
     protected int Subscribe(SymbolConfig cfg, string kind)
     {
         ArgumentNullException.ThrowIfNull(cfg);
-        if (!IsSubscriptionAvailable)
+        if (!IsSubscriptionAvailable || !SupportsSubscription(cfg, kind))
             return -1;
         int id;
         lock (_subscriptionSync)
@@ -367,15 +425,50 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
             ReconcileSubscriptionsAsync(CancellationToken.None).ObserveException(Log, "Alpaca unsubscribe");
     }
 
-    private Dictionary<string, HashSet<string>> GetDesiredSubscriptions()
+    internal Dictionary<string, HashSet<string>> GetDesiredSubscriptions()
     {
         lock (_subscriptionSync)
-            return Subscriptions.GetAllSubscriptions()
+        {
+            var desired = Subscriptions.GetAllSubscriptions()
                 .Where(subscription => subscription.Kind != "quotes" || Options.SubscribeQuotes)
                 .GroupBy(subscription => subscription.Kind, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key,
                     group => group.Select(subscription => subscription.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase),
                     StringComparer.OrdinalIgnoreCase);
+            if (Options.SubscribeBars && ProviderId == "alpaca" && desired.TryGetValue("trades", out var symbols))
+            {
+                desired["bars"] = symbols;
+                desired["updatedBars"] = symbols;
+                desired["dailyBars"] = symbols;
+            }
+            return desired;
+        }
+    }
+
+    public async Task<SubscriptionReadiness> WaitForSubscriptionsAsync(IReadOnlyCollection<int> required, CancellationToken ct)
+    {
+        // Live updates and initial replay share the same gate and acknowledgment validator.
+        var generation = Volatile.Read(ref _connectionGeneration);
+        await _subscriptionGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_subscriptionsInitialized || _controlRefused || !GetConnectionDiagnosticsSnapshot().IsConnected)
+                throw new InvalidOperationException("Alpaca transport is not ready.");
+            await ApplySubscriptionChangesAsync(GetDesiredSubscriptions(), readDirectly: false, ct).ConfigureAwait(false);
+            var requests = Subscriptions.GetAllSubscriptions();
+            lock (_controlSync)
+            {
+                var active = generation == _connectionGeneration && _subscriptionsInitialized && !_controlRefused &&
+                    base.GetConnectionDiagnosticsSnapshot().IsConnected;
+                var confirmed = active ? requests.Where(IsAcknowledged).Select(s => s.Id).ToHashSet() : [];
+                return new(active, active, AlpacaStreamProfiles.FeedFor(Options, AssetClass), requests.Select(s => s.Id).ToHashSet(), confirmed,
+                    active && required.Count > 0 && required.All(confirmed.Contains));
+            }
+        }
+        finally
+        {
+            _subscriptionGate.Release();
+        }
     }
 
     private async Task ReconcileSubscriptionsAsync(CancellationToken ct)
@@ -464,6 +557,7 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 if (pending.Invalidated)
                     throw new OperationCanceledException("The Alpaca subscription transport ended.");
                 _sentSubscriptions = expected;
+                _acknowledgedTradeLifecycle = pending.TradeLifecycleSymbols;
             }
         }
         catch (Exception error)
@@ -506,7 +600,7 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         }
     }
 
-    private void HandleControlMessages(JsonElement root)
+    private bool HandleControlMessages(JsonElement root)
     {
         lock (_controlSync)
         {
@@ -515,52 +609,71 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
             var error = FindControlError(root);
             if (error is not null)
             {
-                if (_pendingSubscription?.Completion.TrySetException(error) != true)
-                    ReportConnectionFailureAsync(error).ObserveException(Log, "Alpaca asynchronous control failure");
-                return;
+                RefuseControl(error);
+                return false;
             }
 
-            if (_pendingSubscription is not { } pending)
-                return;
+            var pending = _pendingSubscription;
+            if (pending is null && !_subscriptionsInitialized)
+                return !_controlRefused;
 
             var acknowledged = false;
             if (root.ValueKind == JsonValueKind.Array)
             {
                 foreach (var element in root.EnumerateArray())
                     if (!ValidateSubscriptionAcknowledgment(element, pending, ref acknowledged))
-                        return;
+                        return false;
             }
             else if (!ValidateSubscriptionAcknowledgment(root, pending, ref acknowledged))
-                return;
+                return false;
 
             if (acknowledged)
-                pending.Completion.TrySetResult();
+                pending?.Completion.TrySetResult();
+            return !_controlRefused;
         }
     }
 
-    private static Exception? FindControlError(JsonElement root)
+    private Exception? FindControlError(JsonElement root)
     {
         if (root.ValueKind == JsonValueKind.Array)
         {
+            JsonElement? rejection = null;
             foreach (var element in root.EnumerateArray())
-                if (IsMessageType(element, "error"))
-                    return CreateControlError(element);
-            return null;
+                if (IsMessageType(element, "error") &&
+                    (rejection == null || ControlPriority(element) > ControlPriority(rejection.Value)))
+                    rejection = element;
+            return rejection.HasValue ? CreateControlError(rejection.Value) : null;
         }
         return IsMessageType(root, "error") ? CreateControlError(root) : null;
     }
 
-    private static bool ValidateSubscriptionAcknowledgment(JsonElement element, PendingSubscription pending,
+    private bool ValidateSubscriptionAcknowledgment(JsonElement element, PendingSubscription? pending,
         ref bool acknowledged)
     {
         if (!IsMessageType(element, "subscription"))
             return true;
-        if (!SubscriptionMatches(element, pending.Expected, pending.RequiredChannels))
+        var expected = pending?.Expected ?? _sentSubscriptions;
+        var required = pending?.RequiredChannels ?? expected.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!SubscriptionMatches(element, expected, required))
         {
-            pending.Completion.TrySetException(new InvalidOperationException(
-                "Alpaca acknowledged a different subscription state than requested."));
+            var error = new InvalidOperationException("Alpaca acknowledged a different subscription state than requested.");
+            RefuseControl(error);
             return false;
         }
+        // Ordinary transports can accept legacy acknowledgments with omitted or
+        // partial derived channels. Only an explicit intersection on this transport
+        // proves that a handoff covers the entire lifecycle for a trade symbol.
+        var coverage = pending?.TradeLifecycleSymbols ??
+            new HashSet<string>(expected.GetValueOrDefault("trades") ?? [], StringComparer.OrdinalIgnoreCase);
+        foreach (var channel in new[] { "corrections", "cancelErrors" })
+        {
+            if (element.TryGetProperty(channel, out var list))
+                coverage.IntersectWith(list.EnumerateArray().Select(item => item.GetString()!));
+            else
+                coverage.Clear();
+        }
+        if (pending is null)
+            _acknowledgedTradeLifecycle = coverage;
         acknowledged = true;
         return true;
     }
@@ -606,10 +719,10 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
             actual.TryGetValue(pair.Key, out var symbols) && pair.Value.SetEquals(symbols));
     }
 
-    private static Exception CreateControlError(JsonElement element)
+    private Exception CreateControlError(JsonElement element)
     {
-        var code = element.TryGetProperty("code", out var value) && value.ValueKind == JsonValueKind.Number &&
-            value.TryGetInt32(out var parsed) ? parsed : 0;
+        var code = ControlCode(element);
+        LastControlRejection = ClassifyRejection(code);
         // Use only the numeric code in diagnostics; provider messages can echo request contents.
         var message = $"Alpaca rejected a WebSocket control operation (code {code}).";
         return code switch
@@ -723,6 +836,18 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         if (!el.TryGetProperty("T", out var tProp))
             return;
         var t = tProp.GetString();
+        if (ProviderId == "alpaca" && t is "c" or "x")
+        {
+            HandleAmendment(el, t);
+            return;
+        }
+        if (ProviderId == "alpaca" && t is "b" or "u" or "d")
+        {
+            if (Options.SubscribeBars)
+                HandleBar(el, t);
+            return;
+        }
+
         if (t == "t")
         {
             var sym = el.TryGetProperty("S", out var sProp) ? sProp.GetString() : null;
@@ -730,68 +855,55 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 return;
 
             var price = el.TryGetProperty("p", out var pProp) ? pProp.GetDecimal() : 0m;
-            // Use GetInt64 to avoid truncation on large block trades (> int.MaxValue shares).
-            var size = el.TryGetProperty("s", out var szProp) ? szProp.GetInt64() : 0L;
-            var ts = el.TryGetProperty("t", out var tsProp) ? tsProp.GetString() : null;
+            var exactSize = CryptoQuantity(el, "s");
+            var size = exactSize.HasValue ? (long)exactSize.Value : el.GetProperty("s").GetInt64();
             var venue = el.TryGetProperty("x", out var xProp) ? xProp.GetString() : null;
             var tradeId = el.TryGetProperty("i", out var iProp) ? iProp.GetInt64() : 0;
 
             // Reject events with unparseable timestamps rather than recording the wrong time.
             // Substituting UtcNow silently corrupts time-series integrity.
-            if (!DateTimeOffset.TryParse(ts, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dto))
+            if (!TryReadSourceTime(el, out var dto))
             {
-                Log.Warning("Alpaca trade message for {Symbol} has unparseable timestamp {Timestamp}, skipping", sym, ts);
+                RecordParseFailure();
+                Log.Warning("Alpaca trade message for {Symbol} has an invalid source time", sym);
                 return;
             }
 
-            // Content-based deduplication: Alpaca's WebSocket is known to re-deliver identical
-            // trade messages during reconnections. Deduplicate on (symbol, price, size, exchange
-            // timestamp) using a bounded sliding window so we don't double-count phantom trades.
-            var dedupKey = (sym!, price, size, dto);
-            lock (_recentTrades)
-            {
-                if (!_recentTrades.Add(dedupKey))
-                {
-                    Log.Debug("Alpaca duplicate trade suppressed: {Symbol} @ {Price} x {Size} at {Timestamp}",
-                        sym, price, size, dto);
-                    return;
-                }
-                _recentTradeOrder.Enqueue(dedupKey);
-                // Evict oldest entries when the window is full to bound memory usage.
-                while (_recentTradeOrder.Count > MaxDedupWindowSize)
-                    _recentTrades.Remove(_recentTradeOrder.Dequeue());
-            }
-
+            var conditions = ReadConditions(el);
+            var origin = TradeProvenance(el, dto, tradeId);
             var update = new MarketTradeUpdate(
                 Timestamp: dto,
                 Symbol: sym!,
                 Price: price,
                 Size: size,
-                Aggressor: AggressorSide.Unknown,
-                SequenceNumber: tradeId <= 0 ? 0L : tradeId,
-                StreamId: "ALPACA",
-                Venue: venue ?? "ALPACA",
+                Aggressor: TakerSide(el),
+                SequenceNumber: AssetClass == MarketDataAssetClass.Equities && tradeId > 0 ? tradeId : 0L,
+                StreamId: AssetStreamId,
+                Venue: venue ?? (AssetClass == MarketDataAssetClass.Equities ? "ALPACA" : null),
                 Source: MarketDataSources.Alpaca,
-                // Alpaca's "i" is an exchange-assigned trade id: unique and increasing but
-                // not dense, so jumps are normal interleaving rather than data loss.
+                // Preserve i for existing consumers. The lifecycle collector uses it as
+                // an exchange-scoped identity, never as a dense ordering guarantee.
                 SequenceIsContiguous: false,
-                RawConditions: el.TryGetProperty("c", out var cProp) && cProp.ValueKind == JsonValueKind.Array
-                    ? cProp.EnumerateArray()
-                            .Select(c => c.GetString())
-                            .Where(c => c is not null)
-                            .Select(c => c!)
-                            .ToArray()
-                    : null
-            );
+                SequenceStreamId: AssetClass == MarketDataAssetClass.Equities ? null : AssetStreamId,
+                SequenceSessionDate: origin.TradingDate,
+                RawConditions: conditions
+            )
+            {
+                Origin = origin,
+                SkipQuoteInference = AssetClass == MarketDataAssetClass.Equities &&
+                    conditions?.Any(code => code is "R" or "L" or "U" or "Z") == true,
+                ArrivalId = AssetClass == MarketDataAssetClass.Options && tradeId <= 0 ? Guid.NewGuid().ToString("N") : null,
+                ExactSize = exactSize
+            };
 
-            var issues = ProviderDataQualityValidator.ValidateTrade(ProviderId, update);
+            var issues = ProviderDataQualityValidator.ValidateTrade(ProviderId, update, profile: _validationProfile);
             if (HasBlockingIssues(issues))
             {
                 LogDataQualityRejection("trade", sym!, issues);
                 return;
             }
 
-            _tradeCollector.OnTrade(update);
+            _recentTrades.Publish(_tradeCollector, update);
         }
 
         // Handle Alpaca quotes ("T":"q") - BBO updates
@@ -803,15 +915,16 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 return;
 
             var bidPrice = el.TryGetProperty("bp", out var bpProp) ? bpProp.GetDecimal() : 0m;
-            var bidSize = el.TryGetProperty("bs", out var bsProp) ? bsProp.GetInt64() : 0L;
+            var exactBid = CryptoQuantity(el, "bs");
+            var bidSize = exactBid.HasValue ? (long)exactBid.Value : el.GetProperty("bs").GetInt64();
             var askPrice = el.TryGetProperty("ap", out var apProp) ? apProp.GetDecimal() : 0m;
-            var askSize = el.TryGetProperty("as", out var asProp) ? asProp.GetInt64() : 0L;
-            var ts = el.TryGetProperty("t", out var tsProp) ? tsProp.GetString() : null;
-
+            var exactAsk = CryptoQuantity(el, "as");
+            var askSize = exactAsk.HasValue ? (long)exactAsk.Value : el.GetProperty("as").GetInt64();
             // Reject events with unparseable timestamps rather than recording the wrong time.
-            if (!DateTimeOffset.TryParse(ts, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dto))
+            if (!TryReadSourceTime(el, out var dto))
             {
-                Log.Warning("Alpaca quote message for {Symbol} has unparseable timestamp {Timestamp}, skipping", sym, ts);
+                RecordParseFailure();
+                Log.Warning("Alpaca quote message for {Symbol} has an invalid source time", sym);
                 return;
             }
 
@@ -823,12 +936,15 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 AskPrice: askPrice,
                 AskSize: askSize,
                 SequenceNumber: null,
-                StreamId: "ALPACA",
-                Venue: "ALPACA",
+                StreamId: AssetStreamId,
+                Venue: AssetClass == MarketDataAssetClass.Equities ? "ALPACA" : null,
                 Source: MarketDataSources.Alpaca
-            );
+            )
+            {
+                Origin = QuoteProvenance(el, exactBid, exactAsk)
+            };
 
-            var issues = ProviderDataQualityValidator.ValidateQuote(ProviderId, quoteUpdate);
+            var issues = ProviderDataQualityValidator.ValidateQuote(ProviderId, quoteUpdate, profile: _validationProfile);
             if (HasBlockingIssues(issues))
             {
                 LogDataQualityRejection("quote", sym!, issues);

@@ -50,6 +50,11 @@ public static class ProviderCapabilityDescriptorCatalog
                 InstrumentType.Future, InstrumentType.FuturesOption, InstrumentType.Forex,
                 InstrumentType.Bond, InstrumentType.CFD, InstrumentType.Warrant, InstrumentType.Index
             ],
+            // Match IBMarketDataClient's detailed profiles. Bond historical/contract coverage
+            // does not establish streaming trades, executable quotes, or depth.
+            StreamingInstrumentTypes:
+            [InstrumentType.Equity, InstrumentType.EquityOption, InstrumentType.IndexOption,
+                InstrumentType.Future, InstrumentType.FuturesOption, InstrumentType.Forex],
             StreamingFactory: static f => f.CreateIbStreamingClient(),
             HistoricalFactory: static f => f.CreateIbBackfillProvider(f.Config.IB),
             BrokerageFactory: static f => f.CreateIbBrokerageGateway()),
@@ -64,9 +69,7 @@ public static class ProviderCapabilityDescriptorCatalog
                 ("ALPACA_SECRET_KEY", f.Config.Alpaca?.SecretKey ?? f.Config.Backfill?.Providers?.Alpaca?.SecretKey)),
             OptionsFactory: static f => f.CreateAlpacaOptionsProvider(),
             BrokerageFactory: static f => f.CreateAlpacaBrokerageGateway()),
-        new("yahoo", Historical: typeof(YahooFinanceHistoricalDataProvider),
-            InstrumentTypes: [InstrumentType.Equity, InstrumentType.Index, InstrumentType.Forex, InstrumentType.Crypto],
-            HistoricalFactory: static f => f.CreateYahooBackfillProvider(f.Config.Backfill?.Providers?.Yahoo)),
+        YahooFinanceProviderModule.Descriptor,
         new("tiingo", Historical: typeof(TiingoHistoricalDataProvider), Search: typeof(TiingoSymbolSearchProvider), CorporateActions: typeof(TiingoCorporateActionProvider),
             InstrumentTypes: [InstrumentType.Equity, InstrumentType.Crypto],
             HistoricalFactory: static f => f.CreateTiingoBackfillProvider(f.Config.Backfill?.Providers?.Tiingo),
@@ -79,7 +82,8 @@ public static class ProviderCapabilityDescriptorCatalog
                 new(nameof(ICorporateActionProvider), "PolygonCorporateActionFetcher is a hosted Security Master ingestion workflow; it does not implement the on-demand ICorporateActionProvider contract.")
             ],
             InstrumentTypes: [InstrumentType.Equity, InstrumentType.EquityOption, InstrumentType.IndexOption, InstrumentType.Forex, InstrumentType.Crypto, InstrumentType.Index],
-            StreamingInstrumentTypes: [InstrumentType.Equity, InstrumentType.EquityOption, InstrumentType.IndexOption],
+            StreamingInstrumentTypes: [InstrumentType.Equity, InstrumentType.EquityOption, InstrumentType.IndexOption, InstrumentType.Forex, InstrumentType.Crypto],
+            StreamingAssetClasses: [MarketDataAssetClass.Equities, MarketDataAssetClass.Options, MarketDataAssetClass.Forex, MarketDataAssetClass.Crypto],
             StreamingFactory: static f => f.CreatePolygonStreamingClient(),
             HistoricalFactory: static f => f.CreatePolygonBackfillProvider(f.Config.Backfill?.Providers?.Polygon),
             SearchFactory: static f => f.CreatePolygonSearchProvider(f.Config.Backfill?.Providers?.Polygon),
@@ -154,8 +158,14 @@ public static class ProviderCapabilityDescriptorCatalog
     public static IReadOnlyList<ProviderAdapterFamilyExclusion> ExcludedAdapterFamilies { get; } =
     [
         new("Core", "Shared provider primitives and orchestration, not a vendor adapter family."),
+        new("Declarative", "Configuration-defined provider instances registered from Backfill.DeclarativeConnectors; each instance is its own identity, not a catalogued vendor family."),
+        new("Ecb", "Reference-rate publisher implementing the Contracts reference FX fixing port, not market-data provider capabilities."),
         new("Failover", "Composite streaming orchestration over catalogued providers, not an independent provider family."),
+        new("NasdaqTrader", "Reference-data Security Master ingest from the public symbol directories; no market-data provider capability."),
+        new("NewYorkFed", "Reference-rate publisher implementing the Contracts rate observation port, not market-data provider capabilities."),
         new("Plaid", "Runtime financial-connectivity adapters implement Plaid-specific Contracts ports, not market-data provider capabilities."),
+        new("Schwab", "Read-only portfolio comparison through a scoped account reader. No market data or execution gateway."),
+        new("SnapTrade", "Read-only portfolio comparison through a scoped account reader. No market data or execution gateway."),
         new("Templates", "Copy-only provider and brokerage scaffolds are not runtime registrations."),
         new("TradeStation", "Mapper-only brokerage assets; no concrete shared-contract runtime adapter exists."),
         new("Tradier", "Mapper-only brokerage assets; no concrete shared-contract runtime adapter exists.")

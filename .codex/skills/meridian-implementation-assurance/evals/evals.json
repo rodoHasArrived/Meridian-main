@@ -32,7 +32,7 @@
       "id": 3,
       "scenario": "C",
       "description": "Scenario C — performance-sensitive hot-path change",
-      "prompt": "Use $meridian-implementation-assurance to certify optimization of the HotPathBatchSerializer.\n\nThe change eliminates per-tick List<T> allocations by reusing a fixed-size ArrayPool buffer. No behavioral change — only allocation profile improvement. Update any related performance docs.\n\nProvide: hot-path analysis notes, allocation risk assessment, validation commands, rubric scores.",
+      "prompt": "Use $meridian-implementation-assurance to certify optimization of the DualPathEventPipeline batch drain.\n\nThe change eliminates per-tick List<T> allocations by reusing a fixed-size ArrayPool buffer. No behavioral change — only allocation profile improvement. Update any related performance docs.\n\nProvide: hot-path analysis notes, allocation risk assessment, validation commands, rubric scores.",
       "assertions": [
         "Must explicitly discuss hot-path allocation risk before and after the change",
         "Must confirm ArrayPool usage avoids per-tick GC pressure",

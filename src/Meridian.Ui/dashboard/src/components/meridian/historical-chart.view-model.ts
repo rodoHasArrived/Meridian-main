@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ChartEvidence, ChartEvidenceValue } from "@/components/charts/chart-evidence";
 import { getHistoricalBars } from "@/lib/api";
+import { historicalBarsEndpoint } from "@/lib/workstation-endpoints";
 import type { HistoricalBarPoint, HistoricalBarsResponse } from "@/types";
 import {
   CANDLESTICK_BOLLINGER_MULTIPLIER,
@@ -15,6 +17,9 @@ import {
 } from "@/lib/historical-chart/indicators";
 import { createIndicatorsWorker } from "@/lib/historical-chart/indicators-worker-client";
 import { useOffThreadCompute } from "@/lib/perf/off-thread-compute";
+import { formatFixed, formatDecimal } from "@/lib/format";
+import { formatMarketPrice, formatMarketSize } from "@/lib/quote-publication";
+import { sumAmounts } from "@/lib/exact-decimal";
 
 // Re-exported for backward compatibility with existing importers/tests.
 export {
@@ -115,6 +120,12 @@ export interface HistoricalChartSparklineViewModel {
   highLabel: { value: string; x: number; y: number };
   lowLabel: { value: string; x: number; y: number };
   stroke: string;
+  observations: HistoricalChartMark[];
+}
+
+export interface HistoricalChartMark extends ChartEvidence {
+  x: number;
+  y: number;
 }
 
 export interface HistoricalChartStatTile {
@@ -133,23 +144,7 @@ export interface CandlestickBarViewModel {
   wickY2: number;
   isBullish: boolean;
   isDoji: boolean;
-  tooltipLabel: string;
-  hover: CandlestickHoverDetail;
-}
-
-export type CandlestickChangeTone = "positive" | "negative" | "neutral";
-
-export interface CandlestickHoverDetail {
-  index: number;
-  timeLabel: string;
-  openLabel: string;
-  highLabel: string;
-  lowLabel: string;
-  closeLabel: string;
-  volumeLabel: string;
-  changeLabel: string;
-  changeTone: CandlestickChangeTone;
-  ariaLabel: string;
+  evidence: ChartEvidence;
 }
 
 export interface CandlestickSmaOverlay {
@@ -158,6 +153,7 @@ export interface CandlestickSmaOverlay {
   ariaLabel: string;
   stroke: string;
   points: string;
+  values: (number | null)[];
 }
 
 export interface CandlestickBollingerOverlay {
@@ -190,6 +186,7 @@ export interface CandlestickRsiPanel {
   lastValueLabel: string;
   lastValueTone: "overbought" | "oversold" | "neutral";
   lastValueY: number | null;
+  values: (number | null)[];
 }
 
 export interface CandlestickChartGeometry {
@@ -223,6 +220,7 @@ export interface CandlestickChartViewModel {
   smaOverlays: CandlestickSmaOverlay[];
   bollingerOverlay: CandlestickBollingerOverlay | null;
   rsiPanel: CandlestickRsiPanel | null;
+  references: HistoricalChartMark[];
 }
 
 export interface ChartModeOption {
@@ -248,9 +246,9 @@ export interface IndicatorToggleOption {
 export const COMPARE_SYMBOL_LIMIT = 3;
 
 export const COMPARE_SERIES_COLORS: ReadonlyArray<string> = [
-  "var(--chart-compare-1, #A85436)",
-  "var(--chart-compare-2, #B08A2E)",
-  "var(--chart-compare-3, #3A7A56)"
+  "var(--chart-compare-1, #7890A4)",
+  "var(--chart-compare-2, #8C918F)",
+  "var(--chart-compare-3, #29323A)"
 ];
 
 export type CompareSeriesStatus = "loading" | "ready" | "error" | "empty";
@@ -265,6 +263,7 @@ export interface CompareSeriesViewModel {
   lastChangeLabel: string;
   lastChangeTone: "positive" | "negative" | "neutral";
   ariaLabel: string;
+  observations: HistoricalChartMark[];
 }
 
 export interface CompareChartViewModel {
@@ -648,7 +647,7 @@ export function useHistoricalChartViewModel(symbol: string): HistoricalChartView
   ], [indicators.sma, indicators.bollinger, indicators.rsi, symbol, toggleIndicator]);
 
   const statePanel = buildHistoricalChartStatePanel({
-    status: state.status,
+    status: state.status === "ready" && state.appliedTimeframeId !== activeTimeframe.id ? "loading" : state.status,
     bars: state.bars,
     symbol,
     activeTimeframe,
@@ -657,15 +656,15 @@ export function useHistoricalChartViewModel(symbol: string): HistoricalChartView
 
   const compareActive = compareSymbols.length > 0;
 
-  const compareChart = compareActive
+  const compareChart = useMemo(() => compareActive
     ? buildCompareChartViewModel({
         baseSymbol: symbol,
         baseBars: state.bars,
         compareSymbols,
-        compareStates,
+        compareStates: Object.fromEntries(Object.entries(compareStates).filter(([, entry]) => entry.appliedTimeframeId === activeTimeframe.id)),
         timeframe: activeTimeframe.label
       })
-    : null;
+    : null, [compareActive, symbol, state.bars, compareSymbols, compareStates, activeTimeframe.id, activeTimeframe.label]);
 
   const compareChips = useMemo<CompareChipViewModel[]>(
     () =>
@@ -739,15 +738,15 @@ export function useHistoricalChartViewModel(symbol: string): HistoricalChartView
   return {
     eyebrow: "Historical price",
     title: `${symbol || "Symbol"} · ${activeTimeframe.label}`,
-    description: `OHLCV bars aggregated from stored trade events. Each bar covers ${formatIntervalLabel(activeTimeframe.intervalMinutes)}.`,
+    description: `Each ${formatIntervalLabel(activeTimeframe.intervalMinutes)} bar uses all effective stored trades. Provider bars may exclude some trades from prices and VWAP.`,
     activeTimeframeLabel: activeTimeframe.label,
     timeframeOptions,
     chartModeOptions,
     activeChartMode: chartMode,
     indicatorOptions,
     indicators,
-    lastPriceText: formatPrice(stats.last),
-    changeText: `${formatChange(stats.change)} (${formatChangePct(stats.changePct)})`,
+    lastPriceText: formatPrice(stats.last, symbol),
+    changeText: `${formatChange(stats.change, symbol)} (${formatChangePct(stats.changePct)})`,
     changeToneClass: chartChangeToneClass(stats.change),
     statePanel,
     chart: sparklineChart,
@@ -784,10 +783,10 @@ export function useHistoricalChartViewModel(symbol: string): HistoricalChartView
     compareChips,
     compareErrorMessage,
     statTiles: [
-      { id: "open", label: "Open", value: formatPrice(stats.open) },
-      { id: "high", label: "High", value: formatPrice(stats.high) },
-      { id: "low", label: "Low", value: formatPrice(stats.low) },
-      { id: "vwap", label: "VWAP", value: formatPrice(stats.vwap) },
+      { id: "open", label: "Open", value: formatPrice(stats.open, symbol) },
+      { id: "high", label: "High", value: formatPrice(stats.high, symbol) },
+      { id: "low", label: "Low", value: formatPrice(stats.low, symbol) },
+      { id: "vwap", label: "VWAP", value: formatPrice(stats.vwap, symbol) },
       { id: "volume", label: "Volume", value: formatVolume(stats.volume) }
     ],
     retry
@@ -871,7 +870,9 @@ export function buildCandlestickChartViewModel({
   const upperBound = Number.isFinite(bollingerExtremes.max)
     ? Math.max(stats.high, bollingerExtremes.max)
     : stats.high;
-  const priceSpan = Math.max(upperBound - lowerBound, Math.max(upperBound * 0.001, 0.01));
+  const priceSpan = symbol.includes("/")
+    ? Math.max(upperBound - lowerBound, upperBound * 0.000001, Number.MIN_VALUE)
+    : Math.max(upperBound - lowerBound, upperBound * 0.001, 0.01);
   const plotH = priceAreaHeight - padY * 2;
   const yForPrice = (price: number): number =>
     padY + (1 - (price - lowerBound) / priceSpan) * plotH;
@@ -893,21 +894,16 @@ export function buildCandlestickChartViewModel({
     const changeFromPrevPct = prevClose !== null && prevClose !== 0
       ? (changeFromPrev! / prevClose) * 100
       : null;
-    const timeLabel = formatBarTimeLabel(bar.start);
-    const tooltipLabel = `${timeLabel} · O ${formatPriceRaw(bar.open)} H ${formatPriceRaw(bar.high)} L ${formatPriceRaw(bar.low)} C ${formatPriceRaw(bar.close)}`;
-
-    const hover: CandlestickHoverDetail = {
-      index: i,
-      timeLabel,
-      openLabel: formatPrice(bar.open),
-      highLabel: formatPrice(bar.high),
-      lowLabel: formatPrice(bar.low),
-      closeLabel: formatPrice(bar.close),
-      volumeLabel: formatVolume(bar.volume),
-      changeLabel: formatChangeWithPct(changeFromPrev, changeFromPrevPct),
-      changeTone: candleChangeTone(changeFromPrev),
-      ariaLabel: `${timeLabel}. Open ${formatPrice(bar.open)}, high ${formatPrice(bar.high)}, low ${formatPrice(bar.low)}, close ${formatPrice(bar.close)}. Volume ${formatVolume(bar.volume)}.`
-    };
+    const evidence = historicalBarEvidence(symbol, timeframe, bar, i, [
+      barPrice("Open", bar.open, "First stored trade price in the bar."),
+      barPrice("High", bar.high, "Highest stored trade price in the bar."),
+      barPrice("Low", bar.low, "Lowest stored trade price in the bar."),
+      barPrice("Close", bar.close, "Last stored trade price in the bar."),
+      { series: "Volume", value: bar.volume, unit: "Instrument units", basis: "Total stored trade size in the bar." }
+    ]);
+    if (changeFromPrev !== null) {
+      evidence.sourceDetail += ` Close change from the previous bar ${formatChangeWithPct(changeFromPrev, changeFromPrevPct)}.`;
+    }
 
     return {
       midX,
@@ -919,8 +915,7 @@ export function buildCandlestickChartViewModel({
       wickY2: lowY,
       isBullish,
       isDoji,
-      tooltipLabel,
-      hover
+      evidence
     };
   });
 
@@ -959,21 +954,61 @@ export function buildCandlestickChartViewModel({
       })
     : null;
 
+  candleBars.forEach(({ evidence }, index) => {
+    const indicators: ChartEvidenceValue[] = [];
+    for (const sma of smaOverlays) {
+      const value = sma.values[index];
+      if (value != null) indicators.push(barPrice(sma.label, value, `Mean of the last ${sma.period} bar closes.`));
+    }
+    const band = bollingerBands?.[index];
+    if (band && bollingerOverlay) {
+      const { period, multiplier } = bollingerOverlay;
+      indicators.push(
+        barPrice("Bollinger upper", band.upper, `${period}-bar close mean plus ${multiplier} population standard deviations.`),
+        barPrice("Bollinger middle", band.middle, `Mean of the last ${period} bar closes.`),
+        barPrice("Bollinger lower", band.lower, `${period}-bar close mean minus ${multiplier} population standard deviations.`)
+      );
+    }
+    const rsi = rsiPanel?.values[index];
+    if (rsiPanel && rsi != null) {
+      indicators.push({ series: rsiPanel.label, value: rsi, unit: "Index points (0–100)", basis: `${rsiPanel.period}-bar Wilder relative strength index of bar closes.` });
+    }
+    if (indicators.length > 0) {
+      evidence.values = [...evidence.values, ...indicators];
+      evidence.proof = historicalBarProof(symbol, timeframe, chartBars[0]!.bar.start, evidence.asOf!, "Open indicator input bars");
+    }
+  });
+
+  const references = historicalPriceReferences(chartBars, stats, symbol, timeframe, width - padX, yForPrice);
+  if (rsiPanel) {
+    for (const [label, value, y] of [
+      ["Overbought", 70, rsiPanel.overboughtY],
+      ["Midline", 50, rsiPanel.midlineY],
+      ["Oversold", 30, rsiPanel.oversoldY]
+    ] as const) {
+      references.push({
+        id: `rsi-${label}`, label: `${rsiPanel.label} ${label}`, x: width - padX, y,
+        asOf: "Fixed reference",
+        values: [{ series: `${rsiPanel.label} ${label}`, value, unit: "Index points (0–100)", basis: "Fixed RSI reference level." }]
+      });
+    }
+  }
+
   return {
     viewBox: `0 0 ${width} ${totalHeight}`,
-    ariaLabel: `${symbol} ${timeframe} candlestick chart, ${n} bars from ${formatPrice(stats.low)} to ${formatPrice(stats.high)}.`,
+    ariaLabel: `${symbol} ${timeframe} candlestick chart, ${n} bars from ${formatPrice(stats.low, symbol)} to ${formatPrice(stats.high, symbol)}.`,
     bars: candleBars,
     highGuideY: yForPrice(stats.high),
     lowGuideY: yForPrice(stats.low),
     guideX1: padX,
     guideX2: width - padX,
     highLabel: {
-      value: formatPrice(stats.high),
+      value: formatPrice(stats.high, symbol),
       x: width - padX,
       y: Math.max(yForPrice(stats.high) - 4, 10)
     },
     lowLabel: {
-      value: formatPrice(stats.low),
+      value: formatPrice(stats.low, symbol),
       x: width - padX,
       y: Math.min(yForPrice(stats.low) + 12, priceAreaHeight - 4)
     },
@@ -989,7 +1024,8 @@ export function buildCandlestickChartViewModel({
     },
     smaOverlays,
     bollingerOverlay,
-    rsiPanel
+    rsiPanel,
+    references
   };
 }
 
@@ -1015,8 +1051,8 @@ const SMA_OVERLAY_DEFINITIONS: ReadonlyArray<{
   label: string;
   stroke: string;
 }> = [
-  { period: 20, label: "SMA 20", stroke: "var(--chart-sma-20, #5D5486)" },
-  { period: 50, label: "SMA 50", stroke: "var(--chart-sma-50, #8A5C12)" }
+  { period: 20, label: "SMA 20", stroke: "var(--chart-sma-20, #5D7286)" },
+  { period: 50, label: "SMA 50", stroke: "var(--chart-sma-50, #2E4B6E)" }
 ];
 
 function buildSmaOverlays({ closes, midXs, yForPrice, precomputed }: BuildSmaOverlaysInput): CandlestickSmaOverlay[] {
@@ -1027,7 +1063,7 @@ function buildSmaOverlays({ closes, midXs, yForPrice, precomputed }: BuildSmaOve
       .map((value, i) =>
         value === null
           ? null
-          : `${midXs[i]!.toFixed(2)},${yForPrice(value).toFixed(2)}`
+          : `${formatFixed(midXs[i]!, 2)},${formatFixed(yForPrice(value), 2)}`
       )
       .filter((p): p is string => p !== null)
       .join(" ");
@@ -1039,7 +1075,8 @@ function buildSmaOverlays({ closes, midXs, yForPrice, precomputed }: BuildSmaOve
       label: def.label,
       ariaLabel: `${def.period}-period simple moving average`,
       stroke: def.stroke,
-      points
+      points,
+      values
     });
   }
   return overlays;
@@ -1066,10 +1103,10 @@ function buildBollingerOverlay({ closes, midXs, yForPrice, precomputedBands }: B
   for (let i = 0; i < bands.length; i++) {
     const band = bands[i];
     if (!band) continue;
-    const x = midXs[i]!.toFixed(2);
-    const upperY = yForPrice(band.upper).toFixed(2);
-    const lowerY = yForPrice(band.lower).toFixed(2);
-    const middleY = yForPrice(band.middle).toFixed(2);
+    const x = formatFixed(midXs[i]!, 2);
+    const upperY = formatFixed(yForPrice(band.upper), 2);
+    const lowerY = formatFixed(yForPrice(band.lower), 2);
+    const middleY = formatFixed(yForPrice(band.middle), 2);
     upperPts.push(`${x},${upperY}`);
     lowerPts.push(`${x},${lowerY}`);
     middlePts.push(`${x},${middleY}`);
@@ -1086,7 +1123,7 @@ function buildBollingerOverlay({ closes, midXs, yForPrice, precomputedBands }: B
     multiplier,
     label: `Bollinger (${period}, ${multiplier})`,
     ariaLabel: `${period}-period Bollinger Bands with ${multiplier} standard deviations`,
-    stroke: "var(--chart-bollinger, #7E7A72)",
+    stroke: "var(--chart-bollinger, #8C918F)",
     upperPoints: upperPts.join(" "),
     lowerPoints: lowerPts.join(" "),
     middlePoints: middlePts.join(" "),
@@ -1124,7 +1161,7 @@ function buildRsiPanel({
   for (let i = 0; i < values.length; i++) {
     const v = values[i];
     if (v === null || !Number.isFinite(v)) continue;
-    pts.push(`${midXs[i]!.toFixed(2)},${yForRsi(v).toFixed(2)}`);
+    pts.push(`${formatFixed(midXs[i]!, 2)},${formatFixed(yForRsi(v), 2)}`);
     lastValue = v;
   }
 
@@ -1159,16 +1196,11 @@ function buildRsiPanel({
     overboughtLabel: { value: "70", x: width - padX, y: Math.max(overboughtY - 2, areaTop + 9) },
     oversoldLabel: { value: "30", x: width - padX, y: Math.min(oversoldY + 9, areaTop + areaHeight - 2) },
     lastValue,
-    lastValueLabel: lastValue === null ? "-" : lastValue.toFixed(1),
+    lastValueLabel: lastValue === null ? "-" : formatDecimal(lastValue, 1),
     lastValueTone,
-    lastValueY: lastValue === null ? null : yForRsi(lastValue)
+    lastValueY: lastValue === null ? null : yForRsi(lastValue),
+    values
   };
-}
-
-function formatBarTimeLabel(start: string): string {
-  const date = new Date(start);
-  if (Number.isNaN(date.getTime())) return start;
-  return date.toLocaleString();
 }
 
 function formatChangeWithPct(change: number | null, pct: number | null): string {
@@ -1180,13 +1212,50 @@ function formatChangeWithPct(change: number | null, pct: number | null): string 
   return `${changeText} (${pctSign}${pct.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)`;
 }
 
-function candleChangeTone(change: number | null): CandlestickChangeTone {
-  if (change === null || !Number.isFinite(change) || change === 0) return "neutral";
-  return change > 0 ? "positive" : "negative";
+function barPrice(series: string, value: number, basis: string): ChartEvidenceValue {
+  return { series, value, unit: "Price per unit (currency unreported)", basis };
 }
 
-function formatPriceRaw(value: number): string {
-  return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+function historicalBarProof(symbol: string, timeframe: string, start: string, end: string, label: string) {
+  const intervalMinutes = HISTORICAL_CHART_TIMEFRAMES.find(({ id }) => id === timeframe)?.intervalMinutes;
+  if (!symbol || intervalMinutes === undefined) return null;
+  return {
+    label,
+    href: historicalBarsEndpoint(symbol, {
+      intervalMinutes,
+      from: new Date(start).toISOString().slice(0, 10),
+      to: new Date(end).toISOString().slice(0, 10)
+    })
+  };
+}
+
+function historicalBarEvidence(symbol: string, timeframe: string, bar: HistoricalBarPoint, index: number, values: ChartEvidenceValue[]): ChartEvidence {
+  const adjustment = bar.isAdjusted === true ? "Adjusted prices." : bar.isAdjusted === false ? "Unadjusted prices." : "Price adjustment unreported or mixed.";
+  const source = bar.source === "mixed" ? "Mixed source provenance" : bar.source ?? "Source unreported";
+  return {
+    id: `${symbol}:${timeframe}:${bar.start}:${index}`,
+    label: `${symbol} historical bar`,
+    asOf: bar.start,
+    values,
+    proof: historicalBarProof(symbol, timeframe, bar.start, bar.start, "Open stored bars for this date"),
+    sourceDetail: `Bar start time. ${source}. ${adjustment}`
+  };
+}
+
+function historicalPriceReferences(
+  bars: ReturnType<typeof toChronologicalChartBars>, stats: HistoricalChartStats,
+  symbol: string, timeframe: string, x: number, yFor: (value: number) => number
+): HistoricalChartMark[] {
+  return (["high", "low"] as const).flatMap((key) => {
+    const value = stats[key];
+    const match = bars.find(({ bar }) => bar[key] === value);
+    if (value === null || !match) return [];
+    const label = key === "high" ? "Window high" : "Window low";
+    return [{
+      ...historicalBarEvidence(symbol, timeframe, match.bar, 0, [barPrice(label, value, `Window ${key} across the stored bars.`)]),
+      id: `${symbol}:${timeframe}:${key}`, label: `${symbol} ${label.toLowerCase()}`, x, y: yFor(value)
+    }];
+  });
 }
 
 export function buildHistoricalChartStatePanel({
@@ -1272,11 +1341,16 @@ export interface CompareSeriesInput {
 export function computePercentChangeSeries(
   bars: readonly HistoricalBarPoint[]
 ): Array<{ timestamp: number; changePct: number }> {
+  return normalizeHistoricalBars(bars).map(({ timestamp, changePct }) => ({ timestamp, changePct }));
+}
+
+function normalizeHistoricalBars(bars: readonly HistoricalBarPoint[]) {
   const chronological = toChronologicalChartBars(bars);
   if (chronological.length === 0) return [];
   const base = chronological[0]!.bar.close;
   if (!Number.isFinite(base) || base === 0) return [];
   return chronological.map(({ bar, timestamp }) => ({
+    bar,
     timestamp,
     changePct: ((bar.close - base) / base) * 100
   }));
@@ -1301,10 +1375,6 @@ export function buildCompareChartViewModel({
   const padY = 18;
 
   const seriesInputs: CompareSeriesInput[] = [];
-  const baseSeriesPct = computePercentChangeSeries(baseBars);
-  if (baseSeriesPct.length === 0 && baseBars.length === 0) {
-    // Base has no bars — still render the compare frame if we have any compare series with data
-  }
   seriesInputs.push({
     symbol: baseSymbol || "Symbol",
     bars: baseBars,
@@ -1325,7 +1395,7 @@ export function buildCompareChartViewModel({
 
   const seriesData = seriesInputs.map((input) => ({
     input,
-    points: computePercentChangeSeries(input.bars)
+    points: input.status === "ready" ? normalizeHistoricalBars(input.bars) : []
   }));
 
   const allPoints = seriesData.flatMap(({ points }) => points);
@@ -1358,6 +1428,7 @@ export function buildCompareChartViewModel({
         isBase: input.isBase,
         status: fallbackStatus,
         points: "",
+        observations: [],
         lastChangePct: null,
         lastChangeLabel: fallbackStatus === "loading" ? "Loading…" : fallbackStatus === "error" ? "Error" : "-",
         lastChangeTone: "neutral",
@@ -1367,12 +1438,22 @@ export function buildCompareChartViewModel({
     const lastChangePct = points[points.length - 1]!.changePct;
     const tone: CompareSeriesViewModel["lastChangeTone"] =
       Math.abs(lastChangePct) < 1e-6 ? "neutral" : lastChangePct > 0 ? "positive" : "negative";
+    const firstBar = points[0]!.bar;
+    const observations = points.map(({ bar, timestamp, changePct }, index) => ({
+      ...historicalBarEvidence(input.symbol, timeframe, bar, index, [{
+        series: `${input.symbol} close change`, value: changePct, unit: "%",
+        basis: `(${bar.close} − ${firstBar.close}) ÷ ${firstBar.close} × 100, relative to the first close in the displayed window.`
+      }]),
+      proof: historicalBarProof(input.symbol, timeframe, firstBar.start, bar.start, "Open comparison input bars"),
+      x: xFor(timestamp), y: yFor(changePct)
+    }));
     return {
       symbol: input.symbol,
       color: input.color,
       isBase: input.isBase,
       status: "ready",
-      points: points.map((p) => `${xFor(p.timestamp).toFixed(2)},${yFor(p.changePct).toFixed(2)}`).join(" "),
+      points: observations.map(({ x, y }) => `${formatFixed(x, 2)},${formatFixed(y, 2)}`).join(" "),
+      observations,
       lastChangePct,
       lastChangeLabel: formatChangePct(lastChangePct),
       lastChangeTone: tone,
@@ -1424,30 +1505,36 @@ export function buildHistoricalChartSparklineViewModel({
   const startMs = chartBars[0]!.timestamp;
   const endMs = chartBars[chartBars.length - 1]!.timestamp;
   const tsSpan = Math.max(1, endMs - startMs);
-  const priceSpan = Math.max(stats.high - stats.low, Math.max(stats.high * 0.0005, 0.01));
+  const priceSpan = symbol.includes("/")
+    ? Math.max(stats.high - stats.low, stats.high * 0.000001, Number.MIN_VALUE)
+    : Math.max(stats.high - stats.low, stats.high * 0.0005, 0.01);
   const xFor = (ms: number) => padX + ((ms - startMs) / tsSpan) * (width - padX * 2);
   const yFor = (price: number) => padY + (1 - (price - stats.low!) / priceSpan) * (height - padY * 2);
 
-  const points = chartBars.map(({ bar, timestamp }) => `${xFor(timestamp).toFixed(2)},${yFor(bar.close).toFixed(2)}`).join(" ");
+  const observations = chartBars.map(({ bar, timestamp }, index) => ({
+    ...historicalBarEvidence(symbol, timeframe, bar, index, [barPrice("Close", bar.close, "Last stored trade price in the bar.")]),
+    x: xFor(timestamp), y: yFor(bar.close)
+  }));
+  const points = observations.map(({ x, y }) => `${formatFixed(x, 2)},${formatFixed(y, 2)}`).join(" ");
   const last = chartBars[chartBars.length - 1]!;
   const lastPoint = {
     x: xFor(last.timestamp),
     y: yFor(last.bar.close)
   };
-  const baseY = (height - padY).toFixed(2);
-  const areaSegments = [`M ${xFor(chartBars[0]!.timestamp).toFixed(2)} ${baseY}`];
+  const baseY = formatFixed(height - padY, 2);
+  const areaSegments = [`M ${formatFixed(xFor(chartBars[0]!.timestamp), 2)} ${baseY}`];
 
   for (const { bar, timestamp } of chartBars) {
-    areaSegments.push(`L ${xFor(timestamp).toFixed(2)} ${yFor(bar.close).toFixed(2)}`);
+    areaSegments.push(`L ${formatFixed(xFor(timestamp), 2)} ${formatFixed(yFor(bar.close), 2)}`);
   }
 
-  areaSegments.push(`L ${lastPoint.x.toFixed(2)} ${baseY} Z`);
+  areaSegments.push(`L ${formatFixed(lastPoint.x, 2)} ${baseY} Z`);
 
   return {
     width,
     height,
     viewBox: `0 0 ${width} ${height}`,
-    ariaLabel: `${symbol} ${timeframe} closing prices, ${chartBars.length} bars from ${formatPrice(stats.low)} to ${formatPrice(stats.high)}.`,
+    ariaLabel: `${symbol} ${timeframe} closing prices, ${chartBars.length} bars from ${formatPrice(stats.low, symbol)} to ${formatPrice(stats.high, symbol)}.`,
     highGuideY: yFor(stats.high),
     lowGuideY: yFor(stats.low),
     guideX1: padX,
@@ -1456,16 +1543,17 @@ export function buildHistoricalChartSparklineViewModel({
     points,
     lastPoint,
     highLabel: {
-      value: formatPrice(stats.high),
+      value: formatPrice(stats.high, symbol),
       x: width - padX,
       y: Math.max(yFor(stats.high) - 4, 12)
     },
     lowLabel: {
-      value: formatPrice(stats.low),
+      value: formatPrice(stats.low, symbol),
       x: width - padX,
       y: Math.min(yFor(stats.low) + 12, height - 4)
     },
-    stroke: chartStroke(stats.change)
+    stroke: chartStroke(stats.change),
+    observations: [...observations, ...historicalPriceReferences(chartBars, stats, symbol, timeframe, width - padX, yFor)]
   };
 }
 
@@ -1489,22 +1577,31 @@ export function computeChartStats(bars: readonly HistoricalBarPoint[]): Historic
   const last = chartBars[chartBars.length - 1]!.bar.close;
   let high = -Infinity;
   let low = Infinity;
-  let volume = 0;
+  const quantities: number[] = [];
   let pxVolume = 0;
+  let hasEveryVwap = true;
 
   for (const { bar } of chartBars) {
     if (bar.high > high) high = bar.high;
     if (bar.low < low) low = bar.low;
     if (Number.isFinite(bar.volume) && bar.volume > 0) {
-      volume += bar.volume;
-      const vw = Number.isFinite(bar.vwap) && bar.vwap > 0 ? bar.vwap : bar.close;
-      pxVolume += vw * bar.volume;
+      quantities.push(bar.volume);
+      if (Number.isFinite(bar.vwap) && bar.vwap > 0) {
+        pxVolume += bar.vwap * bar.volume;
+      } else if ((bar.vwap == null || bar.vwap === 0) && bar.tradeCount === 1 && bar.open > 0
+        && bar.open === bar.high && bar.open === bar.low && bar.open === bar.close) {
+        // A single observed execution has one price. A close alone cannot recover a missing VWAP.
+        pxVolume += bar.open * bar.volume;
+      } else {
+        hasEveryVwap = false;
+      }
     }
   }
 
   const change = last - open;
   const changePct = open !== 0 ? (change / open) * 100 : null;
-  const vwap = volume > 0 ? pxVolume / volume : null;
+  const volume = sumAmounts(quantities);
+  const vwap = volume > 0 && hasEveryVwap ? pxVolume / volume : null;
 
   return {
     open,
@@ -1552,7 +1649,7 @@ export function formatIntervalLabel(intervalMinutes: number): string {
   if (intervalMinutes === 60) return "1h";
   if (intervalMinutes < 1440) return `${intervalMinutes / 60}h`;
   if (intervalMinutes === 1440) return "1d";
-  return `${(intervalMinutes / 1440).toFixed(1)}d`;
+  return `${formatDecimal(intervalMinutes / 1440, 1)}d`;
 }
 
 function formatDateForRequest(date: Date): string {
@@ -1573,15 +1670,15 @@ function chartChangeToneClass(change: number | null): string {
   return "text-foreground";
 }
 
-function formatPrice(value: number | null | undefined): string {
+function formatPrice(value: number | null | undefined, symbol: string): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "-";
-  return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  return formatMarketPrice(value, symbol);
 }
 
-function formatChange(value: number | null): string {
+function formatChange(value: number | null, symbol: string): string {
   if (value === null || !Number.isFinite(value)) return "-";
   const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+  return `${sign}${formatMarketPrice(value, symbol)}`;
 }
 
 function formatChangePct(value: number | null): string {
@@ -1592,7 +1689,7 @@ function formatChangePct(value: number | null): string {
 
 function formatVolume(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "-";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return value.toLocaleString();
+  if (value >= 1_000_000) return `${formatDecimal(value / 1_000_000, 2)}M`;
+  if (value >= 1_000) return `${formatDecimal(value / 1_000, 1)}K`;
+  return formatMarketSize(value);
 }

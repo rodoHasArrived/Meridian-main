@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
 using Xunit;
+using CorporateActionCaseTransitions = Meridian.FSharp.Ledger.CorporateActionCaseTransitions;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -242,11 +243,11 @@ public sealed class CorporateActionCaseAccountingPolicyTests
     [Fact]
     public void LifecyclePolicy_GovernedReturnFromApprovedAndRestatementFromPostedExist()
     {
-        CorporateActionCaseTransitionPolicy.CanTransition(
+        CorporateActionCaseTransitions.CanTransition(
                 CorporateActionCaseStates.Approved,
                 CorporateActionCaseStates.AccountingReview)
             .Should().BeTrue("an approved-but-unposted case may be withdrawn for rework, voiding its approval");
-        CorporateActionCaseTransitionPolicy.CanTransition(
+        CorporateActionCaseTransitions.CanTransition(
                 CorporateActionCaseStates.Posted,
                 CorporateActionCaseStates.RestatementRequired)
             .Should().BeTrue("posted journals stay immutable; corrections open the governed restatement lane");

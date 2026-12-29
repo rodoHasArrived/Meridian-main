@@ -1,24 +1,25 @@
+using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Consolidation;
+using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.Archival;
 using Meridian.Core.IO;
 using Meridian.Application.Accounting;
 using Meridian.Application.Composition;
-using Meridian.Application.Config.Credentials;
-using Meridian.Application.DirectLending;
 using Meridian.Application.FundStructure;
+using Meridian.Application.Integrations;
 using Meridian.Application.ProviderRouting;
 using Meridian.Application.Reconciliation;
 using Meridian.Application.SecurityMaster;
-using Meridian.Application.Services;
-using Meridian.Application.UI;
 using Meridian.Audit.Compliance;
 using Meridian.Backtesting;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Catalog;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Etl;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Plaid;
@@ -26,26 +27,29 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Core.Contracts;
 using Meridian.DataIntegration.AccountingSystem.Fixtures;
 using Meridian.DataIntegration.AccountingSystem;
 using Meridian.DataIntegration.AccountingSystem.QuickBooks;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Documents;
-using Meridian.Domain.Collectors;
+using Meridian.Execution.OrderManagement;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Services;
 using Meridian.FinancialOperations.AccountingClose;
 using Meridian.FinancialOperations.AccountingSystem;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.FinancialOperations.Onboarding;
+using Meridian.FinancialOperations.Onboarding.OpeningBalances;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Identity;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
 using Meridian.Infrastructure.Adapters.Plaid;
 using Meridian.Instruments.AssetOperations;
+using Meridian.Ledger;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.ProviderSdk.AccountingSystem;
@@ -55,18 +59,14 @@ using Meridian.Storage.AssetOperations;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Operations;
 using Meridian.Storage.Reporting;
-using Meridian.Storage.Services;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
-using Meridian.Ui.Shared;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Extensibility;
 using Meridian.Ui.Shared.Services.Acceptance;
-using Meridian.Ui.Shared.Services.CoveredCall;
-using Meridian.Ui.Shared.Streaming;
 using Meridian.Ui.Shared.Workflows;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,19 +80,26 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>
 /// Registers the shared web-workstation service graph consumed by endpoint and host surfaces.
 /// </summary>
-public static class WorkstationServiceCollectionExtensions
+public static partial class WorkstationServiceCollectionExtensions
 {
     public static IServiceCollection AddWorkstationSharedServices(this IServiceCollection services, IConfiguration? hostConfiguration = null)
     {
+        services.TryAddSingleton<Meridian.Contracts.SecurityMaster.ICorporateActionCashDividendReconciliationSupport,
+            CorporateActionCashDividendReconciliationSupport>();
         services.TryAddSingleton<IAtomicFileWriter, AtomicFileWriterAdapter>();
-        services.TryAddSingleton<Meridian.Ui.Shared.Endpoints.ReplayScanLifetime>();
-        services.AddHostedService(sp => sp.GetRequiredService<Meridian.Ui.Shared.Endpoints.ReplayScanLifetime>());
+        services.AddHostLifetimeServices();
         // Unified persistence config must resolve before the reporting/scoped-access
         // registrations below read the per-domain connection-string variables.
         var configuration = hostConfiguration is null
             ? CompositionConfiguration.Resolve(services)
             : new CompositionConfiguration(hostConfiguration);
         services.TryAddSingleton(configuration);
+        if (bool.TryParse(configuration["MERIDIAN_ECONOMIC_STUDIES_ENABLED"], out var enableStudies) && enableStudies)
+        {
+            services.AddDataProtection();
+            services.TryAddSingleton(sp => new EconomicStudyReceipts(ResolveWorkstationDataDirectory(sp),
+                sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
+        }
         if (configuration.HostConfiguration is { } authenticationConfiguration)
             services.TryAddSingleton(new AuthenticationConfiguration(authenticationConfiguration));
         if (configuration.UsesEnvironment)
@@ -110,34 +117,39 @@ public static class WorkstationServiceCollectionExtensions
         });
         services.TryAddSingleton<IBResultQueryService>();
 
+        services.AddProviderCredentialOwnershipPolicy();
         var isProductionComposition = ProductionServiceRegistrationPolicy.IsProductionComposition(services);
+        services.AddOperatorTriageStorage(configuration, isProductionComposition);
+        services.AddIntercompanyEntityServices(configuration);
 
         services.TryAddSingleton<ConfigStore>(sp =>
         {
             var core = sp.GetRequiredService<Meridian.Application.UI.ConfigStore>();
-            return new ConfigStore(core.ConfigPath);
+            return new ConfigStore(core.ConfigPath, sp.GetRequiredService<ProviderCredentialOwnershipPolicy>());
         });
 
-        // The UI coordinator is a read-model façade over the core coordinator. Reuse the
-        // composition-root core singleton when it is registered so UI endpoints and non-UI
-        // callers (execution gateway, governance summaries) share one run gate; otherwise
-        // build a façade-owned core from the shared UI config store.
-        services.AddSingleton<BackfillCoordinator>(sp =>
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(Meridian.Application.Scheduling.BackfillExecutionHistory)) &&
+            services.Any(descriptor => descriptor.ServiceType == typeof(Meridian.Application.Backfill.BackfillCoordinator)))
         {
-            var core = sp.GetService<Meridian.Application.Backfill.BackfillCoordinator>();
-            if (core is not null)
-            {
-                return new BackfillCoordinator(core);
-            }
+            services.TryAddSingleton<Meridian.Application.Backfill.WorkstationBackfillQueue>();
+            services.AddHostedService(sp => sp.GetRequiredService<Meridian.Application.Backfill.WorkstationBackfillQueue>());
+        }
 
-            var configStore = sp.GetRequiredService<ConfigStore>();
-            var registry = sp.GetService<ProviderRegistry>();
-            var factory = sp.GetService<ProviderFactory>();
-            return new BackfillCoordinator(configStore, registry, factory,
-                providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>());
-        });
+        // UI endpoints and non-UI callers (execution gateway, governance summaries) share the
+        // composition root's coordinator, and so one run gate. Hosts composed without backfill
+        // services get one here. Keep it after the queue check above, so the fallback never causes
+        // the workstation queue to be hosted.
+        services.TryAddSingleton(sp => new Meridian.Application.Backfill.BackfillCoordinator(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp.GetService<ProviderRegistry>(),
+            sp.GetService<ProviderFactory>(),
+            providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>(),
+            loggerFactory: sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
 
         services.AddHttpClient();
+        services.AddHttpClient(ProviderCredentialProbe.ClientName)
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         services.AddHttpContextAccessor();
         services.AddMemoryCache();
 
@@ -151,6 +163,14 @@ public static class WorkstationServiceCollectionExtensions
         // This accessor retains only singleton IHttpContextAccessor and rereads its AsyncLocal
         // request each time, so singleton accounting guards can consume it without capturing a scope.
         services.TryAddSingleton<IWorkstationTenantContextAccessor, HttpContextWorkstationTenantContextAccessor>();
+        // Agreement writes require durable tenant-partitioned authority. An unconfigured local
+        // fund-structure graph must not silently become a production agreement registry.
+        if (services.Any(static descriptor => descriptor.ServiceType == typeof(Meridian.Storage.FundStructure.IIntercompanyAgreementStore)))
+        {
+            services.TryAddSingleton<IIntercompanyAgreementAccessAuthority, HttpContextIntercompanyAgreementAccessAuthority>();
+            services.TryAddSingleton<IIntercompanyAgreementEvidenceAuthority, WorkstationIntercompanyAgreementEvidenceAuthority>();
+            services.TryAddSingleton<IIntercompanyAgreementService, Meridian.Application.FundStructure.IntercompanyAgreementService>();
+        }
         // Replace only the core worker fallback. Preserve an explicitly supplied host accessor;
         // otherwise HTTP scope must take precedence over any ambient background authority.
         services.AddFundScopeTenantServices<WorkstationFundScopeTenantAccessor>();
@@ -217,29 +237,93 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<LoginSessionService>();
         services.TryAddSingleton<InitialAccountBootstrapService>();
         services.TryAddSingleton<DemoTenantProvisioner>();
-        services.TryAddSingleton<FirstRunExperienceService>();
+        // First-run state follows the directory the running host uses, like Setup Assistant progress.
+        services.TryAddSingleton(sp => new FirstRunExperienceService(
+            sp.GetRequiredService<ConfigStore>(),
+            sp.GetService<DemoTenantProvisioner>(),
+            () => sp.GetService<StorageOptions>()?.RootPath,
+            () => sp.GetService<Meridian.Execution.Services.PaperTradingPortfolio>()?.SampleMarks is not null));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupAssistantService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp,
+            brokerage: () => sp.GetService<Meridian.Execution.Sdk.BrokerageConfiguration>() is { } brokerage
+                ? Meridian.Application.Setup.SetupBrokerageEvidence.FromGateway(
+                    brokerage, sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>())
+                : null,
+            completedStarterKit: async (username, ct) =>
+            {
+                var firstRun = sp.GetService<FirstRunExperienceService>();
+                if (firstRun is null)
+                    return null;
+                try
+                {
+                    var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
+                    return status.IsComplete ? status.StarterKitId : null;
+                }
+                catch (FirstRunProgressUnavailableException)
+                {
+                    // A damaged personal starter choice cannot establish a profile or block host diagnostics.
+                    return null;
+                }
+            },
+            providers: async ct =>
+            {
+                var readiness = sp.GetService<ProviderReadinessService>();
+                if (readiness is null)
+                    return [];
+                var summary = await readiness.GetReadinessAsync(ct).ConfigureAwait(false);
+                return summary.Providers
+                    .Select(row => new Meridian.Application.Setup.SetupProviderEvidence(
+                        row.ProviderId,
+                        row.DisplayName,
+                        row.Status,
+                        row.CredentialState,
+                        row.VerificationState,
+                        row.LastVerifiedAt))
+                    .ToArray();
+            }));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupDataRootService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            () => sp.GetService<StorageOptions>()?.RootPath,
+            Meridian.Ui.Shared.Endpoints.PathValidation.SanitizeDataRoot));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupGeneratedPricesService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.Current,
+            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.SyntheticSetOutsideFile == true));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp));
         services.TryAddSingleton<DesktopWorkstationLaunchService>();
         services.TryAddSingleton<DesktopLaunchTicketService>();
         if (!isProductionComposition)
         {
             services.TryAddSingleton<IOperatorInboxService, InMemoryOperatorInboxService>();
-            services.TryAddSingleton<ImmutableAuditLogService>();
         }
         services.TryAddSingleton<FeatureCapabilitySettingsService>();
         services.TryAddSingleton<IngestionOperationsService>();
         services.TryAddSingleton<StorageAssuranceService>();
         services.TryAddSingleton<SensitiveActionPolicyEngine>();
-        services.TryAddSingleton<AccessReviewService>();
+        services.TryAddSingleton(sp => new AccessReviewService(
+            sp.GetRequiredService<IAccessRoleAssignmentStore>(),
+            sp.GetService<TimeProvider>(),
+            Path.Combine(ResolveConfigDataRoot(sp), "compliance", "access-reviews", "access-reviews.jsonl")));
         services.TryAddSingleton<IFundAccountTraversalQueryService, FundAccountTraversalQueryService>();
         services.TryAddSingleton<FundStructureSetupWorkflowService>();
 
         services.TryAddSingleton<IOperationalCaseHistoryStore>(sp =>
             new FileOperationalCaseHistoryStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton<IStrategyRunLedgerArchive>(sp =>
+            new JsonlStrategyRunLedgerArchive(ResolveConfigDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         // The concrete store is the single instance: StrategyRunStore holds in-memory state, so
         // registering it separately per interface would split that state between consumers.
         services.TryAddSingleton(sp =>
-            new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>()));
+            new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>(),
+                sp.GetRequiredService<IStrategyRunLedgerArchive>()));
         services.TryAddSingleton<IStrategyRepository>(sp => sp.GetRequiredService<StrategyRunStore>());
+        // Retained backtests are dependents of the market data they read: retention preserves it.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Storage.Lifecycle.IMarketDataDependencySource, RetainedBacktestMarketDataDependencySource>());
+        services.TryAddSingleton(sp =>
+            new Meridian.Strategies.Artifacts.StrategyArtifactRegistry(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton<IResearchRunRecorder, StrategyRunResearchRecorder>();
         services.TryAddSingleton<PromotionRecordStoreOptions>(sp =>
             new PromotionRecordStoreOptions(Path.Combine(ResolveConfigDataRoot(sp), "strategies", "promotions")));
@@ -247,6 +331,31 @@ public static class WorkstationServiceCollectionExtensions
             new JsonlPromotionRecordStore(
                 sp.GetRequiredService<PromotionRecordStoreOptions>(),
                 sp.GetRequiredService<ILogger<JsonlPromotionRecordStore>>()));
+        // Read-only run/promotion authority for typed strategy-run orders in the OMS.
+        services.TryAddSingleton<IStrategyRunAuthoritySource, StrategyRunAuthoritySource>();
+        services.TryAddSingleton<Meridian.Strategies.Live.StrategyRunBudgetRegistry>();
+        // The pre-trade budget rule is composed by Meridian.Execution, which reads budgets through the SDK seam.
+        services.TryAddSingleton<Meridian.Execution.Sdk.IStrategyRunBudgetSource>(sp =>
+            sp.GetRequiredService<Meridian.Strategies.Live.StrategyRunBudgetRegistry>());
+        services.TryAddSingleton(sp => new StrategyLiveAuthorizationService(
+            ResolveConfigDataRoot(sp), sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IPromotionRecordStore>(),
+            sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
+            sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System,
+            async (account, ct) =>
+            {
+                var gateway = sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>();
+                var links = sp.GetService<BrokeragePortfolioSyncService>();
+                if (gateway is not Meridian.Execution.Sdk.IBrokerageAccountIdentity identity || links is null)
+                    return false;
+                var link = await links.GetStatusAsync(account, ct).ConfigureAwait(false);
+                return link is { IsLinked: true, ExternalAccountId: { } externalId } &&
+                    string.Equals(gateway.GatewayId, link.ProviderId, StringComparison.OrdinalIgnoreCase) &&
+                    identity.IdentifiesConnectedAccount(externalId);
+            }));
+        services.TryAddSingleton<ILiveStrategyOrderAuthorization>(sp =>
+            sp.GetRequiredService<StrategyLiveAuthorizationService>());
         services.TryAddSingleton<StrategyDesignStoreOptions>(sp =>
             new StrategyDesignStoreOptions(Path.Combine(ResolveConfigDataRoot(sp), "strategies", "designer")));
         services.TryAddSingleton<IStrategyDesignRepository>(sp =>
@@ -254,10 +363,52 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<StrategyDesignStoreOptions>(),
                 sp.GetRequiredService<ILogger<JsonlStrategyDesignRepository>>()));
         services.TryAddSingleton<StrategyDesignService>();
-        services.TryAddSingleton<StrategyEngineRegistry>();
-        services.TryAddSingleton<StrategyEngineValidationService>();
+        services.TryAddSingleton<ScopedStrategyDesignStore>();
+        services.TryAddSingleton(sp => new StrategyVersionDiffService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
+            sp.GetRequiredService<ScopedStrategyDesignStore>()));
+        // Retained reviews of paper and live runs. The promotion service reads them through
+        // IPaperReviewPromotionEvidence; the review service itself decides nothing.
+        services.TryAddSingleton<IStrategyRunReviewStore>(sp => new JsonlStrategyRunReviewStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyRunReviewService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunReviewStore>(),
+            sp.GetService<TimeProvider>()));
+        services.TryAddSingleton<IPaperReviewPromotionEvidence>(sp => sp.GetRequiredService<StrategyRunReviewService>());
+        // Which deployed runs need a reviewer. Derived on each read; it holds no state of its own.
+        services.TryAddSingleton(sp => new StrategyRunReviewQueueService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunReviewStore>(),
+            sp.GetRequiredService<StrategyRunReviewService>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<StrategyRunMonitoringService>()));
+        services.TryAddSingleton(sp => new StrategyRevisionAssessmentService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<StrategyVersionDiffService>(),
+            sp.GetService<IPromotionRecordStore>(),
+            sp.GetService<StrategyLiveAuthorizationService>(),
+            sp.GetService<StrategyRunReviewService>()));
+        services.TryAddSingleton(sp => new CostAndFillPresetStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new AnalyticalClassificationStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new PortfolioWatchConditionStore(ResolveConfigDataRoot(sp)));
+        AddStrategyLifecycleRecordServices(services);
+        services.TryAddSingleton(sp => new DesignerBacktestService(
+            ResolveConfigDataRoot(sp),
+            sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IEvidenceArtifactStore>(),
+            sp.GetRequiredService<StrategyDesignService>(),
+            sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>() ??
+                new Meridian.Platform.Scheduling.TradingCalendar(),
+            sp.GetService<ISecurityIdentityQueryService>() ?? sp.GetService<ISecurityMasterQueryService>(),
+            sp.GetService<ISecurityCorporateActionsQueryService>() ?? sp.GetService<ISecurityMasterQueryService>(),
+            sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
+            sp.GetService<CostAndFillPresetStore>()));
+        services.AddWorkstationStrategyDefinitions();
         services.TryAddSingleton<ISecurityReferenceLookup, SecurityMasterSecurityReferenceLookup>();
         services.TryAddSingleton<PortfolioReadService>();
+        services.AddBookReceiptQueueServices(ResolveWorkstationDataDirectory);
         if (!services.Any(static descriptor =>
                 descriptor.ServiceType == typeof(IAssetOperationsProjectionStore)))
         {
@@ -280,6 +431,7 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IFactorPaydownProjectionService, FactorPaydownProjectionService>();
         services.TryAddSingleton<IPortfolioCashBalanceProvider, PortfolioLedgerCashBalanceProvider>();
         services.TryAddSingleton<IPortfolioCashLadderQueryService, PortfolioCashLadderReadService>();
+        services.TryAddSingleton<BondExerciseNoticeReadService>();
         // Durable account forecast state is explicitly provisioned by operations, never on reads or capture.
         services.TryAddSingleton<FileAccountCashForecastStore>(sp =>
             new FileAccountCashForecastStore(sp.GetRequiredService<StorageOptions>().RootPath));
@@ -288,6 +440,7 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<ISecurityMasterOperationalReadinessService, SecurityMasterOperationalReadinessService>();
         services.TryAddSingleton<IMultiAssetCoverageReadService, MultiAssetCoverageReadService>();
         services.TryAddSingleton<LedgerReadService>();
+        services.TryAddSingleton<IStrategyRunLedgerSource, PostedStrategyRunLedgerSource>();
         services.TryAddSingleton<StrategyRunReadService>();
         services.TryAddSingleton<StrategyRunComparisonService>();
         services.TryAddSingleton<AuditTrailExplorerService>();
@@ -296,24 +449,33 @@ public static class WorkstationServiceCollectionExtensions
                 ResolveWorkstationDataDirectory(sp),
                 sp.GetRequiredService<ILogger<FileFinancialRecordExplorerSavedViewStore>>()));
         services.TryAddSingleton<FinancialRecordExplorerReadService>();
-        services.TryAddSingleton<IDirectLendingServicerStatementService, DirectLendingServicerStatementService>();
+        AddServicerStatements(services, configuration);
         services.TryAddSingleton<DirectLendingOperationsReadService>();
         services.TryAddSingleton<CashFlowProjectionService>();
         services.TryAddSingleton<StrategyRunContinuityService>();
+        services.TryAddSingleton<BacktestInstrumentSupportService>();
         services.TryAddSingleton<IBacktestPreflightService, BacktestPreflightService>();
-
         services.TryAddSingleton(BrokerageConnectionOptions.RobinhoodFromConfiguration(configuration));
         services.TryAddSingleton<BrokerageConnectionService>();
         services.TryAddSingleton<AlpacaBrokerageConnectionService>();
         services.AddDefaultProviderSetupHandlers();
         services.TryAddSingleton<IProviderSetupRegistry, ProviderSetupRegistry>();
+        services.TryAddSingleton<ProviderRuntimeCredentialMutationGuard>(sp => new(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>(),
+            sp.GetService<IProviderRuntimeCredentialApplier>(), sp.GetService<ProviderRuntimeCredentialApplicationTracker>()));
         services.TryAddSingleton<ProviderConnectionLifecycleService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IProviderConnectionVerifier, LifecycleProviderConnectionVerifier>()); // certification uses each connection's own scoped credentials
+        services.TryAddSingleton<ProviderConnectionTemplateService>();
+        services.AddHttpClient(ProviderConnectionLifecycleService.TemplateProbeClientName)
+            .ConfigurePrimaryHttpMessageHandler(static () => new HttpClientHandler { AllowAutoRedirect = false });
         services.TryAddSingleton<ProviderReadinessService>();
         // These runtimes do not carry a trusted tenant/connection per import, statement or Plaid item.
         // Keep them legacy-only until that ownership is propagated through their full workflows.
         services.TryAddSingleton<LegacyProviderRuntimeCredentialStore>(sp => new(
-            new Meridian.Application.UI.ConfigStore(sp.GetRequiredService<ConfigStore>().ConfigPath),
-            sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>()));
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(),
+            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
         services.TryAddKeyedSingleton<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(
             ProviderCredentialStoreServiceKeys.LegacyRuntime, (sp, _) =>
                 sp.GetService<Meridian.Application.UI.ConfigStore>() is null
@@ -326,6 +488,8 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, XeroFixtureAccountingProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, NetSuiteFixtureAccountingProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, QuickBooksOnlineAccountingProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider,
+            Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange.TrialBalanceFileAccountingProvider>());
         services.AddHttpClient("external-gl-read-only")
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.TryAddSingleton<XeroAccountingProvider>(sp => new XeroAccountingProvider(
@@ -334,12 +498,48 @@ public static class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<LegacyProviderRuntimeCredentialStore>(), sp.GetRequiredService<IHttpClientFactory>().CreateClient("external-gl-read-only")));
         services.AddSingleton<IAccountingSystemProvider>(sp => sp.GetRequiredService<XeroAccountingProvider>());
         services.AddSingleton<IAccountingSystemProvider>(sp => sp.GetRequiredService<NetSuiteAccountingProvider>());
+        // Imports, mapping profiles and certified export packages survive a restart.
+        services.TryAddSingleton(sp => new AccountingSystemIntegrationStateStore(
+            Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "external-gl")));
         services.TryAddSingleton<AccountingSystemIntegrationService>();
+        services.TryAddSingleton<ExternalGlReviewService>();
+        services.AddSingleton<Meridian.Contracts.Workstation.IFinancialCloseContributor>(sp =>
+            new ExternalGlReviewService.CloseControl(sp.GetRequiredService<AccountingSystemIntegrationStateStore>(),
+                sp.GetRequiredService<ExternalGlReviewService>));
+        if (configuration.IsConfigured("MERIDIAN_LEDGER_CONNECTION_STRING"))
+        {
+            services.TryAddSingleton<IQuickBooksPostingConnectionResolver>(sp => sp.GetRequiredService<ProviderConnectionLifecycleService>());
+            services.AddHttpClient("external-gl-posting", client => client.Timeout = TimeSpan.FromSeconds(20))
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            services.TryAddSingleton<IExternalGlPostingProvider>(sp =>
+            {
+                var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient("external-gl-posting");
+                return new QuickBooksOnlinePostingProvider(sp.GetRequiredService<IQuickBooksPostingConnectionResolver>(),
+                    new QuickBooksOnlineHttpClient(client), client);
+            });
+            services.TryAddSingleton<ExternalGlPostingService>();
+            services.TryAddSingleton<ExternalGlPostingDispatcher>();
+            services.TryAddSingleton<IExternalGlConfirmationGate>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.AddHostedService<ExternalGlPostingHostedService>();
+        }
         services.TryAddSingleton<IOnboardingWorkspaceStore>(sp => new FileOnboardingWorkspaceStore(
             Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "onboarding-workspaces.json")));
         services.TryAddSingleton<OnboardingComparisonSource>();
         services.TryAddSingleton<IOnboardingSourceProvider>(sp => sp.GetRequiredService<OnboardingComparisonSource>());
-        services.TryAddSingleton<OnboardingWorkspaceService>();
+        services.TryAddSingleton<IOnboardingOpeningSourceReader>(sp =>
+            new OnboardingOpeningSourceReader(sp.GetService<AccountingSystemIntegrationService>()));
+        services.TryAddSingleton<IOnboardingOpeningStateProvider>(sp =>
+            new OnboardingOpeningStateSource(sp.GetService<IAccountQueryService>(),
+                sp.GetService<ICloseReadinessSubjectSource>(), sp.GetService<IFundProfileTenancyRegistry>()));
+        services.TryAddSingleton<OnboardingWorkspaceService>(sp => new OnboardingWorkspaceService(
+            sp.GetRequiredService<IOnboardingWorkspaceStore>(),
+            sp.GetRequiredService<IOnboardingSourceProvider>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<IOnboardingOpeningSourceReader>(),
+            sp.GetService<IOnboardingOpeningStateProvider>()));
+        // Shadow-mode onboarding: a shadow book cannot release or hard-close as the book of record.
+        services.TryAddSingleton<IBookOfRecordGuard>(sp =>
+            new OnboardingBookOfRecordGuard(sp.GetRequiredService<IOnboardingWorkspaceStore>()));
         services.TryAddSingleton<IAccountingMigrationRunArtifactStore>(sp =>
             new FileAccountingMigrationRunArtifactStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "migration-run-artifacts.json"),
@@ -365,21 +565,51 @@ public static class WorkstationServiceCollectionExtensions
             EvidenceVaultAccountingProductionCertificationEvidenceAuthority>();
         services.TryAddSingleton<AccountingProductionCertificationCommandService>();
         services.TryAddSingleton<AccountingProductionReadinessService>();
+        services.AddDataProtection();
+        services.TryAddSingleton<Meridian.Storage.FundAccounts.IFinancialCursorProtector, FinancialCursorProtector>();
+        services.TryAddSingleton<IFinancialSyncCaller, HttpFinancialSyncCaller>();
+        services.TryAddSingleton(sp => new FinancialSyncMonitorService(
+            sp.GetRequiredService<PlaidSyncScopeResolver>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
+            sp.GetService<Meridian.Storage.FundAccounts.IFinancialSyncStore>(),
+            (request, recovery, ct) => sp.GetRequiredService<PlaidWorkstationService>()
+                .SyncGovernedAsync(request, false, recovery, ct)));
         services.TryAddSingleton(ResolvePlaidOptions);
         services.TryAddSingleton<IPlaidConnectionRepository>(sp =>
             new FilePlaidConnectionRepository(ResolveWorkstationDataDirectory(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         services.TryAddSingleton<IPlaidClient>(sp =>
             new PlaidHttpClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PlaidHttpClient))));
+        services.TryAddSingleton(sp =>
+        {
+            var configuration = hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build();
+            return new PlaidSyncScopeResolver(
+                sp.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
+                sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(),
+                sp.GetRequiredService<IFinancialSyncCaller>(),
+                sp.GetService<IFundAccountService>(), sp.GetRequiredService<PlaidOptions>(),
+                PlaidConnectionBinding.Read(configuration), sp.GetRequiredService<ProviderCredentialOwnershipPolicy>(),
+                PlaidLinkTarget.Read(configuration), PlaidSyncScopeResolver.ReadRemovalConfirmations(configuration),
+                sp.GetService<IFundProfileTenancyRegistry>());
+        });
         services.TryAddSingleton(sp => new PlaidWorkstationService(
             sp.GetRequiredService<IPlaidClient>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
             sp.GetRequiredService<LegacyProviderRuntimeCredentialStore>(), sp.GetRequiredService<PlaidOptions>(),
-            sp.GetRequiredService<ILogger<PlaidWorkstationService>>(), sp.GetService<IFundAccountService>(), sp.GetService<Meridian.FinancialOperations.Banking.IBankingService>()));
+            sp.GetRequiredService<ILogger<PlaidWorkstationService>>(), sp.GetService<IFundAccountService>(), sp.GetService<Meridian.FinancialOperations.Banking.IBankingService>(),
+            sp.GetRequiredService<PlaidSyncScopeResolver>(), sp.GetService<Meridian.Storage.FundAccounts.IFinancialSyncStore>()));
         services.TryAddSingleton<IPlaidIngestionService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
+        services.AddHostedService<FinancialSyncRecoveryWorker>();
+        services.AddSingleton<IFinancialActivityDelivery>(sp => sp.GetRequiredService<PlaidSyncScopeResolver>());
+        services.AddHostedService<FinancialActivityDispatcher>();
         services.TryAddSingleton<IPlaidTransferService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
+        services.TryAddSingleton(sp => new StatementInbox(ResolveWorkstationDataDirectory(sp),
+            sp.GetService<Meridian.Contracts.Integrations.IProviderIntegrationManifestStore>()));
+        services.TryAddSingleton(sp => StatementPickup.Read(hostConfiguration ?? sp.GetService<IConfiguration>()));
         services.TryAddSingleton(sp => new BankFeedTransportService(
             sp.GetRequiredService<IFundAccountService>(),
             sp.GetServices<IEtlSourceReader>(),
-            sp.GetService<IPlaidIngestionService>()));
+            sp.GetService<IPlaidIngestionService>(),
+            sp.GetService<StatementPublicationCoordinator>(),
+            sp.GetService<Meridian.FinancialOperations.Reconciliation.Connectors.StatementMappingProfileCatalog>(),
+            sp.GetService<Meridian.Contracts.Tenancy.IFundProfileTenancyRegistry>()));
         services.TryAddSingleton(sp => configuration.UsesEnvironment
             ? BrokeragePortfolioSyncOptions.Default
             : BrokeragePortfolioSyncOptions.Default with
@@ -387,7 +617,67 @@ public static class WorkstationServiceCollectionExtensions
                 RootDirectory = Path.Combine(ResolveWorkstationDataDirectory(sp), "brokerage-sync")
             });
         services.TryAddSingleton<BrokeragePortfolioSyncService>();
+        services.TryAddSingleton(sp => new PlaidInvestmentReviewService(
+            sp.GetRequiredService<PlaidSyncScopeResolver>(), sp.GetRequiredService<IFinancialSyncCaller>(),
+            sp.GetRequiredService<IFundAccountService>(), sp.GetRequiredService<IFundProfileTenancyRegistry>(),
+            sp.GetRequiredService<IPlaidClient>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
+            sp.GetRequiredService<PlaidOptions>(),
+            PlaidInvestmentTarget.Read(hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()),
+            (account, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().GetActivityForActiveLinkAsync(account, ct)));
         services.TryAddSingleton<BrokerageExecutionReconciliationService>();
+        services.TryAddScoped(sp => new BrokerageRefreshSchedule(sp.GetRequiredService<BrokeragePortfolioSyncOptions>(),
+            sp.GetRequiredService<BrokeragePortfolioSyncService>(), sp.GetService<IAccountQueryService>(),
+            sp.GetService<IFundProfileTenancyRegistry>(), sp.GetService<IUserAccountStore>(),
+            sp.GetService<IScopedAuthorizationService>(), sp.GetService<TimeProvider>() ?? TimeProvider.System,
+            sp.GetRequiredService<ILogger<BrokerageRefreshSchedule>>()));
+        services.AddHostedService<BrokerageRefreshWorker>();
+        services.TryAddSingleton<EquityOrderSessionPolicy>(sp => new EquityOrderSessionPolicy(
+            sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderSessionPolicy>(sp => sp.GetRequiredService<EquityOrderSessionPolicy>());
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderInstrumentCoverageSource>(sp => sp.GetRequiredService<EquityOrderSessionPolicy>());
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderMarketReferenceSource, FeedOrderMarketReferenceSource>();
+        services.TryAddSingleton<ExecutionJournalView>();
+        services.TryAddSingleton<Meridian.Execution.Events.TradeFillAcknowledgementView>();
+        services.TryAddSingleton<ExecutionJournal>(sp => new ExecutionJournal(
+            Path.Combine(ResolveWorkstationDataDirectory(sp), "execution", "journal"))
+        {
+            InvestigationView = sp.GetRequiredService<ExecutionJournalView>(),
+            PaperBookIdentitySource = () => (sp.GetService<Meridian.Execution.Models.IPortfolioState>() as PaperTradingPortfolio)?.BookId,
+            OpeningEvidenceSource = (accountId, scope) =>
+            {
+                var gateway = sp.GetRequiredService<Meridian.Execution.Sdk.IExecutionGateway>();
+                if (gateway is Meridian.Execution.Sdk.IBrokerageConnectionState connection)
+                {
+                    var live = sp.GetRequiredService<LiveBrokeragePortfolioSyncService>();
+                    var status = live.GetStatus(accountId);
+                    var snapshot = live.GetRiskSnapshot(accountId);
+                    return connection.ScopeIdentity == scope && status.IsReady && snapshot is not null
+                        ? new JournalOpeningEvidence(true, snapshot.Positions.All(position => position.Quantity == 0m), snapshot.RetrievedAt, "Reconciled broker opening positions") : null;
+                }
+                var portfolio = sp.GetService<Meridian.Execution.Models.IPortfolioState>();
+                return portfolio is PaperTradingPortfolio paper && paper.Positions.Count == 0
+                    ? new JournalOpeningEvidence(true, true, DateTimeOffset.UtcNow, "Authoritative local paper book is flat before first dispatch") : null;
+            }
+        });
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderPreviewService>(sp =>
+            sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() is null || sp.GetService<Meridian.Execution.Sdk.IOrderManager>() is null
+                ? null! : ActivatorUtilities.CreateInstance<OrderPreviewService>(sp));
+        services.TryAddSingleton<ExecutionAlertService>();
+        services.TryAddSingleton<StrategyRunParityService>();
+        services.TryAddSingleton<ExecutionWorkflowWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<ExecutionWorkflowWorker>());
+        services.AddHostedService<ExecutionWebhookWorker>();
+        services.AddHttpClient("execution-webhook", client => client.Timeout = TimeSpan.FromSeconds(15))
+            // The webhook URL is operator-supplied. Dial only public addresses, checked at connect
+            // time, so the workstation cannot be used to POST to loopback, private, or
+            // link-local (cloud metadata) hosts — including via a host name that resolves there.
+            .ConfigurePrimaryHttpMessageHandler(() =>
+                Meridian.Application.Integrations.ProviderIntegrationHttpClientTransport.CreatePublicOnlyHandler());
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderConnectionAuthority>(sp =>
+            new Meridian.Application.ProviderRouting.ConfiguredOrderConnectionAuthority(
+                sp.GetRequiredService<ConfigStore>().CoreStore,
+                sp.GetRequiredService<ILogger<Meridian.Application.ProviderRouting.ConfiguredOrderConnectionAuthority>>()));
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderAccountPermissionSource>(sp => sp.GetRequiredService<LiveBrokeragePortfolioSyncService>());
         services.TryAddSingleton(sp => new LiveBrokeragePortfolioSyncService(
             () => sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() as Meridian.Execution.Sdk.IBrokerageGateway,
             sp.GetService<Meridian.Execution.Sdk.IOrderManager>,
@@ -402,8 +692,20 @@ public static class WorkstationServiceCollectionExtensions
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "execution", gatewayPath, "broker-orders.json"), gatewayId);
         });
         services.TryAddSingleton<ProviderLedgerReconciliationService>();
+        services.TryAddSingleton(sp => new PaperSessionDailyReconciliationStore(
+            Path.Combine(ResolveWorkstationDataDirectory(sp), "paper-reconciliation")));
+        // The shipped host composes from the environment and registers its layered settings only as
+        // IConfiguration, so fall back to that; an explicit host configuration stays authoritative.
+        services.TryAddSingleton(sp => ProviderLedgerDailyReconciliationOptions.FromConfiguration(
+            configuration.HostConfiguration ?? sp.GetService<IConfiguration>()));
+        services.AddHostedService<ProviderLedgerDailyReconciliationWorker>();
+        services.AddThreeWayReconciliationServices(hostConfiguration,
+            sp => Path.Combine(ResolveWorkstationDataDirectory(sp), "three-way-reconciliation"));
         services.TryAddSingleton(sp => new MarginCertificationStore(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton<MarginControlCenterReadService>();
+        services.TryAddSingleton(sp => new Meridian.Risk.Scenarios.MarginStressRunStore(ResolveWorkstationDataDirectory(sp)));
+        services.TryAddSingleton<Meridian.Risk.Scenarios.IMarginStressBaselineSource, MarginControlStressBaselineSource>();
+        services.TryAddSingleton<Meridian.Risk.Scenarios.MarginStressScenarioService>();
         // Reconcile statement runs against Meridian's own retained account records (positions + cash +
         // journal-projected ledger transactions) instead of the fail-closed empty book. Replace (not
         // TryAdd) so this wins over the EmptyInternalReconciliationPopulationProvider that
@@ -422,17 +724,15 @@ public static class WorkstationServiceCollectionExtensions
             FileReconciliationFxRateProvider.Load(
                 sp.GetRequiredService<StorageOptions>().RootPath,
                 sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(FileReconciliationFxRateProvider).FullName!))));
-        // Resolve the run's selected tolerance profile from the operator-maintained profile table
-        // (reconciliation/tolerance-profiles.json) instead of only the built-in default, so a run
-        // configured with a registered non-default profile is matched with that profile's thresholds; an
-        // unknown id fails closed at the workflow rather than silently applying the default.
+        // Resolve the run's selected tolerance profile from the governed, versioned profile store
+        // (reconciliation/tolerance-profile-store.json, seeded once from the older hand-edited
+        // tolerance-profiles.json), so a run configured with a registered non-default profile is matched
+        // with that profile's current version and a saved revision applies without a restart; an unknown
+        // id fails closed at the workflow rather than silently applying the default.
+        services.TryAddSingleton(sp => new StatementToleranceProfileStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.Replace(ServiceDescriptor.Singleton<IStatementToleranceProfileProvider>(sp =>
-            FileStatementToleranceProfileProvider.Load(
-                sp.GetRequiredService<StorageOptions>().RootPath,
-                sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(FileStatementToleranceProfileProvider).FullName!))));
+            sp.GetRequiredService<StatementToleranceProfileStore>()));
         services.TryAddSingleton<FundAccountCloseReadinessService>();
-
-        services.TryAddSingleton<ICashSyncOrchestrationService, CashSyncOrchestrationService>();
 
         services.AddPromotionTrustEvidenceServices();
         services.TryAddSingleton<TradingOperatorReadinessService>();
@@ -450,6 +750,27 @@ public static class WorkstationServiceCollectionExtensions
             FirstRunDefaults = RiskRuleFirstRunDefaults.Conservative
         });
         services.TryAddSingleton<RiskRuleRuntimeService>();
+        // Pre-trade daily loss limit (Risk:DailyLossLimit). Unset by default, so the rule approves
+        // until a host configures a limit; a non-positive limit fails composition rather than
+        // arming a rail that cannot fire. The trading-day anchor lives beside the risk-rule
+        // snapshot so a restart mid-day keeps measuring from the same starting P&L, and records
+        // which book it was taken from so a fresh in-memory paper book is not measured against
+        // the anchor of the book it replaced.
+        services.TryAddSingleton(_ =>
+        {
+            var dailyLoss = new Meridian.Risk.Rules.DailyLossLimitOptions();
+            configuration.HostConfiguration?.GetSection(Meridian.Risk.Rules.DailyLossLimitOptions.SectionName).Bind(dailyLoss);
+            return dailyLoss.Validate();
+        });
+        services.TryAddSingleton<Meridian.Risk.Rules.IDailyPnlSource>(sp => new PortfolioDailyPnlSource(
+            sp.GetService<Meridian.Execution.Models.IPortfolioState>,
+            sp.GetService<Meridian.Risk.IPortfolioExposureProvider>(),
+            PortfolioDailyPnlSource.AnchorPathBeside(sp.GetRequiredService<RiskRuleRuntimeOptions>().SnapshotPath),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PortfolioDailyPnlSource>>(),
+            sp.GetService<TimeProvider>()));
+        // Measures the day once a minute while a limit is set, so the anchor is taken as the day
+        // begins rather than at the first order; exits at once when the limit is unset.
+        services.AddHostedService<DailyPnlAnchorSampler>();
         // Cross-strategy portfolio aggregation: the registry tracks every active run's
         // portfolio; the host paper portfolio is pre-registered so the aggregate surface
         // (and the exposure feed below) reflects the workstation book even before
@@ -465,142 +786,43 @@ public static class WorkstationServiceCollectionExtensions
 
             return registry;
         });
+        services.AddPortfolioAccountingReconciliation().AddReconciliationBreakAdjustment();
         services.TryAddSingleton<IAggregatePortfolioService, AggregatePortfolioService>();
-        // Exposure feed for the portfolio-aware rules: sourced from the same aggregation
-        // service the Portfolio workspace reports, so enforcement and display agree.
-        services.TryAddSingleton<Meridian.Risk.IPortfolioExposureProvider>(sp =>
-            new AggregatePortfolioExposureProvider(
-                sp.GetRequiredService<IAggregatePortfolioService>(),
-                sp.GetService<Meridian.Execution.Models.IPortfolioState>(),
-                sp.GetService<PortfolioRegistry>(),
-                sp.GetService<Meridian.Domain.Collectors.QuoteCollector>(),
-                sp.GetService<Meridian.Domain.Collectors.TradeDataCollector>(),
-                // Lazy accessor, not a constructor dependency: the OMS depends on the risk
-                // validator that consumes this provider, so resolving it eagerly would
-                // close a DI cycle. Working orders still reserve their exposure.
-                orderManagerAccessor: sp.GetService<Meridian.Execution.Sdk.IOrderManager>,
-                // The stop-trigger reference is read from the matcher's own observation rather
-                // than rebuilt from the collectors, so the guard that refuses wrong-side stops and
-                // the engine that fires them cannot disagree about what a stop triggers on. Lazy
-                // for the same DI-cycle reason as the order manager above.
-                liveFeedAccessor: sp.GetService<Meridian.Execution.Interfaces.ILiveFeedAdapter>,
-                // Only a paper composition may use the matcher's unfiltered observation for stop
-                // triggers. Against a live broker no matcher decides the fill, and the feed cache
-                // keeps prints indefinitely, so preferring a print there can measure a trigger
-                // against a price the market left hours ago.
-                paperMatchingIsAuthoritative: () =>
-                    sp.GetService<Meridian.Execution.Interfaces.IOrderGateway>()
-                        is Meridian.Execution.Adapters.PaperTradingGateway,
-                livePortfolioAccessor: sp.GetService<LiveBrokeragePortfolioSyncService>));
-        // Governed-approval queue for escalated orders (severity outcome: Escalate parks).
-        // Queue transitions persist atomically so parked approvals survive restarts.
-        services.TryAddSingleton<RiskEscalationQueueService>(sp => new RiskEscalationQueueService(
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RiskEscalationQueueService>>(),
-            sp.GetService<ExecutionAuditTrailService>(),
-            sp.GetService<RiskEscalationQueueOptions>()));
-        // On-trip kill switch: when a Critical rule trips the circuit breaker automatically,
-        // the same cancel-all sweep the operator breaker endpoint performs must empty the open
-        // book — a halt that only blocks new submissions leaves resting orders filling. The
-        // order manager is reached through a lazy accessor, not a constructor dependency: the
-        // OMS depends on the risk validator that holds this handler, so resolving it eagerly
-        // would close a DI cycle (same pattern as orderManagerAccessor above).
-        services.TryAddSingleton<Meridian.Risk.ICircuitBreakerTripHandler>(sp =>
-            new Meridian.Risk.KillSwitchSweepTripHandler(
-                orderManagerAccessor: sp.GetService<Meridian.Execution.Sdk.IOrderManager>,
-                logger: sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.KillSwitchSweepTripHandler>>(),
-                auditTrail: sp.GetService<ExecutionAuditTrailService>()));
-        // Enforced pre-trade risk path: Meridian.Risk's CompositeRiskValidator is the
-        // IRiskValidator the OMS invokes before routing an order, composed of the operator-tuned
-        // guardrails (thresholds sourced live from RiskRuleRuntimeService and the operator
-        // controls, so the dashboard and the enforcement can never disagree) plus any additional
-        // IRiskRule registrations a host contributes. Rules run in registration order: drawdown
-        // circuit breaker, order-rate throttle, the position-limit back-stop (position
-        // limits are also enforced upstream by the operator-controls gate with its
-        // manual-override semantics), then the portfolio-aware gross-exposure,
-        // symbol-concentration, and order-notional rules fed from the aggregate portfolio.
-        // Severities map to real outcomes: Warning flags, Error rejects, Escalate parks the
-        // order in the governed-approval queue, Critical also trips the execution circuit breaker.
-        services.TryAddSingleton<Meridian.Execution.IRiskValidator>(sp =>
-        {
-            var runtime = sp.GetRequiredService<RiskRuleRuntimeService>();
-            var orderRateThrottle = new Meridian.Risk.Rules.OrderRateThrottle(
-                () => runtime.MaxOrdersPerMinute,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.OrderRateThrottle>>());
-
-            // Point the dashboard at the instance that enforces, so the reported rate is the number
-            // the gate will compare against the ceiling rather than a reconstruction from audit
-            // history that cannot see in-flight reservations.
-            runtime.OrderRateUsageProbe = () => orderRateThrottle.CurrentUsage;
-
-            var rules = new List<Meridian.Risk.IRiskRule>
-            {
-                new DrawdownGuardrailRule(runtime),
-                orderRateThrottle,
-            };
-
-            var operatorControls = sp.GetService<Meridian.Execution.Services.ExecutionOperatorControlService>();
-            if (sp.GetService<Meridian.Execution.Sdk.IPositionTracker>() is { } positionTracker)
-            {
-                rules.Add(new Meridian.Risk.Rules.PositionLimitRule(
-                    positionTracker,
-                    () => operatorControls?.GetSnapshot().DefaultMaxPositionSize,
-                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.PositionLimitRule>>()));
-            }
-
-            var exposureProvider = sp.GetRequiredService<Meridian.Risk.IPortfolioExposureProvider>();
-            rules.Add(new Meridian.Risk.Rules.BrokeragePortfolioStateRule(exposureProvider));
-            // Fat-finger runs ahead of the portfolio-aware rules (Priority -10) so a mistyped
-            // order is attributed to the mistake rather than to whichever exposure ceiling its
-            // inflated size happened to breach.
-            rules.Add(new Meridian.Risk.Rules.FatFingerRule(
-                exposureProvider,
-                () => runtime.FatFingerThresholds,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.FatFingerRule>>()));
-            // Immediately behind the fat-finger band (Priority -9) and over the same shared price
-            // limbs, so an order that is both mistyped and beyond the collar is refused as the typo
-            // rather than offered a release for an order nobody meant to send.
-            rules.Add(new Meridian.Risk.Rules.PriceCollarRule(
-                exposureProvider,
-                () => runtime.PriceCollarThresholds,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.PriceCollarRule>>()));
-            // Directly behind the parent price bands (Priority -8): bracket take-profit/stop-loss
-            // child prices ride in metadata past both parent price rules, so this focused rule
-            // runs the same fat-finger band over each child limb before dispatch. Price sanity
-            // only — the limbs reserve no notional or exposure capacity (one-executes exit legs
-            // close the parent's position; see the rule's remarks), and reservation-aware OCO
-            // arithmetic remains future work.
-            rules.Add(new Meridian.Risk.Rules.BracketChildLimbRule(
-                exposureProvider,
-                () => runtime.FatFingerThresholds,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.BracketChildLimbRule>>()));
-            rules.Add(new Meridian.Risk.Rules.GrossExposureRule(
-                exposureProvider,
-                () => runtime.MaxGrossExposure,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.GrossExposureRule>>()));
-            rules.Add(new Meridian.Risk.Rules.SymbolConcentrationRule(
-                exposureProvider,
-                () => runtime.MaxSymbolConcentrationPercent,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.SymbolConcentrationRule>>()));
-            rules.Add(new Meridian.Risk.Rules.OrderNotionalRule(
-                exposureProvider,
-                () => runtime.MaxOrderNotional,
-                () => runtime.EscalateOrderNotional,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.OrderNotionalRule>>()));
-
-            rules.AddRange(sp.GetServices<Meridian.Risk.IRiskRule>());
-            return new Meridian.Risk.CompositeRiskValidator(
-                rules,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.CompositeRiskValidator>>(),
-                operatorControls,
-                sp.GetService<RiskEscalationQueueService>(),
-                // Safe to resolve here: the handler defers its own IOrderManager lookup to trip
-                // time, so constructing it does not re-enter the OMS -> validator DI chain.
-                tripHandler: sp.GetService<Meridian.Risk.ICircuitBreakerTripHandler>());
-        });
+        // Enforced pre-trade risk (exposure feed, governed-approval queue, on-trip kill switch and
+        // the IRiskValidator the OMS invokes) is composed by Meridian.Execution, so a headless host
+        // needs no UI assembly for it. The workstation supplies the three seams it reads: positions
+        // from the same aggregation service the Portfolio workspace reports (enforcement and
+        // display agree), broker-held evidence from the live brokerage sync, and the operator-tuned
+        // thresholds from the persisted risk-rule runtime the dashboard reports.
+        services.TryAddSingleton<IExposurePositionSource>(sp =>
+            sp.GetRequiredService<IAggregatePortfolioService>().AsExposurePositionSource());
+        services.TryAddSingleton<IBrokerageExposureSource>(sp =>
+            sp.GetRequiredService<LiveBrokeragePortfolioSyncService>());
+        services.TryAddSingleton<IPreTradeRiskLimits>(sp =>
+            sp.GetRequiredService<RiskRuleRuntimeService>());
+        services.AddPreTradeRiskRules();
         services.TryAddSingleton<StrategyRunReviewPacketService>();
         services.TryAddSingleton<BacktestToLivePromoter>();
         services.TryAddSingleton<PromotionService>();
+        services.TryAddSingleton<SecurityMasterDownstreamImpactReader>();
+        services.TryAddSingleton<ISecurityMasterImpactReader>(sp => sp.GetRequiredService<SecurityMasterDownstreamImpactReader>());
+        services.TryAddSingleton<ISecurityMasterBulkConflictCommand, SecurityMasterBulkConflictCommand>();
         services.TryAddSingleton<ISecurityMasterWorkbenchQueryService, SecurityMasterWorkbenchQueryService>();
+        services.TryAddSingleton<ISecurityMasterImpactScopeAccessor, WorkstationImpactScopeAccessor>();
+        services.TryAddSingleton<ISecurityMasterImpactPreviewStore>(sp =>
+            new FileSecurityMasterImpactPreviewStore(Path.Combine(ResolveWorkstationDataDirectory(sp), "security-master", "impact-previews")));
+        services.TryAddSingleton<Meridian.Application.Accounting.IPostedPriceReviewStore>(sp =>
+            new Meridian.Application.Accounting.FilePostedPriceReviewStore(Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "posted-price-reviews")));
+        services.TryAddScoped<ISecurityMasterImpactPreviewService>(sp =>
+            sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>() is { } securityStore
+                ? new SecurityMasterImpactPreviewService(sp.GetRequiredService<ISecurityMasterRevisionStore>(), securityStore,
+                    sp.GetRequiredService<ISecurityMasterWorkbenchQueryService>(), sp.GetRequiredService<IAffectedLedgerBookResolver>(),
+                    sp.GetRequiredService<ISecurityMasterCashFlowService>(), sp.GetRequiredService<ISecurityMasterImpactPreviewStore>(),
+                    sp.GetRequiredService<IFundProfileTenancyRegistry>(), sp.GetService<Meridian.Storage.Ledger.ILedgerJournalStore>(),
+                    sp.GetService<Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog>(),
+                    sp.GetService<ISecurityMasterReleasedReportImpactQuery>(), validTime: sp.GetService<ISecurityTermsValidTimeReader>())
+                : null!);
+
         // Durable governed-revision lifecycle state is process-wide, so it is a singleton consulted by
         // the scoped command service (publish refuses to run unless the revision is durably Approved).
         services.TryAddSingleton<
@@ -615,6 +837,11 @@ public static class WorkstationServiceCollectionExtensions
         services
             .AddOptions<Meridian.Application.SecurityMaster.SecurityMasterWorkbenchOptions>()
             .BindConfiguration(Meridian.Application.SecurityMaster.SecurityMasterWorkbenchOptions.SectionName);
+        // The governance requirements seam: SecurityMasterService enforces the governed-amendment
+        // policy over it on its operator-direct path, the command service reads independent review
+        // from it, and the routes consult it so they can refuse before reading the request's security.
+        services.AddSecurityMasterGovernanceRequirements();
+        services.AddSecurityMasterOperatorWorkflows();
         // Phase 3 period-aware propagation: the ledger accounting-period status is the lock
         // authority (default-deny → HardClosed when indeterminate). The restatement resolver routes a
         // closed-period edit into a governed restatement proposal rather than a silent mutation; the
@@ -630,6 +857,7 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddScoped<
             Meridian.Application.SecurityMaster.IPeriodAwareRestatementResolver,
             Meridian.Application.SecurityMaster.PeriodAwareRestatementResolver>();
+        services.AddHostedService<SecurityMasterChangeWorker>();
         // Publish-time feed for SecurityMasterRevisionPublishedEvent.AffectedLedgerBookIds: maps an
         // impacted fund profile to its durable ledger books so period-aware routing has books to check.
         services.TryAddScoped<
@@ -648,6 +876,33 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.ApprovedFieldEditCanonicalMergeHandler>());
+        // Order=6: applies an approved historical identifier window proposal through the same
+        // governed publication amender, keeping the proposed ValidFrom.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<
+            Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
+            Meridian.Application.SecurityMaster.ApprovedHistoricalIdentifierWindowHandler>());
+        // Order=7: applies an approved identifier change (ticker rename, CUSIP change) as a primary-
+        // identifier rotation through the same governed publication amender.
+        // Review Priority 3: an approved creation draft creates the security (Order 4, before every
+        // handler that needs the canonical record).
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<
+            Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
+            Meridian.Application.SecurityMaster.ApprovedSecurityCreationHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<
+            Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
+            Meridian.Application.SecurityMaster.ApprovedIdentifierChangeHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<
+            Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
+            Meridian.Application.SecurityMaster.ApprovedSecurityLifecycleHandler>());
+        // Accepted SymbolChange/NameChange corporate actions open identifier-change proposals for an
+        // independent operator to approve (review Priority 2 step 2). Absent without a Security Master store.
+        services.TryAddScoped(sp => sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>() is { } routerStore
+            ? new Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIdentifierChangeRouter(
+                sp.GetRequiredService<Meridian.Application.SecurityMaster.ISecurityMasterWorkbenchCommandService>(),
+                sp.GetRequiredService<Meridian.Application.SecurityMaster.ISecurityMasterRevisionStore>(),
+                routerStore,
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIdentifierChangeRouter>>())
+            : null!);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.Rebuild.SecurityProjectionRebuildHandler>());
@@ -715,6 +970,13 @@ public static class WorkstationServiceCollectionExtensions
             // Retained comparisons require both the durable artifact store and governance graph.
             // Local hosts still start without Reporting authority; readiness-gated routes stay unavailable.
             services.TryAddSingleton<ReportingIncomeComparisonService>();
+            services.TryAddSingleton<IFinancialDependencyIndex, PostgresFinancialDependencyIndex>();
+            services.TryAddSingleton<IFinancialSecurityReportLookup, FinancialSecurityReportLookup>();
+            services.TryAddSingleton<IFinancialCorrectionAuthority, ReportingFinancialCorrectionAuthority>();
+            services.TryAddSingleton<ReportingFinancialImpactService>();
+            services.TryAddSingleton<IFinancialCorrectionProofSource, ReportingFinancialCorrectionProofSource>();
+            services.TryAddSingleton<IReportingReviewMaterialityPolicyProvider, ConfiguredReportingReviewMaterialityPolicyProvider>();
+            services.TryAddSingleton<ReportingRunReviewService>();
             services.TryAddSingleton<PostgresReportingReleaseConsistencyGate>(sp =>
                 new PostgresReportingReleaseConsistencyGate(
                     sp.GetRequiredService<ReportingArtifactStoreOptions>()));
@@ -782,14 +1044,6 @@ public static class WorkstationServiceCollectionExtensions
                     sp.GetRequiredService<ReportingScheduleStoreOptions>(),
                     sp.GetRequiredService<ILogger<FileReportingScheduleStore>>()));
         }
-#pragma warning disable CS0618
-        services.TryAddSingleton<IReportingScheduleStore>(sp =>
-        {
-            var canonical = sp.GetRequiredService<Meridian.Reporting.IReportingScheduleStore>();
-            return canonical as IReportingScheduleStore
-                ?? new ReportingScheduleStoreCompatibilityAdapter(canonical);
-        });
-#pragma warning restore CS0618
         // Resolve the durable ledger dependencies only when a certification attempt is made. This
         // keeps lightweight hosts startable while preserving fail-closed behavior: a run cannot be
         // certified from fixtures or synthesized rows when the production ledger graph is absent.
@@ -867,7 +1121,14 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<ReportingRunCertificationService>(),
                 sp.GetService<IReportingGovernanceEndpointCoordinator>(),
                 sp.GetService<IReportingRecipientDestinationResolver>(),
-                sp.GetRequiredService<IReportingDeploymentReadinessService>()));
+                sp.GetRequiredService<IReportingDeploymentReadinessService>())
+            {
+                Clock = sp.GetRequiredService<TimeProvider>(),
+                // Period-close schedules take their accounting period from the durable ledger.
+                PeriodResolver = sp.GetService<ILedgerJournalStore>() is { } journalStore
+                    ? new LedgerReportingSchedulePeriodResolver(journalStore)
+                    : null
+            });
         services.TryAddSingleton(ReportingScheduleWorkerOptions.Default);
         services.TryAddSingleton<ReportingScheduleWorkerReadinessState>();
         services.TryAddEnumerable(
@@ -888,10 +1149,27 @@ public static class WorkstationServiceCollectionExtensions
         }
         services.TryAddSingleton<LedgerAmountProvenanceService>();
         services.TryAddSingleton<FundOperationsWorkspaceReadService>();
+        services.AddPrivateCapitalRecords();
+        services.AddOptionVisualizationServices();
+        services.TryAddSingleton<Meridian.Application.SecurityMaster.CorporateActions.CorporateActionCalendarService>();
+        services.TryAddSingleton<IPrivateCapitalLifecycleSource>(sp =>
+            new FilePrivateCapitalLifecycleSource(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton(sp => new FamilyOfficeReadService(
             sp.GetService<IFundStructureService>(),
             sp.GetService<Meridian.PortfolioRecords.FundAccounts.IFundAccountService>(),
-            sp.GetService<StrategyRunReadService>()));
+            sp.GetService<StrategyRunReadService>(),
+            privateCapitalSource: sp.GetService<IPrivateCapitalLifecycleSource>(),
+            brokerageAccounts: async (accountIds, ct) =>
+            {
+                var tenant = sp.GetService<IWorkstationTenantContextAccessor>() is { } accessor
+                    && accessor.TryGetCurrent(out var current) ? current : null;
+                return await sp.GetRequiredService<BrokeragePortfolioSyncService>().GetHouseholdAsync(
+                    providerId: null,
+                    (candidates, _) => Task.FromResult<IReadOnlySet<Guid>>(candidates.Where(accountIds.Contains).ToHashSet()),
+                    ct, tenant?.TenantId, tenant?.CompanyId).ConfigureAwait(false);
+            },
+            returnHistory: sp.GetService<BrokeragePortfolioSyncService>(),
+            observedPositions: (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct)));
         services.TryAddSingleton<IOperationsStatusDerivationService, OperationsStatusDerivationService>();
         services.TryAddSingleton<IOperationsContinuityRepository>(sp =>
         {
@@ -906,15 +1184,7 @@ public static class WorkstationServiceCollectionExtensions
             var logger = sp.GetRequiredService<ILogger<FileOperationsWorkflowAuditStore>>();
             return new FileOperationsWorkflowAuditStore(ResolveWorkstationDataDirectory(sp), logger);
         });
-        services.TryAddSingleton<IOperationsContinuityWorkflowService>(sp =>
-            new OperationsContinuityWorkflowService(
-                sp.GetRequiredService<IOperationsContinuityRepository>(),
-                sp.GetRequiredService<IOperationsWorkflowAuditStore>(),
-                sp.GetRequiredService<IOperationsStatusDerivationService>(),
-                sp.GetService<ILedgerJournalStore>(),
-                sp.GetService<IOperationsContinuityTransactionalCommitStore>(),
-                sp.GetService<ContractSecurityMasterQueryService>(),
-                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>()));
+        AddOperationsContinuityWorkflow(services);
         services.TryAddSingleton<IOperationsApprovalPolicyMatrixService, OperationsApprovalPolicyMatrixService>();
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();
@@ -923,7 +1193,8 @@ public static class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IOperationsContinuityWorkflowService>(),
             sp.GetRequiredService<ILedgerBookService>(),
             sp.GetRequiredService<ILedgerJournalStore>(),
-            new StorageOptions { RootPath = ResolveWorkstationDataDirectory(sp) }));
+            new StorageOptions { RootPath = ResolveWorkstationDataDirectory(sp) },
+            bookMembers: sp.GetService<ICloseReadinessSubjectSource>() as ISharedBookCloseSource));
         services.TryAddSingleton<IAccountingReportPackageService, AccountingReportPackageService>();
         services.TryAddSingleton<IAutomatedJournalCapitalAccountReconciliationResolver>(sp =>
             new LedgerCapitalAccountReconciliationResolver(
@@ -940,10 +1211,26 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IExternalStatementSource, NullExternalStatementSource>();
         services.TryAddSingleton<IExternalStatementReconciliationSourceAdapter, ExternalStatementReconciliationSourceAdapter>();
         services.TryAddSingleton<ISecurityMasterAccountingEventService, SecurityMasterAccountingEventService>();
+        // ADR-033: issuer-level concentration on the portfolio exposure report.
+        services.TryAddSingleton(sp => new Meridian.Application.EntityMaster.IssuerConcentrationService(
+            sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>(),
+            sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>()));
         services.TryAddSingleton<ISecurityMasterAccountingEventSourceAdapter>(sp =>
-            new SecurityMasterAccountingEventSourceAdapter(
-                sp.GetService<ContractSecurityMasterQueryService>(),
-                sp.GetService<IAssetOperationsQueryService>()));
+        {
+            var securities = sp.GetService<ContractSecurityMasterQueryService>();
+            var terms = sp.GetService<ISecurityTermsValidTimeReader>();
+            var canReadCoupons = securities is not null && terms is not null;
+            return new SecurityMasterAccountingEventSourceAdapter(
+                securities,
+                sp.GetService<IAssetOperationsQueryService>(),
+                sp.GetService<ISecurityActualCashActivitySource>()
+                    ?? (sp.GetService<BrokeragePortfolioSyncService>() is { } brokerageSync
+                        ? new BrokerageSyncActualCashActivitySource(brokerageSync.GetActivityForActiveLinkAsync, loadWindow: brokerageSync.GetCashFlowAsync)
+                        : null),
+                terms,
+                canReadCoupons ? sp.GetService<Meridian.Contracts.FixedIncome.IBondWorkflowService>() : null,
+                canReadCoupons ? sp.GetService<IAccountBondHoldingsSource>() : null);
+        });
         services.TryAddSingleton<FileAccountingConfigurationStore>(sp =>
             new FileAccountingConfigurationStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "accounting-configuration.json")));
@@ -959,12 +1246,18 @@ public static class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingActionAuditStore auditStore
                 ? auditStore
                 : sp.GetRequiredService<FileAccountingConfigurationStore>());
+        // Activated configuration revisions live beside the workspace they retain.
+        services.TryAddSingleton<IAccountingConfigurationRevisionStore>(sp =>
+            sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingConfigurationRevisionStore revisionStore
+                ? revisionStore
+                : sp.GetRequiredService<FileAccountingConfigurationStore>());
         services.TryAddSingleton<FileFundProfileTenancyRegistry>(sp =>
             new FileFundProfileTenancyRegistry(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "tenancy", "fund-profile-tenancy.json")));
         services.TryAddSingleton<IFundProfileTenancyRegistry>(sp => sp.GetRequiredService<FileFundProfileTenancyRegistry>());
         services.TryAddSingleton<IFundProfileTenantGuard, RegistryFundProfileTenantGuard>();
         services.TryAddSingleton<IAccountingConfigurationService, AccountingConfigurationService>();
+        services.AddPostingRuleEvidence();
         services.TryAddSingleton<IAccountingPostingCandidateService, AccountingPostingCandidateService>();
         services.TryAddSingleton<IAccountingPostingCandidateWriteBuilder, AccountingPostingCandidateService>();
         services.TryAddSingleton<IAccountingPostingCandidateAuthorityBuilder>(sp =>
@@ -982,21 +1275,27 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IAccountingConfigurationService>(),
                 sp.GetService<IAccountingPostingCandidateAuthorityBuilder>(),
                 sp.GetService<ILedgerJournalStore>(),
-                sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>())!);
+                sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>(),
+                bondIncomeService: sp.GetService<Meridian.Contracts.Accounting.Lots.IBondIncomeService>(),
+                couponRecognitionAuthority: () => sp.GetService<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionService>())!);
         services.TryAddSingleton<IAccountingPostingCandidatePostService>(sp =>
             new AccountingPostingCandidatePostService(
                 sp.GetRequiredService<IAccountingPostingCandidateWriteBuilder>(),
                 sp.GetService<ILedgerJournalStore>(),
                 sp.GetService<IAtomicTaxLotJournalStore>(),
                 sp.GetService<IAssetAccountingEventProjectionStore>(),
-                sp.GetRequiredService<IAccountingPostingCandidateAuthorityBuilder>()));
+                sp.GetRequiredService<IAccountingPostingCandidateAuthorityBuilder>(),
+                instrumentPositions: sp.GetService<IInstrumentPositionProjectionStore>(), activationOptions: sp.GetRequiredService<PostingRuleActivationOptions>()));
         services.TryAddSingleton<IAccountingBasisProjectionSetService, AccountingBasisProjectionSetService>();
         services.TryAddSingleton<IManualJournalEntryDraftStore>(sp =>
             new FileManualJournalEntryDraftStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "manual-journal-drafts.json")));
+        // Command receipts and the mutation lease must live beside the drafts they serialize.
         services.TryAddSingleton<IManualJournalMutationRecoveryStore>(sp =>
-            new FileManualJournalMutationRecoveryStore(
-                Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "manual-journal-drafts.json.mutations")));
+            sp.GetRequiredService<IManualJournalEntryDraftStore>() is PostgresManualJournalEntryDraftStore postgresDrafts
+                ? new PostgresManualJournalMutationRecoveryStore(postgresDrafts.Options)
+                : new FileManualJournalMutationRecoveryStore(
+                    Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "manual-journal-drafts.json.mutations")));
         services.TryAddSingleton<FileDailyValuationPortfolioSource>(sp =>
             new FileDailyValuationPortfolioSource(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "daily-valuation-schedules.json")));
@@ -1008,7 +1307,9 @@ public static class WorkstationServiceCollectionExtensions
             new DailyValuationPositionService(
                 sp.GetService<IPositionSnapshotStore>(),
                 sp.GetService<ICanonicalSymbolRegistry>(),
-                sp.GetService<ContractSecurityMasterQueryService>()));
+                sp.GetService<ContractSecurityMasterQueryService>(),
+                sp.GetService<ILedgerJournalStore>(),
+                sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>()));
         services.TryAddSingleton<FileAutomatedJournalScheduleStore>(sp =>
             new FileAutomatedJournalScheduleStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "monthly-automated-journal-schedules.json")));
@@ -1028,12 +1329,17 @@ public static class WorkstationServiceCollectionExtensions
             new PositionSnapshotAutomatedJournalDividendPositionResolver(
                 sp.GetService<IPositionSnapshotStore>()));
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddIntercompanyP1P2Services();
+        services.AddPrivateCapitalWorkstationServices();
         services.TryAddSingleton<ConsolidationService>(sp =>
             sp.GetService<IFundStructureService>() is PostgresFundStructureService structure &&
             sp.GetService<ILedgerJournalStore>() is PostgresLedgerJournalStore ledger &&
             sp.GetService<IAccountingPolicyService>() is { } policy &&
             sp.GetService<IAccountingJournalDraftService>() is { } journalDrafts
-                ? new ConsolidationService(new ConsolidationPerimeterResolver(structure), ledger, policy, journalDrafts)
+                ? new ConsolidationService(new ConsolidationPerimeterResolver(structure), ledger, policy, journalDrafts,
+                    sp.GetService<IIntercompanyAccountBindingStore>(), sp.GetService<IConsolidationFxAuthority>(),
+                    sp.GetService<ILegacyIntercompanyAttributionStore>(), sp.GetService<IConsolidationTransitionStore>(),
+                    sp.GetService<IntercompanyAccountingArrangementService>())
                 : null!);
         services.TryAddSingleton<IConsolidationDraftGuard>(sp => sp.GetService<ConsolidationService>()!);
         services.TryAddSingleton<IConsolidationPostingAuthority>(sp =>
@@ -1041,7 +1347,11 @@ public static class WorkstationServiceCollectionExtensions
             sp.GetService<Meridian.Storage.FundStructure.IFundStructureStore>() is
                 Meridian.Storage.FundStructure.PostgresFundStructureStore structure &&
             sp.GetService<IAccountingPolicyService>() is { } policies
-                ? new PostgresConsolidationPostingAuthority(consolidation, structure, policies) : null!);
+                ? new PostgresConsolidationPostingAuthority(consolidation, structure, policies,
+                    sp.GetService<IIntercompanyAccountBindingStore>(), sp.GetService<IConsolidationFxAuthority>(),
+                    sp.GetService<ILegacyIntercompanyAttributionStore>(), sp.GetService<IConsolidationTransitionStore>(),
+                        sp.GetService<Meridian.Storage.FundStructure.IIntercompanyAccountingArrangementStore>(),
+                        sp.GetService<IIntercompanyAccountingArrangementLegalAuthority>()) : null!);
         services.TryAddSingleton<ConsolidationWorkbenchService>(sp =>
             sp.GetService<ConsolidationService>() is { } consolidation &&
             sp.GetService<IManualJournalEntryWorkbenchService>() is ManualJournalEntryWorkbenchService workbench
@@ -1062,16 +1372,121 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IConsolidationDraftGuard>(),
                 sp.GetService<Meridian.Ui.Shared.Evidence.IEvidenceArtifactStore>(),
                 assetCandidatePostingFactory: () => sp.GetService<Meridian.FinancialOperations.Ledger.IAccountingPostingCandidatePostService>(),
-                assetAccountingSourceFactory: () => sp.GetService<Meridian.FinancialOperations.Ledger.IAssetAccountingEventSpineService>()));
+                assetAccountingSourceFactory: () => sp.GetService<Meridian.FinancialOperations.Ledger.IAssetAccountingEventSpineService>(),
+                privateCapitalStore: sp.GetService<IPrivateCapitalStore>(),
+                controlledCloseAuthorizations: sp.GetService<IControlledCloseAuthorizationStore>(),
+                lifecycleCloseAuthority: sp.GetService<LifecycleLedgerPostingAuthority>(),
+                intercompanyFxAuthority: sp.GetService<IConsolidationFxAuthority>(),
+                intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>(),
+                unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>(),
+                accountQueriesFactory: () => sp.GetService<IAccountQueryService>(),
+                classificationGuard: () => sp.GetService<IStatementClassificationDraftGuard>()));
+        services.TryAddSingleton<ManualJournalEntryWorkbenchService>(sp =>
+            sp.GetRequiredService<IManualJournalEntryWorkbenchService>() as ManualJournalEntryWorkbenchService ?? null!);
+        services.TryAddSingleton<IEntityTimelineAccessAuthority, HttpContextEntityTimelineAccessAuthority>();
+        services.TryAddSingleton<EntityTimelineService>(sp =>
+            sp.GetService<IFundStructureService>() is { } structure && sp.GetService<ILedgerJournalStore>() is { } journals &&
+            sp.GetService<IIntercompanyAgreementService>() is { } legalAgreements
+                ? new EntityTimelineService(structure, sp.GetRequiredService<Meridian.Storage.FundStructure.IEntityLifecycleStore>(),
+                    sp.GetRequiredService<IntercompanyAccountingArrangementService>(), journals, legalAgreements,
+                    sp.GetRequiredService<IEntityTimelineAccessAuthority>()) : null!);
+        services.TryAddSingleton<IntercompanyProposalDeliveryService>(sp =>
+            sp.GetService<IIntercompanyProposalStore>() is { } proposals &&
+            sp.GetService<ILedgerJournalStore>() is { } journals &&
+            sp.GetService<IIntercompanyAccountBindingStore>() is { } bindings &&
+            sp.GetService<ManualJournalEntryWorkbenchService>() is { } workbench
+                ? new IntercompanyProposalDeliveryService(proposals, sp.GetRequiredService<IntercompanyAccountingArrangementService>(),
+                    journals, bindings, sp.GetRequiredService<IAccountingConfigurationService>(),
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), workbench,
+                    sp.GetRequiredService<IFundProfileTenancyRegistry>(), sp.GetRequiredService<IConsolidationFxAuthority>(),
+                    sp.GetRequiredService<TimeProvider>()) : null!);
+        services.TryAddSingleton<IIntercompanyAccrualPreviewService>(sp =>
+            sp.GetService<Meridian.Contracts.Calendars.IBusinessDayCalendarSource>() is { } calendars
+                ? new Meridian.Application.FundStructure.IntercompanyAccrualPreviewService(calendars) : null!);
+        services.TryAddSingleton<IIntercompanyFeeAccrualPreviewService>(sp =>
+            sp.GetService<Meridian.Contracts.Calendars.IBusinessDayCalendarSource>() is { } calendars
+                ? new Meridian.Application.FundStructure.IntercompanyFeeAccrualPreviewService(calendars) : null!);
+        services.TryAddSingleton<IntercompanyFeeAccrualDraftService>(sp =>
+            sp.GetService<IIntercompanyProposalStore>() is not null &&
+            sp.GetService<ILedgerJournalStore>() is { } journals &&
+            sp.GetService<IIntercompanyAccountBindingStore>() is { } bindings &&
+            sp.GetService<ManualJournalEntryWorkbenchService>() is { } workbench &&
+            sp.GetService<IIntercompanyFeeAccrualPreviewService>() is { } calculator
+                ? new IntercompanyFeeAccrualDraftService(sp.GetRequiredService<IntercompanyAccountingArrangementService>(),
+                    journals, bindings, sp.GetRequiredService<IAccountingConfigurationService>(),
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), workbench, calculator,
+                    sp.GetService<IConsolidationFxAuthority>(), sp.GetRequiredService<TimeProvider>()) : null!);
+        // Accrual drafting needs the same durable authorities as counterpart delivery; without them it is unavailable.
+        services.TryAddSingleton<IntercompanyAccrualDraftService>(sp =>
+            sp.GetService<IIntercompanyProposalStore>() is not null &&
+            sp.GetService<ILedgerJournalStore>() is { } journals &&
+            sp.GetService<IIntercompanyAccountBindingStore>() is { } bindings &&
+            sp.GetService<ManualJournalEntryWorkbenchService>() is { } workbench &&
+            sp.GetService<IIntercompanyAccrualPreviewService>() is { } calculator
+                ? new IntercompanyAccrualDraftService(sp.GetRequiredService<IntercompanyAccountingArrangementService>(),
+                    journals, bindings, sp.GetRequiredService<IAccountingConfigurationService>(),
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), workbench, calculator,
+                    sp.GetService<IConsolidationFxAuthority>(), sp.GetRequiredService<TimeProvider>(),
+                    sp.GetService<Meridian.Application.FundStructure.IntercompanyRateFixingService>()) : null!);
+        // Adjustments from a resolved confirmation dispute are prepared in FinancialOperations and saved as ordinary
+        // workbench drafts by the endpoint; without the confirmation service or binding store they are unavailable rather
+        // than prepared without the posting identities.
+        services.TryAddSingleton<Meridian.FinancialOperations.Intercompany.IntercompanyConfirmationAdjustmentDraftService>(sp =>
+            sp.GetService<Meridian.FinancialOperations.Intercompany.IntercompanyBalanceConfirmationService>() is { } adjustmentConfirmations &&
+            sp.GetService<ILedgerJournalStore>() is { } adjustmentJournals &&
+            sp.GetService<IIntercompanyAccountBindingStore>() is { } adjustmentBindings
+                ? new Meridian.FinancialOperations.Intercompany.IntercompanyConfirmationAdjustmentDraftService(adjustmentConfirmations,
+                    adjustmentJournals, adjustmentBindings, sp.GetRequiredService<IAccountingConfigurationService>(),
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
+        // Settlement drafts are prepared in FinancialOperations after both sides approve and saved by the endpoint as
+        // ordinary workbench drafts (ADR-039); without the settlement service or binding store they are unavailable.
+        services.TryAddSingleton<Meridian.FinancialOperations.Intercompany.IntercompanySettlementDraftService>(sp =>
+            sp.GetService<Meridian.FinancialOperations.Intercompany.IntercompanySettlementService>() is { } settlementService &&
+            sp.GetService<Meridian.FinancialOperations.Intercompany.IntercompanyBalanceConfirmationService>() is { } settlementConfirmations &&
+            sp.GetService<ILedgerJournalStore>() is { } settlementJournals &&
+            sp.GetService<IIntercompanyAccountBindingStore>() is { } settlementBindings
+                ? new Meridian.FinancialOperations.Intercompany.IntercompanySettlementDraftService(settlementService, settlementConfirmations,
+                    settlementJournals, settlementBindings, sp.GetRequiredService<IAccountingConfigurationService>(),
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
+        // Opt-in accrual schedules draft through the same interest drafting service, so they exist only beside it.
+        services.TryAddSingleton<IntercompanyAccrualScheduleService>(sp =>
+            sp.GetService<IIntercompanyAccrualScheduleStore>() is { } schedules &&
+            sp.GetService<IntercompanyAccrualDraftService>() is { } drafter &&
+            sp.GetService<Meridian.Contracts.Calendars.IBusinessDayCalendarSource>() is { } scheduleCalendars &&
+            sp.GetService<ILedgerJournalStore>() is { } scheduleJournals
+                ? new IntercompanyAccrualScheduleService(schedules, drafter, sp.GetRequiredService<IntercompanyAccountingArrangementService>(),
+                    scheduleCalendars, scheduleJournals, sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, IntercompanyAccrualScheduleRunner>());
+        if (services.Any(item => item.ServiceType == typeof(IIntercompanyProposalStore)
+            && item.ImplementationType == typeof(PostgresIntercompanyProposalStore)))
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, IntercompanyProposalHostedService>());
         services.TryAddSingleton<IManualJournalEntryLifecycleService>(sp =>
             (IManualJournalEntryLifecycleService)sp.GetRequiredService<IManualJournalEntryWorkbenchService>());
         services.TryAddSingleton<DailyValuationBatchLifecycleService>();
+        services.TryAddSingleton<Meridian.Application.Subscriptions.Services.WatchlistService>();
+        services.TryAddSingleton<Meridian.Application.Subscriptions.Services.PortfolioImportService>();
+        services.TryAddSingleton<Meridian.Application.Subscriptions.Services.PortfolioImportRunService>(sp =>
+            new Meridian.Application.Subscriptions.Services.PortfolioImportRunService(
+                sp.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
+                sp.GetRequiredService<Meridian.Application.Subscriptions.Services.PortfolioImportService>(),
+                sp.GetRequiredService<Meridian.Application.Subscriptions.Services.WatchlistService>(),
+                sp.GetService<ILedgerJournalStore>() is { } importStore
+                    ? new PortfolioOpeningBalanceQueue(sp.GetRequiredService<AutomatedJournalDraftIntakeService>(),
+                        sp.GetRequiredService<ConfigStore>(), importStore, sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<IFundAccountService>(),
+                        sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
+                    : null));
+        services.AddHoldingsMigrationExchangeServices();
+        services.AddStatementAccountingServices();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(
                 sp.GetRequiredService<IManualJournalEntryWorkbenchService>(),
                 sp.GetRequiredService<IManualJournalEntryDraftStore>(),
                 sp.GetRequiredService<IAccountingConfigurationService>()));
+        services.TryAddSingleton<Meridian.FinancialOperations.PrivateCapital.FundUnitJournalIntakeService>(sp =>
+            sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>() is { } unitRegister
+                ? new Meridian.FinancialOperations.PrivateCapital.FundUnitJournalIntakeService(unitRegister, sp.GetRequiredService<AutomatedJournalDraftIntakeService>().AdmitCapitalDraftsAsync,
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
         services.TryAddSingleton(sp =>
         {
             var securityMaster = sp.GetService<ContractSecurityMasterQueryService>();
@@ -1086,13 +1501,18 @@ public static class WorkstationServiceCollectionExtensions
                 providerRegistry is null || journalStore is null
                     ? null
                     : new DailyMarkToMarketService(
-                        new RegisteredHistoricalCloseMarkPriceSource(providerRegistry),
-                        new LedgerMarkToMarketCarryingValueSource(journalStore)),
+                        CrossCheckedMarkPriceSource.ForRegistry(providerRegistry),
+                        new LedgerMarkToMarketCarryingValueSource(
+                            journalStore, sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())),
                 positionService,
                 sp.GetRequiredService<AutomatedJournalEvidencePolicy>(),
                 sp.GetService<IAutomatedJournalCapitalAccountReconciliationResolver>(),
                 sp.GetRequiredService<TimeProvider>(),
-                sp.GetService<IManualJournalEntryWorkbenchService>());
+                sp.GetService<IManualJournalEntryWorkbenchService>(),
+                sp.GetService<IPrivateCapitalStore>(),
+                sp.GetService<Meridian.Contracts.Banking.IBankTransactionSource>(),
+                sp.GetService<Meridian.FinancialOperations.FundAdministration.IDistributionRegister>(),
+                journalStore, DividendSettlementEventProducer.CreateOrNull(sp.GetRequiredService<IManualJournalEntryDraftStore>(), securityMaster));
         });
         // Durable ledger and reporting-evidence services are present only when persistence-backed
         // storage is configured. Resolve them optionally so lightweight hosts still compose; when
@@ -1108,18 +1528,59 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IFundProfileTenancyRegistry>(),
                 sp.GetService<IReconciliationBreakQueueRepository>(),
                 sp.GetService<IOperationsContinuityWorkflowService>(),
-                sp.GetService<IReportingReleaseConsistencyGate>()));
+                sp.GetService<IReportingReleaseConsistencyGate>(),
+                sp.GetService<IExternalGlConfirmationGate>(),
+                sp.GetService<ICloseReadinessSubjectSource>() as ISharedBookCloseSource));
         services.TryAddSingleton<DailyValuationScheduledWorker>();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, DailyValuationSchedulerHostedService>());
+        Meridian.Application.SecurityMaster.AccountingClosePriceFeedServiceCollectionExtensions.AddAccountingClosePriceFeed(services);
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore>(sp =>
             new Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "recurring-journals")));
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IRecurringJournalStore>(sp =>
             sp.GetRequiredService<Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore>());
         services.TryAddSingleton<IRecurringJournalSubjectAuthority, RecurringJournalSubjectAuthority>();
-        services.TryAddSingleton<IRecurringJournalPeriodAuthority, RecurringJournalPeriodAuthority>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IRecurringJournalPeriodAuthority, RecurringJournalPeriodAuthority>();
+        // Posting calculations a calculated recurring template can name. Each reads authoritative
+        // inputs and yields one approval draft per occurrence; none submits, approves or posts.
+        services.TryAddSingleton<IRecurringJournalCalculationInputs>(sp =>
+            new LedgerRecurringJournalCalculationInputs(sp.GetService<Meridian.Storage.Ledger.ILedgerJournalStore>(), sp.GetService<TimeProvider>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRecurringJournalCalculation, ManagementFeeAccrualCalculation>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRecurringJournalCalculation, PerformanceFeeAccrualCalculation>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRecurringJournalCalculation, FundExpenseAccrualCalculation>());
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IFixedAssetRegister>(sp =>
+            new Meridian.FinancialOperations.FundAdministration.FileFixedAssetRegister(
+                Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "registers")));
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IDistributionRegister>(sp =>
+            new Meridian.FinancialOperations.FundAdministration.FileDistributionRegister(
+                Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "registers")));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRecurringJournalCalculation, FixedAssetDepreciationCalculation>(sp =>
+            new FixedAssetDepreciationCalculation(sp.GetService<Meridian.FinancialOperations.FundAdministration.IFixedAssetRegister>())));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRecurringJournalCalculation, FixedIncomeAccrualCalculation>(sp =>
+            new FixedIncomeAccrualCalculation(
+                sp.GetRequiredService<IRecurringJournalCalculationInputs>(),
+                sp.GetService<Meridian.Application.SecurityMaster.ISecurityMasterAmortizationLedgerBridge>(),
+                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterCashFlowService>(),
+                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>())));
+        // Governed bond coupon income: prepares spine candidates for review; never approves or posts.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRecurringJournalCalculation, BondCouponIncomeCalculation>(sp =>
+            new BondCouponIncomeCalculation(
+                sp.GetService<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionService>(),
+                sp.GetService<Meridian.FinancialOperations.Ledger.IAssetAccountingEventSpineService>(),
+                sp.GetService<Meridian.Storage.FixedIncome.BondWorkspaceSnapshotStore>(),
+                sp.GetService<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionStore>(),
+                sp.GetService<Meridian.Contracts.Accounting.Lots.IBondIncomeService>(),
+                sp.GetService<Meridian.FinancialOperations.Ledger.IBondIncomePreparationService>(),
+                sp.GetService<ILogger<BondCouponIncomeCalculation>>())));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRecurringJournalCalculation, FxRevaluationCalculation>(sp =>
+            new FxRevaluationCalculation(
+                sp.GetRequiredService<IRecurringJournalCalculationInputs>(),
+                sp.GetService<Meridian.FinancialOperations.Reconciliation.IReconciliationFxRateProvider>())));
         services.TryAddSingleton<RecurringJournalRunner>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FixedAssetDepreciationService>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IFundFeeCalculator>(sp => sp.GetRequiredService<RecurringJournalRunner>());
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FundFeeScheduleService>();
         services.TryAddSingleton<IRecurringJournalQueueSource>(sp => sp.GetRequiredService<RecurringJournalRunner>());
         services.TryAddSingleton<AutomatedJournalScheduledWorker>();
         services.TryAddEnumerable(
@@ -1136,56 +1597,55 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IManualJournalEntryWorkbenchService>(),
                 sp.GetService<IOperationsContinuityWorkflowService>(),
                 sp.GetService<IDailyValuationScheduleStatusSource>(),
-                sp.GetService<IAutomatedJournalScheduleStatusSource>()));
-        services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();
-        services.TryAddSingleton<IOperationsReportPackAuthority, OperationsReportPackAuthority>();
-        services.TryAddSingleton<IClosePublicationReadinessGuard>(sp => new ClosePublicationReadinessGuard(
-            () => sp.GetService<IFinancialOperationsCommandCenterReadService>(),
-            sp.GetService<IWorkstationTenantContextAccessor>(),
-            () => sp.GetService<IOperationsReportPackAuthority>()));
-        services.TryAddSingleton<IFinancialOperationsCommandCenterReadService>(sp =>
-            new FinancialOperationsCommandCenterReadService(
-                sp.GetRequiredService<IOperationsContinuityWorkflowService>(),
-                sp.GetService<IOperationsCloseCalendarService>(),
-                sp.GetService<IPrivateCapitalCloseCockpitService>(),
-                sp.GetService<ILedgerBookService>(),
-                sp.GetService<IAccountingCloseManagementService>(),
-                sp.GetService<ICloseReadinessSubjectSource>()));
+                sp.GetService<IAutomatedJournalScheduleStatusSource>(),
+                sp.GetService<IRecurringJournalQueueSource>(),
+                sp.GetService<IntercompanyBalanceScheduleService>()));
+        services.TryAddSingleton<Func<IOperationsReportPackAuthority?>>(sp => () => sp.GetService<IOperationsReportPackAuthority>());
+        services.AddCloseReadinessReadServices();
         services.TryAddSingleton<SecurityMasterExceptionSlaConfig>();
         services.TryAddSingleton<IReconciliationSlaPolicyProvider>(sp =>
             new SecurityMasterReconciliationSlaPolicyProvider(
                 sp.GetService<SecurityMasterExceptionSlaConfig>()));
         services.TryAddSingleton<IReconciliationSlaCalendarResolver>(sp =>
             new FileReconciliationSlaCalendarResolver(ResolveConfigDataRoot(sp)));
-        services.TryAddSingleton<IReconciliationBreakQueueRepository>(sp =>
-        {
-            var logger = sp.GetRequiredService<ILogger<FileReconciliationBreakQueueRepository>>();
-            return new FileReconciliationBreakQueueRepository(
-                ResolveWorkstationDataDirectory(sp),
-                logger,
-                sp.GetService<IReconciliationSlaPolicyProvider>(),
-                slaCalendarResolver: sp.GetRequiredService<IReconciliationSlaCalendarResolver>());
-        });
+        services.AddReconciliationBreakQueueStorage(configuration, ResolveWorkstationDataDirectory);
         services.TryAddSingleton<IStatementReconciliationCaseworkHandoffService>(sp =>
             new StatementReconciliationCaseworkHandoffService(
                 sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
-                sp.GetService<Meridian.Infrastructure.Reconciliation.IReconciliationBreakStore>(),
-                sp.GetService<Meridian.Infrastructure.Reconciliation.IReconciliationCaseStore>(),
+                sp.GetService<Meridian.DataIntegration.Reconciliation.IReconciliationBreakStore>(),
+                sp.GetService<Meridian.DataIntegration.Reconciliation.IReconciliationCaseStore>(),
                 sp.GetService<IStatementRunWorkflowService>(),
                 sp.GetService<IOperationsContinuityWorkflowService>(),
                 sp.GetService<ILedgerJournalStore>(),
-                sp.GetRequiredService<Meridian.Infrastructure.Reconciliation.IStatementCaseworkCommitStore>()));
+                sp.GetRequiredService<Meridian.DataIntegration.Reconciliation.IStatementCaseworkCommitStore>()));
         services.TryAddSingleton<SecurityMasterExceptionCaseworkService>(sp =>
             new SecurityMasterExceptionCaseworkService(
                 sp.GetService<IReconciliationBreakQueueRepository>(),
                 sp.GetRequiredService<ILogger<SecurityMasterExceptionCaseworkService>>()));
-        services.TryAddSingleton<ReconciliationProjectionService>();
+        services.AddStrategyReconciliationChecks();
         services.TryAddSingleton<IReconciliationRunService, ReconciliationRunService>();
-        services.TryAddSingleton<Meridian.Ui.Shared.Contracts.Reconciliation.IReconciliationApiService>(sp =>
+        services.TryAddSingleton<Meridian.Contracts.Reconciliation.IReconciliationApiService>(sp =>
             new ReconciliationApiService(
                 sp.GetRequiredService<IStatementRunWorkflowService>(),
                 sp.GetService<IAccountQueryService>(),
-                sp.GetService<IFundProfileTenancyRegistry>()));
+                sp.GetService<IFundProfileTenancyRegistry>(),
+                sp.GetService<IReconciliationBreakQueueRepository>()));
+        services.TryAddSingleton(sp => new FileBrokerStatementCashStore(ResolveWorkstationDataDirectory(sp)));
+        services.TryAddSingleton<IBrokerStatementCashSource>(sp => sp.GetRequiredService<BrokeragePortfolioSyncService>());
+        services.TryAddSingleton<BrokerStatementCashService>();
+        // A host without account records has nowhere to keep an accepted balance; the route answers 501.
+        services.TryAddSingleton<StatementHoldingPromotionService>(sp =>
+            sp.GetService<StatementHoldingEvidenceReader>() is { } evidence
+            && sp.GetService<IAccountQueryService>() is { } accounts
+            && sp.GetService<IAccountManagementService>() is { } management
+                ? new StatementHoldingPromotionService(evidence, accounts, management, sp.GetService<TimeProvider>())
+                : null!);
+        services.TryAddSingleton<StatementTieOutService>(sp =>
+            sp.GetService<Meridian.PortfolioRecords.FundAccounts.IFundAccountService>() is { } accounts
+                ? new StatementTieOutService(accounts,
+                    (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct),
+                    sp.GetService<TimeProvider>())
+                : null!);
         services.TryAddSingleton<IStatementReconciliationIntakeAuthority>(sp =>
             new StatementReconciliationIntakeAuthority(
                 sp.GetService<IAccountQueryService>(),
@@ -1193,18 +1653,19 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<ILedgerBookService>(),
                 sp.GetService<IOperationsContinuityWorkflowService>(),
                 sp.GetService<IStatementRunWorkflowService>(),
-                sp.GetService<Meridian.Ui.Shared.Contracts.Reconciliation.IReconciliationApiService>(),
+                sp.GetService<Meridian.Contracts.Reconciliation.IReconciliationApiService>(),
                 sp.GetService<IReconciliationBreakQueueRepository>(),
-                sp.GetRequiredService<Meridian.Infrastructure.Reconciliation.ICanonicalStatementStore>(),
-                sp.GetRequiredService<Meridian.Infrastructure.Reconciliation.IStatementRunMatchArtifactStore>(),
+                sp.GetRequiredService<Meridian.DataIntegration.Reconciliation.ICanonicalStatementStore>(),
+                sp.GetRequiredService<Meridian.DataIntegration.Reconciliation.IStatementRunMatchArtifactStore>(),
                 sp.GetRequiredService<IStatementRunRecoveryRepository>()));
         services.TryAddSingleton<IOperationsContinuityReconciliationBridge>(sp =>
             new OperationsContinuityReconciliationBridge(
                 sp.GetRequiredService<IOperationsContinuityWorkflowService>(),
                 sp.GetService<IReconciliationRunService>(),
                 sp.GetService<IReconciliationBreakQueueRepository>(),
-                sp.GetService<Meridian.Ui.Shared.Contracts.Reconciliation.IReconciliationApiService>()));
+                sp.GetService<Meridian.Contracts.Reconciliation.IReconciliationApiService>()));
         services.TryAddSingleton<CollateralIngestionBuffer>();
+        services.TryAddSingleton(sp => new CollateralObservationJournal(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton<CollateralExposureService>();
 
         services.TryAddSingleton<Meridian.Core.Contracts.IProviderCredentialStore>(sp =>
@@ -1225,86 +1686,15 @@ public static class WorkstationServiceCollectionExtensions
         services.AddExtensibilityCatalog();
         services.AddEvidenceWorkflowFabric(isProductionComposition);
         services.TryAddSingleton<WorkstationWorkflowSummaryService>();
-        services.TryAddSingleton<Meridian.Ui.Shared.Contracts.Integrations.IOmsIntegrationApiHandler, OmsIntegrationService>();
+        services.TryAddSingleton<Meridian.Ui.Shared.Contracts.Integrations.IOmsIntegrationApiHandler, OmsIntegrationApiHandler>();
         services.AddCoveredCallBacktestServices();
 
-        // Quote-stream fan-out. The broadcaster is registered as the IQuoteUpdateNotifier so the
-        // QuoteCollector wakes it on quote changes; SSE connections subscribe via
-        // IQuoteStreamBroadcaster. The endpoint still polls until the endpoint-switch increment, so
-        // wiring this in changes no observable behaviour (no subscribers = no fan-out output).
-        services.TryAddSingleton(new QuoteStreamOptions());
-        services.TryAddSingleton(sp => new StreamConnectionRegistry(
-            sp.GetRequiredService<QuoteStreamOptions>().MaxConcurrentStreamsPerSession));
-        services.TryAddSingleton(sp => new QuoteStreamBroadcaster(
-            sp,
-            sp.GetRequiredService<StreamConnectionRegistry>(),
-            sp.GetRequiredService<QuoteStreamOptions>()));
-        services.TryAddSingleton<IQuoteStreamBroadcaster>(sp => sp.GetRequiredService<QuoteStreamBroadcaster>());
-        services.TryAddSingleton<IQuoteUpdateNotifier>(sp => sp.GetRequiredService<QuoteStreamBroadcaster>());
+        services.AddWorkstationStreams(configuration);
 
-        // Report-run status stream (shadow until the SSE endpoint lands in D2). Shares the quote
-        // stream's registry cap and options. Registered as IReportingRunNotifier so run persistence
-        // wakes it (ReportingOrchestrationService resolves the notifier). No endpoint => no
-        // subscribers => no observable behaviour change yet.
-        services.TryAddSingleton(sp => new ReportRunStreamBroadcaster(
-            sp,
-            sp.GetRequiredService<StreamConnectionRegistry>(),
-            sp.GetRequiredService<QuoteStreamOptions>()));
-        services.TryAddSingleton<IReportingRunNotifier>(sp => sp.GetRequiredService<ReportRunStreamBroadcaster>());
-
+        services.AddBondWorkflowServices();
+        services.AddReferenceRateSources();
         return services;
     }
-
-    private static PlaidOptions ResolvePlaidOptions(IServiceProvider sp)
-    {
-        var configuration = sp.GetService<IConfiguration>();
-        var hostConfiguration = sp.GetService<CompositionConfiguration>() ?? new CompositionConfiguration();
-        string? ReadSection(string name) => hostConfiguration.UsesEnvironment
-            ? configuration?["Plaid:" + name]
-            : hostConfiguration["Plaid:" + name];
-        var environment = ParsePlaidEnvironment(
-            ReadSection("Environment") ??
-            hostConfiguration["PLAID_ENV"] ??
-            hostConfiguration["PLAID_ENVIRONMENT"]);
-        var products = ParsePlaidProducts(ReadSection("DefaultProducts"));
-        return new PlaidOptions(
-            Environment: environment,
-            ClientId: ReadSection("ClientId") ?? hostConfiguration["PLAID_CLIENT_ID"],
-            Secret: ReadSection("Secret") ?? hostConfiguration["PLAID_SECRET"],
-            WebhookBaseUrl: ReadSection("WebhookBaseUrl") ?? hostConfiguration["PLAID_WEBHOOK_BASE_URL"],
-            EnableTransfers: ParseBoolean(ReadSection("EnableTransfers")) || ParseBoolean(hostConfiguration["PLAID_ENABLE_TRANSFERS"]),
-            EnableInvestments: !ParseBoolean(ReadSection("DisableInvestments")) && !ParseBoolean(hostConfiguration["PLAID_DISABLE_INVESTMENTS"]),
-            DefaultProducts: products.Length == 0 ? PlaidOptions.Default.DefaultProducts : products,
-            EnableLiveTransfers: ParseBoolean(ReadSection("EnableLiveTransfers")) || ParseBoolean(hostConfiguration["PLAID_ENABLE_LIVE_TRANSFERS"]));
-    }
-
-    private static PlaidEnvironmentDto ParsePlaidEnvironment(string? value)
-        => value?.Trim().ToLowerInvariant() switch
-        {
-            "production" => PlaidEnvironmentDto.Production,
-            "development" => PlaidEnvironmentDto.Development,
-            _ => PlaidEnvironmentDto.Sandbox
-        };
-
-    private static PlaidProductDto[] ParsePlaidProducts(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return [];
-        }
-
-        return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(static item => Enum.TryParse<PlaidProductDto>(item, ignoreCase: true, out var parsed)
-                ? parsed
-                : (PlaidProductDto?)null)
-            .Where(static item => item.HasValue)
-            .Select(static item => item!.Value)
-            .Distinct()
-            .ToArray();
-    }
-
-    private static bool ParseBoolean(string? value)
-        => bool.TryParse(value, out var parsed) && parsed;
 
     public static IServiceCollection AddLeanAutoExportHostedService(this IServiceCollection services)
     {
@@ -1313,39 +1703,11 @@ public static class WorkstationServiceCollectionExtensions
         return services;
     }
 
-    private static void AddCoveredCallBacktestServices(this IServiceCollection services)
-    {
-        services.AddOptions<CoveredCallBacktestOptions>()
-            .BindConfiguration(CoveredCallBacktestOptions.SectionName);
-
-        services.TryAddSingleton<ICoveredCallChainProviderFactory, CoveredCallChainProviderFactory>();
-
-        // The engine factory and preflight service now compose from the Backtesting module itself
-        // rather than being assembled here. Registration is identical: AddMeridianBacktesting uses
-        // TryAdd throughout, and ContractSecurityMasterQueryService is a using alias for the same
-        // ISecurityMasterQueryService the extension resolves.
-        services.AddMeridianBacktesting();
-
-        services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
-            engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
-            chainFactory: sp.GetRequiredService<ICoveredCallChainProviderFactory>(),
-            runRepository: sp.GetRequiredService<IStrategyRepository>(),
-            options: sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<CoveredCallBacktestOptions>>(),
-            resultCache: sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
-            loggerFactory: sp.GetRequiredService<ILoggerFactory>(),
-            evidenceArtifactStore: sp.GetRequiredService<IEvidenceArtifactStore>()));
-        services.TryAddSingleton<ICoveredCallBacktestService>(sp => sp.GetRequiredService<CoveredCallBacktestService>());
-        services.AddHostedService(sp => sp.GetRequiredService<CoveredCallBacktestService>());
-    }
-
     private static string ResolveConfigDataRoot(IServiceProvider services)
     {
         var configStore = services.GetRequiredService<ConfigStore>();
         return configStore.GetDataRoot(configStore.Load());
     }
-
-    private static string ResolveWorkstationDataDirectory(IServiceProvider services)
-        => Path.Combine(ResolveConfigDataRoot(services), "workstation");
 }
 
 internal sealed class WorkstationScopedAccessMigrationHostedService(
@@ -1560,6 +1922,7 @@ internal sealed class ServiceProviderReportingAuthoritativeSource :
             tenancyRegistry,
             fundStructure,
             _services.GetService<TimeProvider>(),
-            journalStore);
+            journalStore,
+            capitalCallNotices: _services.GetService<CapitalCallNoticeSourceValidator>());
     }
 }

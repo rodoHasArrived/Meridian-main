@@ -1,0 +1,54 @@
+name: Phase 0 Windows browsers
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/phase0-browser.yml"
+      - "scripts/dev/phase0/*.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase0-browser-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workstation:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [chrome, msedge]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm --prefix src/Meridian.Ui/dashboard ci
+      - run: npm --prefix src/Meridian.Ui/dashboard run build
+      - name: Exercise synthetic workflows at each viewport and zoom
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($viewport in '1920x1080', '1366x768', '1280x720') {
+            foreach ($zoom in 100, 125, 150, 200) {
+              node scripts/dev/phase0/run.mjs --channel $env:CHANNEL --viewport $viewport --zoom $zoom
+              if ($LASTEXITCODE -ne 0) { $failed += "$viewport at $zoom%" }
+            }
+          }
+          if ($failed.Count) { throw "Failed browser scenarios at $($failed -join ', ')" }
+      - name: Preserve screenshots, accessibility trees and request evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phase0-${{ matrix.channel }}-${{ github.sha }}
+          path: artifacts/phase0-browser/
+          if-no-files-found: error
+          retention-days: 14

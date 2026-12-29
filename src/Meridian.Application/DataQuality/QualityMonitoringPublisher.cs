@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Meridian.Application.Monitoring;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.DataIntegration.Monitoring.DataQuality;
@@ -32,6 +33,13 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
     private readonly IMarketEventPublisher _inner;
     private readonly DataQualityMonitoringService _quality;
     private readonly DataFreshnessSlaMonitor? _freshness;
+    private readonly Meridian.DataIntegration.Monitoring.ProviderLatencyService? _latency;
+    private readonly LatencyBlockSampler _latencySampler = new(LatencySampleStride);
+
+    // One in LatencySampleStride observed samples feeds provider latency. The tracker locks and
+    // keeps a rolling sample window, so recording every sample would slow the quality consumer
+    // and make it drop data-quality samples under load; a sixteenth is ample for percentiles.
+    private const int LatencySampleStride = 16;
     private readonly ILogger<QualityMonitoringPublisher> _logger;
     private readonly Channel<MarketEvent> _samples;
     private readonly Task _consumer;
@@ -47,11 +55,13 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
         DataQualityMonitoringService quality,
         ILogger<QualityMonitoringPublisher>? logger = null,
         int sampleCapacity = DefaultSampleCapacity,
-        DataFreshnessSlaMonitor? freshness = null)
+        DataFreshnessSlaMonitor? freshness = null,
+        Meridian.DataIntegration.Monitoring.ProviderLatencyService? latency = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _quality = quality ?? throw new ArgumentNullException(nameof(quality));
         _freshness = freshness;
+        _latency = latency;
         _logger = logger ?? NullLogger<QualityMonitoringPublisher>.Instance;
 
         if (sampleCapacity < 1)
@@ -61,8 +71,9 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
         {
             SingleReader = true,
             SingleWriter = false,
+            // In the drop modes a full channel reports success to the writer; only this callback sees the loss.
             FullMode = BoundedChannelFullMode.DropWrite
-        });
+        }, _ => RecordDroppedSample());
 
         _consumer = Task.Run(() => ConsumeAsync(_cts.Token));
     }
@@ -95,20 +106,25 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
         }
 
         if (evt.Type is MarketEventType.Trade or MarketEventType.BboQuote
-            && Volatile.Read(ref _disposed) == 0
-            && !_samples.Writer.TryWrite(evt))
+            && Volatile.Read(ref _disposed) == 0)
         {
-            var dropped = Interlocked.Increment(ref _samplesDropped);
-            if (dropped == 1 || dropped % DropLogInterval == 0)
-            {
-                _logger.LogWarning(
-                    "Quality-monitoring sample buffer is full; {DroppedCount} samples dropped so far. " +
-                    "Dashboards remain live but under-count during the overload window.",
-                    dropped);
-            }
+            _samples.Writer.TryWrite(evt);
         }
 
         return accepted;
+    }
+
+    private void RecordDroppedSample()
+    {
+        var dropped = Interlocked.Increment(ref _samplesDropped);
+        Meridian.Application.Monitoring.ProviderReceiveMetrics.CountDroppedSample();
+        if (dropped == 1 || dropped % DropLogInterval == 0)
+        {
+            _logger.LogWarning(
+                "Quality-monitoring sample buffer is full; {DroppedCount} samples dropped so far. " +
+                "Dashboards remain live but under-count during the overload window.",
+                dropped);
+        }
     }
 
     private async Task ConsumeAsync(CancellationToken ct)
@@ -144,12 +160,15 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
                     evt.EffectiveSymbol,
                     evt.Timestamp,
                     trade.Price,
-                    trade.Size,
-                    // Sequence 0 means "provider does not sequence this stream"; passing it
-                    // through would register false sequence errors for every event.
-                    evt.Sequence > 0 ? evt.Sequence : null,
+                    trade.Quantity,
+                    // Native Alpaca IDs and sparse Polygon sequences do not promise dense increments.
+                    evt.Sequence > 0 && trade.Origin is null ? evt.Sequence : null,
                     evt.Source,
                     evt.EstimatedLatencyMs);
+                // Feeds mdc_trades_by_symbol_total, mdc_last_trade_price and mdc_trade_size
+                // (the trades dashboard); recorded here on the sample consumer, not the publish path.
+                Meridian.Application.Monitoring.PrometheusMetrics.RecordTrade(
+                    evt.EffectiveSymbol, trade.Venue, trade.Price, trade.Quantity);
                 Interlocked.Increment(ref _tradesObserved);
                 break;
 
@@ -165,6 +184,16 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
                     evt.EstimatedLatencyMs);
                 Interlocked.Increment(ref _quotesObserved);
                 break;
+
+            default:
+                return;
+        }
+
+        // Runs on the single sample consumer, never on the publish path.
+        if (evt.EstimatedLatencyMs is { } latencyMs && _latencySampler.ShouldSample())
+        {
+            Meridian.Application.Monitoring.ProviderReceiveMetrics.ObserveLag(evt.Source, latencyMs);
+            _latency?.RecordLatency(evt.Source, latencyMs, evt.EffectiveSymbol);
         }
     }
 

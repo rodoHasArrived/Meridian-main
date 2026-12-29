@@ -8,13 +8,18 @@ namespace Meridian.Contracts.Domain.Models;
 public sealed record OrderFlowStatistics(
     DateTimeOffset Timestamp,
     string Symbol,
-    long BuyVolume,
-    long SellVolume,
-    long UnknownVolume,
+    decimal BuyVolume,
+    decimal SellVolume,
+    decimal UnknownVolume,
     decimal VWAP,
     decimal Imbalance,
     ushort TradeCount,
     long SequenceNumber,
     string? StreamId = null,
     string? Venue = null
-) : MarketEventPayload;
+) : MarketEventPayload
+{
+    /// <summary>Native print or amendment that produced this snapshot. Timestamps and venue-local IDs can repeat.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CauseId { get; init; }
+}

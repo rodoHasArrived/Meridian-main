@@ -21,6 +21,13 @@ describe("buildAccountingSectionVisibility", () => {
     expect(taskMode.routeLabel).toBe(label);
   });
 
+  it("keeps specialized valuation commands available outside the Close overview", () => {
+    const visibility = visibilityFor("/accounting/workflow");
+    expect(visibility.showWorkflowDetails).toBe(true);
+    expect(visibility.showCloseCockpitLanding).toBe(false);
+    expect(visibility.showLedgerExplorer).toBe(false);
+  });
+
   it("keeps the bare accounting route on the close-cockpit landing", () => {
     const visibility = visibilityFor("/accounting");
     expect(visibility.showCloseCockpitLanding).toBe(true);
@@ -83,12 +90,20 @@ describe("buildAccountingSectionVisibility", () => {
     const visibility = visibilityFor("/accounting", "#accounting-reporting");
     expect(visibility.showReporting).toBe(true);
     expect(visibility.showCloseCockpitLanding).toBe(false);
-    expect(visibility.showWorkflowDetails).toBe(true);
+    expect(visibility.showWorkflowDetails).toBe(false);
   });
 
   it("keeps existing hash overrides working", () => {
     const visibility = visibilityFor("/accounting", "#accounting-exceptions");
     expect(visibility.showReconciliation).toBe(true);
     expect(visibility.showCloseCockpitLanding).toBe(false);
+  });
+
+  it("does not stack a foreign route's workflow underneath a legacy hash target", () => {
+    const visibility = visibilityFor("/accounting/configure", "#accounting-reporting");
+    expect(visibility.showReporting).toBe(true);
+    expect(visibility.showConfiguration).toBe(false);
+    expect(visibility.showWorkflowDetails).toBe(false);
+    expect(visibility.showExternalGl).toBe(false);
   });
 });

@@ -6,14 +6,14 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 using LedgerImpl = Meridian.Ledger.Ledger;
 
 namespace Meridian.Tests.Strategies;
 
-public sealed class PortfolioReadServiceTests
+public sealed partial class PortfolioReadServiceTests
 {
     // ── BuildSummary (synchronous) ───────────────────────────────────────────
 
@@ -99,6 +99,31 @@ public sealed class PortfolioReadServiceTests
         // Financing = TotalMarginInterest - TotalShortRebates (from BacktestMetrics)
         // The helper builds with TotalMarginInterest=50m, TotalShortRebates=15m → net 35m
         summary!.Financing.Should().Be(35m);
+    }
+
+    [Fact]
+    public void BuildSummary_UnavailableFinancingCoverage_ReportsNullFinancing_NotAMeasuredZero()
+    {
+        var entry = BuildCompletedRun(
+            finalEquity: 105_000m,
+            realizedPnl: 4_000m,
+            unrealizedPnl: 1_000m);
+        entry = entry with
+        {
+            Metrics = entry.Metrics! with
+            {
+                EngineMetadata = new BacktestEngineMetadata("BrokerPaper")
+                {
+                    FinancingCoverageStatus = BacktestFinancingCoverageStatuses.Unavailable
+                }
+            }
+        };
+
+        var summary = new PortfolioReadService().BuildSummary(entry);
+
+        summary.Should().NotBeNull();
+        summary!.Financing.Should().BeNull("the stored margin interest is a placeholder when coverage is unavailable");
+        summary.FinancingCoverageStatus.Should().Be(BacktestFinancingCoverageStatuses.Unavailable);
     }
 
     [Fact]
@@ -202,12 +227,11 @@ public sealed class PortfolioReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(reference);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(reference);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -225,12 +249,11 @@ public sealed class PortfolioReadServiceTests
             realizedPnl: 10_000m,
             unrealizedPnl: 5_000m);
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkstationSecurityReference?)null);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((WorkstationSecurityReference?)null);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -254,15 +277,13 @@ public sealed class PortfolioReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(reference);
-        lookup
-            .Setup(l => l.GetBySymbolAsync("MSFT", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkstationSecurityReference?)null);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(reference);
+        lookup.GetBySymbolAsync("MSFT", Arg.Any<CancellationToken>())
+            .Returns((WorkstationSecurityReference?)null);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -300,17 +321,16 @@ public sealed class PortfolioReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetByCanonicalAsync(
-                It.Is<SecurityReferenceLookupRequest>(r =>
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(
+                Arg.Is<SecurityReferenceLookupRequest>(r =>
                     r.Symbol == "AAPL"
                     && r.SecurityId == expectedSecurityId
                     && r.Source == "ledger-metadata-security-id"),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(resolved);
+                Arg.Any<CancellationToken>())
+            .Returns(resolved);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -330,15 +350,13 @@ public sealed class PortfolioReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetByCanonicalAsync(It.IsAny<SecurityReferenceLookupRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkstationSecurityReference?)null);
-        lookup
-            .Setup(l => l.GetBySymbolAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fallback);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), Arg.Any<CancellationToken>())
+            .Returns((WorkstationSecurityReference?)null);
+        lookup.GetBySymbolAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(fallback);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -393,6 +411,128 @@ public sealed class PortfolioReadServiceTests
         json.Should().Contain("accountScopeId");
         json.Should().Contain("entityScopeDisplayName");
         json.Should().Contain("vehicleScopeDisplayName");
+    }
+
+    [Fact]
+    public async Task BuildSummaryAsync_PreparesBoundedGroupsOfLedgerIdentities()
+    {
+        var symbols = Enumerable.Range(0, 258).Select(index => $"Ticker{index}").ToArray();
+        var entry = BuildCompletedRunMultiPosition(symbols, 120_000m);
+        var ledger = new LedgerImpl();
+        var cash = new LedgerAccount("Cash", Meridian.Ledger.LedgerAccountType.Asset);
+        var ids = symbols.ToDictionary(symbol => symbol, _ => Guid.NewGuid());
+        foreach (var (symbol, id) in ids)
+        {
+            var gains = new LedgerAccount("Gains " + symbol, Meridian.Ledger.LedgerAccountType.Revenue, Symbol: symbol);
+            ledger.PostLines(DateTimeOffset.UnixEpoch, "close-run", [(cash, 100m, 0m), (gains, 0m, 100m)],
+                metadata: new JournalEntryMetadata(Symbol: symbol, SecurityId: id));
+        }
+        entry = entry with { Metrics = entry.Metrics! with { Ledger = ledger } };
+        var lookup = Substitute.For<IBatchSecurityReferenceLookup>();
+        var prepared = Substitute.For<ISecurityReferenceLookup>();
+        var groups = new List<Guid[]>();
+        lookup.PrepareAsync(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns(call =>
+        {
+            groups.Add(call.Arg<IReadOnlyCollection<Guid>>().ToArray());
+            return prepared;
+        });
+        prepared.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), default).Returns(call =>
+        {
+            var request = call.Arg<SecurityReferenceLookupRequest>();
+            return new WorkstationSecurityReference(request.SecurityId!.Value, request.Symbol!, "Equity", "USD",
+                SecurityStatusDto.Active, request.Symbol);
+        });
+
+        var summary = await new PortfolioReadService(lookup).BuildSummaryAsync(entry);
+
+        groups.Select(group => group.Length).Should().Equal(256, 2);
+        groups.SelectMany(group => group).Should().BeEquivalentTo(ids.Values);
+        summary!.Positions.Should().OnlyContain(position => position.Security!.SecurityId == ids[position.Symbol]);
+    }
+
+    [Fact]
+    public async Task BuildSummaryAsync_CrossAccountConflict_BlocksFallbackUntilNextReadHasConsistentIds()
+    {
+        var position = new Position("ABC", 10, 101.25m, 0m, 0m);
+        var alpha = Account("alpha", [Lot(1)], position);
+        var beta = Account("beta", [Lot(2) with { SecurityId = Guid.NewGuid() }], position);
+        var gamma = Account("gamma", [Lot(3)], position);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        var service = new PortfolioReadService(lookup);
+
+        var conflicted = (await service.BuildSummaryAsync(AccountRun(alpha, beta, gamma)))!;
+
+        conflicted.HasRetainedAccountingPositionPopulation.Should().BeFalse();
+        conflicted.SecurityMissingCount.Should().Be(1);
+        lookup.ReceivedCalls().Should().BeEmpty();
+
+        var corrected = (await service.BuildSummaryAsync(AccountRun(alpha, gamma)))!;
+
+        var expected = Lot(1).SecurityId;
+        await lookup.Received(1).GetByCanonicalAsync(Arg.Is<SecurityReferenceLookupRequest>(request =>
+            request.SecurityId == expected && request.Source == "native-accounting-security-id"), default);
+        await lookup.DidNotReceive().GetBySymbolAsync(Arg.Any<string>(), default);
+        corrected.SecurityMissingCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BuildSummaryAsync_RetainedPopulation_BlocksLedgerAndTickerFallbackEvenWhenEmpty(bool empty)
+    {
+        var entry = BuildCompletedRunMultiPosition(["ABC", "CONFLICT", "MISSING", "WRONG"], 120_000m);
+        var ledger = new LedgerImpl();
+        var cash = new LedgerAccount("Cash", Meridian.Ledger.LedgerAccountType.Asset);
+        var gains = new LedgerAccount("Gains", Meridian.Ledger.LedgerAccountType.Revenue, Symbol: "MISSING");
+        var other = Guid.NewGuid();
+        ledger.PostLines(DateTimeOffset.UnixEpoch, "close-run", [(cash, 100m, 0m), (gains, 0m, 100m)],
+            metadata: new JournalEntryMetadata(Symbol: "MISSING", SecurityId: other));
+
+        var id = Guid.NewGuid();
+        var native = new StrategyPositionAccountingEvidence("abc", "alpha", id, false, 1m, 100m,
+            "Shares", 1m, "USD", EvidenceReferences: ["paper:acquisition"]);
+        var conflict = native with { Symbol = "Conflict" };
+        StrategyPositionAccountingEvidence[] rows = empty ? [] :
+        [
+            native, native with { Symbol = "ABC", FinancialAccountId = "beta" },
+            native with { SecurityId = Guid.Empty }, native with { SecurityId = null },
+            conflict, conflict with { Symbol = "CONFLICT", FinancialAccountId = "beta", SecurityId = other }, conflict,
+            native with { Symbol = "MISSING", SecurityId = Guid.Empty },
+            native with { Symbol = "WRONG" }, native with { Symbol = "OnlyAccounting", SecurityId = other }
+        ];
+        var result = entry.Metrics!;
+        entry = entry with
+        {
+            Metrics = result with { Ledger = ledger, Snapshots = [result.Snapshots.Single() with { AccountingPositions = rows }] }
+        };
+        var requests = new List<SecurityReferenceLookupRequest>();
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), default).Returns(call =>
+        {
+            var request = call.Arg<SecurityReferenceLookupRequest>();
+            requests.Add(request);
+            return new WorkstationSecurityReference(request.Symbol == "WRONG" ? other : request.SecurityId!.Value,
+                request.Symbol!, "Equity", "USD", SecurityStatusDto.Active, request.Symbol);
+        });
+
+        var summary = (await new PortfolioReadService(lookup).BuildSummaryAsync(entry))!;
+
+        summary.AccountingPositions.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+        summary.SecurityResolvedCount.Should().Be(empty ? 0 : 2);
+        summary.SecurityMissingCount.Should().Be(empty ? 4 : 3);
+        await lookup.DidNotReceive().GetBySymbolAsync(Arg.Any<string>(), default);
+        if (empty)
+        {
+            requests.Should().BeEmpty();
+            return;
+        }
+
+        requests.Select(request => request.Symbol).Should().Equal("ABC", "WRONG", "OnlyAccounting");
+        requests.Select(request => request.SecurityId).Should().Equal(id, id, other);
+        requests.Should().OnlyContain(request => request.Source == "native-accounting-security-id" &&
+            request.IdentifierKind == null && request.IdentifierValue == null);
+        summary.Positions.Single(position => position.Symbol == "ABC").Security!.SecurityId.Should().Be(id);
+        summary.Positions.Where(position => position.Symbol != "ABC").Should().OnlyContain(position => position.Security == null);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

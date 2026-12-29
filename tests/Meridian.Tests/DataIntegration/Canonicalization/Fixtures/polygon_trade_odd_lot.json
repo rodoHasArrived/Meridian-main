@@ -1,9 +1,9 @@
 {
-  "description": "Polygon odd-lot trade on NYSE ARCA (venue code '3') with condition '15' (OddLot).",
+  "description": "Polygon odd-lot trade on NYSE ARCA (venue code '11') with condition '15' (OddLot).",
   "raw": {
     "symbol": "MSFT",
     "source": "POLYGON",
-    "venue": "3",
+    "venue": "11",
     "conditions": ["15"],
     "price": 415.60,
     "size": 5,

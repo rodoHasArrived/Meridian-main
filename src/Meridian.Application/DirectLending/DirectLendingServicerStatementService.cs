@@ -9,71 +9,153 @@ namespace Meridian.Application.DirectLending;
 /// <summary>
 /// Previews and imports servicer statement batches and applies selected rows to loan servicing.
 /// </summary>
-public sealed class DirectLendingServicerStatementService : IDirectLendingServicerStatementService
+public sealed partial class DirectLendingServicerStatementService : IDirectLendingServicerStatementService
 {
+    private const string ApplyOutcomeUnknownCode = "servicer-statement.apply-outcome-unknown";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IDirectLendingService _directLendingService;
 
-    // Lock-ordering invariant for _gate:
-    //   * _gate is the single monitor guarding the two in-memory stores below (_batches and
-    //     _importedRowHashes). Because there is exactly one lock, no lock-acquisition order exists
-    //     to violate — deadlock would require a second lock or lock reentrancy across threads.
-    //   * Critical sections under _gate must stay purely in-memory and synchronous: never await,
-    //     and never call _directLendingService or any other collaborator while holding _gate.
-    //     All such I/O (portfolio/loan loads, batch creation, payment application) is performed
-    //     BEFORE or AFTER the lock, never inside it. Honouring this keeps the lock uncontended and
-    //     free of any deadlock/reentrancy risk.
-    private readonly object _gate = new();
-    private readonly Dictionary<Guid, ServicerStatementPreviewDto> _batches = new();
-    private readonly HashSet<string> _importedRowHashes = new(StringComparer.Ordinal);
+    private readonly IServicerStatementBatchStore _store;
 
-    public DirectLendingServicerStatementService(IDirectLendingService directLendingService)
+    private readonly IServicerSourcePolicy? _sourcePolicy;
+    private readonly SemaphoreSlim _mutationGate;
+
+    public DirectLendingServicerStatementService(IDirectLendingService directLendingService,
+        IServicerStatementBatchStore? store = null, IServicerSourcePolicy? sourcePolicy = null)
     {
         _directLendingService = directLendingService;
+        _store = store ?? new InMemoryServicerStatementBatchStore();
+        if (directLendingService is PostgresDirectLendingService && !_store.IsPostgres)
+            throw new InvalidOperationException("PostgreSQL servicing requires its own transactional statement authority.");
+        _sourcePolicy = sourcePolicy;
+        _mutationGate = _store.MutationGate ?? new SemaphoreSlim(1, 1);
     }
 
     public async Task<ServicerStatementPreviewDto> PreviewAsync(ServicerStatementImportRequestDto request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var state = await _store.LoadAsync(ct).ConfigureAwait(false);
+        return (await PlanAsync(request, state, ct).ConfigureAwait(false)).Preview;
+    }
 
+    private sealed record Intake(ServicerStatementPreviewDto Preview, ServicerSourceBinding? Source,
+        IReadOnlyDictionary<string, RetainedFacilityEvidence> Facilities, IReadOnlyList<ServicerStatementRowDto> Input,
+        bool Valid);
+
+    private async Task<Intake> PlanAsync(ServicerStatementImportRequestDto request, ServicerStatementState state, CancellationToken ct)
+    {
+        var source = _sourcePolicy?.Resolve(request.SourceBindingId, request.SourceAccountId);
+        var scope = source is null ? null : ServicerRemittanceScope.From(source);
+        var denied = source == null
+            ? _sourcePolicy?.IsConfigured == true || request.SourceBindingId != null || request.SourceAccountId != null
+            : _store.IsPostgres && request.Kind == ServicerStatementKind.Remittance && source.LedgerBookId == null;
+        var facilities = new Dictionary<string, RetainedFacilityEvidence>(StringComparer.Ordinal);
         var rows = await NormalizeRowsAsync(request, ct).ConfigureAwait(false);
         var mappedRows = new List<ServicerStatementRowDto>(rows.Count);
         var issues = new List<ServicerStatementValidationIssueDto>();
-        var portfolio = await _directLendingService.GetPortfolioSummaryAsync(ct).ConfigureAwait(false);
+        var queries = (_directLendingService as PostgresDirectLendingService)?.StatementQueries;
+        IEnumerable<Guid> candidates = denied ? [] : source != null ? source.LoanIds.Distinct()
+            : queries != null ? await queries.StatementLoanIdsAsync(ct).ConfigureAwait(false)
+            : (await _directLendingService.GetPortfolioSummaryAsync(ct).ConfigureAwait(false)).Loans.Select(l => l.LoanId);
         var contractByLoan = new Dictionary<Guid, LoanContractDetailDto>();
-        var loanBySymbol = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        var loanByBorrower = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        var loanByFacility = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        // Each reference keeps every loan that carries it. One borrower commonly has several
+        // facilities, so a reference is only an identification when it names exactly one loan.
+        var loansBySecurityId = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
+        var loansBySymbol = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+        var loansByBorrower = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+        var loansByFacility = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var loan in portfolio.Loans)
+        foreach (var candidateId in candidates)
         {
             ct.ThrowIfCancellationRequested();
-            var contract = await _directLendingService.GetLoanAsync(loan.LoanId, ct).ConfigureAwait(false);
+            var contract = queries == null
+                ? await _directLendingService.GetLoanAsync(candidateId, ct).ConfigureAwait(false)
+                : (await queries.ReadStatementLoanAsync(candidateId, ct).ConfigureAwait(false))?.Contract;
             if (contract is null)
             {
                 continue;
             }
 
-            contractByLoan[loan.LoanId] = contract;
-            loanByBorrower.TryAdd(contract.Borrower.BorrowerName, loan.LoanId);
-            loanByFacility.TryAdd(contract.FacilityName, loan.LoanId);
-            if (!string.IsNullOrWhiteSpace(contract.CurrentTerms.SecurityMasterReference?.Symbol))
+            contractByLoan[candidateId] = contract;
+            if (contract.CurrentTerms.SecurityMasterReference is { } security && security.SecurityId != Guid.Empty)
             {
-                loanBySymbol.TryAdd(contract.CurrentTerms.SecurityMasterReference.Symbol, loan.LoanId);
+                IndexLoanReference(loansBySecurityId, security.SecurityId.ToString("D"), candidateId);
+            }
+            IndexLoanReference(loansByBorrower, contract.Borrower.BorrowerName, candidateId);
+            IndexLoanReference(loansByFacility, contract.FacilityName, candidateId);
+            IndexLoanReference(loansBySymbol, contract.CurrentTerms.SecurityMasterReference?.Symbol, candidateId);
+        }
+
+        // Numbers this servicer has already used for a loan. A number is one more reference: it
+        // must agree with the row's other references like any of them.
+        var loansByServicerNumber = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var known in state.LoanNumbers)
+        {
+            if (known.Scope == scope && (scope != null ||
+                string.Equals(known.ServicerName.Trim(), request.ServicerName?.Trim(), StringComparison.OrdinalIgnoreCase))
+                && contractByLoan.ContainsKey(known.LoanId))
+            {
+                IndexLoanReference(loansByServicerNumber, known.ServicerLoanNumber, known.LoanId);
             }
         }
 
         foreach (var row in rows)
         {
-            var rowIssues = new List<ServicerStatementValidationIssueDto>();
-            var loanId = ResolveLoanId(row, contractByLoan, loanBySymbol, loanByBorrower, loanByFacility);
+            var rowIssues = new List<ServicerStatementValidationIssueDto>(row.Issues ?? []);
+            if (denied || source is not null && (row.LoanId is Guid explicitLoan && !source.LoanIds.Contains(explicitLoan)
+                || (row.FundAccountId ?? request.FundAccountId ?? (row.Kind == ServicerStatementKind.Position ? source.FundAccountId : null)) != source.FundAccountId
+                || (row.CashAccountId ?? request.CashAccountId ?? (row.Kind == ServicerStatementKind.Position ? source.CashAccountId : null)) != source.CashAccountId))
+                rowIssues.Add(Issue("servicer-statement.scope-forbidden", "Error", "The source or target is outside the authorized scope.", row.RowId));
+
+            var resolution = ResolveLoan(row, contractByLoan, loansBySecurityId, loansBySymbol, loansByBorrower, loansByFacility, loansByServicerNumber);
+            var loanId = rowIssues.Any(IsHardIssue) ? null : resolution.LoanId;
             var contract = loanId is Guid id && contractByLoan.TryGetValue(id, out var resolvedContract) ? resolvedContract : null;
             var status = row.Status;
 
-            if (loanId is null)
+            if (rowIssues.Any(IsHardIssue))
+            {
+                status = ServicerStatementRowStatus.Rejected;
+            }
+            else if (loanId is null)
             {
                 status = ServicerStatementRowStatus.Unmapped;
-                rowIssues.Add(Issue("servicer-statement.loan-unmapped", "Error", "Row does not resolve to a Direct Lending loan.", row.RowId, "loanId"));
+                rowIssues.Add(resolution.Outcome switch
+                {
+                    LoanResolutionOutcome.UnknownSecurityId => Issue(
+                        "servicer-statement.security-id-unknown", "Error",
+                        "No Direct Lending contract carries the supplied security id.", row.RowId, "securityId"),
+                    LoanResolutionOutcome.UnknownLoanId => Issue(
+                        "servicer-statement.loan-id-unknown",
+                        "Error",
+                        "Row names a loan id that is not a Direct Lending loan. Its other references were not used in its place.",
+                        row.RowId,
+                        "loanId"),
+                    LoanResolutionOutcome.Conflicting => Issue(
+                        "servicer-statement.loan-reference-conflict",
+                        "Error",
+                        $"Row references disagree about the loan ({resolution.Detail}). Correct the row so every reference names the same loan.",
+                        row.RowId,
+                        "loanId"),
+                    LoanResolutionOutcome.Ambiguous => Issue(
+                        "servicer-statement.loan-ambiguous",
+                        "Error",
+                        $"Row references match {resolution.CandidateCount} loans ({resolution.Detail}). Add the loan id, security symbol or facility name that singles one out.",
+                        row.RowId,
+                        "loanId"),
+                    _ => Issue("servicer-statement.loan-unmapped", "Error", "Row does not resolve to a Direct Lending loan.", row.RowId, "loanId")
+                });
+            }
+
+            else if (!string.IsNullOrWhiteSpace(row.SecuritySymbol) && !loansBySymbol.ContainsKey(row.SecuritySymbol.Trim()))
+            {
+                // The row resolved on its other references, but it names a security no loan
+                // carries. That is worth a reviewer's eye before the row is applied.
+                rowIssues.Add(Issue(
+                    "servicer-statement.security-symbol-unrecognised",
+                    "Warning",
+                    "Row names a security symbol no Direct Lending loan carries; it was matched on its other references.",
+                    row.RowId,
+                    "securitySymbol"));
             }
 
             if (row.StatementDate is DateOnly rowStatementDate && rowStatementDate != request.StatementDate)
@@ -94,6 +176,12 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
                     status = ServicerStatementRowStatus.Rejected;
                     rowIssues.Add(Issue("servicer-statement.amount-missing", "Error", "Remittance rows require a positive gross amount.", row.RowId, "grossAmount"));
                 }
+                else if (!AmountsMatchOperation(row))
+                {
+                    status = ServicerStatementRowStatus.Rejected;
+                    rowIssues.Add(Issue("servicer-statement.amount-mismatch", "Error",
+                        "The payment components must match the gross receipt and its operation.", row.RowId, "grossAmount"));
+                }
                 else if (status == ServicerStatementRowStatus.Mapped && rowIssues.All(static issue => !IsHardIssue(issue)))
                 {
                     status = ServicerStatementRowStatus.ReadyToApply;
@@ -111,13 +199,25 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
                 rowIssues.Add(Issue("servicer-statement.cash-account-unmapped", "Warning", "Remittance row has no mapped cash account.", row.RowId, "cashAccountId"));
             }
 
-            lock (_gate)
+            if (row.Kind == ServicerStatementKind.Position && state.Batches.Any(b =>
+                b.Scope == scope && b.Batch.Rows.Any(r => r.RowHash == row.RowHash)))
             {
-                if (_importedRowHashes.Contains(row.RowHash))
-                {
-                    status = ServicerStatementRowStatus.Duplicate;
-                    rowIssues.Add(Issue("servicer-statement.duplicate-row", "Error", "The same servicer row hash has already been imported.", row.RowId, "rowHash"));
-                }
+                status = ServicerStatementRowStatus.Duplicate;
+                rowIssues.Add(Issue("servicer-statement.duplicate-row", "Error", "Position row was already imported.", row.RowId, "rowHash"));
+            }
+
+            if (contract != null && row.Kind == ServicerStatementKind.Remittance)
+            {
+                if (row.Currency == null)
+                    rowIssues.AddRange(RemittanceIdentity.ValidateAmounts(row, contract.CurrentTerms.BaseCurrency));
+                var terms = contract.TermsVersions.SingleOrDefault(t => t.VersionNumber == contract.CurrentTermsVersion);
+                if (terms == null || string.IsNullOrWhiteSpace(terms.TermsHash))
+                    rowIssues.Add(Issue("servicer-statement.terms-missing", "Error", "The loan has no matching terms revision.", row.RowId));
+                else
+                    facilities[row.RowId] = new(row.LoanId, row.SecurityId, row.SecuritySymbol,
+                        terms.VersionNumber, terms.TermsHash, MappingGeneration(state, scope, row.ServicerLoanNumber));
+                if (status == ServicerStatementRowStatus.ReadyToApply && rowIssues.Any(IsHardIssue))
+                    status = ServicerStatementRowStatus.Rejected;
             }
 
             var securityId = contract?.CurrentTerms.SecurityMasterReference?.SecurityId ?? row.SecurityId;
@@ -138,298 +238,89 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             issues.AddRange(rowIssues);
         }
 
-        return BuildPreview(null, request, ComputeHash(request.RawPayload ?? JsonSerializer.Serialize(request.Rows ?? [], JsonOptions)), mappedRows, issues);
+        RefuseInconsistentServicerNumbers(mappedRows, issues, loansByServicerNumber);
+        RefuseRepeatedRowIds(mappedRows, issues);
+
+        var valid = mappedRows.Count > 0 && !issues.Any(IsHardIssue);
+        if (valid && request.Kind == ServicerStatementKind.Remittance)
+            Classify(state, source, mappedRows, issues, facilities);
+
+        var preview = BuildPreview(null, request,
+            ComputeHash(request.RawPayload ?? JsonSerializer.Serialize(request.Rows ?? [], JsonOptions)), mappedRows, issues)
+            with
+        { SourceBindingId = source?.SourceBindingId, SourceAccountId = source?.SourceAccountId };
+        return new(preview, source, facilities, rows, valid);
     }
 
-    public async Task<ServicerStatementImportResultDto> ImportAsync(ServicerStatementImportRequestDto request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
+    /// <summary>
+    /// A row is applied, and its outcome retained, by its row id. Two rows sharing an id could not
+    /// be told apart: applying one would mark both applied. Every row carrying a repeated id is
+    /// refused.
+    /// </summary>
+    private static void RefuseRepeatedRowIds(List<ServicerStatementRowDto> rows, List<ServicerStatementValidationIssueDto> issues)
     {
-        var preview = await PreviewAsync(request, ct).ConfigureAwait(false);
-        if (preview.Issues.Any(IsHardIssue))
+        var repeated = rows
+            .GroupBy(static row => row.RowId, StringComparer.Ordinal)
+            .Where(static group => group.Count() > 1)
+            .Select(static group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        for (var index = 0; index < rows.Count; index++)
         {
-            return new ServicerStatementImportResultDto(Guid.Empty, "Rejected", string.Empty, preview);
-        }
-
-        var batch = await _directLendingService.CreateServicerReportBatchAsync(
-            ToServicerReportBatchRequest(request, preview),
-            metadata,
-            ct).ConfigureAwait(false);
-
-        var evidenceRoute = $"/api/loans/servicer-statements/{batch.ServicerReportBatchId:D}";
-        var rows = preview.Rows
-            .Select(row => row with { EvidenceRoute = $"{evidenceRoute}/rows#row-{Uri.EscapeDataString(row.RowId)}" })
-            .ToArray();
-        var imported = BuildPreview(batch.ServicerReportBatchId, request, preview.RawPayloadHash, rows, preview.Issues) with
-        {
-            Status = "Imported",
-            EvidenceRoute = evidenceRoute
-        };
-
-        lock (_gate)
-        {
-            _batches[batch.ServicerReportBatchId] = imported;
-            foreach (var row in rows)
+            var row = rows[index];
+            if (!repeated.Contains(row.RowId))
             {
-                _importedRowHashes.Add(row.RowHash);
-            }
-        }
-
-        return new ServicerStatementImportResultDto(batch.ServicerReportBatchId, "Imported", evidenceRoute, imported);
-    }
-
-    public Task<ServicerStatementPreviewDto?> GetBatchAsync(Guid batchId, CancellationToken ct = default)
-    {
-        lock (_gate)
-        {
-            return Task.FromResult(_batches.TryGetValue(batchId, out var batch) ? batch : null);
-        }
-    }
-
-    public Task<IReadOnlyList<ServicerStatementRowDto>> GetRowsAsync(Guid batchId, CancellationToken ct = default)
-    {
-        lock (_gate)
-        {
-            return Task.FromResult<IReadOnlyList<ServicerStatementRowDto>>(_batches.TryGetValue(batchId, out var batch) ? batch.Rows : []);
-        }
-    }
-
-    public Task<IReadOnlyList<ServicerStatementPreviewDto>> ListBatchesAsync(CancellationToken ct = default)
-    {
-        lock (_gate)
-        {
-            return Task.FromResult<IReadOnlyList<ServicerStatementPreviewDto>>(_batches.Values.OrderByDescending(static batch => batch.StatementDate).ThenBy(static batch => batch.ServicerName, StringComparer.OrdinalIgnoreCase).ToArray());
-        }
-    }
-
-    public async Task<ServicerStatementApplyResultDto> ApplyAsync(Guid batchId, ServicerStatementApplyRequestDto request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ServicerStatementPreviewDto? batch;
-        lock (_gate)
-        {
-            _batches.TryGetValue(batchId, out batch);
-        }
-
-        if (batch is null)
-        {
-            return new ServicerStatementApplyResultDto(batchId, request.RowIds.Count, 0, request.RowIds.Count, [], [Issue("servicer-statement.batch-not-found", "Error", "Servicer statement batch was not found.")], "NotFound");
-        }
-
-        var selected = request.RowIds.Count == 0
-            ? batch.Rows.Where(static row => row.Status == ServicerStatementRowStatus.ReadyToApply).ToArray()
-            : batch.Rows.Where(row => request.RowIds.Contains(row.RowId, StringComparer.Ordinal)).ToArray();
-        var orderedSelected = selected
-            .Select((row, index) => (
-                Row: row,
-                Index: index,
-                Mode: request.DefaultMode ?? row.SuggestedApplyMode ?? InferApplyMode(row)))
-            .OrderBy(static item => item.Mode == ServicerStatementApplyMode.ChargePenalty ? 0 : 1)
-            .ThenBy(static item => item.Index)
-            .ToArray();
-        var issues = new List<ServicerStatementValidationIssueDto>();
-        var applied = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var selectedRow in orderedSelected)
-        {
-            var row = selectedRow.Row;
-            var mode = selectedRow.Mode;
-            ct.ThrowIfCancellationRequested();
-            if (row.LoanId is not Guid loanId)
-            {
-                issues.Add(Issue("servicer-statement.apply-unmapped", "Error", "Cannot apply an unmapped row.", row.RowId, "loanId"));
                 continue;
             }
 
-            if (row.Issues?.Any(IsHardIssue) == true || row.Status is ServicerStatementRowStatus.Unmapped or ServicerStatementRowStatus.Duplicate or ServicerStatementRowStatus.Rejected)
+            var issue = Issue(
+                "servicer-statement.row-id-repeated",
+                "Error",
+                $"Row id '{row.RowId}' appears on more than one row. Each row needs its own id.",
+                row.RowId,
+                "rowId");
+            rows[index] = row with { Status = ServicerStatementRowStatus.Rejected, Issues = [.. row.Issues ?? [], issue] };
+            issues.Add(issue);
+        }
+    }
+
+    /// <summary>
+    /// A servicer loan number seen for the first time must name one loan within the file. Rows that
+    /// carry the same new number but identify different loans are refused, so the file cannot
+    /// establish the number for either.
+    /// </summary>
+    private static void RefuseInconsistentServicerNumbers(
+        List<ServicerStatementRowDto> rows,
+        List<ServicerStatementValidationIssueDto> issues,
+        IReadOnlyDictionary<string, HashSet<Guid>> knownNumbers)
+    {
+        var inconsistent = rows
+            .Where(row => row.LoanId.HasValue && !string.IsNullOrWhiteSpace(row.ServicerLoanNumber) && !knownNumbers.ContainsKey(row.ServicerLoanNumber.Trim()))
+            .GroupBy(static row => row.ServicerLoanNumber!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(static group => group.Select(static row => row.LoanId).Distinct().Count() > 1)
+            .SelectMany(static group => group.Select(static row => row.RowId))
+            .ToHashSet(StringComparer.Ordinal);
+        if (inconsistent.Count == 0)
+        {
+            return;
+        }
+
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            if (!inconsistent.Contains(row.RowId))
             {
-                issues.Add(Issue("servicer-statement.apply-blocked", "Error", "Cannot apply a row with hard validation issues.", row.RowId));
                 continue;
             }
 
-            try
-            {
-                var result = mode switch
-                {
-                    ServicerStatementApplyMode.ApplyPrincipalPayment => await _directLendingService.ApplyPrincipalPaymentAsync(
-                        loanId,
-                        new ApplyPrincipalPaymentRequest(row.PrincipalAmount ?? row.GrossAmount ?? 0m, row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate, row.ExternalRef),
-                        metadata,
-                        ct).ConfigureAwait(false),
-                    ServicerStatementApplyMode.ApplyMixedPayment => await _directLendingService.ApplyMixedPaymentAsync(
-                        loanId,
-                        new ApplyMixedPaymentRequest(
-                            row.GrossAmount ?? 0m,
-                            row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate,
-                            new PaymentBreakdownDto(row.InterestAmount ?? 0m, 0m, row.FeeAmount ?? 0m, row.PenaltyAmount ?? 0m, row.PrincipalAmount ?? 0m),
-                            row.ExternalRef),
-                        metadata,
-                        ct).ConfigureAwait(false),
-                    ServicerStatementApplyMode.AssessFee => await _directLendingService.AssessFeeAsync(
-                        loanId,
-                        new AssessFeeRequest("Servicer fee", row.FeeAmount ?? row.GrossAmount ?? 0m, row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate, row.ExternalRef),
-                        metadata,
-                        ct).ConfigureAwait(false),
-                    ServicerStatementApplyMode.ChargePenalty => await ChargeContractualPrepaymentPenaltyAsync(
-                        loanId,
-                        row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate,
-                        row.ExternalRef,
-                        metadata,
-                        ct).ConfigureAwait(false),
-                    _ => null
-                };
-
-                if (result is null)
-                {
-                    issues.Add(Issue("servicer-statement.apply-mode-unsupported", "Warning", $"Apply mode '{mode}' is retained as evidence only in this slice.", row.RowId));
-                    continue;
-                }
-
-                applied.Add(row.RowId);
-            }
-            catch (DirectLendingCommandException ex)
-            {
-                issues.Add(Issue("servicer-statement.apply-command-failed", "Error", ex.Message, row.RowId));
-            }
+            var issue = Issue(
+                "servicer-statement.servicer-loan-number-inconsistent",
+                "Error",
+                $"Servicer loan number '{row.ServicerLoanNumber!.Trim()}' appears on rows that identify different loans.",
+                row.RowId,
+                "servicerLoanNumber");
+            rows[index] = row with { Status = ServicerStatementRowStatus.Rejected, Issues = [.. row.Issues ?? [], issue] };
+            issues.Add(issue);
         }
-
-        var rows = batch.Rows
-            .Select(row => applied.Contains(row.RowId) ? row with { Status = ServicerStatementRowStatus.Applied } : row)
-            .ToArray();
-        var updated = batch with
-        {
-            Rows = rows,
-            AppliedRowCount = rows.Count(static row => row.Status == ServicerStatementRowStatus.Applied),
-            Status = issues.Any(IsHardIssue) ? "ReviewRequired" : "Applied"
-        };
-        lock (_gate)
-        {
-            _batches[batchId] = updated;
-        }
-
-        return new ServicerStatementApplyResultDto(batchId, selected.Length, applied.Count, selected.Length - applied.Count, rows, issues, updated.Status);
-    }
-
-    private async Task<LoanServicingStateDto?> ChargeContractualPrepaymentPenaltyAsync(
-        Guid loanId,
-        DateOnly effectiveDate,
-        string? externalRef,
-        DirectLendingCommandMetadataDto? metadata,
-        CancellationToken ct)
-    {
-        var servicing = await _directLendingService.GetServicingStateAsync(loanId, ct).ConfigureAwait(false);
-        if (servicing is null)
-        {
-            return null;
-        }
-
-        return await _directLendingService.ChargePrepaymentPenaltyAsync(
-            loanId,
-            new ChargePrepaymentPenaltyRequest(
-                servicing.Balances.PrincipalOutstanding,
-                effectiveDate,
-                externalRef),
-            metadata,
-            ct).ConfigureAwait(false);
-    }
-
-    private async Task<List<ServicerStatementRowDto>> NormalizeRowsAsync(ServicerStatementImportRequestDto request, CancellationToken ct)
-    {
-        if (request.Rows is { Count: > 0 })
-        {
-            return request.Rows.Select((row, index) => NormalizeRow(request, row, index + 1)).ToList();
-        }
-
-        if (string.IsNullOrWhiteSpace(request.RawPayload))
-        {
-            return [];
-        }
-
-        if (request.SourceFormat.Equals("json", StringComparison.OrdinalIgnoreCase))
-        {
-            var parsed = JsonSerializer.Deserialize<IReadOnlyList<ServicerStatementRowDto>>(request.RawPayload, JsonOptions) ?? [];
-            return parsed.Select((row, index) => NormalizeRow(request, row, index + 1)).ToList();
-        }
-
-        await Task.Yield();
-        return ParseCsv(request);
-    }
-
-    private static List<ServicerStatementRowDto> ParseCsv(ServicerStatementImportRequestDto request)
-    {
-        var lines = (request.RawPayload ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (lines.Length < 2)
-        {
-            return [];
-        }
-
-        var headers = SplitCsvLine(lines[0]).Select(static h => h.Trim()).ToArray();
-        var rows = new List<ServicerStatementRowDto>();
-        for (var i = 1; i < lines.Length; i++)
-        {
-            var values = SplitCsvLine(lines[i]);
-            var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            for (var j = 0; j < headers.Length && j < values.Count; j++)
-            {
-                fields[headers[j]] = values[j].Trim();
-            }
-
-            var rowKind = ParseKind(Get(fields, "kind"), request.Kind);
-            var rowHash = ComputeHash(lines[i]);
-            var rawJson = JsonSerializer.Serialize(fields, JsonOptions);
-            rows.Add(new ServicerStatementRowDto(
-                RowId: Get(fields, "rowId") ?? (i).ToString(CultureInfo.InvariantCulture),
-                Kind: rowKind,
-                RowNumber: i,
-                Status: ServicerStatementRowStatus.Mapped,
-                LoanId: ParseGuid(Get(fields, "loanId")),
-                SecurityId: ParseGuid(Get(fields, "securityId")),
-                SecuritySymbol: Get(fields, "securitySymbol") ?? Get(fields, "symbol"),
-                ExternalLoanReference: Get(fields, "externalLoanReference") ?? Get(fields, "externalRef"),
-                ServicerLoanNumber: Get(fields, "servicerLoanNumber"),
-                BorrowerReference: Get(fields, "borrowerReference") ?? Get(fields, "borrower"),
-                FundAccountId: Get(fields, "fundAccountId"),
-                CashAccountId: Get(fields, "cashAccountId"),
-                StatementDate: ParseDate(Get(fields, "statementDate")) ?? request.StatementDate,
-                EffectiveDate: ParseDate(Get(fields, "effectiveDate")),
-                SettlementDate: ParseDate(Get(fields, "settlementDate")),
-                PrincipalOutstanding: ParseDecimal(Get(fields, "principalOutstanding")),
-                InterestAccruedUnpaid: ParseDecimal(Get(fields, "interestAccruedUnpaid")),
-                FeesAccruedUnpaid: ParseDecimal(Get(fields, "feesAccruedUnpaid")),
-                PenaltyAccruedUnpaid: ParseDecimal(Get(fields, "penaltyAccruedUnpaid")),
-                CommitmentAvailable: ParseDecimal(Get(fields, "commitmentAvailable")),
-                GrossAmount: ParseDecimal(Get(fields, "grossAmount")) ?? ParseDecimal(Get(fields, "amount")),
-                PrincipalAmount: ParseDecimal(Get(fields, "principalAmount")),
-                InterestAmount: ParseDecimal(Get(fields, "interestAmount")),
-                FeeAmount: ParseDecimal(Get(fields, "feeAmount")),
-                PenaltyAmount: ParseDecimal(Get(fields, "penaltyAmount")),
-                Currency: ParseCurrency(Get(fields, "currency")),
-                ExternalRef: Get(fields, "externalRef") ?? Get(fields, "paymentRef"),
-                RowHash: rowHash,
-                RawPayloadJson: rawJson,
-                SuggestedApplyMode: ParseApplyMode(Get(fields, "applyMode")),
-                Issues: []));
-        }
-
-        return rows;
-    }
-
-    private static ServicerStatementRowDto NormalizeRow(ServicerStatementImportRequestDto request, ServicerStatementRowDto row, int rowNumber)
-    {
-        var rawPayload = string.IsNullOrWhiteSpace(row.RawPayloadJson)
-            ? JsonSerializer.Serialize(row, JsonOptions)
-            : row.RawPayloadJson;
-        return row with
-        {
-            Kind = request.Kind == ServicerStatementKind.Mixed ? row.Kind : request.Kind,
-            RowNumber = row.RowNumber > 0 ? row.RowNumber : rowNumber,
-            RowId = string.IsNullOrWhiteSpace(row.RowId) ? rowNumber.ToString(CultureInfo.InvariantCulture) : row.RowId,
-            Status = row.Status == ServicerStatementRowStatus.Applied ? row.Status : ServicerStatementRowStatus.Mapped,
-            StatementDate = row.StatementDate ?? request.StatementDate,
-            FundAccountId = row.FundAccountId ?? request.FundAccountId,
-            CashAccountId = row.CashAccountId ?? request.CashAccountId,
-            RowHash = string.IsNullOrWhiteSpace(row.RowHash) ? ComputeHash(rawPayload) : row.RowHash,
-            RawPayloadJson = rawPayload,
-            Issues = row.Issues ?? []
-        };
     }
 
     private static ServicerStatementPreviewDto BuildPreview(Guid? batchId, ServicerStatementImportRequestDto request, string rawPayloadHash, IReadOnlyList<ServicerStatementRowDto> rows, IReadOnlyList<ServicerStatementValidationIssueDto> issues)
@@ -508,7 +399,8 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
                 row.PenaltyAmount,
                 row.Currency,
                 row.ExternalRef,
-                row.RawPayloadJson))
+                row.RawPayloadJson,
+                row.SourceEventId))
             .ToArray();
 
         return new CreateServicerReportBatchRequest(
@@ -523,25 +415,109 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             transactionLines);
     }
 
-    private static Guid? ResolveLoanId(ServicerStatementRowDto row, IReadOnlyDictionary<Guid, LoanContractDetailDto> contractByLoan, IReadOnlyDictionary<string, Guid> loanBySymbol, IReadOnlyDictionary<string, Guid> loanByBorrower, IReadOnlyDictionary<string, Guid> loanByFacility)
+    private enum LoanResolutionOutcome
     {
-        if (row.LoanId is Guid rowLoanId && contractByLoan.ContainsKey(rowLoanId))
+        Resolved,
+        Unmapped,
+        UnknownLoanId,
+        UnknownSecurityId,
+        Conflicting,
+        Ambiguous
+    }
+
+    private readonly record struct LoanResolution(LoanResolutionOutcome Outcome, Guid? LoanId, int CandidateCount, string? Detail);
+
+    private static void IndexLoanReference(Dictionary<string, HashSet<Guid>> index, string? reference, Guid loanId)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
         {
-            return rowLoanId;
+            return;
         }
-        if (!string.IsNullOrWhiteSpace(row.SecuritySymbol) && loanBySymbol.TryGetValue(row.SecuritySymbol, out var symbolLoanId))
+
+        var key = reference.Trim();
+        if (!index.TryGetValue(key, out var loans))
         {
-            return symbolLoanId;
+            index[key] = loans = [];
         }
-        if (!string.IsNullOrWhiteSpace(row.BorrowerReference) && loanByBorrower.TryGetValue(row.BorrowerReference, out var borrowerLoanId))
+
+        loans.Add(loanId);
+    }
+
+    /// <summary>
+    /// Identifies the loan a servicer row belongs to from every reference the row supplies.
+    /// <para>
+    /// A row resolves only when the references that match any loan agree on exactly one. A row
+    /// whose references name different loans, or whose only matching reference is shared by
+    /// several loans (a borrower with two facilities), is left unresolved so that no payment,
+    /// fee or penalty can be applied to a loan the servicer did not single out. A reference that
+    /// matches no loan says nothing either way, except an explicit loan or security id, which is never
+    /// replaced by a weaker reference.
+    /// </para>
+    /// </summary>
+    private static LoanResolution ResolveLoan(
+        ServicerStatementRowDto row,
+        IReadOnlyDictionary<Guid, LoanContractDetailDto> contractByLoan,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansBySecurityId,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansBySymbol,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansByBorrower,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansByFacility,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansByServicerNumber)
+    {
+        HashSet<Guid>? candidates = null;
+        var matched = new List<string>(4);
+
+        if (row.LoanId is Guid rowLoanId)
         {
-            return borrowerLoanId;
+            if (!contractByLoan.ContainsKey(rowLoanId))
+            {
+                return new LoanResolution(LoanResolutionOutcome.UnknownLoanId, null, 0, null);
+            }
+
+            candidates = [rowLoanId];
+            matched.Add("loan id");
         }
-        if (!string.IsNullOrWhiteSpace(row.ExternalLoanReference) && loanByFacility.TryGetValue(row.ExternalLoanReference, out var facilityLoanId))
+
+        var securityId = row.SecurityId?.ToString("D");
+        if (securityId is not null && !loansBySecurityId.ContainsKey(securityId))
         {
-            return facilityLoanId;
+            return new LoanResolution(LoanResolutionOutcome.UnknownSecurityId, null, 0, null);
         }
-        return null;
+
+        if (!Narrow(loansBySecurityId, securityId, "security id") ||
+            !Narrow(loansBySymbol, row.SecuritySymbol, "security symbol") ||
+            !Narrow(loansByBorrower, row.BorrowerReference, "borrower") ||
+            !Narrow(loansByFacility, row.ExternalLoanReference, "facility") ||
+            !Narrow(loansByServicerNumber, row.ServicerLoanNumber, "servicer loan number"))
+        {
+            return new LoanResolution(LoanResolutionOutcome.Conflicting, null, 0, string.Join(", ", matched));
+        }
+
+        if (candidates is null)
+        {
+            return new LoanResolution(LoanResolutionOutcome.Unmapped, null, 0, null);
+        }
+
+        return candidates.Count == 1
+            ? new LoanResolution(LoanResolutionOutcome.Resolved, candidates.Single(), 1, null)
+            : new LoanResolution(LoanResolutionOutcome.Ambiguous, null, candidates.Count, string.Join(", ", matched));
+
+        bool Narrow(IReadOnlyDictionary<string, HashSet<Guid>> index, string? reference, string label)
+        {
+            if (string.IsNullOrWhiteSpace(reference) || !index.TryGetValue(reference.Trim(), out var loans))
+            {
+                return true;
+            }
+
+            matched.Add(label);
+            if (candidates is null)
+            {
+                candidates = [.. loans];
+                return true;
+            }
+
+            candidates.IntersectWith(loans);
+            return candidates.Count > 0;
+        }
     }
 
     private static ServicerStatementApplyMode InferApplyMode(ServicerStatementRowDto row)
@@ -558,50 +534,4 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
 
     private static string ComputeHash(string value)
         => Sha256Digest.ComputeUtf8(value);
-
-    private static List<string> SplitCsvLine(string line)
-    {
-        var values = new List<string>();
-        var current = new StringBuilder();
-        var quoted = false;
-        for (var i = 0; i < line.Length; i++)
-        {
-            var ch = line[i];
-            if (ch == '"')
-            {
-                quoted = !quoted;
-                continue;
-            }
-            if (ch == ',' && !quoted)
-            {
-                values.Add(current.ToString());
-                current.Clear();
-                continue;
-            }
-            current.Append(ch);
-        }
-        values.Add(current.ToString());
-        return values;
-    }
-
-    private static string? Get(IReadOnlyDictionary<string, string> values, string key)
-        => values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
-
-    private static Guid? ParseGuid(string? value)
-        => Guid.TryParse(value, out var parsed) ? parsed : null;
-
-    private static decimal? ParseDecimal(string? value)
-        => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
-
-    private static DateOnly? ParseDate(string? value)
-        => DateOnly.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : null;
-
-    private static CurrencyCode? ParseCurrency(string? value)
-        => Enum.TryParse<CurrencyCode>(value, ignoreCase: true, out var parsed) ? parsed : null;
-
-    private static ServicerStatementKind ParseKind(string? value, ServicerStatementKind fallback)
-        => Enum.TryParse<ServicerStatementKind>(value, ignoreCase: true, out var parsed) ? parsed : fallback;
-
-    private static ServicerStatementApplyMode? ParseApplyMode(string? value)
-        => Enum.TryParse<ServicerStatementApplyMode>(value, ignoreCase: true, out var parsed) ? parsed : null;
 }

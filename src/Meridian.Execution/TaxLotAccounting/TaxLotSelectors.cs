@@ -1,5 +1,7 @@
 using Meridian.Execution.Sdk;
 using Meridian.Ledger;
+using LotReliefOrder = Meridian.FSharp.Ledger.LotReliefOrder;
+using LotReliefOrdering = Meridian.FSharp.Ledger.LotReliefOrdering;
 
 namespace Meridian.Execution.TaxLotAccounting;
 
@@ -11,17 +13,17 @@ public static class TaxLotSelectors
     /// <summary>Returns a FIFO selector (oldest lots relieved first).</summary>
     public static ITaxLotSelector Fifo() => new OrderedLotSelector(
         TaxLotAccountingMethod.Fifo,
-        lots => lots.OrderBy(l => l.OpenedAt));
+        LotReliefOrder.Fifo);
 
     /// <summary>Returns a LIFO selector (most recent lots relieved first).</summary>
     public static ITaxLotSelector Lifo() => new OrderedLotSelector(
         TaxLotAccountingMethod.Lifo,
-        lots => lots.OrderByDescending(l => l.OpenedAt));
+        LotReliefOrder.Lifo);
 
     /// <summary>Returns a HIFO selector (highest cost-basis lots relieved first).</summary>
     public static ITaxLotSelector Hifo() => new OrderedLotSelector(
         TaxLotAccountingMethod.Hifo,
-        lots => lots.OrderByDescending(l => l.CostBasis));
+        LotReliefOrder.Hifo);
 
     /// <summary>
     /// Returns a specific-lot selector that relieves exactly the lots identified by
@@ -36,14 +38,14 @@ public static class TaxLotSelectors
 
     private sealed class OrderedLotSelector(
         TaxLotAccountingMethod method,
-        Func<IReadOnlyList<TaxLot>, IOrderedEnumerable<TaxLot>> orderFunc)
+        LotReliefOrder order)
         : ITaxLotSelector
     {
         public TaxLotAccountingMethod Method => method;
 
         public TaxLotReliefResult Relieve(
             IReadOnlyList<TaxLot> openLots,
-            long quantityToClose,
+            decimal quantityToClose,
             decimal closePrice)
         {
             ArgumentNullException.ThrowIfNull(openLots);
@@ -55,7 +57,8 @@ public static class TaxLotSelectors
                 throw new InvalidOperationException(
                     $"Cannot close {quantityToClose} shares; only {totalOpen} open.");
 
-            var ordered = orderFunc(openLots).ToList();
+            var ordered = LotReliefOrdering.ByOpeningTime(
+                openLots, order, static l => l.OpenedAt, static l => l.CostBasis).ToList();
             var consumption = LotConsumption.Consume(
                 ordered, quantityToClose, static lot => lot.AbsoluteQuantity);
 
@@ -69,7 +72,7 @@ public static class TaxLotSelectors
                     && consumption.Slices[sliceIndex].Lot.LotId == lot.LotId)
                 {
                     var slice = consumption.Slices[sliceIndex++];
-                    var take = (long)slice.Quantity;
+                    var take = slice.Quantity;
                     relieved.Add(new RelievedLot(lot, take, closePrice));
                     if (!slice.ClosesLot)
                         remaining.Add(lot.WithReducedQuantity(take));
@@ -90,7 +93,7 @@ public static class TaxLotSelectors
 
         public TaxLotReliefResult Relieve(
             IReadOnlyList<TaxLot> openLots,
-            long quantityToClose,
+            decimal quantityToClose,
             decimal closePrice)
         {
             ArgumentNullException.ThrowIfNull(openLots);
@@ -113,7 +116,7 @@ public static class TaxLotSelectors
             var remaining = openLots.ToDictionary(l => l.LotId);
             foreach (var slice in consumption.Slices)
             {
-                var take = (long)slice.Quantity;
+                var take = slice.Quantity;
                 relieved.Add(new RelievedLot(slice.Lot, take, closePrice));
 
                 if (slice.ClosesLot)

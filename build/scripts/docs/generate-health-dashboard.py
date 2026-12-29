@@ -18,15 +18,34 @@ Metrics computed:
   - Average documentation file size (in lines)
   - Overall health score (0-100)
 
+Tracked versus detail output:
+  ``--json-output`` (and the Markdown rendered from it) is committed under
+  ``docs/status/`` as the reviewed health-score baseline.  It carries only the
+  health score, its rating and whole-percent ratios per score component.  It
+  deliberately omits absolute counts (files, lines, orphans, files without
+  headings, stale files, TODO markers), file lists and per-file entries: every
+  PR that added or removed a Markdown file changed those, so after each merge
+  to ``main`` every other open docs-touching PR conflicted on the dashboard.
+  A ratio moves by well under one percentage point when one file is added, so
+  parallel PRs normally leave the tracked outputs byte-identical.  Each ratio
+  sits in its own JSON object, separated by unchanged lines, so two PRs that
+  move different ratios still merge cleanly.  ``check-doc-health-delta.py``
+  compares ``health_score`` against ``HEAD~1``; that is what the baseline is
+  for.  Absolute counts, file lists and line counts are printed by
+  ``--summary`` and written to the optional untracked
+  ``--details-json-output`` path (CI writes it under ``artifacts/``).
+
 Usage:
-    python3 generate-health-dashboard.py --output docs/generated/doc-health-dashboard.md
+    python3 generate-health-dashboard.py --output docs/generated/doc-health-dashboard.md --json-output health.json
     python3 generate-health-dashboard.py --json-output health.json --summary
     python3 generate-health-dashboard.py --root /path/to/repo --output report.md --json-output report.json
+    python3 generate-health-dashboard.py --details-json-output artifacts/docs/doc-health-details.json
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -54,6 +73,9 @@ EXCLUDE_DIRS: frozenset[str] = frozenset(
 )
 EXCLUDE_REL_PREFIXES: tuple[str, ...] = (
     "docs/status/",
+    # Scheduled-task ledgers live on a long-lived side branch; counting them
+    # would make the reviewed dashboard stale whenever a ledger file is added.
+    "ledger/",
 )
 REPOSITORY_DISPLAY_ROOT = "."
 
@@ -72,6 +94,19 @@ _MD_LINK_PATTERN: re.Pattern[str] = re.compile(
 
 # Headings: lines starting with one or more '#'.
 _HEADING_PATTERN: re.Pattern[str] = re.compile(r"^\s*#{1,6}\s+\S")
+
+# Average file size, in lines, that earns the full size component of the score.
+SIZE_TARGET_LINES: int = 20
+
+# Score components: (key, weight in points, description). The order is the
+# rendering order in both the tracked JSON and the Markdown.
+SCORE_COMPONENTS: tuple[tuple[str, int, str], ...] = (
+    ("orphans", 30, "Fewer orphaned files is better"),
+    ("headings", 25, "All files should have at least one heading"),
+    ("freshness", 20, f"Files updated within the last {STALE_THRESHOLD_DAYS} days"),
+    ("todo_density", 15, "Lower density of TODO/FIXME markers"),
+    ("average_size", 10, f"Files averaging at least {SIZE_TARGET_LINES} lines"),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -115,10 +150,26 @@ class HealthMetrics:
     root_dir: str = ""
 
     def to_dict(self) -> dict:
-        """Serialise to a plain dictionary (JSON-friendly)."""
+        """Serialise every metric, including absolute counts, file lists and line counts."""
         data = asdict(self)
         # ``all_files`` already serialises via ``asdict``.
         return data
+
+    def to_tracked_dict(self) -> dict:
+        """Serialise the merge-stable payload committed under ``docs/status/``.
+
+        Only the score, its rating and whole-percent ratios are kept; see the
+        module docstring. Each component is its own JSON object, so a change to
+        one ratio is separated from a change to another by unchanged lines and
+        Git merges the two cleanly.
+        """
+        return {
+            "health_score": self.health_score,
+            "rating": _score_label(self.health_score),
+            "components": _component_measures(self),
+            "scan_time": self.scan_time,
+            "root_dir": self.root_dir,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -186,12 +237,50 @@ def _repo_relative_path(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+@functools.lru_cache(maxsize=None)
+def _ci_outputs(root: Path) -> tuple[frozenset[str], tuple[str, ...]]:
+    """CI-built outputs (``delivery`` in the generation policy) are not committed docs.
+
+    Whether one exists depends on whether generation ran locally, so scoring it would
+    make this reviewed baseline depend on the checkout rather than the commit.
+    """
+    policy = root / "build/scripts/maintained-generation-outputs.json"
+    if not policy.is_file():
+        return frozenset(), ()
+    config = json.loads(policy.read_text(encoding="utf-8")).get("delivery", {})
+    return frozenset(config.get("ci_files", [])), tuple(config.get("ci_trees", []))
+
+
 def _is_excluded_rel_path(path: Path, root: Path) -> bool:
     try:
         rel_path = _repo_relative_path(path, root)
     except ValueError:
         return False
-    return rel_path.startswith(EXCLUDE_REL_PREFIXES)
+    if rel_path.startswith(EXCLUDE_REL_PREFIXES):
+        return True
+    ci_files, ci_trees = _ci_outputs(root.resolve())
+    return rel_path in ci_files or any(rel_path == tree or rel_path.startswith(tree + "/") for tree in ci_trees)
+
+
+def _whole_percent(part: int, whole: int) -> int:
+    return round(part * 100 / whole) if whole else 0
+
+
+def _component_measures(metrics: HealthMetrics) -> dict:
+    """Return per-component ratios that stay stable when one file is added or removed."""
+    total = metrics.total_files
+    todo_per_1000 = round(metrics.todo_count * 1000 / metrics.total_lines) if metrics.total_lines else 0
+    measures = {
+        "orphans": {"orphaned_percent": _whole_percent(metrics.orphaned_count, total)},
+        "headings": {"without_heading_percent": _whole_percent(metrics.no_heading_count, total)},
+        "freshness": {"stale_percent": _whole_percent(metrics.stale_count, total)},
+        "todo_density": {"markers_per_1000_lines": todo_per_1000},
+        "average_size": {"meets_size_target": metrics.average_lines >= SIZE_TARGET_LINES},
+    }
+    return {
+        key: {"weight_points": weight, **measures[key]}
+        for key, weight, _ in SCORE_COMPONENTS
+    }
 
 
 def _display_path(path: str) -> str:
@@ -339,10 +428,10 @@ def compute_health_score(metrics: HealthMetrics) -> int:
         todo_score = 15.0
 
     # Average size bonus.
-    if metrics.average_lines >= 20:
+    if metrics.average_lines >= SIZE_TARGET_LINES:
         size_score = 10.0
     elif metrics.average_lines > 0:
-        size_score = (metrics.average_lines / 20) * 10
+        size_score = (metrics.average_lines / SIZE_TARGET_LINES) * 10
     else:
         size_score = 0.0
 
@@ -350,27 +439,53 @@ def compute_health_score(metrics: HealthMetrics) -> int:
     return max(0, min(100, round(raw)))
 
 
+def _git_visible_files(root: Path) -> Optional[list[Path]]:
+    """Tracked files plus new files Git does not ignore, or *None* outside a Git checkout.
+
+    Ignored files must not count. A local schema-control run leaves dozens of generated pages under
+    ``build/schema-control/``; counting them changed the committed percentages, so the same source
+    gave a different dashboard on each machine and unrelated pull requests conflicted on it.
+    """
+    try:
+        # The list is read for the whole checkout only when root is its top level; a nested root
+        # (a fixture or an exported tree inside a checkout) is walked instead.
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root, capture_output=True,
+                             timeout=30, check=False)
+        checkout = top.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n")
+        if top.returncode != 0 or "\0" in checkout or Path(checkout).resolve() != root:
+            return None
+        listing = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
+            cwd=root, capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if listing.returncode != 0:
+        return None
+    names = {name for name in listing.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
+    return [root / name for name in names if (root / name).is_file()]
+
+
+def _markdown_files(root: Path) -> list[Path]:
+    """Markdown files the dashboard counts, in a stable order."""
+    root = root.resolve()
+    found = _git_visible_files(root)
+    if found is None:
+        found = []
+        for current, dirs, files in os.walk(root):
+            dirs[:] = [directory for directory in dirs if directory not in EXCLUDE_DIRS]
+            found.extend(Path(current) / name for name in files if name.endswith(".md"))
+    kept = [path for path in found
+            if not EXCLUDE_DIRS.intersection(path.relative_to(root).parts[:-1])
+            and not _is_excluded_rel_path(path, root)]
+    return sorted(kept, key=lambda path: _repo_relative_path(path, root).casefold())
+
+
 def analyse(root: Path) -> HealthMetrics:
     """Run full documentation health analysis rooted at *root*."""
     root = root.resolve()
     now = datetime.fromisoformat(current_utc_timestamp())
 
-    # Discover all Markdown files while pruning excluded directories before descent.
-    md_files: list[Path] = []
-    for current, dirs, files in os.walk(root):
-        dirs[:] = sorted(
-            (directory for directory in dirs if directory not in EXCLUDE_DIRS),
-            key=str.casefold,
-        )
-        current_path = Path(current)
-        for file_name in sorted(files, key=str.casefold):
-            if not file_name.endswith(".md"):
-                continue
-            md_path = current_path / file_name
-            if _is_excluded_rel_path(md_path, root):
-                continue
-            md_files.append(md_path)
-    md_files.sort(key=lambda path: _repo_relative_path(path, root).casefold())
+    md_files = _markdown_files(root)
 
     # Per-file analysis.
     file_infos: list[FileInfo] = []
@@ -439,124 +554,76 @@ def _score_label(score: int) -> str:
     return "Critical"
 
 
-def _render_markdown_body_from_payload(payload: dict) -> str:  # noqa: C901
-    metrics = HealthMetrics(
-        **{k: v for k, v in payload.items() if k in {"total_files","total_lines","orphaned_count","no_heading_count","stale_count","todo_count","average_lines","health_score","orphaned_files","no_heading_files","stale_files","scan_time","root_dir"}},
-        all_files=[FileInfo(**item) for item in payload.get("all_files", [])],
-    )
+def _component_cells(key: str, measure: dict) -> tuple[str, str]:
+    """Return the (measure, value) Markdown cells for a tracked score component."""
+    if key == "orphans":
+        return "Orphaned files", f"{measure.get('orphaned_percent', 0)}%"
+    if key == "headings":
+        return "Files without headings", f"{measure.get('without_heading_percent', 0)}%"
+    if key == "freshness":
+        return f"Stale files (>{STALE_THRESHOLD_DAYS} days)", f"{measure.get('stale_percent', 0)}%"
+    if key == "todo_density":
+        return "TODO/FIXME markers per 1,000 lines", str(measure.get("markers_per_1000_lines", 0))
+    if key == "average_size":
+        met = "yes" if measure.get("meets_size_target") else "no"
+        return f"Average file size at least {SIZE_TARGET_LINES} lines", met
+    return key, ""
+
+
+def _render_markdown_body_from_payload(payload: dict) -> str:
+    # Render only tracked fields; the Markdown is committed alongside the tracked JSON.
+    score = int(payload.get("health_score", 0))
+    rating = payload.get("rating") or _score_label(score)
+    scan_time = str(payload.get("scan_time", ""))
+    components = payload.get("components", {})
     lines: list[str] = []
 
     lines.append("# Documentation Health Dashboard")
     lines.append("")
     lines.append("> Auto-generated documentation health report. Do not edit manually.")
-    lines.append(f"> Last updated: {metrics.scan_time}")
+    lines.append(f"> Last updated: {scan_time}")
     lines.append("")
 
     # Overall score
     lines.append("## Overall Health Score")
     lines.append("")
     lines.append("```text")
-    lines.append(f"  {_ascii_bar(metrics.health_score)}")
-    lines.append(f"  Rating: {_score_label(metrics.health_score)}")
+    lines.append(f"  {_ascii_bar(score)}")
+    lines.append(f"  Rating: {rating}")
     lines.append("```")
     lines.append("")
 
-    # Summary table
-    lines.append("## Summary")
+    # Score breakdown. Each component is its own block, separated by unchanged
+    # lines, so two branches that move different ratios still merge cleanly.
+    lines.append("## Score Breakdown")
     lines.append("")
-    lines.append("| Metric | Value |")
-    lines.append("| -------- | ------- |")
-    lines.append(f"| Total documentation files | {metrics.total_files} |")
-    lines.append(f"| Total lines | {metrics.total_lines:,} |")
-    lines.append(f"| Average file size (lines) | {metrics.average_lines} |")
-    lines.append(f"| Orphaned files | {metrics.orphaned_count} |")
-    lines.append(f"| Files without headings | {metrics.no_heading_count} |")
+    for key, weight, description in SCORE_COMPONENTS:
+        measure, value = _component_cells(key, components.get(key, {}))
+        lines.append(f"### {measure}")
+        lines.append("")
+        lines.append(f"- Value: **{value}**")
+        lines.append(f"- Weight: {weight} pts. {description}.")
+        lines.append("")
+
+    lines.append("## Absolute Counts and File Lists")
+    lines.append("")
     lines.append(
-        f"| Stale files (>{STALE_THRESHOLD_DAYS} days) | {metrics.stale_count} |"
+        "This committed baseline reports the score and whole-percent ratios only. Absolute counts"
     )
-    lines.append(f"| TODO/FIXME markers | {metrics.todo_count} |")
-    lines.append(f"| **Health score** | **{metrics.health_score}/100** |")
-    lines.append("")
-
-    # Score breakdown
-    lines.append("### Score Breakdown")
-    lines.append("")
-    lines.append("| Component | Weight | Description |")
-    lines.append("| ----------- | -------- | ------------- |")
-    lines.append("| Orphan ratio | 30 pts | Fewer orphaned files is better |")
-    lines.append("| Heading coverage | 25 pts | All files should have at least one heading |")
-    lines.append("| Freshness | 20 pts | Files updated within the last 90 days |")
-    lines.append("| TODO density | 15 pts | Lower density of TODO/FIXME markers |")
-    lines.append("| Average size | 10 pts | Files averaging at least 20 lines |")
-    lines.append("")
-
-    # Top priorities
-    lines.append("## Top Priorities for Improvement")
-    lines.append("")
-
-    has_priorities = False
-
-    if metrics.no_heading_files:
-        has_priorities = True
-        lines.append("### Files Without Headings")
-        lines.append("")
-        lines.append(
-            "These files lack a Markdown heading, making them harder to navigate:"
-        )
-        lines.append("")
-        for f in sorted(_display_path(f) for f in metrics.no_heading_files)[:15]:
-            lines.append(f"- `{f}`")
-        if len(metrics.no_heading_files) > 15:
-            remaining = len(metrics.no_heading_files) - 15
-            lines.append(f"- ... and {remaining} more")
-        lines.append("")
-
-    if metrics.orphaned_files:
-        has_priorities = True
-        lines.append("### Orphaned Documentation")
-        lines.append("")
-        lines.append(
-            "These files are not linked from any other Markdown file in the repository:"
-        )
-        lines.append("")
-        for f in sorted(_display_path(f) for f in metrics.orphaned_files)[:20]:
-            lines.append(f"- `{f}`")
-        if len(metrics.orphaned_files) > 20:
-            remaining = len(metrics.orphaned_files) - 20
-            lines.append(f"- ... and {remaining} more")
-        lines.append("")
-
-    if metrics.stale_files:
-        has_priorities = True
-        lines.append("### Stale Documentation")
-        lines.append("")
-        lines.append(
-            f"These files have not been updated in over {STALE_THRESHOLD_DAYS} days:"
-        )
-        lines.append("")
-        for f in sorted(_display_path(f) for f in metrics.stale_files)[:20]:
-            lines.append(f"- `{f}`")
-        if len(metrics.stale_files) > 20:
-            remaining = len(metrics.stale_files) - 20
-            lines.append(f"- ... and {remaining} more")
-        lines.append("")
-
-    if not has_priorities:
-        lines.append("No immediate issues found. Documentation is in good shape!")
-        lines.append("")
-
-    # Trend placeholder
-    lines.append("## Trend")
-    lines.append("")
     lines.append(
-        "<!-- Trend data will be appended by CI when historical snapshots are available. -->"
+        "(files, lines, orphans, files without headings, stale files, TODO markers) and the file"
     )
-    lines.append("")
-    lines.append("| Date | Score | Files | Orphans | Stale |")
-    lines.append("| ------ | ------- | ------- | --------- | ------- |")
     lines.append(
-        f"| {metrics.scan_time[:10]} | {metrics.health_score} "
-        f"| {metrics.total_files} | {metrics.orphaned_count} | {metrics.stale_count} |"
+        "lists change whenever a pull request adds or removes a Markdown file, so tracking them made"
+    )
+    lines.append(
+        "parallel pull requests conflict here. They still feed the score. Run the generator with"
+    )
+    lines.append(
+        "`--summary` to print the counts, or with `--details-json-output` to write the counts and"
+    )
+    lines.append(
+        "file lists to an untracked path. CI writes `artifacts/docs/doc-health-details.json`."
     )
     lines.append("")
 
@@ -583,6 +650,7 @@ def generate_summary(metrics: HealthMetrics) -> str:
         f"Documentation Health: **{metrics.health_score}/100** "
         f"({_score_label(metrics.health_score)}) | "
         f"{metrics.total_files} files, "
+        f"{metrics.total_lines} lines, "
         f"{metrics.orphaned_count} orphaned, "
         f"{metrics.no_heading_count} missing headings, "
         f"{metrics.stale_count} stale, "
@@ -605,8 +673,9 @@ def _build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
-            "  %(prog)s --output docs/generated/doc-health-dashboard.md\n"
+            "  %(prog)s --output docs/generated/doc-health-dashboard.md --json-output health.json\n"
             "  %(prog)s --json-output health.json --summary\n"
+            "  %(prog)s --details-json-output artifacts/docs/doc-health-details.json\n"
             "  %(prog)s --root /path/to/repo --output report.md --json-output report.json\n"
         ),
     )
@@ -622,7 +691,23 @@ def _build_parser() -> argparse.ArgumentParser:
         "-j",
         type=Path,
         default=None,
-        help="Path for the JSON metrics output.",
+        help=(
+            "Path for the tracked, merge-stable JSON payload: score, rating and whole-percent "
+            "ratios only. Absolute counts and file lists are omitted; see --details-json-output."
+        ),
+    )
+    parser.add_argument(
+        "--details-json-output",
+        "--volatile-json-output",
+        dest="details_json_output",
+        type=Path,
+        default=None,
+        help=(
+            "Optional path for the full JSON payload: absolute counts, file lists and per-file "
+            "metadata including line counts. Use an untracked location such as artifacts/; these "
+            "values change whenever a Markdown file is added, removed or edited. "
+            "--volatile-json-output is an older spelling of this option."
+        ),
     )
     parser.add_argument(
         "--root",
@@ -662,26 +747,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:  # noqa: C901
         print("Error: --output requires --json-output so markdown is rendered from canonical JSON.", file=sys.stderr)
         return 1
 
-    has_markdown = False
-    for current, dirs, files in os.walk(root):
-        dirs[:] = sorted(
-            (directory for directory in dirs if directory not in EXCLUDE_DIRS),
-            key=str.casefold,
-        )
-        current_path = Path(current)
-        if any(
-            file_name.endswith(".md")
-            and not _is_excluded_rel_path(current_path / file_name, root)
-            for file_name in sorted(files, key=str.casefold)
-        ):
-            has_markdown = True
-            break
-
-    if not has_markdown:
+    if not _markdown_files(root):
         print("Error: missing required markdown evidence input (*.md files).", file=sys.stderr)
         return 1
 
-    payload = metrics.to_dict()
+    payload = metrics.to_tracked_dict()
 
     if args.json_output is not None:
         try:
@@ -689,6 +759,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:  # noqa: C901
             print(f"JSON metrics written to {args.json_output}")
         except OSError as exc:
             print(f"Error writing JSON output: {exc}", file=sys.stderr)
+            return 1
+
+    if args.details_json_output is not None:
+        try:
+            write_canonical_json(metrics.to_dict(), args.details_json_output)
+            print(f"Detail JSON metrics written to {args.details_json_output}")
+        except OSError as exc:
+            print(f"Error writing detail JSON output: {exc}", file=sys.stderr)
             return 1
 
     if args.output is not None:
@@ -706,7 +784,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:  # noqa: C901
         print(generate_summary(metrics))
 
     # If no output flags at all, print summary as a courtesy.
-    if args.output is None and args.json_output is None and not args.summary:
+    if (
+        args.output is None
+        and args.json_output is None
+        and args.details_json_output is None
+        and not args.summary
+    ):
         print(generate_summary(metrics))
 
     return 0

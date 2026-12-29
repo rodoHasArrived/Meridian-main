@@ -6,13 +6,14 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.AccountingClose;
 using Meridian.FinancialOperations.OperationsContinuity;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Contracts.Tenancy;
 using Meridian.Ui.Shared.Services;
 using Meridian.Storage.Ledger;
 using Meridian.Ledger;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -20,30 +21,95 @@ public sealed partial class WorkstationEndpointsTests
 {
     private static void RegisterRetainedReportBook(IServiceCollection services, Guid bookId, Guid accountId)
     {
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        books.Setup(service => service.GetBookAsync(bookId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerBookDto(bookId, "test-fund-profile", accountId,
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(bookId, Arg.Any<CancellationToken>())
+            .Returns(new LedgerBookDto(bookId, "test-fund-profile", accountId,
                 FundStructureNodeKindDto.Account, "Primary", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-        books.Setup(service => service.ListPeriodsAsync(It.IsAny<LedgerPeriodQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new LedgerPeriodDto(Guid.NewGuid(), bookId, 2026, 5, "2026-05",
+        books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>())
+            .Returns([new LedgerPeriodDto(Guid.NewGuid(), bookId, 2026, 5, "2026-05",
                 new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), LedgerPeriodStatusDto.Open,
                 DateTimeOffset.UtcNow, null, 1)]);
-        services.AddSingleton(books.Object);
+        services.AddSingleton(books);
     }
 
-    private static async Task<string> RetainPreCloseReportAsync(IServiceProvider services, Guid bookId)
+    private static async Task<string> RetainPreCloseReportAsync(IServiceProvider services, Guid bookId,
+        string period = "2026-05", LedgerDimensionSetDto? dimensions = null)
     {
         var package = await services.GetRequiredService<IAccountingReportPackageService>().BuildPackageAsync(
-            new AccountingReportPackageRequestDto("test-fund-profile", "2026-05", "report-preparer",
+            new AccountingReportPackageRequestDto("test-fund-profile", period, "report-preparer", Dimensions: dimensions,
+                BeginningCapital: 0m, Contributions: 0m, Distributions: 0m, RealizedGainLoss: 0m, Nav: 0m, Currency: "USD",
                 LedgerBookId: bookId, TenantId: "tenant-test", CompanyId: "tenant-test", EvidenceLinks:
                 [
-                    $"evidence:ledger:trial-balance:2026-05:book:{bookId:D}",
-                    $"evidence:reconciliation:gl-tie-out:2026-05:book:{bookId:D}",
-                    $"evidence:report-render:financial-statements:2026-05:book:{bookId:D}",
-                    $"evidence:nav:support-package:2026-05:book:{bookId:D}"
+                    $"evidence:ledger:trial-balance:{period}:book:{bookId:D}",
+                    $"evidence:reconciliation:gl-tie-out:{period}:book:{bookId:D}",
+                    $"evidence:report-render:financial-statements:{period}:book:{bookId:D}",
+                    $"evidence:nav:support-package:{period}:book:{bookId:D}"
                 ]));
         package.Certification.State.Should().Be(AccountingCertificationStateDto.ReadyForReview);
         return package.FinancialStatements.PackageId;
+    }
+
+    [Fact]
+    public async Task ReportAuthority_UsesWholeSharedBookAndUniqueCanonicalPeriodForLegacyWorkflow()
+    {
+        var bookId = Guid.NewGuid();
+        var account = new AccountSummaryDto(Guid.NewGuid(), default, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), "A", "First", "USD", "Custodian", true, DateTimeOffset.UnixEpoch,
+            null, null, null, null, null);
+        var other = account with { AccountId = Guid.NewGuid(), AccountCode = "B" };
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterOperationsContinuityServices(services);
+            RegisterRetainedReportBook(services, bookId, account.AccountId);
+        });
+        var services = app.Services;
+        var workflow = (await services.GetRequiredService<IOperationsContinuityWorkflowService>().StartWorkflowAsync(
+            new OperationsStartWorkflowRequestDto(account.AccountId, "2026-05", null, "custodian", "ops-user",
+                LedgerBookId: bookId))).Workflow!;
+        var books = services.GetRequiredService<ILedgerBookService>();
+        var book = (await books.GetBookAsync(bookId))!;
+        books.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(book with
+        {
+            FundStructureNodeId = account.EntityId!.Value,
+            FundStructureNodeKind = FundStructureNodeKindDto.Entity
+        });
+        var period = (await books.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: bookId))).Single();
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.ListAccountsAsync(null, null, null, Arg.Any<CancellationToken>()).Returns([account, other]);
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<LedgerJournalEntryRecord>());
+        OperationsReportPackAuthority? authority = null;
+        var subjects = new CloseReadinessSubjectSource(books, accounts, () => authority);
+        authority = new OperationsReportPackAuthority(services.GetRequiredService<IAccountingReportPackageService>(),
+            books, services.GetRequiredService<IFundProfileTenancyRegistry>(), journals, subjects);
+        var wholeBook = await RetainPreCloseReportAsync(services, bookId, period.PeriodId.ToString("D"));
+        var reviewed = await authority.ResolveAsync(workflow, wholeBook, "tenant-test", "tenant-test");
+        reviewed.IsReady.Should().BeTrue();
+        var member = workflow with { ReportPackReadiness = reviewed };
+        (await subjects.GetReportRevisionAsync(member, "tenant-test", "tenant-test", default))
+            .Should().StartWith("accounting-report-package-revision:");
+        (await new CloseReadinessSubjectSource(books, accounts)
+            .GetReportRevisionAsync(member, "tenant-test", "tenant-test", default)).Should().BeNull();
+
+        // A rebuild with the same package ID must not transfer the prior member's approval.
+        (await RetainPreCloseReportAsync(services, bookId, period.PeriodId.ToString("D"))).Should().Be(wholeBook);
+        (await subjects.GetReportRevisionAsync(member, "tenant-test", "tenant-test", default)).Should().BeNull();
+        var refreshed = await authority.ResolveAsync(workflow, wholeBook, "tenant-test", "tenant-test");
+        (await subjects.GetReportRevisionAsync(member with { ReportPackReadiness = refreshed },
+            "tenant-test", "tenant-test", default)).Should().NotBeNullOrEmpty();
+        foreach (var filter in new[] { new LedgerDimensionSetDto(AccountId: account.AccountId.ToString("D")),
+            new LedgerDimensionSetDto(StrategyId: "one-desk") })
+        {
+            var partial = await RetainPreCloseReportAsync(services, bookId, workflow.PeriodId, filter);
+            (await authority.ResolveAsync(workflow, partial, "tenant-test", "tenant-test")).IsReady.Should().BeFalse();
+        }
+        accounts.ListAccountsAsync(null, null, null, Arg.Any<CancellationToken>()).Returns([other]);
+        (await authority.ResolveAsync(workflow, wholeBook, "tenant-test", "tenant-test")).IsReady.Should().BeFalse();
+        accounts.ListAccountsAsync(null, null, null, Arg.Any<CancellationToken>()).Returns([account, other]);
+        books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>())
+            .Returns([period, period with { PeriodId = Guid.NewGuid() }]);
+        (await authority.ResolveAsync(workflow, wholeBook, "tenant-test", "tenant-test")).IsReady.Should().BeFalse();
     }
 
     [Fact]
@@ -130,13 +196,13 @@ public sealed partial class WorkstationEndpointsTests
         var books = app.Services.GetRequiredService<ILedgerBookService>();
         var periodId = (await books.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: bookId))).Single().PeriodId;
         IReadOnlyList<LedgerJournalEntryRecord> records = [];
-        var journals = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        journals.Setup(store => store.QueryAsync(It.Is<LedgerJournalEntryQuery>(query =>
-                query.LedgerBookId == bookId && query.PeriodId == periodId), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => records);
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query =>
+                query.LedgerBookId == bookId && query.PeriodId == periodId), Arg.Any<CancellationToken>())
+            .Returns(_ => records);
         var authority = new OperationsReportPackAuthority(
             app.Services.GetRequiredService<IAccountingReportPackageService>(), books,
-            app.Services.GetRequiredService<IFundProfileTenancyRegistry>(), journals.Object);
+            app.Services.GetRequiredService<IFundProfileTenancyRegistry>(), journals);
         var packageId = await RetainPreCloseReportAsync(app.Services, bookId);
         var reviewed = await authority.ResolveAsync(workflow, packageId, "tenant-test", "tenant-test");
         reviewed.IsReady.Should().BeTrue();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.AccountingClose;
@@ -10,7 +11,7 @@ namespace Meridian.FinancialOperations.OperationsContinuity;
 /// Assembles financial operations workflow, close-input, and output-evidence views for the command
 /// center.
 /// </summary>
-public sealed partial class FinancialOperationsCommandCenterReadService : IFinancialOperationsCommandCenterReadService
+public sealed partial class FinancialOperationsCommandCenterReadService : IFinancialOperationsCommandCenterReadService, IFinancialCloseEvidenceVerifier
 {
     private static readonly IReadOnlyList<OperationsGateKeyDto> CoreFlowGateOrder =
     [
@@ -26,7 +27,12 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
     private readonly IPrivateCapitalCloseCockpitService? _privateCapitalCloseCockpitService;
     private readonly ILedgerBookService? _ledgerBookService;
     private readonly IAccountingCloseManagementService? _closeManagementService;
+    private readonly IFinancialCloseContributor[] _financialChecks;
+    private readonly ISourceCoverageReader? _coverage;
     private readonly ICloseReadinessSubjectSource? _closeSubjectSource;
+    private readonly IIntercompanyCloseAdvisorySource? _intercompanyAdvisories;
+    private readonly Func<IBookOfRecordGuard?>? _bookOfRecordGuardFactory;
+    private readonly IIntercompanyConfirmationCloseGate? _confirmationCloseGate;
 
     public FinancialOperationsCommandCenterReadService(
         IOperationsContinuityWorkflowService workflowService,
@@ -34,7 +40,12 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
         IPrivateCapitalCloseCockpitService? privateCapitalCloseCockpitService = null,
         ILedgerBookService? ledgerBookService = null,
         IAccountingCloseManagementService? closeManagementService = null,
-        ICloseReadinessSubjectSource? closeSubjectSource = null)
+        ICloseReadinessSubjectSource? closeSubjectSource = null,
+        IIntercompanyCloseAdvisorySource? intercompanyAdvisories = null,
+        Func<IBookOfRecordGuard?>? bookOfRecordGuardFactory = null,
+        IIntercompanyConfirmationCloseGate? confirmationCloseGate = null,
+        ISourceCoverageReader? coverage = null,
+        IEnumerable<IFinancialCloseContributor>? financialChecks = null)
     {
         _workflowService = workflowService ?? throw new ArgumentNullException(nameof(workflowService));
         _closeCalendarService = closeCalendarService;
@@ -42,6 +53,14 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
         _ledgerBookService = ledgerBookService;
         _closeManagementService = closeManagementService;
         _closeSubjectSource = closeSubjectSource;
+        _intercompanyAdvisories = intercompanyAdvisories;
+        _bookOfRecordGuardFactory = bookOfRecordGuardFactory;
+        _confirmationCloseGate = confirmationCloseGate;
+        _coverage = coverage;
+        _financialChecks = (financialChecks ?? []).OrderBy(c => c.ContributorId, StringComparer.Ordinal).ToArray();
+        if (_financialChecks.Any(c => string.IsNullOrWhiteSpace(c.ContributorId) || string.IsNullOrWhiteSpace(c.Owner))
+            || _financialChecks.Select(c => c.ContributorId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != _financialChecks.Length)
+            throw new ArgumentException("Financial controls require a unique identity and owner.", nameof(financialChecks));
     }
 
     public async Task<FinancialOperationsCommandCenterDto> GetCommandCenterAsync(
@@ -87,6 +106,27 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
         var blockedCount = orderedRows.Count(static row => row.IsBlocked);
         var reviewCount = orderedRows.Length - blockedCount;
         var projection = inputs.Projection.Build(orderedRows);
+        if (_intercompanyAdvisories is not null)
+        {
+            try
+            {
+                projection = projection with
+                {
+                    IntercompanyAdvisories = await _intercompanyAdvisories.GetAsync(
+                    projection.Scope, tenantId, companyId, ct).ConfigureAwait(false)
+                };
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception)
+            {
+                projection = projection with
+                {
+                    IntercompanyAdvisories = new(
+                    DateOnly.FromDateTime(DateTime.UtcNow), 30, DateTimeOffset.UtcNow, "Unavailable", false, "", [],
+                    [new("IntercompanyMonitorUnavailable", "Warning", "Intercompany advisory monitoring is unavailable.")], null, [])
+                };
+            }
+        }
         var isReady = projection.IsReadyToClose;
         var status = projection.Status;
         var summary = isReady ? "All required contributors are ready for the selected close scope."

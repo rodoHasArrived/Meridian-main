@@ -267,8 +267,13 @@ public sealed class ProviderHealthViewModelTests
         alpaca.CredentialStateText.Should().Be("Missing");
         alpaca.VerificationStateText.Should().Be("Failed");
         alpaca.RecommendedActionText.Should().Contain("Add credentials");
+        alpaca.Diagnostics.Select(diagnostic => diagnostic.Label)
+            .Should().Equal("Credential presence", "Credential verification");
         alpaca.Diagnostics.Should().Contain(diagnostic =>
             diagnostic.Label == "Credential presence" &&
+            diagnostic.StatusText == "Fail");
+        alpaca.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Label == "Credential verification" &&
             diagnostic.StatusText == "Fail");
     }
 
@@ -358,6 +363,11 @@ public sealed class ProviderHealthViewModelTests
     public void BuildProviderManagementCommandGroup_RequiresSelectionForDiagnostics()
     {
         var noSelection = ProviderHealthViewModel.BuildProviderManagementCommandGroup();
+
+        noSelection.PrimaryCommands.Should().NotContain(
+            command => command.Id == "RefreshStatus",
+            "the shell Refresh reloads provider health through IPageRefreshTarget");
+        typeof(Meridian.Wpf.Contracts.IPageRefreshTarget).IsAssignableFrom(typeof(ProviderHealthViewModel)).Should().BeTrue();
 
         var disabledDiagnostics = noSelection.PrimaryCommands.Single(command => command.Id == "RunDiagnostics");
         disabledDiagnostics.IsEnabled.Should().BeFalse();

@@ -86,6 +86,7 @@ public sealed class QualityEndpointContractTests
         dashboard.Composite.OpenGaps.Should().ContainSingle();
 
         var gap = dashboard.Composite.OpenGaps.Single();
+        gap.CanBackfill.Should().BeTrue();
         var route = UiApiRoutes.WithParam(UiApiRoutes.QualityGapsBySymbol, "symbol", gap.Symbol);
         var response = await client.PostAsJsonAsync(
             route,
@@ -96,6 +97,10 @@ public sealed class QualityEndpointContractTests
         payload.Should().NotBeNull();
         payload!.GapId.Should().Be(gap.GapId);
         payload.Status.Should().Be(nameof(AutoRemediationOutcome.Completed));
+        payload.Message.Should().Contain("requires verification");
+        payload.DashboardVersion.Should().Be(dashboard.Composite.Version);
+        payload.GapStart.Should().Be(gap.From);
+        payload.GapEnd.Should().Be(gap.To);
         payload.Provider.Should().Be("polygon");
         remediation.RequestedGap.Should().NotBeNull();
         remediation.RequestedGap!.GapStart.Should().Be(gap.From);
@@ -106,7 +111,68 @@ public sealed class QualityEndpointContractTests
             route,
             new QualityGapRemediationRequest(gap.GapId, "stale-version"));
         stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var conflict = await stale.Content.ReadFromJsonAsync<JsonElement>();
+        conflict.GetProperty("message").GetString().Should().Contain("Refresh");
         remediation.CallCount.Should().Be(1, "stale snapshots must not enqueue a backfill");
+    }
+
+    [Theory]
+    [InlineData(AutoRemediationOutcome.None, HttpStatusCode.Accepted, "accepted")]
+    [InlineData(AutoRemediationOutcome.Skipped, HttpStatusCode.Conflict, "not queued")]
+    [InlineData(AutoRemediationOutcome.FailedTransient, HttpStatusCode.BadGateway, "transient provider error")]
+    [InlineData(AutoRemediationOutcome.FailedPermanent, HttpStatusCode.BadGateway, "operator review")]
+    [InlineData(AutoRemediationOutcome.Cancelled, HttpStatusCode.BadGateway, "cancelled")]
+    public async Task ContextualRemediation_NonCompletedResultsPreserveEvidenceAndReason(
+        AutoRemediationOutcome outcome,
+        HttpStatusCode expectedStatus,
+        string detail)
+    {
+        var composite = StubCompositeQualityService.Create();
+        var gap = composite.Dashboard.OpenGaps.Single();
+        var context = await CreateHostAsync(composite, new StubGapRemediationService(outcome));
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(
+            UiApiRoutes.WithParam(UiApiRoutes.QualityGapsBySymbol, "symbol", gap.Symbol),
+            new QualityGapRemediationRequest(gap.GapId, composite.Dashboard.Version));
+
+        response.StatusCode.Should().Be(expectedStatus);
+        var payload = await response.Content.ReadFromJsonAsync<QualityGapRemediationResponse>(JsonOptions);
+        payload!.Status.Should().Be(outcome.ToString());
+        payload.Message.Should().Contain(detail).And.NotContain("completed");
+        payload.GapId.Should().Be(gap.GapId);
+        payload.Provider.Should().Be("polygon");
+        payload.DashboardVersion.Should().Be("quality-v1");
+        payload.GapStart.Should().Be(gap.From);
+        payload.GapEnd.Should().Be(gap.To);
+        payload.IdempotencyKey.Should().Be("AAPL|polygon|2026-07-10|2026-07-10");
+    }
+
+    [Fact]
+    public async Task ContextualRemediation_ReadOnlyUserCannotTriggerBackfill()
+    {
+        var composite = StubCompositeQualityService.Create();
+        var remediation = new StubGapRemediationService();
+        var context = await CreateHostAsync(composite, remediation, UserPermission.ViewHistoricalData);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+        using var read = await client.GetAsync(UiApiRoutes.QualityDashboard);
+        read.StatusCode.Should().Be(HttpStatusCode.OK);
+        read.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var dashboard = await read.Content.ReadFromJsonAsync<QualityDashboardResponse>(JsonOptions);
+        var gap = dashboard!.Composite!.OpenGaps.Single();
+        gap.CanBackfill.Should().BeFalse();
+        gap.DisabledReason.Should().Contain("permission");
+        dashboard.Composite.Symbols.Single().OpenGaps.Single().CanBackfill.Should().BeFalse();
+        composite.Dashboard.OpenGaps.Single().CanBackfill.Should().BeTrue("the source is shared between operators");
+
+        using var response = await client.PostAsJsonAsync(
+            UiApiRoutes.WithParam(UiApiRoutes.QualityGapsBySymbol, "symbol", gap.Symbol),
+            new QualityGapRemediationRequest(gap.GapId, composite.Dashboard.Version));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        remediation.CallCount.Should().Be(0);
     }
 
     [Fact]
@@ -124,6 +190,70 @@ public sealed class QualityEndpointContractTests
         payload!.Should().NotBeEmpty();
         payload.Should().AllSatisfy(g => g.Symbol.Should().Be("AAPL"));
         payload.Max(g => g.Duration).Should().BeGreaterThan(TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task LowCompletenessRow_LeadsToProviderAttributedGapEvidence_ForItsUtcDay()
+    {
+        var remediation = new StubGapRemediationService();
+        var context = await CreateHostAsync(remediationService: remediation);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+        var start = new DateTimeOffset(2026, 3, 20, 14, 0, 0, TimeSpan.Zero);
+        context.QualityService.ProcessTrade("AAPL.B", start, 10m, 1m, provider: "Other");
+        context.QualityService.ProcessTrade("AAPL.B", start.AddMinutes(5), 10m, 1m, provider: "Other");
+
+        var scores = await client.GetFromJsonAsync<CompletenessScore[]>($"{UiApiRoutes.QualityCompletenessLow}?date=2026-03-20");
+        var score = scores!.Single(row => row.Symbol == "AAPL");
+        var route = $"{UiApiRoutes.QualityGapAnalysis}?symbol={Uri.EscapeDataString(score.Symbol)}";
+        var analysis = await client.GetFromJsonAsync<GapAnalysisResult>($"{route}&date={score.Date:yyyy-MM-dd}");
+
+        analysis!.Date.Should().Be(new DateOnly(2026, 3, 20));
+        analysis.Symbol.Should().Be("AAPL");
+        analysis.Gaps.Should().HaveCount(2);
+        var gap = analysis.Gaps.Single(row => row.Provider == "Provider1");
+        gap.EventType.Should().Be("Trade");
+        gap.GapStart.Should().Be(start);
+        gap.GapEnd.Should().Be(start.AddMinutes(2));
+        gap.EstimatedMissedEvents.Should().Be(33);
+        var otherDay = await client.GetFromJsonAsync<GapAnalysisResult>($"{route}&date=2026-03-21");
+        otherDay!.Gaps.Should().BeEmpty();
+        remediation.CallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GapAnalysis_QuerySymbolsRetainSlashPercentAndReservedRouteIdentities()
+    {
+        var context = await CreateHostAsync(permission: UserPermission.ViewHistoricalData);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+        var start = new DateTimeOffset(2026, 3, 20, 14, 0, 0, TimeSpan.Zero);
+        string[] symbols = ["BTC/USD", "BTC%2FUSD", "statistics"];
+        for (var index = 0; index < symbols.Length; index++)
+        {
+            context.QualityService.ProcessTrade(symbols[index], start, 10m, 1m, provider: "feed");
+            context.QualityService.ProcessTrade(symbols[index], start.AddMinutes(index + 1), 10m, 1m, provider: "feed");
+        }
+
+        for (var index = 0; index < symbols.Length; index++)
+        {
+            var route = $"{UiApiRoutes.QualityGapAnalysis}?symbol={Uri.EscapeDataString(symbols[index])}&date=2026-03-20";
+            var result = await client.GetFromJsonAsync<GapAnalysisResult>(route);
+            result!.Symbol.Should().Be(symbols[index]);
+            var gap = result.Gaps.Should().ContainSingle().Subject;
+            gap.Symbol.Should().Be(symbols[index]);
+            gap.Duration.Should().Be(TimeSpan.FromMinutes(index + 1));
+        }
+    }
+
+    [Fact]
+    public async Task GapAnalysis_RequiresQualityReadPermission()
+    {
+        var context = await CreateHostAsync(permission: UserPermission.None);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+        var response = await client.GetAsync($"{UiApiRoutes.QualityGapAnalysis}?symbol=AAPL&date=2026-03-20");
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -198,10 +328,119 @@ public sealed class QualityEndpointContractTests
         payload.RecommendedProvider.Should().Be("Provider2");
     }
 
+    [Fact]
+    public async Task QualitySourceAgreement_ReportsRetainedProvidersWithoutClaimingAgreement()
+    {
+        var _r = await CreateHostAsync();
+        await using var host = _r.App;
+        using var client = host.GetTestClient();
+
+        var route = UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", "AAPL") + "?date=2026-03-20";
+        var response = await client.GetAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var payload = await response.Content.ReadFromJsonAsync<SourceAgreementResponse>(JsonOptions);
+        payload.Should().NotBeNull();
+        payload!.Symbol.Should().Be("AAPL");
+        payload.UtcDate.Should().Be(new DateOnly(2026, 03, 20));
+        payload.EventType.Should().Be("Trade");
+        payload.Providers.Select(p => p.Provider).Should().Equal("Provider1", "Provider2");
+        payload.Providers[0].ObservationCount.Should().Be(2);
+        // Provider1 observed at 14:00 and 14:02: one interval longer than 60 seconds.
+        payload.Providers[0].IntervalsOverGapThreshold.Should().Be(1);
+        // The seeded observations are historical, so the live monitor never compared them.
+        payload.ComparisonsPerformed.Should().Be(0);
+        payload.Status.Should().Be(SourceAgreementStatuses.NoConcurrentObservations);
+        var hourly = await client.GetFromJsonAsync<SourceAgreementResponse>(route + "&utcHour=0", JsonOptions);
+        hourly!.UtcHour.Should().Be(0);
+        hourly.Providers.Should().Equal(payload.Providers);
+        hourly.Hours.Should().BeEmpty();
+        hourly.Status.Should().Be(payload.Status);
+        payload.Method.GapThresholdSeconds.Should().Be(60);
+        payload.Method.Retention.Should().Contain("cleared when the host restarts");
+        (await response.Content.ReadAsStringAsync()).Should().NotContainAny("recommended", "latency");
+    }
+
+    [Fact]
+    public async Task QualitySourceAgreement_HourRecoversAnEarlierDifferenceBeforeTruncation()
+    {
+        var context = await CreateHostAsync(permission: UserPermission.ViewHistoricalData);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+        var monitor = context.QualityService.CrossProvider;
+        // Place synthetic ticks above the live monitor's wall-clock cutoff, on a single UTC date.
+        var early = new DateTimeOffset(2099, 7, 1, 9, 0, 0, TimeSpan.Zero);
+        monitor.RecordTrade("ABC", "North", early, 90m, 100);
+        monitor.RecordTrade("ABC", "South", early, 100m, 100);
+        for (var i = 0; i < 250; i++)
+        {
+            monitor.RecordTrade("ABC", "South", early.AddHours(1).AddSeconds(i), 101m, 100);
+        }
+
+        var route = UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", "ABC")
+            + "?date=" + early.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var day = await client.GetFromJsonAsync<SourceAgreementResponse>(route, JsonOptions);
+        day!.Disagreements.Should().HaveCount(250).And.OnlyContain(row => row.ObservedAt > early);
+        var hour = await client.GetFromJsonAsync<SourceAgreementResponse>(route + "&utcHour=9", JsonOptions);
+        hour!.Hours.Should().Equal(new SourceAgreementHour(9, 1, 0), new SourceAgreementHour(10, 250, 0));
+        hour.AlertingDisagreementCount.Should().Be(251);
+        hour.Disagreements.Single().Inputs.Should().Be(new SourceAgreementInputs("South", early, early, "90", "100", "10", "0"));
+        hour.Disagreements.Should().ContainSingle().Which.ObservedAt.Should().Be(early);
+    }
+
+    [Fact]
+    public async Task QualitySourceAgreement_QuoteRequestSummarizesQuotingProviders()
+    {
+        var _r = await CreateHostAsync();
+        await using var host = _r.App;
+        using var client = host.GetTestClient();
+
+        var route = UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", "AAPL") + "?date=2026-03-20&eventType=quote";
+        var payload = await client.GetFromJsonAsync<SourceAgreementResponse>(route, JsonOptions);
+
+        payload!.EventType.Should().Be("Quote");
+        payload.Providers.Should().ContainSingle().Which.Provider.Should().Be("Provider1");
+        payload.Status.Should().Be(SourceAgreementStatuses.SingleSource);
+    }
+
+    [Theory]
+    [InlineData("/api/quality/source-agreement/AAPL?utcHour=24", "utcHour")]
+    [InlineData("/api/quality/source-agreement/AAPL?utcHour=-1", "utcHour")]
+    [InlineData("/api/quality/source-agreement/AAPL?utcHour=12:00", "utcHour")]
+    [InlineData("/api/quality/source-agreement/AAPL?eventType=Depth", "eventType")]
+    [InlineData("/api/quality/source-agreement/AAPL?date=20-03-2026", "date")]
+    public async Task QualitySourceAgreement_WhenParametersAreMalformed_ReturnsValidationProblem(string route, string field)
+    {
+        var hostContext = await CreateHostAsync();
+        await using var host = hostContext.App;
+        using var client = host.GetTestClient();
+
+        var response = await client.GetAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errors").TryGetProperty(field, out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task QualitySourceAgreement_WithoutReadPermission_IsForbidden()
+    {
+        var context = await CreateHostAsync(permission: UserPermission.None);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+
+        var response = await client.GetAsync(UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", "AAPL"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     [Theory]
     [InlineData("/api/quality/completeness?date=not-a-date", "date")]
     [InlineData("/api/quality/reports/weekly?weekStart=03%2F20%2F2026", "weekStart")]
-    public async Task QualityDateParameters_WhenMalformed_ReturnValidationProblem(
+    [InlineData("/api/quality/gap-analysis?symbol=AAPL&date=bad", "date")]
+    [InlineData("/api/quality/gap-analysis?symbol=%20", "symbol")]
+    [InlineData("/api/quality/gap-analysis", "symbol")]
+    public async Task QualityParameters_WhenMalformed_ReturnValidationProblem(
         string route,
         string field)
     {
@@ -274,7 +513,8 @@ public sealed class QualityEndpointContractTests
 
     private static Task<HostContext> CreateHostAsync(
         ICompositeDataQualityReadService? compositeService = null,
-        IDataQualityGapRemediationService? remediationService = null)
+        IDataQualityGapRemediationService? remediationService = null,
+        UserPermission permission = UserPermission.ManageStorage)
     {
         var qualityService = CreateSeededQualityService();
         var anomalyId = qualityService.AnomalyDetector.GetRecentAnomalies(10).Single().Id;
@@ -294,7 +534,7 @@ public sealed class QualityEndpointContractTests
         // middleware, so stamp the permissions snapshot the authorization filter reads.
         app.Use(async (context, next) =>
         {
-            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = UserPermission.ManageStorage;
+            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permission;
             await next();
         });
         app.MapDataQualityEndpoints(app.Services.GetRequiredService<DataQualityMonitoringService>());
@@ -479,7 +719,8 @@ public sealed class QualityEndpointContractTests
         }
     }
 
-    private sealed class StubGapRemediationService : IDataQualityGapRemediationService
+    private sealed class StubGapRemediationService(
+        AutoRemediationOutcome outcome = AutoRemediationOutcome.Completed) : IDataQualityGapRemediationService
     {
         public int CallCount { get; private set; }
         public DataGap? RequestedGap { get; private set; }
@@ -494,7 +735,7 @@ public sealed class QualityEndpointContractTests
             RequestedGap = gap;
             RequestedProvider = provider;
             return Task.FromResult(new AutoGapRemediationRequestResult(
-                AutoRemediationOutcome.Completed,
+                outcome,
                 provider ?? "stooq",
                 DateOnly.FromDateTime(gap.GapStart.UtcDateTime),
                 DateOnly.FromDateTime(gap.GapEnd.UtcDateTime),

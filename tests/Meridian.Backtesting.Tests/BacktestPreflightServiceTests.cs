@@ -29,6 +29,30 @@ public sealed class BacktestPreflightServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StudyCoverage_ReusesDiscoveryButRechecksModelAndSecurity()
+    {
+        var date = new DateOnly(2024, 1, 3);
+        var request = new BacktestPreflightRequestDto(date, date, _dataRoot, ["AAPL"]);
+        var inputs = new StudyReplayInputs(date, date);
+        var service = new BacktestPreflightService();
+        (await service.RunStudyAsync(request, inputs, default)).IsReadyToRun.Should().BeTrue();
+        var path = Path.Combine(_dataRoot, "AAPL_book_2024-01-03.jsonl");
+        File.WriteAllText(path, "{}");
+        var coverage = request with { RequiredReplayDataTypes = ["book"] };
+        (await service.RunStudyAsync(coverage, inputs, default)).HasWarnings.Should().BeTrue();
+        (await service.RunAsync(coverage)).HasWarnings.Should().BeFalse();
+        var book = request with { RequiredExecutionModel = "OrderBook" };
+        (await service.RunStudyAsync(book, inputs, default)).IsReadyToRun.Should().BeTrue();
+        File.Delete(path);
+        (await service.RunStudyAsync(book, inputs, default)).IsReadyToRun.Should().BeFalse();
+        var gate = new StubSecurityValidationGate(new SecurityValidationIssueDto(
+            SecurityValidationSeverityDto.Error, "BLOCK", "missing", "identity", ["id"], "fix", []));
+        var secured = new BacktestPreflightService(gate);
+        (await secured.RunStudyAsync(request, inputs, default)).IsReadyToRun.Should().BeFalse();
+        (await service.RunStudyAsync(book with { Symbols = ["MSFT"] }, inputs, default)).IsReadyToRun.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RunAsync_ValidRequest_ReturnsReadyReport()
     {
         foreach (var symbol in new[] { "AAPL", "MSFT" })

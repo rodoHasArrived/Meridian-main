@@ -1,10 +1,11 @@
 import { buildEvidenceTimelineCandidate, type EvidenceTimelineCandidate } from "@/app-shell.evidence-timeline";
 import { pluralizeCount } from "@/lib/format";
 import {
-  normalizeLocalWorkstationRoute,
+  appendRouteQuery,
   WORKSTATION_ROUTE_CATALOG
 } from "@/lib/workspace";
-import type { AccountingWorkspaceResponse } from "@/types";
+import { reconciliationBreakHref, reconciliationBreakKey } from "@/lib/reconciliation-break-links";
+import type { AccountingWorkspaceResponse, ReconciliationBreakQueueItem } from "@/types";
 
 export function buildAccountingEvidenceTimelineItems(accounting: AccountingWorkspaceResponse | null): EvidenceTimelineCandidate[] {
   if (!accounting) {
@@ -12,22 +13,12 @@ export function buildAccountingEvidenceTimelineItems(accounting: AccountingWorks
   }
 
   return [
-    ...(accounting.breakQueue ?? []).map((item, index) => buildEvidenceTimelineCandidate({
-      id: `accounting-break:${item.breakId}`,
-      label: `${formatAccountingBreakCategory(item.category)} break ${item.status.toLowerCase()}`,
-      detail: item.recommendedAction ?? item.explainabilitySummary ?? item.reason,
-      route: normalizeLocalWorkstationRoute(item.routingTarget) ?? WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
-      workspaceLabel: "Accounting",
-      timestamp: item.lastUpdatedAt,
-      tone: item.status === "Open" ? "blocked" : item.status === "InReview" ? "review" : "ready",
-      sourcePriority: 10,
-      sourceIndex: index
-    })),
+    ...(accounting.breakQueue ?? []).map(buildAccountingBreakEvidence),
     ...(accounting.reconciliationQueue ?? []).map((row, index) => buildEvidenceTimelineCandidate({
-      id: `accounting-reconciliation:${row.runId}`,
+      id: `reconciliation-run:${row.runId}`,
       label: `${row.strategyName} reconciliation ${formatAccountingTimelineStatus(row.reconciliationStatus)}`,
       detail: `${formatAccountingEvidenceCount(row.openBreakCount, "open break")} across ${formatAccountingEvidenceCount(row.breakCount, "total break")}. Status: ${row.status}.`,
-      route: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+      route: appendRouteQuery(WORKSTATION_ROUTE_CATALOG.accountingReconciliation, { reconciliationRun: row.runId }),
       workspaceLabel: "Accounting",
       timestamp: row.lastUpdated,
       tone: row.openBreakCount > 0 ? row.reconciliationStatus === "SecurityCoverageOpen" ? "blocked" : "review" : "ready",
@@ -35,6 +26,22 @@ export function buildAccountingEvidenceTimelineItems(accounting: AccountingWorks
       sourceIndex: index
     }))
   ].filter((item): item is EvidenceTimelineCandidate => Boolean(item));
+}
+
+export function buildAccountingBreakEvidence(item: ReconciliationBreakQueueItem, index: number) {
+  return buildEvidenceTimelineCandidate({
+    id: reconciliationBreakKey(item),
+    label: `${formatAccountingBreakCategory(item.category)} break ${item.status.toLowerCase()}`,
+    detail: item.recommendedAction ?? item.explainabilitySummary ?? item.reason,
+    route: reconciliationBreakHref(item),
+    workspaceLabel: "Accounting",
+    timestamp: item.lastUpdatedAt || item.detectedAt,
+    tone: item.status === "Open" || item.status === "InReview"
+      ? item.severity === "Critical" ? "blocked" : "review"
+      : "ready",
+    sourcePriority: 10,
+    sourceIndex: index
+  });
 }
 
 function formatAccountingBreakCategory(category: string | null | undefined): string {

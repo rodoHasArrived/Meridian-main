@@ -8,6 +8,7 @@ using Meridian.Core.Config;
 using Meridian.Core.Exceptions;
 using Meridian.Domain.Collectors;
 using Meridian.Infrastructure.Adapters.Alpaca;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Resilience;
 using Meridian.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
@@ -18,7 +19,7 @@ using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
 
-public sealed class AlpacaConnectionReadinessTests
+public sealed partial class AlpacaConnectionReadinessTests
 {
     [Fact]
     public async Task Connect_WaitsForAuthenticationBeforeInitialSubscriptionReplayAndReadiness()
@@ -100,6 +101,16 @@ public sealed class AlpacaConnectionReadinessTests
         ProviderFailureClassifier.IsRetryable(expected).Should().Be(expected is not
             (ProviderFailureKind.AuthenticationOrAuthorizationFailure or ProviderFailureKind.LocalConfigurationError));
         client.GetConnectionDiagnosticsSnapshot().LastFailureKind.Should().Be(expected);
+        client.LastControlRejection.Should().Be(code switch
+        {
+            401 => StreamControlRejection.NotAuthenticated,
+            402 => StreamControlRejection.AuthenticationFailed,
+            405 => StreamControlRejection.SymbolLimit,
+            406 => StreamControlRejection.ConnectionLimit,
+            409 => StreamControlRejection.InsufficientSubscription,
+            410 => StreamControlRejection.InvalidChannel,
+            _ => StreamControlRejection.Other
+        });
     }
 
     [Fact]
@@ -217,6 +228,77 @@ public sealed class AlpacaConnectionReadinessTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Handoff_RequiresBothDerivedEquityChannelsForEveryRequiredTradeSymbol(bool corrected, bool cancelled)
+    {
+        await using var server = await LoopbackServer.StartAsync();
+        await using var client = CreateClient(server.Uri);
+        var first = client.SubscribeTrades(new("AAPL"));
+        var second = client.SubscribeTrades(new("MSFT"));
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(0);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connecting = client.ConnectAsync(timeout.Token);
+        var connection = await server.AcceptAsync(timeout.Token);
+        await AuthenticateAsync(connection, timeout.Token);
+        AssertSymbols(await connection.ReadAsync(timeout.Token), "subscribe", "trades", "AAPL", "MSFT");
+        await AcknowledgeAsync(connection, timeout.Token, trades: ["AAPL", "MSFT"],
+            corrections: corrected ? ["AAPL", "MSFT"] : ["AAPL"], cancelErrors: cancelled ? ["AAPL", "MSFT"] : ["AAPL"]);
+        await connecting;
+        var proof = await client.WaitForSubscriptionsAsync([first, second], timeout.Token);
+        proof.Connected.Should().BeTrue();
+        proof.Authenticated.Should().BeTrue();
+        proof.Requested.Should().BeEquivalentTo(new[] { first, second });
+        proof.Acknowledged.Should().Contain(first);
+        proof.Acknowledged.Contains(second).Should().Be(corrected && cancelled);
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(corrected && cancelled ? 2 : 1);
+        var streams = client.GetConnectionDiagnosticsSnapshot().Streams!;
+        var equity = streams.Single(stream => stream.AssetClass == MarketDataAssetClass.Equities);
+        equity.RequestedSubscriptions.Should().Be(2);
+        equity.AcknowledgedSubscriptions.Should().Be(proof.Acknowledged.Count);
+        equity.LastControlRejection.Should().BeNull();
+        streams.Where(stream => stream.AssetClass != MarketDataAssetClass.Equities)
+            .Should().OnlyContain(stream => stream.RequestedSubscriptions == null &&
+                stream.AcknowledgedSubscriptions == null && stream.LastControlRejection == null);
+        (await client.WaitForSubscriptionsAsync([], timeout.Token)).Entitled.Should().BeFalse();
+        proof.Covers([first, second]).Should().Be(corrected && cancelled);
+        proof.HistoricalCoverageRecovered.Should().BeFalse();
+        (await client.WaitForSubscriptionsAsync([first], timeout.Token)).Covers([first]).Should().BeTrue();
+
+        // These are state snapshots, including when no local command is pending.
+        await client.ReceiveForTestAsync("""
+            [{"T":"subscription","trades":["AAPL","MSFT"],"corrections":["AAPL"],"cancelErrors":["AAPL","MSFT"]}]
+            """);
+        var reduced = await client.WaitForSubscriptionsAsync([first, second], timeout.Token);
+        reduced.Acknowledged.Should().Equal(first);
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(1);
+        reduced.Covers([first, second]).Should().BeFalse();
+        await client.ReceiveForTestAsync("""
+            {"T":"subscription","trades":["AAPL","MSFT"],"corrections":["AAPL","MSFT"],"cancelErrors":["AAPL","MSFT"]}
+            """);
+        (await client.WaitForSubscriptionsAsync([first, second], timeout.Token)).Covers([first, second]).Should().BeTrue();
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Handoff_AnOrdinaryAcknowledgmentWithoutLifecycleProofCannotVerifyTradeCoverage()
+    {
+        await using var server = await LoopbackServer.StartAsync();
+        await using var client = CreateClient(server.Uri);
+        var id = client.SubscribeTrades(new("PREF"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connecting = client.ConnectAsync(timeout.Token);
+        var connection = await server.AcceptAsync(timeout.Token);
+        await AuthenticateAsync(connection, timeout.Token);
+        AssertSymbols(await connection.ReadAsync(timeout.Token), "subscribe", "trades", "PREF");
+        await connection.SendAsync("""{"T":"subscription","trades":["PREF"]}""", timeout.Token);
+        await connecting;
+        (await client.WaitForSubscriptionsAsync([id], timeout.Token)).Covers([id]).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("corrections")]
     [InlineData("cancelErrors")]
     public async Task Connect_AutomaticTradeChannelsCannotAddTradeCoverageToQuoteSubscription(string channel)
@@ -248,6 +330,30 @@ public sealed class AlpacaConnectionReadinessTests
         await AuthenticateAsync(connection, timeout.Token);
         await connection.ReadAsync(timeout.Token);
 
+        await FluentActions.Awaiting(() => connecting).Should().ThrowAsync<TimeoutException>()
+            .WithMessage("*subscription state*");
+        client.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Connect_AuthenticationIsNotBoundByTheSubscriptionAcknowledgmentDeadline()
+    {
+        var subscriptionDeadline = TimeSpan.FromMilliseconds(200);
+        await using var server = await LoopbackServer.StartAsync();
+        await using var client = CreateClient(server.Uri, subscriptionDeadline);
+        client.SubscribeTrades(new("AAPL"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connecting = client.ConnectAsync(timeout.Token);
+        var connection = await server.AcceptAsync(timeout.Token);
+        AssertAction(await connection.ReadAsync(timeout.Token), "auth");
+
+        // Acknowledge authentication only after the subscription deadline has fully elapsed.
+        await Task.Delay(subscriptionDeadline * 2, timeout.Token);
+        await connection.SendAsync("[{\"T\":\"success\",\"msg\":\"authenticated\"}]", timeout.Token);
+
+        // Authentication succeeded, so the client sends its subscription. It is never acknowledged,
+        // so only the subscription deadline (not the authentication one) can end initialization.
+        AssertSymbols(await connection.ReadAsync(timeout.Token), "subscribe", "trades", "AAPL");
         await FluentActions.Awaiting(() => connecting).Should().ThrowAsync<TimeoutException>()
             .WithMessage("*subscription state*");
         client.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeFalse();
@@ -760,10 +866,12 @@ public sealed class AlpacaConnectionReadinessTests
         { ControlAcknowledgmentTimeout = controlTimeout ?? TimeSpan.FromSeconds(10) };
     }
 
-    private sealed class TestAlpacaClient(TradeDataCollector trades, QuoteCollector quotes, Uri uri, int reconnectAttempts)
+    private sealed class TestAlpacaClient(TradeDataCollector trades, QuoteCollector quotes, Uri uri, int reconnectAttempts,
+        TimeSpan? heartbeatInterval = null)
         : AlpacaMarketDataClient(trades, quotes, new AlpacaOptions(KeyId: "test-key", SecretKey: "test-secret", SubscribeQuotes: true),
             WebSocketConnectionConfig.Default with
             {
+                HeartbeatInterval = heartbeatInterval ?? WebSocketConnectionConfig.Default.HeartbeatInterval,
                 MaxRetries = 1,
                 MaxReconnectAttempts = reconnectAttempts,
                 RetryBaseDelay = TimeSpan.Zero,
@@ -867,6 +975,8 @@ public sealed class AlpacaConnectionReadinessTests
         public ValueTask<string> ReadAsync(CancellationToken ct) => _messages.Reader.ReadAsync(ct);
         public Task SendAsync(string message, CancellationToken ct)
             => socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(message)), WebSocketMessageType.Text, true, ct);
+        public Task SendBinaryAsync(string hex, bool end, CancellationToken ct)
+            => socket.SendAsync(new ArraySegment<byte>(Convert.FromHexString(hex)), WebSocketMessageType.Binary, end, ct);
         public Task CloseAsync(CancellationToken ct)
             => socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "reconnect test", ct);
 
@@ -885,7 +995,8 @@ public sealed class AlpacaConnectionReadinessTests
                             await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", ct);
                         return;
                     }
-                    message.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+                    message.Append(result.MessageType == WebSocketMessageType.Binary ?
+                        Convert.ToHexStringLower(buffer.AsSpan(0, result.Count)) : Encoding.UTF8.GetString(buffer, 0, result.Count));
                     if (result.EndOfMessage)
                     {
                         await _messages.Writer.WriteAsync(message.ToString(), ct);

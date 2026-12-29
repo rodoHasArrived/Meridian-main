@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
   CANDLESTICK_RSI_PERIOD,
@@ -25,7 +26,8 @@ function syntheticBars(count: number): HistoricalBarPoint[] {
       close,
       volume: 1000 + i * 5,
       vwap: close,
-      tradeCount: 10
+      tradeCount: 10,
+      exactSizeTradeCount: 0
     };
   });
 }

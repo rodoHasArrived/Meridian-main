@@ -43,6 +43,8 @@ internal sealed class LedgerFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<IAccountingPolicyService, AccountingPolicyService>();
         services.TryAddSingleton<IAccountingBasisProjectionService, AccountingBasisProjectionService>();
         services.TryAddSingleton<IAccountingJournalDraftService, AccountingJournalDraftService>();
+        services.TryAddSingleton(sp => PostingRuleActivationOptions.Parse(
+            sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?[PostingRuleActivationOptions.ConfigurationKey]));
         services.TryAddSingleton<IAccountingPostingCandidateService, AccountingPostingCandidateService>();
         services.TryAddSingleton(sp => new CanonicalLotAmortizationService(
             sp.GetService<ILedgerJournalStore>(),
@@ -56,8 +58,12 @@ internal sealed class LedgerFeatureRegistration : IServiceFeatureRegistration
             sp.GetService<ILedgerJournalStore>(),
             sp.GetService<ISecurityMasterStore>(),
             sp.GetService<IInstrumentPositionProjectionStore>(),
-            sp.GetService<IFactorPaydownProjectionService>()));
+            sp.GetService<IFactorPaydownProjectionService>(),
+            sp.GetService<Meridian.Contracts.Accounting.Lots.IBondIncomeService>(),
+            () => sp.GetService<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionService>()));
         services.TryAddSingleton<IAccountingPostingCandidateWriteBuilder, AccountingPostingCandidateService>();
+        services.TryAddSingleton<IConfiguredLedgerAccountResolver, ConfiguredLedgerAccountResolver>();
+        services.TryAddSingleton<IAccountingAutomaticPostingPolicyValidator, AccountingAutomaticPostingPolicyValidator>();
         services.TryAddSingleton<IAccountingPostingCandidateAuthorityBuilder>(sp =>
             sp.GetRequiredService<IAccountingPostingCandidateWriteBuilder>() as IAccountingPostingCandidateAuthorityBuilder
             ?? throw new InvalidOperationException(
@@ -88,7 +94,9 @@ internal sealed class LedgerFeatureRegistration : IServiceFeatureRegistration
                 sp.GetService<ILedgerJournalStore>(),
                 sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>(),
                 sp.GetService<Meridian.Contracts.FixedIncome.IBondCalculationPolicy>(),
-                sp.GetService<Meridian.Contracts.FixedIncome.IBondSettlementConsiderationService>())!);
+                sp.GetService<Meridian.Contracts.FixedIncome.IBondSettlementConsiderationService>(),
+                sp.GetService<Meridian.Contracts.Accounting.Lots.IBondIncomeService>(),
+                () => sp.GetService<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionService>())!);
         services.TryAddSingleton(sp => new CanonicalLotCorporateActionService(
             sp.GetService<ILedgerJournalStore>(),
             sp.GetService<ISecurityMasterStore>(),
@@ -102,8 +110,22 @@ internal sealed class LedgerFeatureRegistration : IServiceFeatureRegistration
                 sp.GetService<IAssetAccountingEventProjectionStore>(),
                 sp.GetRequiredService<IAccountingPostingCandidateAuthorityBuilder>(),
                 sp.GetService<Meridian.Contracts.FixedIncome.IBondCalculationPolicy>(),
-                sp.GetService<Meridian.Contracts.FixedIncome.IBondSettlementConsiderationService>()));
+                sp.GetService<Meridian.Contracts.FixedIncome.IBondSettlementConsiderationService>(),
+                sp.GetService<Meridian.Application.SecurityMaster.ISecurityMasterTermsCapabilityVerifier>() is { } floor
+                    ? floor.VerifyAsync
+                    : null,
+                instrumentPositions: sp.GetService<IInstrumentPositionProjectionStore>(),
+                activationOptions: sp.GetRequiredService<PostingRuleActivationOptions>()));
         services.TryAddSingleton<IAccountingBasisProjectionSetService, AccountingBasisProjectionSetService>();
+
+        // Security Master review F2: plans and executes the governed re-key of legacy ticker-keyed
+        // per-security accounts and their open tax lots. It needs the durable journal, the atomic
+        // tax-lot store and the canonical resolver, so resolving it in a host without durable ledger
+        // storage fails closed instead of planning against nothing.
+        services.TryAddSingleton(sp => new LedgerSecurityKeyRekeyService(
+            sp.GetRequiredService<ILedgerJournalStore>(),
+            sp.GetRequiredService<IAtomicTaxLotJournalStore>(),
+            sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityResolver>()));
 
         return services;
     }

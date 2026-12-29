@@ -83,10 +83,15 @@ export interface CreateClosePriceSetRequest {
 export interface ApproveClosePriceSetRequest {
   accountId: string; bookId: string; valuationDate: string; snapshotId: string; reviewer: string; rationale: string;
 }
-export interface ClosePriceObservation { sourceId: string; price: OversightDecimal; priceAsOf: string; unit: PriceUnit }
+export interface ClosePriceObservation {
+  sourceId: string; price: OversightDecimal; priceAsOf: string; unit: PriceUnit;
+  /** Absent when the source did not state a currency. */
+  quoteCurrency?: string | null;
+}
 export interface ClosePriceSelection {
   securityId: string; goldenCopyPrice: OversightDecimal; priceKind: string; selectedSource: string;
   priceAsOf: string; isStaleFallback: boolean; daysStale: number | null; unit: PriceUnit;
+  quoteCurrency?: string | null;
   comparisonPrices: (ClosePriceObservation & { pctDiffFromGoldenCopy: OversightDecimal | null })[];
   evaluatedAsOf?: string | null; hierarchyAsOf?: string | null; knowledgeAsOf?: string | null;
   selectionReceiptId?: string | null;
@@ -98,6 +103,8 @@ export interface ClosePriceSelection {
 export interface ClosePriceLine {
   securityId: string; selection: ClosePriceSelection | null; observations: ClosePriceObservation[];
   override: ClosePriceOverride | null; closePrice: OversightDecimal | null; unit: PriceUnit;
+  /** The security's own currency; absent on lines retained before it was captured. */
+  securityCurrency?: string | null;
 }
 export interface ClosePriceSnapshot {
   snapshotId: string; accountId: string; bookId: string; valuationDate: string; version: number;
@@ -132,6 +139,7 @@ export interface AccountSettledCashObservation {
   isSettled: boolean; provenance: AccountCashProvenance;
 }
 export interface AccountCashFlow {
+  factorReceipt?: { positionId: string; positionVersion: number; heldFace: string; priorFactor: string; currentFactor: string; currentFace: string } | null;
   flowId: string; versionId: string; accountId: string; bookId: string;
   /** Expected = 0; Actual = 1. */
   status: 0 | 1; flowType: string; amount: OversightDecimal; currency: string;
@@ -145,6 +153,7 @@ export interface AccountCashFxConversion {
   provenance: AccountCashProvenance;
 }
 export interface AccountCashForecastRequest {
+  calculationVersion?: string | null;
   runId: string; scope: AccountCashForecastScope; periodStart: string; periodEnd: string;
   openingCash: AccountSettledCashObservation | null; closingCash: AccountSettledCashObservation | null;
   flows: AccountCashFlow[]; fxConversions: AccountCashFxConversion[]; recordedAtUtc: string;
@@ -152,6 +161,7 @@ export interface AccountCashForecastRequest {
   minimumCashThreshold: OversightDecimal; bucketDays: number;
 }
 export interface AccountCashForecastLadder {
+  liquidity?: { minimumCash: string; minimumCashDate: string; firstBreachDate?: string | null; firstRecoveryDate?: string | null; additionalFundingRequired: string } | null;
   engineVersion: string; asOfDate: string; horizonDays: number; baseCurrency: string; scenarioId: string;
   openingCash: OversightDecimal; minimumCashThreshold: OversightDecimal;
   buckets: {
@@ -170,9 +180,51 @@ export interface AccountCashForecastLadder {
   securitiesWithFlows: number; isDecisionReady: boolean; blockingReasons: string[];
 }
 export interface AccountCashForecastSnapshot {
+  currencyLadders?: AccountCashForecastLadder[];
+  residuals?: AccountCashResidual[];
   snapshotId: string; evidenceHash: string; engineVersion: string; inputs: AccountCashForecastRequest;
   openingBaseCash: OversightDecimal | null; actualNetBaseFlow: OversightDecimal | null;
   reconciledClosingBaseCash: OversightDecimal | null; observedClosingBaseCash: OversightDecimal | null;
   closingVariance: OversightDecimal | null; isCertified: boolean; forecastLadder: AccountCashForecastLadder;
   blockers: { code: string; message: string; inputId?: string | null }[];
+}
+
+export interface AccountCashResidual {
+  expectedFlowId: string; currency: string; remainingAmount: string; status: string;
+  originalReceiptDate: string | null; revisedReceiptDate: string | null; includedInForecast: boolean;
+}
+export interface AccountFundingPreview {
+  snapshotId: string;
+  assumptions: { expectedFlowId: string; paymentDate: string }[];
+  currencyLadders: AccountCashForecastLadder[];
+  residuals: AccountCashResidual[];
+  blockers: AccountCashForecastSnapshot["blockers"];
+}
+
+export interface ImpactPeriod { periodId: string; ledgerBookId: string; label: string; status: string }
+export interface ForecastDependency {
+  snapshotId: string; runId: string; expectation: AccountCashFlow; periods: ImpactPeriod[]; reason: string;
+}
+export interface CashForecastImpact {
+  scope: AccountCashForecastScope; versionId: string; confirmed: ForecastDependency[]; possible: ForecastDependency[];
+  proposedReplacements: { originalVersionId: string; retainedRevision: ForecastDependency }[];
+  firstAffectedPeriod: ImpactPeriod | null; completeDependencies: number;
+  requiresAccountingReview: true; canPost: false; canRecalculate: false;
+}
+
+export interface ReceiptLiquidity {
+  minimumCash: string; minimumCashDate: string; minimumAtOpening: boolean;
+  firstBreachDate: string | null; firstRecoveryDate: string | null; additionalFundingRequired: string;
+}
+export interface ReceiptDeferral {
+  expectedFlowId: string; versionId: string; receiptDate: string; amount: string;
+  deferred: ReceiptLiquidity; increase: string;
+}
+export interface ReceiptStress {
+  method: string; snapshotId: string; scope: AccountCashForecastScope; recordedAtUtc: string; through: string;
+  currencies: {
+    currency: string; reserve: string; baseline: ReceiptLiquidity; joint: ReceiptLiquidity;
+    jointIncrease: string; jointOnlyIncrease: boolean; baselineAtJointMinimum: string;
+    withheldAtJointMinimum: string; receipts: ReceiptDeferral[];
+  }[];
 }

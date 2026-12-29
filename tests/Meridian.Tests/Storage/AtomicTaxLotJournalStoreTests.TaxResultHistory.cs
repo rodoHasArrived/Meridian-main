@@ -42,8 +42,9 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     {
         // A fully deferred loss settles only with a certified matched aggregate. Put the larger
         // value first and last in retained read order so neither arbitrary choice can pass.
-        foreach (var (firstMatched, secondMatched) in new[] { (1m, 0.5m), (0.5m, 1m), (1.5m, 1.5m), (1m, 1m) })
+        await IndependentLedgerScenarios.RunAsync(new[] { (1m, 0.5m), (0.5m, 1m), (1.5m, 1.5m), (1m, 1m) }, async values =>
         {
+            var (firstMatched, secondMatched) = values;
             await using var database = await LedgerPostgresTestDatabase.CreateAsync();
             var (command, lots, _) = await PrepareProceedsDisposalAsync(database, precisePrice: false, washSale: true);
             var replacementAccount = lots[0].Account with { FinancialAccountId = "broker-2" };
@@ -110,18 +111,18 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                     disposal.State.Should().Be("Settled");
                 }
             }
-        }
+        });
     }
 
     [LedgerDatabaseFact]
     [Trait("Category", "Integration")]
     public async Task DisposalHistory_CertifiesEveryDeferralSecuritySaleDateAndDisposingAccount()
     {
-        foreach (var scenario in new[]
+        await IndependentLedgerScenarios.RunAsync(new[]
                  {
                      "security", "sale-date", "account-name", "account-type", "symbol", "financial-account",
                      "nullable-account", "case-alias"
-                 })
+                 }, async scenario =>
         {
             await using var database = await LedgerPostgresTestDatabase.CreateAsync();
             var (command, lots, _) = await PrepareProceedsDisposalAsync(database, precisePrice: false, washSale: true,
@@ -193,7 +194,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 result.EvidenceState.Should().Be("MissingEvidence", scenario);
                 result.Disposals.Should().BeEmpty("mismatched retained identity cannot certify disposal economics or finality");
             }
-        }
+        });
     }
 
     [LedgerDatabaseFact]

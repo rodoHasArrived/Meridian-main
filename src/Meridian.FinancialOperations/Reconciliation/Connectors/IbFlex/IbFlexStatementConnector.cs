@@ -1,3 +1,5 @@
+using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.Ledger;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -84,16 +86,11 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             request.ExternalAccountId);
     }
 
-    public bool CanHandle(StatementSourceDocument document)
-    {
-        var extension = Path.GetExtension(document.FileName);
-        var extensionMatches = Descriptor.FileExtensions.Any(candidate =>
-            string.Equals(candidate, extension, StringComparison.OrdinalIgnoreCase));
-        var span = document.Content.Span;
-        var head = Encoding.UTF8.GetString(span.Length > 1024 ? span[..1024] : span);
-        var looksLikeFlex = head.Contains($"<{FlexRootElement}", StringComparison.OrdinalIgnoreCase);
-        return looksLikeFlex && (extensionMatches || head.TrimStart().StartsWith("<", StringComparison.Ordinal));
-    }
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Structure : StatementDocumentMatch.None;
+
+    public bool CanHandle(StatementSourceDocument document) =>
+        StatementXmlEnvelope.HasRoot(document, FlexRootElement);
 
     public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
     {
@@ -256,9 +253,18 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                     [StatementCanonicalField.ExternalTransactionId] = Attribute(trade, "tradeID") ?? Attribute(trade, "transactionID") ?? string.Empty
                 };
                 var recordsBefore = records.Count;
-                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits))
+                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits, document.RetainedReplay))
                 {
                     return EmptyResult(profileId, issues);
+                }
+                if (records.Count > recordsBefore
+                    && string.Equals(Attribute(trade, "assetCategory"), "BOND", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Attribute(trade, "buySell"), "BUY", StringComparison.OrdinalIgnoreCase))
+                {
+                    var preview = BondPurchase(trade, records[^1], profile, document.RetainedReplay);
+                    records[^1] = records[^1] with { JournalPreview = preview };
+                    if (preview.ReviewReason is { } reason)
+                        issues.Add(StatementParseIssue.Error("COMPONENT_REVIEW", reason, rowNumber, "netCash"));
                 }
                 activities.Add(BuildTradeActivity(trade, statementAccountId, profile));
 
@@ -291,7 +297,7 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                     [StatementCanonicalField.ExternalTransactionId] = Attribute(cash, "transactionID") ?? string.Empty
                 };
                 var recordsBefore = records.Count;
-                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits))
+                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits, document.RetainedReplay))
                 {
                     return EmptyResult(profileId, issues);
                 }
@@ -327,7 +333,7 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                     [StatementCanonicalField.Currency] = Attribute(position, "currency") ?? string.Empty
                 };
                 var recordsBefore = records.Count;
-                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits))
+                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits, document.RetainedReplay))
                 {
                     return EmptyResult(profileId, issues);
                 }
@@ -345,7 +351,11 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             }
 
             var accountInformationElements = Descendants(statement, "AccountInformation").ToArray();
-            var cashReportElements = Descendants(statement, "CashReportCurrency").ToArray();
+            // BASE_SUMMARY restates the currency rows as one converted total. It is neither a currency nor
+            // a further balance, so it is not read as one.
+            var cashReportElements = Descendants(statement, "CashReportCurrency")
+                .Where(static element => !string.Equals(Attribute(element, "currency"), "BASE_SUMMARY", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
             var marginReportElements = Descendants(
                     statement,
                     "MarginReport",
@@ -578,6 +588,17 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             return EmptyResult(profileId, issues);
         }
 
+        // A repeated trade identity may be a partial correction. Do not select a winner by file order.
+        var measuredTrades = records.Select((record, index) => (record, index))
+            .Where(item => item.record.JournalPreview is not null && item.record.ExternalTransactionId is not null);
+        foreach (var group in measuredTrades.GroupBy(item => item.record.ExternalTransactionId).Where(g => g.Count() > 1))
+        {
+            const string reason = "Repeated bond purchase identity. Review the original and any corrections together.";
+            issues.Add(StatementParseIssue.Error("COMPONENT_REVIEW", reason));
+            foreach (var (record, index) in group)
+                records[index] = record with { JournalPreview = record.JournalPreview! with { ReviewReason = reason, JournalLines = [] } };
+        }
+
         if (records.Count == 0 && statements.Length > 0)
         {
             issues.Add(StatementParseIssue.Warning(
@@ -639,7 +660,45 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             ActivityCursors: activityCursors,
             TaxLots: taxLots,
             BorrowPositions: borrowPositions)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile) };
+        {
+            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile),
+            ReportedStart = statements.Length == 1 && TryDateAttribute(statements[0], profile, out var start, "fromDate") ? start : null,
+            ReportedEnd = statements.Length == 1 && TryDateAttribute(statements[0], profile, out var end, "toDate") ? end : null
+        };
+    }
+
+    private static ActivityJournalPreview BondPurchase(
+        XElement trade, StatementCanonicalRecord record, StatementMappingProfileDocument profile, bool retainedReplay)
+    {
+        var revision = Attribute(trade, "sourceRevision") is not { } raw ? 1
+            : int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                ? parsed : 0;
+        ActivityComponent Part(string id, string field, string? currency = null)
+        {
+            var value = DecimalAttribute(trade, profile, field);
+            return new(id, -value, StatementCurrencyReading.Label(currency, retainedReplay) ?? record.Currency,
+                field, record.ExternalTransactionId, revision);
+        }
+
+        var components = new List<ActivityComponent>
+        {
+            Part(AccountingEconomicComponents.Principal, "proceeds"),
+            Part(AccountingEconomicComponents.AccruedInterest, "accruedInt"),
+            Part(AccountingEconomicComponents.Commission, "ibCommission", Attribute(trade, "ibCommissionCurrency"))
+        };
+        if (Attribute(trade, "withholdingTax") is not null)
+            components.Add(Part(AccountingEconomicComponents.WithholdingTax, "withholdingTax"));
+        if (Attribute(trade, "otherFees") is not null)
+            components.Add(Part(AccountingEconomicComponents.Fee, "otherFees"));
+        // The connector's legacy proceeds fallback is not evidence of settlement cash.
+        var draft = MeasuredActivityJournal.Preview(MeasuredActivityJournal.Purchase,
+            new("cash", DecimalAttribute(trade, profile, "netCash"), record.Currency,
+                "netCash", record.ExternalTransactionId, revision), components);
+        if (revision > 1 || Attribute(trade, "origTradeID") is not null)
+            return draft with { JournalLines = [], ReviewReason = "Correction requires adjustment review against the original trade." };
+        if (DecimalAttribute(trade, profile, "taxes") is not (null or 0m))
+            return draft with { JournalLines = [], ReviewReason = "Classify the reported taxes before drafting this purchase." };
+        return draft;
     }
 
     private static BrokerageActivityEventDto BuildTradeActivity(
@@ -1032,7 +1091,11 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             Metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["accountId"] = accountId,
-                ["sourceAuthority"] = "ProviderReported"
+                ["sourceAuthority"] = "ProviderReported",
+                // The Flex section the row came from. InterestAccrual and InterestDetail both map to
+                // an interest activity, and only the section says whether the amount was accrued or
+                // charged; a reader that sums them without it counts the same interest twice.
+                [BrokerageActivityMetadataKeys.SourceSection] = element.Name.LocalName
             });
     }
 
@@ -1297,9 +1360,10 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
         int rowNumber,
         List<StatementParseIssue> issues,
         HashSet<string> reportedUnknownCodes,
-        StatementIngressLimits limits)
+        StatementIngressLimits limits,
+        bool retainedReplay)
     {
-        var record = StatementRecordMapper.MapRecord(values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, requireInvariantNumbers: true);
+        var record = StatementRecordMapper.MapRecord(values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, requireInvariantNumbers: true, retainedReplay);
         if (record is not null)
         {
             records.Add(record);

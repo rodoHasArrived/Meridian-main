@@ -1,14 +1,17 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.CashFlows.Arrangements;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Identity.Auth;
+using Meridian.Instruments.AssetOperations;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.AssetOperations;
 using Meridian.Ui.Shared.Evidence;
@@ -200,6 +203,94 @@ public static partial class LedgerEndpoints
                     .ConfigureAwait(false), jsonOptions);
             }).ConfigureAwait(false)).WithName("ListLedgerAccountCashForecasts"));
 
+        OversightRead(app.MapPost(UiApiRoutes.LedgerAccountCashForecast, async (
+            Guid ledgerBookId, Guid accountId, string snapshotId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                // Bind the array only after permissions and account ownership have been verified.
+                if (!context.Request.HasJsonContentType())
+                    return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+                var assumptions = await context.Request.ReadFromJsonAsync<AccountCashTimingDto[]>(context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (assumptions is null)
+                    return Results.BadRequest();
+                var service = context.RequestServices.GetService<IAccountCashForecastService>();
+                if (service is null)
+                    return OversightUnavailable("Account cash forecasts are not configured.");
+                var retained = await service.GetAsync(scope.ForecastScope, snapshotId, context.RequestAborted).ConfigureAwait(false);
+                if (retained is null)
+                    return Results.NotFound();
+                return Results.Json(AccountCashForecastEngine.Preview(retained, assumptions, context.RequestAborted), jsonOptions);
+            }).ConfigureAwait(false))
+                .Accepts<AccountCashTimingDto[]>("application/json").WithName("PreviewLedgerAccountFunding"));
+
+        OversightRead(app.MapGet(UiApiRoutes.LedgerAccountReceiptStress, async (
+            Guid ledgerBookId, Guid accountId, string snapshotId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var service = context.RequestServices.GetService<IAccountCashForecastService>();
+                if (service is null)
+                    return OversightUnavailable("Account cash forecasts are not configured.");
+                var retained = await service.GetAsync(scope.ForecastScope, snapshotId, context.RequestAborted).ConfigureAwait(false);
+                if (retained is null)
+                    return Results.NotFound();
+                if (retained.SnapshotId != snapshotId || retained.Inputs.Scope != scope.ForecastScope)
+                    throw new InvalidDataException("Forecast scope mismatch.");
+                return Results.Json(AccountCashForecastEngine.StressReceipts(retained, context.RequestAborted), jsonOptions);
+            }).ConfigureAwait(false)).WithName("StressLedgerAccountReceipts"));
+
+        OversightRead(app.MapPost(UiApiRoutes.LedgerAccountArrangementOverlay, async (
+            Guid ledgerBookId, Guid accountId, string snapshotId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                // Bind only after permissions and account ownership have been verified.
+                if (!context.Request.HasJsonContentType())
+                    return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+                using var body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted).ConfigureAwait(false);
+                if (body.RootElement.ValueKind != JsonValueKind.Array || body.RootElement.GetArrayLength() is < 1 or > 25)
+                    return Results.BadRequest("Send between one and 25 arrangements.");
+                // The evidence reader refuses unknown, missing and inexact terms instead of defaulting them.
+                var requests = body.RootElement.EnumerateArray().Select(FinancialArrangementEvidence.ReadRequest).ToArray();
+                if (requests.Any(r => r.AsOfDate is not null || r.KnowledgeCutoff is not null || r.RateScenario != StructuredCashFlowScenario.Base))
+                    return Results.BadRequest("The retained forecast sets the date and knowledge cutoff. Send only a definition and any curve pins.");
+                // Projected interest reveals the pinned forward rates, so reading them needs the same access as the curves.
+                if (requests.Any(r => r.CurvePins is { Count: > 0 }) && !EndpointAuthorization.HasPermission(context, UserPermission.ViewSecurityMaster)
+                    && !EndpointAuthorization.HasPermission(context, UserPermission.ViewDirectLending))
+                    return EndpointHelpers.Forbidden();
+                var service = context.RequestServices.GetService<IAccountCashForecastService>();
+                var arrangements = context.RequestServices.GetService<IFinancialArrangementWorkbenchService>();
+                if (service is null || arrangements is null)
+                    return OversightUnavailable("Account cash forecasts or arrangement projections are not configured.");
+                var retained = await service.GetAsync(scope.ForecastScope, snapshotId, context.RequestAborted).ConfigureAwait(false);
+                if (retained is null)
+                    return Results.NotFound();
+                var pins = requests.SelectMany(r => r.CurvePins ?? []).Distinct().ToArray();
+                try
+                {
+                    var ladder = await arrangements.BuildObligationLadderAsync(new(requests.Select(r => r.Definition).ToArray(), AccountCashForecastEngine.OverlayAsOf(retained),
+                        retained.Inputs.RecordedAtUtc, CurvePins: pins.Length > 0 ? pins : null), context.RequestAborted).ConfigureAwait(false);
+                    return Results.Json(AccountCashForecastEngine.OverlayArrangements(retained, ladder, context.RequestAborted), jsonOptions);
+                }
+                catch (OverflowException ex) { throw new ArgumentException("Hypothetical cash exceeds supported decimal arithmetic.", ex); }
+            }).ConfigureAwait(false)).WithName("OverlayLedgerAccountArrangements"));
+
+        OversightRead(app.MapGet(UiApiRoutes.LedgerAccountCashForecastImpact, async (
+            Guid ledgerBookId, Guid accountId, string snapshotId, string versionId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var service = context.RequestServices.GetService<IAccountCashForecastService>();
+                if (service is null)
+                    return OversightUnavailable("Account cash forecasts are not configured.");
+                var history = await service.GetHistoryAsync(scope.ForecastScope, context.RequestAborted).ConfigureAwait(false);
+                var periods = await context.RequestServices.GetRequiredService<ILedgerBookService>()
+                    .ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: ledgerBookId), context.RequestAborted).ConfigureAwait(false);
+                var impact = CashForecastImpact.Investigate(scope.ForecastScope, history, periods, snapshotId, versionId);
+                var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                context.Response.Headers["Server-Timing"] = FormattableString.Invariant($"investigation;dur={elapsed:F2}");
+                return Results.Json(impact, jsonOptions);
+            }).ConfigureAwait(false)).WithName("InvestigateLedgerAccountCashForecast"));
+
         OversightRead(app.MapGet(UiApiRoutes.LedgerAccountCashForecast, async (
             Guid ledgerBookId, Guid accountId, string snapshotId, HttpContext context) =>
             await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
@@ -247,6 +338,8 @@ public static partial class LedgerEndpoints
                 .ConfigureAwait(false);
         }
         catch (KeyNotFoundException) { return Results.NotFound(); }
+        catch (UnauthorizedAccessException) { return EndpointHelpers.Forbidden(); }
+        catch (JsonException ex) { return Results.BadRequest(new { error = ex.Message }); }
         catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity); }
         catch (AccountCashForecastSourceAuthorityException ex)
         { return Results.Conflict(new { code = "CASH_FORECAST_SOURCE_AUTHORITY_REQUIRED", error = ex.Message }); }

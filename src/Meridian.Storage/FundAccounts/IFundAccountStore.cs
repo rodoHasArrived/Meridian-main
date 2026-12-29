@@ -43,14 +43,35 @@ public interface IFundAccountStore
 
     // Balance snapshots
     Task InsertBalanceSnapshotAsync(AccountBalanceSnapshotDto snapshot, CancellationToken ct = default);
+    /// <summary>Latest as-of date, with recording time breaking ties. SQL stores can bound the read.</summary>
+    async Task<AccountBalanceSnapshotDto?> GetLatestBalanceSnapshotAsync(Guid accountId, CancellationToken ct = default)
+    {
+        var history = await GetBalanceHistoryAsync(accountId, null, null, ct).ConfigureAwait(false);
+        return history.OrderByDescending(s => s.AsOfDate).ThenByDescending(s => s.RecordedAt).FirstOrDefault();
+    }
+
     Task<IReadOnlyList<AccountBalanceSnapshotDto>> GetBalanceHistoryAsync(Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default);
 
     // Statement ingestion
     Task InsertCustodianStatementBatchAsync(CustodianStatementBatchDto batch, IReadOnlyList<CustodianPositionLineDto> lines, CancellationToken ct = default);
     Task InsertBankStatementBatchAsync(BankStatementBatchDto batch, IReadOnlyList<BankStatementLineDto> lines, CancellationToken ct = default);
+    Task<BankStatementBatchDto?> GetBankStatementBatchAsync(Guid accountId, Guid batchId, CancellationToken ct = default)
+        => Task.FromException<BankStatementBatchDto?>(new NotSupportedException("Retained bank statement batches are unavailable."));
     Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
     Task<IReadOnlyList<CustodianStatementBatchDto>> GetCustodianStatementBatchesAsync(Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
+    Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(Guid accountId, DateOnly asOf,
+        DateTimeOffset? knownAt = null, CancellationToken ct = default)
+        => Task.FromException<CustodianHoldingSnapshotDto?>(new NotSupportedException("Accepted custodian snapshots are unavailable."));
     Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every line of every statement and feed delivery whose header carries <paramref name="statementDate"/>,
+    /// whatever dates the lines themselves have. All revisions are returned; the caller decides which one counts.
+    /// </summary>
+    Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesForStatementDateAsync(Guid accountId, DateOnly statementDate, CancellationToken ct = default);
+
+    /// <summary>The lines that can decide one question, read as one snapshot. See <see cref="BankStatementEvidence"/>.</summary>
+    Task<BankStatementEvidence> GetBankStatementEvidenceAsync(Guid accountId, BankStatementEvidenceScope scope, CancellationToken ct = default);
 
     // Reconciliation
     Task InsertReconciliationRunAsync(AccountReconciliationRunDto run, IReadOnlyList<AccountReconciliationResultDto> results, CancellationToken ct = default);
@@ -74,52 +95,10 @@ public interface IFundAccountStore
     Task<IReadOnlyList<AccountSyncHistoryEntryDto>> GetSyncHistoryAsync(Guid accountId, string? capability, CancellationToken ct = default);
 
     // Margin snapshots
-    Task UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default);
+    /// <summary>Writes a margin snapshot keyed by account and effective time and returns the retained
+    /// snapshot ID. A row already at that time is replaced only by the same snapshot identity or the same
+    /// correlation ID (case-insensitive), so a concurrent correlated first delivery converges on the row
+    /// that won; any other occupant is rejected.</summary>
+    Task<Guid> UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default);
     Task<IReadOnlyList<MarginSnapshotDto>> GetMarginSnapshotsAsync(Guid accountId, CancellationToken ct = default);
-
-    // Emptiness check for import
-    Task<bool> IsEmptyAsync(CancellationToken ct = default);
-
-    /// <summary>
-    /// Imports one legacy JSON snapshot as a single database transaction when the store is empty.
-    /// The source hash is committed in the same transaction so startup can safely recover a process
-    /// failure between database commit and source-file archival.
-    /// </summary>
-    Task<FundAccountLegacyImportResult> ImportLegacySnapshotIfEmptyAsync(
-        FundAccountLegacyImportRequest request,
-        CancellationToken ct = default)
-        => Task.FromException<FundAccountLegacyImportResult>(
-            new NotSupportedException("This fund-account store does not support transactional legacy imports."));
-}
-
-public sealed record FundAccountLegacyImportRequest(
-    string SourceHash,
-    IReadOnlyList<FundAccountLegacyImportAccount> Accounts);
-
-public sealed record FundAccountLegacyImportAccount(
-    AccountSummaryDto Account,
-    IReadOnlyList<AccountBalanceSnapshotDto> BalanceSnapshots,
-    IReadOnlyList<FundAccountLegacyCustodianStatement> CustodianStatements,
-    IReadOnlyList<FundAccountLegacyBankStatement> BankStatements,
-    IReadOnlyList<FundAccountLegacyReconciliationRun> ReconciliationRuns,
-    IReadOnlyList<AccountSyncHistoryEntryDto> SyncHistory,
-    IReadOnlyList<MarginSnapshotDto> MarginSnapshots);
-
-public sealed record FundAccountLegacyCustodianStatement(
-    CustodianStatementBatchDto Batch,
-    IReadOnlyList<CustodianPositionLineDto> Lines);
-
-public sealed record FundAccountLegacyBankStatement(
-    BankStatementBatchDto Batch,
-    IReadOnlyList<BankStatementLineDto> Lines);
-
-public sealed record FundAccountLegacyReconciliationRun(
-    AccountReconciliationRunDto Run,
-    IReadOnlyList<AccountReconciliationResultDto> Results);
-
-public enum FundAccountLegacyImportResult : byte
-{
-    Imported = 0,
-    AlreadyImported = 1,
-    StoreNotEmpty = 2
 }

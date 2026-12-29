@@ -109,4 +109,10 @@ public sealed record OperationalCaseHistoryQuery
     public string? CaseId { get; init; }
     public string? CaseType { get; init; }
     public long? AfterSequence { get; init; }
+
+    /// <summary>
+    /// The most records to return, in sequence order. Null returns every match. Pass the last returned
+    /// sequence as <see cref="AfterSequence"/> to read the next page.
+    /// </summary>
+    public int? MaxRecords { get; init; }
 }

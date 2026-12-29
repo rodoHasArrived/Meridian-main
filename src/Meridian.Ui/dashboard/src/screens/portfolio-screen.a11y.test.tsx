@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { PortfolioScreen } from "@/screens/portfolio-screen";
+import { integrityPortfolio } from "@/test/financial-integrity-fixtures";
 import * as api from "@/lib/api";
 import type {
   AccountingWorkspaceResponse,
@@ -214,7 +215,7 @@ describe("PortfolioScreen accessibility", () => {
 
   it("has no basic accessibility violations in the portfolio workbench", async () => {
     const { container } = renderWithRouter(
-      <PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />,
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />,
       { initialEntries: ["/portfolio"] }
     );
     await waitForAsyncEffects();
@@ -223,12 +224,25 @@ describe("PortfolioScreen accessibility", () => {
     expect(results.violations).toHaveLength(0);
   });
 
+  it("keeps exact valuation and incomplete coverage together in the headline description", async () => {
+    const { container } = renderWithRouter(
+      <PortfolioScreen portfolio={integrityPortfolio(true)} trading={null} strategy={null} accounting={null} />,
+      { initialEntries: ["/portfolio"] }
+    );
+    await waitForAsyncEffects();
+    const description = container.querySelector('[aria-label="Portfolio headline metrics"] [data-kpi-id="portfolio.total-exposure"] dd');
+    expect(description).toHaveTextContent("$1,275,000.00");
+    expect(description).toHaveTextContent("2 of 3 holdings valued");
+    expect(description).toHaveTextContent("1 of 3 marks needs review");
+    expect((await axe(container)).violations).toHaveLength(0);
+  });
+
   it.each([
     ["attribution", "/portfolio/attribution"],
     ["brokerage-sync", "/portfolio/brokerage-sync"]
   ])("has no basic accessibility violations on the %s route", async (_view, pathname) => {
     const { container } = renderWithRouter(
-      <PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />,
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />,
       { initialEntries: [pathname] }
     );
     await waitForAsyncEffects();
@@ -240,3 +254,7 @@ describe("PortfolioScreen accessibility", () => {
     }))).toEqual([]);
   });
 });
+
+function portfolioFromTrading(value: TradingWorkspaceResponse | null, strategyWorkspace: StrategyWorkspaceResponse | null) {
+  return value ? { metrics: [], positions: value.positions, risk: value.risk, brokerage: value.brokerage, runs: (strategyWorkspace?.runs ?? []).map(({ id, ...run }) => ({ ...run, runId: id, promotionState: run.promotionState ?? null })), cashFlow: null } : null;
+}

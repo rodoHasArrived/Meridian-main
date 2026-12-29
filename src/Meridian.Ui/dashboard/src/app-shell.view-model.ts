@@ -1,3 +1,4 @@
+import type { OperatorTriageItem } from "@/lib/operator-inbox-triage";
 import {
   normalizeWorkspacePath,
   workspaceForPath
@@ -11,6 +12,11 @@ import {
   type AppShellRouteFocusState
 } from "@/app-shell.route-focus";
 import {
+  isWorkstationHomePath,
+  resolveWorkstationRoutePresentation,
+  type WorkstationRoutePresentation
+} from "@/lib/workstation-route-presentation";
+import {
   buildShellFailureItems,
   buildShellStatusPanel,
   type AppShellWorkspaceErrorMap,
@@ -20,10 +26,15 @@ import {
   buildTrustStripState,
   type AppShellTrustStripState
 } from "@/app-shell.trust-strip";
+import {
+  buildAppShellAttentionState,
+  type AppShellAttentionState
+} from "@/app-shell.attention";
 import type { DataProvenanceKind } from "@/app-shell.data-provenance-badge";
 import { buildWorkflowContinuityViewModel } from "@/app-shell.workflow-continuity-view-model";
 import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
 import type { AppShellWorkflowContinuityViewModel } from "@/app-shell.workflow-continuity-types";
+import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 import type {
   DataWorkspaceResponse,
   AccountingWorkspaceResponse,
@@ -57,6 +68,7 @@ export type { AppShellLinkedContextItem } from "@/app-shell.linked-context";
 export type { AppShellRouteFocusState } from "@/app-shell.route-focus";
 export type { ShellStatusItem, ShellStatusPanel, ShellStatusTone } from "@/app-shell.status-panel";
 export type { AppShellTrustStripItem, AppShellTrustStripState, AppShellTrustStripTone } from "@/app-shell.trust-strip";
+export type { AppShellAttentionSignal, AppShellAttentionSignalId, AppShellAttentionState } from "@/app-shell.attention";
 export type {
   AppShellDecisionBrief,
   AppShellEvidenceTimelineItem,
@@ -92,7 +104,11 @@ export interface AppShellViewState {
   statusPanel: ShellStatusPanel | null;
   canRenderRoutes: boolean;
   routeFocus: AppShellRouteFocusState;
+  /** The one route naming the title, announcement, header, breadcrumb and fallbacks read. */
+  routePresentation: WorkstationRoutePresentation;
   trustStrip: AppShellTrustStripState;
+  /** The single attention state the masthead pill, page status rows, Today and the footer read. */
+  attention: AppShellAttentionState;
   workflowContinuity: AppShellWorkflowContinuityViewModel;
   commandPaletteTrigger: AppShellCommandPaletteTriggerState;
 }
@@ -104,6 +120,7 @@ export type AppShellLocation =
 export interface AppShellWorkspacePayload {
   session: SessionInfo | null;
   overview: SystemOverviewResponse | null;
+  crossScreenCounts?: WorkstationCrossScreenCounts | null;
   strategy: StrategyWorkspaceResponse | null;
   trading: TradingWorkspaceResponse | null;
   portfolio: PortfolioWorkspaceResponse | null;
@@ -129,6 +146,11 @@ export interface BuildAppShellViewStateOptions {
   usingDevelopmentFixtures?: boolean;
   dataProvenance?: DataProvenanceKind;
   payload: AppShellWorkspacePayload;
+  /** The shared operator inbox for the attention list, or null while loading or unavailable. */
+  inboxItems?: readonly OperatorTriageItem[] | null;
+  inboxRead?: "loading" | "available" | "failed";
+  /** The signed-in operator, for copy that names the person rather than the session's desk label. */
+  signedInUsername?: string | null;
 }
 
 export function buildAppShellViewState({
@@ -144,10 +166,14 @@ export function buildAppShellViewState({
   workspaceErrors,
   usingDevelopmentFixtures = false,
   dataProvenance,
-  payload
+  payload,
+  inboxRead,
+  inboxItems = null,
+  signedInUsername = null
 }: BuildAppShellViewStateOptions): AppShellViewState {
   const activeWorkspace = getWorkspaceForPath(pathname);
   const location = resolveAppShellLocation(pathname);
+  const routePresentation = resolveWorkstationRoutePresentation(pathname, search, hash);
   const failedItems = buildShellFailureItems(workspaceErrors, workflowError);
   const hasAnyPayload = Boolean(
     payload.session
@@ -161,6 +187,32 @@ export function buildAppShellViewState({
   );
   const bootstrapFailed = !loading && !hasAnyPayload;
   const canRenderRoutes = !bootstrapFailed && (!loading || activeWorkspace.key === "accounting");
+  const trustStrip = buildTrustStripState({
+    loading,
+    bootstrapFailed,
+    usingDevelopmentFixtures,
+    dataProvenance,
+    workspaceErrors,
+    session: payload.session,
+    signedInUsername,
+    data: payload.data,
+    crossScreenCounts: payload.crossScreenCounts ?? null
+  });
+  const workflowContinuity = buildWorkflowContinuityViewModel(
+    pathname,
+    search,
+    hash,
+    activeWorkspace,
+    {
+      loading,
+      error,
+      workflowError,
+      workspaceErrors,
+      payload
+    },
+    operatingContextSymbol,
+    operatingContextScope
+  );
 
   return {
     activeWorkspace,
@@ -172,38 +224,27 @@ export function buildAppShellViewState({
       bootstrapFailed
     }),
     canRenderRoutes,
-    routeFocus: buildRouteFocusState(pathname, search, hash, activeWorkspace),
-    trustStrip: buildTrustStripState({
+    routeFocus: buildRouteFocusState(pathname, search, hash, routePresentation),
+    routePresentation,
+    trustStrip,
+    attention: buildAppShellAttentionState({
       loading,
       bootstrapFailed,
-      usingDevelopmentFixtures,
-      dataProvenance,
-      workspaceErrors,
-      session: payload.session,
-      data: payload.data
+      failedItems,
+      error,
+      trustStrip,
+      workflowContinuity,
+      degradedMode: payload.overview?.degradedMode ?? null,
+      inboxItems,
+      inboxRead
     }),
-    workflowContinuity: buildWorkflowContinuityViewModel(
-      pathname,
-      search,
-      hash,
-      activeWorkspace,
-      {
-        loading,
-        error,
-        workflowError,
-        workspaceErrors,
-        payload
-      },
-      operatingContextSymbol,
-      operatingContextScope
-    ),
+    workflowContinuity,
     commandPaletteTrigger: buildCommandPaletteTriggerState(commandPaletteOpen)
   };
 }
 
 export function resolveAppShellLocation(pathname: string): AppShellLocation {
-  const normalized = pathname.split(/[?#]/, 1)[0]?.replace(/\/+$/, "") || "/";
-  return normalized === "/"
+  return isWorkstationHomePath(pathname)
     ? { kind: "home" }
     : { kind: "workspace", workspaceKey: normalizeWorkspacePath(pathname) };
 }

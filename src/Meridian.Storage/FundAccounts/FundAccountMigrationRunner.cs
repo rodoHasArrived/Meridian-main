@@ -28,4 +28,7 @@ public sealed class FundAccountMigrationRunner
     }
 
     public Task EnsureMigratedAsync(CancellationToken ct = default) => _runner.EnsureMigratedAsync(ct);
+
+    /// <summary>Read-only comparison of bundled scripts with the applied ledger. Never migrates.</summary>
+    public Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default) => _runner.InspectAsync(ct);
 }

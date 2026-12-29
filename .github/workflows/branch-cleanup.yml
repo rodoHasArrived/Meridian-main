@@ -1,25 +1,35 @@
 name: Branch Cleanup
 
 on:
+  schedule:
+    # Monday 06:23 UTC (Sunday night in America/Phoenix), after the scheduled branch review.
+    - cron: "23 6 * * 1"
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type delete-merged-branches to delete; anything else is a dry run."
+        description: "Type delete-finished-branches to delete; anything else is a dry run."
         required: true
         default: dry-run
+      max_delete:
+        description: "Most branches to delete in this run."
+        required: false
+        default: "500"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: branch-cleanup
   cancel-in-progress: false
 
 jobs:
-  delete-merged-branches:
-    name: Delete branches fully merged into main
+  delete-finished-branches:
+    name: Delete branches whose work is finished
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: read
 
     steps:
       - name: Check out repository
@@ -28,35 +38,29 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Delete ancestry-merged branches
+      - name: Select and delete finished branches
         env:
+          EVENT_NAME: ${{ github.event_name }}
           CONFIRM: ${{ inputs.confirm }}
+          MAX_DELETE: ${{ inputs.max_delete || '500' }}
           KEEP_REF: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
-          main_sha="$(git rev-parse refs/remotes/origin/main)"
-          mapfile -t merged < <(git for-each-ref 'refs/remotes/origin/' --format='%(refname:lstrip=3)' --merged "$main_sha")
-          to_delete=()
-          for branch in "${merged[@]}"; do
-            case "$branch" in
-              main|HEAD|"$KEEP_REF") continue ;;
-            esac
-            to_delete+=("$branch")
-          done
-          echo "Fully merged into main and eligible for deletion: ${#to_delete[@]}"
-          printf '%s\n' "${to_delete[@]}"
-          {
-            echo "## Branch cleanup"
-            echo "Eligible (fully merged into \`main\`): ${#to_delete[@]}"
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$CONFIRM" != "delete-merged-branches" ]; then
-            echo "Dry run: confirm input was not 'delete-merged-branches'; nothing deleted."
-            echo "Dry run only — nothing deleted." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth" \
+            fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
+          args=(--max-delete "$MAX_DELETE" --keep "$KEEP_REF" --report artifacts/branch-cleanup/branches.tsv)
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$CONFIRM" = "delete-finished-branches" ]; then
+            args+=(--delete)
           fi
-          push_url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
-          printf '%s\n' "${to_delete[@]}" | xargs -r -n 25 git push "$push_url" --delete
-          echo "Deleted ${#to_delete[@]} branches." >> "$GITHUB_STEP_SUMMARY"
+          python3 build/scripts/ci/branch-cleanup.py "${args[@]}"
+
+      - name: Upload deletion record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: branch-cleanup-${{ github.run_id }}
+          path: artifacts/branch-cleanup/branches.tsv
+          if-no-files-found: ignore
+          retention-days: 90

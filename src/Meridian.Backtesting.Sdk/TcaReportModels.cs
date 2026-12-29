@@ -74,4 +74,80 @@ public sealed record TcaReport(
     string? StrategyAssemblyPath,
     TcaCostSummary CostSummary,
     IReadOnlyList<SymbolTcaSummary> SymbolSummaries,
-    IReadOnlyList<TcaFillOutlier> Outliers);
+    IReadOnlyList<TcaFillOutlier> Outliers)
+{
+    /// <summary>
+    /// What the run's fills cost against the prices its strategy acted on, the same measure the
+    /// execution journal reports for paper and live orders. Null when no fill carries a decision
+    /// price (older results, or only contingent exits and liquidations filled).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TcaDecisionShortfall? DecisionShortfall { get; init; }
+
+    /// <summary>
+    /// The slippage the run charged beside the figure its request stated. Null on results retained
+    /// before it was recorded.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TcaEffectiveSlippage? EffectiveSlippage { get; init; }
+}
+
+/// <summary>
+/// Slippage the simulation charged to market executions. Bar fills scale the stated figure by
+/// <c>1 + bar range / price x multiplier</c>, so a 5 bp request with the default multiplier of 50
+/// pays 10 bp on a bar with a 2% range.
+/// </summary>
+/// <param name="StatedBasisPoints"><see cref="BacktestRequest.SlippageBasisPoints"/>.</param>
+/// <param name="VolatilityMultiplier"><see cref="BacktestRequest.SlippageVolatilityMultiplier"/>.</param>
+/// <param name="AverageBasisPoints">
+/// Average charged, weighted by traded value, before tick rounding and market impact. Null when no fill was charged slippage.
+/// </param>
+/// <param name="MarketFills">Fills executed at the market against a bar, which the average covers.</param>
+/// <param name="OtherFills">Fills charged no slippage by rule: limit and order-book fills and forced liquidations.</param>
+public sealed record TcaEffectiveSlippage(
+    decimal StatedBasisPoints,
+    decimal VolatilityMultiplier,
+    decimal? AverageBasisPoints,
+    int MarketFills,
+    int OtherFills);
+
+/// <summary>
+/// Price cost of simulated fills measured from the strategy's decision prices. Under next-bar
+/// timing it includes the move from the decision bar's close to the fill bar's price, which a flat
+/// slippage figure leaves out. Commissions are not included.
+/// </summary>
+/// <param name="MeasuredFills">Fills that carry a decision price.</param>
+/// <param name="UnmeasuredFills">Fills without one (contingent exits, liquidations).</param>
+/// <param name="DecisionValue">Sum of |quantity| x decision price over the measured fills.</param>
+/// <param name="Shortfall">Sum of side x (fill price - decision price) x |quantity|; positive is a cost.</param>
+/// <param name="ShortfallBasisPoints"><paramref name="Shortfall"/> over <paramref name="DecisionValue"/>, in basis points.</param>
+public sealed record TcaDecisionShortfall(
+    int MeasuredFills,
+    int UnmeasuredFills,
+    decimal DecisionValue,
+    decimal Shortfall,
+    decimal ShortfallBasisPoints)
+{
+    /// <summary>Measures <paramref name="fills"/> against their decision prices; null when none carries one.</summary>
+    public static TcaDecisionShortfall? Measure(IReadOnlyCollection<FillEvent> fills)
+    {
+        ArgumentNullException.ThrowIfNull(fills);
+        var measured = 0;
+        var value = 0m;
+        var shortfall = 0m;
+        foreach (var fill in fills)
+        {
+            if (fill.DecisionPrice is not { } decision || decision <= 0m || fill.FilledQuantity == 0)
+                continue;
+            measured++;
+            var quantity = Math.Abs(fill.FilledQuantity);
+            value += quantity * decision;
+            shortfall += Math.Sign(fill.FilledQuantity) * (fill.FillPrice - decision) * quantity;
+        }
+
+        return measured == 0 || value == 0m
+            ? null
+            : new TcaDecisionShortfall(measured, fills.Count - measured, value, shortfall,
+                Math.Round(shortfall / value * 10_000m, 2));
+    }
+}

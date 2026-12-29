@@ -223,40 +223,6 @@ public sealed class AttributeCredentialResolverTests
     }
 
     // -------------------------------------------------------------------------
-    // CredentialSchemaRegistry
-    // -------------------------------------------------------------------------
-
-    [Fact]
-    public void CredentialSchemaRegistry_FromTypes_IndexesSchemasByProviderType()
-    {
-        var registry = CredentialSchemaRegistry.FromTypes(new[]
-        {
-            typeof(SingleKeyProvider),
-            typeof(MultiKeyProvider),
-            typeof(NoCredentialProvider)
-        });
-
-        registry.All.Should().HaveCount(2);
-        registry.ByProviderType.Keys.Should().Contain(new[] { typeof(SingleKeyProvider), typeof(MultiKeyProvider) });
-        registry.Get(typeof(MultiKeyProvider))!.Fields.Select(field => field.Name)
-            .Should().BeEquivalentTo(new[] { "KEY_ID", "SECRET" });
-        registry.Get(typeof(NoCredentialProvider)).Should().BeNull();
-    }
-
-    [Fact]
-    public void CredentialSchemaRegistry_DiscoverFromAssemblies_BuildsProviderIdConvenienceIndex()
-    {
-        var registry = CredentialSchemaRegistry.DiscoverFromAssemblies(typeof(DataSourceCredentialProvider).Assembly);
-
-        var schema = registry.Get("test-schema-provider");
-
-        schema.Should().NotBeNull();
-        schema!.DisplayName.Should().Be("Test Schema Provider");
-        schema.ProviderType.Should().Be(typeof(DataSourceCredentialProvider));
-        schema.Fields.Should().ContainSingle(field => field.Name == "SCHEMA_KEY");
-    }
-
-    // -------------------------------------------------------------------------
     // ForType null guard
     // -------------------------------------------------------------------------
 

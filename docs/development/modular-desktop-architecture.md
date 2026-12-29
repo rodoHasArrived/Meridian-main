@@ -40,5 +40,5 @@ Extract or reuse shared primitives for:
 1. Implement one screen with clear MVVM boundaries.
 2. When a second usage appears, extract a shared primitive with tests.
 3. Migrate one call site at a time.
-4. Run MVVM, resource, shared-pattern, and test-gap scans.
+4. Run MVVM, resource, and shared-pattern scans.
 5. Document resource and behavior tradeoffs in the final implementation summary.

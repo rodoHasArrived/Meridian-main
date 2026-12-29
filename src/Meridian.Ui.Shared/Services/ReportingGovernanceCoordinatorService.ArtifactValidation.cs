@@ -305,6 +305,10 @@ public sealed partial class ReportingGovernanceCoordinatorService
         var package = await _artifactVault
             .GetPackageForReleaseAsync(packageId, access, cancellationToken)
             .ConfigureAwait(false);
+        // A later inspection must only open the exact members authorized by the original release.
+        if (run.Release is { } release)
+            ValidateReleasedCatalog(run, release, package);
+
         var records = ImmutableArray.CreateBuilder<ReportingRetainedArtifactRecord>(package.Artifacts.Length);
         var auditEventIds = ImmutableArray.CreateBuilder<string>(package.Artifacts.Length);
         byte[]? retainedManifestBytes = null;

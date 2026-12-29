@@ -112,6 +112,19 @@ public sealed class LatencyHistogram : IDisposable
         return tracker.GetPercentile(percentile);
     }
 
+    /// <summary>Unweighted mean of the same rounded tracker means as GetStatistics, without percentiles.</summary>
+    public double GlobalMeanMs()
+    {
+        double total = 0;
+        var count = 0;
+        foreach (var pair in _trackers)
+        {
+            total += pair.Value.Mean;
+            count++;
+        }
+        return count == 0 ? 0 : total / count;
+    }
+
     /// <summary>
     /// Gets overall latency statistics.
     /// </summary>
@@ -229,7 +242,7 @@ public sealed class LatencyHistogram : IDisposable
         private readonly object _lock = new();
         private readonly LatencyHistogramConfig _config;
         private readonly long[] _bucketCounts;
-        private readonly List<LatencySample> _samples = new();
+        private readonly BoundedHistory<LatencySample> _samples;
         private double _sum;
         private double _sumSquares;
         private double _min = double.MaxValue;
@@ -239,7 +252,17 @@ public sealed class LatencyHistogram : IDisposable
         public LatencyTracker(LatencyHistogramConfig config)
         {
             _config = config;
+            _samples = new BoundedHistory<LatencySample>(Math.Max(1, config.MaxSamples));
             _bucketCounts = new long[config.BucketBoundaries.Length + 1];
+        }
+
+        public double Mean
+        {
+            get
+            {
+                lock (_lock)
+                    return _samples.Count == 0 ? 0 : Math.Round(_sum / _count, 3);
+            }
         }
 
         public void Record(double latencyMs)
@@ -265,13 +288,8 @@ public sealed class LatencyHistogram : IDisposable
                 _bucketCounts[bucketIndex]++;
 
                 // Store sample for percentile calculations
-                _samples.Add(new LatencySample(DateTimeOffset.UtcNow, latencyMs));
-
-                // Limit samples
-                while (_samples.Count > _config.MaxSamples)
-                {
-                    _samples.RemoveAt(0);
-                }
+                var recordedAt = DateTimeOffset.UtcNow;
+                _samples.Add(new LatencySample(recordedAt, latencyMs), recordedAt);
             }
         }
 

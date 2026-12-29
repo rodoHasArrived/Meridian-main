@@ -1,3 +1,4 @@
+using Meridian.FSharp.Pricing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -12,7 +13,7 @@ namespace Meridian.Backtesting.Sdk.Strategies.OptionsOverwrite;
 /// at the start of the backtest (either entered prior to the backtest window or at the first bar).
 /// On each trading day, it:
 /// <list type="number">
-///   <item>Marks all open short-call positions to market using Black-Scholes.</item>
+///   <item>Marks all open short-call positions to market using the configured exercise and dividend assumptions.</item>
 ///   <item>Manages open positions (take-profit roll, delta-risk roll, dividend-risk roll, assignment at expiry).</item>
 ///   <item>When no short call is open and conditions are met, scans the option chain and sells the best candidate.</item>
 /// </list>
@@ -59,7 +60,9 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
     /// <summary>
     /// Computed performance metrics — available after <see cref="OnFinished"/> is called.
     /// </summary>
-    public OptionsOverwriteMetrics? Metrics { get; private set; }
+    public OptionsOverwriteMetrics? Metrics => !_finished ? null : _metrics ??=
+        OptionsOverwriteMetricsCalculator.Calculate(_completedTrades, _equityCurve, Params.RiskFreeRate,
+            _initialEquity, _startedOn);
 
     // ------------------------------------------------------------------ //
     //  Private state                                                      //
@@ -74,11 +77,13 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
 
     // Equity curve (for metrics)
     private readonly List<(DateOnly Date, decimal StrategyEquity, decimal UnderlyingEquity)> _equityCurve = [];
+    private OptionsOverwriteMetrics? _metrics;
+    private bool _finished;
+    private decimal _initialEquity;
+    private DateOnly _startedOn;
 
     // Underlying state
     private decimal _underlyingPrice;
-    private decimal _initialUnderlyingPrice;
-    private bool _underlyingBought;
 
     // Dividend state (updated via OnDayEnd when chain provider returns data)
     private int? _daysToNextExDiv;
@@ -109,6 +114,7 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
 
         UnderlyingSymbol = underlyingSymbol.Trim().ToUpperInvariant();
         Params = parameters ?? throw new ArgumentNullException(nameof(parameters));
+        Params.ValidatePricing();
         _chainProvider = chainProvider ?? throw new ArgumentNullException(nameof(chainProvider));
         _logger = logger ?? NullLogger.Instance;
     }
@@ -120,6 +126,8 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
     /// <inheritdoc/>
     public void Initialize(IBacktestContext ctx)
     {
+        _initialEquity = ctx.PortfolioValue;
+        _startedOn = ctx.CurrentDate;
         _logger.LogInformation(
             "[{Strategy}] Initialised. Underlying={Symbol} MinStrike={MinStrike} MaxDelta={MaxDelta} OverwriteRatio={Ratio}",
             Name, UnderlyingSymbol,
@@ -139,16 +147,6 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
             return;
 
         _underlyingPrice = bar.Close;
-
-        // Buy the underlying on the first bar if not already held
-        if (!_underlyingBought)
-        {
-            _initialUnderlyingPrice = bar.Close;
-            _underlyingBought = true;
-            // Underlying is assumed pre-held; strategy manages the option layer on top.
-            // If the caller wants the engine to also buy the underlying, they can set
-            // BuyUnderlyingOnFirstBar = true in a future extension.
-        }
     }
 
     /// <inheritdoc/>
@@ -189,18 +187,29 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
             ClosePosition(pos, today, ShortCallExitReason.ForcedClose);
         }
 
-        // Compute metrics
-        Metrics = OptionsOverwriteMetricsCalculator.Calculate(
-            _completedTrades,
-            _equityCurve,
-            Params.RiskFreeRate);
+        _finished = true;
 
         _logger.LogInformation(
-            "[{Strategy}] Finished. Trades={Trades} WinRate={WinRate:P1} TotalOptionPnl={Pnl:C2}",
+            "[{Strategy}] Finished. Trades={Trades} TotalOptionPnl={Pnl:C2}",
             Name,
             _completedTrades.Count,
-            Metrics.WinRate,
-            Metrics.TotalOptionPnl);
+            _cumulativeOptionPnl);
+    }
+
+    /// <summary>Uses the engine's final day-end equity as the underlying basis for the option overlay.</summary>
+    public OptionsOverwriteMetrics GetPerformance(IReadOnlyList<PortfolioSnapshot> snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+        if (!_finished)
+            throw new InvalidOperationException("The Covered Call overlay did not complete.");
+
+        var optionPnlByDate = _equityCurve.ToDictionary(static point => point.Date,
+            static point => point.StrategyEquity - point.UnderlyingEquity);
+        var curve = snapshots.Select(snapshot => (snapshot.Date,
+            snapshot.TotalEquity + optionPnlByDate.GetValueOrDefault(snapshot.Date),
+            snapshot.TotalEquity)).ToArray();
+        return OptionsOverwriteMetricsCalculator.Calculate(_completedTrades, curve, Params.RiskFreeRate,
+            _initialEquity, _startedOn);
     }
 
     // ------------------------------------------------------------------ //
@@ -222,23 +231,21 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
                 continue;
             }
 
-            // Use entry IV for mark (a flat vol assumption; inject a vol model via chain provider for refinement)
-            double iv = pos.EntryImpliedVolatility ?? 0.20;
-            pos.MarkToClose = BlackScholesCalculator.MarkToClose(
-                _underlyingPrice,
-                pos.Strike,
-                asOf,
-                pos.Expiration,
-                iv,
-                Params.RiskFreeRate);
-
-            double t = dte / 365.0;
-            pos.CurrentDelta = BlackScholesCalculator.CallDelta(
-                (double)_underlyingPrice,
-                (double)pos.Strike,
-                Params.RiskFreeRate,
-                iv,
-                t);
+            // Freeze entry IV for the life of the trade. Only legacy runs can lack an IV.
+            if (Params.AmericanExerciseSteps == 0 && Params.DividendYield == 0)
+            {
+                double iv = pos.EntryImpliedVolatility ?? 0.20;
+                pos.MarkToClose = BlackScholesCalculator.MarkToClose(
+                    _underlyingPrice, pos.Strike, asOf, pos.Expiration, iv, Params.RiskFreeRate);
+                pos.CurrentDelta = BlackScholesCalculator.CallDelta(
+                    (double)_underlyingPrice, (double)pos.Strike, Params.RiskFreeRate, iv, dte / 365.0);
+                continue;
+            }
+            var terms = new OptionSpec(OptionKind.Call, (double)_underlyingPrice, (double)pos.Strike,
+                Params.RiskFreeRate, Params.DividendYield, pos.EntryImpliedVolatility ?? 0.20, dte / 365.0);
+            var (price, delta) = OptionPricing.Mark(terms, OptionPricing.Steps(pos.Style, Params.AmericanExerciseSteps));
+            pos.MarkToClose = (decimal)price;
+            pos.CurrentDelta = delta;
         }
     }
 
@@ -397,13 +404,26 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
         }
 
         // Open the short call position
-        double? iv = best.ImpliedVolatility
-            ?? BlackScholesCalculator.ImpliedVolatility(
-                (double)best.Mid,
-                (double)_underlyingPrice,
-                (double)best.Strike,
-                Params.RiskFreeRate,
-                best.DaysToExpiration / 365.0);
+        var steps = OptionPricing.Steps(best.Style, Params.AmericanExerciseSteps);
+        var years = (best.Expiration.DayNumber - date.DayNumber) / 365.0;
+        var iv = best.ImpliedVolatility;
+        if (Params.AmericanExerciseSteps == 0 && Params.DividendYield == 0)
+        {
+            iv ??= BlackScholesCalculator.ImpliedVolatility((double)best.Mid, (double)_underlyingPrice,
+                (double)best.Strike, Params.RiskFreeRate, best.DaysToExpiration / 365.0);
+        }
+        else
+        {
+            iv ??= OptionPricing.Calibrate(OptionKind.Call, (double)best.Mid, (double)_underlyingPrice,
+                (double)best.Strike, Params.RiskFreeRate, Params.DividendYield, years, steps, 1e-8).Volatility;
+            if (years <= 0 || iv is not { } sigma || !double.IsFinite(sigma) || sigma < 0 ||
+                (steps > 0 && sigma < BinomialTree.LowestVolatility(Params.RiskFreeRate, Params.DividendYield, years, steps)))
+            {
+                _logger.LogWarning("Skipping {Symbol} call at {Strike}. Its entry volatility is unavailable for the configured model.",
+                    UnderlyingSymbol, best.Strike);
+                return;
+            }
+        }
 
         var position = new ShortCallPosition
         {
@@ -449,15 +469,9 @@ public sealed class CoveredCallOverwriteStrategy : IBacktestStrategy
 
     private void RecordEquitySnapshot(DateOnly date, IBacktestContext ctx)
     {
-        // Strategy equity = engine-tracked equity (underlying + cash) + cumulative option P&L
-        // + unrealised option P&L on open positions
         decimal unrealisedOptionPnl = _openPositions.Sum(p => p.UnrealisedPnl);
-        decimal strategyEquity = ctx.PortfolioValue + _cumulativeOptionPnl + unrealisedOptionPnl;
-
-        // Underlying-only equity = hypothetical portfolio holding only the underlying
-        decimal underlyingEquity = _initialUnderlyingPrice > 0 && _underlyingPrice > 0
-            ? ctx.PortfolioValue * (_underlyingPrice / _initialUnderlyingPrice)
-            : ctx.PortfolioValue;
+        decimal underlyingEquity = ctx.PortfolioValue;
+        decimal strategyEquity = underlyingEquity + _cumulativeOptionPnl + unrealisedOptionPnl;
 
         _equityCurve.Add((date, strategyEquity, underlyingEquity));
     }

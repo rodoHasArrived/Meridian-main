@@ -16,6 +16,7 @@ export const LEGACY_WORKSPACE_ALIASES: Record<LegacyWorkspaceKey, WorkspaceKey> 
 };
 
 export const WORKSTATION_ROUTE_CATALOG = {
+  today: "/today",
   trading: "/trading",
   tradingOrders: "/trading/orders",
   tradingPositions: "/trading/positions",
@@ -27,12 +28,25 @@ export const WORKSTATION_ROUTE_CATALOG = {
   portfolioBrokerageSync: "/portfolio/brokerage-sync",
   portfolioCashLadder: "/portfolio/cash-ladder",
   portfolioFamilyOffice: "/portfolio/family-office",
+  portfolioHoldingsMigration: "/portfolio/holdings-migration",
+  portfolioAccountActivity: "/portfolio/account-activity",
+  portfolioTaxLots: "/portfolio/tax-lots",
   portfolioLoanBook: "/portfolio/loan-book",
+  portfolioNav: "/portfolio/nav",
+  portfolioObligations: "/portfolio/obligations",
   accounting: "/accounting",
+  accountingClose: "/accounting/close",
+  instrumentDossier: "/records/instrument/:id",
+  dataImportStart: "/data/import/start",
   accountingConfigure: "/accounting/configure",
   accountingOperationsContinuity: "/accounting/operations-continuity",
   accountingEntitySetup: "/accounting/entity-setup",
   accountingLedger: "/accounting/ledger",
+  accountingFactorPaydown: "/accounting/factor-paydown",
+  accountingConsolidation: "/accounting/consolidation",
+  accountingFundFees: "/accounting/fund-fees",
+  accountingPriceChanges: "/accounting/price-changes",
+  accountingFixedAssets: "/accounting/fixed-assets",
   accountingTrialBalanceLegacy: "/accounting/trial-balance",
   accountingAccountDetail: "/accounting/accounts/detail",
   accountingJournalEntries: "/accounting/journal-entries",
@@ -42,6 +56,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   accountingReconciliation: "/accounting/reconciliation",
   accountingExternalGlReconciliation: "/accounting/reconciliation/external-gl",
   accountingReconciliationMatch: "/accounting/reconciliation/match",
+  accountingTrialBalanceFile: "/accounting/reconciliation/trial-balance-file",
   accountingStatementImport: "/accounting/statement-import",
   accountingMarginControl: "/accounting/margin-control",
   accountingCloseCalendar: "/accounting/close-calendar",
@@ -67,12 +82,14 @@ export const WORKSTATION_ROUTE_CATALOG = {
   reportingGovernance: "/reporting/governance",
   strategy: "/strategy",
   strategyDesigner: "/strategy/designer",
+  strategyBuilder: "/strategy/builder",
   strategyFormulaWorkbenchLegacy: "/strategy/formula-workbench",
   strategyCoveredCall: "/strategy/covered-call",
   strategyPromotions: "/strategy/promotions",
   strategyLab: "/strategy/lab",
   strategyQuantLab: "/strategy/quant-lab",
   strategyRunLedger: "/strategy/run-ledger",
+  strategyWorkspaces: "/strategy/workspaces",
   data: "/data",
   dataImport: "/data/import",
   dataProviders: "/data/providers",
@@ -89,6 +106,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   settings: "/settings",
   settingsPreferences: "/settings/preferences",
   settingsAccountingSystems: "/settings/accounting-systems",
+  settingsBacktestCosts: "/settings/backtest-costs",
   settingsIntegrations: "/settings/integrations",
   settingsAccess: "/settings/access",
   settingsProviders: "/settings/providers",
@@ -122,11 +140,37 @@ export const DATA_WORKSTATION_SCREEN_ROUTES: readonly WorkstationRoutePath[] = [
   WORKSTATION_ROUTE_CATALOG.dataQuery
 ];
 
+/**
+ * Exact routes owned by the Trading, Portfolio and Strategy workbench screens (their route views).
+ * Child routes these workspaces do not own fall through to the route-not-found state instead of
+ * silently rendering the workspace overview. Dedicated screens (for example /portfolio/nav) are
+ * mounted on their own routes in app.tsx.
+ */
+export const TRADING_WORKSTATION_SCREEN_ROUTES: readonly WorkstationRoutePath[] = [
+  WORKSTATION_ROUTE_CATALOG.trading,
+  WORKSTATION_ROUTE_CATALOG.tradingOrders,
+  WORKSTATION_ROUTE_CATALOG.tradingPositions,
+  WORKSTATION_ROUTE_CATALOG.tradingRisk
+];
+
+export const PORTFOLIO_WORKSTATION_SCREEN_ROUTES: readonly WorkstationRoutePath[] = [
+  WORKSTATION_ROUTE_CATALOG.portfolio,
+  WORKSTATION_ROUTE_CATALOG.portfolioAttribution,
+  WORKSTATION_ROUTE_CATALOG.portfolioBrokerageSync
+];
+
+export const STRATEGY_WORKSTATION_SCREEN_ROUTES: readonly WorkstationRoutePath[] = [
+  WORKSTATION_ROUTE_CATALOG.strategy,
+  WORKSTATION_ROUTE_CATALOG.strategyPromotions,
+  WORKSTATION_ROUTE_CATALOG.strategyLab
+];
+
 /** Exact, non-parameterized routes owned by the Settings workbench. */
 export const SETTINGS_WORKSTATION_SCREEN_ROUTES: readonly WorkstationRoutePath[] = [
   WORKSTATION_ROUTE_CATALOG.settings,
   WORKSTATION_ROUTE_CATALOG.settingsPreferences,
   WORKSTATION_ROUTE_CATALOG.settingsAccountingSystems,
+  WORKSTATION_ROUTE_CATALOG.settingsBacktestCosts,
   WORKSTATION_ROUTE_CATALOG.settingsIntegrations,
   WORKSTATION_ROUTE_CATALOG.settingsAccess,
   WORKSTATION_ROUTE_CATALOG.settingsProviders,
@@ -149,8 +193,7 @@ export const SETTINGS_PROVIDER_SCREEN_ROUTE_PATTERNS = [
  * into dead ends. Remove a route from this set when its read model lands.
  */
 export const UNWIRED_WORKSTATION_ROUTES: ReadonlySet<string> = new Set<string>([
-  // The Quant Lab formulas tab renders a hardcoded "not connected" card; the built
-  // strategy-formula-workbench component has no formula-catalog endpoint behind it. Only the
+  // No formula editor is mounted and no formula-catalog endpoint exists. Only the
   // formulas deep link is unwired — the Quant Lab route itself stays navigable.
   `${WORKSTATION_ROUTE_CATALOG.strategyQuantLab}?view=formulas`
 ]);
@@ -188,6 +231,8 @@ export const WORKSTATION_PAGE_TAG_ROUTES: Record<string, WorkstationRoutePath> =
   GovernanceShell: WORKSTATION_ROUTE_CATALOG.accounting,
   PortfolioFamilyOffice: WORKSTATION_ROUTE_CATALOG.portfolioFamilyOffice,
   PortfolioLoanBook: WORKSTATION_ROUTE_CATALOG.portfolioLoanBook,
+  ObligationAgenda: WORKSTATION_ROUTE_CATALOG.portfolioObligations,
+  PanelWorkspace: WORKSTATION_ROUTE_CATALOG.strategyWorkspaces,
   PortfolioShell: WORKSTATION_ROUTE_CATALOG.portfolio,
   ProviderHealth: WORKSTATION_ROUTE_CATALOG.dataProviders,
   ProviderTrust: WORKSTATION_ROUTE_CATALOG.dataProviders,
@@ -260,6 +305,14 @@ export function settingsProviderAdvancedRoute(providerId: string): string {
   return `/settings/providers/${encodeURIComponent(providerId.trim().toLowerCase())}/advanced`;
 }
 
+/**
+ * Opens the Strategy promotion view comparing these runs, e.g.
+ * `/strategy/promotions?compare=run-a,run-b`. The view compares them through the scoped compare read.
+ */
+export function strategyRunComparisonPath(runIds: readonly string[]) {
+  return workstationRouteWithQuery("strategyPromotions", { compare: runIds.join(",") });
+}
+
 export function evidenceWorkbenchPath(subjectKind: string, subjectId: string) {
   return workstationRouteWithQuery("reportingEvidence", {
     subjectKind,
@@ -275,7 +328,7 @@ export function evidenceWorkbenchPath(subjectKind: string, subjectId: string) {
  * link should land on the desk directly instead of bouncing through a redirect.
  */
 export function marketDataDeskPath(
-  view: "quotes" | "watchlist" | "alerts",
+  view: "quotes" | "watchlist" | "alerts" | "options",
   query: Record<string, WorkstationRouteQueryValue> = {}
 ): string {
   return workstationRouteWithQuery("dataQuotes", {
@@ -364,6 +417,7 @@ export function normalizeLocalWorkstationRoute(route: string | null | undefined)
   const { pathname, search, hash } = splitRouteParts(localRoute);
   const canonicalRoute = legacyWorkspaceRedirect(pathname, search, hash) ?? `${pathname}${search}${hash}`;
   const routeWorkspace = firstPathSegment(canonicalRoute);
+  if (pathname === "/today" || /^\/records\/instrument\/[^/]+$/.test(pathname)) return canonicalRoute;
   if (!routeWorkspace || !isWorkspaceKey(routeWorkspace)) {
     return null;
   }
@@ -391,10 +445,15 @@ export function workspaceForPath(pathname: string): WorkspaceSummary {
 }
 
 export const WORKSTATION_ROUTE_SEGMENT_LABELS: Readonly<Record<string, string>> = {
+  // Names match the sidebar's primary destination names (see workstation-features.ts).
   alerts: "Alerts",
   approvals: "Approvals",
+  assurance: "Storage assurance",
+  backfills: "Backfill queue",
+  builder: "Builder",
   "asset-detail": "Asset Detail",
   "accounting-systems": "Accounting Systems",
+  "backtest-costs": "Backtest Costs",
   "capital-accounts": "Capital Accounts",
   configure: "Configure",
   "covered-call": "Covered Call",
@@ -404,16 +463,23 @@ export const WORKSTATION_ROUTE_SEGMENT_LABELS: Readonly<Record<string, string>> 
   evidence: "Evidence",
   exceptions: "Exceptions",
   "family-office": "Family Office",
+  import: "Import data",
   "journal-entries": "Journal Entries",
   ledger: "Ledger Explorer",
+  nav: "NAV",
+  "factor-paydown": "Factor Paydown",
+  consolidation: "Consolidation",
   "run-ledger": "Run Ledger Explorer",
+  workspaces: "Panel workspaces",
+  operations: "Ingestion operations",
   "operations-continuity": "Operations Continuity",
   "operations-record": "Operations Record",
   exports: "Exports",
-  providers: "Providers",
+  providers: "Provider health",
   preferences: "Preferences",
   "quant-lab": "Quant Lab",
-  quotes: "Market Data",
+  query: "SQL query",
+  quotes: "Market data",
   readiness: "Readiness",
   reconciliation: "Reconciliation",
   "report-packs": "Report Packs",
@@ -425,7 +491,52 @@ export const WORKSTATION_ROUTE_SEGMENT_LABELS: Readonly<Record<string, string>> 
   watchlist: "Watchlist"
 };
 
-export function resolveWorkstationRouteBreadcrumbLabel(pathname: string, workspace: WorkspaceSummary): string {
+/**
+ * Views of one route that the sidebar lists as their own destination. The page heading names the
+ * view the operator opened, not the route that hosts it.
+ */
+const WORKSTATION_ROUTE_VIEW_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "/data/quotes": { options: "Options screening" }
+};
+
+/**
+ * Task names for nested routes whose segment join reads like a file path ("Import data / Start").
+ * The page heading names the task the operator is doing on that route.
+ */
+export const WORKSTATION_ROUTE_TASK_TITLES: Readonly<Record<string, string>> = {
+  "/accounting/accounts/detail": "Account detail",
+  "/accounting/approvals/inbox": "Close plan approvals",
+  "/accounting/evidence/detail": "Evidence detail",
+  "/accounting/journal-entries/detail": "Journal entry",
+  "/accounting/reconciliation/match": "Match reconciliation",
+  "/accounting/security-master/detail": "Security detail",
+  "/reporting/runs/detail": "Report run",
+  "/data/import/start": "Start import",
+  "/settings/diagnostics/advanced": "Advanced diagnostics"
+};
+
+const WORKSTATION_ROUTE_TASK_TITLE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/settings\/providers\/[^/]+\/setup$/, "Provider setup"],
+  [/^\/settings\/providers\/[^/]+\/advanced$/, "Advanced provider settings"]
+];
+
+export function resolveWorkstationRouteTaskTitle(pathname: string): string | null {
+  const normalized = pathname.replace(/^\/workstation(?=\/)/, "").replace(/\/+$/, "") || "/";
+  return WORKSTATION_ROUTE_TASK_TITLES[normalized]
+    ?? WORKSTATION_ROUTE_TASK_TITLE_PATTERNS.find(([pattern]) => pattern.test(normalized))?.[1]
+    ?? null;
+}
+
+export function resolveWorkstationRouteBreadcrumbLabel(pathname: string, workspace: WorkspaceSummary, search = ""): string {
+  if (pathname.startsWith("/records/instrument/")) return "Instrument dossier";
+  if (pathname === "/today") return "Today";
+  const taskTitle = resolveWorkstationRouteTaskTitle(pathname);
+  if (taskTitle) return taskTitle;
+  const view = new URLSearchParams(search).get("view");
+  const viewLabel = view ? WORKSTATION_ROUTE_VIEW_LABELS[pathname.replace(/\/+$/, "")]?.[view] : undefined;
+  if (viewLabel) {
+    return viewLabel;
+  }
   const segments = pathname.split("/").filter(Boolean);
   const routeSegments = segments[0] === workspace.key ? segments.slice(1) : segments.slice(2);
   if (routeSegments.length === 0) {
@@ -452,6 +563,8 @@ export function normalizeWorkspacePath(pathname: string): WorkspaceKey {
     return "accounting";
   }
 
+  if (firstSegment === "records" && segments[1] === "instrument") return "portfolio";
+
   if (isWorkspaceKey(firstSegment)) {
     return firstSegment;
   }
@@ -476,11 +589,6 @@ export function legacyWorkspaceRedirect(pathname: string, search = "", hash = ""
   if (firstSegment === "data" && pathSegments(pathname)[1] === "security-master") {
     const suffix = pathname.slice(WORKSTATION_ROUTE_CATALOG.dataSecurityMasterLegacy.length);
     return `${WORKSTATION_ROUTE_CATALOG.accountingSecurityMaster}${suffix}${search}${hash}`;
-  }
-
-  if (firstSegment === "data" && pathSegments(pathname)[1] === "backfills") {
-    const suffix = pathname.slice(WORKSTATION_ROUTE_CATALOG.dataBackfills.length);
-    return `${WORKSTATION_ROUTE_CATALOG.dataOperations}${suffix}${search}${hash}`;
   }
 
   if (firstSegment === "accounting" && pathSegments(pathname)[1] === "trial-balance") {
@@ -521,8 +629,9 @@ export function legacyWorkspaceRedirect(pathname: string, search = "", hash = ""
   }
 
   if (firstSegment === "data-operations" && pathSegments(pathname)[1] === "backfills") {
+    // The legacy Backfill queue lands on the mounted Backfill queue view, not Ingestion operations.
     const suffix = pathname.slice("/data-operations/backfills".length);
-    return `${WORKSTATION_ROUTE_CATALOG.dataOperations}${suffix}${search}${hash}`;
+    return `${WORKSTATION_ROUTE_CATALOG.dataBackfills}${suffix}${search}${hash}`;
   }
 
   if (firstSegment === "overview") {

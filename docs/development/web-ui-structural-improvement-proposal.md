@@ -1,5 +1,10 @@
 # Web UI Structural Improvement Proposal
 
+**Current implementation (2026-11-11):** see the
+[browser workstation UX program](../engineering/plans/browser-workstation-ux-program.md)
+for the subsequent shell, table, Accounting workflow and verification changes. The dated
+delivery assessment below is retained as historical evidence.
+
 **Status:** in delivery (Phases A–D shipped; shell pattern rolled out to every workspace)
 **Owner:** core-team
 **Reviewed:** 2026-07-13
@@ -35,9 +40,8 @@
 > Workbench tab has since been withdrawn. The placeholder only ever rendered a permanent
 > "catalog is not connected" card, so the fold delivered a navigable dead end rather than a
 > tool; `/strategy/quant-lab?view=formulas` is registered in `UNWIRED_WORKSTATION_ROUTES` and a
-> stale link now canonicalizes to the Script Lab. The fold is completed by mounting the built
-> `strategy-formula-workbench` component against a real formula-catalog endpoint, which
-> remains outstanding. The Evidence Workbench is canonicalized
+> stale link now canonicalizes to the Script Lab. The unmounted component was
+> deleted on 2026-12-24; a formula editor needs a real formula-catalog endpoint first. The Evidence Workbench is canonicalized
 > to `/reporting/evidence`: the `/accounting/evidence` and `/data/evidence` mounts and the
 > `/accounting/evidence/detail` stub redirect there with subject scope preserved, matching the
 > existing `evidenceWorkbenchPath()` gravity. The Market Data desk
@@ -326,7 +330,7 @@ levels:
   panel in Strategy).
 - **Table density defaults to compact** — tables are the workstation's core, not an afterthought
   under posture cards.
-- Mechanics: all through `src/styles/index.css` (the ~440-var token sheet) and
+- Mechanics: all through `src/Meridian.Ui/dashboard/src/styles/index.css` (the ~440-var token sheet) and
   `tailwind.config.ts`, updated in lockstep with the `Meridian Design System/` package so
   `design-system-contract.test.ts` stays green.
 
@@ -370,7 +374,9 @@ routes, and a re-grade of the affected rows in `docs/screenshots/web-audit.md`.
 
 **Phase D deferred scope (recorded 2026-07-13).** Four Accounting items were intentionally left
 out of the Phase D delivery and remain open follow-ups: extracting the ~730-line inline
-`AccountingConfigurationPanel` from `accounting-screen.tsx` into its own module, converting the
+`AccountingConfigurationPanel` from `accounting-screen.tsx` into its own module (done 2026-11-13:
+now `accounting-screen.configuration-panel.tsx`, alongside the extracted external-GL,
+approvals-workstream, case-workbench, and manual-journal panel modules), converting the
 reconciliation comparison/casework band to the full master–detail rail, resolving the latent
 `showLedgerExplorer` branch that is only reachable via hash deep link (document-or-remove
 decision), and scoping the shared workflow/posture/external-GL/multi-asset-coverage tail that

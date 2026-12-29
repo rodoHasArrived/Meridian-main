@@ -1,56 +1,41 @@
 using Meridian.Storage.Archival;
+using Meridian.Infrastructure.Adapters.Declarative;
+using Meridian.ProviderSdk.Declarative;
 using Meridian.Core.IO;
 using Meridian.Application.Backfill;
 using Meridian.Core.Config;
 using Meridian.FinancialOperations.Banking;
-using Meridian.Instruments.CryptoCurrency;
-using Meridian.Instruments.Deposits;
-using Meridian.Instruments.Derivatives;
 using Meridian.Application.DirectLending;
 using Meridian.Application.Integrations;
-using Meridian.Instruments.Equity;
-using Meridian.Instruments.FixedIncome;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Platform.FundOperationsPersistence;
 using Meridian.Application.FundStructure;
-using Meridian.Instruments.Futures;
-using Meridian.Instruments.FxSpot;
 using Meridian.Instruments.MoneyMarketFunds;
-using Meridian.Instruments.Options;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Application.SecurityMaster;
+using Meridian.Application.SecurityMaster.CorporateActions;
 using Meridian.Application.SecurityMaster.CashFlow;
-using Meridian.Application.SecurityMaster.Curves;
-using Meridian.Application.SecurityMaster.Valuation;
 using Meridian.Application.Tenancy;
 using Meridian.Application.Services;
 using Meridian.Application.UI;
 using Meridian.Contracts.DirectLending;
-using Meridian.Contracts.Calendars;
-using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
-using Meridian.Contracts.Store;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Historical;
-using Meridian.Domain.Reconciliation;
 using Meridian.Entities.FundStructure;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Edgar;
-using Meridian.Infrastructure.Adapters.Polygon;
-using Meridian.Infrastructure.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
 using Meridian.Identity;
 using Meridian.Instruments.AssetOperations;
-using Meridian.Instruments.Commodities;
-using Meridian.Instruments.CertificatesOfDeposit;
-using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage;
 using Meridian.Storage.AssetOperations;
 using Meridian.Storage.DirectLending;
@@ -73,7 +58,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Meridian.Application.Composition.Features;
 
@@ -100,16 +84,14 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             LedgerStartup.EnsureEnvironmentDefaults();
         }
 
-        var securityMasterOptions = CreateSecurityMasterOptions(configuration);
-        var assetOperationsOptions = CreateAssetOperationsOptions(configuration);
+        var securityMasterOptions = SecurityMasterServiceRegistration.BindOptions(configuration);
+        var assetOperationsOptions = InstrumentServiceRegistration.BindAssetOperationsOptions(configuration);
         var directLendingOptions = CreateDirectLendingOptions(configuration);
         var ledgerOptions = CreateLedgerOptions(configuration,
-            ProductionServiceRegistrationPolicy.IsProductionComposition(services));
+            ProductionServiceRegistrationPolicy.IsProductionComposition(services),
+            runsFullAuditChecks: options.EnableProcessWideHostedServices);
 
-        services.TryAddSingleton<ISecurityValidationSnapshotStore, FileSecurityValidationSnapshotStore>();
-        services.TryAddScoped<Meridian.Contracts.CashFlows.IContractualCashFlowPreviewService, ContractualCashFlowPreviewService>();
-        services.TryAddSingleton<Meridian.Contracts.CashFlows.IContractualCashFlowRunStore, FileContractualCashFlowRunStore>();
-        services.TryAddSingleton<ISecurityValidationGateService, SecurityValidationGateService>();
+        SecurityMasterServiceRegistration.AddValidation(services);
         services.TryAddSingleton<DatabaseMigrationReadinessReceipt>();
         services.TryAddSingleton(sp => new LocalTenantMigrationGate(
             sp.GetService<TenantScopeEnforcementOptions>() ?? TenantScopeEnforcementOptions.FailClosed));
@@ -124,7 +106,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         {
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
-            var compressionEnabled = config.Compress ?? false;
+            var compressionEnabled = config.Compress;
             var dataRoot = configStore.GetDataRoot(config);
 
             return config.Storage?.ToStorageOptions(dataRoot, compressionEnabled)
@@ -132,12 +114,26 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         });
         services.TryAddSingleton<IProviderIntegrationManifestStore>(sp =>
             new FileProviderIntegrationManifestStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        // Declarative connectors retain configuration revisions and acquisition receipts beside the
+        // data root; the provider factory resolves this runtime, so every activated instance records evidence.
+        services.TryAddSingleton<IDeclarativeConnectorEvidenceStore>(sp =>
+            new FileDeclarativeConnectorEvidenceStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        // Instances with InstrumentSource=securityMaster load provider-symbol windows from Security
+        // Master when the host has it; without it they are refused at activation, never guessed.
+        services.TryAddSingleton(sp => new DeclarativeConnectorRuntime(
+            evidence: sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>(),
+            instrumentWindows: sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityIdentityQueryService>() is { } securities
+                ? new SecurityMasterInstrumentWindowSource(securities)
+                : null));
+        services.TryAddSingleton(sp => new DeclarativeConnectorCatalogService(
+            sp.GetRequiredService<DeclarativeConnectorRuntime>(), sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>()));
         services.TryAddSingleton<ProviderIntegrationTemplateCatalog>();
         services.TryAddSingleton<ProviderIntegrationDryRunService>();
         services.TryAddSingleton<IProviderIntegrationHttpTransport>(sp =>
             new ProviderIntegrationHttpClientTransport(
                 ProviderIntegrationHttpClientTransport.CreateHttpClient(),
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ProviderIntegrationHttpClientTransport>>()));
+        services.TryAddSingleton<IProviderIntegrationSecretSource, EnvironmentProviderIntegrationSecretSource>();
         services.TryAddSingleton<ProviderIntegrationRestDryRunService>();
         services.TryAddSingleton<ProviderIntegrationOpenApiImportService>();
         services.TryAddSingleton<ProviderIntegrationSetupService>();
@@ -153,6 +149,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<ProviderIntegrationReconciliationHandoffService>();
         services.TryAddSingleton<ProviderIntegrationQuarantineReviewService>();
         services.TryAddSingleton<ProviderIntegrationQuarantineReplayService>();
+        services.TryAddSingleton<ProviderIntegrationActorFlagService>();
         if (configuration.IsConfigured("MERIDIAN_SCOPED_ACCESS_CONNECTION_STRING"))
         {
             services.TryAddSingleton(new ScopedAccessStoreOptions
@@ -185,9 +182,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<ScopedAccessService>();
         services.TryAddSingleton<IScopedAccessAssignmentService>(sp => sp.GetRequiredService<ScopedAccessService>());
         services.TryAddSingleton<IScopedAuthorizationService>(sp => sp.GetRequiredService<ScopedAccessService>());
-        services.TryAddSingleton<ISecurityAssetProfileGovernanceService, SecurityAssetProfileGovernanceService>();
-        services.TryAddSingleton<ISecurityAssetProfileCatalog>(sp => sp.GetRequiredService<ISecurityAssetProfileGovernanceService>());
-        services.TryAddSingleton(sp => AssetClassValidatorRegistry.CreateDefault(sp.GetRequiredService<ISecurityAssetProfileCatalog>()));
+        SecurityMasterServiceRegistration.AddProfileGovernance(services);
 
         // Source registry for data source tracking
         services.AddSingleton<ISourceRegistry>(sp =>
@@ -229,7 +224,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<SymbolRegistryService>(sp =>
         {
             var storageOptions = sp.GetRequiredService<StorageOptions>();
-            return new SymbolRegistryService(storageOptions.RootPath);
+            return ProcessSymbolRegistries.ForStorageRoot(storageOptions.RootPath);
         });
         services.TryAddSingleton<ISymbolRegistryService>(sp => sp.GetRequiredService<SymbolRegistryService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SymbolRegistryInitializationHostedService>());
@@ -237,6 +232,13 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         // Position snapshot store — files land under {StorageRoot}/portfolios/ so the
         // LifecyclePolicyEngine governs retention automatically (ADR-002 / ADR-007).
         services.AddSingleton<IPositionSnapshotStore, JsonlPositionSnapshotStore>();
+
+        // Posting-account registry shared by bound ledgers, and the append-only, hash-chained
+        // journal store that backtests stream their books into under {StorageRoot}/ledger/journals/.
+        services.TryAddSingleton<IChartOfAccounts>(StandardChartOfAccounts.Instance);
+        services.TryAddSingleton<ILedgerJournalLogFactory>(sp => new FileLedgerJournalLogFactory(
+            FileLedgerJournalLogFactory.DefaultRoot(sp.GetRequiredService<StorageOptions>().RootPath),
+            sp.GetRequiredService<IChartOfAccounts>()));
 
         if (configuration.IsConfigured(LedgerStartup.ConnectionStringVariable))
         {
@@ -248,17 +250,32 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
                 () => sp.GetService<IInstrumentPositionProjectionStore>());
             services.AddSingleton<Func<IConsolidationPostingAuthority?>>(sp =>
                 () => sp.GetService<IConsolidationPostingAuthority>());
+            services.AddSingleton<Func<Meridian.Contracts.Accounting.Lots.IBondIncomeService?>>(sp =>
+                () => sp.GetService<Meridian.Contracts.Accounting.Lots.IBondIncomeService>());
+            services.AddSingleton<Func<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionService?>>(sp =>
+                () => sp.GetService<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionService>());
+            services.AddSingleton<Func<IIntercompanyAgreementPostingAuthority?>>(sp =>
+                () => sp.GetService<IIntercompanyAgreementPostingAuthority>());
             services.AddSingleton<PostgresLedgerJournalStore>();
             services.AddSingleton<ILedgerJournalStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.AddSingleton<ILedgerAuditCheckStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.TryAddSingleton(LedgerAuditCheckSchedule.Create(
+                configuration.GetInt32("MERIDIAN_LEDGER_AUDIT_CHECK_INTERVAL_HOURS", LedgerAuditCheckSchedule.DefaultIntervalHours),
+                configuration.GetInt32("MERIDIAN_LEDGER_AUDIT_CHECK_NEW_JOURNALS", LedgerAuditCheckSchedule.DefaultNewJournals)));
+            if (options.EnableProcessWideHostedServices)
+                services.AddHostedService<Meridian.Application.Accounting.LedgerAuditCheckWorker>();
+            services.AddSingleton<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.AddSingleton<IAutomatedPostingGrantStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.AddSingleton<IAtomicTaxLotJournalStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
             services.AddSingleton<ITransactionalLedgerJournalStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.AddSingleton<IIntercompanyAgreementJournalValidation>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.TryAddSingleton<ILedgerSecurityEntitlementInventory>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
             services.AddSingleton<IGovernedLedgerPostingTarget, DurableLedgerPostingTarget>();
-            services.AddSingleton(sp => new DurableAutomatedJournalPoster(
-                sp.GetRequiredService<IGovernedLedgerPostingTarget>()));
-            services.AddSingleton<IAutomatedJournalPostingTarget>(sp =>
-                sp.GetRequiredService<DurableAutomatedJournalPoster>());
             services.AddSingleton<PostgresAccountingConfigurationStore>();
+            services.AddSingleton<Meridian.Ledger.IPrivateCapitalStore, PostgresPrivateCapitalStore>();
             services.AddSingleton<IAccountingConfigurationStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
             services.AddSingleton<IAccountingActionAuditStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
+            services.AddSingleton<IAccountingConfigurationRevisionStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
             services.AddSingleton<PostgresFundProfileTenancyRegistry>();
             services.AddSingleton<IFundProfileTenancyRegistry>(sp => sp.GetRequiredService<PostgresFundProfileTenancyRegistry>());
             services.AddSingleton<LedgerMigrationRunner>();
@@ -267,17 +284,35 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.AddSingleton<IOperationsContinuityRepository>(sp => sp.GetRequiredService<PostgresOperationsContinuityStore>());
             services.AddSingleton<IOperationsWorkflowAuditStore>(sp => sp.GetRequiredService<PostgresOperationsContinuityStore>());
             services.AddSingleton<IOperationsContinuityTransactionalCommitStore>(sp => sp.GetRequiredService<PostgresOperationsContinuityStore>());
+            // Onboarding workspaces (and shadow-mode designations) live beside the ledger they shadow, so book
+            // exclusivity is enforced by the database rather than by one process's file lease.
+            services.AddSingleton<Meridian.FinancialOperations.Onboarding.IOnboardingWorkspaceStore>(sp =>
+                new Meridian.FinancialOperations.Onboarding.PostgresOnboardingWorkspaceStore(
+                    sp.GetRequiredService<LedgerJournalStoreOptions>()));
+            // Recurring journal schedules and occurrence claims share one lease across processes and hosts
+            // through the ledger database, instead of the workstation's single-filesystem-root file store.
+            services.AddSingleton<Meridian.FinancialOperations.FundAdministration.IRecurringJournalStore>(sp =>
+                new Meridian.FinancialOperations.FundAdministration.PostgresRecurringJournalStore(
+                    sp.GetRequiredService<LedgerJournalStoreOptions>()));
             services.AddSingleton<ILedgerBookService>(sp =>
                 new PostgresLedgerBookService(
                     sp.GetRequiredService<ILedgerJournalStore>(),
-                    sp.GetService<IOperatorInboxService>()));
+                    sp.GetService<IOperatorInboxService>(),
+                    sp.GetService<IConsolidationBookPolicyValidator>()));
         }
 
         // Analysis export service for data export operations
+        // Exports that name an intended use are checked against the usage rights operators declare
+        // for acquisition routing (Backfill.SourceDeclarations and declarative connector permittedUses).
+        services.TryAddSingleton<IExportEntitlementCatalog>(sp =>
+        {
+            var configStore = sp.GetRequiredService<ConfigStore>();
+            return new ConfiguredExportEntitlementCatalog(() => configStore.Load().Backfill);
+        });
         services.AddSingleton<AnalysisExportService>(sp =>
         {
             var storageOptions = sp.GetRequiredService<StorageOptions>();
-            return new AnalysisExportService(storageOptions);
+            return new AnalysisExportService(storageOptions, sp.GetService<IExportEntitlementCatalog>());
         });
 
         services.AddSingleton<RateLimiter>(sp => new RateLimiter(5, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(0.5)));
@@ -285,272 +320,15 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<IEdgarReferenceDataProvider, EdgarReferenceDataProvider>();
         services.TryAddSingleton<IEdgarIngestOrchestrator, EdgarIngestOrchestrator>();
 
-        if (configuration.IsConfigured(SecurityMasterStartup.ConnectionStringVariable))
-        {
-            services.AddSingleton(securityMasterOptions);
-            services.AddSingleton<IValidateOptions<SecurityMasterOptions>, SecurityMasterOptionsValidator>();
-            services.AddSingleton<ISecurityMasterEventStore, PostgresSecurityMasterEventStore>();
-            services.AddSingleton<ICorporateActionOperationsStore, PostgresCorporateActionOperationsStore>();
-            services.AddSingleton<ICorporateActionOperationsService>(sp => new CorporateActionOperationsService(
-                sp.GetRequiredService<ICorporateActionOperationsStore>(),
-                sp.GetRequiredService<ISecurityMasterEventStore>(),
-                sp.GetRequiredService<ISecurityMasterStore>(),
-                sp.GetRequiredService<ICorporateActionRestatementTrigger>(),
-                // Resolved optionally on purpose: the scope authority is composed only where the
-                // holdings and tenancy stores exist, and acceptance fails closed without it.
-                sp.GetService<ICorporateActionScopeFanOutGate>()));
-            services.AddSingleton<ICorporateActionCaseAccountingService>(sp => new CorporateActionCaseAccountingService(
-                sp.GetRequiredService<ICorporateActionOperationsStore>(),
-                // Resolved optionally on purpose: the accounting lane fails closed with a typed
-                // persistence-unavailable refusal when the spine store, spine posting authority,
-                // or ledger book/period authority is not composed.
-                sp.GetService<IAssetAccountingEventProjectionStore>(),
-                sp.GetService<IAccountingPostingCandidatePostService>(),
-                sp.GetService<ILedgerBookService>()));
-            services.AddSingleton<ISecurityMasterSnapshotStore, PostgresSecurityMasterSnapshotStore>();
-            services.AddSingleton<ISecurityMasterStore, PostgresSecurityMasterStore>();
-            services.AddSingleton<ISecurityUnderlyingGraphStore, PostgresSecurityUnderlyingGraphStore>();
-            services.AddSingleton<IOtcContractStore, PostgresOtcContractStore>();
-            services.AddSingleton<IOtcCollateralStore, PostgresOtcCollateralStore>();
-            services.AddSingleton<IBondReferenceProjectionStore, PostgresBondReferenceProjectionStore>();
-            services.AddSingleton<IOptionReferenceProjectionStore, PostgresOptionReferenceProjectionStore>();
-            services.AddSingleton<IEquityReferenceProjectionStore, PostgresEquityReferenceProjectionStore>();
-            services.AddSingleton<IFutureReferenceProjectionStore, PostgresFutureReferenceProjectionStore>();
-            services.AddSingleton<IFxSpotReferenceProjectionStore, PostgresFxSpotReferenceProjectionStore>();
-            services.AddSingleton<ISwapReferenceProjectionStore, PostgresSwapReferenceProjectionStore>();
-            services.AddSingleton<ICommodityReferenceProjectionStore, PostgresCommodityReferenceProjectionStore>();
-            services.AddSingleton<ICryptoReferenceProjectionStore, PostgresCryptoReferenceProjectionStore>();
-            services.AddSingleton<IDepositReferenceProjectionStore, PostgresDepositReferenceProjectionStore>();
-            services.AddSingleton<IMoneyMarketFundReferenceProjectionStore, PostgresMoneyMarketFundReferenceProjectionStore>();
-            services.AddSingleton<ICertificateOfDepositReferenceProjectionStore, PostgresCertificateOfDepositReferenceProjectionStore>();
-            services.AddSingleton<IDirectLoanReferenceProjectionStore, PostgresDirectLoanReferenceProjectionStore>();
-            services.AddSingleton<IStructuredCreditReferenceProjectionStore, PostgresStructuredCreditReferenceProjectionStore>();
-            services.AddSingleton<IOperatorOverridesStore, PostgresOperatorOverridesStore>();
-            services.AddSingleton<ISecurityFieldProvenanceStore, PostgresSecurityFieldProvenanceStore>();
-            services.AddSingleton<ISecurityMasterCanonicalWriteScope, PostgresSecurityMasterCanonicalWriteScope>();
-            services.AddSingleton<ISecurityGovernanceEventReader, PostgresSecurityGovernanceEventLog>();
-            services.AddSingleton<SecurityMasterMigrationRunner>();
-            services.AddSingleton<SecurityMasterAggregateRebuilder>();
-            // One node identity per service graph (not per process): the store stamps it on the
-            // projection-change notifications it emits, and this graph's listener ignores only its
-            // own writes, so another container in the same process still refreshes its cache.
-            services.AddSingleton(_ => SecurityMasterNodeIdentity.CreateNew());
-            services.AddSingleton<SecurityMasterProjectionCache>();
-            // Full composition registers symbol management after storage. Minimal utility hosts
-            // omit that feature and must still resolve/start the projection services, whose seeder
-            // is optional. An explicitly supplied registry also enables seeding in a minimal host.
-            if (options.EnableSymbolManagement
-                || services.Any(descriptor => descriptor.ServiceType == typeof(Meridian.Contracts.Catalog.ICanonicalSymbolRegistry)))
-            {
-                services.AddSingleton<SecurityMasterCanonicalSymbolSeedService>();
-                services.AddSingleton<Meridian.DataIntegration.Canonicalization.ICanonicalSecurityIdLookup>(
-                    sp => sp.GetRequiredService<SecurityMasterCanonicalSymbolSeedService>());
-            }
-            services.AddSingleton<SecurityMasterProjectionService>();
-            services.AddSingleton<SecurityMasterRebuildOrchestrator>();
-            services.AddSingleton<IUflProjectionRebuilder, UflProjectionRebuilder>();
-            services.AddSingleton<ISecurityMasterService, SecurityMasterService>();
-            services.AddSingleton<ISecurityMasterAmender>(sp => (ISecurityMasterAmender)sp.GetRequiredService<ISecurityMasterService>());
-            services.AddSingleton<SecurityMasterQueryService>();
-            services.AddSingleton<ISecurityMasterQueryService>(sp => sp.GetRequiredService<SecurityMasterQueryService>());
-            services.AddSingleton<ISecurityMasterCorporateActionCommandService, SecurityMasterCorporateActionCommandService>();
-            services.AddSingleton<ISecurityValidationService, SecurityValidationService>();
-            services.AddSingleton<ICorporateActionCommandService, CorporateActionCommandService>();
-            // Period-aware supersede routing: singleton over IServiceScopeFactory because the
-            // workstation restatement stack it consumes is scoped; hosts without that stack
-            // degrade to no proposal at call time.
-            services.AddSingleton<ICorporateActionRestatementTrigger, CorporateActionSupersedeRestatementTrigger>();
-            services.AddSingleton<IBondReferenceService, BondProjectionService>();
-            services.AddSingleton<IOptionReferenceService, OptionProjectionService>();
-            services.AddSingleton<IOptionChainImportService>(sp => (OptionProjectionService)sp.GetRequiredService<IOptionReferenceService>());
-            services.AddSingleton<IEquityReferenceService, EquityProjectionService>();
-            services.AddSingleton<IFutureReferenceService, FutureProjectionService>();
-            services.AddSingleton<IFxSpotReferenceService, FxSpotProjectionService>();
-            services.AddSingleton<ISwapReferenceService, SwapProjectionService>();
-            services.AddSingleton<ICommodityReferenceService, CommodityProjectionService>();
-            services.AddSingleton<ICryptoReferenceService, CryptoProjectionService>();
-            services.AddSingleton<IDepositReferenceService, DepositProjectionService>();
-            services.AddSingleton<IMoneyMarketFundReferenceService, MoneyMarketFundProjectionService>();
-            services.AddSingleton<ICertificateOfDepositReferenceService, CertificateOfDepositProjectionService>();
-            services.AddSingleton<IDirectLoanReferenceService, DirectLoanProjectionService>();
-            services.AddSingleton<IStructuredCreditReferenceService, StructuredCreditProjectionService>();
-            // Keep a caller-supplied resolver, including one registered through the legacy
-            // Application contract; aliases below expose the same instance to new consumers.
-#pragma warning disable CS0618 // Detect legacy host registrations at the compatibility boundary.
-            if (!services.Any(descriptor => descriptor.ServiceType == typeof(Meridian.Application.SecurityMaster.ISecurityResolver)
-                || descriptor.ServiceType == typeof(Meridian.Contracts.SecurityMaster.ISecurityResolver)))
-#pragma warning restore CS0618
-            {
-                services.AddSingleton<SecurityResolver>();
-                services.AddSingleton<Meridian.Contracts.SecurityMaster.ISecurityResolver>(sp =>
-                    sp.GetRequiredService<SecurityResolver>());
-            }
-            services.AddHostedService<SecurityMasterProjectionWarmupService>();
-            services.AddSingleton<SecurityMasterProjectionChangeHandler>();
-            if (securityMasterOptions.ProjectionCacheNotificationsEnabled)
-            {
-                // Cross-node cache coherence: LISTEN for projection writes committed elsewhere.
-                services.AddHostedService<SecurityMasterProjectionChangeListener>();
-            }
-            if (options.EnableHttpClientFactory)
-            {
-                services.AddSingleton<IPolygonCorporateActionFetcher, PolygonCorporateActionFetcher>();
-                services.AddSingleton<PolygonCorporateActionFetcher>(
-                    sp => (PolygonCorporateActionFetcher)sp.GetRequiredService<IPolygonCorporateActionFetcher>());
-                if (options.EnableProcessWideHostedServices)
-                {
-                    services.AddHostedService<PolygonCorporateActionFetcher>(
-                        sp => sp.GetRequiredService<PolygonCorporateActionFetcher>());
-                }
-            }
-            services.AddSingleton<ITradingParametersBackfillService, TradingParametersBackfillService>();
+        if (!string.IsNullOrWhiteSpace(securityMasterOptions.ConnectionString))
+            SecurityMasterServiceRegistration.AddPersistence(services, options, securityMasterOptions);
 
-            // Security Master bulk import services
-            services.AddSingleton<SecurityMasterCsvParser>();
-            services.AddSingleton<ISecurityMasterImportService, SecurityMasterImportService>();
-            services.AddSingleton<ISecurityMasterIngestStatusService>(sp => (ISecurityMasterIngestStatusService)sp.GetRequiredService<ISecurityMasterImportService>());
+        var hasAssetOperations = !string.IsNullOrWhiteSpace(assetOperationsOptions.ConnectionString);
+        if (hasAssetOperations)
+            InstrumentServiceRegistration.AddDurableAssetOperations(services, assetOperationsOptions);
 
-            // The composed migrate-on-read pipeline (v0 stamping + cross-family economic-terms v2 -> v1 flattening)
-            // for callers that resolve upcasters through the ISchemaUpcaster<T> seam; nothing in this composition
-            // resolves it today. The projection store derives schema_version from the stored blob
-            // (PostgresSecurityMasterStore.UpsertProjectionAsync) and readers call SecurityAssetSpecificTermsUpcasterChain
-            // directly. Per-class terms-version upgrades belong to SecurityAssetClassTermsUpgrader, not this pipeline.
-            services.AddSingleton<
-                Meridian.Contracts.Schema.ISchemaUpcaster<Meridian.Contracts.SecurityMaster.SecurityAssetSpecificTerms>,
-                Meridian.Contracts.SecurityMaster.SecurityAssetSpecificTermsUpcasterPipeline>();
-
-            // Durable audit/versioning spine: the golden-record conflict store and the governed
-            // revision-lifecycle store are Postgres-backed so resolutions and approval state survive
-            // process recycles and are consistent across instances.
-            services.AddSingleton<ISecurityMasterConflictService, PostgresSecurityMasterConflictService>();
-            services.AddSingleton<ISecurityMasterRevisionStore, PostgresSecurityMasterRevisionStore>();
-
-            // Reference-data governance extensions: pricing hierarchy, cash flow, entitlements, data quality
-            services.AddSingleton<ISecurityMasterPricingStore, PostgresSecurityMasterPricingStore>();
-            services.AddSingleton<ISecurityMasterCashFlowStore, PostgresSecurityMasterCashFlowStore>();
-            services.AddSingleton<IDataVendorEntitlementStore, PostgresDataVendorEntitlementStore>();
-            services.AddSingleton<ISecurityMasterQualityReportStore, PostgresSecurityMasterQualityReportStore>();
-            services.AddSingleton<ISecurityMasterPricingService, SecurityMasterPricingService>();
-            services.AddSingleton<IStructuredCashFlowLedgerBridge, StructuredCashFlowLedgerBridge>();
-            services.AddSingleton<ISecurityMasterAmortizationLedgerBridge, SecurityMasterAmortizationLedgerBridge>();
-            // Stored, versioned curves (migrations 052/053) feed floating-leg projection and the
-            // valuation seam; both models dispatch on the catalog's DefaultValuationModel fact.
-            services.AddSingleton<ISecurityCurveStore, PostgresSecurityCurveStore>();
-            services.AddSingleton<ISecurityForwardCurveProvider, StoredSecurityForwardCurveProvider>();
-            // OTC exposure: the observed-price mark is the default valuation source; a host that
-            // registers its own IOtcContractValuationSource first keeps it.
-            services.TryAddSingleton<IOtcContractValuationSource, Meridian.Application.SecurityMaster.Otc.PricingStoreOtcContractValuationSource>();
-            services.AddSingleton<IOtcExposureService, Meridian.Application.SecurityMaster.Otc.OtcExposureService>();
-            services.AddSingleton<ISecurityMasterCashFlowService, SecurityMasterCashFlowService>();
-            services.AddSingleton<ISecurityValuationModel, QuotedPriceValuationModel>();
-            services.AddSingleton<ISecurityValuationModel, DiscountedCashFlowValuationModel>();
-            services.AddSingleton<ISecurityValuationService, SecurityValuationService>();
-            services.AddSingleton<IDataVendorEntitlementService, DataVendorEntitlementService>();
-            services.AddSingleton<ISecurityMasterDataQualityService, SecurityMasterDataQualityService>();
-            services.AddSingleton<ISecurityMasterStructuredCreditReclassificationService, SecurityMasterStructuredCreditReclassificationService>();
-
-            // Coverage sweep: symbols active in platform surfaces but missing from the master
-            // feed RC001 RefreshControl violations, which the exception-casework loop cases.
-            // Draft proposals let the operator master a flagged gap from a pre-filled record.
-            services.AddSingleton<ISecurityCoverageSymbolSource, ConfiguredSymbolCoverageSource>();
-            services.AddSingleton<ISecurityCoverageSymbolSource>(sp =>
-                new CanonicalRegistryCoverageSource(sp.GetService<Meridian.Contracts.Catalog.ICanonicalSymbolRegistry>()));
-            services.AddSingleton<SecurityMasterDraftProposalService>(sp =>
-                new SecurityMasterDraftProposalService(
-                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SecurityMasterDraftProposalService>>(),
-                    sp.GetService<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>()));
-
-            // Symbology lineage: ticker changes recorded as first-class amend events, and
-            // era-correct per-chunk symbol resolution for rename-spanning backfills.
-            services.AddSingleton<SecurityMasterTickerChangeService>();
-            services.AddSingleton<Meridian.Contracts.SecurityMaster.IHistoricalSymbolTimelineResolver, SecurityMasterHistoricalSymbolTimelineResolver>();
-
-            // Corporate-action ingest: fan-out, consensus scoring, staged apply, and the
-            // durable proposal inbox polled by the workbench.
-            services.AddSingleton<CorporateActionIngestOrchestrator>();
-        }
-
-        if (configuration.IsConfigured(AssetOperationsStartup.ConnectionStringVariable))
-        {
-            services.AddSingleton(assetOperationsOptions);
-            services.AddSingleton<AssetOperationsMigrationRunner>();
-            services.AddSingleton<PostgresAssetOperationsProjectionStore>();
-            services.AddSingleton<IAssetOperationsProjectionStore>(sp =>
-                sp.GetRequiredService<PostgresAssetOperationsProjectionStore>());
-            services.AddSingleton<IInstrumentPositionProjectionStore>(sp =>
-                sp.GetRequiredService<PostgresAssetOperationsProjectionStore>());
-            services.AddSingleton<IAssetAccountingEventProjectionStore>(sp =>
-                sp.GetRequiredService<PostgresAssetOperationsProjectionStore>());
-        }
-
-        // Register null/stub implementations as fallbacks when Security Master is not configured.
-        // These ensure that ASP.NET Core Minimal API routing initialises correctly (unregistered
-        // service parameters cause startup crashes) while returning sensible empty / error responses.
-        services.TryAddSingleton<ISecurityMasterQueryService, NullSecurityMasterQueryService>();
-        services.AddSecurityMasterContractAdapters();
-        services.TryAddSingleton<Meridian.Contracts.SecurityMaster.ISecurityMasterService, NullSecurityMasterService>();
-        services.TryAddSingleton<ISecurityMasterCorporateActionCommandService, NullSecurityMasterCorporateActionCommandService>();
-        services.TryAddSingleton<IBondReferenceService, NullBondReferenceService>();
-        services.TryAddSingleton<IBondAnalyticsService, BondAnalyticsService>();
-        services.TryAddSingleton<IBondSettlementConsiderationService, BondSettlementConsiderationService>();
-        services.TryAddSingleton<FileBondCalculationPolicy>(sp => new FileBondCalculationPolicy(
-            Path.Combine(sp.GetRequiredService<StorageOptions>().RootPath, "bonds", "cutover.json"),
-            sp.GetService<IBusinessDayCalendarSource>()));
-        services.TryAddSingleton<IBondCalculationPolicy>(sp => sp.GetRequiredService<FileBondCalculationPolicy>());
-        services.TryAddSingleton<ISecurityCashFlowReceiptStore>(sp => new FileSecurityCashFlowReceiptStore(
-            Path.Combine(sp.GetRequiredService<StorageOptions>().RootPath, "bonds", "calculations")));
-        services.TryAddSingleton<IBondMigrationService>(sp =>
-            sp.GetService<ISecurityMasterStore>() is { } store
-                ? new BondMigrationService(store, sp.GetRequiredService<ISecurityMasterCashFlowService>(),
-                    sp.GetRequiredService<FileBondCalculationPolicy>(), sp.GetService<IBusinessDayCalendarSource>())
-                : new UnavailableBondMigrationService());
-        services.TryAddSingleton<IOptionReferenceService, NullOptionReferenceService>();
-        services.TryAddSingleton<IOptionChainImportService, NullOptionChainImportService>();
-        services.TryAddSingleton<IEquityReferenceService, NullEquityReferenceService>();
-        services.TryAddSingleton<IFutureReferenceService, NullFutureReferenceService>();
-        services.TryAddSingleton<IFxSpotReferenceService, NullFxSpotReferenceService>();
-        services.TryAddSingleton<ISwapReferenceService, NullSwapReferenceService>();
-        services.TryAddSingleton<ICommodityReferenceService, NullCommodityReferenceService>();
-        services.TryAddSingleton<ICryptoReferenceService, NullCryptoReferenceService>();
-        services.TryAddSingleton<IDepositReferenceService, NullDepositReferenceService>();
-        services.TryAddSingleton<IMoneyMarketFundReferenceService, NullMoneyMarketFundReferenceService>();
-        services.TryAddSingleton<ICertificateOfDepositReferenceService, NullCertificateOfDepositReferenceService>();
-        services.TryAddSingleton<IDirectLoanReferenceService, NullDirectLoanReferenceService>();
-        services.TryAddSingleton<IStructuredCreditReferenceService, NullStructuredCreditReferenceService>();
-        services.TryAddSingleton<ISecurityMasterAmender, NullSecurityMasterService>();
-        services.TryAddSingleton<ISecurityMasterConflictService, NullSecurityMasterConflictService>();
-        services.TryAddSingleton<ISecurityMasterImportService, NullSecurityMasterImportService>();
-        services.TryAddSingleton<ISecurityMasterIngestStatusService>(sp => (ISecurityMasterIngestStatusService)sp.GetRequiredService<ISecurityMasterImportService>());
-        services.TryAddSingleton<ISecurityValidationService, NullSecurityValidationService>();
-        services.TryAddSingleton<ICorporateActionCommandService, NullCorporateActionCommandService>();
-        services.TryAddSingleton<ICorporateActionOperationsService, NullCorporateActionOperationsService>();
-        services.TryAddSingleton<ICorporateActionCaseAccountingService, NullCorporateActionCaseAccountingService>();
-        services.TryAddSingleton<ICorporateActionRestatementTrigger, NullCorporateActionRestatementTrigger>();
-        services.TryAddSingleton<ISecurityMasterEventStore, NullSecurityMasterEventStore>();
-        services.TryAddSingleton<IOperatorOverridesStore, NullOperatorOverridesStore>();
-        services.TryAddSingleton<ISecurityFieldProvenanceStore, NullSecurityFieldProvenanceStore>();
-        services.TryAddSingleton<ISecurityMasterPricingService, NullSecurityMasterPricingService>();
-        services.TryAddSingleton<ISecurityMasterCashFlowService, NullSecurityMasterCashFlowService>();
-        services.TryAddSingleton<IDataVendorEntitlementService, NullDataVendorEntitlementService>();
-        services.TryAddSingleton<ISecurityMasterDataQualityService, NullSecurityMasterDataQualityService>();
-        services.TryAddSingleton<ISecurityMasterStructuredCreditReclassificationService, NullSecurityMasterStructuredCreditReclassificationService>();
-        services.TryAddSingleton<IUflProjectionRebuilder, NullUflProjectionRebuilder>();
-        // Passport Workbench conflict-authority policy is storage-independent (pure precedence logic).
-        services.TryAddSingleton<ISecurityMasterConflictAuthorityPolicy, SecurityMasterConflictAuthorityPolicy>();
-        if (!configuration.IsConfigured(AssetOperationsStartup.ConnectionStringVariable))
-        {
-            services.TryAddSingleton<InMemoryAssetOperationsProjectionStore>();
-            services.TryAddSingleton<IAssetOperationsProjectionStore>(sp =>
-                sp.GetRequiredService<InMemoryAssetOperationsProjectionStore>());
-            services.TryAddSingleton<IInstrumentPositionProjectionStore>(sp =>
-                sp.GetRequiredService<InMemoryAssetOperationsProjectionStore>());
-            services.TryAddSingleton<IAssetAccountingEventProjectionStore>(sp =>
-                sp.GetRequiredService<InMemoryAssetOperationsProjectionStore>());
-        }
-        services.TryAddSingleton<AssetObligationProjectionService>();
-        services.TryAddSingleton<IAssetOperationsCommandService, AssetOperationsProjectionCommandService>();
-        services.TryAddSingleton<IAssetOperationsQueryService, AssetOperationsReadService>();
-        services.TryAddSingleton<IFactorPaydownProjectionService, FactorPaydownProjectionService>();
+        SecurityMasterServiceRegistration.AddDefaults(services);
+        InstrumentServiceRegistration.AddAssetOperations(services, hasAssetOperations);
 
         if (!string.IsNullOrWhiteSpace(directLendingOptions.ConnectionString))
         {
@@ -559,22 +337,34 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.AddSingleton<IDirectLendingStateStore>(sp =>
                 new PostgresDirectLendingStateStore(
                     directLendingOptions,
-                    sp.GetService<ILedgerJournalStore>()));
+                    sp.GetService<ILedgerJournalStore>(),
+                    sp.GetService<IFundScopeTenantAccessor>()));
             services.AddSingleton<IDirectLendingOperationsStore>(sp => (PostgresDirectLendingStateStore)sp.GetRequiredService<IDirectLendingStateStore>());
             services.AddSingleton<DirectLendingMigrationRunner>();
+            services.AddSingleton<IDirectLendingIndexFixingStore, PostgresDirectLendingIndexFixingStore>();
             services.AddSingleton<IDirectLendingQueryService, PostgresDirectLendingQueryService>();
-            services.AddSingleton<LoanAccountingProjector>();
+            // Direct lending can be enabled through the Security Master connection-string fallback
+            // without a ledger database, so the journal store is optional here. The projector fails
+            // closed on every ledger-impacting event when no store is composed; it never posts
+            // around the governed ledger.
+            services.AddSingleton(sp => new LoanAccountingProjector(
+                sp.GetService<ILedgerJournalStore>(),
+                sp.GetRequiredService<IAccountingPolicyService>(),
+                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                directLendingOptions,
+                directLendingOptions.LedgerBookId.HasValue ? sp.GetRequiredService<IConfiguredLedgerAccountResolver>() : null,
+                sp.GetService<IFundProfileTenancyRegistry>(),
+                sp.GetService<IFundScopeTenantAccessor>()));
             services.AddSingleton<IAccrualLedgerService, AccrualLedgerService>();
             services.AddSingleton<IDirectLendingCommandService, PostgresDirectLendingCommandService>();
             services.AddSingleton<IDirectLendingService, PostgresDirectLendingService>();
-            // These workers enumerate loans across the process and the retained direct-lending
-            // model does not yet carry a tenant authority per loan. Registering them under a
-            // fail-closed ledger posture would make every ledger read fail and leave accruals and
-            // outbox deliveries retrying forever. A deferred host gate reads the final DI posture
-            // and withholds their construction/start until that attribution exists.
+            // Outbox messages retain the tenant that committed them, so the dispatcher runs under every
+            // posture and acts for that tenant only. The accrual worker enumerates loans, which retain
+            // no tenant: under a fail-closed ledger posture every ledger read would fail and accruals
+            // would retry forever, so a deferred host gate reads the final DI posture and withholds it.
             if (options.EnableProcessWideHostedServices)
             {
-                services.AddHostedService<TenantPostureHostedService<DirectLendingOutboxDispatcher>>();
+                services.AddHostedService<DirectLendingOutboxDispatcher>();
                 services.AddHostedService<TenantPostureHostedService<DailyAccrualWorker>>();
             }
         }
@@ -588,7 +378,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         // on. A deployment missing any of them cannot enumerate an affected set, so the gate is left
         // unregistered rather than registered in a state where it could only ever refuse — that
         // keeps the read-side decision posture honest instead of offering controls that never work.
-        if (configuration.IsConfigured(SecurityMasterStartup.ConnectionStringVariable)
+        if (!string.IsNullOrWhiteSpace(securityMasterOptions.ConnectionString)
             && configuration.IsConfigured(FundAccountsStartup.ConnectionStringVariable)
             && configuration.IsConfigured(LedgerStartup.ConnectionStringVariable))
         {
@@ -620,6 +410,8 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
                 Schema = configuration.GetSchema(FundStructureStartup.SchemaVariable, FundStructureStartup.DefaultSchema)
             });
             services.TryAddSingleton<IFundStructureStore, PostgresFundStructureStore>();
+            services.TryAddSingleton<IIntercompanyAgreementStore, PostgresIntercompanyAgreementStore>();
+            services.TryAddSingleton<IIntercompanyAgreementPostingAuthority, PostgresIntercompanyAgreementPostingAuthority>();
             services.TryAddSingleton<PostgresFundStructureService>();
             services.TryAddSingleton<IFundStructureService>(sp => sp.GetRequiredService<PostgresFundStructureService>());
         }
@@ -633,10 +425,12 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
                 var securityMasterQueryService = sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>();
                 var persistencePath = Path.Combine(storageOptions.RootPath, "governance", "fund-structure.json");
                 return new TenantGuardedLocalFundStructureService(new InMemoryFundStructureService(
-                    fundAccountService, sharedDataAccessService, securityMasterQueryService, persistencePath),
+                    fundAccountService, sharedDataAccessService, securityMasterQueryService, persistencePath,
+                    sp.GetRequiredService<IEntityLifecycleStore>(), sp.GetRequiredService<IFundScopeTenantAccessor>()),
                     sp.GetRequiredService<LocalTenantMigrationGate>());
             });
         }
+        services.AddIntercompanyEntityServices(configuration);
         // ── Banking ──────────────────────────────────────────────────────────
         if (configuration.IsConfigured(BankingStartup.ConnectionStringVariable))
         {
@@ -659,6 +453,8 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.TryAddSingleton<Meridian.Contracts.Banking.IBankTransactionSource>(sp => sp.GetRequiredService<InMemoryBankingService>());
         }
         // ── Money Market Fund ─────────────────────────────────────────────────
+        if (configuration.IsConfigured(SecurityMasterStartup.ConnectionStringVariable))
+            services.TryAddSingleton<IMoneyMarketFundDirectory, SecurityMasterMoneyMarketFundDirectory>();
         if (configuration.IsConfigured(MoneyMarketStartup.ConnectionStringVariable))
         {
             if (configuration.UsesEnvironment)
@@ -676,8 +472,13 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         else
         {
             services.TryAddSingleton<InMemoryMoneyMarketFundService>();
-            services.TryAddSingleton<IMoneyMarketFundService>(sp => sp.GetRequiredService<InMemoryMoneyMarketFundService>());
-            services.TryAddSingleton<IMmfLiquidityService>(sp => sp.GetRequiredService<InMemoryMoneyMarketFundService>());
+            services.TryAddSingleton<IMoneyMarketFundService>(sp =>
+                sp.GetService<IMoneyMarketFundDirectory>() is { } directory
+                    ? new PostgresMoneyMarketFundService(null, directory)
+                    : sp.GetRequiredService<InMemoryMoneyMarketFundService>());
+            services.TryAddSingleton<IMmfLiquidityService>(sp =>
+                sp.GetRequiredService<IMoneyMarketFundService>() as IMmfLiquidityService
+                    ?? sp.GetRequiredService<InMemoryMoneyMarketFundService>());
         }
         services.TryAddSingleton<EnvironmentDesignerService>(sp =>
         {
@@ -780,20 +581,9 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         return true;
     }
 
-    private static SecurityMasterOptions CreateSecurityMasterOptions(CompositionConfiguration configuration)
-        => new()
-        {
-            ConnectionString = configuration.GetConnectionString(SecurityMasterStartup.ConnectionStringVariable) ?? string.Empty,
-            Schema = configuration.GetSchema(SecurityMasterStartup.SchemaVariable, SecurityMasterStartup.DefaultSchema),
-            SnapshotIntervalVersions = configuration.GetInt32("MERIDIAN_SECURITY_MASTER_SNAPSHOT_INTERVAL", 50),
-            ProjectionReplayBatchSize = configuration.GetInt32("MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE", 500),
-            PreloadProjectionCache = configuration.GetBoolean("MERIDIAN_SECURITY_MASTER_PRELOAD_CACHE", true),
-            ResolveInactiveByDefault = configuration.GetBoolean("MERIDIAN_SECURITY_MASTER_RESOLVE_INACTIVE", true),
-            ProjectionCacheNotificationsEnabled = configuration.GetBoolean("MERIDIAN_SECURITY_MASTER_PROJECTION_NOTIFICATIONS", true)
-        };
-
     private static DirectLendingOptions CreateDirectLendingOptions(CompositionConfiguration configuration)
-        => new()
+    {
+        var result = new DirectLendingOptions
         {
             ConnectionString = FirstConfiguredValue(configuration.GetConnectionString(DirectLendingStartup.ConnectionStringVariable),
                 configuration.GetConnectionString(SecurityMasterStartup.ConnectionStringVariable)),
@@ -807,22 +597,45 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             ReplayBatchSize = configuration.GetInt32("MERIDIAN_DIRECT_LENDING_REPLAY_BATCH_SIZE", 250),
             RequireSecurityMasterReferenceForDurableWrites = configuration.GetBoolean("MERIDIAN_DIRECT_LENDING_REQUIRE_SECURITY_MASTER_REFERENCE", false)
         };
-
-    private static AssetOperationsOptions CreateAssetOperationsOptions(CompositionConfiguration configuration)
-        => new()
+        var bookId = configuration["MERIDIAN_DIRECT_LENDING_LEDGER_BOOK_ID"];
+        var revision = configuration["MERIDIAN_DIRECT_LENDING_LEDGER_CHART_MAPPING_REVISION"];
+        var pathsJson = configuration["MERIDIAN_DIRECT_LENDING_LEDGER_ACCOUNT_PATHS"];
+        if (string.IsNullOrWhiteSpace(bookId) && string.IsNullOrWhiteSpace(revision) && string.IsNullOrWhiteSpace(pathsJson))
+            return result;
+        if (!Guid.TryParse(bookId, out var parsedBookId) || parsedBookId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(revision) || string.IsNullOrWhiteSpace(pathsJson))
+            throw new InvalidOperationException("Configured lending requires an explicit ledger book, chart mapping revision and JSON account-path map.");
+        result.LedgerBookId = parsedBookId;
+        result.LedgerChartMappingRevision = revision.Trim();
+        using var paths = System.Text.Json.JsonDocument.Parse(pathsJson);
+        if (paths.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
+            throw new InvalidOperationException("Direct-lending ledger account paths must be a JSON object.");
+        foreach (var path in paths.RootElement.EnumerateObject())
         {
-            ConnectionString = configuration.GetConnectionString(AssetOperationsStartup.ConnectionStringVariable) ?? string.Empty,
-            Schema = configuration.GetSchema(AssetOperationsStartup.SchemaVariable, AssetOperationsStartup.DefaultSchema)
-        };
+            if (path.Value.ValueKind != System.Text.Json.JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(path.Value.GetString()) ||
+                !result.LedgerAccountPaths.TryAdd(path.Name, path.Value.GetString()!))
+                throw new InvalidOperationException("Direct-lending ledger account paths must contain unique roles and nonempty string paths.");
+        }
+        return result;
+    }
 
-    private static LedgerJournalStoreOptions CreateLedgerOptions(CompositionConfiguration configuration, bool requireGovernedProductionWrites)
+    private static LedgerJournalStoreOptions CreateLedgerOptions(
+        CompositionConfiguration configuration, bool requireGovernedProductionWrites, bool runsFullAuditChecks)
         => new()
         {
             ConnectionString = configuration.GetConnectionString(LedgerStartup.ConnectionStringVariable) ?? string.Empty,
             SchemaName = configuration.GetSchema(LedgerStartup.SchemaVariable, LedgerStartup.DefaultSchema),
+            PrivateCapitalBankingSchema = configuration.GetSchema(BankingStartup.SchemaVariable, BankingStartup.DefaultSchema),
             EnablePeriodLocking = configuration.GetBoolean("MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING", true),
             RequireGovernedPostingCommand = requireGovernedProductionWrites,
-            RequireExpectedVersion = requireGovernedProductionWrites
+            RequireExpectedVersion = requireGovernedProductionWrites,
+            // The shorter check relies on full checks, so only a graph that runs them uses it.
+            PostingAuditCheck = runsFullAuditChecks
+                && !string.Equals(configuration["MERIDIAN_LEDGER_POSTING_AUDIT_CHECK"]?.Trim(), nameof(LedgerPostingAuditCheck.WholeLedger), StringComparison.OrdinalIgnoreCase)
+                    ? LedgerPostingAuditCheck.NewestLink
+                    : LedgerPostingAuditCheck.WholeLedger,
+            ChartEnforcement = LedgerChartEnforcement.Parse(configuration["MERIDIAN_LEDGER_CHART_ENFORCEMENT"])
         };
 
     private static string FirstConfiguredValue(params string?[] values)

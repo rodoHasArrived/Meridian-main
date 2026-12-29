@@ -1,14 +1,19 @@
+import { usePersonalDesk } from "./personal-workstation";
+import { ordered } from "@/lib/workstation-personalization";
+import { Star } from "lucide-react";
 import React from "react";
-import { ChevronRight } from "lucide-react";
+import { CalendarCheck, ChevronRight } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import "@/styles/workspace-nav.css";
 import { useWorkspaceExpansion } from "@/components/meridian/use-workspace-expansion";
 import { buildWorkspaceNavViewModel } from "@/components/meridian/workspace-nav.view-model";
 import { meridianWorkspaceIconAssets } from "@/design-system/assets";
-import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/primitives";
+import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/nav-rail";
 import { FOCUS_VISIBLE_RING_CLASS } from "@/lib/focus-classes";
 import { cn } from "@/lib/utils";
 import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
+import type { WorkspaceAttentionCounts } from "@/lib/daily-control-tower";
+import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-types";
 
 /**
  * Left-rail operator navigation sidebar. Renders as a fixed-width `<aside>` inside the
@@ -18,26 +23,49 @@ import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
  * host surfaces such as drawers to add wrapper classes and close after navigation.
  *
  * The rail intentionally avoids repeating the masthead brand or workspace header context. It keeps
- * one scannable list of the seven root workspaces, with the active item carrying `aria-current`.
+ * one scannable list of the seven root workspaces, with the active item carrying `aria-current`,
+ * under a pinned "Today" entry for the Daily Control Tower (a home page, not an eighth workspace).
+ * `attention` adds per-workspace counts from the same queue the Control Tower lists.
  *
  * Product maturity uses the canonical `Available`, `Preview`, and `Setup`
  * taxonomy, with matching `.operator-nav-status-*` visual modifiers.
  */
 interface WorkspaceNavProps {
+  rootsOnly?: boolean;
   className?: string;
   density?: "compact" | "detailed";
   onNavigate?: () => void;
   operatingContextScope?: AppShellOperatingScopeInput | null;
+  attention?: WorkspaceAttentionCounts | null;
+  attentionItems?: readonly AppShellOperatorFocusItem[];
 }
 
 export function WorkspaceNav({
+  rootsOnly = false,
   className,
   density = "detailed",
   onNavigate,
-  operatingContextScope = null
+  operatingContextScope = null,
+  attention = null,
+  attentionItems = []
 }: WorkspaceNavProps) {
   const location = useLocation();
-  const viewModel = buildWorkspaceNavViewModel(location.pathname, undefined, location.search, operatingContextScope);
+  const desk = usePersonalDesk();
+  const viewModel = buildWorkspaceNavViewModel(location.pathname, undefined, location.search, operatingContextScope, attention, attentionItems);
+  // scrollIntoView changes Chromium's first Tab destination on direct entry.
+  // Scroll just the navigation container so the skip link stays first.
+  const revealActive = React.useCallback((link: HTMLAnchorElement | null) => {
+    const rail = link?.closest("aside");
+    if (!link || !rail) return;
+    const frame = rail.getBoundingClientRect();
+    const row = link.getBoundingClientRect();
+    if (row.top < frame.top) rail.scrollTop += row.top - frame.top;
+    else if (row.bottom > frame.bottom) rail.scrollTop += row.bottom - frame.bottom;
+  }, []);
+  const items = ordered(viewModel.items, desk?.arrangement.order, item => item.key);
+  const pinned = ordered(items.flatMap(item => item.subItems
+    .filter(page => desk?.favorites.includes(page.destination))
+    .map(page => ({ ...page, workspace: item.label }))), desk?.favorites, page => page.destination);
   const compact = density === "compact";
   const activeWorkspaceKey = viewModel.activeWorkspaceKey ?? undefined;
   const { expandedWorkspaces, toggleWorkspace } = useWorkspaceExpansion(activeWorkspaceKey, location.pathname);
@@ -49,24 +77,64 @@ export function WorkspaceNav({
       ariaLabel={`${viewModel.brandTitle} navigation`}
       navAriaLabel="Workspaces"
     >
-      <div className={designSystemNavRailClasses.section}>{viewModel.navEyebrow}</div>
+      <div className={designSystemNavRailClasses.group}>
+        <div className={cn(designSystemNavRailClasses.row, "operator-nav-row--today")}>
+          <Link
+            to={viewModel.today.route}
+            aria-current={viewModel.today.ariaCurrent}
+            aria-label={viewModel.today.ariaLabel}
+            title={withAttentionTitle("Today: Daily Control Tower", viewModel.today.attentionTitle)}
+            // Today has no expand chevron, so its link spans the whole row. The badge is drawn
+            // at the row's end and lets pointer events through; spanning puts the link under it,
+            // so hovering the badge shows this title and clicking it opens Today.
+            className={cn(
+              designSystemNavRailClasses.item,
+              "operator-nav-today col-span-full",
+              FOCUS_VISIBLE_RING_CLASS,
+              viewModel.today.active && designSystemNavRailClasses.itemActive,
+              viewModel.today.attentionCount > 0 && "operator-nav-item--with-count"
+            )}
+            onClick={onNavigate}
+          >
+            <CalendarCheck className={designSystemNavRailClasses.itemIcon} width={16} height={16} aria-hidden="true" />
+            <span className="operator-nav-label truncate font-medium">{viewModel.today.label}</span>
+          </Link>
+          <AttentionCount count={viewModel.today.attentionCount} />
+        </div>
+      </div>
+      {desk && !rootsOnly && <div className={designSystemNavRailClasses.group}>
+        <button type="button" className={cn(designSystemNavRailClasses.item, FOCUS_VISIBLE_RING_CLASS)}
+          aria-label="Favorites and recent records" title="Favorites and recent records"
+          onClick={() => { onNavigate?.(); desk.setPanel("favorites"); }}>
+          <Star className={designSystemNavRailClasses.itemIcon} width={16} height={16} aria-hidden="true" />
+          <span className="operator-nav-label truncate">Favorites</span>
+        </button>
+        {pinned.map(page =>
+          <Link key={page.destination} to={page.route} onClick={onNavigate}
+            aria-label={`Favorite ${page.workspace} / ${page.label}`} title={`${page.workspace} / ${page.label}`}
+            className={cn(designSystemNavRailClasses.subItem, FOCUS_VISIBLE_RING_CLASS)}>
+            <span className="operator-nav-label truncate">{page.label}</span>
+          </Link>)}
+      </div>}
+      {!rootsOnly && <div className={designSystemNavRailClasses.section}>{viewModel.navEyebrow}</div>}
       {!compact && viewModel.operatingScopeLabel ? (
         <div className={designSystemNavRailClasses.scope} aria-label={viewModel.operatingScopeAriaLabel ?? undefined}>
           <span>Context</span>
           <span>{viewModel.operatingScopeLabel}</span>
         </div>
       ) : null}
-      {viewModel.items.map((item) => {
+      {items.map((item) => {
         const iconSrc = meridianWorkspaceIconAssets[item.key];
-        const expanded = expandedWorkspaces.has(item.key);
+        const expanded = !rootsOnly && expandedWorkspaces.has(item.key);
         const subMenuId = `workspace-nav-${density}-${item.key}-sections`;
         const renderSubItem = (sub: (typeof item.subItems)[number]) => (
           <Link
             key={sub.route}
+            ref={sub.active ? revealActive : undefined}
             to={sub.route}
-            aria-current={sub.ariaCurrent}
+            aria-current={sub.ariaCurrent ?? (sub.active ? "location" : undefined)}
             aria-label={sub.ariaLabel}
-            title={sub.label}
+            title={sub.description ? `${sub.label}: ${sub.description}` : sub.label}
             className={cn(
               designSystemNavRailClasses.subItem,
               FOCUS_VISIBLE_RING_CLASS,
@@ -82,27 +150,34 @@ export function WorkspaceNav({
             <div className={designSystemNavRailClasses.group}>
               <div className={designSystemNavRailClasses.row}>
                 <Link
+                  ref={rootsOnly && item.active ? revealActive : undefined}
                   to={item.route}
-                  aria-current={item.ariaCurrent}
+                  aria-current={expanded && item.railSubItems.some(sub => sub.active)
+                    ? undefined
+                    : item.ariaCurrent ?? (rootsOnly && item.active ? "location" : undefined)}
                   aria-label={item.ariaLabel}
-                  title={item.label}
+                  // Product maturity moved from a rail pill into the tooltip; the link's name
+                  // already states it. The tooltip also names the badge's unit.
+                  title={withAttentionTitle(`${item.label} · ${item.maturity} product maturity`, item.attentionTitle)}
                   className={cn(
                     designSystemNavRailClasses.item,
                     FOCUS_VISIBLE_RING_CLASS,
-                    item.active && designSystemNavRailClasses.itemActive
+                    item.active && designSystemNavRailClasses.itemActive,
+                    item.attentionCount > 0 && "operator-nav-item--with-count"
                   )}
                   onClick={onNavigate}
                 >
-                  <img className={designSystemNavRailClasses.itemIcon} src={iconSrc} width="16" height="16" alt="" aria-hidden="true" />
+                  {/* External SVG images cannot inherit the link's currentColor. A mask
+                      keeps the canonical asset shape and follows every theme/state. */}
+                  <span
+                    className={cn(designSystemNavRailClasses.itemIcon, "operator-nav-item__asset")}
+                    style={{ maskImage: `url("${iconSrc}")` }}
+                    aria-hidden="true"
+                  />
                   <span className="operator-nav-label truncate font-medium">{item.label}</span>
-                  {!compact ? (
-                    <span className={cn(designSystemNavRailClasses.status, designSystemNavRailClasses.statusTone(item.maturityTone))}>
-                      <span className={designSystemNavRailClasses.statusDot} aria-hidden="true" />
-                      {item.maturityLabel}
-                    </span>
-                  ) : null}
                 </Link>
-                {item.subItems.length > 0 ? (
+                <AttentionCount count={item.attentionCount} />
+                {!rootsOnly && item.subItems.length > 0 ? (
                   <button
                     type="button"
                     className={cn(
@@ -120,7 +195,7 @@ export function WorkspaceNav({
                 ) : null}
               </div>
             </div>
-            {item.subItems.length > 0 && (
+            {!rootsOnly && item.subItems.length > 0 && (
               <div
                 id={subMenuId}
                 className={cn(designSystemNavRailClasses.subItems, !expanded && designSystemNavRailClasses.subItemsCollapsed)}
@@ -128,26 +203,8 @@ export function WorkspaceNav({
                 aria-label={`${item.label} pages`}
                 aria-hidden={!expanded}
               >
-                {expanded ? (
-                  item.subItemGroups.length > 0
-                    ? item.subItemGroups.map((group) => {
-                      const groupLabelId = `${subMenuId}-${group.id}-label`;
-                      return (
-                        <div
-                          key={group.id}
-                          className="operator-nav-subgroup"
-                          role="group"
-                          aria-labelledby={groupLabelId}
-                        >
-                          <div id={groupLabelId} className="operator-nav-subgroup-label" title={group.label}>
-                            {group.label}
-                          </div>
-                          {group.items.map(renderSubItem)}
-                        </div>
-                      );
-                    })
-                    : item.subItems.map(renderSubItem)
-                ) : null}
+                {/* Accounting's rail rows are its groups; each page carries its group's own menu. */}
+                {expanded ? ordered(item.railSubItems, desk?.arrangement.pages[item.key], page => page.destination).map(renderSubItem) : null}
               </div>
             )}
           </React.Fragment>
@@ -155,4 +212,31 @@ export function WorkspaceNav({
       })}
     </DesignSystemNavRail>
   );
+}
+
+/**
+ * Queue count badge. It sits beside the link, not inside it, and is hidden from assistive
+ * technology: the link's visible text stays exactly its label, so the accessible name (which
+ * carries "N items need attention") still contains the visible label (WCAG 2.5.3 Label in Name).
+ * The badge takes no pointer events (workspace-nav.css), so it carries no title of its own: the
+ * unit hint is in the title of the link underneath (see withAttentionTitle).
+ */
+function AttentionCount({ count }: { count: number }) {
+  if (count <= 0) {
+    return null;
+  }
+  return (
+    <span className="operator-nav-count" aria-hidden="true">
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
+/**
+ * The link tooltip, followed by the badge's unit when the row has a badge ("Today: Daily Control
+ * Tower · 6 items in Today's finance queue"). The hint lives on the link because the pointer lands
+ * there: the badge is drawn over the link and lets pointer events through.
+ */
+function withAttentionTitle(linkTitle: string, attentionTitle: string | null): string {
+  return attentionTitle ? `${linkTitle} · ${attentionTitle}` : linkTitle;
 }

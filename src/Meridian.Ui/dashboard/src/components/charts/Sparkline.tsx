@@ -1,3 +1,4 @@
+import { formatFixed } from "@/lib/format";
 // Meridian Sparkline — inline mini chart for MetricCard and table cells.
 // Line, area, and bar variants. SVG-based, zero deps. Concrete tokens with hex fallbacks.
 
@@ -10,7 +11,7 @@ export interface SparklineProps {
   height?: number;
   /** @default "line" */
   variant?: "line" | "area" | "bar";
-  /** Series color. @default var(--chart-equity, #3A7A56) */
+  /** Series color. @default var(--chart-equity, #2E7655) */
   color?: string;
   /** Line stroke width. @default 1.5 */
   strokeWidth?: number;
@@ -18,14 +19,14 @@ export interface SparklineProps {
   baseline?: number | null;
 }
 
-const DOWN = "var(--chart-drawdown, #A8443C)";
+const DOWN = "var(--chart-drawdown, #B54B42)";
 
 export function Sparkline({
   points = [],
   width = 80,
   height = 28,
   variant = "line",
-  color = "var(--chart-equity, #3A7A56)",
+  color = "var(--chart-equity, #2E7655)",
   strokeWidth = 1.5,
   baseline = null
 }: SparklineProps) {
@@ -69,8 +70,8 @@ export function Sparkline({
     );
   }
 
-  const pathD = points.map((v, i) => `${i === 0 ? "M" : "L"}${xScale(i).toFixed(1)},${yScale(v).toFixed(1)}`).join(" ");
-  const areaD = `${pathD} L${xScale(n - 1).toFixed(1)},${height} L${xScale(0).toFixed(1)},${height} Z`;
+  const pathD = points.map((v, i) => `${i === 0 ? "M" : "L"}${formatFixed(xScale(i), 1)},${formatFixed(yScale(v), 1)}`).join(" ");
+  const areaD = `${pathD} L${formatFixed(xScale(n - 1), 1)},${height} L${formatFixed(xScale(0), 1)},${height} Z`;
 
   return (
     <svg

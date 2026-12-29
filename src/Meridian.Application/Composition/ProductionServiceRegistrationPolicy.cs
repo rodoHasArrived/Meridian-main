@@ -273,6 +273,15 @@ public static class ProductionServiceRegistrationPolicy
             return true;
         }
 
+        // A legacy implementation can have an innocuous name and still inherit
+        // throwing defaults. Check capabilities even for explicitly permitted names.
+        foreach (var role in implementationType.GetInterfaces())
+        {
+            if (role.GetCustomAttribute<RequiresProductionCapabilityAttribute>() is { } requirement
+                && !requirement.Capability.IsAssignableFrom(implementationType))
+                return true;
+        }
+
         return HasProhibitedNamePrefix(implementationType.Name)
                && !HasProductionSafeOptOut(implementationType);
     }
@@ -302,9 +311,7 @@ public static class ProductionServiceRegistrationPolicy
 
     /// <summary>
     /// Rejects Quant Lab in every supported production or customer-distribution posture until the
-    /// isolated worker's OS controls and deployment profile have production certification. The
-    /// worker now provides killable process/resource containment, but it deliberately retains the
-    /// launching identity's file and network permissions and is not a hostile-code sandbox.
+    /// isolated worker's OS controls and deployment profile have production certification.
     /// </summary>
     public static void EnsureIsolatedQuantLabIsAllowed(IServiceCollection services, bool enabled)
     {
@@ -321,8 +328,7 @@ public static class ProductionServiceRegistrationPolicy
         {
             throw new StartupRefusedException(
                 "QuantLab:Enabled cannot be used in a production, packaged, or customer build. " +
-                "The isolated worker's current OS controls do not remove the launching identity's " +
-                "file/network permissions and are not certified as a hostile-code sandbox under ADR-019.");
+                "The worker deployment profile is not certified as a hostile-code sandbox under ADR-019.");
         }
     }
 

@@ -1,4 +1,5 @@
 import type { ProviderKind } from "@/types";
+import type { plaidExchangeSnapshot } from "./data-screen.plaid-snapshot";
 
 export interface DataOperationsDetailField {
   id: string;
@@ -150,6 +151,7 @@ export interface ProviderSetupInstitutionSearchResultState {
 }
 
 export interface ProviderSetupInstitutionSearchState {
+  connectionKind: "bank" | "investment";
   id: string;
   label: string;
   ariaLabel: string;
@@ -180,12 +182,14 @@ export interface ProviderSetupInstitutionSearchState {
   };
   linkTokenResult: {
     linkTokenPreview: string;
+    requestedProducts: string;
     requestId: string | null;
-    expirationLabel: string | null;
+    expirationLabel: string;
     institutionLabel: string | null;
-    environmentLabel: string | null;
+    environmentLabel: string;
   } | null;
   linkedEvidence: {
+    pendingMapping: boolean;
     itemId: string;
     institutionName: string;
     status: string;
@@ -197,6 +201,7 @@ export interface ProviderSetupInstitutionSearchState {
     }>;
     requestId: string | null;
   } | null;
+  connectionEvidence: ReturnType<typeof plaidExchangeSnapshot>;
   sandboxGuide: {
     title: string;
     detail: string;

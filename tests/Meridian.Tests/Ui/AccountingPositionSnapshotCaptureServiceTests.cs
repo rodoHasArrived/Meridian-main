@@ -231,6 +231,54 @@ public sealed class AccountingPositionSnapshotCaptureServiceTests
     }
 
     [Theory]
+    [InlineData("comparison", "Comparison-only")]
+    [InlineData("provider", "Comparison-only")]
+    [InlineData("row", "Comparison-only")]
+    [InlineData("average", "reported average price")]
+    [InlineData("pnl", "unrealized profit or loss")]
+    public async Task CaptureBrokerageSyncAsync_ComparisonOrIncompleteValuesCannotWriteHistory(string problem, string reason)
+    {
+        var accountId = Guid.NewGuid();
+        var store = new RecordingPositionSnapshotStore();
+        var service = CreateConfiguredService(accountId, store, [DailySchedule(accountId, "accounting")], []);
+        var source = Projection(accountId);
+        var line = source.Positions.Single();
+        var projection = problem switch
+        {
+            "comparison" => source with { Status = source.Status with { ComparisonAsOf = SourceAsOf } },
+            "provider" => source with
+            {
+                Link = source.Link with { ProviderId = "snaptrade" },
+                Status = source.Status with { ProviderId = "snaptrade" }
+            },
+            "row" => source with { Positions = [line with { ComparisonAsOf = SourceAsOf }] },
+            "average" => source with { Positions = [line with { AverageEntryPrice = null }] },
+            "pnl" => source with { Positions = [line with { UnrealizedPnl = null }] },
+            _ => throw new ArgumentOutOfRangeException(nameof(problem))
+        };
+
+        var act = () => service.CaptureBrokerageSyncAsync(projection, SourceAsOf);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{reason}*");
+        store.Saved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CaptureBrokerageSyncAsync_UnreportedCash_CannotCreateAZeroCashHistory()
+    {
+        var accountId = Guid.NewGuid();
+        var store = new RecordingPositionSnapshotStore();
+        var service = CreateConfiguredService(accountId, store, [DailySchedule(accountId, "missing-cash")], []);
+        var source = Projection(accountId);
+        var projection = source with { Balance = source.Balance! with { Cash = null } };
+
+        var act = () => service.CaptureBrokerageSyncAsync(projection, SourceAsOf);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*reported cash*");
+        store.Saved.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("balance")]
     [InlineData("position")]
     public async Task CaptureBrokerageSyncAsync_RejectsSourceCurrencyOutsideAuthoritativeAccountScope(

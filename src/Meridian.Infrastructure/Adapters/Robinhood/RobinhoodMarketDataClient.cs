@@ -7,6 +7,8 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Core.Exceptions;
+using Meridian.Core.Config;
+using DataSourceType = Meridian.Infrastructure.DataSources.DataSourceType;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Models;
@@ -56,17 +58,24 @@ public sealed class RobinhoodMarketDataClient : PollingProviderBase, IMarketData
     private readonly ConcurrentDictionary<int, string> _subscriptions = new();
     private int _nextSubId;
     private long _dataQualityRejections;
+    private readonly ProviderValidationProfile _validationProfile;
 
     public RobinhoodMarketDataClient(
         IHttpClientFactory httpClientFactory,
         QuoteCollector quoteCollector,
         ILogger<RobinhoodMarketDataClient> logger,
-        string? accessToken = null)
-        : base("Robinhood Live Quotes", logger, DefaultPollInterval)
+        string? accessToken = null,
+        ProviderValidationProfile? validationProfile = null,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
+        : base("Robinhood Live Quotes", logger, DefaultPollInterval, maxReconnectAttempts)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _quoteCollector = quoteCollector ?? throw new ArgumentNullException(nameof(quoteCollector));
         _logger = logger;
+        _validationProfile = validationProfile ?? ProviderValidationProfile.Default;
+        _validationProfile.Validate();
+        _logger.LogInformation("Applying provider validation profile {Provider} {StaleToleranceDays} {FutureSkewSeconds} {StaleThresholdSeconds} {MaxLatencyMs}",
+            "robinhood", _validationProfile.StaleToleranceDays, _validationProfile.FutureSkewSeconds, _validationProfile.StaleThresholdSeconds, _validationProfile.MaxLatencyMs);
         _accessToken = accessToken ?? Environment.GetEnvironmentVariable(EnvAccessToken);
     }
 
@@ -250,7 +259,8 @@ public sealed class RobinhoodMarketDataClient : PollingProviderBase, IMarketData
                 RecordPollFailure(new HttpRequestException(
                     $"Provider returned HTTP {(int)response.StatusCode} while polling Robinhood quotes.",
                     inner: null, response.StatusCode));
-                _logger.LogWarning(
+                _logger.Log(
+                    ShouldLogPollFailure ? LogLevel.Warning : LogLevel.Debug,
                     "Robinhood quote polling: HTTP {StatusCode} for batch {Symbols}",
                     response.StatusCode, string.Join(",", symbols));
                 return false;
@@ -291,7 +301,7 @@ public sealed class RobinhoodMarketDataClient : PollingProviderBase, IMarketData
                     StreamId: "ROBINHOOD",
                     Source: MarketDataSources.Robinhood);
 
-                var issues = ProviderDataQualityValidator.ValidateQuote("robinhood", update);
+                var issues = ProviderDataQualityValidator.ValidateQuote("robinhood", update, profile: _validationProfile);
                 if (issues.Any(issue => issue.Severity == ProviderDataQualitySeverity.Error))
                 {
                     Interlocked.Increment(ref _dataQualityRejections);
@@ -323,7 +333,8 @@ public sealed class RobinhoodMarketDataClient : PollingProviderBase, IMarketData
         catch (Exception ex)
         {
             RecordPollFailure(ex);
-            _logger.LogError(ex, "Robinhood quote poll error for batch {Symbols}", string.Join(",", symbols));
+            _logger.Log(ShouldLogPollFailure ? LogLevel.Error : LogLevel.Debug, ex,
+                "Robinhood quote poll error for batch {Symbols}", string.Join(",", symbols));
             return false;
         }
     }

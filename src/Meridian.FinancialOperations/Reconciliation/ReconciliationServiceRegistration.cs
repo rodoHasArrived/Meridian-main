@@ -1,4 +1,5 @@
 using Meridian.Storage.Archival;
+using Meridian.Storage.Reconciliation;
 using Meridian.Core.IO;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -7,7 +8,7 @@ using Meridian.FinancialOperations.Reconciliation.Connectors.Bai2;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Camt;
 using Meridian.FinancialOperations.Reconciliation.Connectors.IbFlex;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Ofx;
-using Meridian.Infrastructure.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
 using Meridian.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -54,22 +55,36 @@ public static class ReconciliationServiceRegistration
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
 
+        return services.AddStatementReconciliationServices(_ => dataRoot);
+    }
+
+    /// <summary>
+    /// Registers the same file-backed statement reconciliation stack over a data root that is resolved
+    /// when the first store is built. Hosts whose root is loaded after composition (the WPF desktop's
+    /// configured data root) use this so they read the same retained evidence as the server.
+    /// </summary>
+    public static IServiceCollection AddStatementReconciliationServices(
+        this IServiceCollection services, Func<IServiceProvider, string> resolveDataRoot)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(resolveDataRoot);
+
         services.TryAddSingleton<IAccountingCalendar>(sp =>
-            FileAccountingCalendar.Load(dataRoot, sp.GetService<ILogger<BusinessDayAccountingCalendar>>()));
+            FileAccountingCalendar.Load(resolveDataRoot(sp), sp.GetService<ILogger<BusinessDayAccountingCalendar>>()));
         AddSharedServices(services);
-        services.TryAddSingleton<FileAccountCashReconciliationStore>(_ => new FileAccountCashReconciliationStore(dataRoot));
+        services.TryAddSingleton<FileAccountCashReconciliationStore>(sp => new FileAccountCashReconciliationStore(resolveDataRoot(sp)));
         services.TryAddSingleton<IStatementReconciliationCheckpointStore>(sp =>
             new FileStatementReconciliationCheckpointStore(
-                dataRoot,
+                resolveDataRoot(sp),
                 sp.GetService<ILogger<FileStatementReconciliationCheckpointStore>>()));
-        services.TryAddSingleton<ICanonicalStatementStore>(sp => new JsonCanonicalStatementStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
-        services.TryAddSingleton<IReconciliationCaseStore>(sp => new JsonReconciliationCaseStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
-        services.TryAddSingleton<IReconciliationBreakStore>(sp => new JsonReconciliationBreakStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
-        services.TryAddSingleton<IStatementRunRecoveryRepository>(_ => new FileStatementRunRecoveryRepository(dataRoot));
-        services.TryAddSingleton<IStatementRunMatchArtifactStore>(sp => new FileStatementRunMatchArtifactStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
-        services.TryAddSingleton<IStatementCaseworkCommitStore>(sp => new FileStatementCaseworkCommitStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<ICanonicalStatementStore>(sp => new JsonCanonicalStatementStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<IReconciliationCaseStore>(sp => new JsonReconciliationCaseStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<IReconciliationBreakStore>(sp => new JsonReconciliationBreakStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<IStatementRunRecoveryRepository>(sp => new FileStatementRunRecoveryRepository(resolveDataRoot(sp)));
+        services.TryAddSingleton<IStatementRunMatchArtifactStore>(sp => new FileStatementRunMatchArtifactStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<IStatementCaseworkCommitStore>(sp => new FileStatementCaseworkCommitStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         AddBrokerStatementServices(services);
-        AddConnectorServices(services, _ => dataRoot);
+        AddConnectorServices(services, resolveDataRoot);
         return services;
     }
 
@@ -105,10 +120,6 @@ public static class ReconciliationServiceRegistration
         services.TryAddSingleton<IStatementReconciliationValidationService>(sp => sp.GetRequiredService<StatementReconciliationContextAdapter>());
         services.TryAddSingleton<IDataIntegrationIngestionService>(sp => sp.GetRequiredService<StatementReconciliationContextAdapter>());
         services.TryAddSingleton<IReconciliationCaseIntakeService>(sp => sp.GetRequiredService<StatementReconciliationContextAdapter>());
-        // Default internal-book source: an empty book. Deployments wire reconciliation against
-        // their authoritative internal records by registering a real IInternalReconciliationBookSource
-        // before this call; TryAdd keeps that override in force.
-        services.TryAddSingleton<IInternalReconciliationBookSource, EmptyInternalReconciliationBookSource>();
         services.TryAddSingleton<IStatementRunWorkflowService, StatementRunWorkflowService>();
         services.TryAddSingleton<StatementReconciliationOrchestrator>();
     }
@@ -142,13 +153,19 @@ public static class ReconciliationServiceRegistration
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IStatementConnector, Bai2StatementConnector>());
         services.TryAddSingleton<StatementConnectorRegistry>();
         services.TryAddSingleton(sp => new StatementCanonicalEvidenceReader(resolveDataRoot(sp)));
+        services.TryAddSingleton<Financing.FinancingCostReadService>();
+        services.TryAddSingleton<CashTransfers.StatementEvidenceCashMovementReader>();
+        services.TryAddSingleton<StatementHoldingEvidenceReader>();
+        services.TryAddSingleton(sp => new SourceCoverageStore(resolveDataRoot(sp)));
 
         services.TryAddSingleton(sp => new StatementImportService(
             sp.GetRequiredService<StatementConnectorRegistry>(),
             sp.GetRequiredService<StatementMappingProfileCatalog>(),
             sp.GetRequiredService<IStatementRunWorkflowService>(),
             resolveDataRoot(sp),
-            sp.GetRequiredService<StatementIngressLimits>()));
+            sp.GetRequiredService<StatementIngressLimits>(),
+            sp.GetService<IStatementPublicationSink>(),
+            sp.GetService<IFinancialImportStore>()));
         services.TryAddSingleton<IStatementImportCommitService>(sp =>
             sp.GetRequiredService<StatementImportService>());
 

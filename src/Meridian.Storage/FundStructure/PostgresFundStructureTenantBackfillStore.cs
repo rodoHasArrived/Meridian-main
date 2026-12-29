@@ -472,8 +472,7 @@ public sealed class PostgresFundStructureTenantBackfillStore : IFundStructureTen
     {
         // Match the migration runner's ASCII identifier contract, then the existing stores'
         // unquoted-name folding. Quoting the folded identifier keeps maintenance SQL safe.
-        if (string.IsNullOrWhiteSpace(schema) || !(char.IsAsciiLetter(schema[0]) || schema[0] == '_') ||
-            !schema.All(character => char.IsAsciiLetterOrDigit(character) || character == '_'))
+        if (!PostgresIdentifier.IsValid(schema))
             throw new ArgumentException("A schema must be a PostgreSQL identifier.", nameof(schema));
         return schema.ToLowerInvariant();
     }

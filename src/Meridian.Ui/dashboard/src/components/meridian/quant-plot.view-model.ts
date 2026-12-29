@@ -1,4 +1,6 @@
+import type { ChartEvidence, ChartMarkGeometry } from "@/components/charts/chart-evidence";
 import type { QuantPlot, QuantPlotBar, QuantPlotPoint, QuantPlotSeries } from "@/types";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export const QUANT_PLOT_WIDTH = 480;
 export const QUANT_PLOT_HEIGHT = 220;
@@ -51,6 +53,11 @@ export interface QuantPlotFrameViewModel {
   description: string;
   viewBox: string;
   legend: QuantPlotLegendItemViewModel[];
+  marks: QuantPlotMark[];
+}
+
+interface QuantPlotMark extends ChartEvidence {
+  geometry: ChartMarkGeometry;
 }
 
 export interface QuantPlotUnsupportedViewModel {
@@ -284,6 +291,7 @@ export function buildQuantPlotViewModel(plot: QuantPlot): QuantPlotViewModel {
             x: chartXFor(pointIndex, series.values.length),
             y: chartYFor(point.value, prepared.bounds)
           }));
+          frame.marks.push(...series.values.map((point, pointIndex) => quantPointMark(plot, series.label, point, `${index}:${pointIndex}`, points[pointIndex])));
           const color = colorForSeries(index);
           return {
             id: `${series.label}-${index}`,
@@ -296,44 +304,81 @@ export function buildQuantPlotViewModel(plot: QuantPlot): QuantPlotViewModel {
         })
       };
     }
-    case "bar":
+    case "bar": {
+      const bars = buildBarRects(prepared.series, prepared.bounds);
+      frame.marks = prepared.series.map((point, index) => quantPointMark(plot, frame.title, point, bars[index].id, bars[index]));
       return {
         kind: "bar",
         frame,
         axisTicks: buildAxisTicks(prepared.bounds),
-        bars: buildBarRects(prepared.series, prepared.bounds)
+        bars
       };
-    case "scatter":
+    }
+    case "scatter": {
+      const points = prepared.points.map((point, index) => ({
+        id: `${point.date}-${index}`,
+        cx: chartXFor(index, prepared.points.length),
+        cy: chartYFor(point.value, prepared.bounds),
+        r: 2.4,
+        fill: "var(--chart-bench)",
+        fillOpacity: 0.85
+      }));
+      frame.marks = prepared.points.map((point, index) => quantPointMark(plot, frame.title, point, points[index].id, { x: points[index].cx, y: points[index].cy }));
       return {
         kind: "scatter",
         frame,
         axisTicks: buildAxisTicks(prepared.bounds),
-        points: prepared.points.map((point, index) => ({
-          id: `${point.date}-${index}`,
-          cx: chartXFor(index, prepared.points.length),
-          cy: chartYFor(point.value, prepared.bounds),
-          r: 2.4,
-          fill: "var(--chart-bench)",
-          fillOpacity: 0.85
-        }))
+        points
       };
-    case "histogram":
+    }
+    case "histogram": {
+      const bars = buildHistogramRects(prepared.bins, prepared.bounds);
+      frame.marks = prepared.bins.map((bin, index) => ({
+        id: bars[index].id,
+        label: `Bin ${index + 1}`,
+        values: [{
+          series: frame.title, value: bin.count, unit: "Observations",
+          basis: `Count of finite script values from ${bin.lo} to ${bin.hi}. The ${index === bars.length - 1 ? "last bin includes both edges" : "lower edge is included and the upper edge is excluded"}.`
+        }],
+        geometry: bars[index]
+      }));
       return {
         kind: "histogram",
         frame,
         axisTicks: buildAxisTicks(prepared.bounds, (value) => Math.round(value).toString()),
-        bars: buildHistogramRects(prepared.bins, prepared.bounds)
+        bars
       };
-    case "candlestick":
+    }
+    case "candlestick": {
+      const candles = buildCandles(prepared.bars, prepared.bounds);
+      frame.marks = prepared.bars.map((bar, index) => ({
+        id: candles[index].id,
+        label: frame.title,
+        asOf: bar.date,
+        values: (["open", "high", "low", "close"] as const).map((key) => ({
+          series: key[0].toUpperCase() + key.slice(1), value: bar[key], unit: "Price per unit (currency unreported)",
+          basis: `Bar ${key} emitted by the script.`
+        })),
+        geometry: { x: candles[index].body.x, y: candles[index].wick.y1, width: candles[index].body.width, height: Math.max(4, candles[index].wick.y2 - candles[index].wick.y1) }
+      }));
       return {
         kind: "candlestick",
         frame,
         axisTicks: buildAxisTicks(prepared.bounds),
-        candles: buildCandles(prepared.bars, prepared.bounds)
+        candles
       };
+    }
     case "heatmap":
       return buildHeatmapViewModel(frame, prepared.data, prepared.labels, prepared.bounds, plot.title);
   }
+}
+
+function quantPointMark(plot: QuantPlot, series: string, point: QuantPlotPoint, id: string, geometry: ChartMarkGeometry): QuantPlotMark {
+  const unit = plot.type === "CumulativeReturn" || plot.type === "Drawdown" ? "Fraction (1 = 100%)" : null;
+  const basis = plot.type === "CumulativeReturn" ? "Compounded period returns through this date, as emitted by the script."
+    : plot.type === "Drawdown" ? "Fractional decline from the running equity peak, as emitted by the script."
+      : "Value emitted by the executed script.";
+  return { id, label: series, asOf: point.date, values: [{ series, value: point.value, unit, basis }], geometry };
 }
 
 export function prepareSeries(plot: QuantPlot): PreparedPlot {
@@ -425,7 +470,8 @@ function buildFrame(title: string, legend: QuantPlotLegendItemViewModel[]): Quan
     ariaLabel: title,
     description: `${title} chart rendered from Meridian run data.${legendText}`,
     viewBox: `0 0 ${QUANT_PLOT_WIDTH} ${QUANT_PLOT_HEIGHT}`,
-    legend: legend.length > 1 ? legend : []
+    legend: legend.length > 1 ? legend : [],
+    marks: []
   };
 }
 
@@ -488,7 +534,7 @@ function buildHistogramRects(
     const y = chartYFor(bin.count, bounds);
     return {
       id: `bin-${index}`,
-      title: `${bin.lo.toFixed(2)} - ${bin.hi.toFixed(2)}: ${bin.count}`,
+      title: `${formatDecimal(bin.lo, 2)} - ${formatDecimal(bin.hi, 2)}: ${bin.count}`,
       x: PADDING_LEFT + (PLOT_WIDTH * index) / bins.length + 1,
       y,
       width: barWidth,
@@ -513,7 +559,7 @@ function buildCandles(bars: QuantPlotBar[], bounds: Bounds): QuantPlotCandleView
     const color = bullish ? "var(--chart-up)" : NEGATIVE_FILL;
     return {
       id: `${bar.date}-${index}`,
-      title: `${bar.date}  O ${bar.open.toFixed(2)}  H ${bar.high.toFixed(2)}  L ${bar.low.toFixed(2)}  C ${bar.close.toFixed(2)}`,
+      title: `${bar.date}  O ${formatDecimal(bar.open, 2)}  H ${formatDecimal(bar.high, 2)}  L ${formatDecimal(bar.low, 2)}  C ${formatDecimal(bar.close, 2)}`,
       wick: { x1: cx, y1: highY, x2: cx, y2: lowY, stroke: color, strokeWidth: 1, opacity: 0.7 },
       body: {
         x: cx - bodyWidth / 2,
@@ -543,25 +589,31 @@ function buildHeatmapViewModel(
   const range = bounds.max - bounds.min;
   const xLabels = labels.length === cols ? labels : [];
   const yLabels = labels.length === rows ? labels : [];
+  const cells = data.flatMap((row, rowIndex) => row.map((value, columnIndex) => {
+    const normalized = range === 0 ? 0.5 : (value - bounds.min) / range;
+    const cell = {
+      id: `${rowIndex}-${columnIndex}`,
+      title: formatDecimal(value, 4),
+      x: PADDING_LEFT + columnIndex * cellWidth,
+      y: PADDING_TOP + rowIndex * cellHeight,
+      width: Math.max(1, cellWidth - 0.5),
+      height: Math.max(1, cellHeight - 0.5),
+      fill: heatmapToken(normalized),
+      fillOpacity: heatmapOpacity(normalized)
+    };
+    frame.marks.push({
+      id: cell.id,
+      label: `${yLabels[rowIndex] ?? `Row ${rowIndex + 1}`} × ${xLabels[columnIndex] ?? `Column ${columnIndex + 1}`}`,
+      values: [{ series: frame.title, value, unit: null, basis: "Script-emitted value for this matrix cell." }],
+      geometry: cell
+    });
+    return cell;
+  }));
 
   return {
     kind: "heatmap",
     frame,
-    cells: data.flatMap((row, rowIndex) =>
-      row.map((value, columnIndex) => {
-        const normalized = range === 0 ? 0.5 : (value - bounds.min) / range;
-        return {
-          id: `${rowIndex}-${columnIndex}`,
-          title: value.toFixed(4),
-          x: PADDING_LEFT + columnIndex * cellWidth,
-          y: PADDING_TOP + rowIndex * cellHeight,
-          width: Math.max(1, cellWidth - 0.5),
-          height: Math.max(1, cellHeight - 0.5),
-          fill: heatmapToken(normalized),
-          fillOpacity: heatmapOpacity(normalized)
-        };
-      })
-    ),
+    cells,
     xLabels: xLabels.map((label, index) => ({
       id: `xl-${index}`,
       label: truncateHeatmapLabel(label),
@@ -613,26 +665,26 @@ function formatTickValue(value: number): string {
   if (!Number.isFinite(value)) return "-";
   const abs = Math.abs(value);
   if (abs >= 1000) return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
-  if (abs >= 1) return value.toFixed(2);
-  return value.toFixed(3);
+  if (abs >= 1) return formatDecimal(value, 2);
+  return formatDecimal(value, 3);
 }
 
 function buildLinePath(points: { x: number; y: number }[]): string {
   if (points.length === 0) return "";
-  let path = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  let path = `M ${formatFixed(points[0].x, 2)} ${formatFixed(points[0].y, 2)}`;
   for (let index = 1; index < points.length; index++) {
-    path += ` L ${points[index].x.toFixed(2)} ${points[index].y.toFixed(2)}`;
+    path += ` L ${formatFixed(points[index].x, 2)} ${formatFixed(points[index].y, 2)}`;
   }
   return path;
 }
 
 function buildAreaPath(points: { x: number; y: number }[], baselineY: number): string {
   if (points.length === 0) return "";
-  let path = `M ${points[0].x.toFixed(2)} ${baselineY.toFixed(2)}`;
+  let path = `M ${formatFixed(points[0].x, 2)} ${formatFixed(baselineY, 2)}`;
   for (const point of points) {
-    path += ` L ${point.x.toFixed(2)} ${point.y.toFixed(2)}`;
+    path += ` L ${formatFixed(point.x, 2)} ${formatFixed(point.y, 2)}`;
   }
-  path += ` L ${points[points.length - 1].x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
+  path += ` L ${formatFixed(points[points.length - 1].x, 2)} ${formatFixed(baselineY, 2)} Z`;
   return path;
 }
 

@@ -12,7 +12,106 @@ namespace Meridian.Application.SecurityMaster;
 internal static partial class SecurityMasterConflictDetection
 {
     private const string IdentifierAmbiguityKind = SecurityMasterConflictKinds.IdentifierAmbiguity;
+    internal const string RepairRequired =
+        "Merge the duplicate securities or end the overlapping identifier before closing this conflict.";
+
+    // A closed pair is evidence about the shared identifier. An absent projection is not
+    // evidence of retirement, and after one claim ends two other owners can still overlap.
+    internal static async Task RequireIdentityRepairAsync(Meridian.Storage.SecurityMaster.ISecurityMasterStore store,
+        SecurityMasterConflict conflict, Func<Guid, bool> wasDecided, CancellationToken ct)
+    {
+        if (conflict.ConflictKind != IdentifierAmbiguityKind)
+            return;
+        var (a, b) = await ReadClaimantsAsync(store, conflict, ct).ConfigureAwait(false);
+        if (a is null || b is null)
+            throw new SecurityMasterWriteRefusedException("Both securities must be available to verify an identifier repair. Refresh the queue.");
+
+        // Derive the value from the original dated rows and the stable conflict ID. The
+        // client cannot select a different, unambiguous identifier to justify this close.
+        foreach (var id in IdentityClaims(a).Concat(IdentityClaims(b)))
+        {
+            var key = new IdentifierKey(id.Kind, SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(id),
+                SecurityIdentifierNormalizer.GetIdentityScope(id));
+            var pairId = DeterministicConflictId(id.Kind.ToString(), CanonicalConflictIdentity(key), a.SecurityId, b.SecurityId);
+            if (CurrentOccurrence(conflict with { ConflictId = pairId }, wasDecided).ConflictId != conflict.ConflictId)
+                continue;
+
+            var others = await store.FindIdentifierCandidatesAsync([id], [a.SecurityId, b.SecurityId], ct).ConfigureAwait(false);
+            var overlaps = DetectAll([a, b, .. others], DateTimeOffset.UtcNow, subjectIds: null, onlyIdentity: key);
+            if (overlaps.Count != 0)
+                throw new SecurityMasterWriteRefusedException(RepairRequired);
+            return;
+        }
+        throw new SecurityMasterWriteRefusedException("The original identifier could not be verified. Refresh the queue to reconcile the current claims.");
+    }
+
+    private static async Task<(SecurityProjectionRecord? Left, SecurityProjectionRecord? Right)> ReadClaimantsAsync(
+        Meridian.Storage.SecurityMaster.ISecurityMasterStore store, SecurityMasterConflict conflict, CancellationToken ct)
+    {
+        if (!Guid.TryParse(conflict.ValueA, out var left) || !Guid.TryParse(conflict.ValueB, out var right) || left == right)
+            throw new SecurityMasterWriteRefusedException(RepairRequired);
+        var a = await store.GetProjectionAsync(left, ct).ConfigureAwait(false);
+        var b = await store.GetProjectionAsync(right, ct).ConfigureAwait(false);
+        return (a?.SecurityId == left ? a : null, b?.SecurityId == right ? b : null);
+    }
+
+    internal static async Task<SecurityMasterConflict?> ReadCurrentClaimAsync(
+        Meridian.Storage.SecurityMaster.ISecurityMasterStore store, SecurityMasterConflict conflict, Func<Guid, bool> wasDecided, CancellationToken ct)
+    {
+        if (conflict.ConflictKind != IdentifierAmbiguityKind)
+            return null;
+        var (a, b) = await ReadClaimantsAsync(store, conflict, ct).ConfigureAwait(false);
+        return a is null || b is null ? null : DetectAll([a, b], DateTimeOffset.UtcNow)
+            .FirstOrDefault(candidate => CurrentOccurrence(candidate, wasDecided).ConflictId == conflict.ConflictId);
+    }
+
+    // Each operator decision belongs to one occurrence. The same pair can return
+    // after more than one correction. Follow only retained decisions, never automatic
+    // supersessions, so repeated reads of the current case keep the same ID.
+    internal static SecurityMasterConflict CurrentOccurrence(SecurityMasterConflict candidate, Func<Guid, bool> wasDecided)
+    {
+        HashSet<Guid>? visited = null;
+        while (wasDecided(candidate.ConflictId))
+        {
+            if (!(visited ??= []).Add(candidate.ConflictId))
+                throw new InvalidOperationException("Identifier decision history contains a cycle.");
+            candidate = FollowUp(candidate);
+        }
+        return candidate;
+    }
+
+    // Older releases could adjudicate an ambiguity without changing either claim. Preserve
+    // the original decision and track the unresolved overlap in a stable, separate case.
+    internal static SecurityMasterConflict FollowUp(SecurityMasterConflict conflict) => conflict with
+    {
+        ConflictId = DeterministicConflictId("IdentifierRepair", conflict.ConflictId.ToString("D"),
+            Guid.Parse(conflict.ValueA), Guid.Parse(conflict.ValueB))
+    };
+
     private const string UnknownProvider = SecurityMasterProvenanceReader.UnknownSource;
+
+    // Match the canonical resolver. Expiring an assignment alone does not remove an enabled
+    // alias for that same value. A legacy primary contributes only when there is no dated row.
+    internal static IEnumerable<SecurityIdentifierDto> IdentityClaims(SecurityProjectionRecord record)
+    {
+        foreach (var id in record.Identifiers)
+            yield return id;
+        foreach (var alias in record.Aliases)
+        {
+            if (alias.IsEnabled && TryReadKind(alias.AliasKind, out var kind))
+                yield return new(kind, alias.AliasValue, false, alias.ValidFrom, alias.ValidTo, alias.Provider);
+        }
+        if (TryReadKind(record.PrimaryIdentifierKind, out var primary) && !string.IsNullOrWhiteSpace(record.PrimaryIdentifierValue))
+        {
+            var value = SecurityIdentifierNormalizer.NormalizeValue(primary, record.PrimaryIdentifierValue);
+            if (!record.Identifiers.Any(id => id.Kind == primary && SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(id) == value))
+                yield return new(primary, record.PrimaryIdentifierValue, true, record.EffectiveFrom, record.EffectiveTo);
+        }
+
+        static bool TryReadKind(string? name, out SecurityIdentifierKind kind)
+            => Enum.TryParse(name, ignoreCase: true, out kind) && Enum.IsDefined(kind)
+                && string.Equals(name, kind.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
 
     private readonly record struct IdentifierKey(
         SecurityIdentifierKind Kind,
@@ -45,15 +144,18 @@ internal static partial class SecurityMasterConflictDetection
     private static IReadOnlyList<SecurityMasterConflict> DetectAll(
         IReadOnlyList<SecurityProjectionRecord> universe,
         DateTimeOffset detectedAt,
-        IReadOnlySet<Guid>? subjectIds)
+        IReadOnlySet<Guid>? subjectIds,
+        IdentifierKey? onlyIdentity = null)
     {
         var byIdentifier = new Dictionary<IdentifierKey, List<IdentifierClaim>>();
 
         foreach (var record in universe)
         {
-            foreach (var id in record.Identifiers)
+            if (record.Status != SecurityStatusDto.Active)
+                continue;
+            foreach (var id in IdentityClaims(record))
             {
-                if (IsExcludedFromAmbiguityPairing(id.Kind))
+                if (id.ValidTo <= detectedAt || IsExcludedFromAmbiguityPairing(id.Kind))
                 {
                     continue;
                 }
@@ -68,6 +170,8 @@ internal static partial class SecurityMasterConflictDetection
                     id.Kind,
                     normalizedValue,
                     SecurityIdentifierNormalizer.GetIdentityScope(id));
+                if (onlyIdentity is not null && key != onlyIdentity)
+                    continue;
                 if (!byIdentifier.TryGetValue(key, out var entries))
                 {
                     entries = new List<IdentifierClaim>();
@@ -121,24 +225,20 @@ internal static partial class SecurityMasterConflictDetection
                         ProviderB: right.Provider,
                         ValueB: right.SecurityId.ToString(),
                         DetectedAt: detectedAt,
-                        Status: "Open"));
+                        Status: "Open")
+                    {
+                        ContestedIdentifier = key.NormalizedValue,
+                        ContestedProvider = key.IdentityScope.Length == 0 ? null : key.IdentityScope
+                    });
+                    // A close needs only one counterexample, even for a heavily reused ticker.
+                    if (onlyIdentity is not null)
+                        return conflicts;
                 }
             }
         }
 
         return conflicts;
     }
-
-    /// <summary>
-    /// Detects conflicts a freshly written projection introduces: identifiers on the new projection
-    /// that another existing security already claims. Used at ingest time so a create/amend/import
-    /// records new conflicts immediately without a full-universe rescan.
-    /// </summary>
-    public static IReadOnlyList<SecurityMasterConflict> DetectForProjection(
-        SecurityProjectionRecord projection,
-        IReadOnlyList<SecurityProjectionRecord> universe,
-        DateTimeOffset detectedAt)
-        => DetectForProjections([projection], universe, detectedAt);
 
     /// <summary>
     /// Detects every ambiguity involving at least one subject projection. Subjects are authoritative
@@ -297,7 +397,7 @@ internal static partial class SecurityMasterConflictDetection
     {
         if (IsVersionedContainerPath(fieldPath))
             return ReadVersionedContainerValues(detail).GetValueOrDefault(fieldPath);
-        var terms = StructuredCashFlowTermsResolver.Resolve(detail);
+        var terms = StructuredCashFlowTermsResolver.ResolveRecordTerms(detail);
         return fieldPath switch
         {
             "EconomicTerms.maturityDate" => terms.MaturityDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
@@ -595,8 +695,10 @@ internal static partial class SecurityMasterConflictDetection
             return [];
         }
 
-        var termsA = StructuredCashFlowTermsResolver.Resolve(SecurityMasterMapping.ToDetail(current));
-        var termsB = StructuredCashFlowTermsResolver.Resolve(SecurityMasterMapping.ToDetail(incoming));
+        // Only record-level terms are compared, so a malformed leg already in the stored record must
+        // not block the amendment that repairs it.
+        var termsA = StructuredCashFlowTermsResolver.ResolveRecordTerms(SecurityMasterMapping.ToDetail(current));
+        var termsB = StructuredCashFlowTermsResolver.ResolveRecordTerms(SecurityMasterMapping.ToDetail(incoming));
         var conflicts = new List<SecurityMasterConflict>();
 
         CompareDate("EconomicTerms.maturityDate", termsA.MaturityDate, termsB.MaturityDate);
@@ -835,19 +937,37 @@ internal static partial class SecurityMasterConflictDetection
     /// the nested profileFields values) must NOT appear here: excluding them would leave a
     /// profile-declared currency/countryOfRisk field with no comparator at all, letting two
     /// providers disagree on a governed field without ever opening a conflict.
+    /// <para>
+    /// Term-key SPELLINGS come from the schema's declared aliases (maturity/maturityDate,
+    /// dayCount/dayCountConvention, and the factor-schedule entry's factor/currentFactor) rather
+    /// than a restated copy. The other keys are not alias pairs: each names its own typed
+    /// comparator or factor-evidence key, so they stay literal. Spellings declared only by other
+    /// classes (a CDS's "frequency", a note's "coupon") are deliberately not pulled in:
+    /// excluding them would leave a profile field with no comparator.
+    /// <c>ProfileFieldComparisonExclusions_DeriveTheRetainedKeySet</c> pins the resulting set.
+    /// </para>
     /// </summary>
-    private static readonly HashSet<string> ProfileFieldComparisonExclusions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "maturity", "maturityDate", "issueDate", "couponRate", "par", "principalFace",
-        "paymentFrequency", "dayCount", "dayCountConvention",
+    internal static readonly HashSet<string> ProfileFieldComparisonExclusions = new(
+    [
+        .. SecurityAssetTermsSchema.DeclaredSpellings("maturity"),
+        "issueDate", "couponRate", "par", "principalFace", "paymentFrequency",
+        .. SecurityAssetTermsSchema.DeclaredSpellings("dayCount"),
         // Only the resolver-consumed principalSchedule key stays excluded (its typed comparator
         // above owns it). The legacy sinkingFundSchedule/amortizationSchedule aliases are NOT
         // read by StructuredCashFlowTermsResolver, so a profile declaring one of them has no
         // other comparator — excluding them would let providers disagree on a governed schedule
         // with no conflict opened and no attribution update.
         "principalSchedule",
-        "currentFactor", "factor", "factorDate", "factorSchedule", "factorScheduleEntries",
-    };
+        .. FactorScheduleFactorSpellings(),
+        "factorDate", "factorSchedule", "factorScheduleEntries",
+    ], StringComparer.OrdinalIgnoreCase);
+
+    private static IEnumerable<string> FactorScheduleFactorSpellings()
+    {
+        var factor = SecurityAssetTermsSchema.ElementFields("StructuredCredit", "factorScheduleEntries")
+            .Single(static field => string.Equals(field.Key, "factor", StringComparison.Ordinal));
+        return [factor.Key, .. factor.Aliases];
+    }
 
     private static JsonElement? GetProfileFields(JsonElement assetSpecificTerms)
         => SecurityTermReader.TryGetProperty(assetSpecificTerms, "profileFields", out var profileFields)

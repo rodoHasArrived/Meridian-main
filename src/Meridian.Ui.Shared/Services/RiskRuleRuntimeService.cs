@@ -1,9 +1,12 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Workstation;
 using Meridian.Execution;
 using Meridian.Execution.Logging;
 using Meridian.Execution.Models;
+using Meridian.Execution.PreTradeRisk;
+using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk.Rules;
 using Meridian.Storage.Archival;
@@ -87,7 +90,12 @@ public sealed record RiskRuleConfigDto(
     decimal? EscalateOrderNotional = null,
     decimal? MaxOrderQuantity = null,
     decimal? MaxPriceDeviationPercent = null,
-    decimal? PriceCollarPercent = null);
+    decimal? PriceCollarPercent = null,
+    /// <summary>
+    /// DailyLossLimit only: the account's daily loss limit as the host configures it
+    /// (<c>Risk:DailyLossLimit:MaxDailyLoss</c>). Read-only here; null when unset.
+    /// </summary>
+    decimal? MaxDailyLoss = null);
 
 public sealed record RiskRuleConfigUpdateRequest(
     decimal? DefaultMaxPositionSize = null,
@@ -101,7 +109,12 @@ public sealed record RiskRuleConfigUpdateRequest(
     decimal? EscalateOrderNotional = null,
     decimal? MaxOrderQuantity = null,
     decimal? MaxPriceDeviationPercent = null,
-    decimal? PriceCollarPercent = null);
+    decimal? PriceCollarPercent = null,
+    /// <summary>
+    /// DrawdownCircuitBreaker only: clears the persisted equity high-water mark so drawdown is
+    /// measured from the current book. Requires a <see cref="Reason"/>; audited.
+    /// </summary>
+    bool? ResetDrawdownHighWaterMark = null);
 
 /// <summary>
 /// Single source of truth for operator-managed risk guardrail thresholds: it powers the read-only
@@ -112,7 +125,7 @@ public sealed record RiskRuleConfigUpdateRequest(
 /// (<see cref="ExecutionOperatorControlService"/>) that the OMS runs earlier in the pipeline with
 /// its manual-override/bypass semantics.
 /// </summary>
-public sealed class RiskRuleRuntimeService
+public sealed partial class RiskRuleRuntimeService : IPreTradeRiskLimits
 {
     private const decimal DefaultDrawdownPercent = 5m;
     private const int DefaultMaxOrdersPerMinute = 60;
@@ -155,7 +168,10 @@ public sealed class RiskRuleRuntimeService
         {
             SeedFirstRunDefaults();
         }
+
+        LoadHighWaterMark();
     }
+
 
     /// <summary>
     /// Arms the portfolio-aware rails on a host that has never persisted an operator snapshot,
@@ -304,12 +320,13 @@ public sealed class RiskRuleRuntimeService
         var portfolio = Resolve<IPortfolioState>();
         if (portfolio is null)
         {
-            // Execution state not yet wired — the drawdown circuit breaker cannot trip.
-            return RiskValidationResult.Approved();
+            // Fail closed: without portfolio state the drawdown can't be measured, so the
+            // breaker must not silently approve. Hosts register IPortfolioState on every path.
+            return RiskValidationResult.Rejected(
+                "Drawdown circuit breaker: portfolio state unavailable; drawdown cannot be measured.");
         }
 
-        var portfolioValue = portfolio.PortfolioValue;
-        var totalPnl = portfolio.RealisedPnl + portfolio.UnrealisedPnl;
+        var (portfolioValue, totalPnl) = ReadDrawdownInputs(portfolio);
         if (portfolioValue <= 0m)
         {
             // Nonpositive value with a loss behind it is not "nothing to measure" — it is
@@ -326,13 +343,14 @@ public sealed class RiskRuleRuntimeService
             return RiskValidationResult.Approved();
         }
 
-        var drawdownPercent = ComputeDrawdownPercent(portfolioValue, totalPnl);
+        var peakPnl = ObserveHighWaterMark(portfolioValue, totalPnl);
+        var drawdownPercent = ComputeDrawdownPercent(portfolioValue, totalPnl, peakPnl);
         var maxDrawdownPercent = GetMaxDrawdownPercent();
 
         if (drawdownPercent <= -maxDrawdownPercent)
         {
             var reason =
-                $"Drawdown circuit breaker: {drawdownPercent.ToString("F2", CultureInfo.InvariantCulture)}% breached max {maxDrawdownPercent.ToString("F2", CultureInfo.InvariantCulture)}%.";
+                $"Drawdown circuit breaker: {drawdownPercent.ToString("F2", CultureInfo.InvariantCulture)}% from peak breached max {maxDrawdownPercent.ToString("F2", CultureInfo.InvariantCulture)}%.";
             _logger.LogWarning("Pre-trade risk rejection (drawdown): {Reason}", reason);
             return RiskValidationResult.Rejected(reason);
         }
@@ -340,11 +358,65 @@ public sealed class RiskRuleRuntimeService
         return RiskValidationResult.Approved();
     }
 
+    /// <inheritdoc />
+    bool IPreTradeRiskLimits.IsConfirmedReduction(OrderRequest request) => IsConfirmedReduction(request);
+
+    /// <summary>
+    /// Whether the operator controls confirm that an order only reduces an existing position.
+    /// False when the controls or the portfolio are unavailable, because nothing is then proven.
+    /// </summary>
+    internal bool IsConfirmedReduction(OrderRequest request) =>
+        Resolve<ExecutionOperatorControlService>()?.IsConfirmedReduction(request, Resolve<IPortfolioState>()) == true;
+
+    /// <summary>
+    /// Pre-trade limits that currently check nothing because no value is set. An unset limit approves
+    /// every order, so it has to be reported; <see cref="InactiveRiskControlDto.RequiredForLive"/>
+    /// marks the ones without which a live order is refused.
+    /// </summary>
+    public IReadOnlyList<InactiveRiskControlDto> GetInactiveControls()
+    {
+        var controls = Resolve<ExecutionOperatorControlService>()?.GetSnapshot();
+        var inactive = new List<InactiveRiskControlDto>();
+        void Add(string ruleName, string detail, bool requiredForLive = false) =>
+            inactive.Add(new InactiveRiskControlDto(ruleName, detail, requiredForLive));
+
+        if (MaxGrossExposure is null or <= 0m)
+            Add("GrossExposure", "No maximum gross exposure is set.", requiredForLive: true);
+        if (MaxOrderNotional is null or <= 0m)
+            Add("OrderNotional", "No maximum order notional is set.", requiredForLive: true);
+        if (MaxSymbolConcentrationPercent is null or <= 0m)
+            Add("SymbolConcentration", "No maximum symbol concentration is set.");
+        if (controls?.DefaultMaxPositionSize is null or <= 0m)
+            Add("PositionLimit", controls?.SymbolPositionLimits.Count > 0
+                ? "No default position limit is set; only symbols with their own limit are checked."
+                : "No position limit is set.");
+        else if (Resolve<Meridian.Execution.Sdk.IPositionTracker>() is null)
+            Add("PositionLimit", "No position tracker is registered, so the back-stop rule that also counts working orders is not running.");
+        if (FatFingerThresholds is { MaxOrderQuantity: null, MaxPriceDeviationPercent: null })
+            Add("FatFinger", "No maximum order quantity or price deviation is set.");
+        if (PriceCollarThresholds is not { CollarPercent: > 0m })
+            Add("PriceCollar", "No price collar is set.");
+        // Reported only where the host composes the rule, so a host without it is not told to set it.
+        // A limit that fails validation also fails composition of the rule; reading it here must not
+        // take the readiness surface down with it.
+        var (dailyLoss, dailyLossInvalid) = ResolveDailyLossLimit();
+        if (dailyLossInvalid)
+            Add("DailyLossLimit", DailyLossLimitNotEnforceable);
+
+        if (dailyLoss is { MaxDailyLoss: null })
+            Add("DailyLossLimit", "No daily loss limit is set.");
+        return inactive;
+    }
+
     public async Task<IReadOnlyList<RiskRuleStatusDto>> GetAllStatusesAsync(CancellationToken ct = default)
     {
         var asOf = DateTimeOffset.UtcNow;
-        var auditEntries = await GetAuditEntriesAsync(asOf, ct).ConfigureAwait(false);
-        var statuses = new[]
+        return BuildStatuses(await GetAuditEntriesAsync(asOf, ct).ConfigureAwait(false), asOf);
+    }
+
+    private IReadOnlyList<RiskRuleStatusDto> BuildStatuses(IReadOnlyList<ExecutionAuditEntry> auditEntries, DateTimeOffset asOf)
+    {
+        var statuses = new List<RiskRuleStatusDto>
         {
             BuildPositionLimitStatus(auditEntries, asOf),
             BuildDrawdownStatus(auditEntries, asOf),
@@ -355,9 +427,16 @@ public sealed class RiskRuleRuntimeService
             BuildFatFingerStatus(auditEntries, asOf),
             BuildPriceCollarStatus(auditEntries, asOf)
         };
+        if (BuildDailyLossLimitStatus(auditEntries, asOf) is { } dailyLoss)
+        {
+            statuses.Add(dailyLoss);
+        }
 
-        return WithAuditCoverageApplied(statuses);
+        return WithAuditCoverageApplied(statuses.ToArray());
     }
+
+    private const string DailyLossLimitNotEnforceable =
+        "The configured daily loss limit is not enforceable, so the rule is not running.";
 
     /// <summary>
     /// Refuses to report a rule healthy when the audit window it reasons over is incomplete.
@@ -440,6 +519,7 @@ public sealed class RiskRuleRuntimeService
         }
 
         var controlsSnapshot = Resolve<ExecutionOperatorControlService>()?.GetSnapshot();
+        var dailyLoss = normalizedRule == "DailyLossLimit" ? ResolveDailyLossLimit() : (null, false);
         lock (_gate)
         {
             return normalizedRule switch
@@ -499,6 +579,17 @@ public sealed class RiskRuleRuntimeService
                     MaxDrawdownPercent: null,
                     MaxOrdersPerMinute: null,
                     PriceCollarPercent: _priceCollarPercent),
+                // Host-configured and read-only. Unknown where the host does not compose the rule;
+                // an unenforceable configured limit reads as unset, as the rule is not running.
+                "DailyLossLimit" => dailyLoss.Options is null && !dailyLoss.Invalid
+                    ? null
+                    : new RiskRuleConfigDto(
+                        RuleName: "DailyLossLimit",
+                        DefaultMaxPositionSize: null,
+                        SymbolPositionLimits: null,
+                        MaxDrawdownPercent: null,
+                        MaxOrdersPerMinute: null,
+                        MaxDailyLoss: dailyLoss.Options?.MaxDailyLoss),
                 _ => null
             };
         }
@@ -524,6 +615,28 @@ public sealed class RiskRuleRuntimeService
                 await UpdatePositionLimitConfigAsync(request, actor, ct).ConfigureAwait(false);
                 break;
             case "DrawdownCircuitBreaker":
+                var resetHighWaterMark = request.ResetDrawdownHighWaterMark == true;
+                if (resetHighWaterMark && string.IsNullOrWhiteSpace(request.Reason))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(request.Reason), "A reason is required to reset the drawdown high-water mark.");
+                }
+
+                if (resetHighWaterMark)
+                {
+                    // Two durable writes cannot be made atomic here, and a reset that lands while a
+                    // tightened threshold fails would leave trading on the looser limit. Refuse
+                    // the combination; operators reset and retune in separate requests.
+                    if (request.MaxDrawdownPercent.HasValue)
+                    {
+                        throw new ArgumentOutOfRangeException(
+                            nameof(request.ResetDrawdownHighWaterMark),
+                            "Reset the drawdown high-water mark and change MaxDrawdownPercent in separate requests.");
+                    }
+
+                    await ResetHighWaterMarkAsync(actor, request.Reason!.Trim(), ct).ConfigureAwait(false);
+                    break;
+                }
+
                 if (!request.MaxDrawdownPercent.HasValue || request.MaxDrawdownPercent.Value <= 0m)
                 {
                     throw new ArgumentOutOfRangeException(nameof(request.MaxDrawdownPercent), "MaxDrawdownPercent must be greater than zero.");
@@ -728,6 +841,16 @@ public sealed class RiskRuleRuntimeService
                     priceCollarPercent?.ToString("G29", CultureInfo.InvariantCulture) ?? "unconfigured");
                 WarnIfCollarUnreachable(fatFingerBandOverCollar, priceCollarPercent);
                 break;
+            case "DailyLossLimit":
+                if (GetConfig(normalizedRule) is null)
+                {
+                    return null;
+                }
+
+                throw new ArgumentOutOfRangeException(
+                    nameof(ruleName),
+                    $"The daily loss limit is set in host configuration ({Meridian.Risk.Rules.DailyLossLimitOptions.SectionName}:"
+                    + $"{nameof(Meridian.Risk.Rules.DailyLossLimitOptions.MaxDailyLoss)}) and cannot be changed here.");
             default:
                 return null;
         }
@@ -876,22 +999,48 @@ public sealed class RiskRuleRuntimeService
         var portfolio = Resolve<IPortfolioState>();
         var maxDrawdownPercent = GetMaxDrawdownPercent();
 
-        var portfolioValue = portfolio?.PortfolioValue ?? 0m;
-        var totalPnl = (portfolio?.RealisedPnl ?? 0m) + (portfolio?.UnrealisedPnl ?? 0m);
+        var (portfolioValue, totalPnl) = portfolio is null ? (0m, 0m) : ReadDrawdownInputs(portfolio);
+        // The dashboard observes the peak too, so a book that rallies between orders still
+        // raises the high-water mark when an operator is watching.
+        var peakPnl = portfolio is null ? DrawdownPeakCumulativePnl : ObserveHighWaterMark(portfolioValue, totalPnl);
         // Same exhausted-book rule the enforced guardrail applies. Forcing 0% whenever value
         // is nonpositive would show Healthy on the dashboard while EvaluateDrawdownGuardrail
         // is rejecting every order for a greater-than-100% loss on the same portfolio.
-        var drawdownPercent = ComputeDrawdownPercent(portfolioValue, totalPnl);
+        var drawdownPercent = ComputeDrawdownPercent(portfolioValue, totalPnl, peakPnl);
+        var inceptionPercent = ComputeDrawdownPercent(portfolioValue, totalPnl, 0m);
+        var baseline = portfolioValue - totalPnl;
 
         var breached = drawdownPercent <= -maxDrawdownPercent;
         var state = breached
             ? "Constrained"
             : drawdownPercent <= -(maxDrawdownPercent / 2m) ? "Observe" : "Healthy";
         var summary = breached
-            ? $"Drawdown threshold breached at {drawdownPercent:F2}%."
+            ? $"Drawdown from peak breached threshold at {drawdownPercent:F2}%."
             : state == "Observe"
-                ? $"Drawdown is approaching threshold at {drawdownPercent:F2}%."
-                : "Drawdown remains inside configured threshold.";
+                ? $"Drawdown from peak is approaching threshold at {drawdownPercent:F2}%."
+                : "Drawdown from peak remains inside configured threshold.";
+        summary += string.Create(
+            CultureInfo.InvariantCulture,
+            $" Peak equity {baseline + peakPnl:F2}; P&L since inception {inceptionPercent:F2}%.");
+
+        decimal? storedBaseline;
+        bool notDurable;
+        lock (_gate)
+        {
+            storedBaseline = _highWaterMarkBaseline;
+            notDurable = _highWaterMarkNotDurable;
+        }
+
+        if (storedBaseline is > 0m && baseline > 0m
+            && Math.Abs(baseline - storedBaseline.Value) / storedBaseline.Value > BaselineChangeWarningFraction)
+        {
+            summary += " Capital baseline has changed since the peak was recorded; reset the high-water mark if the book was reset.";
+        }
+
+        if (notDurable)
+        {
+            summary += " Warning: the high-water mark could not be persisted and would not survive a restart.";
+        }
 
         var violations = FindViolations(
             auditEntries,
@@ -968,11 +1117,8 @@ public sealed class RiskRuleRuntimeService
         }
     }
 
-    private RiskRuleStatusDto BuildOrderRateStatus(
-        IReadOnlyList<ExecutionAuditEntry> auditEntries,
-        DateTimeOffset asOf)
+    private int CountRecentOrders(IReadOnlyList<ExecutionAuditEntry> auditEntries, DateTimeOffset asOf)
     {
-        var maxOrdersPerMinute = GetMaxOrdersPerMinute();
         var cutoff = asOf.AddMinutes(-1);
 
         // Prefer the enforcing instance. Audit reconstruction counts only orders that were
@@ -983,8 +1129,16 @@ public sealed class RiskRuleRuntimeService
         // regardless of outcome over-reports a desk whose orders the broker refused, while
         // ignoring the ambiguous rejections under-reports one whose slots are still held. Both
         // errors point the wrong way at once.
-        var recentOrderCount = ReadOrderRateUsage() ?? auditEntries.Count(entry =>
+        return ReadOrderRateUsage() ?? auditEntries.Count(entry =>
             entry.OccurredAt >= cutoff && CountsAgainstOrderRate(entry));
+    }
+
+    private RiskRuleStatusDto BuildOrderRateStatus(
+        IReadOnlyList<ExecutionAuditEntry> auditEntries,
+        DateTimeOffset asOf)
+    {
+        var maxOrdersPerMinute = GetMaxOrdersPerMinute();
+        var recentOrderCount = CountRecentOrders(auditEntries, asOf);
 
         // At the ceiling the throttle already refuses, so the dashboard has to say Constrained at
         // the same count rather than one above it. Reporting Observe on an order the gate would
@@ -1201,83 +1355,6 @@ public sealed class RiskRuleRuntimeService
         || (entry.Reason?.Contains(FatFingerRule.UnmeasurableCode, StringComparison.OrdinalIgnoreCase) ?? false)
         || (entry.Message?.Contains("has no reference price", StringComparison.OrdinalIgnoreCase) ?? false)
         || (entry.Reason?.Contains("has no reference price", StringComparison.OrdinalIgnoreCase) ?? false);
-
-    private RiskRuleStatusDto BuildFatFingerStatus(
-        IReadOnlyList<ExecutionAuditEntry> auditEntries,
-        DateTimeOffset asOf)
-    {
-        // One reading of both limbs, for the same reason enforcement takes one: two separately
-        // locked reads can straddle a two-field update and observe a pair that never existed.
-        // Here the consequence is a status claim rather than an approval — the panel would report
-        // the rule unconfigured while both the old and the new configuration enforce a rail — and
-        // a guardrail that misreports itself is the failure this whole status surface exists to
-        // prevent.
-        var (maxQuantity, maxDeviationPercent) = FatFingerThresholds;
-
-        // An unmeasurable refusal is not a breach: the rule refused an order it could not price
-        // rather than measuring one past a band. Both rejections carry "fat-finger" text, so
-        // without this split the dashboard would report a measured band violation for an hour
-        // whenever a quote went missing - the exact claim the unmeasurable outcome exists to avoid.
-        //
-        // The split runs over the FULL audit set, before any truncation. FindViolationEntries keeps
-        // only the five most recent matches, so classifying afterwards would let five fresh
-        // missing-quote refusals push a real breach out of the window entirely and drop the rule
-        // from Constrained back to Observe while the breach was still live.
-        var unmeasurable = auditEntries.Where(IsUnmeasurableRefusal).ToList();
-        var measured = auditEntries.Except(unmeasurable).ToList();
-
-        // Both actions: the rule gates amendments as well as submissions, and a refused amendment
-        // is audited as OrderModifyRejected. Matching only OrderRejected reported the rule healthy
-        // while it was actively refusing aggressive modifications.
-        string[] rejectionActions = ["OrderRejected", "OrderModifyRejected"];
-        var violationEntries = FindViolationEntries(measured, rejectionActions, textHint: "fat-finger", asOf);
-        var unmeasurableEntries = FindViolationEntries(unmeasurable, rejectionActions, textHint: "fat-finger", asOf);
-
-        var violations = DescribeViolations(violationEntries, "fat-finger");
-        var configured = maxQuantity.HasValue || maxDeviationPercent.HasValue;
-        var breached = HasLiveViolation(violationEntries, asOf);
-        var pricingGap = !breached && HasLiveViolation(unmeasurableEntries, asOf);
-        var state = breached
-            ? "Constrained"
-            : pricingGap
-                ? "Observe"
-                : configured ? "Healthy" : "Observe";
-        var summary = breached
-            ? "Recent orders were rejected by the fat-finger quantity ceiling, price-deviation band, or wrong-side stop trigger."
-            : pricingGap
-                ? "Recent priced orders were refused because no reference price was available to measure them; no band was breached."
-                : configured
-                    ? "Fat-finger bands are configured and no recent breaches were detected."
-                    : "No fat-finger bands are configured; the rule approves all orders.";
-
-        var threshold = (maxQuantity, maxDeviationPercent) switch
-        {
-            (not null, not null) =>
-                $"reject > {maxQuantity.Value.ToString("G29", CultureInfo.InvariantCulture)} qty, "
-                + $"reject > {maxDeviationPercent.Value.ToString("G29", CultureInfo.InvariantCulture)}% through market",
-            (not null, null) => $"reject > {maxQuantity.Value.ToString("G29", CultureInfo.InvariantCulture)} qty",
-            (null, not null) => $"reject > {maxDeviationPercent.Value.ToString("G29", CultureInfo.InvariantCulture)}% through market",
-            _ => "unconfigured"
-        };
-
-        return new RiskRuleStatusDto(
-            RuleName: "FatFinger",
-            State: state,
-            Summary: summary,
-            IsBreached: breached,
-            Threshold: threshold,
-            // The gate measures each order on its own, so there is no standing value to report
-            // between orders. Saying so beats printing a zero that reads like measured headroom.
-            CurrentValue: configured ? "per-order" : "not enforced",
-            AsOf: asOf,
-            RecentViolations: violations.Count > 0
-                ? violations
-                : pricingGap
-                    ? DescribeViolations(unmeasurableEntries, "fat-finger")
-                    : violations,
-            UtilizationPercent: null,
-            Severity: "Error");
-    }
 
     /// <summary>
     /// Status for the escalating price collar.
@@ -1547,22 +1624,37 @@ public sealed class RiskRuleRuntimeService
         DescribeViolations(FindViolationEntries(auditEntries, actionHint, textHint, asOf), textHint);
 
     /// <summary>
-    /// Drawdown as a percentage of the capital the P&amp;L was earned on, i.e. the starting
-    /// value (current value minus cumulative P&amp;L) — not the current value. Dividing by
+    /// Drawdown as a percentage of the peak equity the loss is measured from — the starting
+    /// value (current value minus cumulative P&amp;L) plus the peak P&amp;L — not the current value. Dividing by
     /// the already-reduced current value overstates the loss: a fall from 100k to 95.24k
     /// is a 4.76% drawdown, but measured against the current value it reads as 5.0% and
     /// would breach a 5% limit that has not actually been hit. That matters more now that
     /// this guardrail trips the global circuit breaker. Shared by the enforced rule and
     /// the dashboard status so the two can never disagree.
+    /// <para>
+    /// Measured from the high-water mark, not from inception: <paramref name="peakPnl"/> is the
+    /// highest cumulative P&amp;L observed (never below zero), so a book that rose 20% and then
+    /// fell 20% from that peak reads -20%, not the -4% it is down on its starting capital. With
+    /// a peak of zero this is exactly the loss since inception, and a higher peak only ever
+    /// deepens the reading, so the inception check is subsumed rather than dropped.
+    /// </para>
     /// </summary>
-    private static decimal ComputeDrawdownPercent(decimal portfolioValue, decimal totalPnl)
+    private static decimal ComputeDrawdownPercent(decimal portfolioValue, decimal totalPnl, decimal peakPnl)
     {
         var baseline = portfolioValue - totalPnl;
         // A baseline that never existed is genuinely unmeasurable and reads as 0%. A real
         // baseline that has been wiped out is the opposite of that: the ratio below carries
         // it past -100%, which is exactly what an exhausted book should report.
-        return baseline > 0m ? (totalPnl / baseline) * 100m : 0m;
+        if (baseline <= 0m)
+        {
+            return 0m;
+        }
+
+        var peak = Math.Max(peakPnl, 0m);
+        var peakEquity = baseline + peak;
+        return ((totalPnl - peak) / peakEquity) * 100m;
     }
+
 
     private decimal GetMaxDrawdownPercent()
     {
@@ -1597,6 +1689,7 @@ public sealed class RiskRuleRuntimeService
             "ordernotional" => "OrderNotional",
             "fatfinger" => "FatFinger",
             "pricecollar" => "PriceCollar",
+            "dailylosslimit" => "DailyLossLimit",
             _ => null
         };
     }
@@ -1852,6 +1945,8 @@ public sealed record RiskRuleRuntimeSnapshot(
     decimal? PriceCollarPercent = null);
 
 [JsonSerializable(typeof(RiskRuleRuntimeSnapshot))]
+[JsonSerializable(typeof(DrawdownHighWaterMarkSnapshot))]
+[JsonSerializable(typeof(DailyPnlAnchorSnapshot))]
 internal sealed partial class RiskRuleRuntimeSnapshotJsonContext : JsonSerializerContext
 {
 }

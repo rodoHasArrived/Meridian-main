@@ -2,9 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.SecurityMaster.CorporateActions;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
+using Meridian.Storage.AssetOperations;
+using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -15,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Xunit;
+using CorporateActionCaseTransitions = Meridian.FSharp.Ledger.CorporateActionCaseTransitions;
 
 namespace Meridian.Tests.Ui;
 
@@ -25,6 +31,72 @@ public sealed class CorporateActionOperationsEndpointTests
     private static readonly Guid ProposalId = Guid.Parse("bb390ac9-90e8-474b-9d90-bc5e673a6f75");
     private const string FanOutBlocker =
         "Corporate-action source decisions are read-only until an authoritative service can enumerate every affected tenant/company scope and apply the decision atomically.";
+
+    [Theory]
+    [InlineData(UserPermission.ViewCorporateActions)]
+    [InlineData(UserPermission.PrepareCorporateActionAccounting)]
+    public async Task DeadlineCapture_RequiresElectionOrTermsPermission(UserPermission permissions)
+    {
+        var service = Substitute.For<ICorporateActionOperationsService>();
+        await using var app = await CreateAppAsync(service, permissions);
+        var request = DeadlineRequest();
+        var response = await app.GetTestClient().PostAsJsonAsync($"/api/security-master/corporate-actions/cases/{request.CaseId}/deadlines", request, JsonOptions);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await service.DidNotReceive().AddEvidenceAsync(Arg.Any<AddCorporateActionEvidenceRequestDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeadlineCapture_RejectsForeignCompanyBeforeEvidenceCommand()
+    {
+        var service = Substitute.For<ICorporateActionOperationsService>();
+        await using var app = await CreateAppAsync(service, UserPermission.RecordCorporateActionElection);
+        var request = DeadlineRequest() with { CompanyId = "foreign-company" };
+        var response = await app.GetTestClient().PostAsJsonAsync($"/api/security-master/corporate-actions/cases/{request.CaseId}/deadlines", request, JsonOptions);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await service.DidNotReceive().AddEvidenceAsync(Arg.Any<AddCorporateActionEvidenceRequestDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GenericEvidenceRoute_CannotBypassDeadlinePermission()
+    {
+        var service = Substitute.For<ICorporateActionOperationsService>();
+        await using var app = await CreateAppAsync(service, UserPermission.PrepareCorporateActionAccounting);
+        var capture = DeadlineRequest();
+        var request = new AddCorporateActionEvidenceRequestDto(capture.CaseId, capture.ExpectedVersion, capture.IdempotencyKey,
+            capture.TenantId, capture.CompanyId, CorporateActionDeadlinePolicy.EvidenceKind, capture.EvidenceReference, "browser",
+            EvidenceHash: capture.EvidenceHash, Description: capture.Rationale,
+            Metadata: JsonSerializer.SerializeToElement(new CorporateActionDeadlineEvidenceDto(1, capture.Deadline), JsonOptions));
+        var response = await app.GetTestClient().PostAsJsonAsync($"/api/security-master/corporate-actions/cases/{capture.CaseId}/evidence", request, JsonOptions);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await service.DidNotReceive().AddEvidenceAsync(Arg.Any<AddCorporateActionEvidenceRequestDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeadlineCapture_UsesAuthenticatedActorAndRetainsSourceText()
+    {
+        var service = Substitute.For<ICorporateActionOperationsService>();
+        var processingCase = TermsConfirmedCase();
+        service.AddEvidenceAsync(Arg.Any<AddCorporateActionEvidenceRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(call => new CorporateActionEvidenceMutationResultDto(processingCase,
+                new CorporateActionEvidenceDto(Guid.NewGuid(), processingCase.CaseId, CorporateActionDeadlinePolicy.EvidenceKind,
+                    "document://notice", new string('a', 64), "Reviewed", call.ArgAt<AddCorporateActionEvidenceRequestDto>(0).Metadata,
+                    processingCase.Version + 1, "operations-user", DateTimeOffset.UtcNow), false));
+        await using var app = await CreateAppAsync(service, UserPermission.RecordCorporateActionElection);
+        var request = DeadlineRequest();
+        var response = await app.GetTestClient().PostAsJsonAsync($"/api/security-master/corporate-actions/cases/{request.CaseId}/deadlines", request, JsonOptions);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await service.Received(1).AddEvidenceAsync(Arg.Is<AddCorporateActionEvidenceRequestDto>(r =>
+            r.Actor == "operations-user" && r.TenantId == "tenant-a" && r.CompanyId == "company-a" &&
+            CorporateActionDeadlinePolicy.Read(r.Metadata).SourceText == request.Deadline.SourceText), Arg.Any<CancellationToken>());
+    }
+
+    private static RecordCorporateActionDeadlineRequestDto DeadlineRequest()
+    {
+        var processingCase = TermsConfirmedCase();
+        return new(processingCase.CaseId, processingCase.Version, "record-deadline", "tenant-a", "company-a",
+            new(Guid.NewGuid(), "IssuerElection", "Fixture issuer", Date: new DateOnly(2026, 11, 12), SourceText: "Election closes 12 November 2026"),
+            "document://issuer-notice", new string('a', 64), "Reviewed the original notice", processingCase.Scope);
+    }
 
     [Fact]
     public async Task Inbox_RemainsReadableButLocksSourceDecisionsUntilAuthoritativeFanOutExists()
@@ -504,6 +576,73 @@ public sealed class CorporateActionOperationsEndpointTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ImpactPreview_ReturnsTheProposal_WithoutTheAcceptanceGate_AndHidesBooksOutsideTheCallersGrants()
+    {
+        var service = Substitute.For<ICorporateActionOperationsService>();
+        service.GetSourceProposalAsync(ProposalId, Arg.Any<CancellationToken>()).Returns(ObservedProposal());
+        await using var app = await CreateAppAsync(service, ImpactReader, configure: AddImpactStores);
+
+        var response = await app.GetTestClient().GetAsync(ImpactRoute(ProposalId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await response.Content.ReadFromJsonAsync<CorporateActionImpactPreviewDto>(JsonOptions);
+        preview!.ProposalId.Should().Be(ProposalId);
+        preview.ProposalVersion.Should().Be(7);
+        preview.IsCorrection.Should().BeFalse();
+        // No scoped assignment covers the company's only book, so it is withheld rather than searched.
+        preview.SearchedBookCount.Should().Be(0);
+        preview.IsReadComplete.Should().BeFalse();
+        preview.Issues.Should().ContainSingle().Which.Code.Should().Be(CorporateActionImpactIssueCodes.BooksWithheld);
+    }
+
+    [Fact]
+    public async Task ImpactPreview_UnknownProposal_IsNotFound()
+    {
+        await using var app = await CreateAppAsync(
+            Substitute.For<ICorporateActionOperationsService>(), ImpactReader, configure: AddImpactStores);
+
+        (await app.GetTestClient().GetAsync(ImpactRoute(Guid.NewGuid()))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData(UserPermission.ViewCorporateActions, "company-a")]
+    [InlineData(UserPermission.ViewLedgerReports, "company-a")]
+    [InlineData(UserPermission.ViewCorporateActions | UserPermission.ViewLedgerReports, null)]
+    public async Task ImpactPreview_NeedsBothPermissionsAndACompany(UserPermission permissions, string? companyId)
+    {
+        var service = Substitute.For<ICorporateActionOperationsService>();
+        await using var app = await CreateAppAsync(service, permissions, configure: AddImpactStores, companyId: companyId);
+
+        (await app.GetTestClient().GetAsync(ImpactRoute(ProposalId))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        service.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ImpactPreview_WithoutTheDurableStores_IsUnavailable()
+    {
+        await using var app = await CreateAppAsync(Substitute.For<ICorporateActionOperationsService>(), ImpactReader);
+
+        (await app.GetTestClient().GetAsync(ImpactRoute(ProposalId))).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
+
+    private const UserPermission ImpactReader = UserPermission.ViewCorporateActions | UserPermission.ViewLedgerReports;
+
+    private static string ImpactRoute(Guid proposalId) => $"/api/security-master/corporate-actions/source-proposals/{proposalId}/impact";
+
+    private static void AddImpactStores(IServiceCollection services)
+    {
+        var now = new DateTimeOffset(2026, 8, 25, 12, 0, 0, TimeSpan.Zero);
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.ListLedgerBooksAsync().ReturnsForAnyArgs(
+            [new LedgerBookRecord(Guid.NewGuid(), "fund-1", Guid.NewGuid(), FundStructureNodeKindDto.Fund, "Fund book", "USD", now, now)]);
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync("fund-1", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("fund-1", "tenant-a", "company-a"));
+        services.AddSingleton(ledger);
+        services.AddSingleton(tenancy);
+        services.AddSingleton(Substitute.For<IInstrumentPositionProjectionStore>());
+    }
+
     private static ICorporateActionScopeFanOutGate PermissiveScopeFanOut()
     {
         var gate = Substitute.For<ICorporateActionScopeFanOutGate>();
@@ -550,7 +689,9 @@ public sealed class CorporateActionOperationsEndpointTests
     private static async Task<WebApplication> CreateAppAsync(
         ICorporateActionOperationsService service,
         UserPermission permissions,
-        ICorporateActionScopeFanOutGate? scopeFanOut = null)
+        ICorporateActionScopeFanOutGate? scopeFanOut = null,
+        Action<IServiceCollection>? configure = null,
+        string? companyId = "company-a")
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -559,11 +700,14 @@ public sealed class CorporateActionOperationsEndpointTests
         builder.WebHost.UseTestServer();
         builder.Services.AddMutationRateLimiter();
         builder.Services.AddSingleton(service);
+        builder.Services.AddSingleton(new CorporateActionCalendarService(service));
         builder.Services.AddSingleton(Substitute.For<ISecurityMasterQueryService>());
         if (scopeFanOut is not null)
         {
             builder.Services.AddSingleton(scopeFanOut);
         }
+
+        configure?.Invoke(builder.Services);
 
         var app = builder.Build();
         app.UseRateLimiter();
@@ -572,7 +716,7 @@ public sealed class CorporateActionOperationsEndpointTests
             context.Items[LoginSessionMiddleware.CurrentUserKey] = "operations-user";
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant-a";
-            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company-a";
+            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = companyId;
             await next(context);
         });
         app.MapSecurityMasterEndpoints(JsonOptions);
@@ -647,7 +791,7 @@ public sealed class CorporateActionOperationsEndpointTests
                 CanManageOptions: true,
                 CanTransition: true,
                 CanApproveAccounting: false,
-                CorporateActionCaseTransitionPolicy.GetAllowedTargets(CorporateActionCaseStates.TermsConfirmed),
+                CorporateActionCaseTransitions.GetAllowedTargets(CorporateActionCaseStates.TermsConfirmed),
                 Blockers: []),
             SourceSnapshot: new CorporateActionCaseSourceSnapshotDto(
                 Dividend(),

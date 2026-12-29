@@ -168,6 +168,16 @@ public sealed partial class StatementReconciliationReportWorkflowService
     {
         ArgumentNullException.ThrowIfNull(command);
         ValidateCommand(command);
+        if (command.Import.Document.Content.Length > StatementConnectorLimits.MaxFileBytes)
+            throw new InvalidDataException("Statement reconciliation report exceeds the statement file size limit.");
+
+        // ReadOnlyMemory can wrap caller-owned mutable storage. Identity, preflight and retention
+        // must observe exactly the same delivery even if the caller reuses its upload buffer.
+        var sourceBytes = command.Import.Document.Content.ToArray();
+        command = command with
+        {
+            Import = command.Import with { Document = command.Import.Document with { Content = sourceBytes } }
+        };
         var intakeAuthority = RequireIntakeAuthority();
         var preScopeCommand = command with
         {
@@ -236,10 +246,11 @@ public sealed partial class StatementReconciliationReportWorkflowService
         var snapshot = await ReadSnapshotAsync(directory, ct).ConfigureAwait(false);
         if (snapshot is null)
         {
+            await _imports.ValidateRetentionScopeAsync(command.Import, ct).ConfigureAwait(false);
             var inputPath = Path.Combine(directory, "input", SanitizeFileName(command.Import.Document.FileName));
             await AtomicFileWriter.WriteAsync(
                 inputPath,
-                command.Import.Document.Content.ToArray(),
+                sourceBytes,
                 ct).ConfigureAwait(false);
             snapshot = CreateSnapshot(workflowId, command, inputPath);
             await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
@@ -260,7 +271,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
             }
         }
 
-        return await ContinueAsync(location, snapshot, ct).ConfigureAwait(false);
+        return await ContinueAsync(location, snapshot, renewBank: false, ct).ConfigureAwait(false);
     }
 
     public async Task<StatementReconciliationReportWorkflowDto?> GetAsync(
@@ -362,7 +373,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
             snapshot = authorizedSnapshot;
             await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
         }
-        return await ContinueAsync(location, snapshot, ct).ConfigureAwait(false);
+        return await ContinueAsync(location, snapshot, renewBank: true, ct).ConfigureAwait(false);
     }
 
     public async Task<StatementReconciliationReportArtifactDownload?> DownloadArtifactAsync(
@@ -396,6 +407,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
     private async Task<StatementReconciliationReportWorkflowExecution> ContinueAsync(
         WorkflowLocation location,
         WorkflowSnapshot snapshot,
+        bool renewBank,
         CancellationToken ct)
     {
         var directory = location.Directory;
@@ -431,8 +443,22 @@ public sealed partial class StatementReconciliationReportWorkflowService
                     advanceVersion: true,
                     archivedGeneration: archivedGeneration);
                 await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
-                if (!completedGate.IsSatisfied)
+                if (!completedGate.IsSatisfied && !(renewBank && snapshot.ImportResult?.StatementPublication is not null))
                     return RequireExecution(snapshot);
+            }
+
+            // Only an authorized resume can retain a successor. Reading, previewing and
+            // resubmitting the same upload never rewrite an existing reconciliation.
+            if (renewBank && HasAuthoritativeIntake(snapshot) &&
+                snapshot.ImportResult is { StatementPublication.ReceiptId: not null })
+            {
+                // A prior attempt may have stopped between Operations intake and
+                // retaining operator-admitted rows. Finish the original handoff first.
+                snapshot = await PublishReviewedRowCasesAsync(snapshot, ct).ConfigureAwait(false);
+                var previous = snapshot.ImportResult!;
+                if (await _statementRuns.RenewBankComparisonAsync(previous, snapshot.Request.AccountingScope!,
+                        snapshot.Workflow.WorkflowId, ct).ConfigureAwait(false) is { } successor)
+                    snapshot = await RetainBankSuccessorAsync(location, snapshot, previous, successor, ct).ConfigureAwait(false);
             }
 
             if (snapshot.ImportResult is null)
@@ -458,6 +484,15 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 ?? throw new InvalidDataException(
                     $"Statement reconciliation report workflow '{snapshot.Workflow.WorkflowId}' has no retained import checkpoint.");
 
+            if (retainedImport.StatementPublication is not null && retainedImport.Duplicate &&
+                await _statementRuns.GetAsync(retainedImport.RunId, ct).ConfigureAwait(false) is { } duplicate &&
+                OtherBankWorkflow(snapshot, duplicate) is { } ownerGate)
+            {
+                snapshot = AwaitReconciliation(snapshot, ownerGate, advanceVersion: true);
+                await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
+                return RequireExecution(snapshot);
+            }
+
             if (!snapshot.Workflow.OperationsWorkflowId.HasValue
                 || snapshot.Workflow.OperationsWorkflowId.Value == Guid.Empty)
             {
@@ -482,6 +517,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 ValidateIntakeReceipt(accountingScope, intake);
                 snapshot = snapshot with
                 {
+                    ImportResult = retainedImport with { CloseHandoff = intake.CloseHandoff },
                     Workflow = snapshot.Workflow with
                     {
                         AccountingScope = ToDto(intake.AccountingScope),
@@ -499,6 +535,8 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
             }
 
+            snapshot = await PublishReviewedRowCasesAsync(snapshot, ct).ConfigureAwait(false);
+            await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
             var reconciliationGate = await EvaluateCurrentReconciliationAsync(snapshot, ct)
                 .ConfigureAwait(false);
             if (!reconciliationGate.IsSatisfied)
@@ -552,11 +590,19 @@ public sealed partial class StatementReconciliationReportWorkflowService
         var importResult = snapshot.ImportResult
             ?? throw new InvalidDataException(
                 $"Statement reconciliation report workflow '{snapshot.Workflow.WorkflowId}' has no retained import checkpoint.");
+        var original = OriginalRunEvidence(snapshot, importResult);
         var retainedEvidence = await _evidence.RetainAsync(
-                importResult,
+                original,
                 BuildEvidenceRetentionRequest(snapshot),
                 ct)
             .ConfigureAwait(false);
+        if (!ReferenceEquals(original, importResult))
+            retainedEvidence = retainedEvidence with
+            {
+                CaseCount = importResult.CaseCount,
+                CaseIds = importResult.CaseIds,
+                ReconciliationCaseLinks = importResult.ReconciliationCaseLinks
+            };
         var retainedSnapshot = Equals(retainedEvidence, importResult)
             ? snapshot
             : snapshot with { ImportResult = retainedEvidence };
@@ -685,7 +731,8 @@ public sealed partial class StatementReconciliationReportWorkflowService
         var queueScope = new ReconciliationBreakQueueScope(tenantId, companyId);
         var items = (await _breakQueue.GetAllAsync(queueScope, ct: ct).ConfigureAwait(false))
             .Where(item =>
-                string.Equals(item.SourceType, "statement", StringComparison.OrdinalIgnoreCase)
+                (string.Equals(item.SourceType, "statement", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.SourceType, "statement-import-review", StringComparison.OrdinalIgnoreCase))
                 && string.Equals(item.SourceImportId, import.RunId, StringComparison.OrdinalIgnoreCase))
             .OrderBy(static item => item.BreakId, StringComparer.Ordinal)
             .ToArray();
@@ -733,8 +780,8 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 or ReconciliationCaseLifecycleState.AwaitingEvidence
                 or ReconciliationCaseLifecycleState.Reopened);
         var incompleteHandoffs = items.Count(static item =>
-            StatementCaseworkHandoffObligation.HasPending(item)
-            || !StatementCaseworkHandoffObligation.HasCompleted(item)
+            (string.Equals(item.SourceType, "statement", StringComparison.OrdinalIgnoreCase)
+                && (StatementCaseworkHandoffObligation.HasPending(item) || !StatementCaseworkHandoffObligation.HasCompleted(item)))
             || string.IsNullOrWhiteSpace(item.FundProfileId)
             || !item.LedgerBookId.HasValue
             || item.LedgerBookId.Value == Guid.Empty
@@ -1244,7 +1291,13 @@ public sealed partial class StatementReconciliationReportWorkflowService
             command.Import.PeriodEnd,
             command.Import.ToleranceProfileId,
             command.Import.ImportedBy,
-            command.Import.AccountingScope);
+            command.Import.AccountingScope)
+        {
+            StatementSelector = command.Import.Document.StatementSelector,
+            ReviewId = command.Import.ReviewId,
+            RetryReviewId = command.Import.RetryReviewId,
+            RowDispositions = command.Import.RowDispositions
+        };
         var workflow = new StatementReconciliationReportWorkflowDto(
             workflowId,
             StatementReconciliationReportWorkflowStatusDto.InputRetained,
@@ -1289,7 +1342,8 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 request.FileName,
                 content,
                 request.MappingProfileId,
-                request.DocumentExternalAccountId),
+                request.DocumentExternalAccountId)
+            { StatementSelector = request.StatementSelector },
             request.ConnectorId,
             request.SourceKind,
             request.SourceInstitution,
@@ -1300,7 +1354,14 @@ public sealed partial class StatementReconciliationReportWorkflowService
             request.ToleranceProfileId,
             request.ImportedBy)
         {
-            AccountingScope = request.AccountingScope
+            AccountingScope = request.AccountingScope,
+            ReportWorkflowId = snapshot.Workflow.WorkflowId,
+            ReviewId = request.ReviewId,
+            RetryReviewId = request.RetryReviewId,
+            RowDispositions = request.RowDispositions,
+            TenantId = snapshot.Workflow.TenantId,
+            CompanyId = snapshot.Workflow.CompanyId,
+            AllowAcceptAsBreak = SupportsReviewedRowCases
         };
         var command = new StatementReconciliationReportStartCommand(
             importRequest,
@@ -1482,6 +1543,14 @@ public sealed partial class StatementReconciliationReportWorkflowService
             CanonicalizeSemanticIdentity(command.Import.Document.ExternalAccountId),
             CanonicalizeSemanticIdentity(command.Import.ToleranceProfileId),
             contentHash);
+        if (!string.IsNullOrWhiteSpace(command.Import.Document.StatementSelector))
+            identity += "|statement:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(command.Import.Document.StatementSelector));
+        if (!string.IsNullOrWhiteSpace(command.Import.ReviewId))
+        {
+            identity += "|review:" + command.Import.ReviewId + "|decisions:" + string.Join(";",
+                command.Import.RowDispositions.OrderBy(row => row.RowId, StringComparer.Ordinal)
+                    .Select(row => $"{row.RowId}:{row.Disposition}:{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(row.Reason))}"));
+        }
         return prefix + Sha256Digest.ComputeUtf8(identity)[..32];
     }
 
@@ -1631,7 +1700,11 @@ public sealed partial class StatementReconciliationReportWorkflowService
             && SemanticIdentityEquals(
                 request.DocumentExternalAccountId,
                 import.Document.ExternalAccountId)
-            && SemanticIdentityEquals(request.ToleranceProfileId, import.ToleranceProfileId);
+            && SemanticIdentityEquals(request.ToleranceProfileId, import.ToleranceProfileId)
+            && string.Equals(request.StatementSelector, import.Document.StatementSelector, StringComparison.Ordinal)
+            && string.Equals(request.ReviewId, import.ReviewId, StringComparison.Ordinal)
+            && string.Equals(request.RetryReviewId, import.RetryReviewId, StringComparison.Ordinal)
+            && request.RowDispositions.SequenceEqual(import.RowDispositions);
         if (identityMatches)
         {
             var retainedInput = await File.ReadAllBytesAsync(
@@ -1850,7 +1923,10 @@ public sealed partial class StatementReconciliationReportWorkflowService
         StatementReconciliationReportWorkflowDto Workflow,
         StatementImportCommitResultDto? ImportResult,
         StatementReconciliationReportWorkflowStatusDto ResumeStatus,
-        DateTimeOffset? RenderingReconciliationReportAtUtc = null);
+        DateTimeOffset? RenderingReconciliationReportAtUtc = null)
+    {
+        public IReadOnlyList<StatementImportCommitResultDto> PriorBankComparisons { get; init; } = [];
+    }
 
     private sealed record CurrentReconciliationGate(
         bool IsSatisfied,
@@ -1883,7 +1959,13 @@ public sealed partial class StatementReconciliationReportWorkflowService
         DateOnly PeriodEnd,
         string? ToleranceProfileId,
         string ImportedBy,
-        StatementAccountingScope? AccountingScope = null);
+        StatementAccountingScope? AccountingScope = null)
+    {
+        public string? StatementSelector { get; init; }
+        public string? ReviewId { get; init; }
+        public string? RetryReviewId { get; init; }
+        public IReadOnlyList<StatementImportRowDispositionDto> RowDispositions { get; init; } = [];
+    }
 
     private sealed record StatementReconciliationReport(
         int SchemaVersion,

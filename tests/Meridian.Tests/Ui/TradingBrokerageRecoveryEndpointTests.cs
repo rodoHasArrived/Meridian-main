@@ -7,13 +7,14 @@ using FluentAssertions;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
-using Meridian.Execution.Sdk;
 using Meridian.Execution.Models;
+using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -26,7 +27,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class TradingBrokerageRecoveryEndpointTests
+public sealed partial class TradingBrokerageRecoveryEndpointTests
 {
     private const UserPermission TradingPermissions = UserPermission.ViewTrades | UserPermission.ExecuteTrades;
     private const string LinkedExternalAccount = "PA-RETAINED-LINK";
@@ -123,6 +124,24 @@ public sealed class TradingBrokerageRecoveryEndpointTests
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         harness.AssertNoBrokerIo();
+    }
+
+    [Fact]
+    public async Task Recovery_RequiresAnExplicitLinkForAnotherGatewayAndDoesNotMutateOrders()
+    {
+        await using var harness = await Harness.CreateAsync(linkedProvider: "synthetic");
+        using var inferred = await harness.RecoverAsync();
+        inferred.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        harness.AssertNoBrokerIo();
+        var links = harness.App.Services.GetRequiredService<BrokeragePortfolioSyncService>();
+        var saved = await links.LinkAccountAsync(harness.AccountId, new("synthetic", LinkedExternalAccount));
+        saved!.LinkId.Should().NotBeNull();
+        using var response = await harness.RecoverAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var status = harness.App.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>().GetStatus(harness.AccountId);
+        status.IsReady.Should().BeTrue();
+        status.ProviderId.Should().Be("synthetic");
+        harness.AssertNoOrderMutation();
     }
 
     [Theory]
@@ -249,7 +268,14 @@ public sealed class TradingBrokerageRecoveryEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var payload = await response.Content.ReadFromJsonAsync<WorkstationTradingPayload>(JsonOptions);
         payload.Should().NotBeNull();
-        payload!.Positions.Should().NotContain(position => position.Symbol == "AAPL");
+        payload!.PositionsAvailable.Should().BeFalse();
+        payload.OrdersAvailable.Should().BeFalse();
+        payload.FundAccountId.Should().Be(selectOtherAuthorizedAccount ? otherAccount : null);
+        payload.Metrics.Single(metric => metric.Id == "trading-open-orders").Value.Should().Be("Unavailable");
+        var counts = await harness.App.GetTestClient().GetFromJsonAsync<WorkstationCrossScreenCountsDto>(
+            UiApiRoutes.WorkstationCrossScreenCounts + (selectOtherAuthorizedAccount ? $"?fundAccountId={otherAccount:D}" : ""), JsonOptions);
+        counts!.OpenOrders.Should().BeNull();
+        payload.Positions.Should().NotContain(position => position.Symbol == "AAPL");
         payload.OpenOrders.Should().BeEmpty();
         payload.Fills.Should().BeEmpty();
         payload.Metrics.Should().Contain(metric => metric.Id == "trading-cash" && metric.Value == "—");
@@ -267,14 +293,124 @@ public sealed class TradingBrokerageRecoveryEndpointTests
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var payload = await response.Content.ReadFromJsonAsync<WorkstationTradingPayload>(JsonOptions);
-        payload!.Positions.Should().ContainSingle(position => position.Symbol == "AAPL");
+        payload!.PositionsAvailable.Should().BeTrue();
+        payload.FundAccountId.Should().Be(harness.AccountId);
+        payload.OrdersAvailable.Should().BeTrue();
+        payload.Positions.Should().ContainSingle(position => position.Symbol == "AAPL");
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task FinancialIntegrity_BrokerPortfolio_RequiresBothSelectionAndAccountAuthority(
+        bool selectAccount, bool allowAccount)
+    {
+        await using var harness = await Harness.CreateAsync(
+            hasAccountGrant: allowAccount, registerBrokerPortfolio: true);
+        var status = await harness.App.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>()
+            .SynchronizeAsync(harness.AccountId, LinkedExternalAccount);
+        status.IsReady.Should().BeTrue();
+        var query = selectAccount ? $"?fundAccountId={harness.AccountId:D}" : string.Empty;
+
+        using var client = harness.App.GetTestClient();
+        var payload = await client.GetFromJsonAsync<WorkstationPortfolioSummaryPayload>(
+            UiApiRoutes.WorkstationPortfolioSummary + query, JsonOptions);
+
+        var cards = payload!.ConsolidatedCards.ToDictionary(c => c.Id, c => c.FinancialValue);
+        var cash = cards["portfolio-cash"]!;
+        if (!selectAccount || !allowAccount)
+        {
+            payload.Positions.Should().BeEmpty();
+            cash.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+            cash.ExactValue.Should().BeNull();
+            payload.Risk.GrossExposure.Should().Be("—");
+        }
+        else
+        {
+            payload.Positions.Should().ContainSingle(p => p.Symbol == "AAPL" && p.Currency == "USD");
+            cash.ExactValue.Should().Be("10000");
+            cash.Currency.Should().Be("USD");
+            cash.ObservedAtUtc.Should().Be(status.Snapshot!.AccountSnapshot!.AsOf);
+            payload.Positions.Single().UnrealizedPnl.Should().Be("—");
+            payload.Positions.Single().UnrealizedPnlExact.Should().BeNull();
+            cards["portfolio-unrealized-pnl"]!.ExactValue.Should().BeNull();
+            cards["portfolio-unrealized-pnl"]!.CoveredCount.Should().Be(0);
+            cards["portfolio-unrealized-pnl"]!.TotalCount.Should().Be(1);
+            cards["portfolio-realized-pnl"]!.ExactValue.Should().BeNull();
+            cards["portfolio-net-pnl"]!.ExactValue.Should().BeNull();
+            cards["portfolio-exposure"]!.ExactValue.Should().BeNull(
+                "a legacy snapshot with no valuation basis is not proof of a market price");
+        }
+        harness.AssertNoOrderMutation();
+    }
+
+    [Fact]
+    public async Task FinancialIntegrity_BrokerPortfolio_VerifiedPriceCanEstablishZeroPnlWithoutInventingMarkTime()
+    {
+        await using var harness = await Harness.CreateAsync(registerBrokerPortfolio: true);
+        var initial = await harness.Portfolio.GetPortfolioSnapshotAsync(LinkedExternalAccount);
+        var reported = initial with
+        {
+            Positions = [initial.Positions.Single() with { ValuationBasis = BrokeragePositionValuationBasis.ProviderReported }]
+        };
+        harness.Portfolio.GetPortfolioSnapshotAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(reported));
+        var status = await harness.App.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>()
+            .SynchronizeAsync(harness.AccountId, LinkedExternalAccount);
+        status.IsReady.Should().BeTrue();
+
+        using var client = harness.App.GetTestClient();
+        var payload = await client.GetFromJsonAsync<WorkstationPortfolioPayload>(
+            $"{UiApiRoutes.WorkstationPortfolio}?fundAccountId={harness.AccountId:D}", JsonOptions);
+
+        payload!.FundAccountId.Should().Be(harness.AccountId);
+        var row = payload.Positions.Single();
+        row.MarkFreshness!.Status.Should().Be("ReviewRequired");
+        row.MarkFreshness.ObservedOn.Should().BeNull();
+        var pnl = payload.Metrics.Single(c => c.Id == "portfolio-unrealized-pnl").FinancialValue!;
+        pnl.ExactValue.Should().Be("0");
+        pnl.ObservedAtUtc.Should().BeNull();
+        pnl.CoveredCount.Should().Be(1);
+        payload.Metrics.Single(c => c.Id == "portfolio-total-exposure").FinancialValue!.ExactValue.Should().Be("500");
+        harness.AssertNoOrderMutation();
+    }
+
+    [Theory]
+    [InlineData("EUR", "us_equity")]
+    [InlineData(null, "us_equity")]
+    [InlineData("USD", "us_option")]
+    public async Task FinancialIntegrity_BrokerPortfolio_RejectsUnreconciledCurrencyOrOptionMultiplier(
+        string? currency, string assetClass)
+    {
+        await using var harness = await Harness.CreateAsync(registerBrokerPortfolio: true);
+        var initial = await harness.Portfolio.GetPortfolioSnapshotAsync(LinkedExternalAccount);
+        var unsupported = initial with
+        {
+            Positions = [initial.Positions.Single() with { Currency = currency, AssetClass = assetClass }]
+        };
+        harness.Portfolio.GetPortfolioSnapshotAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(unsupported));
+        var status = await harness.App.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>()
+            .SynchronizeAsync(harness.AccountId, LinkedExternalAccount);
+        status.IsReady.Should().BeFalse();
+
+        using var client = harness.App.GetTestClient();
+        var payload = await client.GetFromJsonAsync<WorkstationPortfolioPayload>(
+            $"{UiApiRoutes.WorkstationPortfolio}?fundAccountId={harness.AccountId:D}", JsonOptions);
+
+        payload!.Positions.Should().BeEmpty();
+        payload.Metrics.Single(c => c.Id == "portfolio-total-exposure").FinancialValue!
+            .Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+        payload.Metrics.Single(c => c.Id == "portfolio-cash").FinancialValue!.ExactValue.Should().BeNull();
+        harness.AssertNoOrderMutation();
     }
 
     private sealed class Harness : IAsyncDisposable
     {
         private readonly string _root;
 
-        private Harness(WebApplication app, Guid accountId, IBrokerageGateway gateway, string root)
+        private Harness(SharedEndpointGraph.EndpointTestApp app, Guid accountId, IBrokerageGateway gateway, string root)
         {
             App = app;
             AccountId = accountId;
@@ -282,7 +418,7 @@ public sealed class TradingBrokerageRecoveryEndpointTests
             _root = root;
         }
 
-        public WebApplication App { get; }
+        public SharedEndpointGraph.EndpointTestApp App { get; }
         public Guid AccountId { get; }
         public IBrokerageGateway Gateway { get; }
         public IBrokeragePortfolioSync Portfolio => (IBrokeragePortfolioSync)Gateway;
@@ -315,7 +451,7 @@ public sealed class TradingBrokerageRecoveryEndpointTests
             bool hasCompany = true,
             string linkedProvider = "alpaca",
             bool registerBrokerPortfolio = false,
-            Guid? additionalAuthorizedAccount = null)
+            Guid? additionalAuthorizedAccount = null, bool study = false, bool economics = false)
         {
             var accountId = Guid.NewGuid();
             var accountService = new InMemoryFundAccountService();
@@ -334,72 +470,137 @@ public sealed class TradingBrokerageRecoveryEndpointTests
             }
 
             var now = DateTimeOffset.UtcNow;
+            var attributes = new Dictionary<string, string> { [BrokerageReadinessContract.AccountBlockReportedAttribute] = "true" };
+            if (study)
+                attributes["environment"] = "paper";
             var snapshot = new BrokeragePortfolioSnapshotDto(
                 new BrokerageExternalAccountDto("alpaca", LinkedExternalAccount, "Paper account", "active", "USD", now),
                 new BrokerageBalanceSnapshotDto(10_000m, 10_500m, 20_000m, "USD"),
                 [new BrokeragePositionSnapshotDto("AAPL", 5m, 100m, 100m, 500m, 0m, "us_equity", Currency: "USD")], now,
                 new BrokerageAccountSnapshotDto("alpaca", LinkedExternalAccount, now, "USD", "active",
-                    BrokerageMarginRegime.RegulationT, 10_000m, 10_500m, 20_000m),
+                    BrokerageMarginRegime.RegulationT, 10_000m, 10_500m, 20_000m, TradingBlocked: false,
+                    SourceAttributes: attributes),
                 IsComplete: true);
-            var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
-            gateway.GatewayId.Returns("alpaca");
+            var gateway = Substitute.For<IBrokerageGateway, IBrokerageReadinessSource, IBrokerageConnectionState>();
+            var state = (IBrokerageConnectionState)gateway;
+            state.IsExecutionStreamHealthy.Returns(true);
+            state.ScopeIdentity.Returns("paper:" + LinkedExternalAccount);
+            state.VerifiedDispatchAccountId.Returns(LinkedExternalAccount);
+            if (study)
+            {
+                snapshot = snapshot with
+                {
+                    Balance = snapshot.Balance with { Equity = 9500m },
+                    AccountSnapshot = snapshot.AccountSnapshot! with { Equity = 9500m },
+                    Positions = [snapshot.Positions[0] with { Quantity = -5m, MarketValue = -500m }]
+                };
+            }
+            var second = linkedProvider == "synthetic";
+            var gatewayProvider = second ? linkedProvider : "alpaca";
+            if (second)
+                snapshot = snapshot with
+                {
+                    Account = snapshot.Account with { ProviderId = gatewayProvider },
+                    AccountSnapshot = snapshot.AccountSnapshot! with { ProviderId = gatewayProvider }
+                };
+            gateway.GatewayId.Returns(gatewayProvider);
+            ((IBrokerageReadinessSource)gateway).ReadinessContract.Returns(second
+                ? new BrokerageReadinessContract(gatewayProvider, BrokerageReadinessContract.Required, "us_equity")
+                : Meridian.Infrastructure.Adapters.Alpaca.AlpacaBrokerageGateway.PortfolioEvidence);
             gateway.BrokerDisplayName.Returns("Alpaca Markets");
             gateway.IsConnected.Returns(true);
             gateway.CheckHealthAsync(Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(BrokerHealthStatus.Healthy("ready")));
             gateway.GetOpenOrdersAsync(Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<IReadOnlyList<BrokerOrder>>([]));
-            ((IBrokeragePortfolioSync)gateway).ProviderId.Returns("alpaca");
+            ((IBrokeragePortfolioSync)gateway).ProviderId.Returns(gatewayProvider);
             ((IBrokeragePortfolioSync)gateway).GetPortfolioSnapshotAsync(
                     Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(snapshot));
+            var adapter = Substitute.For<IBrokeragePortfolioSync>();
+            adapter.ProviderId.Returns(linkedProvider);
+            adapter.GetPortfolioSnapshotAsync(LinkedExternalAccount, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(snapshot with
+                {
+                    Account = snapshot.Account with { ProviderId = linkedProvider },
+                    // The read-only adapter has no session environment. Do not inherit
+                    // the execution gateway's paper-session evidence.
+                    AccountSnapshot = snapshot.AccountSnapshot! with { ProviderId = linkedProvider, SourceAttributes = null }
+                }));
             var oms = Substitute.For<IOrderManager>();
             oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
             oms.GetCompletedOrders(Arg.Any<int>()).Returns(Array.Empty<OrderState>());
             oms.GetExposureReservingOrders().Returns(Array.Empty<OrderState>());
             var root = Path.Combine(Path.GetTempPath(), "meridian-recovery-endpoint-tests", Guid.NewGuid().ToString("N"));
-            var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-            {
-                EnvironmentName = Environments.Development
-            });
-            builder.WebHost.UseTestServer();
-            builder.Services.AddSingleton<IAccountQueryService>(accountService);
-            builder.Services.AddSingleton<IFundAccountService>(accountService);
-            builder.Services.AddSingleton<IScopedAuthorizationService>(new AccountAuthorization(
-                hasAccountGrant ? accountId : Guid.NewGuid(), scopedPermissions, additionalAuthorizedAccount));
-            builder.Services.AddSingleton<IBrokerageGateway>(gateway);
-            builder.Services.AddSingleton<IOrderManager>(oms);
-            builder.Services.AddSingleton(new BrokerageExecutionReconciliationService(
-                NullLogger<BrokerageExecutionReconciliationService>.Instance));
-            builder.Services.AddSingleton(provider => new BrokeragePortfolioSyncService(
-                new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
-                [], [], [], provider, NullLogger<BrokeragePortfolioSyncService>.Instance));
-            builder.Services.AddSingleton(provider => new LiveBrokeragePortfolioSyncService(
-                () => gateway, () => oms, provider.GetRequiredService<BrokerageExecutionReconciliationService>()));
-            if (registerBrokerPortfolio)
-            {
-                builder.Services.AddSingleton<BrokeragePortfolioState>();
-                builder.Services.AddSingleton<IPortfolioState>(provider => provider.GetRequiredService<BrokeragePortfolioState>());
-            }
-            var app = builder.Build();
-            app.Use(async (context, next) =>
-            {
-                context.Items[LoginSessionMiddleware.CurrentUserKey] = "recovery-operator";
-                context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
-                if (hasTenant)
-                    context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "recovery-tenant";
-                else
-                    // An omitted tenant inherits the authenticated company by design. An
-                    // explicit unresolved tenant must not be replaced by that fallback.
-                    context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "all";
-                if (hasCompany)
-                    context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "recovery-company";
-                await next();
-            });
-            app.MapWorkstationEndpoints(JsonOptions);
-            if (registerBrokerPortfolio)
-                app.MapExecutionEndpoints(JsonOptions);
-            await app.StartAsync();
+            // Tests registering the same service types reuse one compiled route graph; each keeps
+            // its own services and caller identity.
+            var app = await SharedEndpointGraph.CreateAsync(
+                graphVariant: $"trading-brokerage-recovery:execution={registerBrokerPortfolio}:study={study}:economics={economics}",
+                createBuilder: static () => WebApplication.CreateBuilder(new WebApplicationOptions
+                {
+                    EnvironmentName = Environments.Development
+                }),
+                configureServices: services =>
+                {
+                    if (economics)
+                        services.AddSingleton(new EconomicStudyReceipts(root,
+                            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()));
+                    services.AddSingleton<IAccountQueryService>(accountService);
+                    services.AddSingleton<IFundAccountService>(accountService);
+                    services.AddSingleton<IScopedAuthorizationService>(new AccountAuthorization(
+                        hasAccountGrant ? accountId : Guid.NewGuid(), scopedPermissions, additionalAuthorizedAccount));
+                    if (study)
+                    {
+                        services.AddSingleton<IExecutionGateway>(gateway);
+                        services.AddSingleton(_ => new RiskEscalationQueueService(NullLogger<RiskEscalationQueueService>.Instance));
+                        services.AddSingleton(new BrokerageConfiguration
+                        {
+                            Gateway = "alpaca",
+                            LiveExecutionEnabled = true,
+                            ProductionRoutingPhaseEnabled = true,
+                            ReadOnlyVerificationPassed = true,
+                            PaperLifecycleTestsPassed = true,
+                            ReplayEvidencePassed = true,
+                            BrokerFlows = { ["alpaca"] = new() { ProductionOrderRoutingEnabled = true } },
+                            ValidationGates = new() { RequireValidationArtifactsForOrderPlacement = false }
+                        });
+                    }
+                    services.AddSingleton<IBrokerageGateway>(gateway);
+                    services.AddSingleton<IOrderManager>(oms);
+                    services.AddSingleton(new BrokerageExecutionReconciliationService(
+                        NullLogger<BrokerageExecutionReconciliationService>.Instance));
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        [], study || second ? [adapter] : [], [], provider, NullLogger<BrokeragePortfolioSyncService>.Instance));
+                    services.AddSingleton(provider => new LiveBrokeragePortfolioSyncService(
+                        () => gateway, () => oms, provider.GetRequiredService<BrokerageExecutionReconciliationService>()));
+                    if (registerBrokerPortfolio)
+                    {
+                        services.AddSingleton<BrokeragePortfolioState>();
+                        services.AddSingleton<IPortfolioState>(provider => provider.GetRequiredService<BrokeragePortfolioState>());
+                    }
+                },
+                configureRequest: context =>
+                {
+                    context.Items[LoginSessionMiddleware.CurrentUserKey] = "recovery-operator";
+                    context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
+                    if (hasTenant)
+                        context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "recovery-tenant";
+                    else
+                        // An omitted tenant inherits the authenticated company by design. An
+                        // explicit unresolved tenant must not be replaced by that fallback.
+                        context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "all";
+                    if (hasCompany)
+                        context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "recovery-company";
+                },
+                configureGraph: graph =>
+                {
+                    graph.MapWorkstationEndpoints(JsonOptions);
+                    if (study)
+                        graph.MapRiskEndpoints(JsonOptions);
+                    if (registerBrokerPortfolio)
+                        graph.MapExecutionEndpoints(JsonOptions);
+                });
             gateway.ClearReceivedCalls();
             return new Harness(app, accountId, gateway, root);
         }

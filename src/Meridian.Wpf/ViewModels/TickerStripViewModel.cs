@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -6,9 +7,11 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Meridian.Contracts.Api;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Contracts;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -18,19 +21,9 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class TickerItemViewModel : BindableBase
 {
-    private static readonly SolidColorBrush UptickBrush;
-    private static readonly SolidColorBrush DowntickBrush;
-    private static readonly SolidColorBrush NeutralBrush;
-
-    static TickerItemViewModel()
-    {
-        UptickBrush = new SolidColorBrush(Color.FromRgb(63, 185, 80));
-        DowntickBrush = new SolidColorBrush(Color.FromRgb(244, 67, 54));
-        NeutralBrush = new SolidColorBrush(Colors.White);
-        UptickBrush.Freeze();
-        DowntickBrush.Freeze();
-        NeutralBrush.Freeze();
-    }
+    private static readonly SolidColorBrush UptickBrush = BrushRegistry.DarkSurfacePositive;
+    private static readonly SolidColorBrush DowntickBrush = BrushRegistry.DarkSurfaceNegative;
+    private static readonly SolidColorBrush NeutralBrush = BrushRegistry.LightText;
 
     private readonly DispatcherTimer _flashTimer;
 
@@ -93,6 +86,7 @@ public sealed class TickerStripViewModel : BindableBase, IDisposable
     private readonly IRemoteWorkstationClient _remoteClient;
 
     private bool _isVisible;
+    private int _pollInProgress;
 
     public ObservableCollection<TickerItemViewModel> Items { get; } = new();
 
@@ -114,7 +108,7 @@ public sealed class TickerStripViewModel : BindableBase, IDisposable
         _remoteClient = remoteClient ?? throw new ArgumentNullException(nameof(remoteClient));
 
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
-        _pollTimer.Tick += async (_, _) => await PollAllSymbolsAsync();
+        _pollTimer.Tick += OnPollTick;
 
         // Reload symbol list whenever the watchlist changes
         _watchlistSubscription = _messagingService.Subscribe(
@@ -202,38 +196,66 @@ public sealed class TickerStripViewModel : BindableBase, IDisposable
         }
     }
 
-    private async Task PollAllSymbolsAsync()
-    {
-        var symbols = System.Windows.Application.Current?.Dispatcher.Invoke(() => Items.Select(i => i.Symbol).ToList())
-                      ?? new System.Collections.Generic.List<string>();
-
-        foreach (var symbol in symbols)
-        {
-            await PollSymbolAsync(symbol, _cts?.Token ?? CancellationToken.None);
-        }
-    }
-
-    internal async Task PollSymbolAsync(string symbol, CancellationToken ct = default)
+    private async void OnPollTick(object? sender, EventArgs args)
     {
         try
         {
-            var endpoint = $"/api/live/{Uri.EscapeDataString(symbol)}/quote";
-            var response = await _remoteClient.GetWithResponseAsync<TickerStripQuoteDto>(endpoint, ct)
+            await PollAllSymbolsAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Stop/navigation can cancel an in-flight timer callback.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[TickerStripViewModel] Quote refresh failed: {ex.Message}");
+        }
+    }
+
+    internal async Task PollAllSymbolsAsync()
+    {
+        if (Interlocked.Exchange(ref _pollInProgress, 1) != 0)
+            return;
+        try
+        {
+            var ct = _cts?.Token ?? CancellationToken.None;
+            var symbols = System.Windows.Application.Current?.Dispatcher.Invoke(() => Items.Select(i => i.Symbol).ToList())
+                          ?? [];
+            if (symbols.Count > 0)
+            {
+                await PollSymbolsAsync(symbols, ct);
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _pollInProgress, 0);
+        }
+    }
+
+    /// <summary>
+    /// Reads every displayed symbol in one request and applies the quotes in one dispatcher call.
+    /// A symbol without a quote keeps its current display.
+    /// </summary>
+    internal async Task PollSymbolsAsync(IReadOnlyCollection<string> symbols, CancellationToken ct)
+    {
+        try
+        {
+            var endpoint = UiApiRoutes.WithQuery(
+                UiApiRoutes.DataQuotesSnapshot,
+                $"symbols={Uri.EscapeDataString(string.Join(',', symbols))}");
+            var response = await _remoteClient.GetWithResponseAsync<QuotesSnapshotResponse>(endpoint, ct)
                 .ConfigureAwait(false);
-            if (!response.Success || response.Data is null)
+
+            // The snapshot leaves out a symbol until the collector has a BBO for it.
+            if (!response.Success || response.Data?.Quotes is not { Count: > 0 } quotes)
             {
                 return;
             }
 
-            // Fall back to "price" key if "last" is absent (some endpoints use this)
-            var bid = response.Data.Bid;
-            var ask = response.Data.Ask;
-            var last = response.Data.Last != 0m ? response.Data.Last : response.Data.Price;
-
-            var prevLast = _lastPrices.TryGetValue(symbol, out var prev) ? prev : 0m;
-            var uptick = last >= prevLast;
-
-            System.Windows.Application.Current?.Dispatcher.Invoke(() => UpdateSymbol(symbol, bid, ask, last, uptick));
+            if (System.Windows.Application.Current?.Dispatcher is { } dispatcher)
+            {
+                await dispatcher.InvokeAsync(() => ApplyQuotes(quotes), DispatcherPriority.Normal, ct);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -241,22 +263,42 @@ public sealed class TickerStripViewModel : BindableBase, IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[TickerStripViewModel] Remote quote polling failed for {symbol}: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"[TickerStripViewModel] Remote quote polling failed: {ex.Message}");
+        }
+    }
+
+    private void ApplyQuotes(IReadOnlyList<QuotesSnapshotItem> quotes)
+    {
+        var bySymbol = new Dictionary<string, QuotesSnapshotItem>(quotes.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var quote in quotes)
+        {
+            bySymbol[quote.Symbol] = quote;
+        }
+
+        // Only symbols still on the strip: one removed during the read must not come back.
+        foreach (var item in Items)
+        {
+            if (!bySymbol.TryGetValue(item.Symbol.Trim(), out var quote))
+            {
+                continue;
+            }
+
+            // Last trade price comes from the session statistics; fall back to the quote
+            // midpoint when no trade has been observed for the symbol yet.
+            var last = quote.Session is { Last: not 0m } session
+                ? session.Last
+                : quote.MidPrice ?? 0m;
+            var previous = _lastPrices.GetValueOrDefault(item.Symbol);
+
+            UpdateSymbol(item.Symbol, quote.BidPrice, quote.AskPrice, last, uptick: last >= previous);
         }
     }
 
     public void Dispose()
     {
         Stop();
+        _pollTimer.Tick -= OnPollTick;
         _watchlistSubscription?.Dispose();
         _cts?.Dispose();
-    }
-
-    internal sealed class TickerStripQuoteDto
-    {
-        public decimal Bid { get; init; }
-        public decimal Ask { get; init; }
-        public decimal Last { get; init; }
-        public decimal Price { get; init; }
     }
 }

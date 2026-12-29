@@ -3,7 +3,7 @@
 Generate a compact AI navigation dataset for large-repository orientation.
 
 This script produces two synchronized artifacts under docs/ai/generated/:
-1. A machine-readable JSON dataset consumed by MCP tools/resources.
+1. A machine-readable JSON dataset for task routing and integration consumers.
 2. A human-readable markdown digest for assistants and contributors.
 
 Usage:
@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-GENERATOR_VERSION = "1.0"
+GENERATOR_VERSION = "1.3"
 EXCLUDED_PARTS = {"bin", "obj", "node_modules", ".git", ".vs", "__pycache__", ".pytest_cache", "TestResults", "artifacts"}
 DEFAULT_RECENT_CHANGES_DAYS = 14
 DEFAULT_RECENT_CHANGES_LIMIT = 40
@@ -81,6 +81,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("src/Meridian.Application/Pipeline/EventPipeline.cs",),
         ("Composition", "Pipeline"),
     ),
+    "Meridian.ProcessIsolation": ProjectSeed(
+        "Meridian.ProcessIsolation",
+        "host-shell",
+        "process-isolation",
+        "Contained child-process launch used by hosts that run workers outside their own process.",
+        ("worker process launch", "process containment"),
+        ("process isolation", "worker process", "contained process"),
+        ("src/Meridian.ProcessIsolation/ContainedProcess.cs",),
+        ("WorkerProcessLauncher.cs", "ContainedProcess.cs"),
+    ),
     "Meridian.Launcher": ProjectSeed(
         "Meridian.Launcher",
         "host-shell",
@@ -121,6 +131,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("src/Meridian.Contracts",),
         ("",),
     ),
+    "Meridian.Contracts.Workflows": ProjectSeed(
+        "Meridian.Contracts.Workflows",
+        "host-shell",
+        "contracts",
+        "Contract files that only accounting, reporting, application, and UI projects use, linked from src/Meridian.Contracts.",
+        ("workflow DTO changes", "contract assembly ownership"),
+        ("workflow contracts", "contracts"),
+        ("src/Meridian.Contracts/WorkflowContractSources.props",),
+        ("README.md",),
+    ),
     "Meridian.Core": ProjectSeed(
         "Meridian.Core",
         "host-shell",
@@ -130,6 +150,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("core", "config", "logging", "serialization", "exceptions"),
         ("src/Meridian.Core/Serialization/MarketDataJsonContext.cs",),
         ("Serialization",),
+    ),
+    "Meridian.IbApi.SmokeStub": ProjectSeed(
+        "Meridian.IbApi.SmokeStub",
+        "providers-data",
+        "test-stub",
+        "Compile-time stand-in for the Interactive Brokers API used by smoke builds. It is not a provider and returns no market data.",
+        ("IB API smoke build",),
+        ("ibapi smoke stub", "smoke stub"),
+        ("src/Meridian.IbApi.SmokeStub/IBApiSmokeStub.cs",),
+        ("IBApiSmokeStub.cs",),
     ),
     "Meridian.ProviderSdk": ProjectSeed(
         "Meridian.ProviderSdk",
@@ -180,6 +210,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("ui services", "viewmodel services", "shared state"),
         ("src/Meridian.Ui.Services",),
         ("",),
+    ),
+    "Meridian.Workstation.Abstractions": ProjectSeed(
+        "Meridian.Workstation.Abstractions",
+        "workstation-ui",
+        "contracts",
+        "ASP.NET-free seams shared by the workstation web adapter, extracted domain services, and the WPF host.",
+        ("shared workstation seam", "endpoint contract", "serialization seam"),
+        ("workstation abstractions", "shared seam"),
+        ("src/Meridian.Workstation.Abstractions/Contracts",),
+        ("Endpoints", "Contracts"),
     ),
     "Meridian.Ui.Shared": ProjectSeed(
         "Meridian.Ui.Shared",
@@ -236,6 +276,26 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("strategy analytics", "script", "quant", "analytics"),
         ("src/Meridian.QuantScript",),
         ("Program.cs",),
+    ),
+    "Meridian.QuantScript.Worker": ProjectSeed(
+        "Meridian.QuantScript.Worker",
+        "backtesting-research",
+        "worker",
+        "Out-of-process QuantScript worker host that runs research scripts under process isolation.",
+        ("quantscript worker startup", "script isolation"),
+        ("quantscript worker", "script worker"),
+        ("src/Meridian.QuantScript.Worker/Program.cs",),
+        ("Program.cs",),
+    ),
+    "Meridian.Connectivity.Fix": ProjectSeed(
+        "Meridian.Connectivity.Fix",
+        "execution-risk",
+        "connectivity",
+        "FIX drop-copy session, journal, and execution-report admission. Drop copies are broker-reported evidence, not reconciled state.",
+        ("drop-copy session", "execution report admission", "FIX journal"),
+        ("drop copy", "drop-copy", "fix session", "execution report"),
+        ("src/Meridian.Connectivity.Fix/FixExecutionReportAdmission.cs",),
+        ("FixDropCopyEngine.cs", "FixExecutionReportAdmission.cs"),
     ),
     "Meridian.Execution": ProjectSeed(
         "Meridian.Execution",
@@ -296,6 +356,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("fsharp", "interop", "domain"),
         ("src/Meridian.FSharp",),
         ("Domain",),
+    ),
+    "Meridian.FSharp.Pricing": ProjectSeed(
+        "Meridian.FSharp.Pricing",
+        "domain-ledger-fsharp",
+        "fsharp-domain",
+        "Option pricing, calibration and fixed-income calculations.",
+        ("option pricing", "yield curves"),
+        ("fsharp", "pricing", "domain"),
+        ("src/Meridian.FSharp.Pricing",),
+        ("",),
     ),
     "Meridian.FSharp.Trading": ProjectSeed(
         "Meridian.FSharp.Trading",
@@ -402,6 +472,13 @@ SUBSYSTEM_SEEDS: dict[str, SubsystemSeed] = {
 }
 
 DOC_CATALOG: list[dict[str, Any]] = [
+    {
+        "path": "src/Meridian.Mcp/README.md",
+        "title": "Meridian MCP host and ledger tool routing",
+        "area": "mcp",
+        "whenToConsult": "When choosing an MCP tool, especially which read-only ledger tool answers a run-ledger or posted-books question.",
+        "keywords": ["mcp", "ledger", "trial balance", "journal", "running balance", "completeness"],
+    },
     {
         "path": "docs/reference/lifecycle-control-plane.md",
         "title": "Installed lifecycle control plane",
@@ -577,6 +654,14 @@ SYMBOL_CATALOG: list[dict[str, Any]] = [
         "keywords": ["wpf", "shell", "desktop"],
     },
     {
+        "name": "LedgerTools",
+        "kind": "mcp-tools",
+        "path": "src/Meridian.Mcp/Tools/LedgerTools.cs",
+        "project": "Meridian.Mcp",
+        "reason": "Read-only MCP tools for run ledgers (runId) and posted books (periodId); they call the workstation API.",
+        "keywords": ["ledger", "trial balance", "journal", "running balance", "completeness", "mcp"],
+    },
+    {
         "name": "Program",
         "kind": "mcp-entrypoint",
         "path": "src/Meridian.Mcp/Program.cs",
@@ -644,10 +729,11 @@ TASK_ROUTE_SEEDS: list[dict[str, Any]] = [
         "startSymbols": ["MainWindow"],
         "docs": [
             "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+            "docs/development/desktop-testing-guide.md",
             "docs/ai/ai-known-errors.md",
         ],
-        "recommendedSkill": "meridian-blueprint",
-        "recommendedAgent": "code-review-agent",
+        "recommendedSkill": "meridian-wpf-workstation",
+        "recommendedAgent": "software-engineer-agent-v1",
     },
     {
         "id": "storage-investigation",
@@ -679,7 +765,344 @@ TASK_ROUTE_SEEDS: list[dict[str, Any]] = [
         "recommendedSkill": "meridian-repo-navigation",
         "recommendedAgent": "repo-navigation-agent",
     },
+    {
+        "id": "ledger-mcp-reads",
+        "title": "Accounting, posting controls, and ledger reads",
+        "description": "Use for event-based accounting design, posting-control or projection/replay review, or answering a question from a strategy run's ledger or the posted books with the read-only ledger MCP tools.",
+        "keywords": ["ledger", "accounting", "posting", "trial balance", "journal", "running balance", "completeness", "posted", "integrity", "reversal", "period lock", "projection", "replay"],
+        "subsystems": ["mcp-integration", "domain-ledger-fsharp"],
+        "startProjects": ["Meridian.Mcp", "Meridian.Ledger"],
+        "startSymbols": ["LedgerTools"],
+        "docs": [
+            "src/Meridian.Mcp/README.md",
+            "docs/ai/context/accounting-context.md",
+        ],
+        "recommendedSkill": "meridian-accounting",
+        "recommendedAgent": "repo-navigation-agent",
+    },
+    {
+        "id": "order-execution",
+        "title": "Order management, gateways, and paper or live execution",
+        "description": "Use for order intents, the order management system, brokerage or paper gateways, fills, amendments, cancellation, and the kill switch. An accepted request is not a confirmed external outcome, and a strategy signal is not an authorized order.",
+        "keywords": ["order", "orders", "oms", "order management", "execution", "gateway", "paper trading", "kill switch", "amendment", "cancellation", "brokerage"],
+        "subsystems": ["execution-risk"],
+        "startProjects": ["Meridian.Execution", "Meridian.Execution.Sdk"],
+        "startSymbols": ["IOrderGateway"],
+        "docs": [
+            "src/Meridian.Execution/README.md",
+            "docs/domain/strategy-order-execution.md",
+            "docs/reference/oms-ems-integration.md",
+            "docs/reference/high-consequence-api-contracts.md",
+        ],
+        "recommendedSkill": "meridian-code-review",
+        "recommendedAgent": "code-review-agent",
+    },
+    {
+        "id": "pre-trade-risk",
+        "title": "Pre-trade risk rules, limits, and circuit breakers",
+        "description": "Use for risk rule changes, exposure or position limits, margin and buying-power checks, and circuit-breaker behavior. Buying power is not available cash, and passing a risk rule does not authorize execution.",
+        "keywords": ["risk", "pre-trade", "risk rule", "risk limit", "position limit", "exposure limit", "circuit breaker", "margin", "buying power"],
+        "subsystems": ["execution-risk"],
+        "startProjects": ["Meridian.Risk", "Meridian.Execution"],
+        "startSymbols": ["IRiskRule"],
+        "docs": [
+            "src/Meridian.Risk/README.md",
+            "docs/domain/strategy-order-execution.md",
+            "docs/domain/brokerage-account-snapshot.md",
+        ],
+        "recommendedSkill": "meridian-code-review",
+        "recommendedAgent": "code-review-agent",
+    },
+    {
+        "id": "backtesting-work",
+        "title": "Backtesting engine, fill models, and research runs",
+        "description": "Use for the replay engine, fill and slippage models, walk-forward and batch runs, preflight, and QuantScript research. Simulated results are not actual results; keep point-in-time inputs and corporate-action adjustment explicit.",
+        "keywords": ["backtest", "backtests", "backtesting", "fill model", "slippage", "walk-forward", "simulation", "quantscript", "preflight", "decision study"],
+        "subsystems": ["backtesting-research"],
+        "startProjects": ["Meridian.Backtesting", "Meridian.Backtesting.Sdk", "Meridian.QuantScript"],
+        "startSymbols": [],
+        "docs": [
+            "src/Meridian.Backtesting/README.md",
+            "docs/reference/backtest-preflight-and-stage-telemetry.md",
+            "docs/reference/decision-studies.md",
+        ],
+        "recommendedSkill": "meridian-code-review",
+        "recommendedAgent": "code-review-agent",
+    },
+    {
+        "id": "strategy-lifecycle",
+        "title": "Strategy runs, reviews, and promotion",
+        "description": "Use for strategy run storage, run review and the review queue, revision assessment, paper sessions, and the promotion gate. Promotion eligibility is not execution authority.",
+        "keywords": ["strategy", "strategies", "promotion", "strategy run", "run review", "review queue", "paper session", "revision"],
+        "subsystems": ["execution-risk"],
+        "startProjects": ["Meridian.Strategies", "Meridian.Mcp"],
+        "startSymbols": ["IStrategyLifecycle"],
+        "docs": [
+            "src/Meridian.Strategies/README.md",
+            "docs/reference/strategy-promotion-history.md",
+            "docs/domain/strategy-order-execution.md",
+            "src/Meridian.Mcp/README.md",
+        ],
+        "recommendedSkill": "meridian-code-review",
+        "recommendedAgent": "code-review-agent",
+    },
+    {
+        "id": "security-master",
+        "title": "Security Master, identifiers, and corporate actions",
+        "description": "Use for security identity and revisions, identifier resolution, asset packs, and corporate-action cases. An identifier is not an identity, a raw price is not an adjusted price, and an announced corporate action is not a posted one.",
+        "keywords": ["security master", "corporate action", "corporate actions", "stock split", "dividend", "identifier", "isin", "cusip", "figi", "asset pack", "symbol resolution"],
+        "subsystems": ["instrument-economics"],
+        "startProjects": ["Meridian.Application", "Meridian.Contracts", "Meridian.Storage"],
+        "startPaths": [
+            "src/Meridian.Application/SecurityMaster",
+            "src/Meridian.Contracts/SecurityMaster",
+            "src/Meridian.Storage/SecurityMaster",
+        ],
+        "startSymbols": [],
+        "docs": [
+            "docs/domain/security.md",
+            "docs/domain/corporate-action-case.md",
+            "docs/domain/security-asset-pack-admission.md",
+            "docs/reference/security-master-exchange.md",
+        ],
+        "recommendedSkill": "meridian-code-review",
+        "recommendedAgent": "code-review-agent",
+    },
+    {
+        "id": "direct-lending",
+        "title": "Direct lending servicing, accruals, and facilities",
+        "description": "Use for loan and facility servicing, accruals, servicer statements, and the direct-lending aggregates. A financing liability is not economic exposure, a projected accrual is not a posted journal, and nothing here authorizes a drawdown or repayment.",
+        "keywords": ["direct lending", "lending", "loan", "loans", "facility", "drawdown", "accrual", "accruals", "servicer statement", "servicing", "repayment", "borrowing", "covenant"],
+        "subsystems": ["domain-ledger-fsharp"],
+        "startProjects": ["Meridian.FSharp.DirectLending.Aggregates", "Meridian.Application", "Meridian.Contracts", "Meridian.Storage"],
+        "startPaths": [
+            "src/Meridian.Application/DirectLending",
+            "src/Meridian.Contracts/DirectLending",
+            "src/Meridian.Storage/DirectLending",
+            "src/Meridian.FSharp.DirectLending.Aggregates",
+        ],
+        "startSymbols": [],
+        "docs": [
+            "src/Meridian.FSharp.DirectLending.Aggregates/README.md",
+            "docs/operators/cash-and-collateral.md",
+            "docs/ai/context/accounting-context.md",
+        ],
+        "recommendedSkill": "meridian-accounting",
+        "recommendedAgent": "repo-navigation-agent",
+    },
+    {
+        "id": "ci-workflows",
+        "title": "GitHub Actions, the quality gate, and CI ratchets",
+        "description": "Use for a red check, workflow or composite-action edits, ratchet failures, and CI governance. CI governance changes require human review.",
+        "keywords": ["ci", "github actions", "quality-gate", "quality gate", "workflow hygiene", "red check", "ratchet", "dependabot"],
+        "subsystems": [],
+        "startProjects": [],
+        "startSymbols": [],
+        "docs": [
+            "docs/engineering/ci-cd-optimization.md",
+            "docs/ai/claude/CLAUDE.actions.md",
+            "docs/ai/ai-known-errors.md",
+        ],
+        "recommendedSkill": "meridian-ci-cd",
+        "recommendedAgent": "bug-fix-agent",
+    },
+    {
+        "id": "documentation",
+        "title": "Documentation, generated docs, and AI guidance",
+        "description": "Use when updating or reconciling docs, READMEs, generated documentation, or assistant guidance. Change the generator or source, not a generated output.",
+        "keywords": ["docs", "documentation", "readme", "stale docs", "generated docs", "guidance"],
+        "subsystems": [],
+        "startProjects": [],
+        "startSymbols": [],
+        "docs": [
+            "docs/README.md",
+            "docs/documentation-ownership.md",
+            "docs/engineering/generated-output-delivery.md",
+        ],
+        "recommendedSkill": "meridian-docs",
+        "recommendedAgent": "documentation-agent",
+    },
+    {
+        "id": "test-writing",
+        "title": "Writing and repairing tests",
+        "description": "Use when the task is test coverage itself: missing regression tests, a flaky test, fixtures, or proving how Meridian handles a scenario. A run that executed zero tests is not evidence.",
+        "keywords": ["unit test", "unit tests", "regression test", "regression tests", "test coverage", "missing coverage", "flaky test", "flaky", "xunit", "test fixture"],
+        "subsystems": [],
+        "startProjects": [],
+        "startSymbols": [],
+        "docs": [
+            "docs/ai/claude/CLAUDE.testing.md",
+            "docs/ai/ai-known-errors.md",
+        ],
+        "recommendedSkill": "meridian-test-writer",
+        "recommendedAgent": "test-writer-agent",
+    },
 ]
+
+
+# Curated workflows select canonical source-module IDs; path, purpose and README
+# come from the existing registry. This is a routing selection, not a second project inventory.
+FINANCIAL_ROUTES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "accounting-operations",
+        "title": "Accounting preparation, reconciliation, and close",
+        "description": "Trace governed accounting preparation and reconciliation into the ledger without treating projections as posted journals.",
+        "modules": ("SRC-DESIGN-FINANCIAL-OPERATIONS", "SRC-STORAGE-ACCOUNTING"),
+        "keywords": ("financial operations", "accounting preparation", "reconciliation", "reconcile", "bank statement", "break queue", "close", "book context"),
+        "docs": ("docs/ai/context/accounting-context.md", "docs/domain/account-and-book-scopes.md"),
+        "relatedSubsystems": ("domain-ledger-fsharp",),
+        "relatedProjects": ("Meridian.Ledger",),
+        "skill": "meridian-accounting",
+    },
+    {
+        "id": "instrument-economics",
+        "title": "Instrument economics, reference data, and cash-flow projections",
+        "description": "Find security-keyed economic projections and classification owners; projected cash flows do not authorize ledger posting or execution.",
+        "modules": ("SRC-DESIGN-INSTRUMENTS", "SRC-DESIGN-REFERENCE-DATA"),
+        "keywords": ("instrument economics", "cash flow", "cash-flow", "asset operations", "reference data", "security", "instrument"),
+        "docs": ("docs/domain/security.md", "docs/domain/contractual-cash-flow-projection.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "governed-reporting",
+        "title": "Governed reporting, retained populations, and shared read models",
+        "description": "Trace report generation, retained ledger evidence, and shared reporting reads while preserving release and restatement authority.",
+        "modules": ("SRC-DESIGN-REPORTING", "SRC-REPORTING-READMODELS", "SRC-DESIGN-DOCUMENTS"),
+        "keywords": ("reporting", "report writer", "report pack", "retained population", "restatement", "report generation"),
+        "docs": ("docs/architecture/module-map.md", "docs/domain/operational-evidence-graph.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "portfolio-records",
+        "title": "Portfolio records, positions, and account snapshots",
+        "description": "Find the owners of positions, holdings, account records, statement intake, and broker or margin snapshots. A broker-reported balance is not a reconciled balance, buying power is not available cash, and a missing value is not zero.",
+        "modules": ("SRC-DESIGN-PORTFOLIO-RECORDS",),
+        "keywords": ("portfolio records", "portfolio", "position", "positions", "holdings", "fund account", "statement intake", "margin snapshot", "account snapshot", "account readiness"),
+        "docs": ("docs/domain/brokerage-account-snapshot.md", "docs/domain/account-and-book-scopes.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "entities-identity",
+        "title": "Fund structure, legal entities, and scoped access",
+        "description": "Trace organizations, funds, entities, and the identity, role, and session contracts that scope access to them. A signed-in operator is not thereby authorized for an account, and a permitted role does not approve an individual action.",
+        "modules": ("SRC-DESIGN-ENTITIES", "SRC-DESIGN-IDENTITY"),
+        "keywords": ("fund structure", "legal entity", "entities", "organization", "identity", "scoped access", "user permission", "permissions", "role", "session", "authorization"),
+        "docs": ("docs/domain/account-and-book-scopes.md", "docs/reference/high-consequence-api-contracts.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "audit-evidence",
+        "title": "Audit evidence, compliance checks, and retained lineage",
+        "description": "Find evidence packets, immutable audit hashes, compliance policy checks, and access-review records. Evidence records what happened; reading or exporting it approves nothing.",
+        "modules": ("SRC-DESIGN-AUDIT",),
+        "keywords": ("audit", "audit trail", "evidence packet", "compliance", "access review", "lineage", "retained manifest"),
+        "docs": ("docs/domain/operational-evidence-graph.md", "docs/domain/account-oversight-evidence.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "data-integration",
+        "title": "Ingestion, canonicalization, and data quality",
+        "description": "Trace ETL jobs, event canonicalization, historical market-data queries, and data-quality and SLA monitoring. Keep the time data became available separate from the time it describes, and report a gap as a gap.",
+        "modules": ("SRC-DESIGN-DATA-INTEGRATION",),
+        "keywords": ("data integration", "etl", "ingestion", "canonicalization", "data quality", "data-quality", "clock skew", "data loss", "sla"),
+        "docs": ("docs/architecture/module-map.md",),
+        "relatedSubsystems": ("providers-data",),
+        "relatedProjects": (),
+    },
+    {
+        "id": "portfolio-optimization",
+        "title": "Governed optimization, allocation, and lot relief",
+        "description": "Use for the HiGHS-backed optimizer, portfolio construction, cash-flow matching, and tax-lot relief. An optimal solution is a proposal; it is not an order and carries no authority to trade.",
+        "modules": ("SRC-OPTIMIZATION",),
+        "keywords": ("optimization", "optimizer", "solver", "highs", "minimum variance", "expected shortfall", "lot relief", "tax lot", "allocation"),
+        "docs": ("docs/architecture/module-map.md",),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "operator-workflows",
+        "title": "Operator workflows, runbooks, and environment design",
+        "description": "Find workflow definitions, operator actions, presets, and runbook execution. A runbook step being available does not mean the operator may take it.",
+        "modules": ("SRC-DESIGN-WORKFLOW",),
+        "keywords": ("runbook", "runbooks", "operator action", "workflow definition", "preset", "environment design", "continuity path"),
+        "docs": ("docs/architecture/module-map.md",),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "platform-runtime",
+        "title": "Platform runtime policy, scheduling, and coordination",
+        "description": "Use for runtime mode resolution, operational scheduling and trading-calendar policy, cluster leases, and coordinator election.",
+        "modules": ("SRC-DESIGN-PLATFORM",),
+        "keywords": ("platform", "runtime policy", "runtime mode", "scheduling", "trading calendar", "cluster lease", "coordinator election", "split-brain"),
+        "docs": ("docs/architecture/module-map.md", "docs/domain/business-day-calendar.md"),
+        "relatedSubsystems": ("host-shell",),
+        "relatedProjects": (),
+    },
+)
+
+
+def discover_financial_modules(root: Path) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Resolve curated workflows from current, existing registered source owners."""
+    registry = root / "docs/source/data/source-modules.yml"
+    if not registry.is_file():
+        return []
+    # PyYAML is already the required parser for the source registry and docs automation.
+    import yaml
+
+    payload = yaml.safe_load(registry.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("modules"), list):
+        raise ValueError(f"Invalid source-module registry: {registry}")
+    modules = {module["id"]: module for module in payload["modules"] if isinstance(module, dict) and "id" in module}
+    result = []
+    for route in FINANCIAL_ROUTES:
+        for identifier in route["modules"]:
+            module = modules.get(identifier)
+            if module is None:
+                continue
+            # Only actual source owners with a retained README can become navigation routes.
+            path = module.get("path", "")
+            readme = module.get("readme", "")
+            if (not isinstance(path, str) or not path.startswith("src/")
+                    or not isinstance(readme, str) or not readme
+                    or not (root / path).resolve().is_relative_to(root.resolve())
+                    or not (root / readme).resolve().is_relative_to(root.resolve())
+                    or not (root / path).is_dir() or not (root / readme).is_file()):
+                continue
+            result.append((route, module))
+    return result
+
+
+def build_financial_routes(root: Path, projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add useful domain routes without changing any existing curated route."""
+    modules = discover_financial_modules(root)
+    known = {project["name"] for project in projects}
+    routes = []
+    for route in FINANCIAL_ROUTES:
+        selected = [module for owner, module in modules if owner["id"] == route["id"]]
+        if not selected:
+            continue
+        starts = [project["name"] for module in selected for project in projects if project["path"] == module["path"]]
+        if not starts:
+            continue
+        docs = [module["readme"] for module in selected]
+        docs.extend(path for path in route["docs"] if (root / path).is_file())
+        routes.append({
+            "id": route["id"], "title": route["title"], "description": route["description"],
+            "keywords": list(route["keywords"]),
+            "subsystems": [route["id"], *route["relatedSubsystems"]],
+            "subsystemTitles": [route["title"], *[SUBSYSTEM_SEEDS[key].title for key in route["relatedSubsystems"]]],
+            "startProjects": list(dict.fromkeys(starts + [name for name in route["relatedProjects"] if name in known])),
+            "startPaths": [],
+            "startSymbols": [], "authoritativeDocs": list(dict.fromkeys(docs)),
+            "recommendedSkill": route.get("skill", "meridian-code-review"), "recommendedAgent": "code-review-agent",
+        })
+    return routes
 
 
 def now_iso() -> str:
@@ -814,6 +1237,19 @@ def discover_projects(root: Path) -> list[dict[str, Any]]:
             )
         )
 
+    for route, module in discover_financial_modules(root):
+        project_dir = root / module["path"]
+        for project_file in sorted([*project_dir.glob("*.csproj"), *project_dir.glob("*.fsproj")]):
+            if any(project["name"] == project_file.stem for project in projects):
+                continue
+            projects.append({
+                "name": project_file.stem, "path": module["path"], "kind": "source-module",
+                "subsystem": route["id"], "summary": module.get("purpose", module.get("name", project_file.stem)),
+                "commonTasks": [route["title"]], "keywords": list(route["keywords"]),
+                "entrypoints": [module["readme"]], "keyContracts": [module["path"]],
+                "projectReferences": parse_project_references(project_file), "relatedDocs": [module["readme"]],
+            })
+
     for project_name, relative_path in NON_PROJECT_SEED_PATHS.items():
         if any(project["name"] == project_name for project in projects):
             continue
@@ -834,6 +1270,70 @@ def discover_projects(root: Path) -> list[dict[str, Any]]:
         )
 
     return projects
+
+
+def _project_files(root: Path, area: str) -> list[Path]:
+    files = sorted(root.glob(f"{area}/*/*.csproj")) + sorted(root.glob(f"{area}/*/*.fsproj"))
+    return sorted(
+        (path for path in files if not EXCLUDED_PARTS.intersection(path.relative_to(root).parts)),
+        key=lambda path: path.stem,
+    )
+
+
+def discover_project_index(root: Path) -> list[dict[str, Any]]:
+    """List every src/ and tests/ project, catalogued or not.
+
+    ``discover_projects`` keeps curated seeds and selected registry-backed financial owners.
+    This index never drops a project: other unseeded ones carry ``catalogued: False``
+    and ``subsystem: None`` so the gap stays visible.
+    Selected financial routes also resolve their owners from the source registry.
+    """
+    financial = {module["path"]: route["id"] for route, module in discover_financial_modules(root)}
+    source_files = _project_files(root, "src")
+    source_names = {path.stem for path in source_files} | set(NON_PROJECT_SEED_PATHS)
+    index: list[dict[str, Any]] = []
+
+    for path in source_files:
+        seed = PROJECT_SEEDS.get(path.stem)
+        index.append(
+            {
+                "name": path.stem,
+                "path": repo_relative(root, path.parent),
+                "area": "source",
+                "catalogued": seed is not None or repo_relative(root, path.parent) in financial,
+                "subsystem": seed.subsystem if seed else financial.get(repo_relative(root, path.parent)),
+                "projectReferences": parse_project_references(path),
+            }
+        )
+
+    for name, relative_path in NON_PROJECT_SEED_PATHS.items():
+        seed = PROJECT_SEEDS.get(name)
+        if any(item["name"] == name for item in index) or not (root / relative_path).exists():
+            continue
+        index.append(
+            {
+                "name": name,
+                "path": relative_path,
+                "area": "source",
+                "catalogued": seed is not None,
+                "subsystem": seed.subsystem if seed else None,
+                "projectReferences": [],
+            }
+        )
+
+    for path in _project_files(root, "tests"):
+        references = parse_project_references(path)
+        index.append(
+            {
+                "name": path.stem,
+                "path": repo_relative(root, path.parent),
+                "area": "test",
+                "projectReferences": references,
+                "covers": [name for name in references if name in source_names],
+            }
+        )
+
+    return index
 
 
 def discover_documents(root: Path) -> list[dict[str, Any]]:
@@ -869,7 +1369,12 @@ def build_subsystems(projects: list[dict[str, Any]], docs: list[dict[str, Any]])
     docs_by_keyword = " ".join(doc["path"] + " " + " ".join(doc["keywords"]) for doc in docs).lower()
     result: list[dict[str, Any]] = []
 
-    for subsystem_id, seed in SUBSYSTEM_SEEDS.items():
+    seeds = dict(SUBSYSTEM_SEEDS)
+    for route in FINANCIAL_ROUTES:
+        seeds[route["id"]] = SubsystemSeed(
+            route["id"], route["title"], route["description"], (route["title"],), tuple(route["keywords"])
+        )
+    for subsystem_id, seed in seeds.items():
         subsystem_projects = [project for project in projects if project["subsystem"] == subsystem_id]
         if not subsystem_projects:
             continue
@@ -882,7 +1387,10 @@ def build_subsystems(projects: list[dict[str, Any]], docs: list[dict[str, Any]])
             entrypoints.extend(project["entrypoints"])
             keywords.update(project["keywords"])
 
-        related_docs = [
+        related_docs = []
+        if subsystem_id not in SUBSYSTEM_SEEDS:
+            related_docs.extend(path for project in subsystem_projects for path in project["relatedDocs"])
+        related_docs += [
             doc["path"]
             for doc in docs
             if any(keyword in " ".join(doc["keywords"]).lower() for keyword in seed.keywords)
@@ -910,6 +1418,8 @@ def build_subsystems(projects: list[dict[str, Any]], docs: list[dict[str, Any]])
 
 
 def build_dependencies(projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """All declared source-to-source references, independent of curated routing coverage."""
+    projects = [project for project in projects if project.get("area", "source") == "source"]
     known = {project["name"] for project in projects}
     dependencies: list[dict[str, Any]] = []
     for project in projects:
@@ -951,6 +1461,8 @@ def build_routes(subsystems: list[dict[str, Any]], symbols: list[dict[str, Any]]
                 "subsystems": item["subsystems"],
                 "subsystemTitles": matched_subsystems,
                 "startProjects": item["startProjects"],
+                # Folders that own the work inside a project several routes share.
+                "startPaths": item.get("startPaths", []),
                 "startSymbols": matched_symbols,
                 "authoritativeDocs": item["docs"],
                 "recommendedSkill": item["recommendedSkill"],
@@ -1043,11 +1555,12 @@ def collect_recent_source_changes(
 
 def build_dataset(root: Path, *, recent_days: int = DEFAULT_RECENT_CHANGES_DAYS, recent_limit: int = DEFAULT_RECENT_CHANGES_LIMIT) -> dict[str, Any]:
     projects = discover_projects(root)
+    project_index = discover_project_index(root)
     docs = discover_documents(root)
     symbols = discover_symbols(root)
     subsystems = build_subsystems(projects, docs)
-    dependencies = build_dependencies(projects)
-    routes = build_routes(subsystems, symbols)
+    dependencies = build_dependencies(project_index)
+    routes = build_routes(subsystems, symbols) + build_financial_routes(root, projects)
     recent_changes = collect_recent_source_changes(
         root,
         subsystems,
@@ -1061,6 +1574,7 @@ def build_dataset(root: Path, *, recent_days: int = DEFAULT_RECENT_CHANGES_DAYS,
         "repositoryRoot": root.name,
         "subsystems": subsystems,
         "projects": projects,
+        "projectIndex": project_index,
         "documents": docs,
         "symbols": symbols,
         "taskRoutes": routes,
@@ -1070,8 +1584,55 @@ def build_dataset(root: Path, *, recent_days: int = DEFAULT_RECENT_CHANGES_DAYS,
         "notes": {
             "purpose": "Orientation-first navigation dataset for assistants working inside Meridian.",
             "scope": "High-signal subsystems, contracts, docs, and task routes rather than exhaustive symbol search.",
+            "projectIndex": "Every src/ and tests/ project. 'projects' and 'subsystems' cover curated seeds and selected registry-backed financial owners.",
+            "dependencies": "All declared source-to-source ProjectReference edges, including unseeded projects; excludes test edges. XML inventory, not evaluated MSBuild.",
         },
     }
+
+
+def render_project_index(index: list[dict[str, Any]]) -> list[str]:
+    source = [item for item in index if item["area"] == "source"]
+    tests = [item for item in index if item["area"] == "test"]
+    uncatalogued = [item["name"] for item in source if not item["catalogued"]]
+
+    lines = [
+        "## Project Index",
+        "",
+        f"Every project under `src/` ({len(source)}) and `tests/` ({len(tests)}). "
+        "Subsystem routing above covers curated seeds and selected registry-backed financial owners.",
+        "",
+    ]
+    if uncatalogued:
+        lines.extend([
+            f"{len(uncatalogued)} source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in "
+            "`build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, "
+            "so no subsystem or task route points at them yet.",
+            "",
+        ])
+
+    lines.extend([
+        "### Source projects",
+        "",
+        "| Project | Path | Subsystem |",
+        "|---|---|---|",
+    ])
+    for item in source:
+        subsystem = f"`{item['subsystem']}`" if item["subsystem"] else "_uncatalogued_"
+        lines.append(f"| `{item['name']}` | `{item['path']}` | {subsystem} |")
+
+    lines.extend([
+        "",
+        "### Test projects",
+        "",
+        "| Project | Path | Covers |",
+        "|---|---|---|",
+    ])
+    for item in tests:
+        covers = ", ".join(f"`{name}`" for name in item.get("covers", [])) or "—"
+        lines.append(f"| `{item['name']}` | `{item['path']}` | {covers} |")
+
+    lines.append("")
+    return lines
 
 
 def render_markdown(dataset: dict[str, Any]) -> str:
@@ -1090,7 +1651,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
 
     for route in dataset["taskRoutes"]:
         docs = ", ".join(f"`{path}`" for path in route["authoritativeDocs"][:3])
-        starts = ", ".join(f"`{project}`" for project in route["startProjects"])
+        starts = ", ".join(f"`{start}`" for start in [*route["startProjects"], *route.get("startPaths", [])])
         lines.append(f"| {route['title']} | {starts} | {docs} |")
 
     lines.extend([
@@ -1110,6 +1671,8 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         lines.append(f"- Common tasks: {', '.join(subsystem['commonTasks'])}")
         lines.append(f"- Related docs: {', '.join(f'`{path}`' for path in subsystem['relatedDocs'][:4])}")
         lines.append("")
+
+    lines.extend(render_project_index(dataset.get("projectIndex", [])))
 
     lines.extend([
         "## High-Signal Symbols",

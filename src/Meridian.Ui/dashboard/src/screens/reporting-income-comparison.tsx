@@ -6,11 +6,14 @@ import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { ReportWriterGridDiffView } from "@/components/meridian/report-writer-grid-diff-view";
+import { IncomeMovementWaterfall } from "@/components/meridian/income-movement-waterfall";
+import { buildIncomeWaterfall, formatIncomeAmount as amount } from "@/lib/income-movement-waterfall";
 import { createIncomeComparison, getIncomeComparison, getIncomeComparisonCandidates, getIncomeContributionSupport } from "@/lib/reporting-income-comparison-api";
 import type { IncomeComparison, IncomeComparisonRun, IncomeContributionSupport } from "@/types/reporting-income-comparison";
+import { TimeText } from "@/components/ui/time-text";
 
-const cellClass = "px-3 py-2 text-left align-top";
 
 /** Server-owned explanation; the URL retains selection and drill-through context. */
 export function ReportingIncomeComparisonPanel({ currentRunId = "" }: { currentRunId?: string }) {
@@ -154,7 +157,7 @@ export function ReportingIncomeComparisonPanel({ currentRunId = "" }: { currentR
   return (
     <Card className="panel-surface" id="income-comparison">
       <CardHeader>
-        <div className="eyebrow-label">Retained report comparison</div>
+        <div className="eyebrow-label eyebrow-label--sentence">Retained report comparison</div>
         <CardTitle>Explain investment-income movement</CardTitle>
         <CardDescription>Choose the baseline explicitly, including originally published or restated results. Movement is current minus baseline; inputs and supporting records are retained with the explanation.</CardDescription>
       </CardHeader>
@@ -189,7 +192,20 @@ export function ReportingIncomeComparisonPanel({ currentRunId = "" }: { currentR
           </label>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" onClick={compare} disabled={!canCompare} busy={busy} busyLabel="Loading comparison…">Compare and retain explanation</Button>
+          <Button
+            type="button"
+            onClick={compare}
+            disabled={!canCompare}
+            disabledReason={candidatePhase !== "ready"
+              ? "Wait for the retained report runs to load."
+              : baselineId === currentId
+                ? "Choose two different report runs to compare."
+                : "Choose a baseline run, a current run and a metric the current run reports."}
+            busy={busy}
+            busyLabel="Loading comparison…"
+          >
+            Compare and retain explanation
+          </Button>
           <Button type="button" variant="outline" onClick={() => setRefresh((value) => value + 1)} disabled={busy}>Retry / refresh retained records</Button>
         </div>
         {baselineId && baselineId === currentId ? <p role="status" className="text-sm text-warning">Choose two different retained runs.</p> : null}
@@ -209,42 +225,38 @@ function isZeroAmount(value: string | null) {
   return value !== null && /^-?0(?:\.0+)?$/.test(value);
 }
 
-function amount(value: string | null, currency: string) {
-  if (value === null) return "Not comparable";
-  const negative = value.startsWith("-");
-  const [integer, retainedFraction = ""] = (negative ? value.slice(1) : value).split(".");
-  const groupedInteger = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  // Group and pad decimal text directly: every significant retained digit remains visible.
-  const fraction = retainedFraction.replace(/0+$/, "").padEnd(2, "0");
-  const sign = negative && !isZeroAmount(value) ? "-" : "";
-  return `${sign}${groupedInteger}.${fraction} ${currency}`;
-}
-
 function ComparisonExplanation({ comparison: c, onSupport }: { comparison: IncomeComparison; onSupport: (id: string) => void }) {
-  const reconciled = c.compatible && c.status === "Reconciled" && isZeroAmount(c.residualAmount);
+  const reconciled = c.compatible && c.status === "Reconciled" && isZeroAmount(c.residualAmount)
+    && buildIncomeWaterfall(c).reason === null
+    && !c.contributions.some((item) => item.kind === "Unexplained" && !isZeroAmount(item.amount));
   const currency = c.baseline.currency === c.current.currency ? c.current.currency : "(different currencies)";
   return (
     <section aria-label="Retained income explanation" className="space-y-4">
       <StatusBanner role="status" tone={!c.compatible ? "danger" : reconciled ? "success" : "warning"}
         title={<span className="text-foreground">{!c.compatible ? "Incompatible comparison — not reconciled" : reconciled ? "Movement reconciled to retained evidence" : "Unexplained differences remain"}</span>}
         detail={`${runLabel(c.baseline)} → ${runLabel(c.current)}. ${c.metricColumn} · ${c.gridId}`} />
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm" aria-label="Comparison dimensions">
-          <thead><tr><th scope="col" className={cellClass}>Dimension</th><th scope="col" className={cellClass}>Baseline</th><th scope="col" className={cellClass}>Current</th><th scope="col" className={cellClass}>Assessment</th></tr></thead>
-          <tbody>{c.differences.map((difference) => <tr className="border-t border-border" key={difference.dimension}>
-            <th scope="row" className={cellClass}>{difference.dimension}</th><td className={cellClass}>{difference.baseline}</td><td className={cellClass}>{difference.current}</td>
-            <td className={cellClass}>{difference.compatible ? "Comparable" : "Incompatible"}. {difference.detail}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
+      <DenseDataTable
+        ariaLabel="Comparison dimensions"
+        emptyText="No comparison dimensions"
+        maxVisibleRows={null}
+        rows={c.differences}
+        getRowId={difference => difference.dimension}
+        columns={[
+          { id: "dimension", label: "Dimension", rowHeader: true, render: difference => difference.dimension },
+          { id: "baseline", label: "Baseline", render: difference => difference.baseline },
+          { id: "current", label: "Current", render: difference => difference.current },
+          { id: "assessment", label: "Assessment", render: difference => <>{difference.compatible ? "Comparable" : "Incompatible"}. {difference.detail}</> }
+        ]}
+      />
       <dl className="grid gap-3 rounded-sm border border-border p-3 lg:grid-cols-3">
         <AmountFact label="Baseline income" value={amount(c.baselineAmount, c.baseline.currency)} />
         <AmountFact label="Current income" value={amount(c.currentAmount, c.current.currency)} />
         <AmountFact label="Total movement" value={amount(c.movement, currency)} />
         <AmountFact label="Supported contributions" value={amount(c.explainedAmount, currency)} />
         <AmountFact label="Unexplained residual" value={amount(c.residualAmount, currency)} />
-        <div><dt className="text-xs text-muted-foreground">Retained on</dt><dd className="mt-1 break-all font-mono text-sm">{c.retainedAtUtc}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Retained on</dt><dd className="mt-1 break-all font-mono text-sm"><TimeText value={c.retainedAtUtc} precision="second" /></dd></div>
       </dl>
+      <IncomeMovementWaterfall comparison={c} onSupport={onSupport} />
       {c.warnings.length ? <ul aria-label="Comparison warnings" className="space-y-1 text-sm text-warning">{c.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}
       {["Journal", "Population", "Methodology", "Unexplained"].map((kind) => {
         const contributions = c.contributions.filter((item) => item.kind === kind);

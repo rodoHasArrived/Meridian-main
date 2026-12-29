@@ -101,6 +101,13 @@ public sealed class EtlJobDefinition
     [JsonPropertyName("toDateUtc")]
     public DateTime? ToDateUtc { get; init; }
 
+    /// <summary>
+    /// IANA or Windows time-zone id for partner timestamps that carry no UTC offset. Without it,
+    /// such timestamps are rejected rather than assumed to be UTC.
+    /// </summary>
+    [JsonPropertyName("sourceTimeZoneId")]
+    public string? SourceTimeZoneId { get; init; }
+
     [JsonPropertyName("publishPortablePackage")]
     public bool PublishPortablePackage { get; init; }
 
@@ -306,6 +313,10 @@ public sealed class EtlRejectRecord
 /// <summary>A file discovered on a remote ETL source (e.g. an SFTP server).</summary>
 public sealed class EtlRemoteFile
 {
+    /// <summary>Optional in-process transport budget enforced while receiving a scheduled file.</summary>
+    [JsonIgnore]
+    public long? ByteLimit { get; init; }
+
     [JsonPropertyName("path")]
     public required string Path { get; init; }
 

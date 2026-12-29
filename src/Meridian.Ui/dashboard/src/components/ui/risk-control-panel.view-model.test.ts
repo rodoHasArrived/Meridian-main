@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { buildRiskControlPanelViewModel } from "@/components/ui/risk-control-panel.view-model";
 import type { RiskRuleStatus } from "@/types";
@@ -100,7 +101,7 @@ describe("buildRiskControlPanelViewModel", () => {
     expect(vm.panelAriaBusy).toBe(true);
     expect(vm.emptyRowsText).toBe("Loading risk rules...");
     expect(vm.refreshAction).toMatchObject({
-      label: "Refreshing",
+      label: "Retrying",
       busy: true,
       disabledReason: "Risk controls are already refreshing."
     });

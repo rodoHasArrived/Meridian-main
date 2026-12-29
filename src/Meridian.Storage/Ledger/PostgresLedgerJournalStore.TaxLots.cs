@@ -59,7 +59,8 @@ public sealed partial class PostgresLedgerJournalStore
                 original_face,
                 booked_factor,
                 par_basis,
-                acquisition_terms)
+                acquisition_terms,
+                account_security_id)
             values (
                 @tax_lot_record_id,
                 @ledger_book_id,
@@ -85,11 +86,13 @@ public sealed partial class PostgresLedgerJournalStore
                 @original_face,
                 @booked_factor,
                 @par_basis,
-                @acquisition_terms)
+                @acquisition_terms,
+                @account_security_id)
             on conflict (tax_lot_record_id) do update
             set account_name = excluded.account_name,
                 account_type = excluded.account_type,
                 symbol = excluded.symbol,
+                account_security_id = excluded.account_security_id,
                 financial_account_id = excluded.financial_account_id,
                 lot_id = excluded.lot_id,
                 acquired_date = excluded.acquired_date,
@@ -144,17 +147,18 @@ public sealed partial class PostgresLedgerJournalStore
                       par_basis,
                       acquisition_terms,
                       basis_adjustment,
-                      current_factor;
+                      current_factor,
+                      account_security_id;
             """;
         command.Parameters.AddWithValue("tax_lot_record_id", lot.TaxLotRecordId);
         command.Parameters.AddWithValue("ledger_book_id", lot.LedgerBookId);
         AddAccountParameters(command, lot.Account);
-        command.Parameters.AddWithValue("lot_id", RequireLineageText(lot.LotId, nameof(lot.LotId)));
+        command.Parameters.AddWithValue("lot_id", LedgerPersistenceValues.RequireLineageText(lot.LotId, nameof(lot.LotId)));
         command.Parameters.AddWithValue("acquired_date", lot.AcquiredDate);
         command.Parameters.AddWithValue("original_quantity", lot.OriginalQuantity);
         command.Parameters.AddWithValue("open_quantity", lot.OpenQuantity);
         command.Parameters.AddWithValue("unit_cost", lot.UnitCost);
-        command.Parameters.AddWithValue("currency", RequireLineageText(lot.Currency, nameof(lot.Currency)).ToUpperInvariant());
+        command.Parameters.AddWithValue("currency", LedgerPersistenceValues.RequireLineageText(lot.Currency, nameof(lot.Currency)).ToUpperInvariant());
         command.Parameters.AddWithValue("source_journal_entry_id", (object?)lot.SourceJournalEntryId ?? DBNull.Value);
         command.Parameters.AddWithValue("evidence_ref", (object?)NormalizeOptional(lot.EvidenceRef) ?? DBNull.Value);
         command.Parameters.AddWithValue("version", lot.Version <= 0 ? 1 : lot.Version);
@@ -232,12 +236,13 @@ public sealed partial class PostgresLedgerJournalStore
                    par_basis,
                    acquisition_terms,
                    basis_adjustment,
-                   current_factor
+                   current_factor,
+                   account_security_id
             from {Qualified("tax_lots")}
             where ledger_book_id = @ledger_book_id
               and account_name = @account_name
               and account_type = @account_type
-              and symbol is not distinct from @symbol
+              and {AccountInstrumentMatch()}
               and lower(financial_account_id) is not distinct from lower(@financial_account_id)
               and open_quantity > 0
             order by acquired_date, lot_id;
@@ -306,7 +311,8 @@ public sealed partial class PostgresLedgerJournalStore
                    par_basis,
                    acquisition_terms,
                    basis_adjustment,
-                   current_factor
+                   current_factor,
+                   account_security_id
             from {Qualified("tax_lots")}
             where ledger_book_id = @ledger_book_id
               and tax_lot_record_id = any(@tax_lot_record_ids)
@@ -378,12 +384,13 @@ public sealed partial class PostgresLedgerJournalStore
                    par_basis,
                    acquisition_terms,
                    basis_adjustment,
-                   current_factor
+                   current_factor,
+                   account_security_id
             from {Qualified("tax_lots")}
             where ledger_book_id = @ledger_book_id
               and account_name = @account_name
               and account_type = @account_type
-              and coalesce(symbol, '') = coalesce(@symbol, '')
+              and {AccountInstrumentMatch()}
               and lower(coalesce(financial_account_id, '')) = lower(coalesce(@financial_account_id, ''))
               and lot_id = any(@lot_ids)
             order by tax_lot_record_id;
@@ -417,8 +424,8 @@ public sealed partial class PostgresLedgerJournalStore
             throw new ArgumentException("Ledger book id is required.", nameof(lot));
         }
 
-        _ = RequireLineageText(lot.LotId, nameof(lot.LotId));
-        _ = RequireLineageText(lot.Currency, nameof(lot.Currency));
+        _ = LedgerPersistenceValues.RequireLineageText(lot.LotId, nameof(lot.LotId));
+        _ = LedgerPersistenceValues.RequireLineageText(lot.Currency, nameof(lot.Currency));
 
         if (lot.OriginalQuantity <= 0m)
         {
@@ -471,7 +478,7 @@ public sealed partial class PostgresLedgerJournalStore
         => new(
             reader.GetGuid(0),
             reader.GetGuid(1),
-            ReadLedgerAccount(reader, 2),
+            ReadLedgerAccount(reader, 2, "account_security_id"),
             reader.GetString(6),
             DateOnly.FromDateTime(reader.GetDateTime(7)),
             reader.GetDecimal(8),

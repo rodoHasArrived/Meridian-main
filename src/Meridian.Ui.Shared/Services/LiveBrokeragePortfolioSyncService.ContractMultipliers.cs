@@ -5,21 +5,19 @@ namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class LiveBrokeragePortfolioSyncService
 {
-    // An IPosition has a nonnullable multiplier. Refuse that legacy projection when the retained
-    // contract is unresolved rather than make up exposure; raw broker evidence remains readable.
     internal static decimal GetObservedOptionMultiplier(LiveBrokeragePortfolioStatus observation, string symbol)
-        => observation.OptionContractMultipliers.TryGetValue(symbol, out var multiplier)
-                ? multiplier
+        => observation.OptionContracts.TryGetValue(symbol, out var contract)
+                ? contract.Multiplier
                 : throw new InvalidOperationException(
                     $"The Security Master contract multiplier is unresolved for broker option '{symbol}'; synchronize the account after resolving its contract.");
 
     private async Task<IReadOnlyDictionary<string, ObservedOptionContract>> ResolveContractMultipliersAsync(
-        BrokeragePortfolioSnapshotDto snapshot, CancellationToken ct)
+        BrokeragePortfolioSnapshotDto snapshot, BrokerageReadinessContract contract, CancellationToken ct)
     {
         var contracts = new Dictionary<string, ObservedOptionContract>(StringComparer.OrdinalIgnoreCase);
         if (_securityMaster is null)
             return contracts;
-        foreach (var symbol in snapshot.Positions.Where(position => position.AssetClass == "us_option")
+        foreach (var symbol in snapshot.Positions.Where(position => contract.IsOption(position.AssetClass))
             .Select(position => position.Symbol).Where(symbol => !string.IsNullOrWhiteSpace(symbol))
             .Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -37,7 +35,10 @@ public sealed partial class LiveBrokeragePortfolioSyncService
             var multiplier = SecurityTermReader.ReadDecimal(terms, key);
             if (multiplier is not > 0m)
                 continue;
-            contracts[symbol] = new(security.SecurityId, security.Version, multiplier.Value);
+            contracts[symbol] = new(security.SecurityId, security.Version, multiplier.Value,
+                SecurityTermReader.ReadDate(terms, "expiry"),
+                SecurityTermReader.ReadDecimal(terms, "strike"),
+                SecurityTermReader.ReadString(terms, "putCall"));
         }
         return contracts;
     }
@@ -47,5 +48,6 @@ public sealed partial class LiveBrokeragePortfolioSyncService
         IReadOnlyDictionary<string, ObservedOptionContract> after)
         => before.Count == after.Count && before.All(pair => after.TryGetValue(pair.Key, out var contract) && contract == pair.Value);
 
-    private sealed record ObservedOptionContract(Guid SecurityId, long Version, decimal Multiplier);
+    internal sealed record ObservedOptionContract(
+        Guid SecurityId, long Version, decimal Multiplier, DateOnly? Expiration, decimal? Strike, string? Right);
 }

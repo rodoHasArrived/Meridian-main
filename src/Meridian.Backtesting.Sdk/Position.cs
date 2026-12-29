@@ -40,7 +40,4 @@ public sealed record Position(
 
     /// <summary>Absolute number of shares.</summary>
     public long AbsoluteQuantity => Math.Abs(Quantity);
-
-    /// <summary>Notional market value (signed).</summary>
-    public decimal NotionalValue(decimal lastPrice) => Quantity * lastPrice;
 }

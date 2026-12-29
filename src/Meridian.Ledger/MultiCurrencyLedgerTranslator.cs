@@ -1,3 +1,6 @@
+using Meridian.FSharp.Ledger;
+using Meridian.Core.ReferenceData;
+
 namespace Meridian.Ledger;
 
 /// <summary>
@@ -60,7 +63,7 @@ public static class MultiCurrencyLedgerTranslator
                 normalizedBaseCurrency,
                 localBalance,
                 rate,
-                localBalance * rate,
+                PortfolioValuation.Translate(localBalance, rate),
                 carryingBaseBalance));
         }
 

@@ -15,23 +15,69 @@ namespace Meridian.Domain.Collectors;
 public sealed class MarketDepthCollector : SymbolSubscriptionTracker
 {
     private readonly IMarketEventPublisher _publisher;
+    private readonly IQuoteUpdateNotifier _updates;
 
     private readonly ConcurrentDictionary<SymbolId, SymbolOrderBookBuffer> _books = new();
     private readonly ConcurrentQueue<DepthIntegrityEvent> _recentIntegrity = new();
     private const ushort MaxDepth = 50;
 
-    public MarketDepthCollector(IMarketEventPublisher publisher, bool requireExplicitSubscription = true)
+    public MarketDepthCollector(
+        IMarketEventPublisher publisher,
+        bool requireExplicitSubscription = true,
+        IQuoteUpdateNotifier? updates = null)
         : base(requireExplicitSubscription)
     {
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
+        _updates = updates ?? NullQuoteUpdateNotifier.Instance;
     }
+
+    /// <summary>
+    /// Raised after every depth integrity failure, including each update rejected while the
+    /// symbol's book is already stale, so a recovery policy can resubscribe and reset the book.
+    /// The handler runs on the provider callback thread, so it must return quickly; an exception
+    /// it throws is swallowed so depth ingestion keeps running for every other symbol.
+    /// </summary>
+    public event Action<DepthIntegrityEvent>? IntegrityDetected;
 
     public void ResetSymbolStream(string symbol)
     {
         if (string.IsNullOrWhiteSpace(symbol))
             return;
         if (_books.TryGetValue(new SymbolId(symbol.Trim()), out var buf))
+        {
             buf.Reset();
+            NotifyDepthChanged(symbol.Trim());
+        }
+    }
+
+    // Fan-out signal for out-of-band consumers (UI market stream). A faulty notifier must
+    // never surface on the ingestion path.
+    private void NotifyDepthChanged(string symbol)
+    {
+        try
+        {
+            _updates.NotifyDepthChanged(symbol);
+        }
+        catch (Exception)
+        {
+            // Best effort: ingestion must never fail on a UI-streaming concern.
+        }
+    }
+
+    private void NotifyIntegrityDetected(DepthIntegrityEvent evt)
+    {
+        var handler = IntegrityDetected;
+        if (handler is null)
+            return;
+
+        try
+        {
+            handler(evt);
+        }
+        catch (Exception)
+        {
+            // A recovery hook must never break depth ingestion for every other symbol.
+        }
     }
 
     public bool IsSymbolStreamStale(string symbol)
@@ -106,6 +152,8 @@ public sealed class MarketDepthCollector : SymbolSubscriptionTracker
         var book = _books.GetOrAdd(new SymbolId(symbol), _ => new SymbolOrderBookBuffer(MaxDepth));
 
         var result = book.Apply(update, out var snapshot);
+        // A rejected update also changes what a reader sees: it marks the book stale.
+        NotifyDepthChanged(symbol);
 
         if (result != DepthIntegrityKind.Ok)
         {
@@ -124,6 +172,7 @@ public sealed class MarketDepthCollector : SymbolSubscriptionTracker
 
             TrackIntegrity(evt);
             _publisher.TryPublish(MarketEvent.DepthIntegrity(update.Timestamp, symbol, evt, source));
+            NotifyIntegrityDetected(evt);
 
             _publisher.TryPublish(MarketEvent.ResyncRequested(
                 update.Timestamp,
@@ -140,7 +189,8 @@ public sealed class MarketDepthCollector : SymbolSubscriptionTracker
             return;
 
         // Emit snapshot. Support explicit payload wrapper too if you want to swap later.
-        _publisher.TryPublish(MarketEvent.L2Snapshot(snapshot.Timestamp, symbol, snapshot, source));
+        _publisher.TryPublish(MarketEvent.L2Snapshot(snapshot.Timestamp, symbol, snapshot, source)
+            .StampReceiveTime(exchangeTs: update.Timestamp));
     }
 
     private void TrackIntegrity(DepthIntegrityEvent evt)

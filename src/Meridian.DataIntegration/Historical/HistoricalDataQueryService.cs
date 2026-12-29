@@ -1,10 +1,13 @@
+using Meridian.Contracts.Integrity;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Models;
+using Meridian.Storage.Policies;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -14,30 +17,42 @@ namespace Meridian.DataIntegration.Historical;
 /// Service for querying historical market data from storage.
 /// Implements QW-15: Query Endpoint for Historical Data.
 /// </summary>
-public sealed class HistoricalDataQueryService
+public sealed partial class HistoricalDataQueryService
 {
     private readonly ILogger<HistoricalDataQueryService> _log;
     private readonly string _dataRoot;
-    private readonly JsonSerializerOptions _jsonOptions;
     private readonly Func<string, Stream> _openRead;
+    private readonly TimeProvider _timeProvider;
+    private readonly string? _projectionDirectory;
+    private readonly bool _useArchive = true;
+    private readonly Lazy<TradeMinuteCache> _minuteCache = new(static () => new());
 
     public HistoricalDataQueryService(
         string dataRoot,
         ILogger<HistoricalDataQueryService>? log = null)
-        : this(dataRoot, log, File.OpenRead)
+        : this(dataRoot, log, Environment.GetEnvironmentVariable("MERIDIAN_CHART_PROJECTION_DIRECTORY"))
     {
+        _useArchive = string.IsNullOrWhiteSpace(_projectionDirectory);
     }
 
-    internal HistoricalDataQueryService(string dataRoot, ILogger<HistoricalDataQueryService>? log, Func<string, Stream> openRead)
+    public HistoricalDataQueryService(string dataRoot, ILogger<HistoricalDataQueryService>? log, string? projectionDirectory)
+        // The live sink keeps the current day's file open for writing, which File.OpenRead refuses on Windows.
+        : this(dataRoot, log, static path => new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
     {
+        // Explicit null requests a memory-only reader. Configured projections must
+        // verify the source digest even when length and modification time match.
+        _projectionDirectory = projectionDirectory;
+        _useArchive = false;
+    }
+
+    internal HistoricalDataQueryService(
+        string dataRoot, ILogger<HistoricalDataQueryService>? log, Func<string, Stream> openRead, TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _dataRoot = dataRoot;
         _openRead = openRead;
         _log = log ?? NullLogger<HistoricalDataQueryService>.Instance;
-        _jsonOptions = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        };
     }
 
     /// <summary>
@@ -69,32 +84,38 @@ public sealed class HistoricalDataQueryService
         var records = new List<HistoricalDataRecord>();
         var failures = new List<HistoricalFileFailure>();
         var filesProcessed = 0;
+        var skip = Math.Max(query.Skip ?? 0, 0);
+        var limit = Math.Max(query.Limit ?? int.MaxValue, 0);
 
         foreach (var file in files)
         {
             ct.ThrowIfCancellationRequested();
 
-            try
+            if (records.Count == limit)
             {
-                var fileRecords = await ReadDataFileAsync(file, query, ct);
-                records.AddRange(fileRecords);
-                filesProcessed++;
+                // Most of the files left may be other symbols' (a search for A also finds BA_Trade_...), so do
+                // not read them all to look for one more record. A name does not rule a file out either:
+                // files are named for the canonical symbol, and records are matched on the provider's own.
+                result.HasMore = true;
+                break;
+            }
 
-                if (query.Limit.HasValue && records.Count >= query.Limit.Value)
-                {
-                    records = records.Take(query.Limit.Value).ToList();
-                    break;
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            var read = await ReadDataFileAsync(file, query, skip, limit - records.Count, ct);
+            records.AddRange(read.Records);
+            skip -= read.Skipped;
+            result.HasMore = read.HasMore;
+            if (read.Failure is { } failure)
             {
-                throw;
+                _log.LogWarning(failure, "Failed to read file {File}", file);
+                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), failure.Message));
             }
-            catch (Exception ex)
+            else
             {
-                _log.LogWarning(ex, "Failed to read file {File}", file);
-                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), ex.Message));
+                filesProcessed++;
             }
+
+            if (read.HasMore)
+                break;
         }
 
         ct.ThrowIfCancellationRequested();
@@ -128,9 +149,9 @@ public sealed class HistoricalDataQueryService
         // Search for symbol directories (BySymbol convention)
         foreach (var dir in Directory.GetDirectories(_dataRoot))
         {
-            var dirName = Path.GetFileName(dir);
+            var dirName = JsonlStoragePolicy.DisplaySymbol(Path.GetFileName(dir));
             if (IsLikelySymbolName(dirName) &&
-                Directory.GetFiles(dir, "*.jsonl*", SearchOption.AllDirectories).Length > 0)
+                Directory.EnumerateFiles(dir, "*.jsonl*", SearchOption.AllDirectories).Any())
             {
                 symbols.Add(dirName.ToUpperInvariant());
             }
@@ -144,9 +165,10 @@ public sealed class HistoricalDataQueryService
                 fileName = Path.GetFileNameWithoutExtension(fileName);
 
             var parts = fileName.Split('_');
-            if (parts.Length > 0 && IsLikelySymbolName(parts[0]))
+            var candidate = JsonlStoragePolicy.DisplaySymbol(parts[0]);
+            if (IsLikelySymbolName(candidate))
             {
-                symbols.Add(parts[0].ToUpperInvariant());
+                symbols.Add(candidate.ToUpperInvariant());
             }
         }
 
@@ -156,9 +178,12 @@ public sealed class HistoricalDataQueryService
     /// <summary>
     /// Gets date range for available data for a symbol.
     /// </summary>
-    public HistoricalDataDateRange GetDateRange(string symbol)
+    public HistoricalDataDateRange GetDateRange(string symbol) => GetDateRange(symbol, useEncodedSymbolPath: false);
+
+    /// <summary>Looks up a pair under its encoded storage name and returns its literal identifier.</summary>
+    public HistoricalDataDateRange GetDateRange(string symbol, bool useEncodedSymbolPath)
     {
-        var files = FindDataFilesForSymbol(symbol);
+        var files = FindDataFilesForSymbol(LookupSymbol(symbol, useEncodedSymbolPath));
         if (files.Count == 0)
         {
             return new HistoricalDataDateRange
@@ -215,14 +240,47 @@ public sealed class HistoricalDataQueryService
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
+        // Locate the writer's encoded directory without treating a pair separator as
+        // path syntax. Match the original provider identifier inside every record.
+        var fileSymbol = LookupSymbol(query.Symbol, query.UseEncodedSymbolPath);
+        var candidates = FindDataFilesForSymbol(fileSymbol);
+        var snapshot = _useArchive ? ClosedChartSnapshot.Create(_dataRoot, candidates, query, _timeProvider) : null;
+        if (snapshot?.Read(query) is { } cached)
+        {
+            ct.ThrowIfCancellationRequested();
+            cached.QueryTimeMs = stopwatch.ElapsedMilliseconds;
+            return cached;
+        }
+
+        return await AggregateBarsAsync(query, fileSymbol, candidates, snapshot, stopwatch, ct).ConfigureAwait(false);
+    }
+
+    private async Task<HistoricalBarsResult> AggregateBarsAsync(
+        HistoricalBarsQuery query, string fileSymbol, List<string> candidates, ClosedChartSnapshot? snapshot,
+        System.Diagnostics.Stopwatch stopwatch, CancellationToken ct, bool allowEarlyStop = true)
+    {
+        // Older envelopes can be dated by receipt or local session. Include the
+        // neighboring partitions, then filter the executions to the exact UTC dates.
         var fileQuery = new HistoricalDataQuery(
-            Symbol: query.Symbol,
-            From: query.From,
-            To: query.To,
+            Symbol: fileSymbol,
+            From: query.From is { } first && first > DateOnly.MinValue ? first.AddDays(-1) : query.From,
+            To: query.To is { } last && last < DateOnly.MaxValue ? last.AddDays(1) : query.To,
             DataType: query.DataType);
 
-        var files = FindDataFiles(fileQuery);
+        // Only trades make bars. Files the layout names as another event type are not opened.
+        var files = FindDataFiles(fileQuery, candidates)
+            .Where(file =>
+            {
+                var relative = Path.GetRelativePath(_dataRoot, file);
+                // Enumerate amendment partitions exactly once during native replay,
+                // even for Flat layouts or an empty amendment file.
+                return !HoldsOtherEventType(relative, fileSymbol) && !IsAmendmentPartition(relative);
+            })
+            .ToList();
         var bars = new SortedDictionary<DateTimeOffset, BarAccumulator>();
+        var nativeFiles = new List<string>();
+        TradePage? page = null;
+        var adjacentPartitions = new HashSet<string>(StringComparer.Ordinal);
         var filesProcessed = 0;
         var failures = new List<HistoricalFileFailure>();
         var maxBars = query.MaxBars ?? 5000;
@@ -230,25 +288,105 @@ public sealed class HistoricalDataQueryService
         var fromBoundary = query.From.HasValue
             ? new DateTimeOffset(query.From.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : (DateTimeOffset?)null;
-        var toBoundary = query.To.HasValue
-            ? new DateTimeOffset(query.To.Value.ToDateTime(TimeOnly.MinValue).AddDays(1), TimeSpan.Zero)
+        var toBoundary = query.To is { } end && end < DateOnly.MaxValue
+            ? new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : (DateTimeOffset?)null;
 
-        foreach (var file in files)
+        // Oldest first, undated files before any dated one, so reading can stop once every bar that will
+        // be returned is complete.
+        var skipped = 0;
+        var ordered = files
+            .Select(file => (File: file, Date: ExtractDateFromPath(Path.GetRelativePath(_dataRoot, file))))
+            .OrderBy(static item => item.Date ?? DateOnly.MinValue)
+            .ToList();
+        // Bound prefetch and fold in file order, including partial results from damaged gzip files.
+        var width = Math.Clamp(Environment.ProcessorCount, 1, 4);
+        DateOnly? lastCheck = null;
+        for (var index = 0; index < ordered.Count && skipped == 0; index += width)
         {
             ct.ThrowIfCancellationRequested();
+            var batch = ordered.GetRange(index, Math.Min(width, ordered.Count - index));
+            var reads = await Task.WhenAll(batch.Select(async item =>
+            {
+                IReadOnlyList<TradeMinute> minutes = [];
+                try
+                {
+                    var local = await TryReadTradeMinutesAsync(item.File, item.Date, query.Symbol,
+                        value => minutes = value, ct).ConfigureAwait(false);
+                    return (Minutes: minutes, NeedsReplay: !local, Failure: (Exception?)null);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    return (Minutes: minutes, NeedsReplay: false, Failure: (Exception?)ex);
+                }
+            })).ConfigureAwait(false);
 
+            for (var offset = 0; offset < reads.Length; offset++)
+            {
+                var (file, date) = batch[offset];
+                if (allowEarlyStop && date is { } day && maxBars > 0 && day != lastCheck)
+                {
+                    lastCheck = day;
+                    var complete = page is null
+                        ? PageIsClosed(day)
+                        : await page.IsCompleteAsync(day, bars.Keys, adjacentPartitions, ct).ConfigureAwait(false);
+                    if (complete)
+                    {
+                        skipped = ordered.Count - index - offset;
+                        break;
+                    }
+                }
+
+                // Only native trades can have an envelope on a neighboring date.
+                // Fold the prefetched legacy minutes in file order. Replay native
+                // partitions together so amendments and overlapping feeds are visible.
+                var adjacent = date < query.From || date > query.To;
+                var (minutes, needsReplay, failure) = reads[offset];
+                if (needsReplay)
+                {
+                    nativeFiles.Add(file);
+                    page ??= new TradePage(this, AmendmentsInRange(candidates, fileQuery), query, bucketTicks, maxBars);
+                    page.Add(file, date);
+                    if (adjacent)
+                        adjacentPartitions.Add(Path.GetRelativePath(_dataRoot, file));
+                    continue;
+                }
+                try
+                {
+                    if (!adjacent)
+                        AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary);
+                    if (failure is null)
+                        filesProcessed++;
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+                if (failure is not null)
+                {
+                    _log.LogWarning(failure, "Failed to aggregate bars from file {File}", file);
+                    failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), failure.Message));
+                }
+            }
+        }
+
+        if (nativeFiles.Count > 0)
+        {
             try
             {
-                await AggregateTradesFromFileAsync(
-                    file,
-                    bars,
-                    bucketTicks,
-                    fromBoundary,
-                    toBoundary,
-                    query.Symbol,
-                    ct).ConfigureAwait(false);
-                filesProcessed++;
+                var until = skipped == 0 ? null : lastCheck;
+                var selection = until is { } next ? query with { To = next.AddDays(-2) } : query;
+                foreach (var change in AmendmentsInRange(FindDataFilesForSymbol(fileSymbol), fileQuery))
+                {
+                    files.Add(change.File);
+                    if (until is null || change.Date is null || change.Date < until)
+                        nativeFiles.Add(change.File);
+                }
+                var minutes = await ReadEffectiveMinutesAsync(nativeFiles, adjacentPartitions, selection, bucketTicks,
+                    bars.ContainsKey, ct)
+                    .ConfigureAwait(false);
+                AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary);
+                filesProcessed += nativeFiles.Count;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -256,13 +394,29 @@ public sealed class HistoricalDataQueryService
             }
             catch (Exception ex)
             {
-                _log.LogWarning(ex, "Failed to aggregate bars from file {File}", file);
-                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), ex.Message));
+                _log.LogWarning("Could not resolve retained trades across {FileCount} partitions ({FailureType})",
+                    nativeFiles.Count, ex.GetType().Name);
+                // Never fall back to an uncorrected total when a trade or amendment failed.
+                bars.Clear();
+                failures.Add(new HistoricalFileFailure("(trade projection)",
+                    "Trade history is incomplete or contains incompatible feeds or amendments."));
             }
         }
 
+        bool PageIsClosed(DateOnly day) => bars.Count >= maxBars &&
+            IsClosedBefore(day, bars.Keys.ElementAt(maxBars - 1), bucketTicks);
+
         ct.ThrowIfCancellationRequested();
+        // A correction may have arrived while reading the page. If a preview
+        // overestimated its size, consult the remaining history exactly once.
+        if (skipped > 0 && failures.Count == 0 && lastCheck is { } frontier && !PageIsClosed(frontier))
+            return await AggregateBarsAsync(query, fileSymbol, FindDataFilesForSymbol(fileSymbol),
+                null, stopwatch, ct, allowEarlyStop: false).ConfigureAwait(false);
         stopwatch.Stop();
+        if (skipped > 0)
+        {
+            _log.LogDebug("Bars query reached its limit of {MaxBars} and left {SkippedFiles} later files unread", maxBars, skipped);
+        }
 
         var takenAccumulators = bars
             .Take(maxBars)
@@ -279,7 +433,7 @@ public sealed class HistoricalDataQueryService
             distinctSources.UnionWith(accumulator.Sources);
         }
 
-        return new HistoricalBarsResult
+        var result = new HistoricalBarsResult
         {
             Success = failures.Count == 0,
             IsPartial = failures.Count > 0 && orderedBars.Count > 0,
@@ -298,234 +452,139 @@ public sealed class HistoricalDataQueryService
                 ? $"Aggregated {orderedBars.Count} bars from {filesProcessed} file(s)"
                 : $"Historical query incomplete: {failures.Count} of {files.Count} file(s) failed; {orderedBars.Count} bars recovered."
         };
+        // A closed trade file can still be amended. Only independent legacy
+        // minutes from dated files can share a disposable closed-range view.
+        if (snapshot is not null && nativeFiles.Count == 0 && result.Success && filesProcessed == files.Count && files.Count > 1 &&
+            ordered.All(static item => item.Date.HasValue))
+            snapshot.Write(result);
+        return result;
     }
 
-    private async Task AggregateTradesFromFileAsync(
-        string filePath,
-        SortedDictionary<DateTimeOffset, BarAccumulator> bars,
-        long bucketTicks,
-        DateTimeOffset? fromBoundary,
-        DateTimeOffset? toBoundary,
-        string symbol,
-        CancellationToken ct)
+    /// <summary>
+    /// Whether the <c>{symbol}/{type}/...</c> layout names an event type other than trades. Any other
+    /// layout, or a folder that is not an event type, is read to find out.
+    /// </summary>
+    private static bool HoldsOtherEventType(string relativePath, string symbol)
     {
-        Stream? stream = null;
+        var parts = relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return parts.Length >= 3
+            && string.Equals(parts[0], symbol, StringComparison.OrdinalIgnoreCase)
+            && parts[1].Length > 0 && char.IsAsciiLetter(parts[1][0])
+            && Enum.TryParse<MarketEventType>(parts[1], ignoreCase: true, out var type)
+            && type is not (MarketEventType.Trade or MarketEventType.Unknown);
+    }
+
+    // What could be read before a damaged file failed still reaches the caller, before the exception does.
+    private async Task<bool> TryReadTradeMinutesAsync(
+        string filePath, DateOnly? date, string symbol,
+        Action<IReadOnlyList<TradeMinute>> onRead, CancellationToken ct)
+    {
+        // The exchange's day can end up to a day after its date in UTC, and compression replaces the file
+        // once the day is over. Until then its content changes too often to be worth keeping.
+        var isClosed = date is { } day && day.DayNumber + 1 < DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime).DayNumber;
+        var version = isClosed ? StoredFileVersion.TryRead(filePath) : null;
+        if (version is { } fast && string.IsNullOrWhiteSpace(_projectionDirectory) &&
+            _minuteCache.Value.Find(filePath, symbol, fast) is { } warm)
+        {
+            onRead(warm);
+            return true;
+        }
+
+        if (_useArchive && version is { } stamp && TradeMinuteArchive.Read(filePath, symbol, stamp) is { } saved)
+        {
+            _minuteCache.Value.Add(filePath, symbol, stamp, saved);
+            onRead(saved);
+            return true;
+        }
+
+        await using var file = _openRead(filePath);
+        TradeMinuteProjection? projection = null;
+        if (version is { } original && !string.IsNullOrWhiteSpace(_projectionDirectory) && file.CanSeek)
+        {
+            projection = new TradeMinuteProjection(_projectionDirectory, filePath, symbol);
+            version = original with { Digest = await Sha256Digest.ComputeAsync(file, ct).ConfigureAwait(false) };
+            file.Position = 0;
+        }
+
+        if (projection is not null && version is { } known && _minuteCache.Value.Find(filePath, symbol, known) is { } cached)
+        {
+            onRead(cached);
+            return true;
+        }
+
+        if (projection is not null && version is { Digest: { } digest } identified &&
+            await projection.ReadAsync(digest, ct).ConfigureAwait(false) is { } restored &&
+            StoredFileVersion.TryRead(filePath) == (identified with { Digest = null }))
+        {
+            _minuteCache.Value.Add(filePath, symbol, identified, restored);
+            onRead(restored);
+            return true;
+        }
+
+        await using var gzip = filePath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+            ? new GZipStream(file, CompressionMode.Decompress)
+            : null;
+        var scanner = new TradeMinuteScanner(symbol);
         try
         {
-            stream = _openRead(filePath);
-            if (filePath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase))
-            {
-                stream = new GZipStream(stream, CompressionMode.Decompress);
-            }
-
-            using var reader = new StreamReader(stream);
-            string? line;
-            while ((line = await reader.ReadLineAsync(ct).ConfigureAwait(false)) != null)
-            {
-                if (string.IsNullOrWhiteSpace(line))
-                {
-                    continue;
-                }
-
-                if (!TryExtractTrade(line, symbol, out var ts, out var price, out var size, out var source, out var isAdjusted))
-                {
-                    continue;
-                }
-
-                if (fromBoundary is { } fromTs && ts < fromTs)
-                    continue;
-                if (toBoundary is { } toTs && ts >= toTs)
-                    continue;
-
-                var bucketStartTicks = ts.UtcTicks - (ts.UtcTicks % bucketTicks);
-                var bucketStart = new DateTimeOffset(bucketStartTicks, TimeSpan.Zero);
-
-                if (!bars.TryGetValue(bucketStart, out var accumulator))
-                {
-                    accumulator = new BarAccumulator(bucketStart);
-                    bars[bucketStart] = accumulator;
-                }
-
-                accumulator.Add(price, size, source, isAdjusted);
-            }
+            await scanner.ScanAsync(gzip ?? file, ct).ConfigureAwait(false);
         }
         finally
         {
-            stream?.Dispose();
+            if (!scanner.RequiresTradeProjection)
+                onRead(scanner.Minutes);
         }
-    }
-
-    private static bool TryExtractTrade(
-        string line,
-        string symbol,
-        out DateTimeOffset timestamp,
-        out decimal price,
-        out long size,
-        out string? source,
-        out bool? isAdjusted)
-    {
-        timestamp = default;
-        price = 0m;
-        size = 0L;
-        source = null;
-        isAdjusted = null;
-
-        try
-        {
-            using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
-
-            if (!IsTradeEvent(root))
-            {
-                return false;
-            }
-
-            if (!root.TryGetProperty("symbol", out var symbolEl) || symbolEl.ValueKind != JsonValueKind.String)
-            {
-                return false;
-            }
-
-            var lineSymbol = symbolEl.GetString();
-            if (lineSymbol is null || !string.Equals(lineSymbol, symbol, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (!root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object)
-            {
-                return false;
-            }
-
-            if (!payload.TryGetProperty("price", out var priceEl) || !TryReadDecimal(priceEl, out price) || price <= 0m)
-            {
-                return false;
-            }
-
-            if (!payload.TryGetProperty("size", out var sizeEl) || !TryReadInt64(sizeEl, out size) || size < 0)
-            {
-                return false;
-            }
-
-            source = ReadEventSource(root);
-            isAdjusted = ReadAdjustmentRegime(payload);
-
-            // Prefer payload timestamp (event time) if present; fall back to top-level timestamp.
-            if (payload.TryGetProperty("timestamp", out var payloadTs) && TryReadTimestamp(payloadTs, out timestamp))
-            {
-                return true;
-            }
-
-            if (root.TryGetProperty("timestamp", out var topTs) && TryReadTimestamp(topTs, out timestamp))
-            {
-                return true;
-            }
-
+        if (scanner.RequiresTradeProjection)
             return false;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
 
-    private static bool IsTradeEvent(JsonElement root)
-    {
-        if (root.TryGetProperty("type", out var typeEl))
+        // Keep the result only if the file did not change while it was read.
+        if (version is { } before && StoredFileVersion.TryRead(filePath) == (before with { Digest = null }))
         {
-            switch (typeEl.ValueKind)
+            if (projection is not null && before.Digest is { } hash)
             {
-                case JsonValueKind.Number:
-                    if (typeEl.TryGetInt32(out var typeNum) && typeNum == 3)
+                try
+                {
+                    file.Position = 0;
+                    if (await Sha256Digest.ComputeAsync(file, ct).ConfigureAwait(false) != hash)
                         return true;
-                    break;
-                case JsonValueKind.String:
-                    if (string.Equals(typeEl.GetString(), "Trade", StringComparison.OrdinalIgnoreCase))
-                        return true;
-                    break;
+                }
+                catch (IOException)
+                {
+                    return true;
+                }
+                await projection.SaveAsync(hash, scanner.Minutes, ct).ConfigureAwait(false);
             }
+            _minuteCache.Value.Add(filePath, symbol, before, scanner.Minutes);
+            if (_useArchive)
+                TradeMinuteArchive.Write(filePath, symbol, before, scanner.Minutes);
         }
+        return true;
+    }
 
-        if (root.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object)
+    private static void AddMinutes(
+        IReadOnlyList<TradeMinute> minutes,
+        SortedDictionary<DateTimeOffset, BarAccumulator> bars,
+        long bucketTicks,
+        DateTimeOffset? fromBoundary,
+        DateTimeOffset? toBoundary)
+    {
+        // Both boundaries are midnight and a bucket is a whole number of minutes, so a minute is never split.
+        var startedBars = new HashSet<DateTimeOffset>();
+        foreach (var minute in minutes)
         {
-            if (payload.TryGetProperty("kind", out var kindEl) && kindEl.ValueKind == JsonValueKind.String)
+            if (minute.Start < fromBoundary || minute.Start >= toBoundary)
+                continue;
+
+            var bucketStart = new DateTimeOffset(minute.Start.UtcTicks - (minute.Start.UtcTicks % bucketTicks), TimeSpan.Zero);
+            if (!bars.TryGetValue(bucketStart, out var accumulator))
             {
-                return string.Equals(kindEl.GetString(), "trade", StringComparison.OrdinalIgnoreCase);
+                accumulator = new BarAccumulator(bucketStart);
+                bars[bucketStart] = accumulator;
             }
-        }
 
-        return false;
-    }
-
-    /// <summary>
-    /// Reads the stored provenance label from the event envelope's top-level <c>source</c>
-    /// property. Missing, blank, and the at-rest <see cref="MarketDataSources.Unknown"/>
-    /// sentinel all collapse to <see langword="null"/>: the read model has exactly one
-    /// representation of "provenance unknown".
-    /// </summary>
-    private static string? ReadEventSource(JsonElement root)
-    {
-        if (!root.TryGetProperty("source", out var sourceEl) || sourceEl.ValueKind != JsonValueKind.String)
-        {
-            return null;
-        }
-
-        var source = sourceEl.GetString();
-        if (string.IsNullOrWhiteSpace(source) ||
-            string.Equals(source, MarketDataSources.Unknown, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        return source;
-    }
-
-    /// <summary>
-    /// Reads the price-adjustment regime declared by the stored payload's <c>isAdjusted</c>
-    /// property when one is present (<see cref="HistoricalBar.IsAdjusted"/> semantics: true =
-    /// split/dividend adjusted, false = raw exchange prices). Payloads that do not declare a
-    /// regime — including every plain trade print today — propagate the honest
-    /// <see langword="null"/> (unknown).
-    /// </summary>
-    private static bool? ReadAdjustmentRegime(JsonElement payload)
-    {
-        if (!payload.TryGetProperty("isAdjusted", out var adjustedEl))
-        {
-            return null;
-        }
-
-        return adjustedEl.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            _ => null
-        };
-    }
-
-    private static bool TryReadDecimal(JsonElement element, out decimal value)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Number:
-                return element.TryGetDecimal(out value);
-            case JsonValueKind.String:
-                return decimal.TryParse(element.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out value);
-            default:
-                value = 0m;
-                return false;
-        }
-    }
-
-    private static bool TryReadInt64(JsonElement element, out long value)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Number:
-                return element.TryGetInt64(out value);
-            case JsonValueKind.String:
-                return long.TryParse(element.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
-            default:
-                value = 0L;
-                return false;
+            if (startedBars.Add(bucketStart))
+                accumulator.StartFile();
+            accumulator.Add(minute);
         }
     }
 
@@ -556,12 +615,13 @@ public sealed class HistoricalDataQueryService
         private decimal _high;
         private decimal _low;
         private decimal _close;
-        private long _volume;
+        private decimal _volume;
+        private int _exactSizeTradeCount;
         private decimal _pxVolume;
         private int _tradeCount;
         private bool _initialized;
         private bool _hasUnattributedEvents;
-        private bool _adjustmentInitialized;
+        private int _closeOrdinal = -1;
         private bool? _isAdjusted;
 
         public BarAccumulator(DateTimeOffset start)
@@ -574,51 +634,42 @@ public sealed class HistoricalDataQueryService
         /// <summary>Distinct non-null provenance labels of the events folded into this bucket.</summary>
         public IReadOnlyCollection<string> Sources => _sources;
 
-        public void Add(decimal price, long size, string? source, bool? isAdjusted)
+        /// <summary>Trades of the next file follow every trade already folded in.</summary>
+        public void StartFile() => _closeOrdinal = -1;
+
+        /// <summary>Folds in the next minute of the current file, in the order of their first trades.</summary>
+        public void Add(TradeMinute minute)
         {
             if (!_initialized)
             {
-                _open = price;
-                _high = price;
-                _low = price;
+                _open = minute.Open;
+                _high = minute.High;
+                _low = minute.Low;
+                _isAdjusted = minute.IsAdjusted;
                 _initialized = true;
             }
             else
             {
-                if (price > _high)
-                    _high = price;
-                if (price < _low)
-                    _low = price;
+                _high = Math.Max(_high, minute.High);
+                _low = Math.Min(_low, minute.Low);
+                // Regime folding: the bucket keeps a regime only while every contributing event
+                // agrees on one; any disagreement or undeclared regime collapses to null (unknown).
+                if (_isAdjusted != minute.IsAdjusted)
+                    _isAdjusted = null;
             }
 
-            _close = price;
-            if (size > 0)
+            if (minute.LastOrdinal > _closeOrdinal)
             {
-                _volume += size;
-                _pxVolume += price * size;
-            }
-            _tradeCount++;
-
-            if (source is null)
-            {
-                _hasUnattributedEvents = true;
-            }
-            else
-            {
-                _sources.Add(source);
+                _close = minute.Close;
+                _closeOrdinal = minute.LastOrdinal;
             }
 
-            // Regime folding: the bucket keeps a regime only while every contributing event
-            // agrees on one; any disagreement or undeclared regime collapses to null (unknown).
-            if (!_adjustmentInitialized)
-            {
-                _isAdjusted = isAdjusted;
-                _adjustmentInitialized = true;
-            }
-            else if (_isAdjusted != isAdjusted)
-            {
-                _isAdjusted = null;
-            }
+            _volume += minute.Volume;
+            _exactSizeTradeCount += minute.ExactSizeTradeCount;
+            _pxVolume += minute.PriceVolume;
+            _tradeCount += minute.TradeCount;
+            _hasUnattributedEvents |= minute.HasUnattributedEvents;
+            _sources.UnionWith(minute.Sources);
         }
 
         public HistoricalBarPoint ToPoint()
@@ -630,13 +681,23 @@ public sealed class HistoricalDataQueryService
                 1 when !_hasUnattributedEvents => _sources.First(),
                 _ => HistoricalBarPoint.MixedSources
             };
-            return new HistoricalBarPoint(Start, _open, _high, _low, _close, _volume, vwap, _tradeCount, source, _isAdjusted);
+            return new HistoricalBarPoint(Start, _open, _high, _low, _close, _volume, vwap, _tradeCount, source, _isAdjusted,
+                ExactSizeTradeCount: _exactSizeTradeCount);
         }
     }
 
-    private List<string> FindDataFiles(HistoricalDataQuery query)
+    private static string LookupSymbol(string symbol, bool useEncodedSymbolPath)
     {
-        var files = FindDataFilesForSymbol(query.Symbol);
+        if (!useEncodedSymbolPath)
+            return symbol;
+        if (!JsonlStoragePolicy.IsMarketPair(symbol))
+            throw new ArgumentException("Invalid market pair.", nameof(symbol));
+        return JsonlStoragePolicy.SymbolPathSegment(symbol);
+    }
+
+    private List<string> FindDataFiles(HistoricalDataQuery query, List<string>? candidates = null)
+    {
+        var files = candidates ?? FindDataFilesForSymbol(LookupSymbol(query.Symbol, query.UseEncodedSymbolPath));
 
         // Filter by data type if specified
         if (!string.IsNullOrWhiteSpace(query.DataType))
@@ -668,8 +729,31 @@ public sealed class HistoricalDataQueryService
         return files.OrderBy(f => f).ToList();
     }
 
+    /// <summary>
+    /// Whether <paramref name="symbol"/> can be used as a single directory or file-name component.
+    /// A symbol is spliced into paths and search patterns under the data root, so path syntax
+    /// (separators, a drive or stream colon, <c>.</c> and <c>..</c>) and wildcards are refused.
+    /// Punctuation that is not path syntax, as in <c>BRK.B</c>, <c>ES=F</c> or <c>^VIX</c>, is allowed.
+    /// </summary>
+    public static bool IsSafeSymbolPathComponent(string? symbol)
+    {
+        if (string.IsNullOrWhiteSpace(symbol) || symbol.Length > 64 || symbol is "." or "..")
+            return false;
+
+        foreach (var ch in symbol)
+        {
+            if (char.IsControl(ch) || ch is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|')
+                return false;
+        }
+
+        return true;
+    }
+
     private List<string> FindDataFilesForSymbol(string symbol)
     {
+        if (!IsSafeSymbolPathComponent(symbol))
+            throw new ArgumentException("Symbol is not a valid historical data name.", nameof(symbol));
+
         var files = new List<string>();
 
         if (!Directory.Exists(_dataRoot))
@@ -695,15 +779,73 @@ public sealed class HistoricalDataQueryService
                 .Where(f => f.EndsWith(".jsonl") || f.EndsWith(".jsonl.gz")));
         }
 
-        return files.Distinct().ToList();
+        var distinct = files.Distinct().ToList();
+        foreach (var file in distinct)
+            RequireInsideDataRootWithoutLinks(file);
+        return distinct;
     }
 
-    private async Task<List<HistoricalDataRecord>> ReadDataFileAsync(
+    /// <summary>
+    /// Refuses a discovered file that resolves outside the data root or is reached through a
+    /// symbolic link below it. The configured root itself is trusted and may be a link.
+    /// </summary>
+    private void RequireInsideDataRootWithoutLinks(string file)
+    {
+        var root = Path.GetFullPath(_dataRoot);
+        var fullPath = Path.GetFullPath(file);
+        if (!IsInsideDataRoot(root, fullPath))
+            throw new UnauthorizedAccessException("Historical data file is outside the configured data root.");
+
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var trimmedRoot = Path.TrimEndingDirectorySeparator(root);
+        for (var current = fullPath;
+             current is not null && !string.Equals(Path.TrimEndingDirectorySeparator(current), trimmedRoot, comparison);
+             current = Path.GetDirectoryName(current))
+        {
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(current);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Retention or compression removed it after discovery. It is not a link to refuse;
+                // the per-file read reports the missing file without failing the whole request.
+                return;
+            }
+
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException("Historical data cannot be read through a symbolic link.");
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="fullPath"/> lies strictly below <paramref name="dataRoot"/>. Both are
+    /// full paths. A filesystem root such as <c>/</c> or <c>D:\\</c> keeps its trailing separator,
+    /// so the separator is appended only when the root does not already end with one.
+    /// </summary>
+    public static bool IsInsideDataRoot(string dataRoot, string fullPath)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var prefix = Path.EndsInDirectorySeparator(dataRoot) ? dataRoot : dataRoot + Path.DirectorySeparatorChar;
+        return fullPath.Length > prefix.Length && fullPath.StartsWith(prefix, comparison);
+    }
+
+    /// <summary>
+    /// Reads up to <paramref name="room"/> matching records after passing over <paramref name="skip"/> of
+    /// them, then looks for one more in this file to tell whether the page is the last. When the file fails
+    /// partway, the records before that point still count and are returned, so that an offset means the same
+    /// on every page.
+    /// </summary>
+    private async Task<(List<HistoricalDataRecord> Records, int Skipped, bool HasMore, Exception? Failure)> ReadDataFileAsync(
         string filePath,
         HistoricalDataQuery query,
+        int skip,
+        int room,
         CancellationToken ct)
     {
         var records = new List<HistoricalDataRecord>();
+        var skipped = 0;
         Stream? stream = null;
 
         try
@@ -717,29 +859,25 @@ public sealed class HistoricalDataQueryService
             using var reader = new StreamReader(stream);
             string? line;
             var lineNumber = 0;
-            var skipCount = query.Skip ?? 0;
-            var maxRecords = query.Limit ?? int.MaxValue;
 
-            while ((line = await reader.ReadLineAsync(ct)) != null && records.Count < maxRecords)
+            while ((line = await reader.ReadLineAsync(ct)) != null)
             {
                 lineNumber++;
 
                 if (string.IsNullOrWhiteSpace(line))
                     continue;
 
-                if (skipCount > 0)
-                {
-                    skipCount--;
-                    continue;
-                }
-
                 try
                 {
                     var record = ParseRecord(line, filePath, lineNumber);
-                    if (record != null && MatchesQuery(record, query))
-                    {
+                    if (record == null || !MatchesQuery(record, query))
+                        continue;
+                    if (skipped < skip)
+                        skipped++;
+                    else if (records.Count < room)
                         records.Add(record);
-                    }
+                    else
+                        return (records, skipped, true, null);
                 }
                 catch (JsonException)
                 {
@@ -747,12 +885,21 @@ public sealed class HistoricalDataQueryService
                 }
             }
         }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            if (records.Count < room || skipped < skip)
+                return (records, skipped, false, ex);
+
+            // The page is complete. There is more here that cannot be read, and the next page reports it.
+            _log.LogDebug(ex, "Could not read past a complete page in file {File}", filePath);
+            return (records, skipped, true, null);
+        }
         finally
         {
             stream?.Dispose();
         }
 
-        return records;
+        return (records, skipped, false, null);
     }
 
     private HistoricalDataRecord? ParseRecord(string line, string filePath, int lineNumber)
@@ -786,11 +933,21 @@ public sealed class HistoricalDataQueryService
             return timestamp;
         }
 
+        // Scheduled backfills used to store bare bars, dated only by session.
+        if (root.TryGetProperty("sessionDate", out var session) && session.ValueKind == JsonValueKind.String &&
+            DateOnly.TryParseExact(session.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        {
+            return new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        }
+
         return default;
     }
 
     private static string? ReadRecordSymbol(JsonElement root)
     {
+        if (root.TryGetProperty("canonicalSymbol", out var canonical) && canonical.ValueKind == JsonValueKind.String)
+            return canonical.GetString();
+
         if (root.TryGetProperty("symbol", out var sym) && sym.ValueKind == JsonValueKind.String)
         {
             return sym.GetString();
@@ -839,7 +996,7 @@ public sealed class HistoricalDataQueryService
             return kind.GetString();
         }
 
-        return null;
+        return root.TryGetProperty("sessionDate", out _) ? nameof(MarketEventType.HistoricalBar) : null;
     }
 
     private static bool MatchesQuery(HistoricalDataRecord record, HistoricalDataQuery query)
@@ -902,10 +1059,13 @@ public sealed class HistoricalDataQueryService
 
     private static bool IsLikelySymbolName(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 20)
-        {
+        if (string.IsNullOrWhiteSpace(value))
             return false;
-        }
+        if (JsonlStoragePolicy.IsMarketPair(value))
+            return true;
+        if (value.Length > 20)
+            return value.Length == 21 &&
+                SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, value, out _);
 
         foreach (var ch in value)
         {
@@ -929,7 +1089,11 @@ public sealed record HistoricalDataQuery(
     string? DataType = null,
     int? Skip = null,
     int? Limit = null
-);
+)
+{
+    /// <summary>Use the writer's encoded path for an explicitly validated asset pair.</summary>
+    public bool UseEncodedSymbolPath { get; init; }
+}
 
 /// <summary>
 /// Result of a historical data query.
@@ -945,7 +1109,14 @@ public sealed class HistoricalDataQueryResult
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
     public string? DataType { get; set; }
+    /// <summary>Records in this page, not in the whole range.</summary>
     public int TotalRecords { get; set; }
+    /// <summary>
+    /// More records may follow this page. Ask again with <c>Skip</c> raised by <see cref="TotalRecords"/>.
+    /// When the page became full at the end of a file, the files after it are not read, so the next page
+    /// can be empty. When false, no more follow.
+    /// </summary>
+    public bool HasMore { get; set; }
     public int FilesProcessed { get; set; }
     public int TotalFiles { get; set; }
     public long QueryTimeMs { get; set; }
@@ -990,7 +1161,11 @@ public sealed record HistoricalBarsQuery(
     DateOnly? To = null,
     string? DataType = null,
     int? MaxBars = null
-);
+)
+{
+    /// <summary>Locate a pair by its single encoded storage segment. Raw path syntax stays forbidden.</summary>
+    public bool UseEncodedSymbolPath { get; init; }
+}
 
 /// <summary>
 /// A single OHLCV bar.
@@ -1015,11 +1190,14 @@ public sealed record HistoricalBarPoint(
     decimal High,
     decimal Low,
     decimal Close,
-    long Volume,
+    decimal Volume,
     decimal Vwap,
     int TradeCount,
     string? Source = null,
-    bool? IsAdjusted = null
+    bool? IsAdjusted = null,
+    // Count only prints with explicit exact size evidence, including zero when all prints are legacy.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    int ExactSizeTradeCount = 0
 )
 {
     /// <summary>

@@ -112,6 +112,12 @@ public sealed class ExportResult
     public ExportQualitySummary? QualitySummary { get; set; }
 
     /// <summary>
+    /// Usage-rights assessment for the intended use; null when no intended use was requested.
+    /// </summary>
+    [JsonPropertyName("usageRights")]
+    public Meridian.Contracts.Export.ExportUsageRightsAssessment? UsageRights { get; set; }
+
+    /// <summary>
     /// Warnings encountered during export.
     /// </summary>
     [JsonPropertyName("warnings")]
@@ -175,6 +181,11 @@ public sealed class ExportedFile
 
     [JsonPropertyName("symbol")]
     public string? Symbol { get; set; }
+
+    // Combined partitions have a display label and a separate set of observed symbols.
+    internal string[]? MemberSymbols { get; init; }
+
+    internal IEnumerable<string> GetSymbols() => MemberSymbols ?? (Symbol is null ? [] : [Symbol]);
 
     [JsonPropertyName("eventType")]
     public string? EventType { get; set; }
@@ -271,6 +282,9 @@ public sealed class ExportPreviewResult
 
     [JsonPropertyName("sampleRecords")]
     public Dictionary<string, object?>[] SampleRecords { get; set; } = Array.Empty<Dictionary<string, object?>>();
+
+    [JsonPropertyName("usageRights")]
+    public Meridian.Contracts.Export.ExportUsageRightsAssessment? UsageRights { get; set; }
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }

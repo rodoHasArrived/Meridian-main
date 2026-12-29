@@ -93,7 +93,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         int port = 7497,
         int clientId = 1,
         bool enableAutoReconnect = true,
-        bool enableHeartbeat = true)
+        bool enableHeartbeat = true,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
     {
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _signal = new EReaderMonitorSignal();
@@ -112,10 +113,12 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
         _connectionSupervisor = new ProviderConnectionSupervisor(
             providerName: "Interactive Brokers",
-            maxReconnectAttempts: 10,
+            // TWS and Gateway restart daily and can stay down for hours, so the default has no limit.
+            maxReconnectAttempts: maxReconnectAttempts,
             retryBaseDelay: TimeSpan.FromSeconds(1),
             maxRetryDelay: TimeSpan.FromMinutes(2),
-            logger: _log);
+            logger: _log,
+            attemptsBeforeFailed: 10);
         _connectionSupervisor.StateChanged += OnConnectionSupervisorStateChanged;
     }
 
@@ -436,6 +439,13 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         if (_disposed || !_connectionSupervisor.MarkConnectionLost(error))
             return;
 
+        // The subscriptions are retained for replay, but nothing routes while the link is down,
+        // and each depth book is cleared rather than left frozen at its last levels where readers
+        // would take it for a live book. Replay re-registers the tickers and rebuilds the books.
+        _router.UnregisterAllStreamingTickers();
+        foreach (var subscription in _depthSubscriptions.Values)
+            _router.ResetDepthBook(subscription.Symbol);
+
         ConnectionLost?.Invoke(this, EventArgs.Empty);
 
         if (EnableAutoReconnect)
@@ -450,7 +460,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
                 CompleteConnectionTransactionAsync,
                 ct).ConfigureAwait(false);
 
-            if (reconnected)
+            // Lost again already: the reconnect of that loss reports the restoration.
+            if (reconnected && _connectionSupervisor.IsConnected)
             {
                 ConnectionRestored?.Invoke(this, EventArgs.Empty);
             }
@@ -509,6 +520,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     {
         var smartDepth = _depthTickerSmartDepthMap.TryRemove(tickerId, out var storedSmartDepth) && storedSmartDepth;
         _clientSocket.cancelMktDepth(tickerId, smartDepth);
+        _router.UnregisterDepthTicker(tickerId);
         _depthTickerMap.TryRemove(tickerId, out _);
         _depthSubscriptions.TryRemove(tickerId, out _);
         StreamingRequestSent?.Invoke(this, EventArgs.Empty);
@@ -536,6 +548,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     public void UnsubscribeTrades(int tickerId)
     {
         _clientSocket.cancelTickByTickData(tickerId);
+        _router.UnregisterTradeTicker(tickerId);
         _tradeTickerMap.TryRemove(tickerId, out _);
         _tradeSubscriptions.TryRemove(tickerId, out _);
         StreamingRequestSent?.Invoke(this, EventArgs.Empty);
@@ -580,6 +593,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     public void UnsubscribeQuotes(int tickerId)
     {
         _clientSocket.cancelMktData(tickerId);
+        _router.UnregisterQuoteTicker(tickerId);
         _quoteTickerMap.TryRemove(tickerId, out _);
         _quoteSubscriptions.TryRemove(tickerId, out _);
         StreamingRequestSent?.Invoke(this, EventArgs.Empty);
@@ -587,10 +601,17 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
     private Task ReplaySubscriptionsAsync(CancellationToken ct)
     {
+        // Start from no registrations so the router routes exactly the subscriptions re-sent
+        // below; a ticker with no retained subscription must not route after a (re)connect.
+        _router.UnregisterAllStreamingTickers();
+
         foreach (var (tickerId, subscription) in _depthSubscriptions.OrderBy(pair => pair.Key))
         {
             ct.ThrowIfCancellationRequested();
             _router.RegisterDepthTicker(tickerId, subscription.Symbol);
+            // TWS replays the full book from position 0; levels kept from before the drop would
+            // otherwise be duplicated alongside the replayed ones.
+            _router.ResetDepthBook(subscription.Symbol);
             SendDepthSubscription(
                 tickerId,
                 subscription.Contract,
@@ -718,7 +739,10 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
                 barSizeSetting,
                 whatToShow,
                 useRTH ? 1 : 0,
-                1, // formatDate: 1 = string format
+                // formatDate 2 = epoch seconds for intraday bars (daily bars stay "yyyyMMdd").
+                // Format 1 returns intraday times in the TWS login time zone, which the parser
+                // cannot know and used to read as UTC.
+                2,
                 false, // keepUpToDate
                 null); // chartOptions
 
@@ -774,7 +798,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         _clientSocket.reqAccountSummary(
             requestId,
             "All",
-            "NetLiquidation,TotalCashValue,BuyingPower,Currency");
+            "NetLiquidation,TotalCashValue,SettledCash,BuyingPower,InitMarginReq,MaintMarginReq,ExcessLiquidity,SMA,Currency");
     }
 
     public void CancelAccountSummary(int requestId)
@@ -811,7 +835,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         bool useRTH = true,
         CancellationToken ct = default)
     {
-        var endDateTime = DateTime.Now.ToString("yyyyMMdd-HH:mm:ss");
+        // The dash form is interpreted by IB as UTC, so the end time must be the UTC clock.
+        var endDateTime = DateTime.UtcNow.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture);
         return RequestHistoricalDataAsync(
             cfg,
             endDateTime,
@@ -1196,7 +1221,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     public void tickByTickAllLast(int reqId, int tickType, long time, double price, decimal size, TickAttribLast tickAttribLast, string exchange, string specialConditions)
     {
         RecordMessageReceived();
-        _router.OnTickByTickAllLast(reqId, tickType, time, price, (double)size, exchange, specialConditions);
+        _router.OnTickByTickAllLast(reqId, tickType, time, price, size, exchange, specialConditions);
         TickByTickReceived?.Invoke(this, (reqId, new ProviderTickByTickObservation(
             DateTimeOffset.FromUnixTimeSeconds(time), tickType == 1 ? "last" : "all-last",
             (decimal)price, size, Exchange: exchange, SpecialConditions: specialConditions)));
@@ -1232,7 +1257,10 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
     public void error(int id, long errorTime, int errorCode, string errorMsg, string advancedOrderRejectJson)
     {
-        RecordMessageReceived();
+        // The vendor client also reports a refused connect here. That is not a message from TWS, and
+        // counting it would make a dead feed look fresh on every reconnect attempt.
+        if (IsTransportConnected)
+            RecordMessageReceived();
 
         // Handle pacing violations
         if (IsPacingViolation(errorCode, errorMsg))
@@ -1711,7 +1739,10 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     {
         RecordMessageReceived();
 
-        var executedAt = DateTimeOffset.TryParse(execution.Time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed)
+        // IB's execution-time formats are not ones DateTimeOffset.TryParse accepts, so a generic
+        // parse always fell back to receipt time. Receipt time remains the fallback only for a
+        // zone-less local time, which cannot be placed on the timeline.
+        var executedAt = IBCanonicalPayloadMapper.TryParseExecutionTime(execution.Time, out var parsed)
             ? parsed
             : DateTimeOffset.UtcNow;
 
@@ -1821,7 +1852,9 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
             },
             Transmit = true,
             OrderRef = request.ClientOrderId ?? request.StrategyId ?? string.Empty,
-            OutsideRth = ParseBooleanMetadata(request.Metadata, "outside_rth")
+            OutsideRth = request.SessionIntent is { } sessionIntent
+                ? sessionIntent == OrderSessionIntent.ExtendedHours
+                : ParseBooleanMetadata(request.Metadata, "outside_rth")
         };
 
         if (request.LimitPrice is decimal limitPrice)

@@ -1,7 +1,9 @@
 using System.Net;
+using Meridian.Core.Diagnostics;
 using Meridian.Core.Exceptions;
 using Meridian.Core.Logging;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Http;
 using Meridian.Infrastructure.Resilience;
 using Serilog;
 
@@ -40,7 +42,7 @@ public sealed class HttpResponseHandler
         }
 
         var statusCode = (int)response.StatusCode;
-        var errorContent = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        var errorContent = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
 
         return statusCode switch
         {
@@ -133,6 +135,7 @@ public sealed class HttpResponseHandler
             return new HttpResponseResult(true, statusCode);
         }
 
+        errorContent = RuntimeDiagnosticRedactor.SanitizeText(errorContent);
         return (int)statusCode switch
         {
             403 => HandleForbidden(symbol, dataType, errorContent),

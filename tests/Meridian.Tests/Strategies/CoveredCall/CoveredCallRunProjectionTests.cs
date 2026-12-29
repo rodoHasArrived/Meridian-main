@@ -23,6 +23,20 @@ public sealed class CoveredCallRunProjectionTests
     };
 
     [Fact]
+    public void ToParams_PreservesExerciseAndCarryAndRejectsInvalidTrees()
+    {
+        var request = ValidRequest() with { DividendYield = 0.06, AmericanExerciseSteps = 128 };
+        var parameters = CoveredCallRunProjection.ToParams(request);
+        parameters.DividendYield.Should().Be(0.06);
+        parameters.AmericanExerciseSteps.Should().Be(128);
+        foreach (int steps in new[] { -1, 1, 2049 })
+        {
+            var invalid = () => CoveredCallRunProjection.ToParams(request with { AmericanExerciseSteps = steps });
+            invalid.Should().Throw<ArgumentException>();
+        }
+    }
+
+    [Fact]
     public void CreateEvidenceBackedRunEntry_NormalizesAndRetainsW6LineageBeforeExecution()
     {
         var request = ValidRequest() with

@@ -5,6 +5,7 @@
 | Status | Meaning |
 | --- | --- |
 | `planned` | Work is accepted into the roadmap but implementation is not actively underway. |
+| `paused` | Work was adopted or started and is deliberately stopped. The row names the event that restarts it in `resume_when`. Existing code, tests, evidence and decisions are kept, and breakage is still fixed; no new scope is built. |
 | `in_progress` | Work is active and should have an owner lane plus narrow validation guidance. |
 | `ready_for_acceptance` | Implementation evidence exists, but operator or governance acceptance is not complete. |
 | `accepted` | Acceptance evidence exists and is linked from the roadmap item. |
@@ -29,6 +30,7 @@ Legacy values `on_track`, `watch`, and `at_risk` are accepted during migration f
 | --- | --- |
 | `planned` | Planned |
 | `in_progress` | In progress |
+| `paused` | Paused; say what restarts it |
 | `ready_for_acceptance`, `accepted` | Verified for the stated scope; the recorded implementation and evidence posture decides, and the scope and unresolved limitations must be stated. Operator or governance acceptance is a separate fact, not a precondition for development verification. |
 | `done` | Verified; Released only when included in an identified supported release. |
 

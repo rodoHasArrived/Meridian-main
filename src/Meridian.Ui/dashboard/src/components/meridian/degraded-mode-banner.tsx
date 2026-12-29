@@ -1,4 +1,5 @@
-import { StatusBanner } from "@/components/ui/status-banner";
+import { useId, useState } from "react";
+import { buildDegradedModeNotices } from "@/lib/degraded-mode";
 import type { DegradedModeStatus } from "@/types";
 
 export interface DegradedModeBannerProps {
@@ -6,56 +7,46 @@ export interface DegradedModeBannerProps {
 }
 
 /**
- * Persistent red banner for degraded host postures: simulated market data and/or money-path
- * stores running without persistence. Driven by the backend /api/status payload, never by
- * client-side fixture state, so it reflects what the host is actually doing.
+ * Persistent red strip for degraded host postures: simulated market data and/or money-path stores
+ * running without persistence. The postures are always written out on one line; only their
+ * explanations open on demand. Driven by the backend /api/status payload, never by client-side
+ * fixture state, so it reflects what the host is actually doing.
  */
 export function DegradedModeBanner({ degradedMode }: DegradedModeBannerProps) {
-  if (!degradedMode) {
-    return null;
-  }
-
-  const notices: { key: string; title: string; detail: string }[] = [];
-
-  if (degradedMode.marketDataMode === "simulated") {
-    notices.push({
-      key: "simulated-market-data",
-      title: "SIMULATED MARKET DATA",
-      detail: degradedMode.marketDataDetail
-        ?? "The configured streaming source generates synthetic prices. Do not treat quotes, fills, or P&L as real."
-    });
-  }
-
-  if (degradedMode.persistenceMode !== "configured") {
-    const missing = degradedMode.missingPersistenceDomains;
-    notices.push({
-      key: "persistence",
-      title: `PERSISTENCE: ${degradedMode.persistenceMode.toUpperCase()}`,
-      detail: missing.length > 0
-        ? `Store domains without a database (data is lost on restart): ${missing.join(", ")}. `
-          + "Set MERIDIAN_DATABASE_URL to enable persistence."
-        : "No store domain has a database configured. Set MERIDIAN_DATABASE_URL to enable persistence."
-    });
-  }
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const notices = buildDegradedModeNotices(degradedMode);
 
   if (notices.length === 0) {
     return null;
   }
 
   return (
-    <section aria-label="Degraded mode warnings" className="border-b border-border bg-surface px-4 py-2">
-      <div className="flex flex-col gap-2">
+    <section aria-label="Degraded mode warnings" className="border-b border-l-[3px] border-b-border border-l-danger bg-danger/10 px-4 py-1 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {notices.map(notice => (
-          <StatusBanner
-            key={notice.key}
-            tone="danger"
-            role="alert"
-            title={notice.title}
-            detail={notice.detail}
-            data-testid={`degraded-mode-${notice.key}`}
-          />
+          <strong key={notice.key} role="alert" data-testid={`degraded-mode-${notice.key}`} className="font-semibold text-[var(--red-dim)]">
+            {notice.title}
+          </strong>
         ))}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={detailsId}
+          onClick={() => setOpen(current => !current)}
+          className="ml-auto min-h-6 rounded-[2px] px-2 text-xs font-medium text-foreground underline underline-offset-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--interaction-focus)]"
+        >
+          {open ? "Hide what this means" : "What this means"}
+        </button>
       </div>
+      <dl id={detailsId} hidden={!open} className="space-y-1 pb-1 pt-1 text-xs leading-5">
+        {notices.map(notice => (
+          <div key={notice.key}>
+            <dt className="font-semibold text-foreground">{notice.title}</dt>
+            <dd className="text-muted-foreground">{notice.detail}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }

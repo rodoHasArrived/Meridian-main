@@ -25,14 +25,20 @@ from dashboard_rendering import (
     write_canonical_json,
 )
 
+from dk1_signoff_evidence import RUN_ROOT, latest_dk1_signoff
+
 
 DATA_SOURCES = [
-    "docs/status/provider-validation-matrix.md",
+    "docs/reference/provider-validation-matrix.md",
     "docs/status/evidence/dk1-pilot-parity-runbook.md",
-    "docs/status/kernel-readiness-dashboard.md",
+    RUN_ROOT,
+    "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
+    "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
+    "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs",
     "artifacts/pilot-acceptance/latest/pilot-readiness.json",
     "scripts/dev/*dk1*",
     "tests/scripts/test_*dk1*",
+    "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
 ]
 
 PILOT_ACCEPTANCE_ARTIFACT = "artifacts/pilot-acceptance/latest/pilot-readiness.json"
@@ -87,10 +93,10 @@ CHECKS = [
         "id": "provider-matrix",
         "category": "Provider Evidence",
         "label": "Pilot provider matrix covers Alpaca, Robinhood, Yahoo, and Wave 1 status",
-        "paths": ["docs/status/provider-validation-matrix.md"],
+        "paths": ["docs/reference/provider-validation-matrix.md"],
         "terms": ["Alpaca", "Robinhood", "Yahoo", "Wave 1"],
         "weight": 2,
-        "remediation": "Refresh the provider validation matrix before claiming DK1 pilot readiness.",
+        "remediation": "Keep Wave 1 provider evidence requirements current in the reference matrix.",
     },
     {
         "id": "parity-runbook",
@@ -108,15 +114,9 @@ CHECKS = [
     {
         "id": "kernel-signoff",
         "category": "Operator Sign-off",
-        "label": "Kernel dashboard records signed packet-bound DK1 operator sign-off",
-        "paths": ["docs/status/kernel-readiness-dashboard.md"],
-        "terms": [
-            "operatorSignoff.status=signed",
-            "operatorSignoff.validForDk1Exit=true",
-            "ready-for-operator-review",
-        ],
+        "label": "Latest DK1 run has verified packet-bound operator sign-off",
         "weight": 3,
-        "remediation": "Update the kernel dashboard with the current signed, packet-bound DK1 evidence.",
+        "remediation": "Retain the latest run's Wave 1 summary, reviewed packet, and bound sign-off file.",
     },
     {
         "id": "automation-scripts",
@@ -146,16 +146,29 @@ CHECKS = [
         "category": "Trading Readiness",
         "label": "Pilot posture is consumed by the shared trading readiness lane",
         "paths": [
-            "docs/plans/paper-trading-cockpit-reliability-sprint.md",
+            "docs/status/evidence/dk1-pilot-parity-runbook.md",
+            "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
+            "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
             "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs",
         ],
         "terms": [
-            "/api/workstation/trading/readiness",
-            "ProviderTrustGate",
+            "UiApiRoutes.WorkstationTradingReadiness",
+            "Resolve<Dk1TrustGateReadinessService>",
+            "IsOperatorSignoffComplete",
+            "OperatorWorkItemKindDto.ProviderTrustGate",
             "operator sign-off",
         ],
         "weight": 2,
         "remediation": "Keep the DK1 trust-gate handoff wired into the shared trading readiness contract.",
+    },
+    {
+        "id": "readiness-handoff-procedure",
+        "category": "Trading Readiness",
+        "label": "DK1 runbook documents where operators inspect the trust gate",
+        "paths": ["docs/status/evidence/dk1-pilot-parity-runbook.md"],
+        "terms": ["/api/workstation/trading/readiness", "operator sign-off", "-PacketPath"],
+        "weight": 1,
+        "remediation": "Document the trading readiness endpoint and the packet-bound operator sign-off in the DK1 runbook.",
     },
 ]
 
@@ -170,7 +183,10 @@ def build_dashboard(root: Path) -> dict:
             "the trading readiness handoff, and local golden-path acceptance "
             "artifact remain present and synchronized."
         ),
-        checks=CHECKS,
+        checks=[
+            {**check, **latest_dk1_signoff(root)} if check["id"] == "kernel-signoff" else check
+            for check in CHECKS
+        ],
     )
     payload["pilot_acceptance_artifact"] = load_pilot_acceptance_artifact(root)
     apply_pilot_acceptance_artifact_consistency(payload)
@@ -574,12 +590,45 @@ def render_pilot_readiness_dashboard_markdown(payload: dict[str, Any]) -> str:
     )
 
 
+def verify_pilot_reports(root: Path) -> None:
+    """Check the Golden Path upload without regenerating missing or stale files."""
+    source = root / PILOT_ACCEPTANCE_ARTIFACT
+    summary = source.with_suffix(".md")
+    dashboard = source.with_name("pilot-readiness-dashboard.json")
+    markdown = dashboard.with_suffix(".md")
+    for path in (source, summary, dashboard, markdown):
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing, empty or non-regular pilot report: {path.name}")
+
+    artifact = load_pilot_acceptance_artifact(root)
+    if artifact["status"] != "loaded" or not artifact["all_stages_ready"]:
+        raise ValueError("Pilot evidence is unreadable, incomplete or inconsistent")
+    pack = artifact["key_evidence"]["report_pack_id"]
+    lines = summary.read_text(encoding="utf-8").splitlines()
+    if not pack or f"- Report pack: `{pack}`" not in lines:
+        raise ValueError("Pilot Markdown does not identify the harness report pack")
+
+    for gate in artifact["stage_gates"]:
+        claims = ", ".join(gate["wave_claims"])
+        prefix = f"| {gate['stage']} | {claims} | {gate['status']} |"
+        if not any(line.startswith(prefix) for line in lines):
+            raise ValueError(f"Pilot Markdown lacks the expected {gate['stage']} stage row")
+
+    canonical = load_canonical_json(dashboard)
+    if not isinstance(canonical, dict) or canonical.get("pilot_acceptance_artifact") != artifact:
+        raise ValueError("Dashboard JSON does not match the pilot harness evidence")
+    if markdown.read_text(encoding="utf-8") != render_pilot_readiness_dashboard_markdown(canonical):
+        raise ValueError("Dashboard Markdown does not match its canonical JSON")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate the DK1 pilot readiness dashboard.")
     parser.add_argument("--output", "-o", type=Path, help="Markdown output path.")
     parser.add_argument("--json-output", "-j", type=Path, help="JSON output path.")
     parser.add_argument("--root", "-r", type=Path, default=Path("."), help="Repository root.")
     parser.add_argument("--summary", "-s", action="store_true", help="Print a CLI summary.")
+    parser.add_argument("--verify-pilot-reports", action="store_true",
+                        help="Verify existing Golden Path reports without writing outputs.")
     return parser
 
 
@@ -589,6 +638,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not root.is_dir():
         print(f"Error: root directory does not exist: {root}", file=sys.stderr)
         return 1
+    if args.verify_pilot_reports:
+        if args.output or args.json_output or args.summary:
+            print("Verification cannot be combined with generation options.", file=sys.stderr)
+            return 1
+        try:
+            verify_pilot_reports(root)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+            print(f"Pilot report verification failed: {error}", file=sys.stderr)
+            return 1
+        return 0
     if args.output and not args.json_output:
         print(
             "Error: --output requires --json-output so markdown is rendered from canonical JSON.",

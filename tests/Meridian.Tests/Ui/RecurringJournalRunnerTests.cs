@@ -6,8 +6,8 @@ using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
 using Npgsql;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -28,6 +28,20 @@ public sealed class RecurringJournalRunnerTests : IDisposable
     private static readonly RecurringJournalScope Scope = new(Fund, Book, Entity, "USD", Tenant, Company);
     private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-recurring-runner-" + Guid.NewGuid().ToString("N"));
     private string StateDirectory => Path.Combine(_root, "recurring");
+
+    [Fact]
+    public async Task RunDue_ExactScheduleAndVersionFilter_DoesNotRunAnotherScheduleOrStaleDefinition()
+    {
+        await SeedAsync();
+        var fixture = await CreateFixtureAsync();
+        (await fixture.Runner.RunDueAsync(Now, Tenant, Company, true, scheduleId: "other", exactScope: Scope)).Should().BeEmpty();
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().BeEmpty();
+        await Assert.ThrowsAsync<RecurringJournalDefinitionChangedException>(() => fixture.Runner.RunDueAsync(
+            Now, Tenant, Company, true, scheduleId: ScheduleId, exactScope: Scope, expectedScheduleVersion: 99));
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().BeEmpty();
+        await fixture.Runner.RunDueAsync(Now, Tenant, Company, true, scheduleId: ScheduleId, exactScope: Scope, expectedScheduleVersion: 1);
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle();
+    }
 
     [Fact]
     public async Task RunDue_RestartAfterClaim_RecoversOneDraftWithExactDefinitionsAndEvidence()
@@ -468,15 +482,15 @@ public sealed class RecurringJournalRunnerTests : IDisposable
         var audit = new FileAccountingConfigurationStore(Path.Combine(_root, "audit.json"));
         var configurationService = new AccountingConfigurationService(configuration, audit);
         var drafts = new FileManualJournalEntryDraftStore(Path.Combine(_root, "drafts.json"));
-        var ledger = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        ledger.Setup(value => value.GetPeriodAsync(Guid.Parse(Period), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerAccountingPeriod(Guid.Parse(Period), Book, 2026, 7, "July 2026",
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetPeriodAsync(Guid.Parse(Period), Arg.Any<CancellationToken>())
+            .Returns(new LedgerAccountingPeriod(Guid.Parse(Period), Book, 2026, 7, "July 2026",
                 Date, Date.AddMonths(1).AddDays(-1), "Open", Now, null, 1));
         if (includeCorrectionPeriod)
-            ledger.Setup(value => value.GetPeriodAsync(Guid.Parse(CorrectionPeriod), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new LedgerAccountingPeriod(Guid.Parse(CorrectionPeriod), Book, 2026, 8, "August 2026",
+            ledger.GetPeriodAsync(Guid.Parse(CorrectionPeriod), Arg.Any<CancellationToken>())
+                .Returns(new LedgerAccountingPeriod(Guid.Parse(CorrectionPeriod), Book, 2026, 8, "August 2026",
                     Date.AddMonths(1), Date.AddMonths(2).AddDays(-1), "Open", Now, null, 1));
-        var workbench = new ManualJournalEntryWorkbenchService(drafts, configurationService, audit, journalStore: ledger.Object,
+        var workbench = new ManualJournalEntryWorkbenchService(drafts, configurationService, audit, journalStore: ledger,
             recurringStore: store ?? new FileRecurringJournalStore(StateDirectory));
         var intake = new AutomatedJournalDraftIntakeService(workbench, drafts, configurationService);
         return new(new RecurringJournalRunner(store ?? new FileRecurringJournalStore(StateDirectory), intake, drafts,

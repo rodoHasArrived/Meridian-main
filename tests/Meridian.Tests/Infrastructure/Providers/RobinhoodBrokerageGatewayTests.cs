@@ -2,10 +2,12 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Integrity;
 using Meridian.Execution;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Infrastructure.Adapters.Robinhood;
+using Meridian.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -38,7 +40,10 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
         return new RobinhoodBrokerageGateway(
             new StubHttpClientFactory(handler),
             NullLogger<RobinhoodBrokerageGateway>.Instance,
-            accessToken: accessToken);
+            accessToken: accessToken,
+            // These tests assert exact request sequences; the background poll is covered by
+            // RobinhoodBrokerageGatewayPollingTests.
+            pollOptions: RobinhoodOrderPollOptions.Disabled);
     }
 
     private static StringContent BuildAccountResponse() =>
@@ -269,36 +274,69 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
         await sut.DisposeAsync();
     }
 
-    [Fact]
-    public async Task SubmitOrderAsync_ServerError_ReturnsRejectedReport()
+    // This used to expect a rejected report for a 500. A server error can follow an accepted order,
+    // so reporting it as a rejection released the order's exposure and let a retry route it twice.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.RequestTimeout, false)]
+    [InlineData(HttpStatusCode.RequestTimeout, true)]
+    [InlineData(HttpStatusCode.Conflict, false)]
+    [InlineData(HttpStatusCode.Conflict, true)]
+    public async Task SubmitOrderAsync_AmbiguousResponse_IsRaisedAsUncertain(HttpStatusCode status, bool option)
     {
-        var responses = new Queue<HttpResponseMessage>(new[]
-        {
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildAccountResponse() },
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildInstrumentListResponse() },
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildAccountResponse() },
-            new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("error") },
-        });
-        var sut = CreateSut(new SequentialStubHandler(responses));
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await sut.ConnectAsync(cts.Token);
+        var handler = SubmissionHandler(status);
+        await using var sut = CreateSut(handler);
+        await sut.ConnectAsync();
 
-        var request = new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = OrderType.Market,
-            Quantity = 1m,
-            TimeInForce = TimeInForce.Day,
-        };
+        var act = () => sut.SubmitOrderAsync(SubmissionRequest(option));
 
-        var report = await sut.SubmitOrderAsync(request, cts.Token);
+        var error = (await act.Should().ThrowAsync<HttpRequestException>().WithMessage("*uncertain*")).Which;
+        error.StatusCode.Should().Be(status);
+        handler.Requests.Should().ContainSingle(request => request.Method == HttpMethod.Post);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    public async Task SubmitOrderAsync_DefiniteRefusal_ReturnsRejectedReport(HttpStatusCode status, bool option)
+    {
+        await using var sut = CreateSut(SubmissionHandler(status));
+        await sut.ConnectAsync();
+
+        var report = await sut.SubmitOrderAsync(SubmissionRequest(option));
 
         report.ReportType.Should().Be(ExecutionReportType.Rejected);
         report.OrderStatus.Should().Be(OrderStatus.Rejected);
-
-        await sut.DisposeAsync();
     }
+
+    private static RecordingHttpHandler SubmissionHandler(HttpStatusCode submitStatus) => new((request, _) =>
+        Task.FromResult(request.RequestUri?.AbsolutePath switch
+        {
+            "/accounts/" => new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildAccountResponse() },
+            "/instruments/" => new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildInstrumentListResponse() },
+            "/options/instruments/opt-close/" => new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildOptionInstrumentResponse() },
+            "/orders/" or "/options/orders/" when request.Method == HttpMethod.Post =>
+                new HttpResponseMessage(submitStatus) { Content = new StringContent("error") },
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("unexpected") }
+        }));
+
+    private static OrderRequest SubmissionRequest(bool option) => new()
+    {
+        Symbol = "AAPL",
+        Side = OrderSide.Sell,
+        Type = OrderType.Market,
+        Quantity = 1m,
+        TimeInForce = TimeInForce.Day,
+        Metadata = option ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["asset_class"] = "option",
+            ["option_instrument_url"] = "https://api.robinhood.com/options/instruments/opt-close/",
+            ["position_effect"] = "close"
+        } : null
+    };
 
     [Fact]
     public async Task SubmitOrderAsync_WithOptionMetadata_RoutesThroughOptionsOrdersEndpoint()
@@ -465,6 +503,30 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
 
         report.OrderStatus.Should().Be(OrderStatus.PendingCancel);
         report.ReportType.Should().Be(ExecutionReportType.CancelRejected);
+    }
+
+    [Fact]
+    public async Task CancelOrderAsync_FetchFailures_LogSafeDiagnosticsWithoutChangingOrderIdentity()
+    {
+        const string orderId = "client-order\r\nFORGED";
+        const string privateFailure = "private broker response\r\nFORGED-ERROR";
+        var handler = new RecordingHttpHandler((request, _) =>
+            request.RequestUri!.AbsolutePath == "/accounts/"
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildAccountResponse() })
+                : throw new HttpRequestException(privateFailure));
+        var logger = new RecordingLogger<RobinhoodBrokerageGateway>();
+        await using var sut = new RobinhoodBrokerageGateway(new StubHttpClientFactory(handler), logger, accessToken: "test-token");
+        await sut.ConnectAsync();
+
+        var report = await sut.CancelOrderAsync(orderId);
+
+        report.OrderId.Should().Be(orderId);
+        report.ReportType.Should().Be(ExecutionReportType.CancelRejected);
+        logger.Entries.Should().Contain(entry => entry.Message.Contains(Sha256Digest.ComputeUtf8(orderId), StringComparison.Ordinal));
+        logger.Entries.Should().OnlyContain(entry => entry.Exception == null
+            && !entry.Message.Contains("FORGED", StringComparison.Ordinal)
+            && !entry.Message.Contains(privateFailure, StringComparison.Ordinal)
+            && !entry.Message.Contains('\r') && !entry.Message.Contains('\n'));
     }
 
     [Fact]
@@ -1020,8 +1082,11 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
         try
         {
             var path = Path.Combine(directory, "orders.json");
-            // The pending report persisted only the replacement's client reference.
-            new FileBrokerageOrderRecoveryStore(path, "robinhood").Save(new RetainedBrokerageOrder(original, "order-1", true)
+            // The pending report persisted only the replacement's client reference. The gateway
+            // reports its verified account as the journal scope, so the retained store carries it.
+            var retained = new FileBrokerageOrderRecoveryStore(path, "robinhood");
+            retained.BindScope("live:TEST123");
+            retained.Save(new RetainedBrokerageOrder(original, "order-1", true)
             {
                 PendingAmendment = new PendingOrderAmendment(original, original with { Quantity = 12m }, "order-1")
                 { CandidateClientOrderId = pending.CandidateClientOrderId }
@@ -1437,6 +1502,94 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
         positions.Should().ContainSingle();
         positions[0].Symbol.Should().Be("https://attacker.example/instruments/AAPL/");
         handler.Requests.Should().NotContain(r => r.Url.Contains("attacker.example", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task GetAccountInfoAsync_EmptyAccountList_FailsInsteadOfInventingAnAccount()
+    {
+        var sut = CreateSut(new StubHttpHandler(HttpStatusCode.OK, BuildJson(new { results = Array.Empty<object>() })));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var read = () => sut.GetAccountInfoAsync(cts.Token);
+
+        await read.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no brokerage account*");
+    }
+
+    [Fact]
+    public async Task GetPositionsAsync_OptionsRequestFails_FailsInsteadOfReturningEquitiesOnly()
+    {
+        var handler = new RecordingHttpHandler((request, _) => Task.FromResult(request.RequestUri?.AbsolutePath switch
+        {
+            "/positions/" => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = BuildJson(new { results = Array.Empty<object>() })
+            },
+            "/options/positions/" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent("down")
+            },
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("unexpected") }
+        }));
+        var sut = CreateSut(handler);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var read = () => sut.GetPositionsAsync(cts.Token);
+
+        await read.Should().ThrowAsync<HttpRequestException>().WithMessage("*incomplete*");
+    }
+
+    [Fact]
+    public async Task GetPositionsAsync_EquityRequestFails_FailsAndStillConsumesTheInFlightOptionsRequest()
+    {
+        var optionsRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new RecordingHttpHandler((request, _) =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/options/positions/")
+            {
+                optionsRequested.TrySetResult();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = BuildJson(new { results = Array.Empty<object>() })
+                });
+            }
+
+            return Task.FromResult(request.RequestUri?.AbsolutePath == "/positions/"
+                ? new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("down") }
+                : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("unexpected") });
+        });
+        var sut = CreateSut(handler);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var read = () => sut.GetPositionsAsync(cts.Token);
+
+        await read.Should().ThrowAsync<HttpRequestException>();
+        await optionsRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task GetPositionsAsync_NoEquityResults_StillReturnsOptionPositions()
+    {
+        var handler = new RecordingHttpHandler((request, _) => Task.FromResult(request.RequestUri?.AbsolutePath switch
+        {
+            "/positions/" => new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildJson(new { }) },
+            "/options/positions/" => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = BuildJson(new
+                {
+                    results = new[]
+                    {
+                        new { chain_symbol = "SPY", quantity = "2", average_price = "1.50", type = "call" }
+                    }
+                })
+            },
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("unexpected") }
+        }));
+        var sut = CreateSut(handler);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var positions = await sut.GetPositionsAsync(cts.Token);
+
+        positions.Should().ContainSingle(position => position.AssetClass == "option" && position.Symbol == "SPY");
     }
 
     // ── CheckHealthAsync ──────────────────────────────────────────────────

@@ -5,6 +5,7 @@ using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Services;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -47,6 +48,27 @@ public sealed class StatementReconciliationReportFetchIngestionAuthorityTests : 
                 command.AccountingScope));
     }
 
+    [Theory]
+    [InlineData(StatementReconciliationIntakeAuthority.AccountingPeriodClosedCode)]
+    [InlineData("STATEMENT_ACCOUNT_NOT_AUTHORIZED")]
+    [InlineData(null)]
+    public async Task IsPeriodClosedAsync_AnswersOnlyFromTheClosedPeriodRefusal(string? refusal)
+    {
+        var intake = Substitute.For<IStatementReconciliationIntakeAuthority>();
+        intake.ResolveAccountingScopeAsync(Arg.Any<StatementReconciliationIntakeScopeRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ => refusal is null
+                ? Task.FromResult(BuildExactScope())
+                : Task.FromException<StatementAccountingScope>(new StatementReconciliationIntakeAuthorityException(refusal, "Refused.")));
+        var adapter = new StatementReconciliationReportFetchIngestionAuthority(
+            BuildWorkflow(new RecordingImportService(BuildImportResult()), intake), intake);
+        var ask = () => adapter.IsPeriodClosedAsync(BuildCommand(BuildExactScope()).ToAuthorizationCommand());
+
+        if (refusal == "STATEMENT_ACCOUNT_NOT_AUTHORIZED")
+            await ask.Should().ThrowAsync<StatementReconciliationIntakeAuthorityException>("an unproved account is not evidence of a closed period");
+        else
+            (await ask()).Should().Be(refusal is not null);
+    }
+
     [Fact]
     public async Task IngestAsync_ScheduledStatementWithExactPersistedScope_ReturnsRetainedWorkflowAuthority()
     {
@@ -83,6 +105,20 @@ public sealed class StatementReconciliationReportFetchIngestionAuthorityTests : 
         retained!.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.Completed);
         retained.OperationsWorkflowId.Should().Be(operationsWorkflowId);
         retained.AccountingScope.Should().BeEquivalentTo(ToDto(exactScope));
+    }
+
+    [Fact]
+    public async Task IngestAsync_SecurityMasterOutage_KeepsItsOwnExceptionSoTheOperatorSeesTheReason()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var exactScope = BuildExactScope();
+        var imports = new RecordingImportService(BuildImportResult()) { Failure = new StatementSecurityMasterUnavailableException() };
+        var intake = new RecordingIntakeAuthority(exactScope, Guid.Parse("8cb409f1-01bd-4ad4-bbbd-7917fe0670de"));
+        var adapter = new StatementReconciliationReportFetchIngestionAuthority(BuildWorkflow(imports, intake), intake);
+
+        Func<Task> ingest = () => adapter.IngestAsync(BuildCommand(exactScope), timeout.Token);
+
+        await ingest.Should().ThrowAsync<StatementSecurityMasterUnavailableException>();
     }
 
     [Fact]
@@ -174,6 +210,7 @@ public sealed class StatementReconciliationReportFetchIngestionAuthorityTests : 
     {
         public int CommitCount { get; private set; }
         public StatementImportCommitRequest? LastRequest { get; private set; }
+        public Exception? Failure { get; init; }
 
         public Task<StatementImportCommitResultDto> CommitAsync(
             StatementImportCommitRequest request,
@@ -182,7 +219,7 @@ public sealed class StatementReconciliationReportFetchIngestionAuthorityTests : 
             ct.ThrowIfCancellationRequested();
             CommitCount++;
             LastRequest = request;
-            return Task.FromResult(result);
+            return Failure is null ? Task.FromResult(result) : Task.FromException<StatementImportCommitResultDto>(Failure);
         }
 
         public Task<StatementImportValidationResult> ValidateAsync(

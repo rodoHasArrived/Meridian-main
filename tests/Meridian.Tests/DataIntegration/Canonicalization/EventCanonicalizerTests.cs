@@ -44,7 +44,7 @@ public sealed class EventCanonicalizerTests
             "version": 1,
             "mappings": {
                 "ALPACA": { "V": "XNAS", "P": "ARCX", "N": "XNYS" },
-                "POLYGON": { "4": "XNAS", "1": "XNYS", "3": "ARCX" },
+                "POLYGON": { "12": "XNAS", "10": "XNYS", "11": "ARCX" },
                 "IB": { "ISLAND": "XNAS", "NYSE": "XNYS", "SMART": null }
             }
         }
@@ -130,7 +130,7 @@ public sealed class EventCanonicalizerTests
     [Fact]
     public void Canonicalize_MapsPolygonNumericVenueToMic()
     {
-        var raw = CreateTradeEvent("AAPL", "POLYGON", venue: "4");
+        var raw = CreateTradeEvent("AAPL", "POLYGON", venue: "12");
 
         var result = _canonicalizer.Canonicalize(raw);
 
@@ -333,7 +333,7 @@ public sealed class EventCanonicalizerTests
     public void Canonicalize_DifferentProviders_SameCanonicalSymbol()
     {
         var alpacaEvent = CreateTradeEvent("AAPL", "ALPACA", venue: "V");
-        var polygonEvent = CreateTradeEvent("AAPL", "POLYGON", venue: "4");
+        var polygonEvent = CreateTradeEvent("AAPL", "POLYGON", venue: "12");
 
         var canonAlpaca = _canonicalizer.Canonicalize(alpacaEvent);
         var canonPolygon = _canonicalizer.Canonicalize(polygonEvent);

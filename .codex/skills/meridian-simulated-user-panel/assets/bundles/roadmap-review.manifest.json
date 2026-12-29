@@ -3,13 +3,13 @@
   "mode": "design_partner",
   "artifact_type": "roadmap-review",
   "artifact_paths": [
-    "docs/plans/example-roadmap-item.md",
+    "docs/product/plans/example-roadmap-item.md",
     "docs/roadmap/data/roadmap-items.yml",
     "docs/roadmap/generated/ROADMAP_SUMMARY.md"
   ],
   "artifact_evidence": [
     {
-      "path": "docs/plans/example-roadmap-item.md",
+      "path": "docs/product/plans/example-roadmap-item.md",
       "kind": "roadmap",
       "status": "supplied"
     },

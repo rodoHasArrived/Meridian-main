@@ -160,9 +160,11 @@ public sealed class BrokerOrderSweepTests
     }
 
     [Fact]
-    public async Task CancelResidualOrder_LegacyGatewayReceivesBrokerValueAndPreservesRefusalOrException()
+    public async Task CancelResidualOrder_LegacyGatewayReceivesBrokerValueAndKeepsExceptionsOutOfReceipts()
     {
         var gateway = Substitute.For<IBrokerageGateway>();
+        var transportFailure = new IOException("Private transport detail.");
+        var logger = new RecordingLogger<BrokerOrderSweep>();
         gateway.CancelOrderAsync("broker-id", Arg.Any<CancellationToken>()).Returns(
             Task.FromResult(Cancelled("broker-id") with
             {
@@ -170,15 +172,20 @@ public sealed class BrokerOrderSweepTests
                 ReportType = ExecutionReportType.CancelRejected,
                 RejectReason = "Cancellation is still pending."
             }),
-            Task.FromException<ExecutionReport>(new IOException("Cancellation transport failed.")));
-        var sweep = CreateSweep(gateway);
+            Task.FromException<ExecutionReport>(transportFailure));
+        var sweep = new BrokerOrderSweep(gateway, new OrderBrokerIdentityIndex(),
+            new OrderExecutionAudit(null, () => gateway.GatewayId, NullLogger.Instance), logger);
         var order = Broker("broker-id", "client-id");
 
         var refused = await sweep.CancelResidualOrderAsync(order, CancellationToken.None);
         var failed = await sweep.CancelResidualOrderAsync(order, CancellationToken.None);
 
         Assert.Equal(new KillSwitchSweepFailure("broker-id", "AAPL", "Cancellation is still pending."), refused);
-        Assert.Equal(new KillSwitchSweepFailure("broker-id", "AAPL", "Cancellation transport failed."), failed);
+        Assert.Equal(new KillSwitchSweepFailure("broker-id", "AAPL",
+            "Cancellation could not be confirmed. Check the order and any fills at the broker before retrying."), failed);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.LogLevel);
+        Assert.Same(transportFailure, entry.Exception);
         await gateway.Received(2).CancelOrderAsync("broker-id", CancellationToken.None);
         await gateway.DidNotReceive().CancelOrderAsync("client-id", Arg.Any<CancellationToken>());
     }

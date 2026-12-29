@@ -2,6 +2,10 @@ using FluentAssertions;
 using Meridian.Application.Reconciliation;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Integrations;
+using Meridian.Contracts.Tenancy;
+using Meridian.Storage.FundAccounts;
+using Meridian.Storage.Ledger;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.PortfolioRecords.Accounts;
@@ -21,6 +25,174 @@ namespace Meridian.Tests.Reconciliation;
 public sealed class RetainedInternalReconciliationPopulationProviderTests
 {
     private static readonly Guid AccountId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    [Fact]
+    public async Task ForeignBankCurrencyStillUsesExactBookOwnerAndPublicationWithoutReadingMismatchedPositions()
+    {
+        var fund = Guid.NewGuid();
+        var entity = Guid.NewGuid();
+        var bookId = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var receipt = Guid.NewGuid();
+        var context = Context(AccountId.ToString("D")) with
+        {
+            AccountingScope = new(fund.ToString("D"), bookId, periodId, new(2026, 5, 31)),
+            SourceFileHash = new string('d', 64),
+            ExpectedBankStatementReceiptId = receipt
+        };
+        var account = Account("EXT-1", "run-1") with
+        {
+            FundId = fund,
+            EntityId = entity,
+            AccountType = AccountTypeDto.Bank,
+            BaseCurrency = "EUR"
+        };
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(AccountId, Arg.Any<CancellationToken>()).Returns(account);
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetLedgerBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(bookId,
+            fund.ToString("D"), fund, FundStructureNodeKindDto.Fund, "Book", "USD", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        ledger.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(periodId,
+            bookId, 2026, 5, "May", new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), "Open", DateTimeOffset.UnixEpoch, null, 0));
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(fund.ToString("D"), Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(fund.ToString("D"), "tenant-a", "company-a"));
+        var snapshots = Substitute.For<IPositionSnapshotStore>();
+        var bank = Substitute.For<IBankReconciliationStore>();
+        var evidence = new StatementBankActivity(AccountId, "EUR", context.SourceFileHash, receipt,
+            Guid.NewGuid(), 1, context.StatementPeriodEnd, true, false, [], []);
+        bank.ReadBankActivityAsync(StatementAccountScope.From(account, "tenant-a", "company-a"),
+            context.SourceFileHash, context.StatementPeriodStart, context.StatementPeriodEnd, receipt, Arg.Any<CancellationToken>())
+            .Returns(evidence);
+        var resolutions = 0;
+        var provider = new RetainedInternalReconciliationPopulationProvider(accounts, snapshots,
+            ledgerStore: ledger, tenancy: tenancy, bankStoreResolver: () =>
+            {
+                resolutions++;
+                return bank;
+            });
+        var resolved = await provider.GetPopulationsAsync(context);
+        resolved.BankActivity.Should().BeSameAs(evidence);
+        resolved.BookBaseCurrency.Should().Be("USD", "the ledger book's base currency, not the account's EUR");
+        snapshots.ReceivedCalls().Should().BeEmpty();
+        bank.ClearReceivedCalls();
+        (await provider.GetPopulationsAsync(context with
+        {
+            AccountingScope = context.AccountingScope with { AccountingPeriodId = Guid.NewGuid() }
+        })).BankActivity.Should().BeNull();
+        bank.ReceivedCalls().Should().BeEmpty();
+        resolutions.Should().Be(1, "an unauthorized book must not even resolve the bank reader");
+
+        var unavailable = new RetainedInternalReconciliationPopulationProvider(accounts, snapshots,
+            ledgerStore: ledger, tenancy: tenancy, bankStoreResolver: () => null);
+        var read = () => unavailable.GetPopulationsAsync(context);
+        await read.Should().ThrowAsync<InvalidDataException>().WithMessage("*Bank evidence*");
+        (await unavailable.GetPopulationsAsync(context with { ExpectedBankStatementReceiptId = null }))
+            .BankActivity.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GovernedStatement_UsesExactOwnerHistoryAndNeverLegacyFallback()
+    {
+        var fund = Guid.NewGuid();
+        var entity = Guid.NewGuid();
+        var bookId = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var context = Context(AccountId.ToString("D")) with
+        {
+            AccountingScope = new StatementAccountingScope(fund.ToString("D"), bookId, periodId, new DateOnly(2026, 5, 31))
+        };
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(AccountId, Arg.Any<CancellationToken>())
+            .Returns(Account("FUND-1", "run-1") with { FundId = fund, EntityId = entity });
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetLedgerBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(bookId,
+            fund.ToString("D"), fund, FundStructureNodeKindDto.Fund, "Book", "USD", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        ledger.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(periodId,
+            bookId, 2026, 5, "May", new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), "Open", DateTimeOffset.UnixEpoch, null, 0));
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(fund.ToString("D"), Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(fund.ToString("D"), "tenant-a", "company-a"));
+        var owner = new PositionSnapshotOwnerScope("tenant-a", "company-a", fund.ToString("D"), bookId, entity.ToString("D"));
+        var snapshots = Substitute.For<IPositionSnapshotStore>();
+        snapshots.GetSnapshotHistoryAsync("run-1", AccountId.ToString("D"), owner,
+            Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ => AsyncStream(Snapshot(new DateTimeOffset(2026, 5, 31, 16, 0, 0, TimeSpan.Zero),
+                new PositionRecord("SPY", 12m, 500m, 0m, 0m)) with
+            {
+                TenantId = owner.TenantId,
+                CompanyId = owner.CompanyId,
+                FundProfileId = owner.FundProfileId,
+                LedgerBookId = bookId,
+                EntityId = owner.EntityId
+            }));
+        var provider = new RetainedInternalReconciliationPopulationProvider(accounts, snapshots,
+            ledgerStore: ledger, tenancy: tenancy);
+
+        var result = await provider.GetPopulationsAsync(context);
+
+        result.Positions.Should().ContainSingle().Which.Quantity.Should().Be(12m);
+        snapshots.DidNotReceive().GetSnapshotHistoryAsync(Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AccountOwnedBook_ResolvesNamedProfileWithoutRequiringFundSpecialization()
+    {
+        var entity = Guid.NewGuid();
+        var bookId = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(AccountId, Arg.Any<CancellationToken>())
+            .Returns(Account("ACCOUNT", "run-1") with { EntityId = entity });
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetLedgerBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(bookId,
+            "named-profile", AccountId, FundStructureNodeKindDto.Account, "Account book", "USD", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        ledger.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(periodId,
+            bookId, 2026, 5, "May", new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), "Open", DateTimeOffset.UnixEpoch, null, 0));
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync("named-profile", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("named-profile", "tenant", "company"));
+        var owner = new PositionSnapshotOwnerScope("tenant", "company", "named-profile", bookId, entity.ToString("D"));
+        var positions = Substitute.For<IPositionSnapshotStore>();
+        positions.GetSnapshotHistoryAsync("run-1", AccountId.ToString("D"), owner,
+            Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ => AsyncStream(Snapshot(new DateTimeOffset(2026, 5, 31, 16, 0, 0, TimeSpan.Zero),
+                new PositionRecord("SPY", 10m, 500m, 0m, 0m)) with
+            {
+                TenantId = owner.TenantId,
+                CompanyId = owner.CompanyId,
+                FundProfileId = owner.FundProfileId,
+                LedgerBookId = owner.LedgerBookId,
+                EntityId = owner.EntityId
+            }));
+        var provider = new RetainedInternalReconciliationPopulationProvider(accounts, positions, ledgerStore: ledger, tenancy: tenancy);
+
+        var result = await provider.GetPopulationsAsync(Context(AccountId.ToString("D")) with
+        { AccountingScope = new StatementAccountingScope("named-profile", bookId, periodId, new DateOnly(2026, 5, 31)) });
+
+        result.Positions.Should().ContainSingle().Which.Quantity.Should().Be(10m);
+    }
+
+    [Fact]
+    public async Task GovernedStatement_MissingOwnerCannotReadUnownedSnapshot()
+    {
+        var fund = Guid.NewGuid();
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(AccountId, Arg.Any<CancellationToken>())
+            .Returns(Account("FUND-1", "run-1") with { FundId = fund, EntityId = Guid.NewGuid() });
+        var snapshots = Substitute.For<IPositionSnapshotStore>();
+        var provider = new RetainedInternalReconciliationPopulationProvider(accounts, snapshots);
+        var context = Context(AccountId.ToString("D")) with
+        {
+            AccountingScope = new StatementAccountingScope(fund.ToString("D"), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 5, 31))
+        };
+
+        var result = await provider.GetPopulationsAsync(context);
+
+        result.Positions.Should().BeEmpty();
+        snapshots.DidNotReceive().GetSnapshotHistoryAsync(Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+    }
 
     [Fact]
     public async Task GetPopulationsAsync_ForwardsExactAccountingScopeForOwnedAccount()
@@ -89,6 +261,26 @@ public sealed class RetainedInternalReconciliationPopulationProviderTests
         position.MarketValue.Should().BeNull("market value is left unspecified so the engine matches on quantity");
 
         result.LedgerTransactions.Should().BeEmpty("no ledger-transaction source is composed for this provider");
+        position.AccruedInterest.Should().BeNull("an equity snapshot states no accrued interest");
+    }
+
+    [Fact]
+    public async Task GetPopulationsAsync_CarriesSnapshotAccruedInterestOntoBondHolding()
+    {
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Account("FUND-1", "run-1"));
+        accounts.GetBalanceTimelineAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(new List<AccountBalanceSnapshotDto>());
+        var positions = Substitute.For<IPositionSnapshotStore>();
+        positions.GetSnapshotHistoryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ => AsyncStream(Snapshot(
+                new DateTimeOffset(2026, 5, 28, 0, 0, 0, TimeSpan.Zero),
+                new PositionRecord("ACME4.5-2030", 100_000m, 0.9925m, 0m, 0m) { AccruedInterest = 937.50m })));
+
+        var result = await new RetainedInternalReconciliationPopulationProvider(accounts, positions)
+            .GetPopulationsAsync(Context(AccountId.ToString("D")));
+
+        result.Positions.Should().ContainSingle().Which.AccruedInterest.Should().Be(937.50m);
     }
 
     [Fact]
@@ -182,6 +374,33 @@ public sealed class RetainedInternalReconciliationPopulationProviderTests
         cash.Balance.Should().Be(
             2500.25m,
             "the balance at or before the statement period end is used, never one recorded after the period closes");
+    }
+
+    [Theory]
+    [InlineData(30, 31)]
+    [InlineData(24, 25)]
+    [InlineData(31, 31)]
+    public async Task GetPopulationsAsync_NewerReadTheBankDatedEarlier_IsThePeriodEndBalance(int firstRead, int secondRead)
+    {
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Account("FUND-1", "run-1"));
+        var newer = Balance(new DateOnly(2026, 5, secondRead), 80m);
+        accounts.GetBalanceTimelineAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(new List<AccountBalanceSnapshotDto>
+            {
+                Balance(new DateOnly(2026, 5, firstRead), 100m),
+                newer with
+                {
+                    RecordedAt = newer.RecordedAt.AddDays(1),
+                    ProviderBalanceAt = new DateTimeOffset(2026, 5, firstRead - 1, 21, 0, 0, TimeSpan.Zero)
+                }
+            });
+
+        var result = await new RetainedInternalReconciliationPopulationProvider(accounts)
+            .GetPopulationsAsync(Context(AccountId.ToString("D")));
+
+        var cash = result.CashBalances.Should().ContainSingle().Subject;
+        (cash.Balance, cash.AsOfDate).Should().Be((80m, new DateOnly(2026, 5, secondRead)));
     }
 
     [Fact]

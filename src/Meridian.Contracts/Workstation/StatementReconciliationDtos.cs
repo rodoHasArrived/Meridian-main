@@ -167,7 +167,33 @@ public sealed record StatementMatchSummaryDto(
     StatementMatchTier? HighestUnresolvedTier = null,
     decimal? MatchedNotional = null,
     decimal? UnmatchedNotional = null,
-    string? BaseCurrency = null);
+    string? BaseCurrency = null)
+{
+    /// <summary>Within-tolerance matches with a nonzero monetary difference. Null when the run retains no match evidence.</summary>
+    public int? ToleranceAbsorbedCount { get; init; }
+
+    /// <summary>
+    /// Sum of those matches' absolute monetary differences, in <see cref="ToleranceAbsorbedCurrency"/>. Null when
+    /// they are not known to share one currency; read <see cref="ToleranceAbsorbedByCurrency"/> then.
+    /// </summary>
+    public decimal? ToleranceAbsorbedTotal { get; init; }
+
+    /// <summary>The largest single absolute monetary difference, null on the same terms as the total.</summary>
+    public decimal? ToleranceAbsorbedLargest { get; init; }
+
+    /// <summary>Currency of the total and the largest difference; null when nothing was absorbed or they are null.</summary>
+    public string? ToleranceAbsorbedCurrency { get; init; }
+
+    /// <summary>The differences in each comparison currency. A match with no FX rate stays in its own currency.</summary>
+    public IReadOnlyList<StatementToleranceAbsorbedAmountDto>? ToleranceAbsorbedByCurrency { get; init; }
+}
+
+/// <summary>Within-tolerance differences compared in one currency. A null <paramref name="Currency"/> means the run kept none.</summary>
+public sealed record StatementToleranceAbsorbedAmountDto(
+    string? Currency,
+    int Count,
+    decimal Total,
+    decimal Largest);
 
 /// <summary>
 /// Open or resolved variance between normalized statement data and Meridian books/activity.
@@ -198,7 +224,11 @@ public sealed record StatementBreakDto(
     string? EscalationLabel = null,
     string? EscalationReason = null,
     IReadOnlyList<ReconciliationBreakMeasureDto>? Measures = null,
-    string? Classification = null);
+    string? Classification = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Reconciliation.BankActivityMatchEvidence? BankActivity { get; init; }
+}
 
 /// <summary>
 /// Operator case opened to investigate and close one or more statement reconciliation breaks.
@@ -291,7 +321,16 @@ public sealed record StatementRunDto(
     string? ImportId = null,
     string? FundProfileId = null,
     Guid? FundAccountId = null,
-    string? Notes = null);
+    string? Notes = null)
+{
+    public StatementMatchingPreviewDto? MatchingPreview { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Reconciliation.BankReconciliationReview? BankReview { get; init; }
+}
+
+/// <summary>Fresh matching against current ledger inputs. The retained run and dispositions are unchanged.</summary>
+public sealed record StatementMatchingPreviewDto(int MatchCount, int BreakCount, bool AgreesWithRetainedRun);
+
 /// <summary>
 /// Request to create a statement reconciliation run from an already accessible source file.
 /// Endpoint implementations keep import and reconciliation behavior in shared services.
@@ -309,7 +348,17 @@ public sealed record StatementRunCreateDto(
     string ToleranceProfileId,
     string ImportedBy,
     string? SourceFileHash = null,
-    string? Notes = null);
+    string? Notes = null)
+{
+    /// <summary>
+    /// Server-resolved accounting scope (fund profile, ledger book and period) the run reconciles
+    /// against. It is never read from the request body: the endpoint resolves it through the statement
+    /// intake authority from the authenticated tenant, company, account and statement period, and a run
+    /// is not created without it, so its ledger population is always read from one book.
+    /// </summary>
+    [JsonIgnore]
+    public StatementReconciliationAccountingScopeDto? ResolvedAccountingScope { get; init; }
+}
 
 /// <summary>
 /// Request to trigger reconciliation matching for an existing statement run.
@@ -331,7 +380,11 @@ public sealed record StatementRunSummaryDto(
     int PositionMatches,
     int CashMatches,
     int TransactionMatches,
-    int OpenExceptionCount);
+    int OpenExceptionCount)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Reconciliation.BankReconciliationReview? BankReview { get; init; }
+}
 
 /// <summary>
 /// Validation envelope for a statement reconciliation run.
@@ -371,3 +424,48 @@ public sealed record StatementRunExceptionDto(
     bool ToleranceBreached,
     string CreatedAtUtc,
     string Status);
+
+/// <summary>One exact allocation from a verified statement run. Both sides of a proposed pair share a case.</summary>
+public sealed record StatementMatchCandidateDto(
+    string BreakId, long Version, bool IsStatement, string Reference, string Amount, string Currency,
+    string Activity, DateOnly TradeDate, string? Symbol, string Quantity, string RecordId)
+{
+    /// <summary>
+    /// The label the instrument was compared under when both sides name one security differently.
+    /// Null when <see cref="Symbol"/> itself was compared.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComparedAs { get; init; }
+
+    /// <summary>
+    /// The settlement date the source states. Null when it states none, and on matches retained
+    /// before this was recorded. It is shown for review and takes no part in matching.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? SettlementDate { get; init; }
+
+    /// <summary>
+    /// The source's own ID for the transaction. Null when it states none, and on matches retained
+    /// before this was recorded. It is shown for review and takes no part in matching.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExternalTransactionId { get; init; }
+}
+
+public sealed record StatementManualMatchGroupDto(
+    string MatchGroupId, string Actor, string Reason, DateTimeOffset MatchedAtUtc,
+    IReadOnlyList<StatementMatchCandidateDto> Members);
+
+public sealed record StatementManualMatchWorkspaceDto(
+    string RunId, string FundAccountId, string ExternalAccountId,
+    IReadOnlyList<StatementMatchCandidateDto> Candidates, IReadOnlyList<StatementManualMatchGroupDto> Groups,
+    bool CanMatch = false)
+{
+    public IReadOnlyList<string> PendingGroupIds { get; init; } = [];
+    public IReadOnlyList<string> RetryableGroupIds { get; init; } = [];
+}
+
+public sealed record StatementMatchSelectionDto(string BreakId, long Version);
+
+/// <summary>The server derives actor, scope, sides and amounts. The client chooses whole versioned cases.</summary>
+public sealed record StatementManualMatchRequestDto(IReadOnlyList<StatementMatchSelectionDto> Selection, string Reason);

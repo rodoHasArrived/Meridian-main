@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using ISecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
@@ -9,7 +10,7 @@ namespace Meridian.Backtesting.Tests;
 /// <summary>
 /// Unit tests for <see cref="CorporateActionAdjustmentService"/>.
 /// </summary>
-public sealed class CorporateActionAdjustmentServiceTests
+public sealed partial class CorporateActionAdjustmentServiceTests
 {
     private readonly CorporateActionAdjustmentService _service;
     private readonly MockSecurityResolver _mockResolver;
@@ -20,6 +21,32 @@ public sealed class CorporateActionAdjustmentServiceTests
         _mockResolver = new MockSecurityResolver();
         _mockQueryService = new MockSecurityMasterQueryService();
         _service = new CorporateActionAdjustmentService(_mockQueryService, _mockResolver, NullLogger<CorporateActionAdjustmentService>.Instance);
+    }
+
+    [Fact]
+    public void CreateSecurityMasterAdjustment_BuildsService_WhenHostRegistersSecurityMasterOnly()
+    {
+        // The browser/CLI host registers the Security Master but, unlike WPF, registers no
+        // ICorporateActionAdjustmentService, so AdjustForCorporateActions ran unadjusted there.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<ISecurityMasterQueryService>(_mockQueryService);
+        services.AddSingleton<ISecurityResolver>(_mockResolver);
+        using var provider = services.BuildServiceProvider();
+
+        var adjustment = BacktestingServiceCollectionExtensions.CreateSecurityMasterAdjustment(provider);
+
+        adjustment.Should().BeOfType<CorporateActionAdjustmentService>();
+    }
+
+    [Fact]
+    public void CreateSecurityMasterAdjustment_ReturnsNull_WhenSecurityMasterIsNotConfigured()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        using var provider = services.BuildServiceProvider();
+
+        BacktestingServiceCollectionExtensions.CreateSecurityMasterAdjustment(provider).Should().BeNull();
     }
 
     [Fact]
@@ -508,7 +535,9 @@ public sealed class CorporateActionAdjustmentServiceTests
         first.Apply(bars[0]).Close.Should().Be(88.2m,
             "the combined dividend uses one factor based on the immediate pre-ex close");
         first.Apply(bars[1]).Close.Should().Be(98m);
-        first.Apply(bars[2]).Should().Be(bars[2]);
+        first.Apply(bars[2]).Close.Should().Be(bars[2].Close);
+        first.Apply(bars[2]).PriceBasis.Should().Be(HistoricalPriceBasis.DividendAdjusted,
+            "the ex-date row retains the history's adjustment regime even when its factor is one");
     }
 
     private static HistoricalBar CreateBar(
@@ -520,7 +549,7 @@ public sealed class CorporateActionAdjustmentServiceTests
         decimal close,
         long volume = 1000000)
     {
-        return new HistoricalBar(symbol, date, open, high, low, close, volume);
+        return new HistoricalBar(symbol, date, open, high, low, close, volume, PriceBasis: HistoricalPriceBasis.Raw);
     }
 
 

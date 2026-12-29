@@ -48,7 +48,7 @@ public sealed class DegradedModeStatus
     [JsonPropertyName("persistenceMode")]
     public string PersistenceMode { get; set; } = "none";
 
-    /// <summary>Store domains currently running without a database (in-memory or unregistered).</summary>
+    /// <summary>Store domains currently running without a database: unavailable, or kept only in local files or in memory.</summary>
     [JsonPropertyName("missingPersistenceDomains")]
     public string[] MissingPersistenceDomains { get; set; } = Array.Empty<string>();
 }
@@ -254,8 +254,16 @@ public sealed class BackfillResultDto
     [JsonPropertyName("symbols")]
     public string[]? Symbols { get; set; }
 
+    [JsonPropertyName("from")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? From { get; set; }
+
+    [JsonPropertyName("to")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? To { get; set; }
+
     [JsonPropertyName("barsWritten")]
-    public int BarsWritten { get; set; }
+    public long BarsWritten { get; set; }
 
     [JsonPropertyName("startedUtc")]
     public DateTimeOffset? StartedUtc { get; set; }
@@ -268,6 +276,18 @@ public sealed class BackfillResultDto
 
     [JsonPropertyName("symbolResults")]
     public SymbolBackfillResult[]? SymbolResults { get; set; }
+
+    [JsonPropertyName("symbolValidationSignals")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Backfill.SymbolValidationSignal[]? SymbolValidationSignals { get; set; }
+
+    [JsonPropertyName("skippedSymbols")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SkippedSymbols { get; set; }
+
+    [JsonPropertyName("batchReceipts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Meridian.Contracts.Backfill.BackfillBatchReceipt>? BatchReceipts { get; set; }
 }
 
 /// <summary>
@@ -310,6 +330,10 @@ public sealed class BackfillRequest
 
     [JsonPropertyName("granularity")]
     public string Granularity { get; set; } = "Daily";
+
+    [JsonPropertyName("resumeFromCheckpoint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ResumeFromCheckpoint { get; set; }
 }
 
 /// <summary>

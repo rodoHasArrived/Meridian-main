@@ -6,8 +6,8 @@ using Meridian.Ledger;
 using Meridian.Storage.AssetOperations;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -73,15 +73,19 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             { Database = "lot_reference_authority_in_another_database" }.ConnectionString;
             var invalid = new (PostgresLedgerJournalStore Store, string Message)[]
             {
-                (new(database.Options), "*reference authority requires PostgreSQL*"),
-                (new(database.Options, backfillSecurityMaster: () => Mock.Of<ISecurityMasterStore>(),
-                    backfillPositions: () => Mock.Of<IInstrumentPositionProjectionStore>()), "*reference authority requires PostgreSQL*"),
+                (new(database.Options, postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities),
+                    "*reference authority requires PostgreSQL*"),
+                (new(database.Options, backfillSecurityMaster: () => Substitute.For<ISecurityMasterStore>(),
+                    backfillPositions: () => Substitute.For<IInstrumentPositionProjectionStore>(),
+                    postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities), "*reference authority requires PostgreSQL*"),
                 (new(database.Options, backfillSecurityMaster: () => new PostgresSecurityMasterStore(new()
                     { ConnectionString = otherDatabase, Schema = authority.SecurityOptions.Schema }),
-                    backfillPositions: () => authority.Positions), "*Security Master in the same PostgreSQL database*"),
+                    backfillPositions: () => authority.Positions,
+                    postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities), "*Security Master in the same PostgreSQL database*"),
                 (new(database.Options, backfillSecurityMaster: () => authority.Securities,
                     backfillPositions: () => new PostgresAssetOperationsProjectionStore(new()
-                    { ConnectionString = otherDatabase, Schema = authority.PositionOptions.Schema })),
+                    { ConnectionString = otherDatabase, Schema = authority.PositionOptions.Schema }),
+                    postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities),
                     "*book positions in the same PostgreSQL database*")
             };
             foreach (var item in invalid)
@@ -99,6 +103,28 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             }
             (await database.JournalStore.AppendAssetPostingAsync(command)).IsExactReplay.Should().BeFalse();
         }
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task RetiredSecurity_AllowsOnlyCurrentVersionDisposalAndReplaysOnce()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var (command, authority) = await PrepareReferencePostingAsync(database, disposal: true);
+        var retired = authority.Security with
+        {
+            Status = SecurityStatusDto.Inactive,
+            Version = authority.Security.Version + 1,
+            EffectiveTo = command.Journal.Entry.Timestamp.AddDays(-1)
+        };
+        await authority.Securities.UpsertProjectionAsync(retired);
+        var stale = () => database.JournalStore.AppendAssetPostingAsync(command);
+        await stale.Should().ThrowAsync<LedgerValidationException>().WithMessage("*reference authority*");
+        command = (command with { ReferenceVersions = new(retired.Version, authority.Position.Version) }).WithComputedFingerprint();
+        var posted = await database.JournalStore.AppendAssetPostingAsync(command);
+        posted.IsExactReplay.Should().BeFalse();
+        posted.Mutations.Should().ContainSingle();
+        (await database.RestartJournalStore().AppendAssetPostingAsync(command)).IsExactReplay.Should().BeTrue();
     }
 
     [LedgerDatabaseFact]
@@ -145,27 +171,31 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task ReferenceAuthority_AcquisitionAndDisposalAcceptMixedCaseActivePositions()
     {
-        foreach (var disposal in new[] { false, true })
-            foreach (var status in new[] { "active", "ACTIVE", "aCtIvE" })
-            {
-                await using var database = await LedgerPostgresTestDatabase.CreateAsync();
-                var (command, authority) = await PrepareReferencePostingAsync(database, disposal);
-                var position = await authority.Positions.UpsertAsync(authority.Role,
-                    authority.Position with { Status = status, Version = authority.Position.Version + 1 },
-                    null, authority.Position.Version,
-                    new("reviewer", "evidence://lot/status-casing", "Reviewed active position", DateTimeOffset.UtcNow));
-                position.Status.Should().Be(status);
-                command = (command with { ReferenceVersions = new(authority.Security.Version, position.Version) }).WithComputedFingerprint();
+        var scenarios =
+            from disposal in new[] { false, true }
+            from status in new[] { "active", "ACTIVE", "aCtIvE" }
+            select (disposal, status);
+        await IndependentLedgerScenarios.RunAsync(scenarios, async values =>
+        {
+            var (disposal, status) = values;
+            await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+            var (command, authority) = await PrepareReferencePostingAsync(database, disposal);
+            var position = await authority.Positions.UpsertAsync(authority.Role,
+                authority.Position with { Status = status, Version = authority.Position.Version + 1 },
+                null, authority.Position.Version,
+                new("reviewer", "evidence://lot/status-casing", "Reviewed active position", DateTimeOffset.UtcNow));
+            position.Status.Should().Be(status);
+            command = (command with { ReferenceVersions = new(authority.Security.Version, position.Version) }).WithComputedFingerprint();
 
-                var posted = await database.RestartJournalStore().AppendAssetPostingAsync(command);
+            var posted = await database.RestartJournalStore().AppendAssetPostingAsync(command);
 
-                posted.IsExactReplay.Should().BeFalse();
-                posted.Mutations.Should().ContainSingle();
-                var replay = await database.RestartJournalStore().AppendAssetPostingAsync(command);
-                replay.IsExactReplay.Should().BeTrue();
-                replay.Mutations.Select(mutation => mutation.MutationRecordId)
-                    .Should().Equal(posted.Mutations.Select(mutation => mutation.MutationRecordId));
-            }
+            posted.IsExactReplay.Should().BeFalse();
+            posted.Mutations.Should().ContainSingle();
+            var replay = await database.RestartJournalStore().AppendAssetPostingAsync(command);
+            replay.IsExactReplay.Should().BeTrue();
+            replay.Mutations.Select(mutation => mutation.MutationRecordId)
+                .Should().Equal(posted.Mutations.Select(mutation => mutation.MutationRecordId));
+        });
     }
 
     [LedgerDatabaseFact]

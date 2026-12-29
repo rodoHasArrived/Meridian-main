@@ -2,7 +2,6 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -199,11 +198,11 @@ internal sealed class RunMatUiAutomationFacade : IDisposable
             });
             dictionaries.Add(new ResourceDictionary
             {
-                Source = new Uri("pack://application:,,,/Meridian.Desktop;component/Styles/AppStyles.xaml", UriKind.Absolute)
+                Source = new Uri("pack://application:,,,/Meridian.Desktop;component/Styles/ThemeTypography.xaml", UriKind.Absolute)
             });
             dictionaries.Add(new ResourceDictionary
             {
-                Source = new Uri("pack://application:,,,/Meridian.Desktop;component/Styles/ThemeTypography.xaml", UriKind.Absolute)
+                Source = new Uri("pack://application:,,,/Meridian.Desktop;component/Styles/AppStyles.xaml", UriKind.Absolute)
             });
             dictionaries.Add(new ResourceDictionary
             {
@@ -251,8 +250,6 @@ internal sealed class RunMatUiAutomationFacade : IDisposable
                 System.Windows.Application.Current.Resources["IntToVisibilityConverter"] = new IntToVisibilityConverter();
             }
 
-            System.Windows.Application.Current.Resources["CommandBarBackground"] = new SolidColorBrush(Color.FromRgb(24, 28, 34));
-            System.Windows.Application.Current.Resources["CommandBarBorderBrush"] = new SolidColorBrush(Color.FromRgb(52, 58, 68));
             _resourcesInitialized = true;
         }
     }
@@ -260,7 +257,8 @@ internal sealed class RunMatUiAutomationFacade : IDisposable
     public static IServiceProvider CreateMainPageServiceProvider(
         RunMatService? runMatService = null,
         FundContextService? fundContextService = null,
-        IWorkstationOperatorInboxApiClient? operatorInboxApiClient = null)
+        IWorkstationOperatorInboxApiClient? operatorInboxApiClient = null,
+        bool validateScopes = false)
     {
         var services = new ServiceCollection();
         var configureServices = typeof(Meridian.Wpf.App)
@@ -341,7 +339,7 @@ internal sealed class RunMatUiAutomationFacade : IDisposable
         services.AddTransient<SecurityMasterPage>();
         services.AddTransient<MainPageViewModel>();
         services.AddTransient<MainPage>();
-        return services.BuildServiceProvider();
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = validateScopes });
     }
 
     public static void InvokeMainPageLoaded(MainPage page)

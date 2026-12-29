@@ -21,11 +21,11 @@ public sealed class VenueMicMapperTests
                 "NYSE_ARCA": "ARCX"
             },
             "POLYGON": {
-                "1": "XNYS",
-                "3": "ARCX",
-                "4": "XNAS",
-                "8": "BATS",
-                "9": "IEXG"
+                "10": "XNYS",
+                "11": "ARCX",
+                "12": "XNAS",
+                "19": "BATS",
+                "15": "IEXG"
             },
             "IB": {
                 "ISLAND": "XNAS",
@@ -50,10 +50,10 @@ public sealed class VenueMicMapperTests
     [InlineData("ALPACA", "P", "ARCX")]
     [InlineData("ALPACA", "N", "XNYS")]
     [InlineData("ALPACA", "NASDAQ", "XNAS")]
-    [InlineData("POLYGON", "1", "XNYS")]
-    [InlineData("POLYGON", "4", "XNAS")]
-    [InlineData("POLYGON", "8", "BATS")]
-    [InlineData("POLYGON", "9", "IEXG")]
+    [InlineData("POLYGON", "10", "XNYS")]
+    [InlineData("POLYGON", "12", "XNAS")]
+    [InlineData("POLYGON", "19", "BATS")]
+    [InlineData("POLYGON", "15", "IEXG")]
     [InlineData("IB", "ISLAND", "XNAS")]
     [InlineData("IB", "NYSE", "XNYS")]
     [InlineData("IB", "ARCA", "ARCX")]
@@ -120,7 +120,7 @@ public sealed class VenueMicMapperTests
     {
         // NASDAQ from all three providers should map to XNAS
         _mapper.TryMapVenue("V", "ALPACA").Should().Be("XNAS");
-        _mapper.TryMapVenue("4", "POLYGON").Should().Be("XNAS");
+        _mapper.TryMapVenue("12", "POLYGON").Should().Be("XNAS");
         _mapper.TryMapVenue("ISLAND", "IB").Should().Be("XNAS");
     }
 
@@ -128,7 +128,7 @@ public sealed class VenueMicMapperTests
     public void CrossProvider_NYSE_SameCanonicalMic()
     {
         _mapper.TryMapVenue("N", "ALPACA").Should().Be("XNYS");
-        _mapper.TryMapVenue("1", "POLYGON").Should().Be("XNYS");
+        _mapper.TryMapVenue("10", "POLYGON").Should().Be("XNYS");
         _mapper.TryMapVenue("NYSE", "IB").Should().Be("XNYS");
     }
 }

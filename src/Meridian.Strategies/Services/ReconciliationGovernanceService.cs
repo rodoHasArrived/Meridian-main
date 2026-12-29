@@ -59,7 +59,11 @@ public interface IReconciliationGovernanceAuditStore
     Task AppendAsync(ReconciliationGateEvaluation evaluation, CancellationToken ct = default);
 }
 
-/// <summary>Appends reconciliation governance evaluations as serialized JSON Lines under a mutation lock.</summary>
+/// <summary>
+/// Appends reconciliation governance evaluations as serialized JSON Lines under a mutation lock.
+/// Concurrency posture: every append holds the cross-process lock-file lease taken through
+/// <see cref="ReconciliationMutationLease"/>, so writers in other instances and processes wait.
+/// </summary>
 public sealed class JsonlReconciliationGovernanceAuditStore : IReconciliationGovernanceAuditStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -115,7 +119,7 @@ public sealed class JsonlReconciliationGovernanceAuditStore : IReconciliationGov
         // still accepts existing CRLF records because it searches for the final LF byte.
         var record = Utf8WithoutBom.GetBytes(payload + "\n");
         Directory.CreateDirectory(Path.GetDirectoryName(_path) ?? ".");
-        await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+        await using var mutationLease = await ReconciliationMutationLease.AcquireAsync(_mutationLockPath, ct).ConfigureAwait(false);
         await using var stream = new FileStream(
             _path,
             FileMode.OpenOrCreate,
@@ -133,28 +137,6 @@ public sealed class JsonlReconciliationGovernanceAuditStore : IReconciliationGov
         await stream.WriteAsync(record, ct).ConfigureAwait(false);
         await stream.FlushAsync(ct).ConfigureAwait(false);
         stream.Flush(flushToDisk: true);
-    }
-
-    private async Task<FileStream> AcquireMutationLeaseAsync(CancellationToken ct)
-    {
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                return new FileStream(
-                    _mutationLockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    bufferSize: 1,
-                    FileOptions.Asynchronous);
-            }
-            catch (IOException)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(25), ct).ConfigureAwait(false);
-            }
-        }
     }
 
     private static async Task<bool> RecoverTrailingRecordAsync(FileStream stream, CancellationToken ct)

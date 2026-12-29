@@ -144,7 +144,9 @@ public enum ProviderIntegrationIdentityResolutionStatusDto
     ReviewRequired = 1,
     MissingIdentifier = 2,
     NotFound = 3,
-    NotConfigured = 4
+    NotConfigured = 4,
+    Conflict = 5,
+    NotApplicable = 6
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProviderIntegrationPromotionReadinessStatusDto>))]
@@ -289,6 +291,20 @@ public sealed record ProviderConnectionDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string? ApprovalEvidenceId);
+
+/// <summary>
+/// The operator's statement that a manifest connection and a routed connection are one relationship.
+/// Retained apart from the connection, so it never carries or changes an activation state.
+/// </summary>
+/// <param name="ConnectionId">The manifest connection.</param>
+/// <param name="RoutingConnectionId">The routed connection, or null when the link was removed.</param>
+/// <param name="ChangedBy">The operator who last set or removed the link.</param>
+/// <param name="ChangedAt">When that happened.</param>
+public sealed record ManifestConnectionLinkDto(
+    string ConnectionId,
+    string? RoutingConnectionId,
+    string ChangedBy,
+    DateTimeOffset ChangedAt);
 
 public sealed record RawIngestionPayloadDto(
     string PayloadId,
@@ -445,6 +461,10 @@ public sealed record ProviderIntegrationIdentityCandidateDto(
     string? DisplayName,
     string? Route);
 
+/// <summary>Immutable destination and source evidence. Presence does not imply a posted journal or an imported batch.</summary>
+public sealed record IntegrationReviewDestinationDto(
+    string Name, string SourceDigest, DateOnly? AsOfDate, string? Quantity, string? TransactionKey = null);
+
 public sealed record ProviderIntegrationStagingIdentityResolutionRowDto(
     string StagingRecordId,
     string SyncRunId,
@@ -458,7 +478,13 @@ public sealed record ProviderIntegrationStagingIdentityResolutionRowDto(
     string? SecurityDisplayName,
     string? SecurityRoute,
     IReadOnlyList<ProviderIntegrationIdentityCandidateDto> SecurityCandidates,
-    IReadOnlyList<ValidationIssueDto> Issues);
+    IReadOnlyList<ValidationIssueDto> Issues)
+{
+    public string? EvidenceHash { get; init; }
+    public IntegrationReviewDestinationDto? Destination { get; init; }
+    public bool HasIdentifierConflict { get; init; }
+    public ProviderIntegrationIdentityDecisionDto? OperatorResolution { get; init; }
+}
 
 public sealed record ProviderIntegrationStagingIdentityResolutionPreviewDto(
     string ConnectionId,
@@ -482,7 +508,10 @@ public sealed record ProviderIntegrationPromotionReadinessRowDto(
     string? InternalSecurityId,
     string? SecurityDisplayName,
     string? SecurityRoute,
-    IReadOnlyList<ValidationIssueDto> Issues);
+    IReadOnlyList<ValidationIssueDto> Issues)
+{
+    public IntegrationReviewDestinationDto? Destination { get; init; }
+}
 
 public sealed record ProviderIntegrationPromotionReadinessPreviewDto(
     string ConnectionId,
@@ -508,7 +537,13 @@ public sealed record ProviderIntegrationReconciliationHandoffRecordDto(
     string? InternalAccountId,
     string? InternalSecurityId,
     string? SecurityRoute,
-    IReadOnlyList<ValidationIssueDto> Issues);
+    IReadOnlyList<ValidationIssueDto> Issues)
+{
+    public IntegrationReviewDestinationDto? Destination { get; init; }
+    public string? StatementAccountKey { get; init; }
+}
+
+public sealed record IntegrationReviewSelectionDto(string SourceDigest, string? AccountId, string? SecurityId);
 
 public sealed record ProviderIntegrationReconciliationHandoffRequestDto(
     string ConnectionId,
@@ -517,7 +552,10 @@ public sealed record ProviderIntegrationReconciliationHandoffRequestDto(
     DateTimeOffset RequestedAt,
     string ApprovalEvidenceId,
     string? Note,
-    int? RecentRunLimit);
+    int? RecentRunLimit)
+{
+    public IReadOnlyDictionary<string, IntegrationReviewSelectionDto>? Reviewed { get; init; }
+}
 
 public sealed record ProviderIntegrationReconciliationHandoffResultDto(
     bool Accepted,
@@ -530,6 +568,12 @@ public sealed record ProviderIntegrationReconciliationHandoffResultDto(
     int DuplicateRecordCount,
     IReadOnlyList<ValidationIssueDto> Issues,
     string? Message);
+
+/// <summary>Commit a reviewed group as a unit. Returns false when another worker won the same source identity.</summary>
+public interface IIntegrationReviewStore
+{
+    Task<bool> TryRetainAsync(IReadOnlyList<ProviderIntegrationReconciliationHandoffRecordDto> records, CancellationToken ct);
+}
 
 public sealed record ProviderIntegrationReconciliationHandoffHistoryDto(
     string ConnectionId,
@@ -554,6 +598,9 @@ public sealed record ProviderIntegrationSyncRunDto(
     string? RawPayloadId,
     IReadOnlyList<ValidationIssueDto> Issues)
 {
+    /// <summary>True only for an approved tenant connection read with its scoped request credential.</summary>
+    public bool AuthenticatedStatementSource { get; init; }
+
     /// <summary>Exact immutable manifest applied to this evidence; null for unverified legacy records.</summary>
     public ProviderIntegrationManifestReferenceDto? ManifestReference { get; init; }
 
@@ -757,7 +804,11 @@ public sealed record ProviderIntegrationDryRunResultDto(
     int RecordsAccepted,
     int RecordsQuarantined,
     ProviderIntegrationProcessingStatusDto Status,
-    IReadOnlyList<ValidationIssueDto> Issues);
+    IReadOnlyList<ValidationIssueDto> Issues)
+{
+    /// <summary>First twenty server-normalized rows, including blocked rows and exact calculation evidence.</summary>
+    public IReadOnlyList<JsonElement> MappedRecordPreviews { get; init; } = [];
+}
 
 public sealed record ProviderIntegrationSetupSaveRequestDto(
     ProviderIntegrationManifestDto Manifest,
@@ -832,6 +883,15 @@ public interface IProviderIntegrationManifestStore
     Task SaveConnectionAsync(ProviderConnectionDto connection, CancellationToken ct = default);
 
     Task<ProviderConnectionDto?> GetConnectionAsync(string connectionId, CancellationToken ct = default);
+
+    /// <summary>Every retained connection, whatever its state.</summary>
+    Task<IReadOnlyList<ProviderConnectionDto>> ListConnectionsAsync(CancellationToken ct = default);
+
+    /// <summary>Retains the connection's link to a routed connection, replacing any earlier one.</summary>
+    Task SaveConnectionLinkAsync(ManifestConnectionLinkDto link, CancellationToken ct = default);
+
+    /// <summary>Every retained link, including removed ones, whose routed connection is null.</summary>
+    Task<IReadOnlyList<ManifestConnectionLinkDto>> ListConnectionLinksAsync(CancellationToken ct = default);
 
     Task SaveRawPayloadAsync(RawIngestionPayloadDto payload, CancellationToken ct = default);
 

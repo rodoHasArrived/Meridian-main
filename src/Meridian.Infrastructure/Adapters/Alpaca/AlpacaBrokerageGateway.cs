@@ -6,11 +6,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.Core.Pipeline;
 using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
+using Meridian.Infrastructure.Http;
 using Microsoft.Extensions.Logging;
 using AlpacaOptions = Meridian.Core.Config.AlpacaOptions;
 using OrderSide = Meridian.Execution.Sdk.OrderSide;
@@ -40,7 +42,7 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [ImplementsAdr("ADR-010", "Uses IHttpClientFactory for HTTP connections")]
-public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokerageAccountCatalog, IBrokeragePortfolioSync, IBrokerageActivitySync, INotionalOrderSizingGateway, IFaceValueOrderSizingGateway, IExplicitOrderCancellationGateway, IExplicitOrderModificationGateway, IBrokerageConnectionState, IBrokerageOrderRecoveryGateway, IBrokerageOrderAmendmentRecoveryGateway
+public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokerageSyncEnvironment, IBrokerageAccountCatalog, IBrokerageReadinessSource, IBrokerageActivitySync, INotionalOrderSizingGateway, IFaceValueOrderSizingGateway, IExplicitOrderCancellationGateway, IExplicitOrderModificationGateway, IGuardedOrderModificationGateway, IBrokerageConnectionState, IBrokerageAccountIdentity, IBrokerageOrderRecoveryGateway, IBrokerageOrderAmendmentRecoveryGateway
 {
     /// <inheritdoc />
     public bool UsesFaceValuePercentageOfPar(OrderRequest request)
@@ -105,6 +107,9 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     private long _generationStreamEpoch;
     private AlpacaCredentialSnapshot? _connectedCredentials;
     private string? _connectedAccountId;
+    // Alpaca's internal UUID for the same account. Operators never see it, so it is accepted as
+    // a second name for the account but never reported as the account's identity.
+    private string? _connectedProviderAccountId;
 
     public AlpacaBrokerageGateway(
         IHttpClientFactory httpClientFactory,
@@ -126,23 +131,49 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 "Alpaca brokerage credentials are missing or incomplete; gateway will remain unavailable until valid credentials are provided.");
         }
 
-        _reportChannel = EventPipelinePolicy.Default.CreateChannel<ExecutionReport>(
-            singleReader: false, singleWriter: false);
+        _reportChannel = (EventPipelinePolicy.Default with { FullMode = ResolveReportChannelFullMode(tradeUpdates is not null) })
+            .CreateChannel<ExecutionReport>(singleReader: false, singleWriter: false);
     }
+
+    /// <summary>
+    /// How the REST report channel behaves when full. Without a trade-updates stream this channel
+    /// is the execution-report stream: reports carry fills and terminal order states, so writers
+    /// wait for the consumer rather than evict the oldest report. With a trade-updates stream,
+    /// <see cref="StreamExecutionReportsAsync"/> reads that stream instead and nothing drains this
+    /// channel, so waiting would eventually block every submit, cancel and amend; there it keeps
+    /// only the most recent reports.
+    /// </summary>
+    internal static BoundedChannelFullMode ResolveReportChannelFullMode(bool hasTradeUpdatesStream)
+        => hasTradeUpdatesStream ? BoundedChannelFullMode.DropOldest : BoundedChannelFullMode.Wait;
 
     /// <inheritdoc />
     public string GatewayId => "alpaca";
+
+    public static BrokerageReadinessContract PortfolioEvidence { get; } = new("alpaca",
+        BrokerageReadinessEvidence.AccountIdentity | BrokerageReadinessEvidence.TradingRestrictions |
+        BrokerageReadinessEvidence.CashEquityAndBuyingPower | BrokerageReadinessEvidence.ValuedPositions |
+        BrokerageReadinessEvidence.OpenOrderReconciliation, AlpacaAssetClassCodes.UsEquity, AlpacaAssetClassCodes.UsOption)
+    { AccountIdsIgnoreCase = true, SupportsLegacyLinks = true, TransferOnlyRestriction = TransferRestriction };
+
+    BrokerageReadinessContract? IBrokerageReadinessSource.ReadinessContract => PortfolioEvidence;
 
     /// <inheritdoc />
     public bool IsConnected => _connected;
 
     public bool IsExecutionStreamHealthy => _tradeUpdates?.IsHealthy ?? true;
 
+    // Durable state is bound to this exact string (the OMS recovery journal refuses any other
+    // scope), so it stays on Alpaca's immutable account UUID whenever one is reported. Naming the
+    // account by its account number must not lock an existing installation out of its journal.
     public string? ScopeIdentity => _connected && _connectedCredentials is { } connected && connected == CurrentCredentials
         && !string.IsNullOrWhiteSpace(_connectedAccountId)
         && !string.Equals(_connectedAccountId, "unknown", StringComparison.OrdinalIgnoreCase)
-            ? $"{connected.Environment}:{_connectedAccountId}"
+            ? $"{connected.Environment}:{_connectedProviderAccountId ?? _connectedAccountId}"
             : null;
+
+    public string? VerifiedDispatchAccountId => ScopeIdentity is null ? null : _connectedProviderAccountId ?? _connectedAccountId;
+
+    public bool IsVerifiedPaperSession => ScopeIdentity is not null && _connectedCredentials is { UseSandbox: true };
 
     public long ConnectionGeneration
     {
@@ -175,7 +206,14 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             partialFills: true,
             shortSelling: true,
             fractional: true,
-            extendedHours: true);
+            extendedHours: true) with
+        {
+            // The same extended_hours limit order reaches the overnight session.
+            SupportsOvernightTrading = true,
+            // Alpaca's calendar API lists a 5:00 PM session close on early-close days, but its 24/5 help
+            // page says after-hours trading does not run then. Keep this off until Alpaca confirms it.
+            SupportsEarlyCloseLateSession = false
+        };
 
     string IBrokerageAccountCatalog.ProviderId => GatewayId;
 
@@ -186,6 +224,8 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     string IBrokerageActivitySync.ProviderId => GatewayId;
 
     private AlpacaCredentialSnapshot CurrentCredentials => _resolvedCredentials ?? AlpacaCredentialEnvironment.Resolve(_options);
+
+    public string SyncEnvironment => CurrentCredentials.Environment;
 
     private string BaseUrl => CurrentCredentials.UseSandbox ? PaperBaseUrl : LiveBaseUrl;
 
@@ -203,7 +243,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 "Alpaca KeyId and SecretKey are required for brokerage. Configure credentials before calling ConnectAsync.");
 
         var connectedCredentials = CurrentCredentials;
-        var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
+        var (account, providerAccountId) = await ReadAccountAsync(null, ct).ConfigureAwait(false);
         if (connectedCredentials != CurrentCredentials)
             throw new InvalidOperationException("Alpaca credentials changed during connection establishment.");
         if (_tradeUpdates is not null)
@@ -214,7 +254,9 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 throw new InvalidDataException(
                     "Alpaca did not return a provider account identity required to scope durable execution state.");
             }
-            _tradeUpdates.ConfigureDurableStateScope(account.AccountId, CurrentCredentials.Environment);
+            // Durable execution state stays keyed by Alpaca's immutable account UUID when it is
+            // reported, so naming the account by its account number does not orphan an inbox.
+            _tradeUpdates.ConfigureDurableStateScope(providerAccountId ?? account.AccountId, CurrentCredentials.Environment);
             // The gateway owns this stream until disposal. A browser recovery request must
             // not own its lifetime, or cancelling that request permanently stops later fills.
             ct.ThrowIfCancellationRequested();
@@ -222,6 +264,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         }
         _connectedCredentials = connectedCredentials;
         _connectedAccountId = account.AccountId;
+        _connectedProviderAccountId = providerAccountId;
         _connected = true;
         Interlocked.Increment(ref _connectionGeneration);
         _logger.LogInformation("Alpaca brokerage connected: account {AccountId}, status {Status}",
@@ -241,27 +284,45 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     public async Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureConnected();
-        EnsureExecutionStreamHealthy();
 
-        _logger.LogInformation(
-            "Alpaca submitting order: {Side} {Quantity} {Symbol} @ {Type}",
-            request.Side, request.Quantity, request.Symbol, request.Type);
-
-        var payload = BuildOrderPayload(request);
-        ValidateOrderPayload(request, payload);
-
-        var endpoint = ResolveOrderEndpoint(request, payload);
-        if (endpoint.RequiresBrokerApi)
+        // Send boundary: everything in this block is local, so a failure or cancellation here proves
+        // the order never reached Alpaca. From PostAsJsonAsync onwards every failure stays ambiguous,
+        // including a refused connection or failed name lookup: a redirect or a retrying handler can
+        // deliver the order first and only then fail to connect.
+        AlpacaOrderPayload payload;
+        OrderEndpoint endpoint;
+        HttpClient preparedClient;
+        try
         {
-            payload.AssetClass = null;
+            ct.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureConnected();
+            EnsureExecutionStreamHealthy();
+
+            _logger.LogInformation(
+                "Alpaca submitting order: {Side} {Quantity} {Symbol} @ {Type}",
+                request.Side, request.Quantity, request.Symbol, request.Type);
+
+            payload = BuildOrderPayload(request);
+            ValidateOrderPayload(request, payload);
+
+            endpoint = ResolveOrderEndpoint(request, payload);
+            if (endpoint.RequiresBrokerApi)
+            {
+                payload.AssetClass = null;
+            }
+
+            preparedClient = endpoint.RequiresBrokerApi
+                ? CreateBrokerApiHttpClient()
+                : CreateHttpClient();
+        }
+        catch (Exception ex)
+        {
+            throw new BrokerageRequestNotSentException($"Alpaca order was not sent: {ex.Message}", ex);
         }
 
-        using var client = endpoint.RequiresBrokerApi
-            ? CreateBrokerApiHttpClient()
-            : CreateHttpClient();
-        var response = await client.PostAsJsonAsync(
+        using var client = preparedClient;
+        using var response = await client.PostAsJsonAsync(
             endpoint.Url, payload, AlpacaBrokerageSerializerContext.Default.AlpacaOrderPayload, ct)
             .ConfigureAwait(false);
 
@@ -273,7 +334,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             if ((int)response.StatusCode >= 500 || (int)response.StatusCode is 408 or 409 or 422)
                 throw new HttpRequestException("Alpaca submission outcome is uncertain; recover the retained client order identity.",
                     null, response.StatusCode);
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var errorBody = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             _logger.LogError("Alpaca order rejected: {StatusCode} {Body}", response.StatusCode, errorBody);
 
             var rejectReport = new ExecutionReport
@@ -306,7 +367,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         var acknowledgedAverage = ParseNullableDecimal(order.FilledAvgPrice);
         if (acknowledgedFilled < 0m || acknowledgedFilled > 0m && acknowledgedAverage is not > 0m)
             throw new InvalidDataException("Alpaca submission acknowledgement is missing fill economics; recover the retained client order identity.");
-        var acknowledgedStatus = MapAlpacaStatus(order.Status);
+        var acknowledgedStatus = MapAlpacaReportStatus(order.Status);
 
         var report = new ExecutionReport
         {
@@ -352,62 +413,8 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     public async Task<AccountInfo> GetAccountInfoAsync(CancellationToken ct = default)
         => await GetAccountInfoCoreAsync(null, ct).ConfigureAwait(false);
 
-    private async Task<AccountInfo> GetAccountInfoCoreAsync(List<string>? completenessIssues, CancellationToken ct)
-    {
-        using var client = CreateHttpClient();
-        var response = await client.GetAsync($"{BaseUrl}/v2/account", ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        var account = await response.Content.ReadFromJsonAsync(
-            AlpacaBrokerageSerializerContext.Default.AlpacaAccountResponse, ct).ConfigureAwait(false);
-
-        if (completenessIssues is not null)
-        {
-            RequirePortfolioDecimal(account?.Cash, "account cash", completenessIssues);
-            RequirePortfolioDecimal(account?.Equity, "account equity", completenessIssues);
-            RequirePortfolioDecimal(account?.BuyingPower, "account buying power", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.Multiplier, "account multiplier", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.RegTBuyingPower, "account Reg T buying power", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.InitialMargin, "account initial margin", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.MaintenanceMargin, "account maintenance margin", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.LastMaintenanceMargin, "account last maintenance margin", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.SpecialMemorandumAccount, "account SMA", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.LongMarketValue, "account long market value", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.ShortMarketValue, "account short market value", completenessIssues);
-            RequireOptionalPortfolioDecimal(account?.NonMarginableBuyingPower, "account non-marginable buying power", completenessIssues);
-            if (string.IsNullOrWhiteSpace(account?.Currency))
-                completenessIssues.Add("Account currency was not reported.");
-            if (string.IsNullOrWhiteSpace(account?.Status))
-                completenessIssues.Add("Account status was not reported.");
-            if (account?.TradingBlocked is null || account.AccountBlocked is null)
-                completenessIssues.Add("Account trading restrictions were not reported.");
-        }
-
-        return new AccountInfo
-        {
-            AccountId = account?.Id ?? account?.AccountNumber ?? "unknown",
-            Equity = ParseDecimal(account?.Equity),
-            Cash = ParseDecimal(account?.Cash),
-            BuyingPower = ParseDecimal(account?.BuyingPower),
-            Currency = account?.Currency ?? string.Empty,
-            Status = account?.Status ?? "unknown",
-            MarginMultiplier = ParseNullableDecimal(account?.Multiplier),
-            RegTBuyingPower = ParseNullableDecimal(account?.RegTBuyingPower),
-            InitialMargin = ParseNullableDecimal(account?.InitialMargin),
-            MaintenanceMargin = ParseNullableDecimal(account?.MaintenanceMargin),
-            LastMaintenanceMargin = ParseNullableDecimal(account?.LastMaintenanceMargin),
-            SpecialMemorandumAccount = ParseNullableDecimal(account?.SpecialMemorandumAccount),
-            LongMarketValue = ParseNullableDecimal(account?.LongMarketValue),
-            ShortMarketValue = ParseNullableDecimal(account?.ShortMarketValue),
-            NonMarginableBuyingPower = ParseNullableDecimal(account?.NonMarginableBuyingPower),
-            TradingBlocked = account?.TradingBlocked ?? false,
-            TransfersBlocked = account?.TransfersBlocked ?? false,
-            AccountBlocked = account?.AccountBlocked ?? false,
-            ShortingEnabled = account?.ShortingEnabled ?? false,
-            OptionsApprovedLevel = account?.OptionsApprovedLevel,
-            OptionsTradingLevel = account?.OptionsTradingLevel,
-        };
-    }
+    private async Task<AccountInfo> GetAccountInfoCoreAsync(List<string>? completenessIssues, CancellationToken ct) =>
+        (await ReadAccountAsync(completenessIssues, ct).ConfigureAwait(false)).Account;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<BrokerPosition>> GetPositionsAsync(CancellationToken ct = default)
@@ -416,7 +423,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     private async Task<IReadOnlyList<BrokerPosition>> GetPositionsCoreAsync(List<string>? completenessIssues, CancellationToken ct)
     {
         using var client = CreateHttpClient();
-        var response = await client.GetAsync($"{BaseUrl}/v2/positions", ct).ConfigureAwait(false);
+        using var response = await client.GetAsync($"{BaseUrl}/v2/positions", ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var positions = await response.Content.ReadFromJsonAsync(
@@ -455,6 +462,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             AccruedInterest = string.IsNullOrEmpty(p.AccruedInterest)
                 ? null
                 : ParseDecimal(p.AccruedInterest),
+            ValuationBasis = BrokeragePositionValuationBasis.ProviderReported,
         }).ToList().AsReadOnly();
     }
 
@@ -557,11 +565,20 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 return BrokerHealthStatus.Unhealthy("Not connected");
             if (_tradeUpdates is not null && !_tradeUpdates.IsHealthy)
                 return BrokerHealthStatus.Unhealthy(_tradeUpdates.UnhealthyReason!);
-            var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
+            var evidence = new Dictionary<string, string>(StringComparer.Ordinal);
+            var (account, _) = await ReadAccountAsync(null, ct, evidence).ConfigureAwait(false);
+            if (account.TradingBlocked is null ||
+                evidence.GetValueOrDefault(BrokerageReadinessContract.AccountBlockReportedAttribute) != "true")
+                return BrokerHealthStatus.Unhealthy("Account trading restrictions were not reported.");
             return string.Equals(account.Status, "active", StringComparison.OrdinalIgnoreCase)
-                && !account.TradingBlocked && !account.AccountBlocked
+                && account.TradingBlocked == false && !account.AccountBlocked
                 ? BrokerHealthStatus.Healthy($"Account {account.AccountId} active")
                 : BrokerHealthStatus.Unhealthy($"Account status: {account.Status}");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled check has not found the broker unhealthy.
+            throw;
         }
         catch (Exception ex)
         {
@@ -600,33 +617,59 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 "The exclusive activity upper bound must be later than the lower bound.");
         }
 
+        // Freeze the upper bound across every page of a resumable read. An initial
+        // unbounded import has no defensible start, even when it returns events.
+        var readStartedAt = DateTimeOffset.UtcNow;
+        var providerUntil = untilExclusive;
+        if (providerUntil is null && since > DateTimeOffset.MinValue && since < readStartedAt)
+            providerUntil = readStartedAt;
         var account = await RequireRequestedAccountAsync(externalAccountId, ct).ConfigureAwait(false);
-        var providerAfter = untilExclusive.HasValue && since is { } inclusiveStart
+        var providerAfter = providerUntil.HasValue && since is { } inclusiveStart
             ? inclusiveStart == DateTimeOffset.MinValue
                 ? null
-                : inclusiveStart.AddTicks(-1)
+                : inclusiveStart.ToUniversalTime().AddTicks(-1)
             : since;
         var openOrdersTask = GetOpenOrdersAsync(ct);
-        var activitiesTask = GetAccountActivitiesAsync(providerAfter, untilExclusive, ct);
+        var activitiesTask = GetAccountActivitiesAsync(providerAfter, providerUntil, ct);
 
         await Task.WhenAll(openOrdersTask, activitiesTask).ConfigureAwait(false);
 
         var openOrders = await openOrdersTask.ConfigureAwait(false);
-        var activities = await activitiesTask.ConfigureAwait(false);
-        if (untilExclusive.HasValue)
+        var activityResult = await activitiesTask.ConfigureAwait(false);
+        var retrievedAt = DateTimeOffset.UtcNow;
+        // Alpaca v2 filters creation time. A cash effective date can be earlier, and
+        // late postings can still arrive. Check the original pages for coverage
+        // before an exact statement filters out rows. Ordinary sync keeps late rows.
+        var coverage = since is { } from && from != DateTimeOffset.MinValue
+            && providerUntil is { } until && until <= readStartedAt && until <= retrievedAt
+            ? new BrokerageActivityCoverageDto(from.ToUniversalTime(), until.ToUniversalTime()) : null;
+        foreach (var activity in activityResult.Activities)
         {
-            activities = EnforceHalfOpenActivityWindow(activities, since, untilExclusive.Value);
+            ct.ThrowIfCancellationRequested();
+            var occurredAt = ParseActivityTimestamp(activity);
+            if (coverage is not null && (occurredAt < coverage.FromInclusive || occurredAt >= coverage.UntilExclusive
+                || activity.CreatedAt is { } created && (created < coverage.FromInclusive || created >= coverage.UntilExclusive)
+                || string.IsNullOrWhiteSpace(activity.Id)))
+                coverage = null;
         }
 
-        // Validate the provider strings before the typed snapshot can replace malformed
-        // monetary evidence with zero or null. Statement intake only sees the typed values.
+        var activities = untilExclusive is { } end
+            ? EnforceHalfOpenActivityWindow(activityResult.Activities, since, end)
+            : activityResult.Activities;
+        static bool IsFill(AlpacaAccountActivityResponse activity) =>
+            activity.ActivityType?.Trim().ToUpperInvariant() is "FILL" or "TRADE";
+
         foreach (var activity in activities)
         {
+            // A correction/cancellation cannot be booked as an additional cash movement.
+            if (activity.Status is { } status && !string.Equals(status, "executed", StringComparison.OrdinalIgnoreCase)
+                && !IsFill(activity))
+                throw new InvalidDataException("Alpaca non-trading activity requires status or correction review.");
             ValidateStatementActivityAmounts(activity);
         }
 
         var fills = activities
-            .Where(static activity => string.Equals(activity.ActivityType, "FILL", StringComparison.OrdinalIgnoreCase))
+            .Where(IsFill)
             .Select(activity => new BrokerageFillSnapshotDto(
                 FillId: BuildActivityId(activity),
                 OrderId: activity.OrderId,
@@ -639,8 +682,10 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 Commission: ParseNullableDecimal(activity.Commission)))
             .ToArray();
 
+        // A non-cash event such as a stock split can have no cash leg at all. Keep
+        // its typed evidence without manufacturing a zero-valued cash observation.
         var cashTransactions = activities
-            .Where(static activity => !string.Equals(activity.ActivityType, "FILL", StringComparison.OrdinalIgnoreCase))
+            .Where(static activity => !IsFill(activity) && activity.NetAmount is not null)
             .Select(activity => new BrokerageCashTransactionDto(
                 TransactionId: BuildActivityId(activity),
                 TransactionType: activity.ActivityType ?? "unknown",
@@ -654,7 +699,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         return new BrokerageActivitySnapshotDto(
             ProviderId: GatewayId,
             AccountId: account.AccountId,
-            RetrievedAt: DateTimeOffset.UtcNow,
+            RetrievedAt: retrievedAt,
             Orders: openOrders
                 .Select(static order => new BrokerageOrderSnapshotDto(
                     OrderId: order.OrderId,
@@ -672,37 +717,19 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 .ToArray(),
             Fills: fills,
             CashTransactions: cashTransactions,
-            // No cursor: `GetAccountActivitiesAsync` returns a plain list. A paged variant
-            // returning an `AlpacaActivityFetchResult` with a `BrokerageActivityCursorDto` existed
-            // on `codex/deepen-broker-statement-connectors` (716d56be), but the merge into main
-            // kept this call site while taking the list-returning fetch, leaving a reference to an
-            // `activityResult` local that no longer existed — main has not compiled since. The
-            // argument is dropped rather than the fetch restored because nothing reads
-            // `BrokerageActivitySnapshotDto.Cursor` today; re-landing Alpaca activity paging is a
-            // product decision, not a build fix.
-            Activities: activities.Select(activity => BuildCanonicalActivityEvent(activity, account.Currency)).ToArray());
-    }
-
-    private async Task<AccountInfo> RequireRequestedAccountAsync(
-        string externalAccountId,
-        CancellationToken ct,
-        List<string>? completenessIssues = null)
-    {
-        var account = await GetAccountInfoCoreAsync(completenessIssues, ct).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(account.AccountId)
-            || !string.Equals(
-                account.AccountId.Trim(),
-                externalAccountId.Trim(),
-                StringComparison.OrdinalIgnoreCase))
+            Activities: activities.Select(activity => BuildCanonicalActivityEvent(activity, account.Currency)).ToArray(),
+            Cursor: new BrokerageActivityCursorDto(
+                LastEventId: activities.OrderBy(ParseActivityTimestamp).ThenBy(BuildActivityId, StringComparer.Ordinal).LastOrDefault() is { } latest
+                    ? BuildActivityId(latest) : null,
+                HighWatermark: activities.Count == 0 ? null : activities.Max(ParseActivityTimestamp),
+                PageCount: activityResult.PageCount,
+                SourceRecordCount: activityResult.SourceRecordCount,
+                IsComplete: true))
         {
-            throw new InvalidOperationException(
-                "The requested Alpaca account does not match the account resolved by the configured credentials.");
-        }
-
-        return account;
+            CashTransactionsSupported = true,
+            Coverage = coverage
+        };
     }
-
-
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()
@@ -820,6 +847,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                         (leavesQuantity is { } leaves ? cumulativeQuantity + leaves : cumulativeQuantity),
                     FilledQuantity = cumulativeQuantity,
                     LastFillQuantity = executedQuantity,
+                    BrokerActivityId = activityId,
                     AssetClass = order?.AssetClass,
                     FillPrice = fillPrice,
                     OrderStatus = status,
@@ -834,9 +862,20 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 }));
         }
 
+        var skippedPackageParents = 0;
         foreach (var order in ordersById.Values)
         {
-            var status = MapAlpacaStatus(order.Status);
+            // A multi-leg parent names no instrument, so it has no single-instrument execution
+            // report. Emitting one with an empty symbol is refused by the durable inbox, which
+            // fails the whole reconciliation and keeps the execution stream unhealthy for every
+            // other order. Its legs are separate broker orders and reconcile on their own.
+            if (order.IsMultiLegParent)
+            {
+                skippedPackageParents++;
+                continue;
+            }
+
+            var status = MapAlpacaReportStatus(order.Status);
             if (ordersWithExactFills.Contains(order.Id!) &&
                 status is OrderStatus.Filled or OrderStatus.PartiallyFilled)
             {
@@ -879,6 +918,13 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 "rest-order-snapshot",
                 snapshotIdentity,
                 report));
+        }
+
+        if (skippedPackageParents > 0)
+        {
+            _logger.LogWarning(
+                "Alpaca reconciliation left {PackageParentCount} multi-leg parent order(s) unnormalized; they carry no instrument symbol and only their legs reconcile",
+                skippedPackageParents);
         }
 
         return reconciled;
@@ -988,7 +1034,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         }
     }
 
-    private async Task<IReadOnlyList<AlpacaAccountActivityResponse>> GetAccountActivitiesAsync(
+    private async Task<(IReadOnlyList<AlpacaAccountActivityResponse> Activities, int PageCount, int SourceRecordCount)> GetAccountActivitiesAsync(
         DateTimeOffset? after,
         DateTimeOffset? untilExclusive,
         CancellationToken ct)
@@ -1007,6 +1053,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         var activities = new List<AlpacaAccountActivityResponse>();
         var observedPageTokens = new HashSet<string>(StringComparer.Ordinal);
         string? pageToken = null;
+        var pageCount = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -1015,15 +1062,21 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 : $"{basePath}&page_token={Uri.EscapeDataString(pageToken)}";
             using var response = await client.GetAsync(path, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
+            if (response.StatusCode != System.Net.HttpStatusCode.OK || response.Content.Headers.Contains("Content-Range"))
+                throw new InvalidDataException("Alpaca returned an incomplete activity page.");
 
             var page = await response.Content.ReadFromJsonAsync(
                     AlpacaBrokerageSerializerContext.Default.AlpacaAccountActivityResponseArray,
                     ct)
-                .ConfigureAwait(false) ?? [];
+                .ConfigureAwait(false) ?? throw new InvalidDataException("Alpaca activity pagination returned null instead of an activity array.");
+            if (page.Length > AccountActivityPageSize || page.Any(static row => row is null))
+                throw new InvalidDataException("Alpaca returned an invalid activity page.");
+            ct.ThrowIfCancellationRequested();
+            pageCount++;
             activities.AddRange(page);
             if (page.Length < AccountActivityPageSize)
             {
-                return activities;
+                return (activities, pageCount, activities.Count);
             }
 
             var nextPageToken = page[^1].Id;
@@ -1051,12 +1104,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         var retained = new List<AlpacaAccountActivityResponse>(activities.Count);
         foreach (var activity in activities)
         {
-            if (!TryGetActivityTimestamp(activity, out var occurredAt))
-            {
-                throw new InvalidDataException(
-                    "Alpaca activity response omitted the timestamp required to enforce an exact statement period.");
-            }
-
+            var occurredAt = ParseActivityTimestamp(activity);
             if ((!since.HasValue || occurredAt >= since.Value) && occurredAt < untilExclusive)
             {
                 retained.Add(activity);
@@ -1078,7 +1126,9 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             LimitPrice = FormatDecimal(request.LimitPrice),
             StopPrice = FormatDecimal(request.StopPrice),
             ClientOrderId = request.ClientOrderId,
-            ExtendedHours = ReadMetadataBool(request.Metadata, "extended_hours", "extendedHours", "alpaca:extended_hours"),
+            ExtendedHours = request.SessionIntent is { } sessionIntent
+                ? sessionIntent == OrderSessionIntent.ExtendedHours
+                : ReadMetadataBool(request.Metadata, "extended_hours", "extendedHours", "alpaca:extended_hours"),
         };
 
         if (ReadMetadataString(request.Metadata, out var orderClass, "order_class", "orderClass", "alpaca:order_class"))
@@ -1098,7 +1148,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         }
         else if (LooksLikeOptionSymbol(request.Symbol))
         {
-            payload.AssetClass = "us_option";
+            payload.AssetClass = AlpacaAssetClassCodes.UsOption;
         }
 
         var notional = ReadMetadataDecimal(request.Metadata, "notional", "alpaca:notional")
@@ -1307,14 +1357,10 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         _ => throw new NotSupportedException($"Alpaca order_class '{orderClass}' is not supported.")
     };
 
-    private static string NormalizeAssetClass(string assetClass) => assetClass.Trim().ToLowerInvariant() switch
-    {
-        "equity" or "us_equity" => "us_equity",
-        "option" or "options" or "us_option" => "us_option",
-        "treasury" or "us_treasury" or "fixed_income_treasury" => "treasury",
-        "corporate" or "bond" or "corporate_bond" or "us_corporate" => "corporate",
-        _ => assetClass.Trim().ToLowerInvariant()
-    };
+    // Codes and aliases live in ProviderAssetClassCodeCatalog; an unknown spelling passes
+    // through trimmed and lower-cased so Alpaca sees (and refuses) what was submitted.
+    internal static string NormalizeAssetClass(string assetClass)
+        => ProviderAssetClassCodeCatalog.NormalizeInput(ProviderAssetClassCodeProviders.Alpaca, assetClass);
 
     private static AlpacaOrderLegPayload MapOrderLeg(OrderLeg leg)
     {
@@ -1365,11 +1411,13 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                trimmed.Any(char.IsDigit);
     }
 
-    private static bool IsFixedIncomeAssetClass(string? assetClass) =>
-        assetClass is "treasury" or "corporate";
+    // An ordinal match on the normalized payload code, not on caller input.
+    internal static bool IsFixedIncomeAssetClass(string? assetClass) =>
+        ProviderAssetClassCodeCatalog.TryResolveExact(ProviderAssetClassCodeProviders.Alpaca, assetClass, out var code)
+        && code.HasTrait(ProviderAssetClassCodeTraits.FaceValueFixedIncome);
 
     private static bool IsOptionsOrder(AlpacaOrderPayload payload) =>
-        payload.OrderClass == "mleg" || payload.AssetClass == "us_option";
+        payload.OrderClass == "mleg" || payload.AssetClass == AlpacaAssetClassCodes.UsOption;
 
     private OrderEndpoint ResolveOrderEndpoint(OrderRequest request, AlpacaOrderPayload payload)
     {
@@ -1424,21 +1472,6 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     private static string? FormatDecimal(decimal? value) =>
         value?.ToString("G", CultureInfo.InvariantCulture);
 
-    private static OrderStatus MapAlpacaStatus(string? status) => status switch
-    {
-        "new" => OrderStatus.Accepted,
-        "accepted" => OrderStatus.Accepted,
-        "pending_new" => OrderStatus.PendingNew,
-        "pending_replace" => OrderStatus.Accepted,
-        "partially_filled" => OrderStatus.PartiallyFilled,
-        "filled" => OrderStatus.Filled,
-        "pending_cancel" => OrderStatus.PendingCancel,
-        "canceled" => OrderStatus.Cancelled,
-        "expired" => OrderStatus.Expired,
-        "rejected" => OrderStatus.Rejected,
-        _ => OrderStatus.PendingNew
-    };
-
     private static OrderType ParseOrderType(string? type) => type switch
     {
         "market" => OrderType.Market,
@@ -1473,7 +1506,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
 
         Validate(activity.Qty, "qty", isFill);
         Validate(activity.Price ?? activity.PerShareAmount, "price", isFill);
-        Validate(activity.NetAmount, "net_amount", requiresCash);
+        Validate(activity.NetAmount, "net_amount", requiresCash || subtype == BrokerageActivitySubtype.Other);
         Validate(activity.Commission, "commission", required: false);
         // Validate both supplied fields even when price takes precedence over per_share_amount.
         Validate(activity.PerShareAmount, "per_share_amount", required: false);
@@ -1485,13 +1518,15 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         }
     }
 
+    private const string TransferRestriction = "Transfers blocked";
+
     private static IReadOnlyList<string> BuildAccountRestrictions(AccountInfo account)
     {
         var restrictions = new List<string>();
-        if (account.TradingBlocked)
+        if (account.TradingBlocked == true)
             restrictions.Add("Trading blocked");
         if (account.TransfersBlocked)
-            restrictions.Add("Transfers blocked");
+            restrictions.Add(TransferRestriction);
         if (account.AccountBlocked)
             restrictions.Add("Account blocked");
         if (!string.Equals(account.Status, "active", StringComparison.OrdinalIgnoreCase))
@@ -1522,7 +1557,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         var usesAccountCurrency = string.IsNullOrWhiteSpace(activity.Currency)
             && category == BrokerageActivityCategory.Trade
             && subtype == BrokerageActivitySubtype.TradeFill
-            && string.Equals(verifiedAccountCurrency?.Trim(), "USD", StringComparison.OrdinalIgnoreCase);
+            && ProviderCurrencyCodes.Canonicalize(verifiedAccountCurrency) == "USD";
 
         return new BrokerageActivityEventDto(
             EventId: BuildActivityId(activity),
@@ -1530,7 +1565,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             Category: category,
             Subtype: subtype,
             EffectiveAt: ParseActivityTimestamp(activity),
-            Currency: usesAccountCurrency ? verifiedAccountCurrency!.Trim().ToUpperInvariant() : activity.Currency ?? string.Empty,
+            Currency: usesAccountCurrency ? "USD" : activity.Currency ?? string.Empty,
             NetAmount: ParseDecimal(activity.NetAmount),
             Symbol: activity.Symbol,
             Quantity: ParseSignedActivityQuantity(activity),
@@ -1548,6 +1583,14 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         if (!quantity.HasValue)
             return null;
 
+        // Corporate-action removals and other non-trade movements report signed quantities
+        // without a buy/sell side. Taking their absolute value would turn a merger removal
+        // into an allocation and prevent reconciliation against the announced exchange ratio.
+        var providerCode = activity.ActivityType?.Trim().ToUpperInvariant() ?? "UNKNOWN";
+        var (category, _) = MapActivityType(providerCode, activity.Description);
+        if (category != BrokerageActivityCategory.Trade)
+            return quantity;
+
         return string.Equals(activity.Side, "sell", StringComparison.OrdinalIgnoreCase)
             ? -Math.Abs(quantity.Value)
             : Math.Abs(quantity.Value);
@@ -1563,6 +1606,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             ["sourceAuthority"] = "ProviderReported",
             ["providerActivityCode"] = providerCode
         };
+        metadata["timestampPrecision"] = !activity.TransactionTime.HasValue ? "day" : "instant";
         if (usesAccountCurrency)
             metadata["currencySource"] = "VerifiedAccount";
         if (!string.IsNullOrWhiteSpace(activity.Side))
@@ -1692,31 +1736,11 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
 
     private static DateTimeOffset ParseActivityTimestamp(AlpacaAccountActivityResponse activity)
     {
-        return TryGetActivityTimestamp(activity, out var occurredAt)
-            ? occurredAt
-            : DateTimeOffset.UtcNow;
-    }
-
-    private static bool TryGetActivityTimestamp(
-        AlpacaAccountActivityResponse activity,
-        out DateTimeOffset occurredAt)
-    {
-        if (activity.TransactionTime.HasValue)
-        {
-            occurredAt = activity.TransactionTime.Value;
-            return true;
-        }
-
-        if (activity.Date.HasValue)
-        {
-            occurredAt = new DateTimeOffset(
-                activity.Date.Value.ToDateTime(TimeOnly.MinValue),
-                TimeSpan.Zero);
-            return true;
-        }
-
-        occurredAt = default;
-        return false;
+        if (activity.TransactionTime is { } timestamp && timestamp != DateTimeOffset.MinValue)
+            return timestamp;
+        if (activity.TransactionTime is null && activity.Date is { } date && date != DateOnly.MinValue)
+            return new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        throw new InvalidDataException("Alpaca activity has no valid source timestamp or effective date.");
     }
 
     private static bool ReadMetadataString(
@@ -1878,6 +1902,15 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         /// </summary>
         [JsonPropertyName("legs")] public AlpacaOrderResponse[]? Legs { get; set; }
         [JsonPropertyName("asset_class")] public string? AssetClass { get; set; }
+        [JsonPropertyName("order_class")] public string? OrderClass { get; set; }
+
+        /// <summary>
+        /// A multi-leg package parent. Alpaca returns it with an empty symbol and side because
+        /// only its legs name instruments, so it cannot be read as a single-instrument order.
+        /// </summary>
+        [JsonIgnore]
+        public bool IsMultiLegParent =>
+            string.Equals(OrderClass, "mleg", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(Symbol);
     }
 
     internal sealed class AlpacaAccountResponse
@@ -1885,6 +1918,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         [JsonPropertyName("id")] public string? Id { get; set; }
         [JsonPropertyName("account_number")] public string? AccountNumber { get; set; }
         [JsonPropertyName("equity")] public string? Equity { get; set; }
+        [JsonPropertyName("last_equity")] public string? LastEquity { get; set; }
         [JsonPropertyName("cash")] public string? Cash { get; set; }
         [JsonPropertyName("buying_power")] public string? BuyingPower { get; set; }
         [JsonPropertyName("multiplier")] public string? Multiplier { get; set; }
@@ -1923,6 +1957,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     {
         [JsonPropertyName("id")] public string? Id { get; set; }
         [JsonPropertyName("activity_type")] public string? ActivityType { get; set; }
+        [JsonPropertyName("status")] public string? Status { get; set; }
         [JsonPropertyName("created_at")] public DateTimeOffset? CreatedAt { get; set; }
         [JsonPropertyName("transaction_time")] public DateTimeOffset? TransactionTime { get; set; }
         [JsonPropertyName("date")] public DateOnly? Date { get; set; }

@@ -34,6 +34,8 @@ public sealed class ConfigEnvironmentOverride
         ["MDC_ALPACA_KEY_ID"] = "Alpaca:KeyId",
         ["MDC_ALPACA_SECRET_KEY"] = "Alpaca:SecretKey",
         ["MDC_ALPACA_FEED"] = "Alpaca:Feed",
+        ["MDC_ALPACA_OPTIONS_FEED"] = "Alpaca:OptionsFeed",
+        ["MDC_ALPACA_OPTIONS_UNDERLYING_FEED"] = "Alpaca:OptionsUnderlyingFeed",
         ["MDC_ALPACA_SANDBOX"] = "Alpaca:UseSandbox",
         ["MDC_ALPACA_QUOTES"] = "Alpaca:SubscribeQuotes",
 
@@ -261,6 +263,8 @@ public sealed class ConfigEnvironmentOverride
             "KeyId" => alpaca with { KeyId = value },
             "SecretKey" => alpaca with { SecretKey = value },
             "Feed" => alpaca with { Feed = value },
+            "OptionsFeed" => alpaca with { OptionsFeed = value },
+            "OptionsUnderlyingFeed" => alpaca with { OptionsUnderlyingFeed = value },
             "UseSandbox" => alpaca with { UseSandbox = ParseBool(value) },
             "SubscribeQuotes" => alpaca with { SubscribeQuotes = ParseBool(value) },
             _ => alpaca
@@ -489,7 +493,9 @@ public sealed class ConfigEnvironmentOverride
             "MDC_COMPRESS" => "Enable gzip compression (true/false)",
             "MDC_DATASOURCE" => "Data source provider (IB, Alpaca, Polygon, NYSE, Synthetic)",
             "MDC_SYNTHETIC_MODE" => "Enable the built-in synthetic/offline market data provider",
-            "MDC_ALPACA_FEED" => "Alpaca data feed (iex or sip)",
+            "MDC_ALPACA_FEED" => "Alpaca stock feed (iex, sip, delayed_sip, boats or overnight)",
+            "MDC_ALPACA_OPTIONS_FEED" => "Explicit Alpaca options feed (indicative or opra)",
+            "MDC_ALPACA_OPTIONS_UNDERLYING_FEED" => "Independent option underlying trade feed (iex, sip or delayed_sip)",
             "MDC_IB_HOST" => "Interactive Brokers TWS/Gateway host",
             "MDC_IB_PORT" => "Interactive Brokers TWS/Gateway socket port",
             "MDC_IB_CLIENT_ID" => "Interactive Brokers API client id",

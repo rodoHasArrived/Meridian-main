@@ -1,64 +1,94 @@
+using ModelContextProtocol;
+
 namespace Meridian.Mcp.Prompts;
 
 /// <summary>
-/// Builds MCP provider-implementation prompts with templates, required ADRs, and implementation guidance.
+/// Builds the MCP provider-implementation prompt. The class shape comes from the bundled scaffold
+/// for the requested provider type, so the prompt cannot name a base class or attribute the
+/// template does not use.
 /// </summary>
 [McpServerPromptType]
 public sealed class ProviderPrompts(RepoPathService repo)
 {
+    private const int MaxProviderNameLength = 64;
+    private const string TemplateDirectory = "docs/examples/provider-template";
+
+    private sealed record ProviderKind(string Interface, string RateLimiting);
+
+    private static readonly Dictionary<string, ProviderKind> Kinds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["streaming"] = new(
+            "IMarketDataClient",
+            "Reconnection and subscription recovery follow the template's base class; streaming clients have no request rate limiter"),
+        ["historical"] = new(
+            "IHistoricalDataProvider",
+            "Rate limiting via `WaitForRateLimitSlotAsync(ct)` before each request, with the limits overridden as in the template"),
+        ["symbol-search"] = new(
+            "ISymbolSearchProvider",
+            "Rate limiting via `RateLimiter.WaitForSlotAsync(ct)` before each request, with the limits overridden as in the template"),
+    };
+
     [McpServerPrompt(Name = "implement_provider")]
-    [Description("Full context prompt for implementing a new Meridian provider. Includes the template, required ADRs, base classes, and implementation checklist.")]
+    [Description("Context prompt for implementing a new Meridian provider: the class declaration and scaffold for the provider type, the ADRs to read, the provider guide, and a checklist. Fails on an unknown provider type.")]
     public string ImplementProvider(
         [Description("Provider display name, e.g. 'Kraken' or 'Binance'")] string providerName,
         [Description("Provider type: streaming | historical | symbol-search")] string providerType,
         [Description("Brief description of what data this provider supplies")] string description)
     {
+        var typeKey = (providerType ?? string.Empty).Trim();
+        if (!Kinds.TryGetValue(typeKey, out var kind) || !ProviderTemplateCatalog.TryGetFileName(typeKey, out var templateFile))
+        {
+            throw PromptText.InvalidArgument(
+                $"Unknown provider type '{providerType}'. Use one of: {string.Join(", ", ProviderTemplateCatalog.ProviderTypes)}.");
+        }
+
+        var (displayName, className, idSlug) = NormalizeName(providerName);
+
+        var templatePath = Path.Combine(repo.TemplatesPath, templateFile);
+        if (!File.Exists(templatePath))
+        {
+            throw new McpException(
+                $"Provider template '{TemplateDirectory}/{templateFile}' was not found, so the class shape cannot be described.");
+        }
+
+        var template = File.ReadAllText(templatePath);
+        var declaration = ExtractDeclaration(template)
+            ?? throw new McpException(
+                $"Provider template '{TemplateDirectory}/{templateFile}' no longer declares a 'public sealed class Template…' type.");
+        var baseClass = declaration.BaseClass;
+
         var sb = new StringBuilder();
-        sb.AppendLine($"# Implement a new {providerType} provider: {providerName}");
+        sb.AppendLine($"# Implement a new {typeKey.ToLowerInvariant()} provider: {displayName}");
         sb.AppendLine();
         sb.AppendLine($"**Description:** {description}");
         sb.AppendLine();
 
-        sb.AppendLine("## Required ADR Compliance");
+        sb.AppendLine("## Decision records to read first");
         sb.AppendLine();
-        sb.AppendLine("Every provider in Meridian MUST comply with these ADRs:");
+        sb.AppendLine("Read each with `get_adr` before writing code:");
         sb.AppendLine();
-        sb.AppendLine("- **ADR-001** — Implement the correct interface (`IMarketDataClient`, `IHistoricalDataProvider`, or `ISymbolSearchProvider`)");
-        sb.AppendLine("- **ADR-004** — Every `async` method must accept `CancellationToken ct = default`");
-        sb.AppendLine("- **ADR-005** — Decorate the class with `[DataSource(\"id\", \"Display Name\", ...)]` for auto-discovery");
-        sb.AppendLine("- **ADR-010** — Never construct `HttpClient` directly — inject `IHttpClientFactory`");
-        sb.AppendLine("- **ADR-011** — Read credentials from environment variables only; never hardcode");
-        sb.AppendLine();
-
-        sb.AppendLine("## Required Attributes");
-        sb.AppendLine();
-        sb.AppendLine("```csharp");
-        var idSlug = providerName.ToLowerInvariant().Replace(" ", "-");
-        sb.AppendLine($"[DataSource(\"{idSlug}\", \"{providerName}\", DataSourceType.{MapType(providerType)}, DataSourceCategory.Exchange)]");
-        sb.AppendLine("[ImplementsAdr(\"ADR-001\", \"Provider abstraction pattern\")]");
-        sb.AppendLine("[ImplementsAdr(\"ADR-004\", \"CancellationToken on all async methods\")]");
-        sb.AppendLine("[ImplementsAdr(\"ADR-005\", \"Attribute-based discovery\")]");
-        sb.AppendLine($"public sealed class {providerName.Replace(" ", "")}MarketDataClient : BaseMarketDataClient");
-        sb.AppendLine("```");
+        sb.AppendLine($"- **ADR-001** — provider abstraction: implement `{kind.Interface}`");
+        sb.AppendLine("- **ADR-004** — every `async` method accepts `CancellationToken ct = default` and passes it on");
+        sb.AppendLine("- **ADR-005** — attribute-based discovery: keep the attributes the template declares");
+        sb.AppendLine("- **ADR-010** — never construct `HttpClient` directly; inject `IHttpClientFactory`");
+        sb.AppendLine("- **ADR-023** — whose credentials a host-wide provider may use; read it before wiring stored or tenant credentials");
         sb.AppendLine();
 
-        // Append template if available
-        var templateFile = MapTemplateFile(providerType);
-        var templatePath = Path.Combine(repo.TemplatesPath, templateFile);
-        if (File.Exists(templatePath))
-        {
-            sb.AppendLine($"## Template: `{templateFile}`");
-            sb.AppendLine();
-            sb.AppendLine($"Copy this from `docs/examples/provider-template/{templateFile}`");
-            sb.AppendLine("and replace all `Template` references with your provider name.");
-            sb.AppendLine();
-            sb.AppendLine("```csharp");
-            sb.AppendLine(File.ReadAllText(templatePath));
-            sb.AppendLine("```");
-            sb.AppendLine();
-        }
+        sb.AppendLine("## Class declaration");
+        sb.AppendLine();
+        sb.AppendLine($"Taken from `{TemplateDirectory}/{templateFile}` with the provider name substituted:");
+        sb.AppendLine();
+        PromptText.AppendFenced(sb, Rename(declaration.Text, displayName, className, idSlug), "csharp");
+        sb.AppendLine();
 
-        // Append provider guide if available
+        sb.AppendLine($"## Template: `{templateFile}`");
+        sb.AppendLine();
+        sb.AppendLine($"Copy `{TemplateDirectory}/{templateFile}` to `src/Meridian.Infrastructure/Adapters/{className}/`");
+        sb.AppendLine($"and replace every `Template` reference with `{className}`.");
+        sb.AppendLine();
+        PromptText.AppendFenced(sb, template, "csharp");
+        sb.AppendLine();
+
         if (File.Exists(repo.ProvidersGuideFile))
         {
             sb.AppendLine("## Provider Implementation Guide");
@@ -69,35 +99,81 @@ public sealed class ProviderPrompts(RepoPathService repo)
 
         sb.AppendLine("## Implementation Checklist");
         sb.AppendLine();
-        sb.AppendLine("- [ ] Class is `sealed`");
-        sb.AppendLine("- [ ] `[DataSource]` attribute with correct id, display name, type, and category");
-        sb.AppendLine("- [ ] `[ImplementsAdr(\"ADR-001\")]`, `[ImplementsAdr(\"ADR-004\")]`, `[ImplementsAdr(\"ADR-005\")]`");
-        sb.AppendLine("- [ ] Every async method has `CancellationToken ct = default`");
-        sb.AppendLine("- [ ] Credentials read from environment variables via `ISecretProvider`");
+        sb.AppendLine(baseClass is null
+            ? "- [ ] Class is `sealed`"
+            : $"- [ ] Class is `sealed` and derives from `{baseClass}`, as the template does");
+        sb.AppendLine($"- [ ] Implements `{kind.Interface}` and keeps the template's attributes, with its own id, display name, type, and category");
+        sb.AppendLine("- [ ] Every async method has `CancellationToken ct = default` and forwards it to downstream calls");
+        sb.AppendLine("- [ ] No credentials in source, logs, or test fixtures; resolve them as `TemplateFactory.cs` does");
         sb.AppendLine("- [ ] HTTP via `IHttpClientFactory` — no direct `HttpClient` construction");
-        sb.AppendLine("- [ ] Structured logging: `_logger.LogInformation(\"{Symbol}: {Count} bars\", symbol, count)`");
-        sb.AppendLine("- [ ] Rate limiting via `WaitForRateLimitSlotAsync(ct)` (historical providers)");
-        sb.AppendLine("- [ ] Test file created in `tests/Meridian.Tests/Infrastructure/Providers/`");
-        sb.AppendLine("- [ ] Registered in `ProviderFactory` or `ServiceCompositionRoot`");
+        sb.AppendLine("- [ ] Structured logging with message templates — no string interpolation in log calls");
+        sb.AppendLine($"- [ ] {kind.RateLimiting}");
+        sb.AppendLine("- [ ] Tests added under `tests/Meridian.Tests/Infrastructure/Providers/` and run with a filter that reports a non-zero test count");
+        sb.AppendLine("- [ ] Registered by following the integration checklist at the top of `TemplateFactory.cs` (`get_provider_template` with type `factory`)");
         sb.AppendLine();
-        sb.AppendLine("Use `get_adr` to read the full content of any ADR, and `run_provider_audit` after implementation to verify compliance.");
+        sb.AppendLine("Run `run_provider_audit` after implementation to check compliance.");
 
         return sb.ToString();
     }
 
-    private static string MapType(string type) => type.ToLowerInvariant() switch
+    /// <summary>
+    /// Derives the display name, C# identifier, and data-source id from the caller's provider name.
+    /// The name is written into a class declaration, so it must reduce to a valid identifier.
+    /// </summary>
+    private static (string DisplayName, string ClassName, string IdSlug) NormalizeName(string providerName)
     {
-        "streaming" => "Realtime",
-        "historical" => "Historical",
-        "symbol-search" => "Historical",
-        _ => "Hybrid",
-    };
+        var displayName = (providerName ?? string.Empty).Trim();
+        if (displayName.Length is 0 or > MaxProviderNameLength || displayName.Any(char.IsControl))
+        {
+            throw PromptText.InvalidArgument(
+                $"Provider name must be 1 to {MaxProviderNameLength} characters on a single line.");
+        }
 
-    private static string MapTemplateFile(string type) => type.ToLowerInvariant() switch
+        var parts = displayName
+            .Split(displayName.Where(c => !char.IsAsciiLetterOrDigit(c)).Distinct().ToArray(), StringSplitOptions.RemoveEmptyEntries);
+        var className = string.Concat(parts.Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
+        if (className.Length == 0 || !char.IsAsciiLetter(className[0]))
+        {
+            throw PromptText.InvalidArgument(
+                $"Provider name '{displayName}' must contain ASCII letters or digits and start with a letter, because it becomes a C# class name.");
+        }
+
+        return (displayName, className, string.Join('-', parts).ToLowerInvariant());
+    }
+
+    /// <summary>
+    /// Finds the template's <c>public sealed class Template…</c> line and the attribute lines
+    /// directly above it (including indented continuation lines of a multi-line attribute).
+    /// </summary>
+    private static (string Text, string? BaseClass)? ExtractDeclaration(string template)
     {
-        "streaming" => "TemplateMarketDataClient.cs",
-        "historical" => "TemplateHistoricalDataProvider.cs",
-        "symbol-search" => "TemplateSymbolSearchProvider.cs",
-        _ => "TemplateMarketDataClient.cs",
-    };
+        var lines = template.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+        var classIndex = Array.FindIndex(lines, line => line.StartsWith("public sealed class Template", StringComparison.Ordinal));
+        if (classIndex < 0)
+            return null;
+
+        var first = classIndex;
+        while (first > 0 && (lines[first - 1].StartsWith('[') ||
+                             (lines[first - 1].Length > 0 && char.IsWhiteSpace(lines[first - 1][0]) && lines[first - 1].Trim().Length > 0)))
+        {
+            first--;
+        }
+
+        var classLine = lines[classIndex];
+        var colon = classLine.IndexOf(':');
+        var baseClass = colon < 0
+            ? null
+            : classLine[(colon + 1)..].Split(',')[0].Trim();
+
+        return (string.Join('\n', lines[first..(classIndex + 1)]), string.IsNullOrEmpty(baseClass) ? null : baseClass);
+    }
+
+    private static string Rename(string declaration, string displayName, string className, string idSlug)
+    {
+        var literalName = displayName.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        return declaration
+            .Replace("\"template\"", $"\"{idSlug}\"", StringComparison.Ordinal)
+            .Replace("\"Template Provider\"", $"\"{literalName}\"", StringComparison.Ordinal)
+            .Replace("Template", className, StringComparison.Ordinal);
+    }
 }

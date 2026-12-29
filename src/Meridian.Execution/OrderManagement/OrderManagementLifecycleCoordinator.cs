@@ -13,9 +13,11 @@ internal sealed class OrderManagementLifecycleCoordinator(
     ExecutionReportHub executionReports,
     ExecutionFailureState failures,
     ExecutionOperatorControlService? operatorControls,
-    Func<string, Guid?, decimal> workingReductionQuantity) : IAsyncDisposable
+    Func<string, Guid?, decimal> workingReductionQuantity,
+    Func<CancellationToken, Task>? prepareStart = null) : IAsyncDisposable
 {
     private readonly object _sync = new();
+    private readonly SemaphoreSlim _startGate = new(1, 1);
     private readonly CancellationTokenSource _reportPumpCts = new();
     private Task _reportPumpTask = Task.CompletedTask;
     private Task _handoffRecoveryTask = Task.CompletedTask;
@@ -25,7 +27,33 @@ internal sealed class OrderManagementLifecycleCoordinator(
     private bool _started;
     private bool _shutdownStarted;
 
+    internal Task ReportPumpCompletion => _reportPumpTask;
+
     internal Task StartAsync(CancellationToken cancellationToken = default)
+        => prepareStart is null ? StartWorkers(cancellationToken) : PrepareAndStartAsync(prepareStart, cancellationToken);
+
+    private async Task PrepareAndStartAsync(Func<CancellationToken, Task> prepare, CancellationToken ct)
+    {
+        await _startGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // Shutdown must drain an in-flight recovery, but no command or background worker
+            // may start until recovery has finished. A failed preparation can be retried.
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_shutdownStarted, typeof(OrderManagementSystem));
+                if (_started)
+                    return;
+                _activeOperations++;
+            }
+            using var operation = new OperationLease(this);
+            await prepare(ct).ConfigureAwait(false);
+            await StartWorkers(ct).ConfigureAwait(false);
+        }
+        finally { _startGate.Release(); }
+    }
+
+    private Task StartWorkers(CancellationToken cancellationToken)
     {
         lock (_sync)
         {
@@ -51,7 +79,7 @@ internal sealed class OrderManagementLifecycleCoordinator(
     internal Task StopAsync(CancellationToken cancellationToken = default)
         => DisposeAsync().AsTask().WaitAsync(cancellationToken);
 
-    internal OperationLease EnterOperation()
+    internal OperationLease EnterOperation(bool allowCancellationAfterFailure = false)
     {
         lock (_sync)
         {
@@ -59,7 +87,7 @@ internal sealed class OrderManagementLifecycleCoordinator(
                 throw new ObjectDisposedException(nameof(OrderManagementSystem));
             if (!_started)
                 throw new InvalidOperationException("The OMS must be started before accepting operations. Call StartAsync first.");
-            if (failures.Failure is { } reportPumpFailure)
+            if (!allowCancellationAfterFailure && failures.AdmissionFailure is { } reportPumpFailure)
                 throw new InvalidOperationException(
                     "The authoritative broker-report pump failed and the OMS is closed to new operations.",
                     reportPumpFailure);
@@ -166,7 +194,7 @@ internal sealed class OrderManagementLifecycleCoordinator(
 
         // A subscriber may fail outside the pump stack, including while shutdown is draining.
         // Keep the existing shutdown-error precedence when another cleanup step already failed.
-        if (shutdownFailure is null && failures.Failure is { } terminalReportFailure)
+        if (shutdownFailure is null && failures.AdmissionFailure is { } terminalReportFailure)
             shutdownFailure = terminalReportFailure;
         if (shutdownFailure is not null)
             ExceptionDispatchInfo.Capture(shutdownFailure).Throw();

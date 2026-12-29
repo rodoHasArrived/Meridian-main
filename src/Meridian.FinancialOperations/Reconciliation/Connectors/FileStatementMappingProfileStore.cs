@@ -58,6 +58,14 @@ public sealed class FileStatementMappingProfileStore
 
         return await UpdateSnapshotAsync(snapshot =>
         {
+            var prior = snapshot.Profiles.FirstOrDefault(p => string.Equals(p.ProfileId, normalized.ProfileId, StringComparison.OrdinalIgnoreCase));
+            if (prior?.Csv?.Bank is { } bank)
+            {
+                var changed = StatementMappingExecutionEvidence.ForProfile(CsvStatementConnector.ConnectorId, prior) !=
+                    StatementMappingExecutionEvidence.ForProfile(CsvStatementConnector.ConnectorId, normalized);
+                if (changed && (normalized.Csv?.Bank is not { } updated || updated.Version <= bank.Version))
+                    throw new InvalidDataException("Increase the bank mapping version before saving changed mapping rules.");
+            }
             var retained = snapshot.Profiles
                 .Where(existing => !string.Equals(existing.ProfileId, normalized.ProfileId, StringComparison.OrdinalIgnoreCase))
                 .Append(normalized)

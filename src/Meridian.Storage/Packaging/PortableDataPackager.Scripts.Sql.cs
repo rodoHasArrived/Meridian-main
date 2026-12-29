@@ -7,32 +7,9 @@ namespace Meridian.Storage.Packaging;
 /// </summary>
 public sealed partial class PortableDataPackager
 {
-    private string GeneratePostgreSqlImport(PackageManifest manifest)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("-- PostgreSQL Import Script");
-        sb.AppendLine($"-- Package: {manifest.Name}");
-        sb.AppendLine($"-- Generated: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
-        sb.AppendLine();
-        sb.AppendLine("-- Create tables");
-        sb.AppendLine("CREATE TABLE IF NOT EXISTS trades (");
-        sb.AppendLine("    id SERIAL PRIMARY KEY,");
-        sb.AppendLine("    timestamp TIMESTAMPTZ NOT NULL,");
-        sb.AppendLine("    symbol VARCHAR(20) NOT NULL,");
-        sb.AppendLine("    price DECIMAL(18, 8) NOT NULL,");
-        sb.AppendLine("    size BIGINT NOT NULL,");
-        sb.AppendLine("    side VARCHAR(10),");
-        sb.AppendLine("    exchange VARCHAR(20),");
-        sb.AppendLine("    sequence_number BIGINT");
-        sb.AppendLine(");");
-        sb.AppendLine();
-        sb.AppendLine("CREATE INDEX IF NOT EXISTS idx_trades_symbol_time ON trades(symbol, timestamp);");
-        sb.AppendLine();
-        sb.AppendLine("-- Note: For JSONL files, use PostgreSQL's COPY with JSON processing");
-        sb.AppendLine("-- or load via Python/psycopg2");
-
-        return sb.ToString();
-    }
+    private static string GeneratePostgreSqlImport(PackageManifest manifest) =>
+        "-- Use the package importer to load raw JSONL into the observation table.\n" +
+        Export.AnalysisExportService.ObservationDdl;
 
     private string GenerateClickHouseImport(PackageManifest manifest)
     {
@@ -44,7 +21,8 @@ public sealed partial class PortableDataPackager
         sb.AppendLine("    timestamp DateTime64(9),");
         sb.AppendLine("    symbol LowCardinality(String),");
         sb.AppendLine("    price Decimal64(8),");
-        sb.AppendLine("    size UInt64,");
+        sb.AppendLine("    size Decimal(26, 6),");
+        sb.AppendLine("    exact_size Nullable(Decimal(26, 6)),");
         sb.AppendLine("    side LowCardinality(String),");
         sb.AppendLine("    exchange LowCardinality(String)");
         sb.AppendLine(") ENGINE = MergeTree()");
@@ -74,7 +52,8 @@ public sealed partial class PortableDataPackager
         sb.AppendLine("    timestamp TIMESTAMPTZ NOT NULL,");
         sb.AppendLine("    symbol VARCHAR NOT NULL,");
         sb.AppendLine("    price DECIMAL(18, 8) NOT NULL,");
-        sb.AppendLine("    size BIGINT NOT NULL,");
+        sb.AppendLine("    size DECIMAL(26, 6) NOT NULL,");
+        sb.AppendLine("    exact_size DECIMAL(26, 6),");
         sb.AppendLine("    side VARCHAR(10),");
         sb.AppendLine("    exchange VARCHAR(20),");
         sb.AppendLine("    sequence_number BIGINT,");
@@ -108,7 +87,8 @@ public sealed partial class PortableDataPackager
         sb.AppendLine("    high DECIMAL(18, 8) NOT NULL,");
         sb.AppendLine("    low DECIMAL(18, 8) NOT NULL,");
         sb.AppendLine("    close DECIMAL(18, 8) NOT NULL,");
-        sb.AppendLine("    volume BIGINT NOT NULL,");
+        sb.AppendLine("    volume DECIMAL(26, 6) NOT NULL,");
+        sb.AppendLine("    exact_volume DECIMAL(26, 6),");
         sb.AppendLine("    vwap DECIMAL(18, 8),");
         sb.AppendLine("    trade_count INTEGER");
         sb.AppendLine(");");
@@ -121,19 +101,30 @@ public sealed partial class PortableDataPackager
         sb.AppendLine("-- Option 1: Auto-detect schema from JSONL");
         sb.AppendLine("-- INSERT INTO trades SELECT * FROM read_json_auto('data/**/trades*.jsonl');");
         sb.AppendLine();
-        sb.AppendLine("-- Option 2: Explicit column mapping for trades");
-        sb.AppendLine("INSERT INTO trades (timestamp, symbol, price, size, side, exchange, sequence_number, stream_id)");
-        sb.AppendLine("SELECT");
-        sb.AppendLine("    epoch_ms(CAST(Timestamp AS BIGINT)) AS timestamp,");
-        sb.AppendLine("    Symbol AS symbol,");
-        sb.AppendLine("    CAST(Price AS DECIMAL(18,8)) AS price,");
-        sb.AppendLine("    CAST(Size AS BIGINT) AS size,");
-        sb.AppendLine("    Aggressor AS side,");
-        sb.AppendLine("    Venue AS exchange,");
-        sb.AppendLine("    CAST(SequenceNumber AS BIGINT) AS sequence_number,");
-        sb.AppendLine("    StreamId AS stream_id");
-        sb.AppendLine("FROM read_json_auto('data/**/trades*.jsonl', ignore_errors=true);");
-        sb.AppendLine();
+        sb.AppendLine("""
+            -- JSON numbers are extracted as text before the exact decimal cast.
+            -- Preserve the untouched publications as evidence, including corrections.
+            CREATE TABLE IF NOT EXISTS package_observations AS
+            SELECT json AS envelope FROM read_json_objects('data/**/*.jsonl*', format='newline_delimited');
+            INSERT INTO trades (timestamp, symbol, price, size, exact_size, side, exchange, sequence_number, stream_id)
+            WITH observations AS (
+              SELECT envelope AS e, coalesce(envelope->'payload', envelope->'Payload', envelope) AS p
+              FROM package_observations
+            )
+            SELECT
+              coalesce(e->>'timestamp', e->>'Timestamp')::TIMESTAMPTZ,
+              coalesce(e->>'symbol', e->>'Symbol'),
+              coalesce(p->>'price', p->>'Price')::DECIMAL(18,8),
+              coalesce(p->>'exactSize', p->>'ExactSize', p->>'size', p->>'Size')::DECIMAL(26,6),
+              coalesce(p->>'exactSize', p->>'ExactSize')::DECIMAL(26,6),
+              coalesce(p->>'aggressor', p->>'Aggressor'),
+              coalesce(p->>'venue', p->>'Venue'),
+              coalesce(p->>'sequenceNumber', p->>'SequenceNumber', e->>'sequence')::BIGINT,
+              coalesce(p->>'streamId', p->>'StreamId')
+            FROM observations
+            WHERE coalesce(p->>'price', p->>'Price') IS NOT NULL
+              AND coalesce(p->>'size', p->>'Size', p->>'exactSize', p->>'ExactSize') IS NOT NULL;
+            """);
 
         // Parquet support
         sb.AppendLine("-- ============================================");

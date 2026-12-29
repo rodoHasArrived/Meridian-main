@@ -1,0 +1,68 @@
+{
+  "archive_name": "Meridian_Runtime_Performance_Raw_Receipts_2026-12-10.zip",
+  "archive_bytes": 148311,
+  "archive_sha256": "1b05e4e229a567262761543ff766ea2a6da5c2ea67bc7520b1abbf749c639494",
+  "delivery": "Separate downloadable receipt archive supplied with task completion; no public CI artifact URL is asserted.",
+  "files": [
+    {
+      "name": "before-benchmarks.json",
+      "bytes": 71103,
+      "sha256": "e0c99a2805e0cccdd7ea6326988b987c97baa0fed44a8c533da24b59ac478f5c"
+    },
+    {
+      "name": "after-benchmarks.json",
+      "bytes": 76454,
+      "sha256": "2f117f892d10dd0dacd90f6c23f3e9c1d549eb36d56001f046c011d40b29639c"
+    },
+    {
+      "name": "before-controls.json",
+      "bytes": 58277,
+      "sha256": "c0a4f16080e4e5a8618ce808a3974d6bf7956c76135965fcc982858175b248fe"
+    },
+    {
+      "name": "after-controls.json",
+      "bytes": 59816,
+      "sha256": "3f6e07d3b5690272f0a24389fd2b6509fb61ac5a491c78d0aeda67bb98e6f179"
+    },
+    {
+      "name": "before-tests.trx",
+      "bytes": 342794,
+      "sha256": "dfa521b4cfa4082e508938734bd8ddfc0921824bf5ffc0a2ccad33c58797b00d"
+    },
+    {
+      "name": "after-tests.trx",
+      "bytes": 342794,
+      "sha256": "bb340d8263bff4e22d321d7de3296f85c67674e9eaf7a6b08f20a0ff48e89942"
+    },
+    {
+      "name": "baseline-focused-benchmark-build.txt",
+      "bytes": 4889,
+      "sha256": "ff00816d3a62b38cd8e6a58f9612b91ae0f00810de64f32336c035991a121c96"
+    },
+    {
+      "name": "baseline-focused-tests.txt",
+      "bytes": 2950,
+      "sha256": "008bf71733fac0acd898c964c76559d56cdf4094d6411663dd4ca1879f5e55e0"
+    },
+    {
+      "name": "baseline-ledger-build-cached-deps.txt",
+      "bytes": 185,
+      "sha256": "5eb54dff47626aefce8b650842f709774b7d82ef8ce232bb3ea44d644f1f9243"
+    },
+    {
+      "name": "after-focused-tests.txt",
+      "bytes": 394,
+      "sha256": "5903e4961f3adecd44f542a553ad2cb6f911f930faac598bf5a485bd6f1dfd3b"
+    },
+    {
+      "name": "after-ledger-build-cached-deps.txt",
+      "bytes": 185,
+      "sha256": "3233e2c73af6e8449193d284ed0d05c54b9100e2d141363aec32b346ea74fbac"
+    },
+    {
+      "name": "format.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

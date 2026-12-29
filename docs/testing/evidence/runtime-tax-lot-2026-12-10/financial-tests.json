@@ -1,0 +1,1523 @@
+{
+  "schema": "meridian.runtime-tax-lot.financial-tests.v1",
+  "scope": "Compact projection of the two retained VSTest XML reports; per-test identities and outcomes only, not a substitute for full test output.",
+  "sources": {
+    "before": {
+      "source": {
+        "file": "before-tests.trx",
+        "bytes": 342794,
+        "sha256": "dfa521b4cfa4082e508938734bd8ddfc0921824bf5ffc0a2ccad33c58797b00d"
+      },
+      "runId": "a22ccfe8-f706-4a4c-ac84-7ab18b8be4b2",
+      "resultSummary": "Completed",
+      "counters": {
+        "total": 241,
+        "executed": 241,
+        "passed": 241,
+        "failed": 0,
+        "error": 0,
+        "timeout": 0,
+        "aborted": 0,
+        "inconclusive": 0,
+        "passedButRunAborted": 0,
+        "notRunnable": 0,
+        "notExecuted": 0,
+        "disconnected": 0,
+        "warning": 0,
+        "completed": 0,
+        "inProgress": 0,
+        "pending": 0
+      },
+      "observedOutcomes": {
+        "Passed": 241
+      }
+    },
+    "after": {
+      "source": {
+        "file": "after-tests.trx",
+        "bytes": 342794,
+        "sha256": "bb340d8263bff4e22d321d7de3296f85c67674e9eaf7a6b08f20a0ff48e89942"
+      },
+      "runId": "6edd332b-98f0-4788-b44b-c1b5f8ffc44d",
+      "resultSummary": "Completed",
+      "counters": {
+        "total": 241,
+        "executed": 241,
+        "passed": 241,
+        "failed": 0,
+        "error": 0,
+        "timeout": 0,
+        "aborted": 0,
+        "inconclusive": 0,
+        "passedButRunAborted": 0,
+        "notRunnable": 0,
+        "notExecuted": 0,
+        "disconnected": 0,
+        "warning": 0,
+        "completed": 0,
+        "inProgress": 0,
+        "pending": 0
+      },
+      "observedOutcomes": {
+        "Passed": 241
+      }
+    }
+  },
+  "verification": {
+    "identitiesBefore": 241,
+    "identitiesAfter": 241,
+    "matchedIdentities": 241,
+    "duplicateIdentities": 0,
+    "changedOutcomes": 0,
+    "beforeOnly": 0,
+    "afterOnly": 0
+  },
+  "tests": [
+    {
+      "testId": "f8b649e4-8334-0871-008e-2f8b710b0c33",
+      "name": "Meridian.Tests.Ledger.LedgerAverageCostWashSaleRoundingTests.PooledRounding_PreservesExistingBasisResidualAttribution",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "5a2db2ed-f564-2bfd-3aa9-74cdc5b00153",
+      "name": "Meridian.Tests.Ledger.LedgerAverageCostWashSaleRoundingTests.PooledRounding_PreservesResultSignAndConservesAmounts(unitCost: 0, salePrice: 0.006, expectedBasis: 0, expectedProceeds: 0.02)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "97e2755b-7d61-4ba5-4ffe-762fd2df7f70",
+      "name": "Meridian.Tests.Ledger.LedgerAverageCostWashSaleRoundingTests.PooledRounding_PreservesResultSignAndConservesAmounts(unitCost: 0.004, salePrice: 0, expectedBasis: 0.02, expectedProceeds: 0)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6abe9ec3-0366-b5fd-3d8f-5046e09c1801",
+      "name": "Meridian.Tests.Ledger.LedgerAverageCostWashSaleRoundingTests.PooledRounding_PreservesResultSignAndConservesAmounts(unitCost: 0.004, salePrice: 0.006, expectedBasis: 0.02, expectedProceeds: 0.02)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f3a69e37-6a69-c2fe-9cee-a75ffcc795d8",
+      "name": "Meridian.Tests.Ledger.LedgerAverageCostWashSaleRoundingTests.PooledRounding_PreservesResultSignAndConservesAmounts(unitCost: 0.004, salePrice: 0.01, expectedBasis: 0.02, expectedProceeds: 0.04)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "8a8bee39-0a71-7df3-7532-00fd561bb768",
+      "name": "Meridian.Tests.Ledger.LedgerAverageCostWashSaleRoundingTests.PooledRounding_PreservesResultSignAndConservesAmounts(unitCost: 0.006, salePrice: 0, expectedBasis: 0.02, expectedProceeds: 0)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "76be1092-342d-460c-c033-3b070a18f115",
+      "name": "Meridian.Tests.Ledger.LedgerAverageCostWashSaleRoundingTests.PooledRounding_PreservesResultSignAndConservesAmounts(unitCost: 0.006, salePrice: 0.004, expectedBasis: 0.02, expectedProceeds: 0.02)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d70f6cac-740b-70c3-461e-609df02d1755",
+      "name": "Meridian.Tests.Ledger.LedgerAverageCostWashSaleRoundingTests.PooledRounding_PreservesResultSignAndConservesAmounts(unitCost: 0.009, salePrice: 0.004, expectedBasis: 0.04, expectedProceeds: 0.02)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "aa243575-4248-789b-709d-ac2c9f97ff29",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.AutomatedJournalApproval_ApprovesAndPostsDraftWithAuditEvidence",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d185eeaa-ee32-5f7b-b036-ba85da77e0b7",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.AutomatedJournalApproval_RejectsMissingEvidenceAndUnapprovedPosting",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4e2d7f6d-b6b8-38f2-5673-1c44317f6808",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.AutomatedJournalDraftProjector_PreservesEventAccountingMetadataAndTypedEvidence",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "175e6f10-d41d-d01f-143d-2e554a85e1f1",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.AutomatedJournalDraftProjector_ProjectsCorporateActionExpense",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "65dfdac9-e064-4bb0-2e84-4270dc62a5c8",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.AutomatedJournalDraftProjector_ProjectsDividendDeclarationAndReceipt",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "28e919cb-f8eb-6cf8-9ca4-e2cd9d58b94d",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.AutomatedJournalDraftProjector_ProjectsRecurringAccrualObligations",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "3ef6371f-c6f6-3dd0-38d3-8e2632014a11",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.AutomatedJournalDraftProjector_RejectsNonPositiveAmounts",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "0e3c24e7-0e95-be9a-ff70-42bbf957c5e1",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ChartOfAccounts_AggregateBalances_RollsTrialBalanceUpHierarchy",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "662fd44a-9301-35b2-7937-8dbc835b8ce8",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ChartOfAccounts_Register_CreatesHierarchyForCustomAccountPaths",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c90a08b2-2288-b8dd-f778-a97dca40bedc",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ChartOfAccounts_Register_RejectsConflictingParentAccountTypes",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "5649cba8-7e74-5aee-b8f4-a04339fa21c5",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ChartOfAccounts_Register_RejectsDuplicatePathWithDifferentScope",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "a2af84ca-9618-eb80-6a12-102e7cbda86b",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.DailyPortfolioPriceMark_RejectsMissingPricingEvidence",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "a140d80b-7d44-d285-5ffb-25718eaf3233",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.DailyPortfolioPricingProjector_ProjectsPolicyBackedMarksAndAuditEvidence",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "87fe707d-01ab-71c8-2a50-ca4211138a5b",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.FixedIncomeAmortizationProjector_ProjectsCouponAndDiscountAccretionLines",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "62178e26-05c9-b7d6-8f85-c4ec84e814ab",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.FixedIncomeAmortizationProjector_ProjectsPremiumAmortizationAsIncomeReduction",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4eb8b558-0cc8-aaea-edb9-8d8ffae6af11",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.FixedIncomeAmortizationProjector_RejectsNegativeAmounts",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e2ec500f-9756-e9ce-b4c9-075d23b92953",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.FundLedgerBook_ConsolidatedTrialBalance_AggregatesAllSubLedgers",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6fed7e5f-bf69-a3c8-a183-4bcfbf2e8ec3",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.FundLedgerBook_EntitySleeveVehicle_GetIndependentLedgers",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6d98f677-82ed-6510-d56e-25ccf6534719",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.FundLedgerBook_EntitySnapshotsAsOf_KeyedByEntityId",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "190917c6-7bca-0f86-f31e-cc773dc79069",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.FundLedgerBook_ReconciliationSnapshot_ContainsConsolidatedAndDimensionBreakdowns",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "35eca6ec-f684-5a03-6c6a-ec4a798e9e05",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.FundLedgerBook_ReconciliationSnapshot_ShouldFilterByLineDimensionsAcrossSubLedgers",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d5619c7a-a2b9-6b89-5680-ce16ba6168cd",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.GetJournalEntries_CanFilterByProjectSecurityAndLedgerViewMetadata",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "bd7318b6-4fef-37d1-f586-115160909010",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.GetJournalEntries_WithAccountTypeFilter_ReturnsOnlyEntriesTouchingThatType",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "0346020e-dff8-aac7-e761-3d7df1336b51",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.JournalEntry_IsBalanced_TrueForBalancedEntry",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "492c4703-32e1-2f0d-443b-c83ab299ff45",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccountTaxLotPolicyBook_RejectsPoliciesBeforeEffectiveDate",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "692e96fa-d5bf-bec8-e970-c85ea1a34355",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccountTaxLotPolicyBook_ResolvesAccountSpecificReliefMethod",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "398ddc45-44c8-dfbf-52b3-3b202567033f",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccountTaxLotPolicyBook_UsesDefaultWhenAccountPolicyIsMissing",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "32047aa6-eb74-a2e9-1979-0b2f92eadafc",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccountTypeOrdinals_MatchFSharpPostingKernelContract",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "465b64c4-9dc8-a41c-9c74-718a30e36ceb",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccounts_AccruedInterestReceivable_IsAssetAccount",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "dee9fec8-5ff4-b394-739d-14fb50a2ed96",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccounts_CorpActionDistribution_IsRevenueAccount",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "2c132a6b-050b-774f-b9b9-ef087812c45b",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccounts_DividendReceivable_IsNormalizedAndScopedPerSymbol",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "dfdebe63-3b62-94cd-248a-00fc3c93738d",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccounts_RetainedEarnings_IsEquityAccount",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4b14601d-4e4b-622e-f3b5-fe7bf5db3843",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccounts_ScopedVariants_IncludeFinancialAccountId",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "2ff22f39-d474-6fbf-275c-7aee71492a28",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccounts_UnrealizedGain_IsRevenueAccount",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "485a97ac-bff7-a8de-1adb-3b8a8c4422da",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerAccounts_UnrealizedLoss_IsExpenseAccount",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "8ef1d4c2-9994-81fd-d4d6-e1ae3ed995b0",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerEntry_BothNonZero_ThrowsWithDistinctMessage",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e6593d51-1638-956c-4d76-2c724a058f85",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerEntry_BothZero_ThrowsWithDistinctMessage",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9f01d058-d31f-7aa5-e037-4c1a3f06d5cd",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerFinancialStatementBuilder_BuildAsOf_ExcludesLaterPostings",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "233e5d6c-b496-a06e-47ac-97b2f0264ffd",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerFinancialStatementBuilder_BuildAsOf_ShouldFilterByLineDimensions",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c09b0e57-d9db-75ee-fabd-71f91905cff3",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerFinancialStatementBuilder_BuildsIncomeStatementAndBalanceSheetFromChart",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "25897de5-5e12-0d9b-d16f-4ca6d216e4e8",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerQuery_CanFilterJournalEntriesByLineDimensions",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "48ff4090-f973-438c-3243-f04437d819a6",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerQuery_CanFilterPrivateCapitalTreasuryMetadata",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "8cbc5f1d-e804-73e3-51f3-8a7e88732bd3",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerQuery_PositionDimension_DistinguishesHoldingsOfTheSameInstrument",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "54d0c8e9-d569-c58d-8102-70a5fe794b91",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerReportPackBuilder_Build_ShouldFilterStatementsAndProvenanceByLineDimensions",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "46e6e185-6c48-5658-ed17-ec62ff1a1862",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerReportPackBuilder_BuildsSignedArtifactsForLockedPeriodStatements",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e1583b28-0037-ad7c-34a5-87ae68c6d2ab",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerReportPackLifecycle_TracksApprovalPublicationRestatementAndArchive",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "7b22a443-c904-c9d8-ed78-b9be93dec883",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerReportPackRequest_RejectsAsOfOutsideAccountingPeriod",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "36dd6a8d-36d0-f802-9808-211c3c8a2150",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerReportSchedulePlanner_ProjectsScheduledQuarterlyExports",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "431ad5d5-5dee-27da-48a7-6c9289a05e35",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerReportSchedule_RejectsEmptyRecipients",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c5f168e3-771f-4f15-5c3d-bff78fbf5273",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerReportScheduledExport_CreatesReportPackRequest",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "99afecd5-f1c2-8dc7-df8c-9bec42b2fb99",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerScheduledReportExportPackageBuilder_BuildsDeliveryManifestAndRegulatoryXml",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "0e9600da-5ed1-4424-0a08-f3354f7b87d1",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerScheduledReportExportPackageBuilder_RejectsMismatchedReportPack",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "69160ac3-c133-7b15-a161-09bd156392bc",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerTaxLotReliefProjector_RejectsInsufficientOpenLotQuantity",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ba61d9c8-6a8e-6200-95bf-698cd846bede",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerTaxLotReliefProjector_UsesAccountPolicyToRelieveHifoLotsAndProjectGain",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4d6baa63-1808-e72f-8e99-814f9f1f1f4b",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LedgerTaxLotReliefProjector_UsesSpecificIdsAndRejectsMissingSpecificSelection",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f3309b53-5c9e-7026-7364-879325eadfbe",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Ledger_AsOfBalanceSnapshots_HandleOutOfOrderPostings",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "43b20743-6879-7c4e-a7bf-4020ec440392",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Ledger_DimensionalAsOfBalanceIndex_PreservesPartialScopeAndOutOfOrderSemantics",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "df0bdd59-237b-825e-7c18-cb7107271408",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Ledger_GetRunningBalance_ReturnsChronologicalCheckpoints",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "daa5205c-3a0e-8a5d-228d-aa873d0d311b",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Ledger_GetRunningBalance_WithTimeRange_StartsFromOpeningBalance",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c1f04a32-755b-206f-4c46-6174067aa836",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Ledger_JournalEntryCount_ReflectsPostedEntries",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6ff54967-aedb-745b-02db-8bbfee582687",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Ledger_SnapshotAsOf_ReturnsPointInTimeState",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "3a629b19-f2f0-2efe-6b0f-1c9caab91ddc",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Ledger_TrialBalance_ShouldFilterByLineDimensions",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "49005c39-1797-fcff-c798-627a52cce75e",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LockedAccountingPeriodBook_AllowsPostingOutsideLockedPeriodAndScopesByBook",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c41ebbd2-3c12-bfcc-82c9-c8da1b0d5475",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LockedAccountingPeriodBook_RejectsOverlappingLocksForSameBook",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "2ee038f3-c3e5-7163-26c0-86488ea3e5f9",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.LockedAccountingPeriodBook_RejectsPostingInsideLockedPeriod",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "fc3095bd-d061-0b63-ef63-09b9c8e464c4",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.MultiCurrencyJournalProjector_ConvertsLocalLinesToBalancedBasePosting",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e22cc197-5dc3-6f36-6ecc-6b9461495d88",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.MultiCurrencyJournalProjector_RejectsUnbalancedBaseCurrencyPosting",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "3fa84599-b676-1f9d-01d8-4b05d53f0f32",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.MultiCurrencyLedgerTranslator_BuildsBalancedUnrealizedFxRevaluationLines",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ef4a445c-ca57-75fa-6f5a-c32e0988652f",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.MultiCurrencyLedgerTranslator_ConfiguredAccountCurrencyOverridesInstrumentSymbolContext",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9054432c-46f4-e305-a889-da68d7d895c9",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.MultiCurrencyLedgerTranslator_DoesNotTreatEquityTickerSymbolsAsCurrencies",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "1a729095-99d6-2058-d9c9-73660b984b02",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.MultiCurrencyLedgerTranslator_KeepsInstrumentAccountsInBaseCurrencyWhenTickerCollidesWithIsoCode",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9b44d447-156e-aa7b-de3f-e95d89bf5f5f",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.MultiCurrencyLedgerTranslator_StillInfersIsoCurrenciesFromAccountSymbols",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "bd1a8f37-616e-cd84-082d-358295446c21",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.MultiCurrencyLedgerTranslator_TranslatesLocalCurrencyBalancesToBaseCurrency",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "84d4e80a-ca16-d260-7c42-6dbad64b4e47",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.PartnershipInvestorAccountingProjector_AllocatesLossesToInvestorCapital",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "38aa75ee-18a4-be1f-596b-3a7cf7a0e774",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.PartnershipInvestorAccountingProjector_ProjectsFeesHighWaterMarkAndInvestorAllocations",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "0f11874d-2eac-595f-974f-c8f80257ed0f",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.PartnershipInvestorAccountingProjector_RejectsInvalidInvestorAllocationWeights",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "bfaaa7d3-6a9d-5621-3cb3-da692f39e74f",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.PartnershipWaterfallProjector_AllocatesPreferredReturnAndCarryTiers",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "307db580-e61e-b76d-159d-c8662188e270",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.PartnershipWaterfallProjector_RejectsInvalidTierWeights",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "61994321-a992-e700-a547-f54f5cb8d159",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Post_WithUnbalancedJournal_ThrowsLedgerValidationException",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "755ff9aa-29e3-2fc8-ac65-4b4bf5ea5d34",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.PrivateCapitalFundEventLedgerProjector_BlocksOneFundEventMappedToMultipleCapitalAccounts",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "1ab06e28-23fd-2ec5-075f-c565c617fc41",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.PrivateCapitalFundEventLedgerProjector_FlagsIncompletePostedEventContext",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "97d6e0a3-e7ff-e409-8bda-f22dc0945de2",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.PrivateCapitalFundEventLedgerProjector_ProjectsPostedEventWithLedgerCapitalEvidenceApprovalAndReportOutput",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6c06666e-c4ec-cd96-01fb-480528fff002",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ProjectLedgerBook_CanBuildConsolidatedAccountSummaries",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "bb26f8b5-6aa5-9972-c194-02d3f8ae6b1d",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ProjectLedgerBook_CanBuildConsolidatedSnapshotAsOfTimestamp",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "95295731-c35a-f962-5c27-7abf2a268138",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ProjectLedgerBook_CanBuildConsolidatedTrialBalanceAcrossFilteredLedgers",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "74382123-ab2a-6b28-13b7-00dbf7f213bb",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ProjectLedgerBook_CanQueryConsolidatedJournalEntriesAcrossLedgers",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c6f8dc25-66cc-645c-b957-2dec89e4c675",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ProjectLedgerBook_CanTrackParallelLedgersPerProject",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "b6211c09-dc9e-8b71-1495-2490207bbd88",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ProjectLedgerBook_ConsolidatedReads_ShouldFilterByLineDimensionsAcrossBooks",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "8dbb58ce-3e93-ac53-6bbf-f733b71c6ea9",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ProjectLedgerBook_FilteredLedgerKeys_ReturnsSortedFilteredKeys",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e504c354-c8e2-3154-5612-8265f37279b0",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ProjectLedgerBook_FilteredSnapshot_FiltersByBookViewAndScenario",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e7705059-5b4a-c087-7ecb-725e8b456e09",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Scenario_FundAccountingClose_GeneratedBalancedJournalIsStableUnderLineReordering",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c8681eda-c36e-7380-56c5-67b7a5e361c4",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.Scenario_FundAccountingClose_GeneratedDuplicateLedgerLineIdsAlwaysReject",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e8de246d-deb7-784e-8047-67b6e49ee55b",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ShadowNavValidator_FlagsMaterialVarianceAndCreatesOverrideDraft",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "5d8e3de2-3e9f-d5cd-91a5-1bdbfb79b9b1",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ShadowNavValidator_RejectsMissingShadowLedger",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "796633e2-dc05-3ae5-a960-69d8181f713d",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.ShadowNavValidator_ReportsMatchedActualAndShadowLedgersWithinTolerance",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ba26aa16-731f-a4a3-7203-845b9966c22a",
+      "name": "Meridian.Tests.Ledger.LedgerIntegrationTests.TrialBalance_UsesDelegatedNetBalanceRules",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e27ad1ff-b97d-38ee-82f6-c9ba25403199",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.Classify_AppliesMoreThanOneYearRule(acquired: \"2024-02-28\", sold: \"2025-02-28\", expectLongTerm: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "60ffbe5e-9219-00ec-833c-257164b1f47e",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.Classify_AppliesMoreThanOneYearRule(acquired: \"2024-02-28\", sold: \"2025-03-01\", expectLongTerm: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "38d58f50-bfa7-0868-4b5f-b158c5441799",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.Classify_AppliesMoreThanOneYearRule(acquired: \"2025-01-01\", sold: \"2025-12-31\", expectLongTerm: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d46022c6-6518-e698-8963-57840e4b14a6",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.Classify_AppliesMoreThanOneYearRule(acquired: \"2025-01-01\", sold: \"2026-01-01\", expectLongTerm: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f5c2c928-f610-24b9-5a69-9c41d31c5332",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.Classify_AppliesMoreThanOneYearRule(acquired: \"2025-01-01\", sold: \"2026-01-02\", expectLongTerm: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "39fe8350-cabd-8abb-fe35-0ebc3ba118a9",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.LedgerTaxLot_RejectsHoldingPeriodStartLaterThanAcquisition",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "832b1600-748a-d038-94e1-72afe89abb4a",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.Projection_ParcelProceedsSumExactlyToTotalProceeds",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "87712668-b17b-0426-2e7d-27800fef3402",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.Projection_ReportsShortTermCharacterAndHoldingPeriodDays",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "1944a5b4-27e2-2d09-766a-eb275f4c2314",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.Projection_SplitsCharacterTotalsAcrossLotsAndTiesToRealizedTotal",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "a63ce4f4-1f60-4400-9cb6-17050acf1546",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.WashSaleBasisAdjustment_CapitalizesLossAndCarriesHoldingPeriod",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d1359add-cf22-f3e4-e1c1-8a636c20c1c4",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.WashSaleBasisAdjustment_RequiresAReplacementLot",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "3bcfb34e-a467-eb4b-403c-8a0414f3a551",
+      "name": "Meridian.Tests.Ledger.LedgerTaxCharacterTests.WashSaleCarry_ExtendsHoldingPeriodOntoReplacementLot",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "5df9f277-1081-7803-c330-5da3cae87ba9",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_AdjustmentOnAcquisitionDate_DoesNotDiscardExactBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "865ebc71-a760-1949-a0b6-964634821e5e",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_AllScopedCandidatesRejected_PreservesOriginalInstanceAndPrecision",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "1bd06e58-e140-a38a-25e5-60e3484af0d6",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ApplicableUndefinedKind_PreservesTheUnsupportedTransformError",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "7508644f-8c1e-a306-19f1-0501bfef8ded",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_CombinedScopes_DistinguishesUnscopedSecurityFromEmptySecurityIdentity",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "52234743-f17f-16b7-c645-27d699ebf8b8",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ConcurrentInvocationsWithReusedLotIds_KeepScopeAndInputStateIsolated",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e79fd49b-fc6b-29fb-395c-a01dfdbb8b66",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_DiscountAccretion_MovesUnitCostTowardParUp",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "490f7deb-9fbe-1b12-3f2a-c15c0ef22916",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_DoesNotAdjustLotsAcquiredOnOrAfterEffectiveDate",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9ba9e479-a97f-c77b-5671-64e015dee52e",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_DuplicateAdjustmentInstances_PreservesEverySuppliedOccurrence",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ca3c9b53-a4d2-b00f-649d-ba33dd9a1d6e",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_EqualSortKeysAcrossScopes_PreservesInputOrderThroughBasisFloors",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4f43832a-a0bc-90dd-d231-1f4e13f3478a",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ExactBasisReduction_FloorsAtZero(kind: Amortization)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "93c6f1c8-5f1f-b4c0-4f29-09c0f169e112",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ExactBasisReduction_FloorsAtZero(kind: ReturnOfCapital)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ae083582-60a4-5cf1-3589-200f911ebc04",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_FaceUnitPrecision_DoesNotChangeShareRounding(unitKind: FaceValue)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4a81f831-91dd-9d7f-5de0-c0022264fd17",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_FaceUnitPrecision_DoesNotChangeShareRounding(unitKind: Shares)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ecb15099-fbb1-f923-8b62-cdf6178c1628",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_FactorOnMatchingFractionalCentBasis_DoesNotLoseExactRelief",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "34336ce0-937e-c33f-86d0-8abc1ea21252",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_FactorPaydownToNearZero_DropsLot",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "cf3512da-8276-b495-ba9a-dd0fd6e16333",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_FactorPaydown_ScalesFaceWhileKeepingUnitCost",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "1f62a618-9459-803b-9cb1-9d3937fc0ec7",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_FactorThenAmortization_TransformsExactBasisWithTheEffectiveQuantity",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "549e45ae-f3a3-871b-a029-78d95640056d",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ForwardAcquiredWashSaleReplacement_KeepsEarliestApplicableCarryDate",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "204e6af8-3bba-4d63-d6f1-29530b2bd632",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ForwardSplit_ScalesQuantityUpAndUnitCostDown_PreservingTotalBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c58326d9-e7a5-81f5-fde7-9e36e3f86a31",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_InvalidSplitRatio_Throws",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "8eee0d2b-30c6-88ff-32e4-d4205f5280be",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_InvalidUnmatchedAdjustment_ValidatesEvenWithoutOpenLots(empty: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f3c86b36-d4f2-9a37-ed58-b8300271054f",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_InvalidUnmatchedAdjustment_ValidatesEvenWithoutOpenLots(empty: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "0706da27-65f3-833e-8e86-db4254bcf1a1",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_InvalidWashSaleTarget_ValidatesEvenWithoutOpenLots",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "28d3f1ec-4fcc-9cec-c2ed-54c0f1994783",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_LotIdentity_IsCaseInsensitiveWithoutTrimmingAdjustmentScope(adjustmentLotId: \" lot-a \", matches: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "011d2342-4f32-2da3-eaa1-0c1c5f21c17e",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_LotIdentity_IsCaseInsensitiveWithoutTrimmingAdjustmentScope(adjustmentLotId: \"LoT-A\", matches: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "2bfba1fa-d328-0e05-0b34-81defee7e667",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_LotTargetedAdjustment_OnlyTouchesNamedLot",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "50917d79-76bc-5bff-ad48-b893b16dc1da",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_MixedScopes_SortsByDateThenKindThenReferenceBeforeApplying",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "48d58f36-5238-c7db-8022-cb05f1cfb515",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_NullLot_ValidatesOnlyAfterTheNonemptyAdjustmentList",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "03a045cf-7837-d407-0124-36344bd57862",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_PremiumAmortization_MovesUnitCostTowardParDown",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4d6750f2-8d84-d20a-382b-9b837621fa40",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ReturnOfCapital_ReducesUnitCostAndFloorsAtZero",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6c3bd1ec-e2f2-5fb8-bfd4-6d24e39193ce",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ReusedCaseInsensitiveLotIds_EvaluatesEachSecurityAndAcquisitionIndependently",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "25a2bec1-46e7-9a77-ac0d-0535d7ec1359",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_ReverseSplit_ScalesQuantityDownAndUnitCostUp",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "7d12ac16-a884-5e32-8e45-b22f6eb36046",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_SecurityScopedAdjustment_OnlyTouchesMatchingLots",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6c0874da-7e8c-dd64-1ca9-4164510b6d36",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_SplitReturnOfCapitalAndWashSale_PreserveExactMonetaryTransforms",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ee8f98a4-6b65-790b-a350-777de9f38ea3",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_UnrelatedExactBasisLot_RetainsItsOriginalInstanceAndFullReliefBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c0fc4d97-8906-3285-6c03-cf9cd95feb70",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Apply_WithNoAdjustments_ReturnsSameInstance",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6b8439af-2cdd-6ca0-204d-5d49cc1eb6ee",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Project_ScopedAdjustmentAndFullLotDisposal_PreserveExactBalancedJournalAmounts",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e0eaa50a-c67c-a08c-986b-3c28c1b3949b",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Project_WhenAdjustedQuantityIsInsufficient_Throws",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "fa6928ab-39c5-eb65-63bf-1da7da50ed78",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Project_WithFactorPaydown_ReducesRelievableBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "04671c54-e7a0-7e75-217a-b0b919d3e8cb",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotBasisAdjusterTests.Project_WithSplitAdjustment_RelievesAgainstSplitAdjustedLots",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c85b113d-7c28-7cdd-355e-f1988cefa5aa",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotExactBasisReliefTests.HistoryProjector_LegacyRowsKeepUnitCostRecalculation",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d3b70ae6-98fd-fd8b-bd35-7a89083eec54",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotExactBasisReliefTests.HistoryProjector_VersionedFractionalCentBasisReconstructsExactly(method: AverageCost)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "57d4835b-6ed9-8e84-2da7-898baa295721",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotExactBasisReliefTests.HistoryProjector_VersionedFractionalCentBasisReconstructsExactly(method: Fifo)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "6d65f1f8-438b-d910-f925-74eb8492a1fb",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotExactBasisReliefTests.Project_DiscreteFullLotRelievesKnownExactBasisWithoutRounding",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "033e9861-912e-0215-5a5c-660e5e620f46",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotExactBasisReliefTests.Project_DiscretePartialLotKeepsUnitCostRelief",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "18150bca-9a78-d820-267e-572866ba8f27",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.AverageCost_DepletesOldestLotFirstForDeterministicClosing",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "a7f9c9ea-c580-c9a9-a810-d0dda6511558",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.AverageCost_MultiSliceRoundingResidual_TotalTiesToRoundedPooledBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e6eed825-126f-8898-23e8-82e01bc79ada",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.AverageCost_PoolsLotsIntoSingleAverageBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f5d4dc5d-b81d-ba12-84ff-8ee802779a6d",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.AverageCost_ReportsPooledUnitCostAcrossLots",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "fbb8a3fd-eb6a-9c2c-196e-b23bdbb28b8c",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.AverageCost_ResolvesThroughAccountPolicy",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "cdbfaf4e-0bbc-dad9-0216-60807cf28660",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.AverageCost_RoundingCannotCreateNegativeBasisOrLossOnBreakEvenSale",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "b743e51f-2acd-df18-d6bc-7ef40cce5dbd",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.AverageCost_SingleShareFromUnevenPool_TiesUnitCostToRoundedBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f8335cde-2f6f-030c-d157-294fbb96a009",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.DiscreteRounding_InfeasibleCentAllocation_RejectsSignReversal(cost: 0.004, price: 0.003)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4017902f-75ab-79d5-6c77-7303e68dbfaf",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.DiscreteRounding_InfeasibleCentAllocation_RejectsSignReversal(cost: 0.005, price: 0.006)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "66224752-edd4-6a5a-2025-3fd1993333e7",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_AllUnidentifiedLots_PreserveCallerScopedReplacementMatching(identifiedReplacement: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9bb24ad1-0ee8-242f-d533-193b4108ea00",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_AllUnidentifiedLots_PreserveCallerScopedReplacementMatching(identifiedReplacement: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "fe743aa5-911b-576e-a111-25d7c44f6aa2",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_ConflictingReplacementCandidatesRejectAmbiguousCapacity",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f828cbba-5c99-839d-6491-c80ea8021f40",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_DifferentSecurity_DoesNotApply",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "61e444f0-bdf4-b7c1-d836-430cc50baa0c",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_DisabledByDefault_RecognizesFullLoss",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9dbb8617-2da3-bbf4-46ba-96841647a493",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_FullReplacement_DefersEntireLoss",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f3ad372d-6b6a-6067-ae50-7f8fd1245e7e",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MixedDisposal_DefersLossLotRegardlessOfAggregateResult(gainLotUnitCost: 40, expectedEconomicResult: 200, expectedRecognizedResult: 600)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "3420448c-4500-b93d-111a-2d71feb88984",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MixedDisposal_DefersLossLotRegardlessOfAggregateResult(gainLotUnitCost: 60, expectedEconomicResult: 0, expectedRecognizedResult: 400)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "87bc5560-25c0-0f31-09bc-4392aef92427",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MixedDisposal_DefersLossLotRegardlessOfAggregateResult(gainLotUnitCost: 80, expectedEconomicResult: -200, expectedRecognizedResult: 200)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "b17ce4b9-4049-189f-2e66-5b9f7cdd708c",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleKnownSecurities_MatchesEachLossOnlyToItsOwnSecurity",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d2d950f7-8c71-8217-8c47-024e696dc7e2",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_ConsumeReplacementCapacityOnceInReliefOrder(replacementQuantity: 10, expectedDeferred: 200, expectedAllowed: 1000, expectedMatchedQuantity: 10)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d257fe7c-8b8c-ed76-8cb5-8d51df4a1773",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_ConsumeReplacementCapacityOnceInReliefOrder(replacementQuantity: 20, expectedDeferred: 400, expectedAllowed: 800, expectedMatchedQuantity: 20)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "7ca672fa-7340-55e9-a09e-164d20fc2c30",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_ConsumeReplacementCapacityOnceInReliefOrder(replacementQuantity: 30, expectedDeferred: 800, expectedAllowed: 400, expectedMatchedQuantity: 30)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4df0fed7-4c6f-9ac4-9f5e-989f52499bb4",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_ConsumeReplacementCapacityOnceInReliefOrder(replacementQuantity: 40, expectedDeferred: 1200, expectedAllowed: 0, expectedMatchedQuantity: 40)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "aeb3665b-e3f1-ed8e-7d9d-477c720c00f1",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_ConsumeReplacementCapacityOnceInReliefOrder(replacementQuantity: 60, expectedDeferred: 1200, expectedAllowed: 0, expectedMatchedQuantity: 40)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "3899823d-5770-085b-1444-2d6c15ddb7f4",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_HonorsConfiguredAccountScope(scope: DisposingAccount, expectedQuantity: 10, expectedDeferred: 200)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "084d5956-3ae9-76a9-274a-3d18ca2cb189",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_HonorsConfiguredAccountScope(scope: LedgerBook, expectedQuantity: 40, expectedDeferred: 1200)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "261f1254-43ae-cc8f-826e-687b20ad57ec",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_PreservesConfiguredWindowAndCandidateFilters",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "db642c52-13d6-1bf0-2bf4-bfec2f43aea1",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_RepeatedAndReorderedInputsProduceIdenticalAllocations",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ea7e5db3-6bd6-4f0a-e636-b4406761128b",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_RetainsSourceSelectionsAndGoverningPolicyVersion",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "2a61ad26-c2e7-4c1e-5418-183bbe9702b1",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleLossLots_RoundingConservesEachLossAndTotalBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "311fa3af-00bf-55f1-8187-5ad923d5a6d8",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_MultipleReplacementLots_DistributesBasisAndSumsExactly",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "a07e471a-aacf-e49d-8285-e3c9255b042e",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_OnGain_DoesNotApply",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "aa8cfafc-480f-9fc8-97f8-86fea7cd93f2",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_PartialReplacement_DefersProportionalLoss",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "4e9aa178-3a29-5db3-c305-112cc8ab29ad",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_ProceedsRoundingCannotCreateLossOnZeroBasisLot",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d89ab510-d6fe-cfb4-02db-cd02f87d0e53",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_RelievedLotsCannotReplaceThemselves",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d3dcc3ee-e179-81d3-22de-b6e72c4d7a69",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_RepeatedReplacementCandidateCountsItsQuantityOnlyOnce",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f9bf9088-9081-ea52-2b98-12af1d818e34",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_ReplacementExceedingSale_CapsDisallowanceAtLossQuantity",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "65325ce6-f06c-0e6b-71bc-387abb9bc356",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_ReplacementLotsBeyondSoldQuantity_LoadLossOnlyOnMatchedShares",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "8cb47dba-449c-931d-c511-a002e9ef80fc",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_ReplacementOutsideWindow_DoesNotApply",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "938b2f8f-70e6-429f-f38e-d37dec7c366d",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_SameLotIdAcrossAccounts_ExcludesOnlyDisposingAccount(scope: DisposingAccount, expectedDeferred: 0)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "871f0572-6608-fd95-4b09-b438336b4715",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_SameLotIdAcrossAccounts_ExcludesOnlyDisposingAccount(scope: LedgerBook, expectedDeferred: 2000)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "0f1245d7-1fb8-1b12-e2cf-9e5ed0ebde39",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_SameReplacementLotIdInDifferentAccounts_HasDistinctDeterministicCapacity",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "be2ff187-541c-17dc-74e9-1cd50f5d862d",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_TinyPriceGainParcels_ReserveRoundedBasisRegardlessOfReliefPosition(basisIndex: 0)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "5707f92e-6d71-a031-a136-04adbebe7451",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_TinyPriceGainParcels_ReserveRoundedBasisRegardlessOfReliefPosition(basisIndex: 1)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9a5ae855-e30f-a2ef-b98c-37b6e126f79d",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_TinyPriceGainParcels_ReserveRoundedBasisRegardlessOfReliefPosition(basisIndex: 2)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "a301c93c-eb60-6467-8038-ad3f7e3ffe80",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_TinyPriceGainParcels_ReserveRoundedBasisRegardlessOfReliefPosition(basisIndex: 3)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "78480927-1028-0f53-e942-518a590af353",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_TinyPriceLossParcel_ResidualCannotReverseEconomicLoss",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "fb0dcd78-32e0-05c1-fd94-9a4a86990709",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_UnevenReplacementSplit_KeepsBasisIncreasesNonNegativeAndExact",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "799cd7c4-1065-ff30-0422-39d80215be66",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_UnidentifiedLossLot_UsesUniqueKnownDisposalSecurity(gainLotUnitCost: 40, economicResult: 200, matchingReplacement: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "b2695f16-2b04-8301-d2c2-a2177a2712d9",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_UnidentifiedLossLot_UsesUniqueKnownDisposalSecurity(gainLotUnitCost: 40, economicResult: 200, matchingReplacement: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "b2bc4368-8f4a-2ddd-7bb1-68732ec40d90",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_UnidentifiedLossLot_UsesUniqueKnownDisposalSecurity(gainLotUnitCost: 60, economicResult: 0, matchingReplacement: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9ee6e1d9-9eae-9da3-4887-5b04deb01617",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_UnidentifiedLossLot_UsesUniqueKnownDisposalSecurity(gainLotUnitCost: 60, economicResult: 0, matchingReplacement: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "81875390-4327-2ab4-1c8c-d4bf887432b4",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_UnidentifiedLossLot_UsesUniqueKnownDisposalSecurity(gainLotUnitCost: 80, economicResult: -200, matchingReplacement: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "729fd91d-b98b-69c8-3560-326f8b238749",
+      "name": "Meridian.Tests.Ledger.LedgerTaxLotReliefWashSaleTests.WashSale_UnidentifiedLossLot_UsesUniqueKnownDisposalSecurity(gainLotUnitCost: 80, economicResult: -200, matchingReplacement: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "8b3178b5-c97b-d49e-689b-1cfb593f3bcb",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.BasisIncrease_CarriesTheAccountThatAbsorbedTheLoss",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "b0a5ab20-8d9d-8539-be21-f28f5ff1e023",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.CarryDate_ChainsThroughAnAlreadyExtendedLot",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "0ebb847e-75d7-c60d-01c3-3277f4fe923f",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.HistoryProjector_ReattachesTheDeferralThatWasActuallyBooked",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9afb6135-eda2-3a3f-a445-12b25009e395",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.HistoryProjector_RecoversProceedsFromBookedGainAndBasis",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "08edfbbf-562e-1cbf-8390-d74ddec1e03d",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.HistoryProjector_ReturnsNullRatherThanThrowingOnUnreconstructableHistory",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "931ed2f6-31ae-861b-10f2-92cccaf0d4a9",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.HistoryProjector_SplitsRebuiltRowsByCharacter",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "dae27708-4e42-70f9-722c-6af6f78314d4",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.Policy_BeforeEffectiveDate_DoesNotApply",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "e7a24862-4b6e-c6e8-4401-485a6929138a",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.Policy_DefaultsToLedgerBookScope",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "334577f5-14b8-610c-255f-9947fd418555",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.Policy_RejectsNegativeWindow",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "84e3e2d3-5418-0fba-85b8-902016d6f9a4",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.Policy_WithoutEffectiveDate_AppliesToEverySale",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "72cfa557-e108-41c4-3038-1cb4eae8f4b2",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.Projection_BeforePolicyEffectiveDate_RecognizesFullLoss",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "eed3bdb2-d53a-4ade-7bb1-15923d4dd0d6",
+      "name": "Meridian.Tests.Ledger.LedgerWashSaleActivationTests.Projection_OnOrAfterPolicyEffectiveDate_DefersLoss",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "0caab640-2d2d-3d7c-0be2-363da258a243",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.ClosingRelief_PreservesExactBasisInsteadOfExtendingRoundedUnitQuote",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9c180138-d651-7c3e-1048-461cdd7a0280",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.InconsistentConsumptionEvidence_IsRejected(quantity: 0, closes: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "9e6a2f40-97a1-747e-1e9c-67331359a9ab",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.InconsistentConsumptionEvidence_IsRejected(quantity: 2, closes: True)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "d2021b9f-a84e-7a44-2ce3-ec93a3cde545",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.InconsistentConsumptionEvidence_IsRejected(quantity: 4, closes: False)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "94da208c-096e-248d-e17f-60f3c9d25af4",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.PartialPool_UsesEveryOpenLotInThePoolIncludingUnselectedLots",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "7388ff43-ac56-610b-6d3e-d985bccca0cf",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.PartialThenClosingRelief_ConservesExactBasisThroughRepeatingDivision",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "c23a1835-e200-9892-b99e-c2e19ddc4e2e",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.PooledCurrencies_ConserveEachRetainedTotalIndependently(transaction: 0.01, functional: 0.04)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "50fdc260-d75a-5e57-7860-c2e1ce1dde04",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.PooledCurrencies_ConserveEachRetainedTotalIndependently(transaction: 101.000000000001, functional: 137.000000000003)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ddff52db-b130-12c5-5270-8fc01de16cb6",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.PositivePool_DecimalResidualCannotCreateZeroOrNegativeBasis(count: 2, basis: 0.0000000000000000000000000001)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f2d48f15-5cb3-720a-cd1e-1a3f4add0d2d",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.PositivePool_DecimalResidualCannotCreateZeroOrNegativeBasis(count: 6, basis: 0.0000000000000000000000000004)",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "70ce4be8-9064-9e0c-6c29-6236f7a51f5c",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.PositivePool_DurableScaleInputsCannotCertifyAnExhaustedFinalResidual",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "f3ea339f-6c3f-8c11-05de-ba7de6e587ea",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.PositivePool_PartialReliefBelowDecimalPrecisionIsRefused",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "2ea0e538-33b2-2ce2-41b6-bd7550a5ae3b",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.ValidPool_PreservesRetainedDecimalParcelValues",
+      "before": "Passed",
+      "after": "Passed"
+    },
+    {
+      "testId": "ec17e54d-2940-a8c9-5e81-00e14edc17b4",
+      "name": "Meridian.Tests.Ledger.LotBasisReliefTests.ZeroBasisPool_PreservesExplicitZeroBasis",
+      "before": "Passed",
+      "after": "Passed"
+    }
+  ]
+}

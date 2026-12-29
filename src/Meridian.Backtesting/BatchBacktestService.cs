@@ -81,6 +81,9 @@ public sealed class BatchBacktestRequest
 
     /// <summary>Builds a strategy instance for each parameter set in the sweep.</summary>
     public required Func<IReadOnlyDictionary<string, object>, IBacktestStrategy> StrategyFactory { get; init; }
+
+    /// <summary>Stored bars shared with the study this batch belongs to; the batch makes its own when null.</summary>
+    internal StudyReplayInputs? StudyInputs { get; init; }
 }
 
 /// <summary>
@@ -89,7 +92,7 @@ public sealed class BatchBacktestRequest
 /// </summary>
 public sealed class BatchBacktestService : IBatchBacktestService
 {
-    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> _runExecutor;
+    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? _runExecutor;
     private readonly ILogger<BatchBacktestService> _logger;
     private readonly Func<BacktestRequest, BacktestEngine> _engineFactory;
 
@@ -103,21 +106,18 @@ public sealed class BatchBacktestService : IBatchBacktestService
     public BatchBacktestService(
         ILogger<BatchBacktestService> logger,
         Func<BacktestRequest, BacktestEngine> engineFactory)
-        : this(
-            logger,
-            engineFactory,
-            static (engine, runRequest, strategy, ct) => engine.RunAsync(runRequest, strategy, null, ct))
+        : this(logger, engineFactory, runExecutor: null)
     {
     }
 
     internal BatchBacktestService(
         ILogger<BatchBacktestService> logger,
         Func<BacktestRequest, BacktestEngine> engineFactory,
-        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> runExecutor)
+        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? runExecutor)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _engineFactory = engineFactory ?? throw new ArgumentNullException(nameof(engineFactory));
-        _runExecutor = runExecutor ?? throw new ArgumentNullException(nameof(runExecutor));
+        _runExecutor = runExecutor;
     }
 
     /// <summary>
@@ -138,6 +138,8 @@ public sealed class BatchBacktestService : IBatchBacktestService
         var sw = Stopwatch.StartNew();
         var total = request.ParameterGrid.Count;
         var runs = new BatchBacktestRun?[total];
+        // The runs differ only in parameters, so they read the same stored bars.
+        var studyInputs = request.StudyInputs ?? (total > 1 ? StudyReplayInputs.For(request.BaseRequest) : null);
         var progressCoordinator = new BatchProgressCoordinator(progress, total);
         using var semaphore = new SemaphoreSlim(request.MaxConcurrency, request.MaxConcurrency);
 
@@ -145,7 +147,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
             total, request.StrategyDescriptor, request.MaxConcurrency);
 
         var tasks = request.ParameterGrid.Select((paramSet, index) =>
-            RunSingleBacktestAsync(index, paramSet, request, semaphore, runs, progressCoordinator, total, ct)
+            RunSingleBacktestAsync(index, paramSet, request, studyInputs, semaphore, runs, progressCoordinator, total, ct)
         ).ToList();
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -173,6 +175,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
         int index,
         Dictionary<string, object> paramSet,
         BatchBacktestRequest request,
+        StudyReplayInputs? studyInputs,
         SemaphoreSlim semaphore,
         BatchBacktestRun?[] runs,
         BatchProgressCoordinator progressCoordinator,
@@ -220,10 +223,15 @@ public sealed class BatchBacktestService : IBatchBacktestService
                     result = await BacktestDependencyRunner.RunAsync(
                             () =>
                             {
-                                var runRequest = ApplyParameters(request.BaseRequest, paramSet);
+                                var runRequest = ApplyParameters(request.BaseRequest, paramSet) with
+                                {
+                                    LedgerJournalScopeId = ChildJournalScope(request.BaseRequest.LedgerJournalScopeId, "batch", index)
+                                };
                                 var engine = _engineFactory(runRequest);
                                 var strategy = request.StrategyFactory(paramSet);
-                                return _runExecutor(engine, runRequest, strategy, ct);
+                                return _runExecutor is null
+                                    ? engine.RunAsync(runRequest, strategy, progress: null, studyInputs, ct)
+                                    : _runExecutor(engine, runRequest, strategy, ct);
                             },
                             ct,
                             ex => _logger.LogWarning(
@@ -273,6 +281,11 @@ public sealed class BatchBacktestService : IBatchBacktestService
         return string.Join(", ", parts);
     }
 
+    internal static string? ChildJournalScope(string? parentScope, string phase, int index)
+        => string.IsNullOrWhiteSpace(parentScope)
+            ? parentScope
+            : string.Create(CultureInfo.InvariantCulture, $"{parentScope}/{phase}/{index}");
+
     private static string FormatParameterValue(object? value)
         => value switch
         {
@@ -299,6 +312,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
                 nameof(BacktestRequest.AnnualMarginRate) => request with { AnnualMarginRate = ToDouble(value) },
                 nameof(BacktestRequest.AnnualShortRebateRate) => request with { AnnualShortRebateRate = ToDouble(value) },
                 nameof(BacktestRequest.SlippageBasisPoints) => request with { SlippageBasisPoints = ToDecimal(value) },
+                nameof(BacktestRequest.SlippageVolatilityMultiplier) => request with { SlippageVolatilityMultiplier = ToDecimal(value) },
                 nameof(BacktestRequest.CommissionRate) => request with { CommissionRate = ToDecimal(value) },
                 nameof(BacktestRequest.CommissionMinimum) => request with { CommissionMinimum = ToDecimal(value) },
                 nameof(BacktestRequest.CommissionMaximum) => request with { CommissionMaximum = ToDecimal(value) },
@@ -306,9 +320,10 @@ public sealed class BatchBacktestService : IBatchBacktestService
                 nameof(BacktestRequest.RiskFreeRate) => request with { RiskFreeRate = ToDouble(value) },
                 nameof(BacktestRequest.MaxParticipationRate) => request with { MaxParticipationRate = ToDecimal(value) },
                 nameof(BacktestRequest.DefaultExecutionModel) => request with { DefaultExecutionModel = ToEnum<ExecutionModel>(value) },
-                nameof(BacktestRequest.CommissionKind) => request with { CommissionKind = ToEnum<BacktestCommissionKind>(value) },
+                nameof(BacktestRequest.CommissionKind) => WithCommissionKind(request, ToEnum<BacktestCommissionKind>(value)),
                 nameof(BacktestRequest.AdjustForCorporateActions) => request with { AdjustForCorporateActions = ToBool(value) },
                 nameof(BacktestRequest.FailOnUnknownSymbols) => request with { FailOnUnknownSymbols = ToBool(value) },
+                nameof(BacktestRequest.RequireTermsRecordedByEnd) => request with { RequireTermsRecordedByEnd = ToBool(value) },
                 nameof(BacktestRequest.FillTiming) => request with { FillTiming = ToEnum<FillTiming>(value) },
                 nameof(BacktestRequest.FillConservatism) => request with { FillConservatism = ToEnum<FillConservatism>(value) },
                 nameof(BacktestRequest.DelistingPolicy) => request with { DelistingPolicy = ToEnum<DelistingPolicy>(value) },
@@ -320,6 +335,16 @@ public sealed class BatchBacktestService : IBatchBacktestService
 
         return request;
     }
+
+    /// <summary>
+    /// Overrides the commission kind. A broker fee schedule only applies to the
+    /// <see cref="BacktestCommissionKind.BrokerSchedule"/> kind, so switching away from it drops the
+    /// base request's schedule id and version instead of leaving a selection that fails validation.
+    /// </summary>
+    private static BacktestRequest WithCommissionKind(BacktestRequest request, BacktestCommissionKind kind)
+        => kind == BacktestCommissionKind.BrokerSchedule
+            ? request with { CommissionKind = kind }
+            : request with { CommissionKind = kind, CommissionScheduleId = null, CommissionScheduleVersion = null };
 
     private static decimal ToDecimal(object value)
         => value switch

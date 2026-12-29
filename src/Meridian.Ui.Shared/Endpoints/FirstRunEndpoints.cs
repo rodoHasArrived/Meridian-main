@@ -16,18 +16,39 @@ public static class FirstRunEndpoints
     {
         var group = app.MapGroup("/api/workstation/first-run").WithTags("First run");
         group.MapGet("/", async (HttpContext context, FirstRunExperienceService service, CancellationToken ct) =>
-            Results.Ok(await service.GetAsync(CurrentUser(context), ct).ConfigureAwait(false)))
-            .RequireAuthenticatedSessionOrScopedLocalOperatorRead();
+        {
+            try
+            {
+                var status = await service.GetAsync(CurrentUser(context), ct).ConfigureAwait(false);
+                if (FirstRunExperienceService.AwaitsFirstSync(status)
+                    && await FirstSyncEvidence.FindAsync(context, ct).ConfigureAwait(false) is { } syncedAt)
+                {
+                    try
+                    {
+                        status = await service.RecordFirstSyncAsync(CurrentUser(context), syncedAt, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // The checklist still loads. The sync stays on record, so a later read records the step.
+                    }
+                }
+
+                return Results.Ok(status);
+            }
+            catch (FirstRunProgressUnavailableException ex) { return Results.Conflict(new { error = ex.Message }); }
+        }).RequireAuthenticatedSessionOrScopedLocalOperatorRead();
         group.MapPost("/complete", async (HttpContext context, CompleteFirstRunRequestDto request, FirstRunExperienceService service, CancellationToken ct) =>
         {
             try
             { return Results.Ok(await service.CompleteAsync(CurrentUser(context), request, ct).ConfigureAwait(false)); }
+            catch (FirstRunProgressUnavailableException ex) { return Results.Conflict(new { error = ex.Message }); }
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         }).RequirePermission(UserPermission.AdminMaintenance);
         group.MapPost("/outcomes/complete", async (HttpContext context, CompleteActivationOutcomeRequestDto request, FirstRunExperienceService service, CancellationToken ct) =>
         {
             try
             { return Results.Ok(await service.CompleteOutcomeAsync(CurrentUser(context), request.Key, ct).ConfigureAwait(false)); }
+            catch (FirstRunProgressUnavailableException ex) { return Results.Conflict(new { error = ex.Message }); }
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         }).RequireAuthenticatedSession();
         app.MapPost(

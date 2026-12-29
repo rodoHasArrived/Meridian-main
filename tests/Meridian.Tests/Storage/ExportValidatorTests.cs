@@ -310,6 +310,22 @@ public sealed class ExportValidatorTests : IDisposable
     }
 
     [Fact]
+    public async Task VerifyExportAsync_WhenCallerCancels_ThrowsInsteadOfReportingUnparseableManifest()
+    {
+        // Arrange — a well-formed manifest, so "Failed to parse manifest" would be a wrong answer
+        await WriteManifestAsync(Array.Empty<object>());
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var verifier = new ExportVerifier();
+
+        // Act
+        var verify = () => verifier.VerifyExportAsync(_outputDir, cts.Token);
+
+        // Assert
+        await verify.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task VerifyExportAsync_ValidExport_ReturnsSuccess()
     {
         // Arrange — create a JSONL file and a matching manifest

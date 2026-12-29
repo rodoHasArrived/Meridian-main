@@ -97,6 +97,27 @@ public sealed class AnalysisQualityReportCsvTests : IDisposable
             .BeEmpty();
     }
 
+    [Fact]
+    public async Task GenerateReportAsync_WhenCallerCancels_ThrowsInsteadOfGradingUnreadFiles()
+    {
+        Directory.CreateDirectory(_outputDirectory);
+        var dataPath = Path.Combine(_outputDirectory, "AAPL.jsonl");
+        await File.WriteAllLinesAsync(
+            dataPath,
+            ["{\"Timestamp\":\"2026-01-03T10:00:00Z\",\"Symbol\":\"AAPL\",\"Price\":185.5,\"Size\":100}"]);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        var generator = new AnalysisQualityReportGenerator();
+
+        var act = () => generator.GenerateReportAsync(
+            new ExportResult { Files = [new ExportedFile { Path = dataPath, Symbol = "AAPL" }] },
+            new ExportRequest(),
+            cancellation.Token);
+
+        // Before the fix a cancelled read ended the file early and the report was still graded.
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
     public void Dispose()
     {
         try

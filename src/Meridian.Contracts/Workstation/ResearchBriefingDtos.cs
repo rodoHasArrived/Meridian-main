@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.Workstation;
 
 /// <summary>
@@ -65,7 +67,13 @@ public sealed record ResearchBriefingRun(
     decimal? NetPnl,
     decimal? TotalReturn,
     decimal? FinalEquity,
-    ResearchRunDrillInLinks DrillIn);
+    ResearchRunDrillInLinks DrillIn)
+{
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharpeMethodology { get; init; }
+}
 
 /// <summary>
 /// Single mode participating in a saved comparison package.
@@ -76,7 +84,11 @@ public sealed record ResearchSavedComparisonMode(
     StrategyRunStatus Status,
     decimal? NetPnl,
     decimal? TotalReturn,
-    ResearchRunDrillInLinks DrillIn);
+    ResearchRunDrillInLinks DrillIn)
+{
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+}
 
 /// <summary>
 /// Saved comparison summary surfaced from the briefing home.

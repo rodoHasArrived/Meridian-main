@@ -1,0 +1,2524 @@
+{
+  "schema": "meridian.oss-opportunity-portfolio.v2",
+  "review_date": "2026-12-11",
+  "baseline_commit": "2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab",
+  "opportunity_count": 56,
+  "scoring_weights": {
+    "development_acceleration": 20,
+    "user_operator_value": 20,
+    "financial_correctness_reliability": 15,
+    "strategic_expansion": 10,
+    "architectural_compatibility": 10,
+    "maintainability": 10,
+    "dependency_licensing_simplicity": 5,
+    "readiness": 5,
+    "performance_resource_efficiency": 5
+  },
+  "score_formula": "sum(weight_percent[dimension] * subjective_score_1_to_5[dimension] / 5)",
+  "evaluation_note": "Scores express prioritization judgment, not measured performance or guaranteed savings. Blocking financial, license, dependency and overlap gates prevail over score. One merged duplicate (VOP-01 into PO01) is retained as provenance, not counted twice.",
+  "selected_opportunity_ids": [
+    "PO01"
+  ],
+  "programs": [
+    {
+      "id": "P1",
+      "name": "Institutional instrument analytics",
+      "batches": [
+        "B02"
+      ],
+      "decision": "Extend existing QLNet conformance before new pricing engines; analytical results remain separate from accounting valuation."
+    },
+    {
+      "id": "P2",
+      "name": "Contract lifecycle and financing",
+      "batches": [
+        "B03"
+      ],
+      "decision": "Preserve existing decimal cash-flow engine; add independent fixtures/oracles, subject to ACTUS license and source-access limits."
+    },
+    {
+      "id": "P3",
+      "name": "Financial optimization",
+      "batches": [
+        "B04"
+      ],
+      "decision": "Use existing HiGHS and Math.NET owners first; build specific feasible templates and independently checked certificates."
+    },
+    {
+      "id": "P4",
+      "name": "Typed economic and fundamental data",
+      "batches": [
+        "B06"
+      ],
+      "decision": "Extend ProviderSdk with a selected dataset; retain FRED vintage and EDGAR availability evidence already implemented."
+    },
+    {
+      "id": "P5",
+      "name": "Institutional connectivity",
+      "batches": [
+        "B07"
+      ],
+      "decision": "Extend existing read-only FIX and brokerage adapters; select one concrete new venue rather than another connector framework."
+    },
+    {
+      "id": "P6",
+      "name": "Risk and exposure analytics",
+      "batches": [
+        "B05"
+      ],
+      "decision": "Start with financial-definition conformance; defer ORE service complexity until positions, curves and scenario contracts are ready."
+    },
+    {
+      "id": "P7",
+      "name": "Independent financial verification",
+      "batches": [
+        "B08",
+        "B14"
+      ],
+      "decision": "Calibrate external journal verification with intentionally corrupted cases; retain Meridian as ledger and reconciliation authority."
+    },
+    {
+      "id": "P8",
+      "name": "Performance and attribution",
+      "batches": [
+        "B09"
+      ],
+      "decision": "Compare timing, fees, currency and annualization conventions before adding external metric outputs."
+    },
+    {
+      "id": "P9",
+      "name": "Local financial analytics",
+      "batches": [
+        "B01",
+        "B13"
+      ],
+      "decision": "Selected Arrow exact export reuses the installed package; later views extend existing guarded DuckDB without a competing financial store."
+    },
+    {
+      "id": "P10",
+      "name": "Reproducible quantitative research",
+      "batches": [
+        "B10"
+      ],
+      "decision": "Require point-in-time features and retained experiments before Alphalens, skfolio, Optuna or MLflow workers."
+    },
+    {
+      "id": "P11",
+      "name": "Reliability and synthetic financial worlds",
+      "batches": [
+        "B11"
+      ],
+      "decision": "Expand existing FsCheck and seeded scenarios; add focused Coyote or crash models only after sequential invariants are explicit."
+    },
+    {
+      "id": "P12",
+      "name": "Execution research and engine continuity",
+      "batches": [
+        "B12"
+      ],
+      "decision": "Build on existing LEAN/Nautilus interoperability; HftBacktest needs queue/book replay semantics and cannot treat modeled fills as observations."
+    }
+  ],
+  "batches": [
+    {
+      "id": "B01",
+      "name": "Exact analytical interchange",
+      "stage": "Selected: PO01 only; other items are follow-ups",
+      "gate": "Strict schema, exact Int64/CLR-decimal admission, independent coefficient checks, explicit rejection and atomic publication."
+    },
+    {
+      "id": "B02",
+      "name": "Instrument and calendar conformance",
+      "stage": "Near-term follow-up",
+      "gate": "Governed calendars, date conventions and supported financial models; discrepancies cannot overwrite Security Master."
+    },
+    {
+      "id": "B03",
+      "name": "Contract and financing conformance",
+      "stage": "Staged follow-up",
+      "gate": "Independent principal/interest checks, fixture notices, accessible exact runtime source and license review."
+    },
+    {
+      "id": "B04",
+      "name": "Financial optimization templates and certificates",
+      "stage": "Near-term follow-up",
+      "gate": "Explicit objectives/constraints/units, independent feasibility, dual or gap evidence when meaningful, no automatic trade submission."
+    },
+    {
+      "id": "B05",
+      "name": "Risk-model conformance",
+      "stage": "Staged follow-up",
+      "gate": "Frozen positions, dated valuation inputs, documented model/scenario definitions and finite tolerance budgets."
+    },
+    {
+      "id": "B06",
+      "name": "Typed economic and fundamental acquisition",
+      "stage": "Select one data product",
+      "gate": "Source rights, request limits, exact units, publication/vintage semantics, schema normalization and complete missing outcomes."
+    },
+    {
+      "id": "B07",
+      "name": "Governed institutional connectivity",
+      "stage": "Near-term FIX; new venues conditional",
+      "gate": "Reviewed pinned transport, certificates, restart/recovery, bounded quotas and read-only capability enforcement."
+    },
+    {
+      "id": "B08",
+      "name": "Independent accounting verification",
+      "stage": "Near-term engineering follow-up",
+      "gate": "Strict admitted journal format, no automatic repair, mutation-calibrated discrepancy detection and distribution review."
+    },
+    {
+      "id": "B09",
+      "name": "Performance and research-metric conformance",
+      "stage": "Near-term definition follow-up",
+      "gate": "Timing, frequency, compounding, fees and FX conventions reconciled before comparisons are called equivalent."
+    },
+    {
+      "id": "B10",
+      "name": "Reproducible quantitative research",
+      "stage": "Prerequisite-dependent",
+      "gate": "Feature availability, holdouts/walk-forward discipline, deterministic seeds and optional runtime readiness."
+    },
+    {
+      "id": "B11",
+      "name": "Stateful financial reliability",
+      "stage": "Near-term FsCheck; focused experiments later",
+      "gate": "Independent state model, meaningful shrinking, retained failing seeds, fault visibility and restart invariants."
+    },
+    {
+      "id": "B12",
+      "name": "Advanced execution comparability",
+      "stage": "Coordinate with existing external-engine work",
+      "gate": "Pinned engines, observable versus modeled data distinction, fee/fill semantics and read-only replay."
+    },
+    {
+      "id": "B13",
+      "name": "Governed analytical workbench",
+      "stage": "Follow exact interchange",
+      "gate": "Existing dataset/access owners, immutable inputs, read-only SQL and exact decimal/quantity units."
+    },
+    {
+      "id": "B14",
+      "name": "Reconciliation assistance",
+      "stage": "Optional bounded workflow",
+      "gate": "Suggestions remain explainable and reviewable; no automatic merging or authoritative posting."
+    }
+  ],
+  "opportunities": [
+    {
+      "id": "PO01",
+      "title": "Exact financial decimal Arrow export",
+      "candidate_ids": [
+        "P24",
+        "V-12",
+        "V-24"
+      ],
+      "batch_id": "B01",
+      "batch": "Exact analytical interchange",
+      "source_group": "providers",
+      "original_batch": "Exact interchange",
+      "proposal": "Reuse Apache.Arrow 23.0.0 Int64, Decimal128 and Decimal256 builders and IPC writer for exact financial exports. Infer numeric precision/scale from the complete column within the first-record schema with explicit late-field rejection; reject extra columns appearing after the first record. Admit only exact CLR-decimal values, preserve missing/null versus zero, and keep existing text-journal policy and atomic retained publication.",
+      "simpler_competing_alternative": "Export invariant text only; easier but loses typed numeric analysis.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 5,
+        "maintainability": 5,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 5,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 95.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "3–5 engineer-days",
+      "acceptance_criteria": "Exact signed Int64 above 2^53; independently decoded scaled-integer Decimal128/256 coefficients for mixed-scale full CLR decimal values; row-order-independent numeric type selection; missing/null versus zero; reject later extra fields, numeric/text mixtures, malformed JSON records and nonrepresentable numbers; preserve atomic failure/cancellation and explicit optional assembly errors.",
+      "source_evidence": [
+        "https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Arrays/Decimal128Array.cs",
+        "https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Arrays/Decimal256Array.cs",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Data/DuckDBConnection.cs",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Data/Data.csproj",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/LICENSE-DuckDB.txt",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Bindings/DuckDBDecimal.cs",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Data/DataChunk/Reader/DecimalVectorDataReader.cs",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Test/DecimalPartsTests.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Storage/Query/DuckDbQueryService.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs; src/Meridian.Storage/Export/AnalysisExportService.IO.cs; Directory.Packages.props",
+        "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs",
+        "src/Meridian.Storage/Query/DuckDbQueryService.cs"
+      ],
+      "status": "Selected implementation; independent validation outcomes are recorded separately. Only this opportunity is implemented in this batch.",
+      "consolidated_from": [
+        "PO01",
+        "VOP-01"
+      ],
+      "scope_resolution": "The overlapping exact Arrow/SQL proposal was consolidated here. Existing DuckDB raw decimal evidence informs consumer validation; a SQL integration, union schema, new analytical store or package upgrade is not part of the selected implementation.",
+      "rank": 1
+    },
+    {
+      "id": "OA03",
+      "title": "Extend QLNet checks to governed adjusted bond schedules and payment lags",
+      "candidate_ids": [
+        "A04"
+      ],
+      "batch_id": "B02",
+      "batch": "Instrument and calendar conformance",
+      "source_group": "instruments",
+      "original_batch": "B02 Instrument and reference conformance",
+      "proposal": "Map retained governed calendars into a QLNet calendar adapter; rebuild supported adjusted schedules and payment lags from declared terms, preserving NotComparable for unsupported semantics.",
+      "simpler_competing_alternative": "Keep unsupported label and use hand schedule fixtures only.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 4,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 94.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "1–2 engineer-weeks",
+      "acceptance_criteria": "Holiday/month-end examples and deliberate date shifts; mismatch vs unsupported distinguished; current Meridian calendars retain authority.",
+      "source_evidence": [
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/Time/Schedule.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/Cashflows/FixedRateCoupon.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/Instruments/Bonds/FixedRateBond.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/tests/QLNet.Tests/T_Schedule.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/tests/QLNet.Tests/T_Bonds.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/QLNet.csproj"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "1–3 engineer-weeks of separate schedule/date logic; estimate",
+      "reuse_classification": "Independent verification using existing native dependency",
+      "current_gap_evidence": "TryMapContract explicitly refuses all business-day adjustments and nonzero payment lag.",
+      "rank": 2
+    },
+    {
+      "id": "OA21",
+      "title": "Retain HiGHS dual evidence and independently check continuous-model optimality",
+      "candidate_ids": [
+        "A22",
+        "A01"
+      ],
+      "batch_id": "B04",
+      "batch": "Financial optimization templates and certificates",
+      "source_group": "instruments",
+      "original_batch": "B04 Practical optimization and certificate evidence",
+      "proposal": "HighsSolution exposes coldual and rowdual; Meridian currently checks original primal feasibility/objective only. Retain unscaled native duals and test LP/QP stationarity, sign conventions and complementarity against original coefficients; distinguish unsupported MIP certificates.",
+      "simpler_competing_alternative": "Keep truthful feasibility-only scope and hand-computed optimal examples.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 4,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 94.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "1–3 engineer-weeks; estimate",
+      "acceptance_criteria": "Interior/bound-active/equality/redundant LP/QP fixtures, scaling, forged duals, NaN, wrong objective, and integer-model refusal.",
+      "source_evidence": [
+        "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_csharp_api.cs",
+        "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/lp_data/HighsLpUtils.cpp",
+        "https://github.com/mathnet/mathnet-numerics/blob/4435308e1b0efcb40dc483140059a4e3a2204044/src/Numerics/Providers/LinearAlgebra/ManagedLinearAlgebraProvider.Double.cs",
+        "https://github.com/mathnet/mathnet-numerics/blob/4435308e1b0efcb40dc483140059a4e3a2204044/src/Numerics/Providers/LinearAlgebra/ManagedLinearAlgebraProvider.cs",
+        "https://github.com/mathnet/mathnet-numerics/blob/4435308e1b0efcb40dc483140059a4e3a2204044/src/Numerics.Tests/LinearAlgebraTests/Double/Factorization/EvdTests.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs; SolutionVerifier.cs; OptimizationResult.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "4–8 engineer-weeks of a separate solve/certificate evidence source; estimate; verification logic still must be engineered.",
+      "reuse_classification": "Existing dependency output reused; independent financial admission remains Meridian-owned",
+      "current_gap_evidence": "HighsSolution exposes coldual and rowdual; Meridian currently checks original primal feasibility/objective only. Retain unscaled native duals and test LP/QP stationarity, sign conventions and complementarity against original coefficients; distinguish unsupported MIP certificates.",
+      "rank": 3
+    },
+    {
+      "id": "OA09",
+      "title": "Add tax-lot constrained allocation using existing HiGHS mixed-integer support",
+      "candidate_ids": [
+        "A22"
+      ],
+      "batch_id": "B04",
+      "batch": "Financial optimization templates and certificates",
+      "source_group": "instruments",
+      "original_batch": "B04 Practical optimization templates",
+      "proposal": "Shared model already supports integer variables and independently rechecked financial inputs; no new solver needed.",
+      "simpler_competing_alternative": "Greedy lot selection with explicit unsupported constraints.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 92.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "2–4 engineer-weeks",
+      "acceptance_criteria": "Exhaustive tiny lot universe; quantity/currency and relief restrictions; infeasible constraints; analytical proposal only.",
+      "source_evidence": [
+        "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_csharp_api.cs",
+        "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/lp_data/HighsLpUtils.cpp"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "4–8 engineer-weeks of integer search machinery already avoided by HiGHS; estimate",
+      "reuse_classification": "Reuse existing dependency",
+      "current_gap_evidence": "No tax-lot optimization template is present under current src/Meridian.Optimization; cash-flow matching already establishes a decimal financial verification pattern. Existing native MIP support supplies search machinery.",
+      "rank": 4
+    },
+    {
+      "id": "PO12",
+      "title": "Native TLS for current FIX drop copy",
+      "candidate_ids": [
+        "P13"
+      ],
+      "batch_id": "B07",
+      "batch": "Governed institutional connectivity",
+      "source_group": "providers",
+      "original_batch": "Institutional connectivity",
+      "proposal": "Use QuickFIX/n transport TLS in current configured initiator with certificate/revocation diagnostics and unchanged read-only guard.",
+      "simpler_competing_alternative": "Continue documented stunnel/VPN operational setup; no application integration, extra deployment component.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 92.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "4–7 engineer-days",
+      "acceptance_criteria": "Wrong-host/untrusted/expired cert refusal, no application sends, reconnect and missing certificate diagnostics.",
+      "source_evidence": [
+        "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/QuickFIXn/Transport/SslStreamFactory.cs",
+        "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/UnitTests/SslStreamFactoryTest.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Connectivity.Fix/FixDropCopySession.cs; src/Meridian.Connectivity.Fix/FixDropCopyApplication.cs; src/Meridian.Connectivity.Fix/README.md"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 5
+    },
+    {
+      "id": "PO10",
+      "title": "Versioned exchange-calendar discrepancy report",
+      "candidate_ids": [
+        "P09",
+        "P10"
+      ],
+      "batch_id": "B02",
+      "batch": "Instrument and calendar conformance",
+      "source_group": "providers",
+      "original_batch": "Reference conformance",
+      "proposal": "Generate bounded external session calendar and compare with Meridian provider/backfill/session evidence.",
+      "simpler_competing_alternative": "Hand-maintain known holiday fixtures only; fewer calendar rules but easier installed footprint.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 4,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 91.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "4–7 engineer-days",
+      "acceptance_criteria": "Trading/settlement separation, DST, ad-hoc closures, upstream dependency correlation and governed promotion.",
+      "source_evidence": [
+        "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/exchange_calendars/exchange_calendar_xnys.py",
+        "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/exchange_calendars/exchange_calendar.py",
+        "https://github.com/rsheftel/pandas_market_calendars/blob/41f66bbae4a139ed7b39b5c42cf98e5a58f21e35/pandas_market_calendars/market_calendar.py",
+        "https://github.com/rsheftel/pandas_market_calendars/blob/41f66bbae4a139ed7b39b5c42cf98e5a58f21e35/pandas_market_calendars/calendars/nyse.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Platform/Scheduling/TradingCalendar.cs; src/Meridian.ProviderSdk/ITradingCalendarProvider.cs; src/Meridian.Storage/Calendars/FileBusinessDayCalendarSource.cs",
+        "src/Meridian.Platform/Scheduling/TradingCalendar.cs; src/Meridian.ProviderSdk/ITradingCalendarProvider.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 6
+    },
+    {
+      "id": "VOP-11",
+      "title": "Governed DuckDB cross-domain analytical views",
+      "candidate_ids": [
+        "V-12",
+        "V-24"
+      ],
+      "batch_id": "B13",
+      "batch": "Governed analytical workbench",
+      "source_group": "verification",
+      "original_batch": "Exact analytical interchange",
+      "proposal": "Add read-only views over explicitly retained portfolio/ledger/research exports with currency, identity, observation and schema provenance.",
+      "simpler_competing_alternative": "Separate CSV exports and manual spreadsheet joins.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 4,
+        "performance_resource_efficiency": 5
+      },
+      "weighted_score": 88.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "5–10 engineer-days",
+      "acceptance_criteria": "Access boundaries, retained snapshot replay, nulls, exact decimals and no implicit FX aggregation.",
+      "source_evidence": [
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Data/DuckDBConnection.cs",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Data/Data.csproj",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/LICENSE-DuckDB.txt",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Bindings/DuckDBDecimal.cs",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Data/DataChunk/Reader/DecimalVectorDataReader.cs",
+        "https://github.com/Giorgi/DuckDB.NET/blob/890578a74a57cfb490f5d2d79e5fb7c5dffb7c20/DuckDB.NET.Test/DecimalPartsTests.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Storage/Query/DuckDbQueryService.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Storage/Query/RetainedDataQueryStore.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Storage.Accounting/Export/AnalysisExportServiceLedgerExtensions.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Storage/Query/DuckDbQueryService.cs",
+        "src/Meridian.Storage/Query/RetainedDataQueryStore.cs",
+        "src/Meridian.Storage.Accounting/Export/AnalysisExportServiceLedgerExtensions.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Exact interchange first; avoid querying live mutable authority directly.",
+      "benefit": "One local investigative workflow across financial datasets.",
+      "rank": 7
+    },
+    {
+      "id": "PO13",
+      "title": "FIX resend/recovery conformance against upstream session",
+      "candidate_ids": [
+        "P13"
+      ],
+      "batch_id": "B07",
+      "batch": "Governed institutional connectivity",
+      "source_group": "providers",
+      "original_batch": "Connectivity verification",
+      "proposal": "Exercise actual QuickFIX/n sequence/replay against synthetic duplicate, gap and correction reports and current journal projection.",
+      "simpler_competing_alternative": "Only extend pure FixDropCopyBook tests; faster but misses transport interaction.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 4,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 87.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "3–5 engineer-days",
+      "acceptance_criteria": "Gap does not create false completeness; duplicate corrected executions remain idempotent through restart.",
+      "source_evidence": [
+        "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/QuickFIXn/Transport/SslStreamFactory.cs",
+        "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/UnitTests/SslStreamFactoryTest.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Connectivity.Fix/FixDropCopySession.cs; src/Meridian.Connectivity.Fix/FixDropCopyApplication.cs; src/Meridian.Connectivity.Fix/README.md"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 8
+    },
+    {
+      "id": "VOP-03",
+      "title": "FsCheck shrinking over posting and replay histories",
+      "candidate_ids": [
+        "V-19",
+        "V-23"
+      ],
+      "batch_id": "B11",
+      "batch": "Stateful financial reliability",
+      "source_group": "verification",
+      "original_batch": "Stateful financial reliability",
+      "proposal": "Use FsCheck Machine/Operation to generate post/retry/reject/replay sequences and shrink failures against a separate per-currency expected-state model.",
+      "simpler_competing_alternative": "Handwritten deterministic sequence tests with a fixed fixture table.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 5,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 87.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "5–10 engineer-days",
+      "acceptance_criteria": "Command history repeatability and shrink validity; independently introduced duplicate/lost posting mutants must fail.",
+      "source_evidence": [
+        "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/Runner.fs",
+        "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/tests/FsCheck.Test/Runner.fs",
+        "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/FsCheck.fsproj",
+        "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/StateMachine.fs",
+        "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/tests/FsCheck.Test/StateMachine.fs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/tests/Meridian.Tests/Ledger/LedgerIntegrationTests.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/tests/Shared/SyntheticFinance/SyntheticScenarioGenerator.cs"
+      ],
+      "meridian_evidence": [
+        "tests/Meridian.Tests/Ledger/LedgerIntegrationTests.cs",
+        "tests/Shared/SyntheticFinance/SyntheticScenarioGenerator.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Bounded accounting owner and a reset/replay interface; do not mirror production formula.",
+      "benefit": "Find event-order defects with minimal reproducible counterexamples.",
+      "rank": 9
+    },
+    {
+      "id": "OA04",
+      "title": "Add retained QLNet yield-curve calibration and repricing diagnostics",
+      "candidate_ids": [
+        "A05"
+      ],
+      "batch_id": "B02",
+      "batch": "Instrument and calendar conformance",
+      "source_group": "instruments",
+      "original_batch": "B02 Instrument and reference conformance",
+      "proposal": "QLNet PiecewiseYieldCurve exposes bootstrap helpers/traits; existing governed curve records can own retained inputs.",
+      "simpler_competing_alternative": "Continue accepting externally supplied discount factors with no local calibration.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 84.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "2–4 engineer-weeks",
+      "acceptance_criteria": "Synthetic discount anchors and calibrated instrument repricing; explicit interpolation/extrapolation, version, currency and valuation date.",
+      "source_evidence": [
+        "https://github.com/amaggiulli/QLNet/blob/31d50e5e0c37ba6ebb4110368b21eefcdb666045/src/QLNet/Termstructures/Yield/PiecewiseYieldCurve.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Contracts/SecurityMaster/SecurityCurves.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "3–6 engineer-weeks of bootstrap/calibration machinery; estimate",
+      "reuse_classification": "Dependency integration",
+      "current_gap_evidence": "QLNet PiecewiseYieldCurve exposes bootstrap helpers/traits; existing governed curve records can own retained inputs.",
+      "rank": 10
+    },
+    {
+      "id": "OA20",
+      "title": "Detect financial assumption drift across independently priced contract revisions",
+      "candidate_ids": [
+        "A04",
+        "A08",
+        "A25"
+      ],
+      "batch_id": "B02",
+      "batch": "Instrument and calendar conformance",
+      "source_group": "instruments",
+      "original_batch": "B02 Instrument and reference conformance",
+      "proposal": "Existing retained run comparer supplies a durable revision seam; upstream engines can identify whether changed schedules, convention or model produced divergence.",
+      "simpler_competing_alternative": "Compare only final price or cash totals.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 84.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "3–5 engineer-weeks after adapters",
+      "acceptance_criteria": "One changed day-count/calendar/reset assumption; show affected dated cash and valuation deltas without changing authoritative terms.",
+      "source_evidence": [
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/Time/Schedule.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/Cashflows/FixedRateCoupon.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/Instruments/Bonds/FixedRateBond.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/tests/QLNet.Tests/T_Schedule.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/tests/QLNet.Tests/T_Bonds.cs",
+        "https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/QLNet.csproj",
+        "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/src/main/java/com/opengamma/strata/pricer/bond/DiscountingFixedCouponBondProductPricer.java",
+        "https://github.com/apache/fineract/blob/2d2d2141ea81e86c86704698c48a9e4a80c4fc1e/fineract-progressive-loan-embeddable-schedule-generator/src/main/java/org/apache/fineract/portfolio/loanaccount/loanschedule/domain/EmbeddableProgressiveLoanScheduleGenerator.java",
+        "https://github.com/apache/fineract/blob/2d2d2141ea81e86c86704698c48a9e4a80c4fc1e/fineract-progressive-loan-embeddable-schedule-generator/build.gradle",
+        "https://github.com/apache/fineract/blob/2d2d2141ea81e86c86704698c48a9e4a80c4fc1e/fineract-progressive-loan-embeddable-schedule-generator/dependencies.gradle"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowRunComparer.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "2–4 engineer-weeks of comparative analytics infrastructure plus reused upstream models; estimate",
+      "reuse_classification": "Combination of independent verification engines and existing replay",
+      "current_gap_evidence": "Existing retained run comparer supplies a durable revision seam; upstream engines can identify whether changed schedules, convention or model produced divergence.",
+      "rank": 11
+    },
+    {
+      "id": "OA23",
+      "title": "Expose explicit sample/population covariance diagnostics using installed Math.NET",
+      "candidate_ids": [
+        "A03"
+      ],
+      "batch_id": "B04",
+      "batch": "Financial optimization templates and certificates",
+      "source_group": "instruments",
+      "original_batch": "B04 Practical optimization and certificate evidence",
+      "proposal": "ArrayStatistics.Covariance uses N−1 and returns NaN for fewer than two samples; PopulationCovariance uses N. Reuse these routines behind a point-in-time aligned-return contract with declared estimator, no implicit missing-value filling.",
+      "simpler_competing_alternative": "Retain current covariance code and add explicit conventions only.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 5,
+        "maintainability": 5,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 4,
+        "performance_resource_efficiency": 5
+      },
+      "weighted_score": 84.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "3–7 engineer-days; estimate",
+      "acceptance_criteria": "Two-asset hand covariance, constant returns, too-few observations, missing timestamps, extreme magnitudes, and estimator-version drift.",
+      "source_evidence": [
+        "https://github.com/mathnet/mathnet-numerics/blob/4435308e1b0efcb40dc483140059a4e3a2204044/src/Numerics/Statistics/ArrayStatistics.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.QuantScript/Api/PortfolioBuilder.cs; MinimumVariancePortfolioBuilder.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "5–10 engineer-days of numerical primitives and stability fixtures; estimate.",
+      "reuse_classification": "Existing dependency output reused; independent financial admission remains Meridian-owned",
+      "current_gap_evidence": "ArrayStatistics.Covariance uses N−1 and returns NaN for fewer than two samples; PopulationCovariance uses N. Reuse these routines behind a point-in-time aligned-return contract with declared estimator, no implicit missing-value filling.",
+      "rank": 12
+    },
+    {
+      "id": "VOP-04",
+      "title": "Calibration suite for financial verification failure detection",
+      "candidate_ids": [
+        "V-03",
+        "V-05",
+        "V-19"
+      ],
+      "batch_id": "B08",
+      "batch": "Independent accounting verification",
+      "source_group": "verification",
+      "original_batch": "Independent financial verification",
+      "proposal": "Generate deliberately corrupted journal/metric variants and retain which independent oracle detects each discrepancy.",
+      "simpler_competing_alternative": "One negative example per verifier in ordinary unit tests.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 4,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 84.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "4–8 engineer-days",
+      "acceptance_criteria": "Known defects all detected without treating expected mismatch as engine unavailable; false-positive controls on valid cases.",
+      "source_evidence": [
+        "https://github.com/beancount/beancount/blob/a8dfa67d85d93412a5873844789f7b619f9132e1/beancount/ops/validation.py",
+        "https://github.com/beancount/beancount/blob/a8dfa67d85d93412a5873844789f7b619f9132e1/beancount/ops/validation_test.py",
+        "https://github.com/beancount/beancount/blob/a8dfa67d85d93412a5873844789f7b619f9132e1/pyproject.toml",
+        "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/src/balance.cc",
+        "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/src/xact.cc",
+        "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/CMakeLists.txt",
+        "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/Runner.fs",
+        "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/tests/FsCheck.Test/Runner.fs",
+        "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/FsCheck.fsproj",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.FSharp.Ledger/JournalValidation.fs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/tests/Meridian.FSharp.Tests/LedgerKernelTests.fs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.FSharp.Ledger/JournalValidation.fs",
+        "tests/Meridian.FSharp.Tests/LedgerKernelTests.fs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "At least one actual external verifier plus independent mathematical expectations.",
+      "benefit": "Shows a verification integration can detect errors instead of only agreeing on happy paths.",
+      "rank": 13
+    },
+    {
+      "id": "OA13",
+      "title": "Create a tail-risk definition conformance suite",
+      "candidate_ids": [
+        "A17",
+        "A03"
+      ],
+      "batch_id": "B05",
+      "batch": "Risk-model conformance",
+      "source_group": "instruments",
+      "original_batch": "B05 Risk and performance definitions",
+      "proposal": "Riskfolio has explicit historical VaR/CVaR sign/alpha code; Math.NET supplies mature sample statistics.",
+      "simpler_competing_alternative": "A handful of hand-sorted tail-loss examples.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 83.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "1–2 engineer-weeks",
+      "acceptance_criteria": "Tie and interpolation cases, small samples, alpha boundaries, return-vs-loss sign; deliberate tail-sign error detected.",
+      "source_evidence": [
+        "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/riskfolio/src/RiskFunctions.py",
+        "https://github.com/mathnet/mathnet-numerics/blob/4435308e1b0efcb40dc483140059a4e3a2204044/src/Numerics/Statistics/ArrayStatistics.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.QuantScript/Api/StatisticsEngine.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "1–3 engineer-weeks of alternative risk calculations; estimate",
+      "reuse_classification": "Independent verification engine",
+      "current_gap_evidence": "RiskFunctions.CVaR_Hist computes a fractional tail convention from ordered returns and rejects nonfinite series. Compare alpha/sign/interpolation and sample-size semantics against Meridian research metrics; never substitute defaults silently.",
+      "rank": 14
+    },
+    {
+      "id": "PO05",
+      "title": "FRED vintage-selection differential tests",
+      "candidate_ids": [
+        "P02",
+        "P07"
+      ],
+      "batch_id": "B06",
+      "batch": "Typed economic and fundamental acquisition",
+      "source_group": "providers",
+      "original_batch": "Provider verification",
+      "proposal": "Compare vintage cutoffs on synthetic first/revised releases and detect intentionally dropped vintage metadata.",
+      "simpler_competing_alternative": "Add hand-calculated fixtures in C# only; lower dependency cost, no independent selector.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 4,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 83.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "2–3 engineer-days",
+      "acceptance_criteria": "Demonstrate negative-control look-ahead defect; compare selection separately from floating precision.",
+      "source_evidence": [
+        "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/fred/openbb_fred/models/series.py",
+        "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/fred/openbb_fred/utils/api.py",
+        "https://github.com/mortada/fredapi/blob/d0a0ba3001ebbbceafdcbdd3eb23828f0537cdff/fredapi/fred.py",
+        "https://github.com/mortada/fredapi/blob/d0a0ba3001ebbbceafdcbdd3eb23828f0537cdff/fredapi/tests/test_fred.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.EconomicObservations.cs; src/Meridian.Infrastructure/Adapters/Core/RateLimiting/ProviderRateLimitTracker.cs",
+        "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.EconomicObservations.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 15
+    },
+    {
+      "id": "PO06",
+      "title": "Structured filing availability and amendment evidence",
+      "candidate_ids": [
+        "P03",
+        "P04"
+      ],
+      "batch_id": "B06",
+      "batch": "Typed economic and fundamental acquisition",
+      "source_group": "providers",
+      "original_batch": "Structured research",
+      "proposal": "Reuse filing discovery to map accession, acceptance time and amendment lineage into retained research inputs.",
+      "simpler_competing_alternative": "Extend existing EDGAR provider only with one form; fewer supported forms, smaller scope.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 83.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "5–8 engineer-days",
+      "acceptance_criteria": "Never substitute report date for availability; reject ambiguous issuer/dimensions and preserve incomplete pages.",
+      "source_evidence": [
+        "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/sec/openbb_sec/models/company_filings.py",
+        "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/sec/openbb_sec/utils/helpers.py",
+        "https://github.com/dgunning/edgartools/blob/27430c92df564fde5819edf14e1c20724c99d349/edgar/xbrl/parsers/instance.py",
+        "https://github.com/dgunning/edgartools/blob/27430c92df564fde5819edf14e1c20724c99d349/edgar/httprequests.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs; src/Meridian.Application/SecurityMaster/EdgarIngestOrchestrator.cs",
+        "src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs; src/Meridian.Contracts/SecurityMaster/EdgarReferenceDtos.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 16
+    },
+    {
+      "id": "PO07",
+      "title": "Dimensional XBRL fact worker",
+      "candidate_ids": [
+        "P04"
+      ],
+      "batch_id": "B06",
+      "batch": "Typed economic and fundamental acquisition",
+      "source_group": "providers",
+      "original_batch": "Structured research",
+      "proposal": "Expose fact/context/unit tuples through a bounded optional EdgarTools worker for issuer research.",
+      "simpler_competing_alternative": "Continue SEC CompanyFacts only; lower footprint but narrower dimension and filing detail coverage.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 83.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "8–15 engineer-days",
+      "acceptance_criteria": "Co-registrants, security classes, nil/zero, precision, taxonomy identity, availability and worker-unavailable outcomes.",
+      "source_evidence": [
+        "https://github.com/dgunning/edgartools/blob/27430c92df564fde5819edf14e1c20724c99d349/edgar/xbrl/parsers/instance.py",
+        "https://github.com/dgunning/edgartools/blob/27430c92df564fde5819edf14e1c20724c99d349/edgar/httprequests.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs; src/Meridian.Contracts/SecurityMaster/EdgarReferenceDtos.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 17
+    },
+    {
+      "id": "PO16",
+      "title": "Linked quota conformance suite",
+      "candidate_ids": [
+        "P15",
+        "P19",
+        "P02"
+      ],
+      "batch_id": "B07",
+      "batch": "Governed institutional connectivity",
+      "source_group": "providers",
+      "original_batch": "Provider verification",
+      "proposal": "Generate deterministic multi-bucket request scenarios from mature limiter behavior and exercise Meridian's existing limiter.",
+      "simpler_competing_alternative": "Handwrite a few single-provider examples; cheaper but misses shared weighted/concurrent limits.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 4,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 83.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "2–4 engineer-days",
+      "acceptance_criteria": "Cancellation, shared-key budgets, retries, weighted concurrency and partial-population outcomes.",
+      "source_evidence": [
+        "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/core/api_throttler/async_throttler.py",
+        "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/connector/exchange/binance/binance_exchange.py",
+        "https://github.com/JKorf/CryptoExchange.Net/blob/288aa4eb535d4b09ca094b20049e949337e302c2/CryptoExchange.Net/RateLimiting/RateLimitGate.cs",
+        "https://github.com/JKorf/CryptoExchange.Net/blob/288aa4eb535d4b09ca094b20049e949337e302c2/CryptoExchange.Net/Clients/RestApiClient.cs",
+        "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/fred/openbb_fred/models/series.py",
+        "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/fred/openbb_fred/utils/api.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Infrastructure/Adapters/Core/RateLimiting/ProviderRateLimitTracker.cs; src/Meridian.Infrastructure/Adapters/Core/RateLimiting/RequestBudgetConfiguration.cs",
+        "src/Meridian.Infrastructure/Adapters/Core/RateLimiting/ProviderRateLimitTracker.cs; src/Meridian.ProviderSdk/README.md",
+        "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.EconomicObservations.cs; src/Meridian.Infrastructure/Adapters/Core/RateLimiting/ProviderRateLimitTracker.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 18
+    },
+    {
+      "id": "OA05",
+      "title": "Offer callable-bond model valuation distinct from contractual YTW",
+      "candidate_ids": [
+        "A06"
+      ],
+      "batch_id": "B02",
+      "batch": "Instrument and calendar conformance",
+      "source_group": "instruments",
+      "original_batch": "B02 Instrument and reference conformance",
+      "proposal": "Upstream TreeCallableFixedRateBondEngine builds a short-rate lattice; existing economics already carry contractual exercise terms.",
+      "simpler_competing_alternative": "Expose deterministic exercise-scenario prices and YTW only.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 82.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "3–5 engineer-weeks",
+      "acceptance_criteria": "No-call and zero-volatility limits, step convergence, exact call schedule and calibration profile, advisory-only results.",
+      "source_evidence": [
+        "https://github.com/amaggiulli/QLNet/blob/31d50e5e0c37ba6ebb4110368b21eefcdb666045/src/QLNet/Pricingengines/Bond/TreeCallableBondEngine.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "4–8 engineer-weeks of lattice pricing and convergence machinery; estimate",
+      "reuse_classification": "Dependency integration",
+      "current_gap_evidence": "Upstream TreeCallableFixedRateBondEngine builds a short-rate lattice; existing economics already carry contractual exercise terms.",
+      "rank": 19
+    },
+    {
+      "id": "OA22",
+      "title": "Add attributed ACTUS PAM fixtures without adopting the core runtime",
+      "candidate_ids": [
+        "A30"
+      ],
+      "batch_id": "B03",
+      "batch": "Contract and financing conformance",
+      "source_group": "instruments",
+      "original_batch": "B03 Contract and financing conformance",
+      "proposal": "The pinned PAM corpus supplies explicit contractual terms and expected dated payoffs/state. Use a small supported test-only subset to add an independently authored oracle alongside retained self-replay.",
+      "simpler_competing_alternative": "Write a few hand-computed Meridian-only fixtures.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 3,
+        "readiness": 3,
+        "performance_resource_efficiency": 5
+      },
+      "weighted_score": 82.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "2–5 engineer-days after fixture-license review; estimate",
+      "acceptance_criteria": "Check 3000 × 10% × 31/365 first coupon, maturity principal, event ordering, zero initial IP, and injected date/rate errors.",
+      "source_evidence": [
+        "https://github.com/actusfrf/actus-tests/blob/f7a8064872b69db1f0beabac771c99dc3ce0c397/tests/actus-tests-pam.json"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.cs; ContractualCashFlowRunComparer.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "3–7 engineer-days of external contract fixture construction; estimate.",
+      "reuse_classification": "Existing dependency output reused; independent financial admission remains Meridian-owned",
+      "current_gap_evidence": "The pinned PAM corpus supplies explicit contractual terms and expected dated payoffs/state. Use a small supported test-only subset to add an independently authored oracle alongside retained self-replay.",
+      "rank": 20
+    },
+    {
+      "id": "VOP-02",
+      "title": "Ledger CLI synthetic journal conformance oracle",
+      "candidate_ids": [
+        "V-05"
+      ],
+      "batch_id": "B08",
+      "batch": "Independent accounting verification",
+      "source_group": "verification",
+      "original_batch": "Independent financial verification",
+      "proposal": "Export explicit synthetic journal legs and run pinned Ledger CLI to compare account/commodity balances against independent expectations.",
+      "simpler_competing_alternative": "Direct hand-calculated trial-balance fixtures without external engine.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 81.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "5–10 engineer-days",
+      "acceptance_criteria": "Missing fee, duplicated entry, wrong currency, reversed sign and forbidden virtual posting negative controls.",
+      "source_evidence": [
+        "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/src/balance.cc",
+        "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/src/xact.cc",
+        "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/CMakeLists.txt",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.FinancialOperations/Ledger/TextJournal/LedgerTextJournalParser.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Storage.Accounting/Export/AnalysisExportServiceLedgerExtensions.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.FinancialOperations/Ledger/TextJournal/LedgerTextJournalParser.cs",
+        "src/Meridian.Storage.Accounting/Export/AnalysisExportServiceLedgerExtensions.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Strict journal export profile; binary license closure and contained process.",
+      "benefit": "Independent implementation detects mapping or posting errors internal checks can share.",
+      "rank": 21
+    },
+    {
+      "id": "VOP-05",
+      "title": "QuantStats return sampling and annualization comparison",
+      "candidate_ids": [
+        "V-10"
+      ],
+      "batch_id": "B09",
+      "batch": "Performance and research-metric conformance",
+      "source_group": "verification",
+      "original_batch": "Performance convention verification",
+      "proposal": "Compare declared252/365-day Sharpe, Sortino, drawdown and CAGR profiles through an offline pinned statistics worker.",
+      "simpler_competing_alternative": "Hand-derived formulas for five synthetic return vectors.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 4,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 4,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 81.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "4–8 engineer-days",
+      "acceptance_criteria": "First-day loss, constant returns, zero downside, gaps, risk-free conversion and ddof agreement.",
+      "source_evidence": [
+        "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/quantstats/stats.py",
+        "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/tests/test_stats.py",
+        "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/pyproject.toml",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Metrics/BacktestMetricsEngine.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Metrics/ReportedReturn.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Backtesting/Metrics/BacktestMetricsEngine.cs",
+        "src/Meridian.Backtesting/Metrics/ReportedReturn.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Return-frequency and missingness contract; do not force incomparable conventions to match.",
+      "benefit": "Explains why performance metrics differ across engines.",
+      "rank": 22
+    },
+    {
+      "id": "OA07",
+      "title": "Use Fineract's embeddable schedule module as loan conformance oracle",
+      "candidate_ids": [
+        "A25"
+      ],
+      "batch_id": "B03",
+      "batch": "Contract and financing conformance",
+      "source_group": "instruments",
+      "original_batch": "B03 Contract and financing conformance",
+      "proposal": "New narrow Fineract facade uses no-op persistence and minimized shadow-JAR; full platform deployment is unnecessary for a schedule check.",
+      "simpler_competing_alternative": "Add manually derived loan fixtures only.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 80.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "3–6 engineer-weeks",
+      "acceptance_criteria": "Principal conservation, rounding, maturity residue, variable-rate reset and unsupported restructuring; no posting side effects.",
+      "source_evidence": [
+        "https://github.com/apache/fineract/blob/2d2d2141ea81e86c86704698c48a9e4a80c4fc1e/fineract-progressive-loan-embeddable-schedule-generator/src/main/java/org/apache/fineract/portfolio/loanaccount/loanschedule/domain/EmbeddableProgressiveLoanScheduleGenerator.java",
+        "https://github.com/apache/fineract/blob/2d2d2141ea81e86c86704698c48a9e4a80c4fc1e/fineract-progressive-loan-embeddable-schedule-generator/build.gradle",
+        "https://github.com/apache/fineract/blob/2d2d2141ea81e86c86704698c48a9e4a80c4fc1e/fineract-progressive-loan-embeddable-schedule-generator/dependencies.gradle"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "4–8 engineer-weeks of independent progressive-loan logic; estimate",
+      "reuse_classification": "External process independent verification",
+      "current_gap_evidence": "Current Fineract facade constructs DefaultScheduledDateGenerator and ProgressiveEMICalculator with a no-op repository. Its Gradle dependency closure still includes fineract-progressive-loan and fineract-loan; independent oracle possible after runtime narrowing.",
+      "rank": 23
+    },
+    {
+      "id": "PO02",
+      "title": "Independent cross-language Arrow conformance",
+      "candidate_ids": [
+        "P23",
+        "P24"
+      ],
+      "batch_id": "B01",
+      "batch": "Exact analytical interchange",
+      "source_group": "providers",
+      "original_batch": "Exact interchange",
+      "proposal": "Read Meridian's synthetic IPC through a separately pinned Arrow consumer and assert field metadata, null bitmap and exact scaled integers.",
+      "simpler_competing_alternative": "Raw byte/BigInteger and Apache.Arrow.NET reader assertions only; smaller environment, less independent interoperability evidence.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 4,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 4,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 80.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "2–4 engineer-days",
+      "acceptance_criteria": "Consumer absence explicit; no passing claim from approximate double comparisons; no authoritative database.",
+      "source_evidence": [
+        "https://github.com/apache/arrow/blob/6e8949ccd29ce53e35c1f511dcce852074a10d97/cpp/src/arrow/util/decimal.cc",
+        "https://github.com/apache/arrow/blob/6e8949ccd29ce53e35c1f511dcce852074a10d97/cpp/src/arrow/util/decimal_test.cc",
+        "https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Arrays/Decimal128Array.cs",
+        "https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Arrays/Decimal256Array.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs; src/Meridian.Storage/Export/AnalysisExportService.IO.cs",
+        "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs; src/Meridian.Storage/Export/AnalysisExportService.IO.cs; Directory.Packages.props"
+      ],
+      "status": "Partially delivered as PO01 validation: native producer-to-PyArrow conformance and deliberate discrepancy detection executed. Broader reusable engine certification remains proposed.",
+      "rank": 24
+    },
+    {
+      "id": "PO19",
+      "title": "Indicator convention/precision drift fixtures",
+      "candidate_ids": [
+        "P11",
+        "P12"
+      ],
+      "batch_id": "B09",
+      "batch": "Performance and research-metric conformance",
+      "source_group": "providers",
+      "original_batch": "Research verification",
+      "proposal": "Pin TA-Lib and existing Stock Indicators conventions to compare batch/stream RSI, warmups and upstream upgrade outputs.",
+      "simpler_competing_alternative": "Only use closed-form monotonic/flat fixtures; simpler but limited real recurrence coverage.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 4,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 80.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "2–4 engineer-days",
+      "acceptance_criteria": "Match warmup/unstable period; small price, zeros, gaps and no claim that decimal cast makes binary calculation exact.",
+      "source_evidence": [
+        "https://github.com/TA-Lib/ta-lib/blob/6b212305286865aa4aa83246766cf013d70c3a4b/src/ta_func/ta_RSI.c",
+        "https://github.com/TA-Lib/ta-lib/blob/6b212305286865aa4aa83246766cf013d70c3a4b/src/tools/ta_regtest/ta_test_func/test_rsi.c",
+        "https://github.com/facioquo/stock-indicators-dotnet/blob/41b6b65dbd6e3cc784b3504805066c68c8dfa27e/src/Indicators/r-s/Rsi/Rsi.Series.cs",
+        "https://github.com/facioquo/stock-indicators-dotnet/blob/41b6b65dbd6e3cc784b3504805066c68c8dfa27e/src/Indicators/r-s/Rsi/RsiHub.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Instruments/Indicators/TechnicalIndicatorService.cs; tests/Meridian.Tests/Application/Indicators/TechnicalIndicatorServiceTests.cs",
+        "src/Meridian.Instruments/Indicators/TechnicalIndicatorService.cs; Directory.Packages.props"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 25
+    },
+    {
+      "id": "VOP-12",
+      "title": "Alphalens point-in-time factor diagnostics",
+      "candidate_ids": [
+        "V-11"
+      ],
+      "batch_id": "B10",
+      "batch": "Reproducible quantitative research",
+      "source_group": "verification",
+      "original_batch": "Governed research workers",
+      "proposal": "Expose IC, quantile returns and turnover from retained date/security panels through a bounded offline worker.",
+      "simpler_competing_alternative": "Simple rank-correlation plus quantile grouping implemented in current research layer.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 80.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "10–20 engineer-days",
+      "acceptance_criteria": "Known rank vectors and shifted future-label negative controls; all missing/population filtering retained.",
+      "source_evidence": [
+        "https://github.com/stefan-jansen/alphalens-reloaded/blob/86b645cbf8ee1649b685f8427a4bd132a64a2543/src/alphalens/performance.py",
+        "https://github.com/stefan-jansen/alphalens-reloaded/blob/86b645cbf8ee1649b685f8427a4bd132a64a2543/pyproject.toml",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryMetrics.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryMetrics.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Feature availability and label separation contract.",
+      "benefit": "Acquires mature factor diagnostics without building statistical reporting infrastructure.",
+      "rank": 26
+    },
+    {
+      "id": "OA12",
+      "title": "Build point-in-time portfolio model selection around skfolio WalkForward",
+      "candidate_ids": [
+        "A19"
+      ],
+      "batch_id": "B10",
+      "batch": "Reproducible quantitative research",
+      "source_group": "instruments",
+      "original_batch": "B10 Reproducible quantitative research",
+      "proposal": "Current builder aligns common daily dates; upstream WalkForward and estimator routing add reusable research validation.",
+      "simpler_competing_alternative": "Fixed train/test split and current native optimizer.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 79.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "4–6 engineer-weeks",
+      "acceptance_criteria": "Feature known-at cutoffs, non-overlapping folds, embargo, cost alignment, frozen parameter/solver versions.",
+      "source_evidence": [
+        "https://github.com/skfolio/skfolio/blob/baa036d9c53ccb547db41d8b82da482f8040d3e1/src/skfolio/optimization/convex/_mean_risk.py",
+        "https://github.com/skfolio/skfolio/blob/baa036d9c53ccb547db41d8b82da482f8040d3e1/src/skfolio/model_selection/_walk_forward.py",
+        "https://github.com/skfolio/skfolio/blob/baa036d9c53ccb547db41d8b82da482f8040d3e1/pyproject.toml"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.QuantScript/Api/MinimumVariancePortfolioBuilder.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "6–10 engineer-weeks of estimator/CV machinery; estimate",
+      "reuse_classification": "External worker library integration",
+      "current_gap_evidence": "WalkForward._split_by_observation_count sets test_start=train_size+purged_size. A purge gap is explicit but financial feature-availability enforcement remains Meridian's responsibility.",
+      "rank": 27
+    },
+    {
+      "id": "OA16",
+      "title": "Add CDS analytical valuation using Strata before official ISDA-source incorporation",
+      "candidate_ids": [
+        "A09",
+        "A15"
+      ],
+      "batch_id": "B05",
+      "batch": "Risk-model conformance",
+      "source_group": "instruments",
+      "original_batch": "B05 Risk and performance definitions",
+      "proposal": "Strata has price=protectionLeg-riskyAnnuity*spread with selectable accrual-on-default; official ISDA download has additional assent terms.",
+      "simpler_competing_alternative": "Retain externally observed credit valuations with provenance.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 79.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "4–6 engineer-weeks",
+      "acceptance_criteria": "Synthetic constant hazard/recovery; settlement/step-in dates; defaults and formula identity; official grid use subject to terms.",
+      "source_evidence": [
+        "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/src/main/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricer.java",
+        "https://www.cdsmodel.com/cds-disclaimer.html"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Instruments/Derivatives/SwapProjectionService.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "6–12 engineer-weeks of CDS premium/protection models; estimate",
+      "reuse_classification": "External worker integration",
+      "current_gap_evidence": "Strata has price=protectionLeg-riskyAnnuity*spread with selectable accrual-on-default; official ISDA download has additional assent terms.",
+      "rank": 28
+    },
+    {
+      "id": "OA18",
+      "title": "Add explicit integer-scaled collateral assignment with OR-Tools CP-SAT",
+      "candidate_ids": [
+        "A21"
+      ],
+      "batch_id": "B04",
+      "batch": "Financial optimization templates and certificates",
+      "source_group": "instruments",
+      "original_batch": "B04 Practical optimization templates",
+      "proposal": "CP-SAT supports logical constraints, best bounds and cooperative StopSearch beyond current LP/QP/MIP adapter.",
+      "simpler_competing_alternative": "Use existing HiGHS MIP where logical constraints can be represented simply.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 79.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "3–5 engineer-weeks",
+      "acceptance_criteria": "Lot eligibility and exact currency scaling, infeasible coverage, integer overflow and time-limited feasible-versus-optimal distinction.",
+      "source_evidence": [
+        "https://github.com/google/or-tools/blob/dfe6e93aaf51d16eed638625a224babd9aba705a/ortools/sat/csharp/CpSolver.cs",
+        "https://github.com/google/or-tools/blob/dfe6e93aaf51d16eed638625a224babd9aba705a/ortools/linear_solver/csharp/LinearSolverTests.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Optimization/OptimizationEngine.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "4–8 engineer-weeks of combinatorial constraint search; estimate",
+      "reuse_classification": "Dependency integration for a discrete model",
+      "current_gap_evidence": "CP-SAT supports logical constraints, best bounds and cooperative StopSearch beyond current LP/QP/MIP adapter.",
+      "rank": 29
+    },
+    {
+      "id": "PO09",
+      "title": "One DSD-aware economic dataset",
+      "candidate_ids": [
+        "P06"
+      ],
+      "batch_id": "B06",
+      "batch": "Typed economic and fundamental acquisition",
+      "source_group": "providers",
+      "original_batch": "Typed macro acquisition",
+      "proposal": "Acquire one SDMX dataset with structure identity, complete dimension key, unit multiplier and observation-status evidence.",
+      "simpler_competing_alternative": "Hand-author one CSV endpoint via existing declarative connector; simpler if only two dimensions and fixed schema.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 79.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "6–10 engineer-days",
+      "acceptance_criteria": "No dimensional collision; source revisions/status retained; dataset rights and worker limits clear.",
+      "source_evidence": [
+        "https://github.com/khaeru/sdmx/blob/beaac45bd1e8ad15fb4525d3373d3bacbb3dece0/sdmx/client.py",
+        "https://github.com/khaeru/sdmx/blob/beaac45bd1e8ad15fb4525d3373d3bacbb3dece0/sdmx/reader/xml/v21.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.ProviderSdk/README.md; src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.EconomicObservations.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 30
+    },
+    {
+      "id": "PO14",
+      "title": "One read-only crypto exchange account worker",
+      "candidate_ids": [
+        "P14"
+      ],
+      "batch_id": "B07",
+      "batch": "Governed institutional connectivity",
+      "source_group": "providers",
+      "original_batch": "Additional venues",
+      "proposal": "Wrap selected CCXT balance/market/trade reads with allowlisted methods and canonical Meridian units/account semantics.",
+      "simpler_competing_alternative": "Build one native REST adapter from exchange docs; lower runtime dependency, more protocol maintenance.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 79.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "8–15 engineer-days",
+      "acceptance_criteria": "Spot/margin/inverse distinctions, fractional units, missing fees, pagination, precision and no generic trading invocation.",
+      "source_evidence": [
+        "https://github.com/ccxt/ccxt/blob/7b05b5a7a4e2071a612d711d8ee785300cc98921/python/ccxt/async_support/binance.py",
+        "https://github.com/ccxt/ccxt/blob/7b05b5a7a4e2071a612d711d8ee785300cc98921/python/ccxt/base/exchange.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Execution.Sdk/README.md; src/Meridian.Execution/Adapters/BaseBrokerageGateway.cs; src/Meridian.ProviderSdk/README.md"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 31
+    },
+    {
+      "id": "PO15",
+      "title": "One native crypto venue client integration",
+      "candidate_ids": [
+        "P19",
+        "P17"
+      ],
+      "batch_id": "B07",
+      "batch": "Governed institutional connectivity",
+      "source_group": "providers",
+      "original_batch": "Additional venues",
+      "proposal": "Wrap a compatible native .NET client through current provider lifecycle and shared diagnostics after venue selection.",
+      "simpler_competing_alternative": "Stay with no additional venue until operator demand; safest zero integration effort.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 5,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 79.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "5–9 engineer-days",
+      "acceptance_criteria": "Compare candidate version graphs; exact runtime pin, duplicate data, identity, rate limits and all writes refused.",
+      "source_evidence": [
+        "https://github.com/JKorf/CryptoExchange.Net/blob/288aa4eb535d4b09ca094b20049e949337e302c2/CryptoExchange.Net/RateLimiting/RateLimitGate.cs",
+        "https://github.com/JKorf/CryptoExchange.Net/blob/288aa4eb535d4b09ca094b20049e949337e302c2/CryptoExchange.Net/Clients/RestApiClient.cs",
+        "https://github.com/DigitalRuby/ExchangeSharp/blob/7aebe46b6485ec2ab7679645e8f86c57c28e5d14/src/ExchangeSharp/API/Exchanges/_Base/ExchangeAPI.cs",
+        "https://github.com/DigitalRuby/ExchangeSharp/blob/7aebe46b6485ec2ab7679645e8f86c57c28e5d14/src/ExchangeSharp/ExchangeSharp.csproj"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Infrastructure/Adapters/Core/RateLimiting/ProviderRateLimitTracker.cs; src/Meridian.ProviderSdk/README.md",
+        "src/Meridian.ProviderSdk/README.md; src/Meridian.Execution.Sdk/README.md"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 32
+    },
+    {
+      "id": "PO17",
+      "title": "IB callback/recovery differential harness",
+      "candidate_ids": [
+        "P18"
+      ],
+      "batch_id": "B07",
+      "batch": "Governed institutional connectivity",
+      "source_group": "providers",
+      "original_batch": "Connectivity verification",
+      "proposal": "Use read-only ib_async protocol behavior to compare synthetic contract qualification and request completion against Meridian native IB.",
+      "simpler_competing_alternative": "Extend native fixtures alone; no Python dependency but one implementation perspective.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 79.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "5–8 engineer-days",
+      "acceptance_criteria": "No stale complete snapshot after reconnect, no inferred identity, protocol version explicit and worker failure graceful.",
+      "source_evidence": [
+        "https://github.com/ib-api-reloaded/ib_async/blob/69cf7945dcb110d521a1294b12c04697177f68e7/ib_async/client.py",
+        "https://github.com/ib-api-reloaded/ib_async/blob/69cf7945dcb110d521a1294b12c04697177f68e7/ib_async/ib.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.cs; src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBDataResultMaterializer.cs; src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBCanonicalPayloadMapper.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 33
+    },
+    {
+      "id": "PO08",
+      "title": "Independent XBRL admission report",
+      "candidate_ids": [
+        "P05"
+      ],
+      "batch_id": "B06",
+      "batch": "Typed economic and fundamental acquisition",
+      "source_group": "providers",
+      "original_batch": "Structured research",
+      "proposal": "Run Arelle headless validation over retained structured filings; report unit/duplicate/calculation errors without posting facts.",
+      "simpler_competing_alternative": "Schema checks only in Meridian; cheaper but less independent standards coverage.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 3,
+        "readiness": 2,
+        "performance_resource_efficiency": 2
+      },
+      "weighted_score": 78.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "6–10 engineer-days",
+      "acceptance_criteria": "Intentionally bad units, illegal calculation arcs, duplicate facts and missing taxonomy must fail visibly.",
+      "source_evidence": [
+        "https://github.com/Arelle/Arelle/blob/e4c1972f761ab65c4ef2dcf96a0f59eb39d28edf/arelle/ValidateXbrl.py",
+        "https://github.com/Arelle/Arelle/blob/e4c1972f761ab65c4ef2dcf96a0f59eb39d28edf/arelle/CntlrCmdLine.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityDocumentParser.cs; src/Meridian.Contracts/SecurityMaster/EdgarReferenceDtos.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 34
+    },
+    {
+      "id": "PO20",
+      "title": "Provider capability-to-authority acceptance matrix",
+      "candidate_ids": [
+        "P14",
+        "P18",
+        "P20"
+      ],
+      "batch_id": "B07",
+      "batch": "Governed institutional connectivity",
+      "source_group": "providers",
+      "original_batch": "Connectivity verification",
+      "proposal": "Use mature has/contract/gateway capability declarations as test inputs into Meridian's discovery/readiness contracts; distinguish available upstream method from authorized financial action.",
+      "simpler_competing_alternative": "Manually curated static capabilities; lower abstraction cost and sufficient for one adapter.",
+      "scores": {
+        "development_acceleration": 3,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 78.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "3–5 engineer-days",
+      "acceptance_criteria": "Missing runtime/configuration, unsupported account/asset, user authority and read-only enforcement remain separate statuses.",
+      "source_evidence": [
+        "https://github.com/ccxt/ccxt/blob/7b05b5a7a4e2071a612d711d8ee785300cc98921/python/ccxt/async_support/binance.py",
+        "https://github.com/ccxt/ccxt/blob/7b05b5a7a4e2071a612d711d8ee785300cc98921/python/ccxt/base/exchange.py",
+        "https://github.com/ib-api-reloaded/ib_async/blob/69cf7945dcb110d521a1294b12c04697177f68e7/ib_async/client.py",
+        "https://github.com/ib-api-reloaded/ib_async/blob/69cf7945dcb110d521a1294b12c04697177f68e7/ib_async/ib.py",
+        "https://github.com/vnpy/vnpy/blob/c6e231caf32b7fc97e6459817fff66458cf7e7c4/vnpy/trader/gateway.py",
+        "https://github.com/vnpy/vnpy/blob/c6e231caf32b7fc97e6459817fff66458cf7e7c4/vnpy/trader/object.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Execution.Sdk/README.md; src/Meridian.Execution/Adapters/BaseBrokerageGateway.cs; src/Meridian.ProviderSdk/README.md",
+        "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.cs; src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBDataResultMaterializer.cs; src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBCanonicalPayloadMapper.cs",
+        "src/Meridian.Execution.Sdk/README.md; src/Meridian.ProviderSdk/README.md"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 35
+    },
+    {
+      "id": "VOP-17",
+      "title": "HftBacktest queue-model conformance adapter",
+      "candidate_ids": [
+        "V-18"
+      ],
+      "batch_id": "B12",
+      "batch": "Advanced execution comparability",
+      "source_group": "verification",
+      "original_batch": "Advanced execution research",
+      "proposal": "Run a supported L2 replay profile through conservative/probabilistic queue models and retain modeled assumptions beside execution comparisons.",
+      "simpler_competing_alternative": "Current volume-participation bar model with explicit limitations.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 2,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 1,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 78.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "15–25 engineer-days",
+      "acceptance_criteria": "Known queue depletion and cancel placement, partial fills, gaps and latency; reject bar-only claims of queue observability.",
+      "source_evidence": [
+        "https://github.com/nkaz001/hftbacktest/blob/5f3ec40b2afb764e0fea112f941ed85523ef4e88/hftbacktest/src/backtest/models/queue.rs",
+        "https://github.com/nkaz001/hftbacktest/blob/5f3ec40b2afb764e0fea112f941ed85523ef4e88/hftbacktest/Cargo.toml",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Interop/BarLiquidityConventions.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Interop/EngineScenario.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Backtesting/Interop/BarLiquidityConventions.cs",
+        "src/Meridian.Backtesting/Interop/EngineScenario.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "L2 data identity/replay and active external-engine overlap resolution.",
+      "benefit": "More informative execution-cost research when source data supports it.",
+      "rank": 36
+    },
+    {
+      "id": "OA06",
+      "title": "Introduce separately implemented Strata bond verification",
+      "candidate_ids": [
+        "A08"
+      ],
+      "batch_id": "B02",
+      "batch": "Instrument and calendar conformance",
+      "source_group": "instruments",
+      "original_batch": "B02 Instrument and reference conformance",
+      "proposal": "QLNet/QuantLib share ancestry; Strata supports independently implemented US_STREET/GB_BUMP_DMO/DE_BONDS/JP_SIMPLE conventions.",
+      "simpler_competing_alternative": "Keep QLNet alone and add hand-computed examples.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 2
+      },
+      "weighted_score": 77.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "2–4 engineer-weeks",
+      "acceptance_criteria": "Single-period convention cases and clean/dirty identity; unsupported mappings explicit; no claim of independence for shared input bugs.",
+      "source_evidence": [
+        "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/src/main/java/com/opengamma/strata/pricer/bond/DiscountingFixedCouponBondProductPricer.java"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondPricingCheck.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "3–6 engineer-weeks of another bond convention implementation; estimate",
+      "reuse_classification": "External process independent verification",
+      "current_gap_evidence": "QLNet/QuantLib share ancestry; Strata supports independently implemented US_STREET/GB_BUMP_DMO/DE_BONDS/JP_SIMPLE conventions.",
+      "rank": 37
+    },
+    {
+      "id": "OA15",
+      "title": "Add ORE counterparty exposure sandbox on frozen Meridian positions",
+      "candidate_ids": [
+        "A10"
+      ],
+      "batch_id": "B05",
+      "batch": "Risk-model conformance",
+      "source_group": "instruments",
+      "original_batch": "B05 Risk and performance definitions",
+      "proposal": "ORE exposure and XVA calculators consume path cubes, collateral settings and survival curves.",
+      "simpler_competing_alternative": "Deterministic exposure stresses with no PFE/XVA claim.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 5,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 2,
+        "maintainability": 2,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 1,
+        "performance_resource_efficiency": 2
+      },
+      "weighted_score": 77.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "6–12 engineer-weeks",
+      "acceptance_criteria": "Zero-exposure/default anchors, exact netting/CSA and margin-period semantics, reproducible seeds, bounded cube memory.",
+      "source_evidence": [
+        "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/OREAnalytics/orea/aggregation/exposurecalculator.cpp",
+        "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/OREAnalytics/orea/aggregation/staticcreditxvacalculator.cpp"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Instruments/Derivatives/SwapProjectionService.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "3–6 engineer-months of exposure/netting/simulation machinery; estimate",
+      "reuse_classification": "External process interoperability",
+      "current_gap_evidence": "ORE exposure and XVA calculators consume path cubes, collateral settings and survival curves.",
+      "rank": 38
+    },
+    {
+      "id": "PO03",
+      "title": "Export numeric schema and provenance diagnostics",
+      "candidate_ids": [
+        "P24"
+      ],
+      "batch_id": "B01",
+      "batch": "Exact analytical interchange",
+      "source_group": "providers",
+      "original_batch": "Exact interchange",
+      "proposal": "Expose retained Arrow type/scale and source-value admission result in current export receipts/diagnostics.",
+      "simpler_competing_alternative": "Document types only; lower work, poorer operator diagnosis.",
+      "scores": {
+        "development_acceleration": 3,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 5,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 4,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 77.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "2–4 engineer-days",
+      "acceptance_criteria": "No false exactness after earlier rounding; diagnostics contain source column and version, no secret source payload.",
+      "source_evidence": [
+        "https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Arrays/Decimal128Array.cs",
+        "https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Arrays/Decimal256Array.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs; src/Meridian.Storage/Export/AnalysisExportService.IO.cs; Directory.Packages.props"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 39
+    },
+    {
+      "id": "PO04",
+      "title": "Direct H.15 tenor observations",
+      "candidate_ids": [
+        "P01"
+      ],
+      "batch_id": "B06",
+      "batch": "Typed economic and fundamental acquisition",
+      "source_group": "providers",
+      "original_batch": "Typed macro acquisition",
+      "proposal": "Reuse selected Federal Reserve CSV extraction for directly attributed yield observations admitted through current pricing/fixing evidence seams.",
+      "simpler_competing_alternative": "Add only extra FRED series mappings to existing adapter; simpler but one provider and different provenance.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 77.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "3–5 engineer-days",
+      "acceptance_criteria": "Validate headers/units/raw decimals, ND missingness, source timestamps, incompatible curve semantics and cancellation.",
+      "source_evidence": [
+        "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/federal_reserve/openbb_federal_reserve/models/treasury_rates.py",
+        "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/federal_reserve/pyproject.toml"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.EconomicObservations.cs; src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 40
+    },
+    {
+      "id": "VOP-13",
+      "title": "Optuna ask/tell strategy search",
+      "candidate_ids": [
+        "V-16"
+      ],
+      "batch_id": "B10",
+      "batch": "Reproducible quantitative research",
+      "source_group": "verification",
+      "original_batch": "Governed research workers",
+      "proposal": "Keep backtest execution in Meridian and let an optional seeded worker suggest parameter vectors and consume explicit trial outcomes.",
+      "simpler_competing_alternative": "Current bounded grid or random parameter search.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 3,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 77.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "8–15 engineer-days",
+      "acceptance_criteria": "No future data, failed trials not promoted, deterministic single-worker replay, cancellation and objective-version drift.",
+      "source_evidence": [
+        "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/study/study.py",
+        "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/samplers/_tpe/sampler.py",
+        "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/pyproject.toml",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/StrategyBuilder",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Interop/EngineRunManifest.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Backtesting/StrategyBuilder",
+        "src/Meridian.Backtesting/Interop/EngineRunManifest.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Walk-forward evaluation and retained objective/search-space metadata.",
+      "benefit": "Adaptive search can reduce expensive backtest evaluations, to be measured.",
+      "rank": 41
+    },
+    {
+      "id": "OA10",
+      "title": "Cross-check convex allocation with OSQP on retained inputs",
+      "candidate_ids": [
+        "A24"
+      ],
+      "batch_id": "B04",
+      "batch": "Financial optimization templates and certificates",
+      "source_group": "instruments",
+      "original_batch": "B04 Practical optimization templates",
+      "proposal": "OSQP provides distinct ADMM implementation, residuals, warm-start updates and time/interrupt outcomes.",
+      "simpler_competing_alternative": "Analytic KKT fixtures against only HiGHS.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 3,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 76.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "2–4 engineer-weeks",
+      "acceptance_criteria": "Original constraints and objective recomputed; differences beyond tolerances investigated; inaccurate result not marked certified.",
+      "source_evidence": [
+        "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/src/osqp_api.c",
+        "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/tests/basic_qp/test_basic_qp.cpp"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Optimization/OptimizationEngine.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "4–8 engineer-weeks of independent QP implementation; estimate",
+      "reuse_classification": "Independent verification engine",
+      "current_gap_evidence": "OSQP provides distinct ADMM implementation, residuals, warm-start updates and time/interrupt outcomes.",
+      "rank": 42
+    },
+    {
+      "id": "OA11",
+      "title": "Add risk-budget portfolio experiments through Riskfolio",
+      "candidate_ids": [
+        "A16"
+      ],
+      "batch_id": "B04",
+      "batch": "Financial optimization templates and certificates",
+      "source_group": "instruments",
+      "original_batch": "B04 Practical optimization templates",
+      "proposal": "Riskfolio rp_optimization explicitly models risk budgets and many tail-risk measures absent from the two inspected native workflows.",
+      "simpler_competing_alternative": "Inverse-volatility allocation with declared limits.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 3,
+        "maintainability": 2,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 2
+      },
+      "weighted_score": 76.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "3–6 engineer-weeks",
+      "acceptance_criteria": "Equal-risk anchors, inconsistent risk budgets, frequency mismatch, missing scenarios and original-model constraint audit.",
+      "source_evidence": [
+        "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/riskfolio/src/Portfolio.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "6–10 engineer-weeks of formulations and solver translation; estimate",
+      "reuse_classification": "External worker library integration",
+      "current_gap_evidence": "Riskfolio rp_optimization explicitly models risk budgets and many tail-risk measures absent from the two inspected native workflows.",
+      "rank": 43
+    },
+    {
+      "id": "PO11",
+      "title": "Intraday interruption and historical-hours evidence",
+      "candidate_ids": [
+        "P10"
+      ],
+      "batch_id": "B02",
+      "batch": "Instrument and calendar conformance",
+      "source_group": "providers",
+      "original_batch": "Reference conformance",
+      "proposal": "Reuse historical NYSE special-open/close/interruption rules to explain event gaps in current replay views.",
+      "simpler_competing_alternative": "Treat all short sessions as generic early closes; simpler but less diagnostic.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 3,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 76.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "3–6 engineer-days",
+      "acceptance_criteria": "Break boundaries, pre/post-market scope, historical Saturdays, coverage date and correlated upstream lineage.",
+      "source_evidence": [
+        "https://github.com/rsheftel/pandas_market_calendars/blob/41f66bbae4a139ed7b39b5c42cf98e5a58f21e35/pandas_market_calendars/market_calendar.py",
+        "https://github.com/rsheftel/pandas_market_calendars/blob/41f66bbae4a139ed7b39b5c42cf98e5a58f21e35/pandas_market_calendars/calendars/nyse.py"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Platform/Scheduling/TradingCalendar.cs; src/Meridian.ProviderSdk/ITradingCalendarProvider.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 44
+    },
+    {
+      "id": "VOP-06",
+      "title": "Boundary-flow TWR and reporting-currency differential",
+      "candidate_ids": [
+        "V-06"
+      ],
+      "batch_id": "B09",
+      "batch": "Performance and research-metric conformance",
+      "source_group": "verification",
+      "original_batch": "Performance convention verification",
+      "proposal": "Use Portfolio Performance calculation fixtures to check start/end-of-day contributions, withdrawals and currency conversion against independent exact results.",
+      "simpler_competing_alternative": "Meridian-only known cash-flow worked examples.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 3,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 76.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "5–10 engineer-days",
+      "acceptance_criteria": "Boundary investment with +10% return, same-day fee/flow, zero-day interval, reporting-currency mismatch.",
+      "source_evidence": [
+        "https://github.com/portfolio-performance/portfolio/blob/0d34eb31154b45e964ee3e4b9c238855dfa61f61/name.abuchen.portfolio/src/name/abuchen/portfolio/snapshot/PerformanceIndex.java",
+        "https://github.com/portfolio-performance/portfolio/blob/0d34eb31154b45e964ee3e4b9c238855dfa61f61/name.abuchen.portfolio.tests/src/name/abuchen/portfolio/snapshot/PerformanceIndexTest.java",
+        "https://github.com/portfolio-performance/portfolio/blob/0d34eb31154b45e964ee3e4b9c238855dfa61f61/name.abuchen.portfolio/META-INF/MANIFEST.MF",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.FSharp.Ledger/ReturnMeasurement.fs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Metrics/XirrCalculator.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.FSharp.Ledger/ReturnMeasurement.fs",
+        "src/Meridian.Backtesting/Metrics/XirrCalculator.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Explicit timestamp/flow basis and EPL integration review.",
+      "benefit": "Protects performance reporting against flow timing and FX convention errors.",
+      "rank": 45
+    },
+    {
+      "id": "VOP-08",
+      "title": "TigerBeetle-inspired storage fault world",
+      "candidate_ids": [
+        "V-01"
+      ],
+      "batch_id": "B11",
+      "batch": "Stateful financial reliability",
+      "source_group": "verification",
+      "original_batch": "Stateful financial reliability",
+      "proposal": "Adopt the fault taxonomy as architectural reference to generate lost/torn append, restart and pending-release sequences.",
+      "simpler_competing_alternative": "Manual exception injection at a handful of persistence call sites.",
+      "scores": {
+        "development_acceleration": 3,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 76.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "8–15 engineer-days",
+      "acceptance_criteria": "Conservation, duplicate identity and incomplete write detection across seeded crashes.",
+      "source_evidence": [
+        "https://github.com/tigerbeetle/tigerbeetle/blob/f4786ec3e1cc95db7f5ddb2524c86aa4cc2bb5b6/src/state_machine.zig",
+        "https://github.com/tigerbeetle/tigerbeetle/blob/f4786ec3e1cc95db7f5ddb2524c86aa4cc2bb5b6/src/state_machine_tests.zig",
+        "https://github.com/tigerbeetle/tigerbeetle/blob/f4786ec3e1cc95db7f5ddb2524c86aa4cc2bb5b6/src/testing/storage.zig",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Execution/Events/FileTradeFillLedger.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/tests/Shared/SyntheticFinance/SyntheticScenarioGenerator.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Execution/Events/FileTradeFillLedger.cs",
+        "tests/Shared/SyntheticFinance/SyntheticScenarioGenerator.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Defined durability boundary and explicit retained expected journal; reference approach is not source-code reuse.",
+      "benefit": "Tests financial continuity across realistic storage failures.",
+      "rank": 46
+    },
+    {
+      "id": "VOP-18",
+      "title": "External engine version and metric comparability audit",
+      "candidate_ids": [
+        "V-21",
+        "V-22"
+      ],
+      "batch_id": "B12",
+      "batch": "Advanced execution comparability",
+      "source_group": "verification",
+      "original_batch": "External engine continuity",
+      "proposal": "Expand retained conformance evidence before any Nautilus API transition and compare LEAN metrics only under explicit common input/fee conventions.",
+      "simpler_competing_alternative": "Retain supported worker version and current narrow fee/fill profiles.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 3,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 76.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "10–20 engineer-days",
+      "acceptance_criteria": "Missing version, changed fill result, incompatible conventions and removed Python entry point; no silent pin upgrade.",
+      "source_evidence": [
+        "https://github.com/QuantConnect/Lean/blob/58c3d0e53eae4e39b51afab36c58bba6a5fdd680/Common/Statistics/StatisticsBuilder.cs",
+        "https://github.com/nautechsystems/nautilus_trader/blob/163e3df71ddc28b79b516b57b68e852bf09eb025/crates/backtest/src/engine.rs",
+        "https://github.com/nautechsystems/nautilus_trader/blob/163e3df71ddc28b79b516b57b68e852bf09eb025/Cargo.toml",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Interop/Nautilus/NautilusWorkerClient.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Interop/CrossEngineCheck.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs",
+        "src/Meridian.Backtesting/Interop/Nautilus/NautilusWorkerClient.cs",
+        "src/Meridian.Backtesting/Interop/CrossEngineCheck.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Pinned released candidate rather than arbitrary development HEAD.",
+      "benefit": "Protects existing cross-engine reuse from unreviewed upstream drift.",
+      "rank": 47
+    },
+    {
+      "id": "PO18",
+      "title": "OFX parser differential scenario pack",
+      "candidate_ids": [
+        "P22"
+      ],
+      "batch_id": "B08",
+      "batch": "Independent accounting verification",
+      "source_group": "providers",
+      "original_batch": "Structured interchange verification",
+      "proposal": "Compare synthetic OFX1/2 transaction semantics and intentionally malformed records with a licensed external LibOFX tool.",
+      "simpler_competing_alternative": "Independent expected dictionaries and xUnit fuzz tests only; lower license/runtime burden.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 2,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 75.0,
+      "score_basis": "Subjective 1–5 engineering prioritization; no measured performance or delivery savings asserted.",
+      "estimated_implementation_effort": "3–5 engineer-days",
+      "acceptance_criteria": "Currency, sign, date, precision, encoding, repeated statements, entry/node bounds and deliberate mutation detection.",
+      "source_evidence": [
+        "https://github.com/libofx/libofx/blob/ea5d1cb71a6319b689a87249d53c96f719821113/lib/ofx_preproc.cpp",
+        "https://github.com/libofx/libofx/blob/ea5d1cb71a6319b689a87249d53c96f719821113/lib/ofx_sgml.cpp"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxDocumentParser.cs; src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxStatementConnector.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "rank": 48
+    },
+    {
+      "id": "VOP-07",
+      "title": "Coyote retained-publication race exploration",
+      "candidate_ids": [
+        "V-20"
+      ],
+      "batch_id": "B11",
+      "batch": "Stateful financial reliability",
+      "source_group": "verification",
+      "original_batch": "Stateful financial reliability",
+      "proposal": "Choose one small coordinator, rewrite test-only assemblies and systematically explore competing append/publication schedules.",
+      "simpler_competing_alternative": "Barrier-controlled Task.WhenAll races and deterministic fault injection.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 3,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 75.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "8–15 engineer-days",
+      "acceptance_criteria": "Known race detected; identical trace reproduced; unrewritten/uncontrolled operations disclosed.",
+      "source_evidence": [
+        "https://github.com/microsoft/coyote/blob/da116236f6ea049ef0f27a1cef1051af3ec6212e/Source/Test/SystematicTesting/TestingEngine.cs",
+        "https://github.com/microsoft/coyote/blob/da116236f6ea049ef0f27a1cef1051af3ec6212e/Source/Test/Test.csproj",
+        "https://github.com/microsoft/coyote/blob/da116236f6ea049ef0f27a1cef1051af3ec6212e/Samples/AccountManager/AccountManager.ETags/Program.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Storage/Query/RetainedDataQueryStore.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Execution/Events/FileTradeFillLedger.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Storage/Query/RetainedDataQueryStore.cs",
+        "src/Meridian.Execution/Events/FileTradeFillLedger.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Compatible runtime and bounded owner; no completeness claim over uncontrolled I/O.",
+      "benefit": "Converts intermittent operational races into replayable defects.",
+      "rank": 49
+    },
+    {
+      "id": "VOP-10",
+      "title": "Suggestion-only bank transaction duplicate ranking",
+      "candidate_ids": [
+        "V-09"
+      ],
+      "batch_id": "B14",
+      "batch": "Reconciliation assistance",
+      "source_group": "verification",
+      "original_batch": "Reconciliation assistance",
+      "proposal": "Use Actual's inspected candidate tie-break as source reference/possible narrow port to avoid selecting already imported transactions on equal dates.",
+      "simpler_competing_alternative": "Exact provider-ID matches only; present all ambiguous rows equally.",
+      "scores": {
+        "development_acceleration": 3,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 4,
+        "maintainability": 4,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 74.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "3–5 engineer-days",
+      "acceptance_criteria": "Same-date near duplicates, changed identifiers, account scoping and rejected fuzzy auto-merge.",
+      "source_evidence": [
+        "https://github.com/actualbudget/actual/blob/a2a764788e0c24718fdfa9c9847d9e213291c39a/packages/loot-core/src/server/accounts/sync.ts",
+        "https://github.com/actualbudget/actual/blob/a2a764788e0c24718fdfa9c9847d9e213291c39a/packages/loot-core/package.json",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.FinancialOperations/Reconciliation",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxDocumentParser.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.FinancialOperations/Reconciliation",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxDocumentParser.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Refresh active reconciliation PRs and preserve operator decision evidence.",
+      "benefit": "Useful candidate ordering without weakening record identity.",
+      "rank": 50
+    },
+    {
+      "id": "OA08",
+      "title": "Map ACTUS PAM/ANN/LAM events to existing cash-flow replay evidence",
+      "candidate_ids": [
+        "A13",
+        "A14"
+      ],
+      "batch_id": "B03",
+      "batch": "Contract and financing conformance",
+      "source_group": "instruments",
+      "original_batch": "B03 Contract and financing conformance",
+      "proposal": "Current engine already covers amortization, rate resets and deterministic prepayment. ACTUS facade exposes batch events but core remains source-gated.",
+      "simpler_competing_alternative": "Keep current engine and curated fixtures.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 4,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 3,
+        "maintainability": 2,
+        "dependency_licensing_simplicity": 1,
+        "readiness": 1,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 70.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "3–6 engineer-weeks after access",
+      "acceptance_criteria": "Replay seeded contracts; projected vs observed events stay separate; exact core version/license and allowed modifications reviewed.",
+      "source_evidence": [
+        "https://github.com/actusfrf/actus-dictionary/blob/356f7663f26091105cc4fef4ae3496942dcf0ebf/actus-dictionary.json",
+        "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/src/main/java/org/actus/webapp/controllers/EventController.java",
+        "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/build.gradle.kts"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowContracts.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "4–8 engineer-weeks of independent contract modeling; conditional estimate",
+      "reuse_classification": "External process independent verification after license clearance",
+      "current_gap_evidence": "Current engine already covers amortization, rate resets and deterministic prepayment. ACTUS facade exposes batch events but core remains source-gated.",
+      "rank": 51
+    },
+    {
+      "id": "OA17",
+      "title": "Use finmath for seeded stochastic swaption verification",
+      "candidate_ids": [
+        "A12"
+      ],
+      "batch_id": "B05",
+      "batch": "Risk-model conformance",
+      "source_group": "instruments",
+      "original_batch": "B05 Risk and performance definitions",
+      "proposal": "finmath Swaption.getValue values each path at exercise time and applies numeraire/probability scaling.",
+      "simpler_competing_alternative": "Deterministic swap cash-flow scenarios only.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 3,
+        "financial_correctness_reliability": 4,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 2,
+        "maintainability": 2,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 2
+      },
+      "weighted_score": 70.0,
+      "score_basis": "Subjective prioritization grounded in source fit, existing Meridian boundaries and prerequisites; not a measured benefit.",
+      "estimated_implementation_effort": "4–8 engineer-weeks",
+      "acceptance_criteria": "Zero volatility, exercise-time observability, confidence intervals, deterministic-basis limitation, seed/version replay.",
+      "source_evidence": [
+        "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/src/main/java/net/finmath/montecarlo/interestrate/products/Swaption.java",
+        "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/pom.xml"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "estimated_original_work_avoided": "6–12 engineer-weeks of simulation/product implementation; estimate",
+      "reuse_classification": "External worker integration",
+      "current_gap_evidence": "finmath Swaption.getValue values each path at exercise time and applies numeraire/probability scaling.",
+      "rank": 52
+    },
+    {
+      "id": "VOP-09",
+      "title": "Formance per-commodity transfer comparison",
+      "candidate_ids": [
+        "V-02"
+      ],
+      "batch_id": "B08",
+      "batch": "Independent accounting verification",
+      "source_group": "verification",
+      "original_batch": "Independent financial verification",
+      "proposal": "Run a bounded synthetic transfer profile against Formance volumes and Meridian, preserving asset precision.",
+      "simpler_competing_alternative": "Independent dictionary of signed amounts by account/currency.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 3,
+        "financial_correctness_reliability": 5,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 3,
+        "maintainability": 2,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 70.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "8–15 engineer-days",
+      "acceptance_criteria": "USD/EUR cannot offset, precision mismatch rejects, insufficient source balances and retries remain explicit.",
+      "source_evidence": [
+        "https://github.com/formancehq/ledger/blob/a6ceba94037b477cf462d6d75e5bdf005adee861/internal/domain/processing/processor_posting.go",
+        "https://github.com/formancehq/ledger/blob/a6ceba94037b477cf462d6d75e5bdf005adee861/internal/domain/processing/processor_posting_test.go",
+        "https://github.com/formancehq/ledger/blob/a6ceba94037b477cf462d6d75e5bdf005adee861/go.mod",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Ledger/MultiCurrencyJournalProjector.cs",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.FSharp.Ledger/JournalValidation.fs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Ledger/MultiCurrencyJournalProjector.cs",
+        "src/Meridian.FSharp.Ledger/JournalValidation.fs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Exact journal-to-transfer mapping and optional runtime packaging.",
+      "benefit": "A second financial implementation can expose commodity mapping errors.",
+      "rank": 53
+    },
+    {
+      "id": "VOP-16",
+      "title": "Native ML.NET cash-flow anomaly pilot",
+      "candidate_ids": [
+        "V-15"
+      ],
+      "batch_id": "B10",
+      "batch": "Reproducible quantitative research",
+      "source_group": "verification",
+      "original_batch": "Bounded analytical models",
+      "proposal": "Use a native SSA model only for analytical anomalies/forecasts, labeling assumptions and uncertainty and retaining original cash-flow inputs.",
+      "simpler_competing_alternative": "Rolling robust thresholds and seasonal descriptive statistics.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 3,
+        "financial_correctness_reliability": 3,
+        "strategic_expansion": 4,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 4,
+        "readiness": 2,
+        "performance_resource_efficiency": 4
+      },
+      "weighted_score": 69.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "8–15 engineer-days",
+      "acceptance_criteria": "Synthetic seasonal series, outliers, missing days, numeric scale and walk-forward errors; no accounting postings.",
+      "source_evidence": [
+        "https://github.com/dotnet/machinelearning/blob/c774cfbbcf3744e264c58dfc442ad221148e4545/src/Microsoft.ML.TimeSeries/AdaptiveSingularSpectrumSequenceModeler.cs",
+        "https://github.com/dotnet/machinelearning/blob/c774cfbbcf3744e264c58dfc442ad221148e4545/src/Microsoft.ML.TimeSeries/Microsoft.ML.TimeSeries.csproj",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Concrete workflow and model-input contract; no performance/predictive benefit assumed.",
+      "benefit": "Local statistical analysis without mandatory Python runtime.",
+      "rank": 54
+    },
+    {
+      "id": "VOP-14",
+      "title": "One-way MLflow run export",
+      "candidate_ids": [
+        "V-17"
+      ],
+      "batch_id": "B10",
+      "batch": "Reproducible quantitative research",
+      "source_group": "verification",
+      "original_batch": "Research interoperability",
+      "proposal": "Publish explicitly requested research run metadata and dataset identity to an optional local MLflow destination with idempotent mapping.",
+      "simpler_competing_alternative": "Current JSON manifests plus local comparison report.",
+      "scores": {
+        "development_acceleration": 4,
+        "user_operator_value": 3,
+        "financial_correctness_reliability": 3,
+        "strategic_expansion": 3,
+        "architectural_compatibility": 4,
+        "maintainability": 3,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 3,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 68.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "5–10 engineer-days",
+      "acceptance_criteria": "Exact run/dataset hashes, duplicate export, destination absence, timeout and explicit authorization.",
+      "source_evidence": [
+        "https://github.com/mlflow/mlflow/blob/635711f50fe5058987c992996422c1480e5a991a/mlflow/tracking/fluent.py",
+        "https://github.com/mlflow/mlflow/blob/635711f50fe5058987c992996422c1480e5a991a/pyproject.toml",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Interop/EngineRunManifest.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Backtesting/Interop/EngineRunManifest.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Stable export schema; current Meridian run remains authoritative.",
+      "benefit": "Interoperability with external experiment tooling.",
+      "rank": 55
+    },
+    {
+      "id": "VOP-15",
+      "title": "Qlib contained point-in-time research prototype",
+      "candidate_ids": [
+        "V-14"
+      ],
+      "batch_id": "B10",
+      "batch": "Reproducible quantitative research",
+      "source_group": "verification",
+      "original_batch": "Governed research workers",
+      "proposal": "Support one pinned financial model on supplied synthetic/retained point-in-time data, with trusted artifact policy and isolated execution.",
+      "simpler_competing_alternative": "Native deterministic factor scoring and linear model baseline.",
+      "scores": {
+        "development_acceleration": 5,
+        "user_operator_value": 3,
+        "financial_correctness_reliability": 3,
+        "strategic_expansion": 5,
+        "architectural_compatibility": 2,
+        "maintainability": 2,
+        "dependency_licensing_simplicity": 5,
+        "readiness": 1,
+        "performance_resource_efficiency": 3
+      },
+      "weighted_score": 68.0,
+      "score_basis": "Subjective prioritization scores, not measured performance or guaranteed savings.",
+      "estimated_implementation_effort": "15–30 engineer-days",
+      "acceptance_criteria": "Look-ahead injection, untrusted pickle rejection, seeds, model version, unavailable runtime and conservative missing data.",
+      "source_evidence": [
+        "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/workflow/record_temp.py",
+        "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/pyproject.toml",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/StrategyBuilder",
+        "https://github.com/rodoHasArrived/Meridian-main/blob/2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab/src/Meridian.Backtesting/Interop/EngineRunManifest.cs"
+      ],
+      "meridian_evidence": [
+        "src/Meridian.Backtesting/StrategyBuilder",
+        "src/Meridian.Backtesting/Interop/EngineRunManifest.cs"
+      ],
+      "status": "Proposed; not implemented in this batch; prerequisite, overlap and validation gates apply.",
+      "prereq": "Feature/time evidence; defer until prerequisite can be demonstrated.",
+      "benefit": "Acquires mature financial model experimentation while containing scope.",
+      "rank": 56
+    }
+  ]
+}

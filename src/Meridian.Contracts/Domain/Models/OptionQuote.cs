@@ -8,6 +8,10 @@ namespace Meridian.Contracts.Domain.Models;
 /// </summary>
 public sealed record OptionQuote : MarketEventPayload
 {
+    /// <summary>Optional source observation evidence; absent on older retained records.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OptionObservationMetadata? Observation { get; init; }
+
     /// <summary>
     /// Gets the timestamp of this quote.
     /// </summary>

@@ -39,6 +39,130 @@ public sealed class SecurityMasterDataQualityServiceTests
     }
 
     [Fact]
+    public async Task RunQualityChecksAsync_ListsStoredZeroCoupons_WithoutRepeatingTheMissingCouponFinding()
+    {
+        var (sut, store) = BuildSut();
+        SecurityProjectionRecord Bond(object terms) => MakeSecurity(Guid.NewGuid(), "Bond", currency: "USD") with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(terms)
+        };
+        var zero = Bond(new { maturity = "2091-06-15", couponType = "Fixed", couponRate = 0m });
+        var linker = Bond(new { maturity = "2091-06-15", couponType = "InflationLinked", inflationIndex = "CPURNSA", couponRate = 0m });
+        var missing = Bond(new { maturity = "2091-06-15", couponType = "Fixed" });
+        var missingReal = Bond(new { maturity = "2091-06-15", couponType = "InflationLinked", inflationIndex = "CPURNSA", couponRate = (decimal?)null });
+        var paying = Bond(new { maturity = "2091-06-15", couponType = "Fixed", couponRate = 4.25m });
+        var discount = Bond(new { maturity = "2091-06-15", couponType = "ZeroCoupon" });
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { zero, linker, missing, missingReal, paying, discount });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.Violations.Where(v => v.RuleId is "VC004" or "MA002").Select(v => (v.SecurityId, v.RuleId)).Should().BeEquivalentTo(new[]
+        {
+            (zero.SecurityId, "VC004"), (linker.SecurityId, "VC004"), (missing.SecurityId, "MA002"), (missingReal.SecurityId, "MA002")
+        });
+        report.Violations.Single(v => v.SecurityId == missingReal.SecurityId && v.RuleId == "MA002").Message.Should().Contain("real coupon rate");
+        var finding = report.Violations.Single(v => v.SecurityId == zero.SecurityId && v.RuleId == "VC004");
+        finding.Severity.Should().Be(DataQualityRuleSeverity.Info, "a genuine 0% coupon may be correct, so it must not open a case nobody can close");
+        finding.Message.Should().Contain("cannot be told apart from a coupon that was missing");
+    }
+
+    [Fact]
+    public async Task RunQualityChecksAsync_ListsStructuredCreditRecordsWhoseCashFlowsAreRefused()
+    {
+        var (sut, store) = BuildSut();
+        SecurityProjectionRecord Pool(object terms) => MakeSecurity(Guid.NewGuid(), "StructuredCredit", currency: "USD") with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(terms)
+        };
+        var incomplete = Pool(new { tranche = "A-1", originalFace = 1_000_000m, maturity = "2091-06-15", dayCount = "30/360" });
+        var complete = Pool(new { tranche = "A-1", originalFace = 1_000_000m, maturity = "2091-06-15", dayCount = "30/360", paymentFrequency = "Monthly", issueDate = "2026-01-01" });
+        var inverse = Pool(new { structuredCreditKind = "InverseInterestOnly", tranche = "S", originalFace = 1_000_000m, maturity = "2091-06-15", dayCount = "30/360", paymentFrequency = "Monthly", issueDate = "2026-01-01" });
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { incomplete, complete, inverse });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        var findings = report.Violations.Where(v => v.RuleId.StartsWith("SC", StringComparison.Ordinal)).ToArray();
+        findings.Select(v => (v.SecurityId, v.RuleId)).Should().BeEquivalentTo(new[]
+        {
+            (incomplete.SecurityId, "SC001"),
+            (inverse.SecurityId, "SC002")
+        });
+        findings.Single(v => v.RuleId == "SC001").Message.Should()
+            .Contain("issueDate is missing").And.Contain("paymentFrequency is missing").And.NotContain("dayCount is missing");
+    }
+
+    [Fact]
+    public async Task RunQualityChecksAsync_ReportsAnUnreadableSchedule_AndFinishesTheScan()
+    {
+        var (sut, store) = BuildSut();
+        SecurityProjectionRecord Pool(object terms) => MakeSecurity(Guid.NewGuid(), "StructuredCredit", currency: "USD", terms);
+        var unreadable = Pool(new { tranche = "A-1", legs = new object[] { 7 } });
+        var incomplete = Pool(new { tranche = "A-1", originalFace = 1_000_000m, maturity = "2091-06-15", dayCount = "30/360" });
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { unreadable, incomplete });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.Violations.Where(v => v.RuleId.StartsWith("SC", StringComparison.Ordinal))
+            .Select(v => (v.SecurityId, v.RuleId)).Should().BeEquivalentTo(new[]
+            {
+                (unreadable.SecurityId, "SC003"),
+                (incomplete.SecurityId, "SC001")
+            });
+        report.Violations.Single(v => v.RuleId == "SC003").Message.Should().Contain("legs[0]");
+    }
+
+    [Fact]
+    public void AStoredMalformedLeg_DoesNotBlockTheAmendmentThatRepairsIt()
+    {
+        var stored = MakeSecurity(Guid.NewGuid(), "Swap", "USD",
+            new { maturityDate = "2030-01-01", legs = new[] { new { legId = "fixed", notional = 0m } } });
+        var repaired = stored with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(
+                new { maturityDate = "2031-01-01", legs = new[] { new { legId = "fixed", notional = 5m } } })
+        };
+
+        SecurityMasterConflictDetection.ChangedGovernedFieldPaths(stored, repaired)
+            .Should().Contain("EconomicTerms.maturityDate");
+    }
+
+    [Fact]
+    public async Task RunQualityChecksAsync_ReportsListingIdentityInconsistencies_AndNothingForAConsistentRecord()
+    {
+        var (sut, store) = BuildSut();
+        var consistent = MakeSecurity(Guid.NewGuid(), "Equity", currency: "USD") with
+        {
+            CommonTerms = JsonSerializer.SerializeToElement(new { currency = "USD", primaryListingMic = "XNAS", exchange = "NASDAQ" }),
+            Identifiers =
+            [
+                new SecurityIdentifierDto(SecurityIdentifierKind.ListingId, "TEST:XNAS", true, DateTimeOffset.UtcNow.AddDays(-30)),
+                new SecurityIdentifierDto(SecurityIdentifierKind.ListingId, "TEST:XLON", false, DateTimeOffset.UtcNow.AddDays(-30))
+            ]
+        };
+        var inconsistent = MakeSecurity(Guid.NewGuid(), "Equity", currency: "USD") with
+        {
+            CommonTerms = JsonSerializer.SerializeToElement(new { currency = "USD", primaryListingMic = "XNAS", exchange = "NYSE" }),
+            Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.ListingId, "TEST:XNYS", true, DateTimeOffset.UtcNow.AddDays(-30))]
+        };
+        var malformed = MakeSecurity(Guid.NewGuid(), "Equity", currency: "USD") with
+        {
+            CommonTerms = JsonSerializer.SerializeToElement(new { currency = "USD", primaryListingMic = "NASDAQ" })
+        };
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { consistent, inconsistent, malformed });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.Violations.Where(v => v.RuleId.StartsWith("LI", StringComparison.Ordinal))
+            .Select(v => (v.SecurityId, v.RuleId, v.Category, v.Severity))
+            .Should().BeEquivalentTo(new[]
+            {
+                (inconsistent.SecurityId, "LI002", DataQualityRuleCategory.ValueConsistency, DataQualityRuleSeverity.Warning),
+                (inconsistent.SecurityId, "LI003", DataQualityRuleCategory.ValueConsistency, DataQualityRuleSeverity.Error),
+                (malformed.SecurityId, "LI001", DataQualityRuleCategory.ValueConsistency, DataQualityRuleSeverity.Error)
+            });
+    }
+
+    [Fact]
     public async Task RunQualityChecksAsync_FlagsBondMissingMaturity()
     {
         var (sut, store) = BuildSut();
@@ -424,6 +548,94 @@ public sealed class SecurityMasterDataQualityServiceTests
             EffectiveTo: null,
             Identifiers: Array.Empty<SecurityIdentifierDto>(),
             Aliases: Array.Empty<SecurityAliasDto>());
+
+    // ── Terms payload format (ADR-024 decision 5) ───────────────────────────
+
+    [Fact]
+    public async Task RunQualityChecksAsync_FlagsUntaggedTermsPayload_AsARegression_WithoutInferringAFamily()
+    {
+        var (sut, store) = BuildSut();
+        var untagged = MakeSecurity(Guid.NewGuid(), "Bond", currency: "USD",
+            assetSpecificTerms: new { maturity = "2030-01-01" });
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { untagged });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        var violation = report.Violations.Should()
+            .ContainSingle(v => v.RuleId == "TX003" && v.SecurityId == untagged.SecurityId).Subject;
+        violation.Category.Should().Be(DataQualityRuleCategory.TaxonomyCheck);
+        violation.Severity.Should().Be(DataQualityRuleSeverity.Warning);
+        violation.FieldPath.Should().Be("assetSpecificTerms.termsFormat");
+        // ADR-024 amendment 2026-11-13 step 5: TX003 is a regression monitor; live code never infers
+        // the family, so the finding names none.
+        violation.Message.Should().Contain("no longer infer").And.Contain("068")
+            .And.NotContain("'flat'").And.NotContain("shape rule infers");
+    }
+
+    [Fact]
+    public async Task RunQualityChecksAsync_UntaggedProfileEnvelope_IsFlagged_WithoutInferringAFamily()
+    {
+        var (sut, store) = BuildSut();
+        var untagged = MakeSecurity(Guid.NewGuid(), "CustomAsset", currency: "USD",
+            assetSpecificTerms: new { customProfileId = "profile-1", profileFields = new { notional = 100 } });
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { untagged });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.Violations.Should().ContainSingle(v => v.RuleId == "TX003")
+            .Which.Message.Should().NotContain("'customProfile'");
+    }
+
+    [Fact]
+    public async Task RunQualityChecksAsync_TaggedPayload_RaisesNoFormatViolation()
+    {
+        var (sut, store) = BuildSut();
+        var taggedTerms = JsonDocument.Parse(SecurityTermsEnvelope.StampFlat(
+            """{"maturity":"2030-01-01"}""", "Bond")).RootElement.Clone();
+        var tagged = MakeSecurity(Guid.NewGuid(), "Bond", currency: "USD") with { AssetSpecificTerms = taggedTerms };
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { tagged });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.Violations.Should().NotContain(v => v.RuleId == "TX003");
+    }
+
+    [Fact]
+    public async Task RunQualityChecksAsync_ReportsTheStoreGateCount_BesideTheActiveRowRule()
+    {
+        var (sut, store) = BuildSut();
+        var tagged = JsonDocument.Parse(SecurityTermsEnvelope.StampFlat(
+            """{"maturity":"2030-01-01"}""", "Bond")).RootElement.Clone();
+        var taggedSecurity = MakeSecurity(Guid.NewGuid(), "Bond", currency: "USD") with { AssetSpecificTerms = tagged };
+        var untaggedActive = MakeSecurity(Guid.NewGuid(), "Equity", currency: "USD");
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { taggedSecurity, untaggedActive });
+        // The gauge is the store's single aggregate (ADR-024 decision 5), never a projection load:
+        // it covers inactive rows the active scan skips, so it can exceed the scan's own findings.
+        store.CountUntaggedAssetSpecificTermsAsync(Arg.Any<CancellationToken>()).Returns(2);
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.UntaggedTermsPayloadCount.Should().Be(2);
+        report.Violations.Where(v => v.RuleId == "TX003").Should()
+            .ContainSingle(v => v.SecurityId == untaggedActive.SecurityId);
+        await store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunQualityChecksAsync_AllTagged_ReportsZeroUntaggedPayloads()
+    {
+        var (sut, store) = BuildSut();
+        var taggedTerms = JsonDocument.Parse(SecurityTermsEnvelope.StampFlat(
+            """{"maturity":"2030-01-01"}""", "Bond")).RootElement.Clone();
+        var tagged = MakeSecurity(Guid.NewGuid(), "Bond", currency: "USD") with { AssetSpecificTerms = taggedTerms };
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { tagged });
+        store.CountUntaggedAssetSpecificTermsAsync(Arg.Any<CancellationToken>()).Returns(0);
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.UntaggedTermsPayloadCount.Should().Be(0);
+        report.Violations.Should().NotContain(v => v.RuleId == "TX003");
+    }
 
     private static SecurityProjectionRecord MakeStaleSecurityTerms(Guid securityId)
         => new(

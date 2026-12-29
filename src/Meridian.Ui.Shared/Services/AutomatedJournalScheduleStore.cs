@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Store;
+using Meridian.Ui.Shared.Serialization;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
@@ -12,7 +13,8 @@ namespace Meridian.Ui.Shared.Services;
 public enum AutomatedJournalScheduleKind
 {
     FeeAccrual = 0,
-    DividendCapture = 1
+    DividendCapture = 1,
+    PeriodEndMarkReversal = 2
 }
 
 /// <summary>Why a durable schedule-history row was appended.</summary>
@@ -50,6 +52,19 @@ public sealed record AutomatedJournalScheduleRunHistory(
 
     public IReadOnlyList<string> Blockers { get; init; } = Blockers ?? [];
 }
+
+/// <summary>
+/// An operator's audited decision that no short-carry journal will record one payment in lieu, for
+/// example because the lot was covered before the charge was drafted and it was booked manually. The
+/// server stamps who acknowledged it and when; it applies to the current period only.
+/// </summary>
+public sealed record ShortDividendAcknowledgement(
+    Guid CorporateActionId,
+    string FinancialAccountId,
+    string Reason,
+    string EvidenceReference,
+    string? AcknowledgedBy = null,
+    DateTimeOffset? AcknowledgedAtUtc = null);
 
 /// <summary>
 /// Persisted configuration and durable current-cycle cursor for one recurring monthly
@@ -103,6 +118,9 @@ public sealed record AutomatedJournalScheduleWorkItem(
     IReadOnlyList<AutomatedJournalPositionSnapshotScope>? PositionSnapshotScopes = null,
     int MaximumPositionAgeDays = 7)
 {
+    /// <summary>Exact one-time source/target reversal intent; immutable once retained.</summary>
+    public PreparePeriodAdjustmentRequest? PeriodAdjustment { get; init; }
+
     public IReadOnlyList<DividendAccrualPosition> Positions { get; init; } = Positions ?? [];
 
     public IReadOnlyList<Guid> JournalEntryIds { get; init; } = JournalEntryIds ?? [];
@@ -115,6 +133,16 @@ public sealed record AutomatedJournalScheduleWorkItem(
 
     public IReadOnlyList<AutomatedJournalPositionSnapshotScope> PositionSnapshotScopes { get; init; } =
         PositionSnapshotScopes ?? [];
+
+    private readonly IReadOnlyList<ShortDividendAcknowledgement>? _shortDividendAcknowledgements;
+
+    /// <summary>Payments in lieu of this period that the operator accepted without a short-carry journal.</summary>
+    public IReadOnlyList<ShortDividendAcknowledgement> ShortDividendAcknowledgements
+    {
+        // Schedules retained before this field deserialize it as null.
+        get => _shortDividendAcknowledgements ?? [];
+        init => _shortDividendAcknowledgements = value;
+    }
 }
 
 /// <summary>Durable source for explicitly configured monthly automated-journal work.</summary>
@@ -250,7 +278,8 @@ public sealed class FileAutomatedJournalScheduleStore :
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
-        WriteIndented = true
+        WriteIndented = true,
+        TypeInfoResolver = AutomatedJournalScheduleJsonContext.Default
     };
 
     public FileAutomatedJournalScheduleStore(string snapshotPath)
@@ -364,6 +393,7 @@ internal static class AutomatedJournalScheduleProjection
         => string.Equals(left.TenantId, right.TenantId, StringComparison.OrdinalIgnoreCase) &&
            string.Equals(left.CompanyId, right.CompanyId, StringComparison.OrdinalIgnoreCase) &&
            left.Kind == right.Kind &&
+           left.PeriodAdjustment == right.PeriodAdjustment &&
            string.Equals(left.FundProfileId, right.FundProfileId, StringComparison.OrdinalIgnoreCase) &&
            left.LedgerBookId == right.LedgerBookId &&
            string.Equals(left.EntityId, right.EntityId, StringComparison.OrdinalIgnoreCase) &&
@@ -394,6 +424,14 @@ internal static class AutomatedJournalScheduleProjection
             throw new ArgumentOutOfRangeException(nameof(item), "Capital-account confidence threshold must be between 0 and 1.");
         if (item.MaximumPositionAgeDays < 0)
             throw new ArgumentOutOfRangeException(nameof(item), "Maximum position age cannot be negative.");
+        if (item.Kind == AutomatedJournalScheduleKind.PeriodEndMarkReversal &&
+            (item.PeriodAdjustment is not { ReversePeriodEndMark: true } adjustment || item.RecurrenceEnabled
+             || adjustment.LedgerBookId != item.LedgerBookId || adjustment.AccountingDate != item.DueDate
+             || item.DueTimeLocal != TimeOnly.MinValue || timeZoneId != "UTC"
+             || item.TenantId is null || item.CompanyId is null))
+            throw new ArgumentException("A mark reversal schedule requires an immutable native source/target intent, exact UTC due date, tenant scope and no recurrence.");
+        if (item.Kind != AutomatedJournalScheduleKind.PeriodEndMarkReversal && item.PeriodAdjustment is not null)
+            throw new ArgumentException("A period adjustment intent is reserved for the mark reversal schedule kind.");
         var periodToken = item.PeriodStart.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
         if (item.RecurrenceEnabled && !periodId.Contains(periodToken, StringComparison.Ordinal))
         {
@@ -411,9 +449,24 @@ internal static class AutomatedJournalScheduleProjection
             RequireRate(item.PerformanceFeeRate, "Performance fee rate");
         }
 
+        if (item.Kind != AutomatedJournalScheduleKind.DividendCapture && item.ShortDividendAcknowledgements.Count > 0)
+            throw new ArgumentException("A payment in lieu can be acknowledged only on a dividend schedule.", nameof(item));
+        if (item.ShortDividendAcknowledgements.Any(static acknowledged => acknowledged.CorporateActionId == Guid.Empty))
+            throw new ArgumentException("An acknowledged payment in lieu names its corporate action.", nameof(item));
+
         var scheduledForUtc = ResolveDueAtUtc(item.DueDate, item.DueTimeLocal, timeZoneId);
         return item with
         {
+            ShortDividendAcknowledgements = item.ShortDividendAcknowledgements
+                .Select(static acknowledged => acknowledged with
+                {
+                    FinancialAccountId = Require(acknowledged.FinancialAccountId, "Acknowledged payment-in-lieu account"),
+                    Reason = Require(acknowledged.Reason, "Acknowledged payment-in-lieu reason"),
+                    EvidenceReference = Require(acknowledged.EvidenceReference, "Acknowledged payment-in-lieu evidence"),
+                    AcknowledgedBy = Require(acknowledged.AcknowledgedBy, "Acknowledged payment-in-lieu actor")
+                })
+                .DistinctBy(static acknowledged => (acknowledged.CorporateActionId, acknowledged.FinancialAccountId.ToUpperInvariant()))
+                .ToArray(),
             ScheduleId = scheduleId,
             FundProfileId = fundProfileId,
             PeriodId = periodId,

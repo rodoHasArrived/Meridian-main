@@ -37,7 +37,8 @@ _PROVIDER_ENV_VARS: list[tuple[str, str, str]] = [
 _POSTGRES_DEFAULT_HOST = "localhost"
 _POSTGRES_DEFAULT_PORT = 5432
 _POSTGRES_DOCKER_FIX = (
-    "docker run --rm -p 5432:5432 -e POSTGRES_PASSWORD=secret postgres:16-alpine"
+    "python build/python/cli/buildctl.py dev-db up  # isolated loopback cluster, no Docker; then "
+    "`dev-db env` exports MERIDIAN_TEST_POSTGRES_CONNECTION_STRING (or start Docker for Testcontainers)"
 )
 
 

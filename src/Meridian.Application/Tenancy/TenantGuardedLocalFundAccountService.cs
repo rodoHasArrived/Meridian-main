@@ -48,11 +48,18 @@ public sealed class TenantGuardedLocalFundAccountService(InMemoryFundAccountServ
     public Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(Guid accountId, DateOnly asOfDate, CancellationToken ct = default)
         => gate.ExecuteAsync(() => inner.GetCustodianPositionsAsync(accountId, asOfDate, ct));
 
+    public Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(Guid accountId, DateOnly asOf,
+        DateTimeOffset? knownAt = null, CancellationToken ct = default)
+        => gate.ExecuteAsync(() => inner.GetCustodianSnapshotAsync(accountId, asOf, knownAt, ct));
+
     public Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(Guid accountId, DateOnly? fromDate = null, DateOnly? toDate = null, CancellationToken ct = default)
         => gate.ExecuteAsync(() => inner.GetBankStatementLinesAsync(accountId, fromDate, toDate, ct));
 
     public Task<AccountReconciliationRunDto> ReconcileAccountAsync(ReconcileAccountRequest request, CancellationToken ct = default)
         => gate.ExecuteAsync(() => inner.ReconcileAccountAsync(request, ct));
+
+    public Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(RecordStatementTieOutRequest request, CancellationToken ct = default)
+        => gate.ExecuteAsync(() => inner.RecordStatementTieOutAsync(request, ct));
 
     public Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(Guid accountId, CancellationToken ct = default)
         => gate.ExecuteAsync(() => inner.GetReconciliationRunsAsync(accountId, ct));

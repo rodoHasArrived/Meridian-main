@@ -42,7 +42,7 @@ describe("statement run validation view model", () => {
     const view = buildStatementRunValidationViewModel(null);
 
     expect(view.loaded).toBe(false);
-    expect(view.countLabel).toBe("—");
+    expect(view.countLabel).toBe("Not available");
     expect(view.blocked).toBe(false);
     expect(view.emptyState).toContain("has not loaded");
   });
@@ -92,12 +92,12 @@ describe("statement run validation view model", () => {
 describe("statement run breaks view model", () => {
   it("distinguishes not-loaded from a run with no breaks", () => {
     expect(buildStatementRunBreaksViewModel(null).loaded).toBe(false);
-    expect(buildStatementRunBreaksViewModel(null).countLabel).toBe("—");
+    expect(buildStatementRunBreaksViewModel(null).countLabel).toBe("Not available");
 
     const empty = buildStatementRunBreaksViewModel([]);
     expect(empty.loaded).toBe(true);
     expect(empty.countLabel).toBe("0");
-    expect(empty.emptyState).toBe("This run produced no breaks.");
+    expect(empty.emptyState).toBe("No breaks are recorded for this run.");
   });
 
   it("surfaces the breached subset in the count rather than only the total", () => {
@@ -152,7 +152,7 @@ describe("statement run reconcile action", () => {
   it("only cites permission once the server has actually declined", () => {
     expect(buildStatementRunReconcileAction(base).disabledReason).toBeNull();
     expect(buildStatementRunReconcileAction({ ...base, forbidden: true }).disabledReason)
-      .toContain("does not hold reconciliation mutation permission");
+      .toContain("does not hold permission to change reconciliations");
   });
 
   it("blocks a re-run while validation is blocking the run", () => {
@@ -176,5 +176,8 @@ describe("statement run reconcile action", () => {
     expect(
       buildStatementRunReconcileAction({ ...base, lastAcknowledgement: { runId: "run-1", status: 5 } }).lastOutcome
     ).toBe("Matching returned Reconciling.");
+    expect(
+      buildStatementRunReconcileAction({ ...base, lastAcknowledgement: { runId: "run-1", status: "ReviewRequired" } }).lastOutcome
+    ).toBe("Matching returned Review Required.");
   });
 });

@@ -1,9 +1,9 @@
 {
-  "description": "Polygon regular trade on NASDAQ (venue code '4') with condition '0' (Regular).",
+  "description": "Polygon regular trade on NASDAQ (venue code '12') with condition '0' (Regular).",
   "raw": {
     "symbol": "AAPL",
     "source": "POLYGON",
-    "venue": "4",
+    "venue": "12",
     "conditions": ["0"],
     "price": 183.45,
     "size": 100,

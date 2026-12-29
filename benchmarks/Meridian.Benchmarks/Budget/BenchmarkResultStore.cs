@@ -9,8 +9,9 @@ namespace Meridian.Benchmarks;
 /// </para>
 /// <para>
 /// This store is intentionally <b>not</b> connected to GitHub Releases or any remote
-/// service. The CI 90-day artifact (see <c>benchmark.yml: Save baseline</c>) covers
-/// cross-PR baseline comparison. This store is for local, iteration-speed developer use.
+/// service. CI keeps commit-bound measurements as the 30-day <c>pipeline-budget-*</c> artifact
+/// uploaded by <c>.github/workflows/pipeline-benchmark.yml</c>. This store is for local,
+/// iteration-speed developer use.
 /// </para>
 /// <para>
 /// To compare a saved baseline against a new run, use:

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using FluentAssertions;
 using Meridian.DataIntegration.Historical;
+using Meridian.Storage.Policies;
 using Xunit;
 
 namespace Meridian.Tests.DataIntegration.Historical;
@@ -20,6 +21,133 @@ public sealed class HistoricalDataQueryServiceBarsTests : IDisposable
         _root = Path.Combine(Path.GetTempPath(), "meridian-bars-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_root);
         _service = new HistoricalDataQueryService(_root);
+    }
+
+    [Fact]
+    public async Task StoredExactTrades_MixedWithWholeUnits_PreserveTotalsVwapAndCoverageAcrossReaders()
+    {
+        var start = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var first = BuildTradeJson("SPY", start, 10m, 0, "POLYGON")
+            .Replace("\"size\":0", "\"size\":0,\"exactSize\":0.5");
+        var second = BuildTradeJson("SPY", start.AddMinutes(1), 20m, 1, "POLYGON")
+            .Replace("\"size\":1", "\"size\":1,\"exactSize\":1.25");
+        var legacy = BuildTradeJson("SPY", start.AddMinutes(2), 15m, 2, "POLYGON");
+        WriteJsonl("SPY", "2026-12-07", [first, second, legacy]);
+        var cache = Directory.CreateTempSubdirectory("trade-chart-").FullName;
+        try
+        {
+            for (var pass = 0; pass < 2; pass++)
+            {
+                var reader = new HistoricalDataQueryService(_root, null, cache);
+                var result = await reader.GetBarsAsync(new HistoricalBarsQuery("SPY", 5));
+                result.Success.Should().BeTrue();
+                var bar = result.Bars.Should().ContainSingle().Subject;
+                bar.Volume.Should().Be(3.75m);
+                bar.Vwap.Should().Be(16m);
+                bar.ExactSizeTradeCount.Should().Be(2);
+                bar.TradeCount.Should().Be(3);
+            }
+        }
+        finally
+        {
+            Directory.Delete(cache, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ClosedPairRange_PreservesDecimalVolumeAndCoverageInBothBinaryCaches()
+    {
+        const string pair = "SYN/USD";
+        var segment = JsonlStoragePolicy.SymbolPathSegment(pair);
+        var at = new DateTimeOffset(2024, 6, 3, 14, 30, 0, TimeSpan.Zero);
+        var fractional = BuildTradeJson(pair, at, 10m, 0, "ALPACA")
+            .Replace("\"size\":0", "\"size\":0,\"exactSize\":0.5", StringComparison.Ordinal);
+        WriteJsonl(segment, "2024-06-03", [fractional, BuildTradeJson(pair, at.AddSeconds(1), 25m, 1, "ALPACA")]);
+        WriteJsonlGz(segment, "2024-06-04", [BuildTradeJson(pair, at.AddDays(1), 30m, 1, "ALPACA")
+            .Replace("\"size\":1", "\"size\":1,\"exactSize\":1.000000001", StringComparison.Ordinal)]);
+        var query = new HistoricalBarsQuery(pair, 1, new(2024, 6, 3), new(2024, 6, 4)) { UseEncodedSymbolPath = true };
+        var original = await _service.GetBarsAsync(query);
+        original.Success.Should().BeTrue();
+        original.Bars.Select(b => b.Volume).Should().Equal(1.5m, 1.000000001m);
+        original.Bars.Select(b => b.Vwap).Should().Equal(20m, 30m);
+        original.Bars.Select(b => b.ExactSizeTradeCount).Should().Equal(1, 1);
+        original.Bars.Select(b => b.TradeCount).Should().Equal(2, 1);
+        Directory.GetFiles(_root, "*.minutes", SearchOption.AllDirectories).Should().HaveCount(2);
+        Directory.GetFiles(_root, "*.chart").Should().ContainSingle();
+
+        // A fresh reader reopens the chart. Changing the interval then forces a
+        // fold from the daily minute sidecars rather than the chart snapshot.
+        foreach (var interval in new[] { 1, 5 })
+        {
+            var reopened = await new HistoricalDataQueryService(_root).GetBarsAsync(query with { IntervalMinutes = interval });
+            reopened.Success.Should().BeTrue();
+            reopened.Bars.Should().Equal(original.Bars);
+        }
+    }
+
+    [Fact]
+    public async Task StoredPair_UsesOneEncodedDirectoryAndMatchesTheLiteralProviderSymbol()
+    {
+        const string pair = "SYN/USD";
+        var start = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var pathSymbol = JsonlStoragePolicy.SymbolPathSegment(pair);
+        pathSymbol.Should().NotContain("/");
+        WriteJsonl(pathSymbol, "2026-12-07", [
+            BuildTradeJson(pair, start, 25m, 0, "ALPACA").Replace("\"size\":0", "\"size\":0,\"exactSize\":1E-9"),
+            BuildTradeJson("SYNUSD", start, 50m, 8, "ALPACA")
+        ]);
+        var result = await _service.GetBarsAsync(new HistoricalBarsQuery(pair, 1) { UseEncodedSymbolPath = true });
+        result.Symbol.Should().Be(pair);
+        var bar = result.Bars.Should().ContainSingle().Subject;
+        bar.Volume.Should().Be(0.000000001m);
+        bar.Vwap.Should().Be(25m);
+        bar.ExactSizeTradeCount.Should().Be(1);
+        bar.TradeCount.Should().Be(1);
+
+        var records = await _service.QueryAsync(new HistoricalDataQuery(pair) { UseEncodedSymbolPath = true });
+        records.Records.Should().ContainSingle().Which.Symbol.Should().Be(pair);
+        var range = _service.GetDateRange(pair, useEncodedSymbolPath: true);
+        range.Symbol.Should().Be(pair);
+        range.EarliestDate.Should().Be(new DateOnly(2026, 12, 7));
+        _service.GetAvailableSymbols().Should().ContainSingle().Which.Should().Be(pair);
+    }
+
+    [Fact]
+    public void StoredSymbols_IncludeValidLongOptionsAndHideNonCanonicalPaths()
+    {
+        const string contract = "ABCDEF261218C00025000";
+        WriteJsonl(contract, "2026-12-07", ["{}"]);
+        WriteJsonl("NOTANOPTIONXXXXXXXXXX", "2026-12-07", ["{}"]);
+        WriteJsonl(JsonlStoragePolicy.SymbolPathSegment("../USD"), "2026-12-07", ["{}"]);
+        WriteJsonl(JsonlStoragePolicy.SymbolPathSegment("AA/BB/CC"), "2026-12-07", ["{}"]);
+        _service.GetAvailableSymbols().Should().Equal(contract);
+    }
+
+    [Theory]
+    [InlineData("../A")]
+    [InlineData("ABC/DEF/GHI")]
+    [InlineData("ABC%2FDEF")]
+    [InlineData("ABCDEFGHIJKLMNOP/USD")]
+    public async Task MarketPairOptIn_RejectsNonPairs(string symbol)
+    {
+        var read = () => _service.GetBarsAsync(new HistoricalBarsQuery(symbol, 1) { UseEncodedSymbolPath = true });
+        await read.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData("-0.5")]
+    [InlineData("\"unavailable\"")]
+    [InlineData("1E-42")]
+    [InlineData("1.12345678901234567890123456789")]
+    [InlineData("1,\"exactSize\":2")]
+    public async Task InvalidExactQuantity_NeverFallsBackToTheIntegerProjection(string badValue)
+    {
+        var print = BuildTradeJson("SPY", new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero), 25m, 1);
+        WriteJsonl("SPY", "2026-12-07", [print.Replace("\"size\":1", $"\"size\":1,\"exactSize\":{badValue}")]);
+        var result = await _service.GetBarsAsync(new HistoricalBarsQuery("SPY", 1));
+        result.Success.Should().BeFalse();
+        result.Bars.Should().BeEmpty();
+        result.FileFailures.Should().ContainSingle();
     }
 
     [Fact]
@@ -164,6 +292,26 @@ public sealed class HistoricalDataQueryServiceBarsTests : IDisposable
         result.Bars.Should().HaveCount(1);
         result.Bars[0].Volume.Should().Be(14);
         result.Bars[0].TradeCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 3)]
+    [InlineData(100, 10)]
+    public async Task GetBarsAsync_StopsReadingOnceTheReturnedBarsAreComplete(int maxBars, int expectedFiles)
+    {
+        for (var day = 1; day <= 10; day++)
+        {
+            var at = new DateTimeOffset(2024, 06, day, 13, 0, 0, TimeSpan.Zero);
+            WriteJsonlGz("NVDA", $"2024-06-{day:00}", [BuildTradeJson("NVDA", at, 900m + day, 1)]);
+        }
+
+        var limited = await _service.GetBarsAsync(new HistoricalBarsQuery("NVDA", IntervalMinutes: 60, MaxBars: maxBars));
+        var all = await _service.GetBarsAsync(new HistoricalBarsQuery("NVDA", IntervalMinutes: 60, MaxBars: 1_000));
+
+        limited.Bars.Should().BeEquivalentTo(all.Bars.Take(maxBars), options => options.WithStrictOrdering());
+        limited.FilesProcessed.Should().Be(expectedFiles);
+        limited.TotalFiles.Should().Be(10);
     }
 
     [Fact]

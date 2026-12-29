@@ -296,7 +296,7 @@ public sealed class FileAccountingMigrationRunArtifactStore :
             throw new ArgumentException("Certified dimensional backfill artifacts require dimensions matching the retained fund and ledger book scope.", nameof(artifact));
         }
 
-        var missingCanonicalDimensions = MissingCanonicalProductionDimensions(artifact.Dimensions)
+        var missingCanonicalDimensions = AccountingMigrationRolloutRules.MissingCanonicalProductionDimensions(artifact.Dimensions)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(static dimension => dimension, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -305,101 +305,6 @@ public sealed class FileAccountingMigrationRunArtifactStore :
             throw new ArgumentException(
                 $"Certified dimensional backfill artifacts are missing canonical production dimension coverage: {string.Join(", ", missingCanonicalDimensions)}.",
                 nameof(artifact));
-        }
-    }
-
-    private static IEnumerable<string> MissingCanonicalProductionDimensions(LedgerDimensionSetDto dimensions)
-    {
-        if (string.IsNullOrWhiteSpace(dimensions.FundId))
-        {
-            yield return "fund";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.BookId))
-        {
-            yield return "ledger book";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.EntityId))
-        {
-            yield return "entity";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.SleeveId))
-        {
-            yield return "sleeve";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.StrategyId))
-        {
-            yield return "strategy";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.InvestorId))
-        {
-            yield return "investor";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.CapitalAccountId))
-        {
-            yield return "capital account";
-        }
-
-        if (!dimensions.InstrumentId.HasValue)
-        {
-            yield return "instrument";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.TaxLotId))
-        {
-            yield return "tax lot";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.CostCenterId))
-        {
-            yield return "cost center";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.CounterpartyId))
-        {
-            yield return "counterparty";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.OrganizationId))
-        {
-            yield return "organization";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.PortfolioId))
-        {
-            yield return "portfolio";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.AccountId))
-        {
-            yield return "account";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.CustomerId))
-        {
-            yield return "customer";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.VendorId))
-        {
-            yield return "vendor";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.ProjectId))
-        {
-            yield return "project";
-        }
-
-        if (dimensions.ExternalGlDimensions.Count == 0 ||
-            dimensions.ExternalGlDimensions.Any(static pair =>
-                string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)))
-        {
-            yield return "external GL";
         }
     }
 

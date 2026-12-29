@@ -37,6 +37,10 @@ public sealed record MarketEvent(
     string? ParentSpanId = null
 )
 {
+    /// <summary>Content address of the retained backfill response that supplied this bar.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BackfillRevisionId { get; init; }
+
     public static MarketEvent Trade(DateTimeOffset ts, string symbol, Trade trade, string source, long seq = 0)
         => new(ts, symbol, MarketEventType.Trade, trade, seq == 0 ? trade.SequenceNumber : seq, source);
 
@@ -95,7 +99,19 @@ public sealed record MarketEvent(
             Timeframe: (Contracts.Domain.Models.AggregateTimeframe)bar.Timeframe,
             Source: bar.Source,
             SequenceNumber: seq == 0 ? bar.SequenceNumber : seq
-        );
+        )
+        {
+            ExactVolume = bar.ExactVolume,
+            QuoteActivity = bar.QuoteActivity,
+            EndTimeDerived = bar.EndTimeDerived,
+            VwapUnavailable = bar.VwapUnavailable,
+            TradeCountUnavailable = bar.TradeCountUnavailable,
+            AccumulatedVolume = bar.AccumulatedVolume,
+            ExactAccumulatedVolume = bar.ExactAccumulatedVolume,
+            Feed = bar.Feed,
+            IsPartial = bar.IsPartial,
+            ProviderRevision = bar.ProviderRevision
+        };
         return new(ts, symbol, MarketEventType.AggregateBar, payload, seq == 0 ? bar.SequenceNumber : seq, source);
     }
 
@@ -131,15 +147,19 @@ public sealed record MarketEvent(
 
     /// <summary>
     /// Stamps the event with wall-clock and monotonic receive timestamps.
-    /// Call this at the earliest point when the event enters the system.
+    /// Call this at the earliest point when the event enters the system. Inside a
+    /// <see cref="ReceiveTimeScope"/> the time is when the provider's message arrived.
     /// </summary>
     public MarketEvent StampReceiveTime(DateTimeOffset? exchangeTs = null)
-        => this with
+    {
+        var (receivedAt, monotonic) = ReceiveTimeScope.Stamp();
+        return this with
         {
-            ReceivedAtUtc = DateTimeOffset.UtcNow,
-            ReceivedAtMonotonic = Stopwatch.GetTimestamp(),
+            ReceivedAtUtc = receivedAt,
+            ReceivedAtMonotonic = monotonic,
             ExchangeTimestamp = exchangeTs ?? ExchangeTimestamp
         };
+    }
 
     /// <summary>
     /// Returns the effective symbol for downstream consumers: <see cref="CanonicalSymbol"/>

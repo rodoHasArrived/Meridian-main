@@ -83,6 +83,10 @@ Run `python3 build/scripts/docs/validate-doc-hashes.py --write-module <MODULE_ID
 confirming a specific stale module's source changes and README/registry updates are intentionally
 aligned. Use broad `--write --summary` only after reviewing the full source hash baseline.
 
+Module source hashes exclude `package-lock.json` and the registry version ranges in `package.json`
+dependency sections, so dependency-only bumps do not require a README review or hash refresh.
+Adding, removing, or re-pointing a dependency still drifts the hash.
+
 ## Stale-doc workflow
 
 Use the stale-doc marker before updating source documentation after code changes:
@@ -95,8 +99,10 @@ python3 build/scripts/docs/render-source-docs.py --stale-only --summary
 
 `docs/source/generated/stale-docs.json` is the machine-readable work queue. It records the module
 ID, path, README, hash-drift reason, and recommended action. Refresh selected
-`docs/source/generated/source-hash-manifest.json` entries with `--write-module` only after those
-stale module docs have been reviewed or updated.
+reviewed fingerprints with `--write-module` only after those stale module docs have been reviewed
+or updated. Each module's reviewed fingerprint lives in its own
+`docs/source/generated/source-hashes/<MODULE_ID>.json` file (the shared schema header is
+`_manifest.json`), so a narrow refresh changes only that module's file.
 
 ## Folder-tree README sync
 

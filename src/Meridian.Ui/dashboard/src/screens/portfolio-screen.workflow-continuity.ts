@@ -1,5 +1,6 @@
 import type { WorkflowContinuityStepStatus } from "@/app-shell.workflow-continuity";
 import type { PortfolioWorkspaceResponse } from "@/types";
+import { pluralizeCount } from "@/lib/format";
 
 export function buildPortfolioLedgerContinuityStatus(portfolio: PortfolioWorkspaceResponse | null): WorkflowContinuityStepStatus {
   if (!portfolio) {
@@ -10,11 +11,11 @@ export function buildPortfolioLedgerContinuityStatus(portfolio: PortfolioWorkspa
     return { label: "Constrained", tone: "blocked" };
   }
 
-  if (portfolio.risk.state === "Observe") {
-    return { label: "Observe", tone: "review" };
+  if (portfolio.risk.state !== "Healthy") {
+    return { label: portfolio.risk.state, tone: "review" };
   }
 
   return (portfolio.positions ?? []).length > 0
-    ? { label: `${portfolio.positions.length} positions`, tone: "ready" }
+    ? { label: pluralizeCount(portfolio.positions.length, "position"), tone: "ready" }
     : { label: "Ready", tone: "ready" };
 }

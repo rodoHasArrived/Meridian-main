@@ -1,0 +1,16 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LateAdjustmentRequestDto["LateAdjustmentRequestDto"] {
+        +decimal Amount
+        +ManualJournalEntryStatusDto ApprovalState
+        +string Currency
+        +DateTimeOffset? DecidedAtUtc
+        +string? DecidedBy
+        +string? DecisionNotes
+        +IReadOnlyList~string~ EvidenceLinks
+        +Guid JournalEntryId
+        +MaterialityPolicyDto MaterialityPolicy
+        +string Reason
+        +DateTimeOffset RequestedAtUtc
+        +string RequestedBy
+    }

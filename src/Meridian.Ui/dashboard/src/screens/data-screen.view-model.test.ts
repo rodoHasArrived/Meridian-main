@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import * as workstationApi from "@/lib/api";
+import { buildBackfillSubmissionNotice, validateBackfillSubmission } from "./data-screen.backfill-outcome";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import {
   DATA_BACKFILL_DETAIL_PANEL_ID,
@@ -23,7 +24,9 @@ import {
   buildDataPresentationState,
   buildExportSection,
   formatProviderReasonLabel,
+  assessProviderEvidenceStaleness,
   buildProviderRow,
+  PROVIDER_EVIDENCE_STALE_AFTER_MS,
   buildProviderSection,
   buildPlaidInstitutionSearchState,
   buildProviderSetupDialogState,
@@ -42,6 +45,7 @@ import {
   resolveSelectedExport,
   useDataViewModel,
   validateBackfillForm,
+  PROVIDER_KIND_CATALOG,
   validateProviderSetupForm,
   DATA_PROVIDER_DETAIL_PANEL_ID
 } from "@/screens/data-screen.view-model";
@@ -531,7 +535,7 @@ describe("data-screen view model", () => {
     expect(importFocus).toMatchObject({
       ariaLabel: "Data import route focus",
       eyebrow: "File Intake",
-      title: "Governed file import"
+      title: "File import"
     });
   });
 
@@ -721,6 +725,7 @@ describe("data-screen view model", () => {
 
     expect(readyWithPreview.canPreview).toBe(true);
     expect(readyWithPreview.canRun).toBe(true);
+    expect(readyWithPreview.dialogState.summaryItems.find(item => item.id === "range")?.value).toBe("2024-01-01 to 2024-01-31");
     expect(readyWithPreview.statusAnnouncement).toBe("Backfill preview ready for AAPL, MSFT.");
 
     const running = buildBackfillTriggerState({
@@ -768,7 +773,7 @@ describe("data-screen view model", () => {
     expect(dialog.summaryItems).toEqual([
       { id: "provider", label: "Provider", value: "Polygon", tone: "default" },
       { id: "symbols", label: "Symbols", value: "None yet", tone: "warning" },
-      { id: "range", label: "Range", value: "Full available history", tone: "default" }
+      { id: "range", label: "Range", value: "Default date range", tone: "default" }
     ]);
     expect(dialog.providerOptions.map((provider) => provider.value)).toEqual(["polygon"]);
     expect(dialog.selectedProviderDetail).toContain("Polygon is configured for Streaming equities");
@@ -806,6 +811,104 @@ describe("data-screen view model", () => {
     expect(buildBackfillProviderOptions("alpaca", [])).toEqual([]);
   });
 
+  it("discards old symbols, dates and provider choices when opening a coverage backfill", async () => {
+    const workspace = { metrics: [], providers, backfills: [], exports: [] };
+    const { result } = renderHook(() => useDataViewModel(workspace, "/data"));
+    act(() => {
+      result.current.updateBackfillForm("symbols", "AAPL MSFT");
+      result.current.updateBackfillForm("from", "2024-03-14");
+      result.current.updateBackfillForm("resumeFromCheckpoint", true);
+    });
+    act(() => result.current.openSymbolBackfill("GME", "unknown"));
+    expect(result.current.form).toEqual({ provider: "", symbols: "GME", from: "", to: "" });
+    expect(result.current.canPreview).toBe(false);
+    expect(result.current.canRun).toBe(false);
+    act(() => result.current.updateBackfillForm("provider", "polygon"));
+    expect(result.current.canPreview).toBe(true);
+    expect(result.current.canRun).toBe(false);
+  });
+
+  it.each([
+    { provider: "other" }, { symbols: [] }, { symbols: [preview.symbols[0]] },
+    { from: "2024-01-02" }, { to: "2024-02-01" }
+  ])("refuses a backfill preview with a changed scope %j", async (mismatch) => {
+    const workspace = { metrics: [], providers, backfills: [], exports: [] };
+    const run = vi.fn();
+    const services = { run, preview: async () => ({ ...preview, ...mismatch }), getProgress: async () => ({ isActive: false }) };
+    const { result } = renderHook(() => useDataViewModel(workspace, "/data", services));
+    act(() => {
+      result.current.updateBackfillForm("symbols", "AAPL MSFT");
+      result.current.updateBackfillForm("from", preview.from);
+      result.current.updateBackfillForm("to", preview.to);
+    });
+    await act(async () => result.current.previewBackfill());
+    expect(result.current.preview).toBeNull();
+    expect(result.current.canRun).toBe(false);
+    expect(result.current.error?.summary).toMatch(/preview must confirm/i);
+    await act(async () => result.current.runBackfill());
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, "Backfill permission denied.", "Access revoked."],
+    [409, "Backfill conflict.", "Job already running."]
+  ] as const)("preserves the server reason after a %s backfill rejection", async (status, message, reason) => {
+    const workspace = { metrics: [], providers, backfills: [], exports: [] };
+    const run = vi.fn().mockRejectedValue(createApiErrorFromResponseBody("/run", status, JSON.stringify({ detail: reason })));
+    const services = { run, preview: async () => preview, getProgress: async () => ({ isActive: false }) };
+    const { result } = renderHook(() => useDataViewModel(workspace, "/data", services));
+    act(() => result.current.updateBackfillForm("symbols", "AAPL MSFT"));
+    await act(async () => result.current.previewBackfill());
+    await act(async () => result.current.runBackfill());
+    expect(result.current.result).toBeNull();
+    expect(result.current.dialogState.formStatusLabel).toBe(`${message} ${reason}`);
+    expect(result.current.statusAnnouncement).toContain(`${message} ${reason}`);
+    expect(result.current.requestStatus.phase).toBe("failed");
+  });
+
+  it("does not announce an unknown execution state as accepted", () => {
+    expect(buildBackfillSubmissionNotice("Unexpected")).toEqual({
+      message: "Backfill outcome unknown. Check backfill history before retrying.", tone: "warning"
+    });
+  });
+
+  it("rejects an unsuccessful business result or mismatched receipt from the queue", () => {
+    const id = "00000000-0000-0000-0000-000000000042";
+    expect(() => validateBackfillSubmission(
+      { success: false, error: "Store unavailable.", httpStatus: 200 }, id, "polygon"
+    )).toThrow("Backfill unsuccessful. Store unavailable.");
+    const receipt = {
+      executionId: id.replaceAll("-", ""), status: "Completed", httpStatus: 202,
+      provider: "polygon", scheduledAt: "2024-01-31T10:00:00Z",
+      quota: {
+        expectedRequests: 1, requestsPerWindow: 5, windowSeconds: 60, observedRemainingRequests: 2,
+        observedAt: "2024-01-31T10:00:00Z", resetAt: null, backfillRequestsPerWindow: 4,
+        backfillRemainingRequests: 1, reservedHeadroomPercent: 20, maxConcurrentRequests: 1,
+        estimatedDurationSeconds: 65, exceedsBudget: false, uncertainty: "Pagination may affect usage."
+      }
+    };
+    expect(validateBackfillSubmission(receipt, id, "polygon").status).toBe("Accepted");
+    for (const mismatch of [{ executionId: "other" }, { provider: "stooq" }, { status: "" }]) {
+      expect(() => validateBackfillSubmission({ ...receipt, ...mismatch }, id, "polygon")).toThrow("outcome unknown");
+    }
+  });
+
+  it("treats a direct 202 as pending even if the body contains success and bars", () => {
+    const result = { ...completedBackfill, httpStatus: 202 };
+    const card = buildBackfillResultCardState(result, "result");
+    expect(card.title).toBe("Backfill accepted — polygon");
+    expect(card.statusLabel).toBe("Completion pending");
+    expect(card.tone).toBe("warning");
+    expect(card.rows.map(row => row.id)).toEqual(["provider", "symbols", "range"]);
+    const state = buildBackfillTriggerState({
+      form: { provider: "polygon", symbols: "AAPL MSFT", from: preview.from, to: preview.to },
+      busy: false, phase: "idle", error: null, preview, result, configuredProviders: providers
+    });
+    expect(state.canRun).toBe(false);
+    expect(state.statusAnnouncement).toMatch(/accepted.*pending/i);
+    expect(state.statusAnnouncement).not.toMatch(/completed|written/i);
+  });
+
   it("ignores stale backfill preview responses after a newer preview settles", async () => {
     const previewRequests: Array<{
       request: BackfillTriggerRequest;
@@ -836,7 +939,7 @@ describe("data-screen view model", () => {
     await waitFor(() => expect(result.current.form.provider).toBe("polygon"));
 
     act(() => {
-      result.current.updateBackfillForm("symbols", "AAPL MSFT");
+      result.current.updateBackfillForm("symbols", "MSFT");
     });
 
     let firstPreview!: Promise<void>;
@@ -934,14 +1037,14 @@ describe("data-screen view model", () => {
     expect(previewCard.rows).toContainEqual({ id: "symbols", label: "Symbols", value: "AAPL, MSFT" });
     expect(previewCard.rows).toContainEqual({ id: "bars", label: "Bars", value: "1,200" });
     expect(previewCard.rows).toContainEqual({ id: "range", label: "Range", value: "2024-01-01 to 2024-01-31" });
-    expect(previewCard.rows).toContainEqual({ id: "timing", label: "Timing", value: "5 sec est." });
+    expect(previewCard.rows).not.toContainEqual(expect.objectContaining({ id: "timing" }));
     expect(previewCard.ariaLabel).toContain("Status Preview only");
 
     const completedCard = buildBackfillResultCardState(completedBackfill, "result");
 
     expect(completedCard.title).toBe("Backfill complete — polygon");
-    expect(completedCard.statusLabel).toBe("Written");
-    expect(completedCard.tone).toBe("success");
+    expect(completedCard.statusLabel).toBe("Verification pending");
+    expect(completedCard.tone).toBe("warning");
   });
 
   it("derives exact provider fallback progress without hiding dropped notifications", () => {
@@ -1178,7 +1281,7 @@ describe("data-screen view model", () => {
 
     await waitFor(() => expect(result.current.form.provider).toBe("polygon"));
     await waitFor(() => expect(executionReads).toHaveBeenCalledTimes(1));
-    act(() => result.current.updateBackfillForm("symbols", "AAPL"));
+    act(() => result.current.updateBackfillForm("symbols", "AAPL MSFT"));
     await act(async () => result.current.previewBackfill());
 
     let runPromise!: Promise<void>;
@@ -1222,7 +1325,7 @@ describe("data-screen view model", () => {
       completedUtc: "not-a-date"
     }, "result");
 
-    expect(failedCard.title).toBe("Backfill failed — polygon");
+    expect(failedCard.title).toBe("Backfill unsuccessful — polygon");
     expect(failedCard.statusLabel).toBe("Failed");
     expect(failedCard.tone).toBe("danger");
     expect(failedCard.errorText).toBe("Provider rejected the requested range.");
@@ -1313,6 +1416,12 @@ describe("data-screen view model", () => {
     );
 
     expect(providerSection.title).toBe("Provider Management");
+    // Loaded provider status is re-read by the header Refresh; Retry appears only while that evidence is missing.
+    expect(providerSection.commandActions.map((action) => action.id)).toEqual(["add", "diagnostics", "settings"]);
+    expect(buildProviderSection(providers, null, { providerConnections: null, onProviderRoutingRefresh: () => undefined }).commandActions[1])
+      .toMatchObject({ id: "refresh", label: "Retry", ariaLabel: "Retry loading provider status and routing evidence", disabled: false });
+    expect(buildProviderSection(providers, null, { providerConnections: null, providerRoutingRefreshing: true, onProviderRoutingRefresh: () => undefined }).commandActions[1])
+      .toMatchObject({ id: "refresh", label: "Retrying...", disabled: true, busy: true });
     expect(providerSection.providerOptions).toEqual([
       expect.objectContaining({
         value: "provider-row-polygon",
@@ -1413,7 +1522,37 @@ describe("data-screen view model", () => {
     });
   });
 
+  it("caps a provider reported healthy at review once its newest evidence is stale, and says why", () => {
+    const record: Parameters<typeof assessProviderEvidenceStaleness>[0] = { providerId: "polygon", displayName: "Polygon.io", workspaceProvider: null, readiness: null, routingConnection: null, bindings: [], trustSnapshot: null, connection: polygonConnection };
+    const fresh = Date.parse("2026-05-21T18:25:00Z");
+    const fiveMonthsOn = Date.parse("2026-11-14T00:00:00Z");
+
+    expect(assessProviderEvidenceStaleness(record, fresh)).toEqual({
+      latestEvidenceAt: "2026-05-20T18:25:00Z", stale: false, reason: null
+    });
+    expect(assessProviderEvidenceStaleness(record, fresh + PROVIDER_EVIDENCE_STALE_AFTER_MS)).toMatchObject({ stale: true });
+    expect(assessProviderEvidenceStaleness(record, fiveMonthsOn)).toMatchObject({
+      stale: true,
+      reason: "Last evidence May 20, 2026, 18:25 UTC (177 days ago). Health cannot be confirmed until the provider is verified again."
+    });
+    // No timestamped evidence at all is unknown, not stale: nothing here contradicts the reported status.
+    expect(assessProviderEvidenceStaleness({ ...record, connection: { ...polygonConnection, lastSuccessfulAt: null, lastVerifiedAt: null } }, fiveMonthsOn).stale).toBe(false);
+
+    const healthy = { ...record, connection: { ...polygonConnection, health: "Healthy" as const } };
+    const current = buildProviderRow(healthy, null, fresh);
+    const stale = buildProviderRow(healthy, null, fiveMonthsOn);
+    expect(current.status).toBe("Healthy");
+    expect(current.staleEvidenceReason).toBeNull();
+    expect(stale.status).toBe("Warning");
+    expect(stale.statusTone).toBe("warning");
+    expect(stale.reasonLabelText).toBe("Evidence is stale");
+    expect(stale.staleEvidenceReason).toContain("177 days ago");
+    expect(stale.recommendedActionText).toContain("Run verification to refresh it.");
+  });
+
   it("merges workspace and routing providers while normalizing trust and readiness coverage", () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-02T17:00:00Z"), toFake: ["Date"] });
+    try {
     const alpacaRoutingConnection: ProviderRoutingConnection = {
       ...polygonRoutingConnection,
       connectionId: "alpaca",
@@ -1446,19 +1585,46 @@ describe("data-screen view model", () => {
       label: "Trust score",
       value: "92% · Healthy"
     });
-    expect(providerSection.readinessSummary).toContain("Displayed posture: 2 ready / 0 review / 0 degraded / 1 blocked.");
+    // Polygon's readiness is Ready but its connection health is Warning: the row shows the worse
+    // of the two, as the server's provider list does, so readiness cannot hide the warning.
+    expect(providerSection.rows.find((row) => row.provider === "Polygon.io")?.status).toBe("Warning");
+    expect(providerSection.readinessSummary).toContain("Displayed status: 1 ready / 1 review / 0 degraded / 1 blocked.");
     expect(providerSection.readinessSummary).toContain("Shared readiness covers 2 of 3 displayed providers.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects stale selections, untrusted destinations and unrelated routes", () => {
+    const connections = [{ ...polygonConnection, actionHref: "/settings#alpaca-provider-setup" }];
+    const stale = buildProviderSection(providers, "provider-row-disappeared", { providerConnections: connections });
+    expect(stale.selectedDetail).toBeNull();
+    expect(resolveSelectedProvider(providers, "provider-row-disappeared")).toBeNull();
+    expect(stale.commandActions.find(action => action.id === "settings")).toMatchObject({ disabled: true, href: null });
+    for (const actionHref of ["/settings#alpaca-provider-setup", "https://invalid.invalid/settings#provider-polygon"]) {
+      const section = buildProviderSection(providers, "polygon", {
+        providerConnections: [{ ...polygonConnection, actionHref }],
+        providerRoutingConnections: [{ ...polygonRoutingConnection, providerFamilyId: "polygon-plugin",
+          connectionId: "polygon-live", credentialEnvironment: "live", tenantId: "tenant-1", externalAccountId: "acct-01" }],
+        canManageCredentials: true
+      });
+      expect(section.commandActions.find(action => action.id === "settings")?.href).toBe("/settings/providers/polygon/setup");
+      expect(section.verification).toBeNull();
+    }
   });
 
   it("surfaces verification command state without mutating provider rows", () => {
     const providerSection = buildProviderSection(
       providers,
       "provider-row-polygon",
-      { providerConnections: [polygonConnection] },
+      {
+        providerConnections: [polygonConnection], canManageCredentials: true,
+        providerRoutingConnections: [{ ...polygonRoutingConnection, externalAccountId: "acct-provider-01", tenantId: "tenant-a", credentialEnvironment: "paper" }]
+      },
       "diagnostics",
       {
-        label: "Run Verification",
-        ariaLabel: "Run provider credential verification for polygon",
+        label: "Verify credentials",
+        ariaLabel: "Verify credentials for polygon",
         busy: false,
         disabled: false,
         disabledReason: null,
@@ -1470,7 +1636,7 @@ describe("data-screen view model", () => {
 
     expect(providerSection.selectedDetail?.activeTab).toBe("diagnostics");
     expect(providerSection.selectedDetail?.verifyAction).toMatchObject({
-      label: "Run Verification",
+      label: "Verify credentials",
       statusLabel: "Verification passed.",
       statusTone: "success"
     });
@@ -1850,18 +2016,18 @@ describe("data-screen view model", () => {
     ]);
 
     expect(buildProviderSetupSuccessActions({
-      kind: "custom",
+      kind: "synthetic",
       displayName: "",
       apiKey: "",
       apiSecret: "",
-      endpoint: "https://providers.example.test",
+      endpoint: "",
       capabilities: []
     })).toEqual([
       {
         id: "security-master",
         label: "Review Security Master",
         href: "/accounting/security-master",
-        ariaLabel: "Review Security Master coverage after configuring Custom data connection",
+        ariaLabel: "Review Security Master coverage after configuring Synthetic sample data",
         variant: "default"
       }
     ]);
@@ -2022,26 +2188,18 @@ describe("data-screen view model", () => {
     });
   });
 
-  it("validates endpoint provider URLs before submit", () => {
-    expect(validateProviderSetupForm({
-      kind: "interactivebrokers",
-      displayName: "IBKR",
-      apiKey: "",
-      apiSecret: "",
-      endpoint: "not-a-url",
-      capabilities: ["streaming"]
-    })).toBe("Enter a valid http or https service URL for Interactive Brokers.");
-
-    expect(validateProviderSetupForm({
-      kind: "interactivebrokers",
-      displayName: "IBKR",
-      apiKey: "",
-      apiSecret: "",
-      endpoint: "https://localhost:7497",
-      capabilities: ["streaming"]
-    })).toBeNull();
+  it("offers only provider kinds the host can finish setting up", () => {
+    // Mirrors the handlers in ProviderSetupHandlers.cs that are credential-only or name a data-source kind.
+    const supportedByHost = ["alpaca", "plaid", "polygon", "synthetic", "yahoo"];
+    expect(PROVIDER_KIND_CATALOG.map((provider) => provider.kind).sort()).toEqual(supportedByHost);
+    expect(PROVIDER_KIND_CATALOG.find((provider) => provider.kind === "synthetic")?.label).toBe("Synthetic sample data");
   });
 
+  it.each(["custom", "interactivebrokers", "databento"])("refuses to submit the unsupported kind %s", (kind) => {
+    expect(validateProviderSetupForm({
+      kind, displayName: "Vendor", apiKey: "key", apiSecret: "secret", endpoint: "https://localhost:7497", capabilities: ["streaming"]
+    })).toBe("This form cannot set up that provider type. Choose one from the list.");
+  });
 
   it("maps export row status into semantic tones and next actions", () => {
     const exportSection = buildExportSection([
@@ -2065,7 +2223,7 @@ describe("data-screen view model", () => {
 
     expect(exportSection.rows[0].statusVariant).toBe("paper");
     expect(exportSection.rows[0].rowClassName).toBe("bg-paper/5");
-    expect(exportSection.rows[0].actionText).toBe("Wait for the package writer to finish before handoff.");
+    expect(exportSection.rows[0].actionText).toBe("Wait for the package writer to finish before delivery.");
     expect(exportSection.rows[1].statusVariant).toBe("warning");
     expect(exportSection.rows[1].rowClassName).toBe("bg-warning/5");
     expect(exportSection.rows[1].actionText).toBe("Review export profile and target before report-pack use.");
@@ -2091,6 +2249,7 @@ describe("data-screen view model", () => {
       label: "Latency",
       value: "Latency not reported"
     });
+    expect(row.latencyOrLastGoodText).toBe("Latency not reported");
     expect(row.trustFields).toContainEqual({
       id: "trust-score",
       label: "Trust score",
@@ -2100,6 +2259,79 @@ describe("data-screen view model", () => {
     expect(row.reasonLabelText).toBe("Checkpoint delay");
     expect(row.reasonCodeText).toBe("CHECKPOINT_DELAY");
     expect(row.ariaLabel).toContain("Recommended action Review checkpoint freshness");
+  });
+
+  it("uses last-good time for the server's unreported-latency sentinel without relabelling it as latency", () => {
+    const section = buildProviderSection([
+      { ...providers[0], latency: "Latency not reported" }
+    ], null, { providerConnections: [polygonConnection] });
+    const row = section.rows[0];
+
+    expect(row.providerId).toBe("polygon");
+    expect(row.latencyText).toBe("Latency not reported");
+    expect(row.lastSuccessfulText).not.toBe("Never");
+    expect(row.latencyOrLastGoodText).toBe(row.lastSuccessfulText);
+    expect(row.trustFields).toContainEqual({ id: "latency", label: "Latency", value: "Latency not reported" });
+    expect(row.ariaLabel).toContain("Latency not reported");
+    expect(row.ariaLabel).not.toContain(`Latency ${row.lastSuccessfulText}`);
+    expect(row.ariaLabel).not.toContain("Latency Latency");
+  });
+
+  it("keeps response timestamps out of the Latency field when no latency is reported", () => {
+    const alpacaConnection: ProviderConnectionRow = {
+      ...polygonConnection,
+      providerId: "alpaca",
+      displayName: "Alpaca paper",
+      capability: "Brokerage",
+      lastVerifiedAt: "2026-07-13T18:55:00Z",
+      lastSuccessfulAt: "2026-07-13T18:55:00Z"
+    };
+    const plaidConnection: ProviderConnectionRow = {
+      ...polygonConnection,
+      providerId: "plaid",
+      displayName: "Plaid",
+      lastVerifiedAt: null,
+      lastSuccessfulAt: null
+    };
+    const providerSection = buildProviderSection(providers, null, {
+      providerConnections: [polygonConnection, alpacaConnection, plaidConnection]
+    });
+    const rowFor = (providerId: string) => {
+      const row = providerSection.rows.find((candidate) => candidate.providerId === providerId);
+      if (!row) {
+        throw new Error(`Expected a provider row for ${providerId}.`);
+      }
+      return row;
+    };
+
+    const alpaca = rowFor("alpaca");
+    expect(alpaca.latencyText).toBe("Latency not reported");
+    expect(alpaca.trustFields).toContainEqual({ id: "latency", label: "Latency", value: "Latency not reported" });
+    expect(alpaca.ariaLabel).toContain("Latency not reported");
+    expect(alpaca.ariaLabel).not.toContain(`Latency ${alpaca.lastSuccessfulText}`);
+    expect(alpaca.ariaLabel).not.toContain("Latency Latency");
+    // The "Trust / last good" column keeps the last successful time, whatever the locale renders.
+    expect(alpaca.latencyOrLastGoodText).toBe(alpaca.lastSuccessfulText);
+
+    const plaid = rowFor("plaid");
+    expect(plaid.latencyText).toBe("Latency not reported");
+    expect(plaid.latencyOrLastGoodText).toBe("Never");
+
+    const polygon = rowFor("polygon");
+    expect(polygon.latencyText).toBe("18ms p50");
+    expect(polygon.latencyOrLastGoodText).toBe("18ms p50");
+    expect(polygon.ariaLabel).toContain("Latency 18ms p50");
+
+    // The server writes the same sentinel for providers without metrics; it must not be prefixed twice.
+    const serverSentinelRow = buildProviderRow({ ...providers[0], latency: "Latency not reported" });
+    expect(serverSentinelRow.ariaLabel.split("Latency not reported")).toHaveLength(2);
+    expect(serverSentinelRow.ariaLabel).not.toContain("Latency Latency");
+
+    expect(providerSection.selectedDetail).not.toBeNull();
+    expect(providerSection.summaryCards).toContainEqual(expect.objectContaining({
+      id: "latency",
+      detail: "Last successful call or verification."
+    }));
   });
 
   it("presents provider reason enums as operator labels while preserving non-code copy", () => {

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "connectorId": "bank-of-canada-corra",
+  "displayName": "Bank of Canada Valet",
+  "connectorVersion": "1.0.1",
+  "transport": "rest",
+  "baseUrl": "https://www.bankofcanada.ca",
+  "rateLimit": {
+    "requests": 6,
+    "windowSeconds": 60,
+    "maxConcurrentRequests": 1
+  },
+  "rateFixings": {
+    "method": "GET",
+    "path": "/valet/observations/{{series}}/json",
+    "query": {
+      "start_date": "{{startDate}}",
+      "end_date": "{{endDate}}"
+    },
+    "rowsPath": "$.observations",
+    "fields": {
+      "date": "$.d",
+      "value": "$[\"AVG.INTWO\"].v"
+    },
+    "series": {
+      "CORRA": {
+        "code": "AVG.INTWO",
+        "unit": "percent",
+        "currency": "CAD",
+        "description": "Canadian Overnight Repo Rate Average"
+      }
+    },
+    "semantics": {
+      "observation": "publishedFixing",
+      "authority": "administrator",
+      "dateMeaning": "effectiveDate",
+      "publicationLagBusinessDays": 1,
+      "description": "The Bank of Canada publishes CORRA for the previous business day.",
+      "dateFormat": "yyyy-MM-dd",
+      "maxWindowDays": 93
+    }
+  }
+}

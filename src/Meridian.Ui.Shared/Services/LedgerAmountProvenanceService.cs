@@ -10,13 +10,6 @@ public sealed class LedgerAmountProvenanceService(
     IGovernanceReportPackRepository? reportPackRepository,
     IReconciliationBreakQueueRepository? breakQueueRepository = null)
 {
-    [Obsolete("Authoritative provenance requires authenticated tenant/company scope and a retained amount id.")]
-    public Task<LedgerAmountProvenanceDetailDto?> GetAsync(Guid reportId, string scopeKey, CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        return Task.FromResult<LedgerAmountProvenanceDetailDto?>(null);
-    }
-
     public async Task<LedgerAmountProvenanceDetailDto?> GetAsync(
         Guid reportId, string scopeKey, ReconciliationBreakQueueScope accessScope, CancellationToken ct = default)
     {
@@ -55,6 +48,7 @@ public sealed class LedgerAmountProvenanceService(
         }
         else
         {
+            IReadOnlyList<ReconciliationBreakQueueItem>? retainedCases = null;
             foreach (var pointer in pointers)
             {
                 if (string.IsNullOrWhiteSpace(pointer.EvidenceId) || pointer.CapturedAt is null ||
@@ -67,7 +61,7 @@ public sealed class LedgerAmountProvenanceService(
                 }
                 if (pointer.EvidenceType == "reconciliation-case")
                 {
-                    var retainedCases = breakQueueRepository is null ? [] :
+                    retainedCases ??= breakQueueRepository is null ? [] :
                         await breakQueueRepository.GetAllAsync(accessScope, status: null, ct).ConfigureAwait(false);
                     var linked = retainedCases.Where(item => item.BreakId == pointer.EvidenceId).ToArray();
                     if (linked.Length != 1 || !accessScope.Owns(linked[0]) ||

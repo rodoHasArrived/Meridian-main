@@ -259,8 +259,8 @@ Token and handoff efficiency:
 
 Suggested commands:
 - bash scripts/ai/setup.sh
-- bash scripts/ai/maintenance.sh --light
-- bash scripts/ai/maintenance.sh --full
+- bash scripts/ai/maintenance-light.sh
+- bash scripts/ai/maintenance-full.sh
 - make build
 - make test
 - make ai-verify
@@ -276,7 +276,7 @@ EOF
 copy_sample_config() {
     if [[ "$COPY_SAMPLE_CONFIG" -eq 1 ]] && [[ -f config/appsettings.sample.json ]] && [[ ! -f config/appsettings.json ]]; then
         log "Creating local config from sample"
-        cp config/appsettings.sample.json config/appsettings.json
+        bash build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json
     fi
 }
 
@@ -315,8 +315,8 @@ Repo root: $ROOT_DIR
 - dotnet_channel: $DOTNET_CHANNEL
 
 ## Suggested next commands
-- bash scripts/ai/maintenance.sh --light
-- bash scripts/ai/maintenance.sh --full
+- bash scripts/ai/maintenance-light.sh
+- bash scripts/ai/maintenance-full.sh
 - bash scripts/ai/route-maintenance.sh
 EOF
 }
@@ -372,6 +372,7 @@ main() {
         write_agents_context
     fi
 
+    run_or_warn "Install Meridian Git hooks" bash scripts/dev/install-git-hooks.sh
     write_status_file
     log "Setup complete"
     log "Environment file: .ai/env.sh"

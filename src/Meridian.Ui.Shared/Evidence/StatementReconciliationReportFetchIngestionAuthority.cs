@@ -1,5 +1,6 @@
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Ui.Shared.Services;
 
@@ -34,6 +35,39 @@ public sealed class StatementReconciliationReportFetchIngestionAuthority(
             ct);
     }
 
+    public Task<StatementAccountingScope> AuthorizeRetainedAsync(
+        StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return intakeAuthority.ResolveAccountingScopeAsync(
+            new StatementReconciliationIntakeScopeRequest(command.TenantId, command.CompanyId, command.FundAccountId,
+                command.ExternalAccountId, command.SourceInstitution, command.PeriodStart, command.PeriodEnd, command.AccountingScope)
+            { AllowClosedPeriodForRetainedWorkflow = true }, ct);
+    }
+
+    public async Task<StatementPeriodSearch> FindNextPeriodAsync(
+        StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+    {
+        // Ownership is proved against the period the schedule already holds before the next is read.
+        var current = await AuthorizeRetainedAsync(command, ct).ConfigureAwait(false);
+        return await intakeAuthority.FindNextOpenPeriodAsync(current, ct).ConfigureAwait(false);
+    }
+
+    public async Task<bool> IsPeriodClosedAsync(
+        StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+    {
+        try
+        {
+            await AuthorizeAsync(command, ct).ConfigureAwait(false);
+            return false;
+        }
+        catch (StatementReconciliationIntakeAuthorityException ex)
+            when (ex.Code == StatementReconciliationIntakeAuthority.AccountingPeriodClosedCode)
+        {
+            return true;
+        }
+    }
+
     public async Task<StatementImportCommitResultDto> IngestAsync(
         StatementFetchIngestionCommand command,
         CancellationToken ct = default)
@@ -57,6 +91,8 @@ public sealed class StatementReconciliationReportFetchIngestionAuthority(
                         command.ToleranceProfileId,
                         command.ImportedBy)
                     {
+                        TenantId = command.TenantId,
+                        CompanyId = command.CompanyId,
                         AccountingScope = accountingScope
                     },
                     command.TenantId,
@@ -66,6 +102,8 @@ public sealed class StatementReconciliationReportFetchIngestionAuthority(
 
         if (execution.Workflow.Status == StatementReconciliationReportWorkflowStatusDto.Failed)
         {
+            if (execution.Workflow.FailureReason == StatementSecurityMasterUnavailableException.Reason)
+                throw new StatementSecurityMasterUnavailableException();
             throw new InvalidOperationException(
                 execution.Workflow.FailureReason
                 ?? "Statement reconciliation report ingestion failed after retaining the scheduled document.");

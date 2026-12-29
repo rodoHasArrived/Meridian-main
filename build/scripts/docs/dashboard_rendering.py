@@ -139,14 +139,12 @@ def build_text_signal_dashboard(
         else:
             paths_ok = not missing_patterns
 
-        combined_text = _read_combined_text(matched_paths)
-        found_terms, missing_terms = _term_status(
-            combined_text,
-            [str(term) for term in check.get("terms", [])],
-            term_mode,
-        )
+        terms = [str(term) for term in check.get("terms", [])]
+        combined_text = _read_combined_text(matched_paths) if terms else ""
+        found_terms, missing_terms = _term_status(combined_text, terms, term_mode)
+        validation_error = str(check.get("validation_error", ""))
 
-        status = "pass" if paths_ok and not missing_terms else "gap"
+        status = "pass" if paths_ok and not missing_terms and not validation_error else "gap"
         score = weight if status == "pass" else 0
         passed_weight += score
 
@@ -163,10 +161,11 @@ def build_text_signal_dashboard(
                 "patterns": patterns,
                 "matched_paths": [_repo_relative(root, path) for path in matched_paths],
                 "missing_patterns": missing_patterns,
-                "terms": [str(term) for term in check.get("terms", [])],
+                "terms": terms,
                 "found_terms": found_terms,
                 "missing_terms": missing_terms,
                 "detail": str(check.get("detail", "")),
+                **({"validation_error": validation_error} if validation_error else {}),
                 "remediation": str(check.get("remediation", "")),
             }
         )
@@ -212,6 +211,8 @@ def _format_missing(check: dict[str, Any]) -> str:
         parts.append("sources: " + ", ".join(f"`{item}`" for item in check["missing_patterns"]))
     if check.get("missing_terms"):
         parts.append("terms: " + ", ".join(f"`{item}`" for item in check["missing_terms"]))
+    if check.get("validation_error"):
+        parts.append(str(check["validation_error"]))
     return "; ".join(parts) if parts else "-"
 
 

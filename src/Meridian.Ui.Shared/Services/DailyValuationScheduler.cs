@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Application.Accounting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Store;
@@ -67,6 +68,15 @@ public sealed record DailyValuationScheduleWorkItem(
         PositionSnapshotScopes ?? [];
 
     public IReadOnlyList<Guid> JournalEntryIds { get; init; } = JournalEntryIds ?? [];
+
+    private readonly IReadOnlyList<DailyValuationExclusionDto>? _exclusions;
+    private readonly IReadOnlyList<DailyValuationExcludedHoldingDto>? _excludedHoldings;
+
+    /// <summary>Configured, audited exclusions of securities that the daily mark refuses and another method values.</summary>
+    public IReadOnlyList<DailyValuationExclusionDto> Exclusions { get => _exclusions ?? []; init => _exclusions = value; }
+
+    /// <summary>What the latest run left unmarked under <see cref="Exclusions"/>.</summary>
+    public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get => _excludedHoldings ?? []; init => _excludedHoldings = value; }
 }
 
 /// <summary>Durable source of explicitly configured portfolio scopes for EOD valuation.</summary>
@@ -259,6 +269,8 @@ public sealed record DailyValuationScheduledRunResult(
     string? BatchCorrelationId = null)
 {
     public IReadOnlyList<Guid> JournalEntryIds { get; init; } = JournalEntryIds ?? [];
+
+    public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get; init; } = [];
 }
 
 public sealed record DailyValuationScheduledBatchResult(
@@ -379,7 +391,8 @@ public sealed class DailyValuationScheduledWorker
             JournalEntryIds = [],
             BatchCorrelationId = null,
             EvidenceLinks = [],
-            Blockers = []
+            Blockers = [],
+            ExcludedHoldings = []
         };
         await _portfolioSource.SaveAsync(running, ct).ConfigureAwait(false);
 
@@ -400,6 +413,11 @@ public sealed class DailyValuationScheduledWorker
 
         try
         {
+            // The host loop runs outside any request, so the ledger refuses it unless it names the
+            // schedule's tenant. A schedule without one stays refused where tenants are enforced.
+            using var authority = TenantReadPredicate.IsResolvedTenant(item.TenantId)
+                ? FundScopeTenantAuthority.Enter(item.TenantId!, $"daily-valuation:{item.ScheduleId}")
+                : null;
             var positionResolution = await _positionService
                 .ResolveConfiguredAsync(item, scheduledForUtc, ct)
                 .ConfigureAwait(false);
@@ -420,13 +438,24 @@ public sealed class DailyValuationScheduledWorker
                     ct).ConfigureAwait(false);
             }
 
+            foreach (var note in positionResolution.Notes)
+            {
+                _logger.LogWarning(
+                    "Daily valuation left a mark in place. ScheduleId={ScheduleId} Reason={Reason}",
+                    item.ScheduleId,
+                    note);
+            }
+
+            var noteSuffix = positionResolution.Notes.Count == 0
+                ? string.Empty
+                : $" Review: {string.Join(" ", positionResolution.Notes)}";
             if (positionResolution.Positions.Count == 0)
             {
                 return await CompleteAsync(
                     running,
                     nowUtc,
                     DailyValuationScheduleStateDto.NoAdjustment,
-                    "Daily valuation completed from an authoritative flat-position snapshot; no unrealized adjustment was required.",
+                    "Daily valuation completed from an authoritative flat-position snapshot; no unrealized adjustment was required." + noteSuffix,
                     journalEntryIds: [],
                     batchCorrelationId: BuildBatchCorrelationId(item, scheduledForUtc),
                     positionResolution.EvidenceLinks,
@@ -456,9 +485,11 @@ public sealed class DailyValuationScheduledWorker
                     item.EntityId,
                     item.TenantId,
                     item.CompanyId,
-                    batchCorrelationId),
+                    batchCorrelationId)
+                { Exclusions = item.Exclusions, PositionsResolvedBySchedule = true },
                 ct).ConfigureAwait(false);
             batchCorrelationId = run.BatchCorrelationId ?? batchCorrelationId;
+            var excluded = run.Valuation.ExcludedHoldings;
 
             var journalEntryIds = run.Intake.Created.Select(static draft => draft.JournalEntryId)
                 .Concat(run.Intake.Skipped.Select(static skipped => skipped.JournalEntryId))
@@ -473,7 +504,10 @@ public sealed class DailyValuationScheduledWorker
             var intakeBlockers = BuildIntakeBlockers(run.Intake);
             var blockers = markBlockers.Concat(intakeBlockers).ToArray();
 
-            if (run.Valuation.Projection is null && markBlockers.Length > 0)
+            // When every holding still owned is excluded, an unreleased mark of a sold one is listed for
+            // review but must not stop the excluded values from being confirmed.
+            if (run.Valuation.Projection is null && markBlockers.Length > 0
+                && (run.Valuation.HeldMarkRejected || excluded.Count == 0))
             {
                 return await CompleteAsync(
                     running,
@@ -484,7 +518,8 @@ public sealed class DailyValuationScheduledWorker
                     batchCorrelationId,
                     evidenceLinks,
                     blockers,
-                    ct).ConfigureAwait(false);
+                    ct,
+                    excluded).ConfigureAwait(false);
             }
 
             if (intakeBlockers.Count > 0)
@@ -498,7 +533,8 @@ public sealed class DailyValuationScheduledWorker
                     batchCorrelationId,
                     evidenceLinks,
                     blockers,
-                    ct).ConfigureAwait(false);
+                    ct,
+                    excluded).ConfigureAwait(false);
             }
 
             if (run.Valuation.Approvals.Count == 0)
@@ -507,12 +543,15 @@ public sealed class DailyValuationScheduledWorker
                     running,
                     nowUtc,
                     DailyValuationScheduleStateDto.NoAdjustment,
-                    "Daily valuation completed with trusted marks and no unrealized adjustment to draft.",
+                    (run.Valuation.Projection is null && excluded.Count > 0
+                        ? "Daily valuation marked nothing: every holding is excluded."
+                        : "Daily valuation completed with trusted marks and no unrealized adjustment to draft.") + noteSuffix,
                     journalEntryIds: [],
                     batchCorrelationId,
                     evidenceLinks,
                     blockers,
-                    ct).ConfigureAwait(false);
+                    ct,
+                    excluded).ConfigureAwait(false);
             }
 
             if (journalEntryIds.Length != run.Valuation.Approvals.Count)
@@ -539,12 +578,13 @@ public sealed class DailyValuationScheduledWorker
                 running,
                 nowUtc,
                 state,
-                summary,
+                summary + noteSuffix,
                 journalEntryIds,
                 batchCorrelationId,
                 evidenceLinks,
                 blockers,
-                ct).ConfigureAwait(false);
+                ct,
+                excluded).ConfigureAwait(false);
         }
         catch (DailyValuationPendingDraftException ex)
         {
@@ -568,9 +608,11 @@ public sealed class DailyValuationScheduledWorker
                 ex.Message,
                 retainedIds,
                 ex.PendingBatchCorrelationId ?? BuildRecoveredBatchCorrelationId(item, retainedIds),
-                item.EvidenceLinks,
+                [.. item.EvidenceLinks.Where(link => !link.EvidenceId.StartsWith(ExclusionEvidencePrefix(item), StringComparison.Ordinal)),
+                    .. BuildExclusionEvidence(item, ex.ExcludedHoldings, nowUtc)],
                 [ex.Message],
-                ct).ConfigureAwait(false);
+                ct,
+                ex.ExcludedHoldings).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -607,10 +649,14 @@ public sealed class DailyValuationScheduledWorker
         string? batchCorrelationId,
         IReadOnlyList<OperationsEvidenceLinkDto> evidenceLinks,
         IReadOnlyList<string> blockers,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<DailyValuationExcludedHoldingDto>? excludedHoldings = null)
     {
+        excludedHoldings ??= [];
+        summary = DailyValuationScheduleProjection.WithPartialCoverage(summary, excludedHoldings);
         var completed = running with
         {
+            ExcludedHoldings = excludedHoldings,
             NextRunAtUtc = AdvanceToNextRun(running.NextRunAtUtc, nowUtc),
             State = state,
             LastRunAtUtc = nowUtc,
@@ -630,7 +676,8 @@ public sealed class DailyValuationScheduledWorker
             completed.JournalEntryId,
             blockers,
             journalEntryIds,
-            batchCorrelationId);
+            batchCorrelationId)
+        { ExcludedHoldings = excludedHoldings };
     }
 
     internal static IReadOnlyList<string> BuildIntakeBlockers(AutomatedJournalDraftIntakeResult intake)
@@ -687,8 +734,20 @@ public sealed class DailyValuationScheduledWorker
                 uri,
                 "daily-valuation-scheduler",
                 capturedAtUtc)))
+            .Concat(BuildExclusionEvidence(item, run.Valuation.ExcludedHoldings, capturedAtUtc))
             .ToArray();
     }
+
+    private static string ExclusionEvidencePrefix(DailyValuationScheduleWorkItem item) => $"daily-valuation-excluded:{item.ScheduleId}:";
+
+    private static IEnumerable<OperationsEvidenceLinkDto> BuildExclusionEvidence(
+        DailyValuationScheduleWorkItem item, IReadOnlyList<DailyValuationExcludedHoldingDto> excluded, DateTimeOffset capturedAtUtc)
+        => excluded.Select((holding, index) => new OperationsEvidenceLinkDto(
+            $"{ExclusionEvidencePrefix(item)}{index + 1}",
+            $"{holding.Symbol} is valued elsewhere: {holding.Rationale}",
+            holding.EvidenceReference,
+            "daily-valuation-scheduler",
+            holding.AuthorizedAtUtc ?? capturedAtUtc));
 
     private static string BuildBatchCorrelationId(
         DailyValuationScheduleWorkItem item,
@@ -770,6 +829,10 @@ internal static class DailyValuationScheduleProjection
     private const string MissingScopeMessage =
         "No scheduled daily valuation portfolio scope is configured for this close scope.";
 
+    /// <summary>Keeps every status text of a partial batch from reading as complete coverage.</summary>
+    public static string WithPartialCoverage(string summary, IReadOnlyList<DailyValuationExcludedHoldingDto> excluded)
+        => excluded.Count == 0 ? summary : $"{summary} {DailyValuationExcludedHoldingDto.DescribePartialCoverage(excluded)}";
+
     public static DailyValuationScheduleWorkItem Normalize(DailyValuationScheduleWorkItem workItem)
     {
         ArgumentNullException.ThrowIfNull(workItem);
@@ -807,8 +870,21 @@ internal static class DailyValuationScheduleProjection
         if (normalizedScopes.Length > 0 && workItem.UseStaticPositionOverride)
             throw new ArgumentException("Choose durable position snapshots or a static override, not both.", nameof(workItem));
 
+        if (workItem.Exclusions.Any(static exclusion => exclusion.SecurityId == Guid.Empty))
+            throw new ArgumentException("A daily valuation exclusion names its security.", nameof(workItem));
+
         return workItem with
         {
+            Exclusions = workItem.Exclusions
+                .Select(static exclusion => exclusion with
+                {
+                    FinancialAccountId = NormalizeOptional(exclusion.FinancialAccountId),
+                    Rationale = RequireText(exclusion.Rationale, "Valuation exclusion rationale"),
+                    EvidenceReference = RequireText(exclusion.EvidenceReference, "Valuation exclusion evidence"),
+                    AuthorizedBy = RequireText(exclusion.AuthorizedBy, "Valuation exclusion actor")
+                })
+                .DistinctBy(static exclusion => (exclusion.SecurityId, exclusion.FinancialAccountId?.ToUpperInvariant()))
+                .ToArray(),
             ScheduleId = workItem.ScheduleId.Trim(),
             FundProfileId = workItem.FundProfileId.Trim(),
             Currency = workItem.Currency.Trim().ToUpperInvariant(),
@@ -931,7 +1007,8 @@ internal static class DailyValuationScheduleProjection
             matching.BatchCorrelationId,
             matching.EntityId,
             matching.TenantId,
-            matching.CompanyId);
+            matching.CompanyId)
+        { ExcludedHoldings = matching.ExcludedHoldings };
     }
 
     public static void EnsureOwnershipUnchanged(

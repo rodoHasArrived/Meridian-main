@@ -15,7 +15,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// Maps accounting-provider discovery, configuration, and integration operations to the shared HTTP API.
 /// </summary>
-public static class AccountingSystemEndpoints
+public static partial class AccountingSystemEndpoints
 {
     public static void MapAccountingSystemEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
@@ -443,19 +443,33 @@ public static class AccountingSystemEndpoints
             }
 
             var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-            var result = await service
-                .ReconcileLatestAsync(
-                    providerId,
-                    fundProfileId,
-                    ledgerBookId,
-                    context.RequestAborted,
-                    tenantContext.TenantId,
-                    tenantContext.CompanyId)
-                .ConfigureAwait(false);
-            return Results.Json(result, jsonOptions);
+            try
+            {
+                var result = await service
+                    .ReconcileLatestAsync(
+                        providerId,
+                        fundProfileId,
+                        ledgerBookId,
+                        context.RequestAborted,
+                        tenantContext.TenantId,
+                        tenantContext.CompanyId)
+                    .ConfigureAwait(false);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = [ex.Message] });
+            }
+            catch (InvalidOperationException ex)
+            {
+                // An unusable mapping or ledger-book basis is a state the operator can correct.
+                return Results.Conflict(new { error = ex.Message });
+            }
         })
         .WithName("GetLatestAccountingSystemReconciliation").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure)
         .Produces<AccountingSystemReconciliationSummaryDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status403Forbidden)
         .RequireFundProfileTenantScope(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure);
 
@@ -501,6 +515,7 @@ public static class AccountingSystemEndpoints
             var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             var trustedRequest = request with
             {
+                Actor = ResolveMutationActor(context, request.Actor),
                 TenantId = tenantContext.TenantId,
                 CompanyId = tenantContext.CompanyId,
                 ActionOrigin = EndpointAuthorization.ResolveTrustedActionOrigin(context, request.ActionOrigin)
@@ -509,6 +524,10 @@ public static class AccountingSystemEndpoints
             {
                 var result = await service.UpsertMappingProfileAsync(trustedRequest, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
             }
             catch (ArgumentException ex)
             {
@@ -702,6 +721,9 @@ public static class AccountingSystemEndpoints
         .Produces(StatusCodes.Status409Conflict)
         .RequireFundScopedWriteTenant()
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        MapTrialBalanceFileEndpoints(group, jsonOptions);
+        MapExternalGlReviewEndpoints(group, jsonOptions);
     }
 
     private static bool HasAccountingAccess(HttpContext context)

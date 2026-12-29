@@ -52,14 +52,14 @@ class ValidationRunnerTests(unittest.TestCase):
         self.assertIsNone(self.buildctl._edit_start(None, now))
 
     def test_bad_edit_timestamp_fails_before_evidence_or_execution(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run_passthrough") as run, redirect_stderr(io.StringIO()):
             self.assertEqual(self.buildctl.cmd_test(self._args(edit_started_at="not-a-timestamp")), 2)
             self.assertFalse((Path(temp_dir) / ".ai").exists())
         run.assert_not_called()
 
     def test_cache_states_do_not_infer_warmth_from_named_profiles_or_keys(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)):
             self.assertEqual(self.buildctl._test_cache_state(self._args(), None, "new"), "fresh-isolated")
             self.assertEqual(self.buildctl._test_cache_state(self._args(isolation_key="named"), None, "named"), "explicit-output")
             self.assertEqual(self.buildctl._test_cache_state(self._args(no_isolation=True), None, None), "shared-output")
@@ -72,7 +72,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertEqual(self.buildctl._test_cache_state(self._args(no_build=True), {"built": True}, "profile-key"), "explicit-output-reuse")
 
     def test_profile_warm_edit_to_result_tracks_failures_without_skipping_compilation(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run", return_value=subprocess.CompletedProcess([], 0, "10.0.100\n")), \
                 patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]), \
                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
@@ -104,7 +104,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertEqual([command[1] for command in commands], ["restore", "build", "test"] * 2)
 
     def test_validation_lock_blocks_second_runner(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             repo_root = Path(temp_dir)
             first = self.buildctl._acquire_validation_lock(
                 repo_root,
@@ -146,6 +146,113 @@ class ValidationRunnerTests(unittest.TestCase):
         self.assertIn("--no-restore", commands[1])
         self.assertIn("--no-build", commands[-1])
         self.assertIn("--no-restore", commands[-1])
+
+    def test_default_run_adds_a_trx_logger_and_records_observed_skips(self) -> None:
+        trx = (
+            '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>'
+            '<UnitTestResult testName="Ledger.Posts" outcome="Passed" />'
+            '<UnitTestResult testName="Ledger.Store" outcome="NotExecuted"><Output><ErrorInfo><Message>'
+            'Ledger PostgreSQL tests are skipped because Docker is unavailable. Start Docker.'
+            '</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>'
+        )
+
+        def run(command):
+            if command[1] == "test":
+                results = Path(command[command.index("--results-directory") + 1])
+                (results / "buildctl-summary.trx").write_text(trx, encoding="utf-8")
+            return 0
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            repo_root = Path(temp_dir)
+            with (
+                patch.object(self.buildctl, "REPO_ROOT", repo_root),
+                patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]),
+                patch.object(self.buildctl, "_prune_for_isolation"),
+                patch.object(self.buildctl, "_run_passthrough", side_effect=run),
+                redirect_stdout(io.StringIO()) as output,
+                redirect_stderr(io.StringIO()),
+            ):
+                exit_code = self.buildctl.cmd_test(self._args(run_id="trx-run"))
+            payload = json.loads((repo_root / ".ai/validation-runs/trx-run.json").read_text(encoding="utf-8"))
+        self.assertEqual(exit_code, 0)
+        self.assertIn("1 database-gated test(s) did not run", output.getvalue())
+        self.assertEqual(payload["testResults"]["skipped"], 1)
+        self.assertEqual(payload["testResults"]["databaseGatedSkipped"], 1)
+        self.assertEqual(payload["testResults"]["skipReasons"][0]["reason"],
+                         "Ledger PostgreSQL tests are skipped because Docker is unavailable.")
+
+        exit_code, commands, payload, _ = self._run_test(self._args(run_id="logger-run"))
+        loggers = [commands[-1][i + 1] for i, arg in enumerate(commands[-1]) if arg == "--logger"]
+        self.assertEqual(loggers, ["console;verbosity=normal", "trx;LogFileName=buildctl-summary.trx"])
+        self.assertIsNone(payload["testResults"])  # no TRX written by the stub, and that is not an error
+
+    def _run_with_trx(self, args, trx_body: str | None, *, test_exit: int = 0):
+        """Run cmd_test with a stub `dotnet test` that writes the given TRX results (None writes no file)."""
+        def run(command):
+            if command[1] == "test":
+                if trx_body is not None:
+                    results = Path(command[command.index("--results-directory") + 1])
+                    (results / "buildctl-summary.trx").write_text(
+                        '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>'
+                        f"{trx_body}</Results></TestRun>", encoding="utf-8")
+                return test_exit
+            return 0
+
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            repo_root = Path(temp_dir)
+            with (
+                patch.object(self.buildctl, "REPO_ROOT", repo_root),
+                patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]),
+                patch.object(self.buildctl, "_prune_for_isolation"),
+                patch.object(self.buildctl, "_run_passthrough", side_effect=run),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(stderr),
+            ):
+                exit_code = self.buildctl.cmd_test(args)
+            payload = json.loads(
+                (repo_root / ".ai/validation-runs" / f"{args.run_id}.json").read_text(encoding="utf-8"))
+        return exit_code, payload, stderr.getvalue()
+
+    def test_filter_matching_no_test_is_a_failed_run_not_a_pass(self) -> None:
+        # `dotnet test --filter <typo>` exits 0 and writes a TRX with no results.
+        code, payload, stderr = self._run_with_trx(
+            self._args(run_id="zero-filter", filter="FullyQualifiedName~NoSuchTests"), "")
+        self.assertEqual(code, self.buildctl.NO_TESTS_EXECUTED_EXIT_CODE)
+        self.assertNotIn(code, (0, 1, 2))  # distinct from pass, test failure and usage error
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["exitCode"], code)
+        self.assertEqual(payload["failurePhase"], "test")
+        self.assertEqual(payload["failureReason"], "no-tests-executed")
+        self.assertEqual(payload["testResults"]["total"], 0)
+        self.assertIn("FullyQualifiedName~NoSuchTests", stderr)
+        self.assertIn("matched nothing", stderr)
+
+    def test_unfiltered_run_with_zero_results_is_also_not_a_pass(self) -> None:
+        code, payload, stderr = self._run_with_trx(self._args(run_id="zero-project", filter=""), "")
+        self.assertEqual(code, self.buildctl.NO_TESTS_EXECUTED_EXIT_CODE)
+        self.assertEqual(payload["failureReason"], "no-tests-executed")
+        self.assertIn("ran zero tests", stderr)
+
+    def test_runs_with_results_or_without_a_trx_keep_their_outcome(self) -> None:
+        passed = '<UnitTestResult testName="Ledger.Posts" outcome="Passed" />'
+        skipped = '<UnitTestResult testName="Ledger.Store" outcome="NotExecuted" />'
+        cases = {
+            "one-passed": (passed, 0, 0, "passed"),
+            # An all-skipped slice did select tests; the skip summary already says it is not evidence.
+            "all-skipped": (skipped, 0, 0, "passed"),
+            # No TRX at all cannot be told apart from a logger problem, so it is left alone.
+            "no-trx": (None, 0, 0, "passed"),
+            # A real test failure keeps dotnet's exit code and is not relabelled.
+            "real-failure": ("", 1, 1, "failed"),
+        }
+        for run_id, (body, test_exit, expected_code, expected_status) in cases.items():
+            with self.subTest(run_id=run_id):
+                code, payload, _ = self._run_with_trx(
+                    self._args(run_id=run_id, filter="FullyQualifiedName~LedgerTests"), body, test_exit=test_exit)
+                self.assertEqual(code, expected_code)
+                self.assertEqual(payload["status"], expected_status)
+                self.assertIsNone(payload["failureReason"])
 
     def test_skip_restore_still_builds_once_before_test(self) -> None:
         exit_code, commands, _, _ = self._run_test(self._args(skip_restore=True, isolation_key="existing-output"))
@@ -229,7 +336,7 @@ class ValidationRunnerTests(unittest.TestCase):
             ({}, ["restore", "build", "test"]),
         )
         for options, expected_commands in scenarios:
-            with self.subTest(options=options), tempfile.TemporaryDirectory() as temp_dir:
+            with self.subTest(options=options), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
                 repo_root = Path(temp_dir)
                 for kind in ("bin", "obj"):
                     (repo_root / "artifacts" / kind / "existing-output").mkdir(parents=True)
@@ -264,7 +371,7 @@ class ValidationRunnerTests(unittest.TestCase):
         assignments = ("VSTestNoBuild=false", "/p:vstestnobuild=false", "-P:VSTESTNOBUILD=false")
         for no_build in (False, True):
             for assignment in assignments:
-                with self.subTest(no_build=no_build, assignment=assignment), tempfile.TemporaryDirectory() as temp_dir:
+                with self.subTest(no_build=no_build, assignment=assignment), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
                     stderr = io.StringIO()
                     with (
                         patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)),
@@ -334,7 +441,7 @@ class ValidationRunnerTests(unittest.TestCase):
 
     def test_queue_timing_includes_wait_and_records_interruption(self) -> None:
         for outcome in ("pass", "blocked", "interrupted", "error"):
-            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temp_dir:
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
                 root = Path(temp_dir)
                 clock = [100.0]
 
@@ -381,7 +488,7 @@ class ValidationRunnerTests(unittest.TestCase):
             commands.append(command)
             return (exit_codes or {}).get(command[1], 0)
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             repo_root = Path(temp_dir)
             with (
                 patch.object(self.buildctl, "REPO_ROOT", repo_root),
@@ -402,7 +509,7 @@ class ValidationRunnerTests(unittest.TestCase):
         self.assertEqual(len({self.buildctl._new_run_id("test") for _ in range(1000)}), 1000)
 
     def test_reports_use_unique_subdirectories_and_reject_repeated_ids(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run_passthrough", return_value=0), \
                 patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]):
             for run_id in ("first", "second"):
@@ -415,7 +522,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), evidence)
 
     def test_no_build_is_forwarded_without_restoring_or_mutating_build_outputs(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run_passthrough", return_value=0) as run, \
                 patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]):
             self.assertEqual(self.buildctl.cmd_test(self._args(no_build=True, isolation_key="existing", configuration="Debug")), 0)
@@ -424,7 +531,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertIn("--no-build", commands[-1])
 
     def test_restore_uses_same_configuration_and_normalized_properties_as_build(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run_passthrough", return_value=0) as run, \
                 patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]):
             self.assertEqual(self.buildctl.cmd_test(self._args(configuration="Debug", property=["UseAppHost=true", "/P:USEAPPHOST=false"])), 0)
@@ -434,7 +541,7 @@ class ValidationRunnerTests(unittest.TestCase):
                 self.assertEqual([arg for arg in command if "useapphost=" in arg.lower()], ["/p:useapphost=false"])
 
     def test_build_and_test_cannot_bypass_shared_output_lock(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run_passthrough") as run, \
                 patch.object(self.buildctl, "_prune_for_isolation") as prune:
             self.assertTrue(self.buildctl._acquire_validation_lock(Path(temp_dir), run_id="owner", command="owner", queue=False, timeout_seconds=0))
@@ -445,7 +552,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertEqual(self.buildctl._read_validation_lock()["runId"], "owner")
 
     def test_build_holds_lock_through_prune_restore_build_and_releases_on_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]):
             phases = []
             def checked(phase):
@@ -461,7 +568,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertIsNone(self.buildctl._read_validation_lock())
 
     def test_diagnostic_build_and_restore_commands_share_the_writer_lock(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run") as run:
             self.assertTrue(self.buildctl._acquire_validation_lock(Path(temp_dir), run_id="owner", command="owner", queue=False, timeout_seconds=0))
             self.assertEqual(self.buildctl.cmd_build_profile(self._args()), 3)
@@ -493,7 +600,7 @@ class ValidationRunnerTests(unittest.TestCase):
             run.assert_not_called()
 
     def test_fresh_run_cannot_reuse_preexisting_output_without_run_metadata(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run_passthrough") as run, \
                 patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]):
             (Path(temp_dir) / "artifacts/bin/existing").mkdir(parents=True)
@@ -502,7 +609,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertIsNone(self.buildctl._read_validation_lock())
 
     def test_profile_reuses_builds_but_fresh_validation_uses_new_outputs(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run", return_value=subprocess.CompletedProcess([], 0, "10.0.100\n")), \
                 patch.object(self.buildctl, "_run_passthrough", return_value=0) as run, \
                 patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]):
@@ -521,7 +628,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertIsNone(record["profile"])
 
     def test_profile_compatibility_failure_never_launches_dotnet_build_or_test(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir, patch.object(self.buildctl, "REPO_ROOT", Path(temp_dir)), \
                 patch.object(self.buildctl, "_run", return_value=subprocess.CompletedProcess([], 0, "10.0.100\n")), \
                 patch.object(self.buildctl, "_run_passthrough", return_value=0) as run, \
                 patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]):
@@ -533,7 +640,7 @@ class ValidationRunnerTests(unittest.TestCase):
             self.assertIsNone(self.buildctl._read_validation_lock())
 
     def test_output_lock_queues_between_processes(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             root = Path(temp_dir)
             self.assertTrue(self.buildctl._acquire_validation_lock(root, run_id="parent", command="parent", queue=False, timeout_seconds=0))
             script = "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import buildctl; root=Path(sys.argv[2]); print('ready', flush=True); ok=buildctl._acquire_validation_lock(root, run_id='child', command='child', queue=True, timeout_seconds=5); buildctl._release_validation_lock(root, 'child') if ok else None; sys.exit(0 if ok else 1)"

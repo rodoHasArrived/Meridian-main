@@ -53,11 +53,25 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
     private LedgerPeriodPnlSummaryDto? _postedPnl;
     private AccountingBasisKindDto _selectedBasis = AccountingBasisKindDto.Primary;
     private PostedLedgerBasisRow? _selectedBasisRow;
+    private const string AccountPostingsPrompt = "Select a trial-balance account to see its postings.";
+    private PostedLedgerTrialBalanceRow? _selectedTrialBalanceRow;
+    private string _accountPostingsStatusText = AccountPostingsPrompt;
 
-    public PostedLedgerViewModel(ILedgerReportsApiClient? client = null)
+    public PostedLedgerViewModel(ILedgerReportsApiClient? client = null,
+        Func<string, byte[], CancellationToken, Task<bool>>? saveJournalCsv = null)
     {
         _client = client;
+        _saveJournalCsv = saveJournalCsv ?? SaveJournalCsvAsync;
+        ExportJournalCsvCommand = new AsyncRelayCommand(ExportJournalCsvAsync, () => CanExportJournalCsv);
         ProofDrawer = new LedgerAmountProofDrawerViewModel(client);
+        // A reloaded trial balance replaces its rows, so a selection into the old rows is gone.
+        TrialBalance.CollectionChanged += (_, args) =>
+        {
+            if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+            {
+                SelectedTrialBalanceRow = null;
+            }
+        };
         OpenAmountProofCommand = new AsyncRelayCommand<PostedLedgerAmountSelection>(
             OpenAmountProofAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         RefreshCommand = new AsyncRelayCommand(
@@ -90,6 +104,91 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
 
     public ObservableCollection<PostedLedgerMetricRow> PnlMetrics { get; } = [];
 
+    /// <summary>Postings to <see cref="SelectedTrialBalanceRow"/> with the balance after each.</summary>
+    public ObservableCollection<PostedLedgerAccountPostingRow> AccountPostings { get; } = [];
+
+    /// <summary>
+    /// The trial-balance account whose postings are shown. Selecting a row loads its posting
+    /// history from the governed book; clearing the selection clears the history.
+    /// </summary>
+    public PostedLedgerTrialBalanceRow? SelectedTrialBalanceRow
+    {
+        get => _selectedTrialBalanceRow;
+        set
+        {
+            if (!SetProperty(ref _selectedTrialBalanceRow, value))
+            {
+                return;
+            }
+
+            _ = LoadAccountPostingsAsync(value, _isDisposed ? CancellationToken.None : _cts.Token);
+        }
+    }
+
+    public string AccountPostingsStatusText
+    {
+        get => _accountPostingsStatusText;
+        private set => SetProperty(ref _accountPostingsStatusText, value);
+    }
+
+    /// <summary>Loads the posting history for <paramref name="row"/>; public for deterministic tests.</summary>
+    public async Task LoadAccountPostingsAsync(PostedLedgerTrialBalanceRow? row, CancellationToken ct = default)
+    {
+        AccountPostings.Clear();
+        if (row is null || _isDisposed)
+        {
+            AccountPostingsStatusText = AccountPostingsPrompt;
+            return;
+        }
+
+        if (_client is null || SelectedPeriodId is not { } periodId)
+        {
+            AccountPostingsStatusText = "Account postings are unavailable in this session.";
+            return;
+        }
+
+        AccountPostingsStatusText = $"Loading postings to {row.AccountName}…";
+        ApiResponse<LedgerAccountRunningBalanceDto> response;
+        try
+        {
+            response = await _client
+                .GetAccountRunningBalanceAsync(periodId, row.AccountName, row.Symbol, row.FinancialAccountId, row.Dimensions, ct)
+                .ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        // A slower response for an earlier selection or period must not overwrite the current one.
+        if (!ReferenceEquals(row, _selectedTrialBalanceRow) || SelectedPeriodId != periodId)
+        {
+            return;
+        }
+
+        if (!response.Success || response.Data is null)
+        {
+            AccountPostingsStatusText = string.IsNullOrWhiteSpace(response.ErrorMessage)
+                ? $"Postings to {row.AccountName} could not be loaded."
+                : response.ErrorMessage;
+            return;
+        }
+
+        foreach (var point in response.Data.Points)
+        {
+            AccountPostings.Add(new PostedLedgerAccountPostingRow(
+                point.Timestamp.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                point.Description,
+                point.Debit == 0m ? string.Empty : PostedLedgerProjection.FormatAmount(point.Debit, BaseCurrency),
+                point.Credit == 0m ? string.Empty : PostedLedgerProjection.FormatAmount(point.Credit, BaseCurrency),
+                PostedLedgerProjection.FormatAmount(point.Balance, BaseCurrency)));
+        }
+
+        AccountPostingsStatusText = AccountPostings.Count == 0
+            ? $"No postings to {row.AccountName} in the selected period."
+            : $"{row.AccountName} · {AccountPostings.Count} postings · ending balance {PostedLedgerProjection.FormatAmount(response.Data.EndingBalance, BaseCurrency)}";
+    }
+
     public bool IsRefreshing
     {
         get => _isRefreshing;
@@ -105,7 +204,7 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
     public Guid? SelectedPeriodId
     {
         get => _selectedPeriodId;
-        private set => SetProperty(ref _selectedPeriodId, value);
+        private set { if (SetProperty(ref _selectedPeriodId, value)) ResetJournalCsvExport(); }
     }
 
     public string SelectedPeriodLabel
@@ -117,7 +216,7 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
     public Guid? SelectedBookId
     {
         get => _selectedBookId;
-        private set => SetProperty(ref _selectedBookId, value);
+        private set { if (SetProperty(ref _selectedBookId, value)) ResetJournalCsvExport(); }
     }
 
     /// <summary>
@@ -266,6 +365,7 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
             if (SetProperty(ref _periodsErrorText, value))
             {
                 OnPropertyChanged(nameof(HasPeriodsError));
+                OnPropertyChanged(nameof(HasLoadError));
             }
         }
     }
@@ -280,6 +380,7 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
             if (SetProperty(ref _trialBalanceErrorText, value))
             {
                 OnPropertyChanged(nameof(HasTrialBalanceError));
+                OnPropertyChanged(nameof(HasLoadError));
             }
         }
     }
@@ -294,11 +395,15 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
             if (SetProperty(ref _pnlErrorText, value))
             {
                 OnPropertyChanged(nameof(HasPnlError));
+                OnPropertyChanged(nameof(HasLoadError));
             }
         }
     }
 
     public bool HasPnlError => !string.IsNullOrEmpty(PnlErrorText);
+
+    /// <summary>True when any posted-ledger section failed to load; gates the page's Retry action.</summary>
+    public bool HasLoadError => HasPeriodsError || HasTrialBalanceError || HasPnlError;
 
     /// <summary>Loads once, when the page is first shown.</summary>
     public void Activate()
@@ -331,6 +436,7 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
         }
 
         var previous = _cts;
+        ResetJournalCsvExport();
         _periodRevision++;
         _bookRevision++;
         _loadRevision++;
@@ -806,7 +912,8 @@ public sealed partial class PostedLedgerViewModel : BindableBase, IDisposable
                 PostedLedgerProjection.FormatAmount(line.Balance, BaseCurrency),
                 line.EntryCount,
                 line.FinancialAccountId,
-                PostedLedgerProjection.DescribeDimensionScope(line)));
+                PostedLedgerProjection.DescribeDimensionScope(line),
+                line.Dimensions));
         }
 
         IsOutOfBalance = PostedLedgerProjection.IsOutOfBalance(lines);
@@ -972,10 +1079,19 @@ public sealed record PostedLedgerTrialBalanceRow(
     string BalanceLabel,
     int EntryCount,
     string? FinancialAccountId = null,
-    string ScopeLabel = "")
+    string ScopeLabel = "",
+    LedgerDimensionSetDto? Dimensions = null)
 {
     /// <summary>Whether this row has a dimensional scope worth showing beside the account.</summary>
     public bool HasScope => !string.IsNullOrEmpty(ScopeLabel);
 }
 
 public sealed record PostedLedgerMetricRow(string Label, string Value);
+
+/// <summary>One posting to the selected trial-balance account with the balance after it.</summary>
+public sealed record PostedLedgerAccountPostingRow(
+    string PostedLabel,
+    string Description,
+    string DebitLabel,
+    string CreditLabel,
+    string BalanceLabel);

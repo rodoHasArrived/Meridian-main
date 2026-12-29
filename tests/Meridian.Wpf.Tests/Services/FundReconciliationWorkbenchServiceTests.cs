@@ -13,7 +13,7 @@ using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.Tests.Support;
@@ -107,9 +107,168 @@ public sealed class FundReconciliationWorkbenchServiceTests
         snapshot.KnownRunCount.Should().Be(1);
         snapshot.MissingRunCount.Should().Be(0);
         snapshot.UnavailableRunCount.Should().Be(1);
+        snapshot.Summary.ComparableBreakAmountTotal.Should().BeNull();
+        snapshot.Summary.BreakAmountUnavailableReason.Should().NotBeNullOrWhiteSpace();
         snapshot.BreakQueueReadAvailable.Should().BeFalse();
         snapshot.CalibrationReadAvailable.Should().BeFalse();
         snapshot.InReviewBreakCount.Should().Be(0);
+        snapshot.CaseTaxonomy.Should().BeNull("resolve codes are not invented when the server is unreachable");
+    }
+
+    // reconciliation-001: the desktop sends the case version the operator reviewed, so the server runs
+    // its guarded casework checks; resolve carries the governed codes and evidence, dismiss carries
+    // neither and needs no independent approval.
+    [Fact]
+    public async Task ResolveAndDismiss_SendTheReviewedVersion_AndOnlyResolveCarriesTheGovernedDecision()
+    {
+        var start = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        ReconciliationBreakQueueItem Break(string breakId, long version)
+            => new(breakId, "run-fund-ops", "Statement", ReconciliationBreakCategory.CashMismatch,
+                ReconciliationBreakQueueStatus.InReview, 10m, "Cash variance", "ops-1", start, start, Version: version)
+            { FundProfileId = "alpha-fund" };
+        var apiClient = new FakeWorkstationReconciliationApiClient([Break("break-resolve", 7), Break("break-dismiss", 4)]);
+        var context = await CreateContextAsync(apiClient);
+
+        var snapshot = await context.Service.GetSnapshotAsync("alpha-fund");
+        snapshot.CaseTaxonomy.Should().BeSameAs(FakeWorkstationReconciliationApiClient.DefaultCaseTaxonomy);
+        var toResolve = snapshot.BreakQueueItems.Single(row => row.BreakId == "break-resolve");
+        var toDismiss = snapshot.BreakQueueItems.Single(row => row.BreakId == "break-dismiss");
+        toResolve.Version.Should().Be(7);
+        toDismiss.Version.Should().Be(4);
+
+        (await context.Service.ResolveAsync(toResolve, "ops-1", "Bank fee booked.",
+            new FundReconciliationResolutionDecision("BrokerCashTiming", "LedgerAdjusted", " journal:JE-1042 "))).Success.Should().BeTrue();
+        (await context.Service.DismissAsync(toDismiss, "ops-1", "Duplicate statement line.")).Success.Should().BeTrue();
+
+        apiClient.ResolveRequests.Should().HaveCount(2);
+        var resolve = apiClient.ResolveRequests[0];
+        resolve.Status.Should().Be(ReconciliationBreakQueueStatus.Resolved);
+        resolve.ExpectedVersion.Should().Be(7);
+        resolve.RootCauseCode.Should().Be("BrokerCashTiming");
+        resolve.ResolutionCode.Should().Be("LedgerAdjusted");
+        resolve.ResolutionNote.Should().Be("Bank fee booked. Evidence: journal:JE-1042");
+        resolve.OperatorRationale.Should().Be("Bank fee booked.");
+
+        var dismiss = apiClient.ResolveRequests[1];
+        dismiss.Status.Should().Be(ReconciliationBreakQueueStatus.Dismissed);
+        dismiss.ExpectedVersion.Should().Be(4);
+        dismiss.RootCauseCode.Should().BeNull("the server records DismissedFalsePositive for a dismissal");
+        dismiss.ResolutionCode.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Casework_actions_post_to_their_governed_route_with_the_reviewed_version_and_human_origin()
+    {
+        var start = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        var item = new ReconciliationBreakQueueItem("break-waive", "run-fund-ops", "Statement",
+            ReconciliationBreakCategory.CashMismatch, ReconciliationBreakQueueStatus.InReview, 10m,
+            "Cash variance", "ops-1", start, start, Version: 5)
+        {
+            FundProfileId = "alpha-fund",
+            LifecycleState = ReconciliationCaseLifecycleState.Investigating
+        };
+        var apiClient = new FakeWorkstationReconciliationApiClient([item]);
+        var context = await CreateContextAsync(apiClient);
+        var row = (await context.Service.GetSnapshotAsync("alpha-fund")).BreakQueueItems.Single();
+        row.LifecycleState.Should().Be(ReconciliationCaseLifecycleState.Investigating);
+
+        var result = await context.Service.ApplyCaseworkAsync(row, new FundReconciliationCaseworkRequest(
+            FundReconciliationCaseworkAction.Waive,
+            " ops-1 ",
+            Reason: " Below materiality. ",
+            EvidenceReference: " evidence:memo-7 ",
+            ApprovalActor: " controller-2 ",
+            ApprovalReference: " APPROVAL-9 "));
+
+        result.Success.Should().BeTrue();
+        var (route, command) = apiClient.CaseworkRequests.Single();
+        route.Should().Be(Meridian.Contracts.Api.UiApiRoutes.ReconciliationBreakWaive);
+        command.Action.Should().Be(ReconciliationCaseworkAction.Waive);
+        command.ExpectedVersion.Should().Be(5);
+        command.ActionOrigin.Should().Be(OperationsActionOriginDto.HumanOperator);
+        command.Actor.Should().Be("ops-1");
+        command.Reason.Should().Be("Below materiality.");
+        command.EvidenceLinks.Should().Equal("evidence:memo-7");
+        command.ApprovalActor.Should().Be("controller-2");
+        command.ApprovalReference.Should().Be("APPROVAL-9");
+        command.CommandId.Should().NotBeNullOrWhiteSpace();
+        command.Source.Should().Be("wpf-workstation");
+    }
+
+    [Theory]
+    [InlineData(FundReconciliationCaseworkAction.Assign, ReconciliationCaseworkAction.Assign, "/assign")]
+    [InlineData(FundReconciliationCaseworkAction.Supersede, ReconciliationCaseworkAction.Supersede, "/supersede")]
+    [InlineData(FundReconciliationCaseworkAction.SignOff, ReconciliationCaseworkAction.SignOff, "/sign-off")]
+    [InlineData(FundReconciliationCaseworkAction.Reopen, ReconciliationCaseworkAction.Reopen, "/reopen")]
+    public void Casework_command_maps_each_action_to_its_route(
+        FundReconciliationCaseworkAction action, ReconciliationCaseworkAction expected, string routeSuffix)
+    {
+        var row = new FundReconciliationBreakQueueRow("break-1", "run-1", "Strategy", "Break 1",
+            ReconciliationBreakQueueStatus.Open, "Open", "", "Cash", 1m, "1.00", "reason", "ops-1",
+            DateTimeOffset.UnixEpoch, "", DateTimeOffset.UnixEpoch, "") { Version = 3 };
+
+        var (route, command) = FundReconciliationWorkbenchService.BuildCaseworkCommand(row,
+            new FundReconciliationCaseworkRequest(action, "ops-1", Reason: "   ", Assignee: "ops-2",
+                SupersedingBreakId: "break-2", Privileged: true));
+
+        route.Should().EndWith(routeSuffix);
+        command.Action.Should().Be(expected);
+        command.ExpectedVersion.Should().Be(3);
+        command.Reason.Should().BeNull("a blank reason is not sent as a reason");
+        command.EvidenceLinks.Should().BeNull();
+        command.Assignee.Should().Be("ops-2");
+        command.SupersedingBreakId.Should().Be("break-2");
+        command.Privileged.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Audit_history_is_listed_newest_first_with_lifecycle_moves_and_actor()
+    {
+        var start = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        var item = new ReconciliationBreakQueueItem("break-audit", "run-fund-ops", "Statement",
+            ReconciliationBreakCategory.CashMismatch, ReconciliationBreakQueueStatus.Resolved, 10m,
+            "Cash variance", "ops-1", start, start) { FundProfileId = "alpha-fund" };
+        var apiClient = new FakeWorkstationReconciliationApiClient([item]);
+        apiClient.AuditHistory["break-audit"] =
+        [
+            new ReconciliationBreakQueueAuditEvent("e1", "break-audit", "Detected", null, ReconciliationBreakQueueStatus.Open,
+                null, ReconciliationCaseLifecycleState.Open, start, null, null, null, null),
+            new ReconciliationBreakQueueAuditEvent("e2", "break-audit", "Waived", ReconciliationBreakQueueStatus.Open,
+                ReconciliationBreakQueueStatus.Resolved, ReconciliationCaseLifecycleState.Open, ReconciliationCaseLifecycleState.Resolved,
+                start.AddHours(2), null, null, "ops-1", " Below materiality. ", Actor: "ops-1")
+        ];
+        var context = await CreateContextAsync(apiClient);
+        var row = (await context.Service.GetSnapshotAsync("alpha-fund")).BreakQueueItems.Single();
+
+        var rows = await context.Service.GetAuditHistoryAsync(row);
+
+        rows.Should().HaveCount(2);
+        rows[0].LifecycleText.Should().Be("Open -> Resolved");
+        rows[0].ActorText.Should().Be("ops-1");
+        rows[0].NoteText.Should().Be("Below materiality.");
+        rows[1].LifecycleText.Should().Be("Open");
+        rows[1].ActorText.Should().Be("system");
+
+        var missing = await context.Service.GetAuditHistoryAsync(row with { BreakId = "break-unknown" });
+        missing.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Dismiss_FromAStaleView_IsRefusedAsAVersionConflict()
+    {
+        var start = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        var item = new ReconciliationBreakQueueItem("break-stale", "run-fund-ops", "Statement",
+            ReconciliationBreakCategory.CashMismatch, ReconciliationBreakQueueStatus.InReview, 10m,
+            "Cash variance", "ops-1", start, start, Version: 3) { FundProfileId = "alpha-fund" };
+        var apiClient = new FakeWorkstationReconciliationApiClient([item]);
+        var context = await CreateContextAsync(apiClient);
+        var row = (await context.Service.GetSnapshotAsync("alpha-fund")).BreakQueueItems.Single();
+        var staleRow = row with { Version = 2 };
+
+        var result = await context.Service.DismissAsync(staleRow, "ops-1", "Duplicate statement line.");
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("version conflict");
     }
 
     [Fact]
@@ -143,6 +302,8 @@ public sealed class FundReconciliationWorkbenchServiceTests
         snapshot.KnownRunCount.Should().Be(2);
         snapshot.MissingRunCount.Should().Be(0);
         snapshot.UnavailableRunCount.Should().Be(1);
+        snapshot.Summary.ComparableBreakAmountTotal.Should().BeNull();
+        snapshot.Summary.BreakAmountUnavailableReason.Should().NotBeNullOrWhiteSpace();
     }
 
     [Fact]
@@ -435,6 +596,107 @@ public sealed class FundReconciliationWorkbenchServiceTests
         return new WorkbenchContext(service, fundAccountService, accountId);
     }
 
+    [Fact]
+    public void StrategyMeasures_PreserveQuantityBasisUnitsToleranceAndUnavailableEvidence()
+    {
+        var item = BuildStrategyDetail("run-typed").Breaks[0] with
+        {
+            Measures =
+            [
+                new(ReconciliationBreakMeasureKindDto.Quantity, 12.5m, 10m, -2.5m, 0.0001m, "shares"),
+                new(ReconciliationBreakMeasureKindDto.CostBasis, 1250m, null, null, 0.01m, "USD",
+                    "Canonical lot basis was not retained.")
+            ]
+        };
+
+        var rows = FundReconciliationWorkbenchService.MapStrategyBreakMeasures(item, "EUR", highlighted: true);
+
+        rows.Should().HaveCount(2);
+        rows[0].CheckLabel.Should().EndWith("Quantity");
+        rows[0].ExpectedAmountText.Should().Be("12.5 shares");
+        rows[0].VarianceText.Should().Be("-2.5 shares");
+        rows[0].ToleranceText.Should().Be("0.0001 shares");
+        rows[0].IsHighlighted.Should().BeTrue();
+        rows[1].CheckLabel.Should().EndWith("Cost basis");
+        rows[1].ExpectedAmountText.Should().Be("1250 USD");
+        rows[1].ActualAmountText.Should().Be("Unavailable");
+        rows[1].VarianceText.Should().Be("Unavailable");
+        rows[1].Reason.Should().Contain("Canonical lot basis was not retained.");
+        rows[1].ExpectedAsOfText.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void StrategyMatchedMeasures_KeepNativeUnitsAndTolerance()
+    {
+        var item = BuildStrategyDetail("run-typed").Matches[0] with
+        {
+            Measures = [new(ReconciliationBreakMeasureKindDto.Quantity, 12.5m, 12.5m, 0m, 0.0001m, "Shares (multiplier 1)")]
+        };
+
+        var row = FundReconciliationWorkbenchService.MapStrategyMatchMeasures(item, "USD").Single();
+
+        row.StatusLabel.Should().Be("Matched");
+        row.CheckLabel.Should().EndWith("Quantity");
+        row.ExpectedAmountText.Should().Be("12.5 Shares (multiplier 1)");
+        row.ActualAmountText.Should().Be("12.5 Shares (multiplier 1)");
+        row.ToleranceText.Should().Be("0.0001 Shares (multiplier 1)");
+        row.ExpectedAmountText.Should().NotContain("USD");
+    }
+
+    [Fact]
+    public void QueueVariance_UsesRetainedNativeUnitAndSuppressesIncomparableResidual()
+    {
+        var item = new ReconciliationBreakQueueItem("typed", "run", "Strategy",
+            ReconciliationBreakCategory.AmountMismatch, ReconciliationBreakQueueStatus.Open,
+            999m, "Review native units.", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            Measures: [new(ReconciliationBreakMeasureKindDto.Quantity, 10m, 12.5m, 2.5m, 0.0001m, "Shares")]);
+
+        FundReconciliationWorkbenchService.FormatQueueVariance(item).Should().Be("2.5 Shares");
+        item = item with { Measures = [item.Measures![0] with { UnavailableReason = "Native units disagree." }] };
+        FundReconciliationWorkbenchService.FormatQueueVariance(item).Should().Be("Unavailable");
+    }
+
+    [Fact]
+    public async Task StrategySummary_WithQuantityBreak_DoesNotReportAScalarCurrencyTotal()
+    {
+        var detail = BuildStrategyDetail("run-fund-ops");
+        detail = detail with { Breaks = [detail.Breaks[0] with
+        {
+            Measures = [new(ReconciliationBreakMeasureKindDto.Quantity, 10m, 12.5m, 2.5m, 0.0001m, "Shares")]
+        }] };
+        var context = await CreateContextAsync(new FakeWorkstationReconciliationApiClient(runDetails: [detail]));
+
+        var snapshot = await context.Service.GetSnapshotAsync("alpha-fund");
+
+        snapshot.Summary.ComparableBreakAmountTotal.Should().BeNull();
+        snapshot.Summary.BreakAmountCurrency.Should().BeNull();
+        snapshot.Summary.BreakAmountUnavailableReason.Should().NotBeNullOrWhiteSpace();
+        snapshot.RunRows.Should().ContainSingle(row => row.BreakAmountText == "Unavailable");
+        var expanded = await context.Service.GetRunDetailAsync(snapshot.RunRows.Single(), "USD");
+        expanded!.BreakAmountDisplayOverride.Should().Be("Unavailable");
+    }
+
+    [Fact]
+    public void MonetarySummary_RequiresRetainedCurrencyAndKeepsEmptyPopulationDistinct()
+    {
+        FundReconciliationWorkbenchService.FormatMonetaryTotal(100m, null, null).Should().Be("Unavailable");
+        FundReconciliationWorkbenchService.FormatMonetaryTotal(null, null, "Currencies disagree.").Should().Be("Unavailable");
+        FundReconciliationWorkbenchService.FormatMonetaryTotal(0m, null, null).Should().Be("No monetary breaks");
+        FundReconciliationWorkbenchService.FormatMonetaryTotal(100m, "EUR", null).Should().Contain("EUR");
+    }
+
+    [Fact]
+    public void WorkspaceQueue_DoesNotPresentQuantityOrUnknownScalarAsMoneyAtRisk()
+    {
+        var summary = new ReconciliationSummary(1, 1, 999m, []);
+        var item = AccountingWorkspacePresentationService.BuildReconciliationQueue(summary, null)[0];
+        item.Detail.Should().Contain("monetary total is unavailable");
+        item.Detail.Should().NotContain("999").And.NotContain("at risk");
+        summary = summary with { ComparableBreakAmountTotal = 50m, BreakAmountCurrency = "EUR" };
+        item = AccountingWorkspacePresentationService.BuildReconciliationQueue(summary, null)[0];
+        item.Detail.Should().Contain("EUR").And.Contain("50");
+    }
+
     private static Guid ToFundId(string fundProfileId)
         => new(MD5.HashData(Encoding.UTF8.GetBytes(fundProfileId.Trim())));
 
@@ -621,13 +883,13 @@ public sealed class FundReconciliationWorkbenchServiceTests
         ]);
         PostBalancedEntry(ledger, new DateTimeOffset(2026, 3, 21, 16, 10, 0, 0, TimeSpan.Zero), "Buy AAPL",
         [
-            (LedgerAccounts.Securities("AAPL"), 400m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL")), 400m, 0m),
             (LedgerAccounts.Cash, 0m, 400m)
         ]);
         PostBalancedEntry(ledger, new DateTimeOffset(2026, 3, 21, 16, 20, 0, 0, TimeSpan.Zero), "Open TSLA short",
         [
             (LedgerAccounts.Cash, 150m, 0m),
-            (LedgerAccounts.ShortSecuritiesPayable("TSLA"), 0m, 150m)
+            (LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("TSLA")), 0m, 150m)
         ]);
         return ledger;
     }
@@ -711,6 +973,19 @@ public sealed class FundReconciliationWorkbenchServiceTests
             ResolveReconciliationBreakRequest request,
             CancellationToken ct = default)
             => Task.FromException<WorkstationReconciliationActionResult>(new InvalidOperationException("Workstation API is offline."));
+
+        public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
+            => Task.FromException<ReconciliationTaxonomySnapshot?>(new InvalidOperationException("Workstation API is offline."));
+
+        public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+            string breakId,
+            string routeTemplate,
+            ReconciliationCaseworkCommand command,
+            CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Meridian.Strategies.Services.ReconciliationBreakQueueAuditEvent>?> GetAuditHistoryAsync(string breakId, CancellationToken ct = default)
+            => throw new NotSupportedException();
     }
 
     private sealed record WorkbenchContext(

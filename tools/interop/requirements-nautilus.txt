@@ -1,0 +1,4 @@
+# Optional: NautilusTrader for Meridian's isolated engine worker (tools/interop/nautilus_worker.py).
+# LGPL-3.0-or-later. Installed by the operator into their own Python; Meridian does not ship it.
+# Keep in step with NautilusWorkerOptions.SupportedEngineVersion.
+nautilus_trader==1.231.0

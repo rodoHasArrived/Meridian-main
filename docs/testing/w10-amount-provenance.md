@@ -1,7 +1,8 @@
 # W10-PROV-001 posted and generated amount workflows
 
 **Status:** posted-line and generated trial-balance slices implemented; validation recorded below
-**Reviewed:** 2026-10-07 (UTC)
+**Owner:** core-team
+**Reviewed:** 2026-10-07
 
 Browser Accounting Ledger Explorer and WPF Posted Ledger now select an individual posted debit or
 credit amount. Both request the same `ledger-amount` subject packet and display the same retained
@@ -185,7 +186,13 @@ refreshed outputs is recorded on the PR; local PostgreSQL verification is not cl
 | `tests/Meridian.Tests/Ui/LedgerAmountProvenanceServiceTests.cs` | Stable legacy amount bindings, exact reconciliation identities, foreign scopes, preserved blocking severity, and review-required unverified source content. |
 | `tests/Meridian.Tests/Ui/LedgerAmountProvenanceEndpointTests.cs` | Compatibility endpoint permission and scope behavior, including rejection of historical label lookup. |
 | `tests/Meridian.Tests/Ui/EvidenceWorkflowFabricTests.cs` | The targeted subject-aware metadata fact verifies exact route permissions and retained tenant/company scope. |
-| `tests/Meridian.Wpf.Tests/ViewModels/LedgerAmountProofInteractionTests.cs` | Shared packet consumption, selection and scope changes, late-response suppression, missing/foreign/ambiguous evidence, and guarded manifest subject/digest checks. |
+| `tests/Meridian.Wpf.Tests/ViewModels/LedgerAmountProofInteractionTests.cs` | Shared passport reads for server-issued references (unsupported version, disagreeing verdict, changed identity and failed reads stay blocked without discarding packet evidence), shared packet consumption, selection and scope changes, late-response suppression, missing/foreign/ambiguous evidence, and guarded manifest subject/digest checks. |
+| `tests/Meridian.Tests/Ui/AmountPassportContractTests.cs` | Number Passport v1 defaults (schema version 1, verdict Unknown rather than Ready, empty control links) and serialization through the source-generated `NumberPassportJsonContext` in the endpoint options. |
+| `tests/Meridian.Tests/Ui/TrialBalanceAmountProvenanceTests.cs` | Trial-balance passports use a server-derived identity (population sequence, timestamp and basis), are never Ready without verified contributors, disclose preparer decisions as accounting decisions, and reject a changed revision as a scope mismatch. |
+| `src/Meridian.Ui/dashboard/src/components/meridian/amount-passport.test.tsx` | The browser rejects an unsupported passport version or a verdict that disagrees with the lifecycle, and shows accounting decisions and reconciliation links (or that none are linked). |
+| `tests/Meridian.Tests/Ui/LedgerReportingAuthoritativeSourceTests.StatementControls.cs` | Passport Change comes only from the retained comparative row in the same certified population (prior value, exact delta, close-snapshot hash, followable prior identity); no comparison period means no Change; Partners' Capital rows name their investor; API-only row fields are never retained. |
+| `tests/Meridian.Tests/Ui/CapitalAccountCertifiedAmountResolverTests.cs` | Capital-account passports come from the newest released certified run for the fund and book; drafts, failed runs, other funds or books and runs without a retained population are ignored; two released runs at the same cutoff yield nothing. |
+| `src/Meridian.Ui/dashboard/src/screens/accounting-screen.capital-account-workbench-panel.test.tsx` | Certified capital figures open passports in statement order; comparative and restricted rows are hidden; investors without a certified run show "No certified capital statement". |
 | `tests/Meridian.Wpf.Tests/ViewModels/PostedLedgerBasisArrivalTests.cs` | Journal/summary arrival orders, GAAP-only open periods without a summary, basis union and selection preservation, scope resets, and invalidation of loaded or pending proof before row replacement. |
 
 ## Operator acceptance path

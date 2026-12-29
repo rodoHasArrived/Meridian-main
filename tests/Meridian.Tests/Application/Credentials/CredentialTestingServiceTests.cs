@@ -3,8 +3,7 @@ using FluentAssertions;
 using Meridian.Core.Config;
 using Meridian.Application.Config.Credentials;
 using Meridian.DataIntegration.Credentials;
-using Moq;
-using Moq.Protected;
+using Meridian.Tests.TestHelpers;
 using Xunit;
 
 namespace Meridian.Tests.Credentials;
@@ -240,8 +239,10 @@ public class CredentialTestingServiceTests : IAsyncLifetime
 public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
 {
     private readonly string _testDataRoot;
-    private readonly Mock<HttpMessageHandler> _mockHandler;
     private readonly HttpClient _httpClient;
+    // Each test sets the response; a request it does not match gets no response, which
+    // HttpClient reports as an error.
+    private Func<HttpRequestMessage, HttpResponseMessage> _respond = _ => null!;
     private CredentialTestingService? _service;
 
     public CredentialTestingServiceWithMockedHttpTests()
@@ -249,8 +250,7 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
         _testDataRoot = Path.Combine(Path.GetTempPath(), "mdc_test_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_testDataRoot);
 
-        _mockHandler = new Mock<HttpMessageHandler>();
-        _httpClient = new HttpClient(_mockHandler.Object) { Timeout = TimeSpan.FromSeconds(30) };
+        _httpClient = new HttpClient(new StubHttpMessageHandler(request => _respond(request))) { Timeout = TimeSpan.FromSeconds(30) };
     }
 
     public Task InitializeAsync()
@@ -279,15 +279,11 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
     public async Task TestAlpacaCredentials_ValidCredentials_ReturnsValid()
     {
         // Arrange
-        _mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.Is<HttpRequestMessage>(r => r.RequestUri!.Host.Contains("alpaca")),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{\"status\": \"ACTIVE\"}")
-            });
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"status\": \"ACTIVE\"}")
+        };
+        _respond = r => r.RequestUri!.Host.Contains("alpaca") ? response : null!;
 
         // Act
         var result = await _service!.TestCredentialAsync("Alpaca", "valid_key", "valid_secret");
@@ -301,12 +297,8 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
     public async Task TestAlpacaCredentials_InvalidCredentials_ReturnsInvalid()
     {
         // Arrange
-        _mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.Is<HttpRequestMessage>(r => r.RequestUri!.Host.Contains("alpaca")),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        _respond = r => r.RequestUri!.Host.Contains("alpaca") ? response : null!;
 
         // Act
         var result = await _service!.TestCredentialAsync("Alpaca", "invalid_key", "invalid_secret");
@@ -319,15 +311,11 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
     public async Task TestPolygonCredentials_ValidCredentials_ReturnsValid()
     {
         // Arrange
-        _mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.Is<HttpRequestMessage>(r => r.RequestUri!.Host.Contains("polygon")),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{\"results\": []}")
-            });
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"results\": []}")
+        };
+        _respond = r => r.RequestUri!.Host.Contains("polygon") ? response : null!;
 
         // Act
         var result = await _service!.TestCredentialAsync("Polygon", "valid_key");
@@ -340,15 +328,11 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
     public async Task TestTiingoCredentials_ValidCredentials_ReturnsValid()
     {
         // Arrange
-        _mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.Is<HttpRequestMessage>(r => r.RequestUri!.Host.Contains("tiingo")),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{\"message\": \"OK\"}")
-            });
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"message\": \"OK\"}")
+        };
+        _respond = r => r.RequestUri!.Host.Contains("tiingo") ? response : null!;
 
         // Act
         var result = await _service!.TestCredentialAsync("Tiingo", "valid_token");
@@ -361,12 +345,7 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
     public async Task TestCredential_NetworkError_ReturnsTestFailed()
     {
         // Arrange
-        _mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ThrowsAsync(new HttpRequestException("Network error"));
+        _respond = _ => throw new HttpRequestException("Network error");
 
         // Act
         var result = await _service!.TestCredentialAsync("Polygon", "key");
@@ -380,12 +359,7 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
     public async Task TestCredential_Timeout_ReturnsTestFailed()
     {
         // Arrange
-        _mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ThrowsAsync(new TaskCanceledException("Request timed out"));
+        _respond = _ => throw new TaskCanceledException("Request timed out");
 
         // Act
         var result = await _service!.TestCredentialAsync("Polygon", "key");

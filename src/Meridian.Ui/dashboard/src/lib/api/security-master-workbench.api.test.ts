@@ -1,8 +1,10 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/lib/api-errors";
+import { ApiError, ApiResponseFormatError } from "@/lib/api-errors";
 import {
   approveSecurityMasterRevision,
   classifyWorkbenchWriteError,
+  proposeHistoricalIdentifierWindow,
   publishSecurityMasterRevision,
   resolveSourceConflict,
   submitSecurityMasterRevision,
@@ -16,8 +18,13 @@ describe("Security Master workbench API client", () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}), text: async () => "{}" });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}), text: async () => "{}" });
     vi.stubGlobal("fetch", fetchMock);
+  });
+
+  it.each([202, 206])("does not treat HTTP %i as a completed publication", async (status) => {
+    fetchMock.mockResolvedValueOnce(Response.json({ securityId: SECURITY_ID, revisionId: "r-1", newVersion: 2 }, { status }));
+    await expect(publishSecurityMasterRevision(SECURITY_ID, { revisionId: "r-1" })).rejects.toBeInstanceOf(ApiResponseFormatError);
   });
 
   it("routes each governed-write through the shared POST helper at the securityId-scoped path", async () => {
@@ -69,6 +76,26 @@ describe("Security Master workbench API client", () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(body).not.toHaveProperty("actor");
     expect(body.fieldPath).toBe("EconomicDefinition.Coupon");
+  });
+
+  it("posts a historical identifier window to its securityId-scoped route without an actor", async () => {
+    await proposeHistoricalIdentifierWindow(SECURITY_ID, {
+      expectedVersion: 3,
+      kind: "Ticker",
+      value: "FB",
+      validFrom: "2012-05-18T00:00:00Z",
+      validTo: "2022-06-09T00:00:00Z",
+      evidenceReference: "evidence-vault://security-master/meta-ticker-change",
+      justification: "Listed as FB until the 2022 ticker change."
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/security-master/${SECURITY_ID}/workbench/historical-identifier-window`,
+      expect.objectContaining({ method: "POST" })
+    );
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body).not.toHaveProperty("actor");
+    expect(body).toMatchObject({ kind: "Ticker", value: "FB", validFrom: "2012-05-18T00:00:00Z" });
   });
 });
 

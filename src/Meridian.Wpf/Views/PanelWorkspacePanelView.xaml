@@ -1,0 +1,141 @@
+<UserControl x:Class="Meridian.Wpf.Views.PanelWorkspacePanelView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:Meridian.Wpf.Converters"
+             xmlns:workstation="clr-namespace:Meridian.Wpf.Workstation.Controls"
+             Focusable="True"
+             IsTabStop="False"
+             FocusVisualStyle="{x:Null}"
+             AutomationProperties.Name="{Binding Title}"
+             AutomationProperties.HelpText="{Binding LinkText}">
+    <UserControl.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+        <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />
+    </UserControl.Resources>
+    <Border Background="{StaticResource ConsoleBackgroundLightBrush}" BorderThickness="2">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="{StaticResource ConsoleBorderFocusBrush}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="8,4,4,4">
+                <Button x:Name="MenuButton" DockPanel.Dock="Right" Content="Options" Padding="8,3" FontSize="11"
+                        Style="{StaticResource SubtleButtonStyle}" Click="OnMenuClick" />
+                <Button DockPanel.Dock="Right" Content="{Binding MaximizeLabel}" Padding="8,3" FontSize="11"
+                        ToolTip="Alt+Shift+M" Style="{StaticResource SubtleButtonStyle}" Command="{Binding ToggleMaximizedCommand}" />
+                <TextBlock Text="{Binding LinkText}" VerticalAlignment="Center" FontSize="11"
+                           Foreground="{StaticResource ConsoleTextMutedBrush}" />
+            </DockPanel>
+
+            <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Chips}" Margin="4,0,4,4" IsTabStop="False" AutomationProperties.Name="Panel context">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Command="{Binding DataContext.EditContextCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" Style="{StaticResource SubtleButtonStyle}" Padding="6,2" Margin="2" FontSize="11"
+                                ToolTip="{Binding Description}" AutomationProperties.Name="{Binding Description}" AutomationProperties.HelpText="Change this context">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Label}" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,4,0" />
+                                <TextBlock Text="{Binding Value}" FontWeight="SemiBold" MaxWidth="220" TextTrimming="CharacterEllipsis" Margin="0,0,4,0" />
+                                <TextBlock Text="{Binding State}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{StaticResource ConsoleTextSecondaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource WarningColorBrush}" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBox DockPanel.Dock="Top" Margin="8,0,8,6" Style="{StaticResource FormTextBoxStyle}"
+                     Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
+                     Visibility="{Binding Searches, Converter={StaticResource BoolToVisibilityConverter}}"
+                     AutomationProperties.Name="Search instruments by name, ticker, CUSIP or ISIN" />
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,2,8,8" Focusable="False">
+                <StackPanel>
+                    <StackPanel Visibility="{Binding Message, Converter={StaticResource StringToVisibilityConverter}}">
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <Button Content="Try again" HorizontalAlignment="Left" Margin="0,8,0,0" Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding RefreshCommand}"
+                                Visibility="{Binding CanRetry, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding Content.Basis}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,8" />
+
+                    <ItemsControl ItemsSource="{Binding Content.Facts}" IsTabStop="False" AutomationProperties.Name="Figures">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Width="150" Margin="0,0,12,8">
+                                    <TextBlock Text="{Binding Label}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                    <TextBlock Text="{Binding Value}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <StackPanel Visibility="{Binding ChartSummary, Converter={StaticResource StringToVisibilityConverter}}" Margin="0,0,0,8">
+                        <Border Height="150" Padding="4" Background="{StaticResource ChartPlotAreaBrush}" BorderBrush="{StaticResource ChartBorderBrush}" BorderThickness="1">
+                            <Polyline Points="{Binding ChartPoints}" Stretch="Fill" StrokeThickness="1.5" Stroke="{StaticResource ChartPrimaryLineBrush}" StrokeLineJoin="Round"
+                                      AutomationProperties.Name="{Binding ChartSummary}" />
+                        </Border>
+                        <TextBlock Text="{Binding ChartSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,4,0,0" />
+                    </StackPanel>
+
+                    <workstation:DenseDataGridControl x:Name="Rows" MaxHeight="420"
+                                                      Table="{Binding Table}"
+                                                      SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                                                      OpenSelectedDetailsCommand="{Binding PublishCommand}"
+                                                      PreviewMouseLeftButtonUp="OnRowsClicked">
+                        <workstation:DenseDataGridControl.Style>
+                            <Style TargetType="workstation:DenseDataGridControl">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Table}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </workstation:DenseDataGridControl.Style>
+                    </workstation:DenseDataGridControl>
+                    <TextBlock Text="{Binding LinkHint}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,4,0,0"
+                               Visibility="{Binding LinkHint, Converter={StaticResource StringToVisibilityConverter}}" />
+
+                    <ItemsControl ItemsSource="{Binding Content.Notes}" IsTabStop="False" Margin="0,6,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,4" /></DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{Binding Content.Evidence}" IsTabStop="False" Margin="0,4,0,0" AutomationProperties.Name="Where this came from">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextMutedBrush}">
+                                    <Run Text="{Binding Label, Mode=OneWay}" /><Run Text=": " /><Run Text="{Binding Value, Mode=OneWay}" />
+                                </TextBlock>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</UserControl>

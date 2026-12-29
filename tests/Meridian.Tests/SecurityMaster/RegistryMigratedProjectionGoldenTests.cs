@@ -1,9 +1,16 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Meridian.Application.SecurityMaster;
+using Meridian.Application.SecurityMaster.Rebuild;
+using Microsoft.Extensions.Logging.Abstractions;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Treasury;
+using Meridian.Instruments.MoneyMarketFunds;
+using Meridian.Storage.MoneyMarket;
 using Meridian.Storage.SecurityMaster;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -303,6 +310,140 @@ public sealed class RegistryMigratedProjectionGoldenTests : IClassFixture<Securi
         return row.ToJsonString();
     }
 
+    [SecurityMasterDatabaseFact]
+    public async Task Treasury_ReadsCurrentMasterFundAndRetainsLiquidityOverrides_WithoutAnAuxiliaryFundCopy()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var id = Guid.NewGuid();
+        var record = Record(id, MoneyMarketFundFull) with
+        {
+            Provenance = JsonSerializer.SerializeToElement(new
+            {
+                sourceSystem = "integration-test",
+                updatedBy = "treasury",
+                asOf = DateTimeOffset.UtcNow
+            })
+        };
+        await store.UpsertProjectionAsync(record);
+        var treasury = Substitute.For<IMoneyMarketFundAuxStore>();
+        treasury.GetAllLiquidityOverridesAsync(Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<Guid, MmfLiquidityState> { [id] = MmfLiquidityState.Suspended });
+        var directory = DirectoryFor(store);
+        var funds = new PostgresMoneyMarketFundService(treasury, directory);
+
+        var detail = await funds.GetByIdAsync(id);
+        detail.Should().NotBeNull();
+        detail!.FundFamily.Should().Be("VANGUARD TREASURY");
+        detail.WeightedAverageMaturityDays.Should().Be(42);
+        detail.Version.Should().Be(Version);
+        (await funds.GetSweepProfileAsync(id))!.IsSweepEligible.Should().BeTrue();
+        (await funds.GetLiquidityStateAsync(id))!.State.Should().Be(MmfLiquidityState.Suspended);
+        (await funds.GetFamilyProjectionAsync(" Vanguard Treasury "))!.MemberSecurityIds.Should().Contain(id);
+        (await funds.SearchAsync(new MmfSearchQuery(FundFamily: "Vanguard Treasury",
+            LiquidityState: MmfLiquidityState.Suspended))).Should().ContainSingle(row => row.SecurityId == id);
+        await using (var connection = new NpgsqlConnection(_fixture.Options.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"delete from {_fixture.Options.Schema}.money_market_fund_projection where security_id=@id";
+            command.Parameters.AddWithValue("id", id);
+            (await command.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+        (await funds.GetByIdAsync(id)).Should().BeNull();
+        await FluentActions.Invoking(() => funds.RebuildProjectionsAsync(Guid.NewGuid())).Should().ThrowAsync<KeyNotFoundException>();
+        await treasury.DidNotReceiveWithAnyArgs().UpsertRebuildCheckpointAsync(default!, default);
+        await funds.RebuildProjectionsAsync(id);
+        (await funds.GetByIdAsync(id))!.WeightedAverageMaturityDays.Should().Be(42);
+        await treasury.Received(1).UpsertRebuildCheckpointAsync(Arg.Is<MmfRebuildCheckpointDto>(checkpoint =>
+            checkpoint.SecurityId == id && checkpoint.AggregateVersion == Version), Arg.Any<CancellationToken>());
+
+        var masterOnly = new PostgresMoneyMarketFundService(null, directory);
+        (await masterOnly.GetAllLiquidFundsAsync()).Should().ContainSingle(row => row.SecurityId == id);
+        await store.DeactivateProjectionAsync(id, DateTimeOffset.UtcNow, Version + 1);
+        (await funds.GetLiquidityAsync(id))!.State.Should().Be(MmfLiquidityState.Inactive);
+        (await funds.GetSweepProfileAsync(id))!.IsSweepEligible.Should().BeFalse();
+        (await funds.SearchAsync(new MmfSearchQuery())).Should().NotContain(row => row.SecurityId == id);
+        (await funds.SearchAsync(new MmfSearchQuery(ActiveOnly: false))).Should().ContainSingle(row =>
+            row.SecurityId == id && row.Status == "Inactive" && row.Version == Version + 1 && row.EffectiveTo != null);
+        (await masterOnly.GetAllLiquidFundsAsync()).Should().NotContain(row => row.SecurityId == id);
+        await treasury.DidNotReceiveWithAnyArgs().GetFundAsync(default, default);
+        await treasury.DidNotReceiveWithAnyArgs().GetAllFundsAsync(default);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task Treasury_HonorsFutureOnboardingAndAmendmentsAtTheEffectiveInstant()
+    {
+        var options = _fixture.Options;
+        var events = new PostgresSecurityMasterEventStore(options);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(options);
+        var store = new PostgresSecurityMasterStore(options);
+        var rebuilder = new SecurityMasterAggregateRebuilder(events, snapshots);
+        using var master = new SecurityMasterService(events, snapshots, store, rebuilder, options,
+            NullLogger<SecurityMasterService>.Instance,
+            canonicalWriteScope: new PostgresSecurityMasterCanonicalWriteScope(options));
+        var clock = new FundClock { At = DateTimeOffset.UtcNow.Date.AddDays(1) };
+        var opens = clock.At.AddDays(1);
+        var changes = clock.At.AddDays(3);
+        var id = Guid.NewGuid();
+        var terms = Record(id, MoneyMarketFundFull);
+        var created = await master.CreateAsync(new(id, "MoneyMarketFund", terms.CommonTerms, terms.AssetSpecificTerms,
+            [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, $"MM{IdCode(id)}", true, opens)], opens,
+            "feed", "operator", null, "launch"));
+        var revised = await master.AmendTermsAsync(new(id, created.Version,
+            JsonSerializer.SerializeToElement(new { displayName = "New display name", currency = "USD" }),
+            JsonSerializer.SerializeToElement(new
+            {
+                fundFamily = "New fund",
+                sweepEligible = false,
+                weightedAverageMaturityDays = 90,
+                liquidityFeeEligible = false
+            }), [], [], changes,
+            "feed", "operator", null, "scheduled policy change"));
+        var funds = new PostgresMoneyMarketFundService(null, DirectoryFor(store, clock));
+        (await funds.GetByIdAsync(id)).Should().BeNull();
+        (await funds.SearchAsync(new MmfSearchQuery())).Should().NotContain(row => row.SecurityId == id);
+
+        clock.At = opens;
+        var first = await funds.GetByIdAsync(id);
+        first!.WeightedAverageMaturityDays.Should().Be(42);
+        first.Version.Should().Be(created.Version);
+        first.DisplayName.Should().Be(DisplayName);
+        first.EffectiveFrom.Should().Be(opens);
+        first.IsSweepEligible.Should().BeTrue();
+        (await funds.GetFamilyProjectionAsync("Vanguard Treasury"))!.MemberSecurityIds.Should().Contain(id);
+        (await funds.GetAllLiquidFundsAsync()).Should().Contain(row => row.SecurityId == id);
+
+        clock.At = changes;
+        var later = await funds.GetByIdAsync(id);
+        later!.Version.Should().Be(revised.Version);
+        later.DisplayName.Should().Be("New display name");
+        later.EffectiveFrom.Should().Be(changes);
+        later.WeightedAverageMaturityDays.Should().Be(90);
+        (await funds.GetSweepProfileAsync(id))!.IsSweepEligible.Should().BeFalse();
+        (await funds.GetAllLiquidFundsAsync()).Should().NotContain(row => row.SecurityId == id);
+
+        static string IdCode(Guid value) => value.ToString("N")[..7].ToUpperInvariant();
+    }
+
+    private sealed class FundClock : TimeProvider
+    {
+        public DateTimeOffset At { get; set; }
+        public override DateTimeOffset GetUtcNow() => At;
+    }
+
+    private IMoneyMarketFundDirectory DirectoryFor(PostgresSecurityMasterStore store, TimeProvider? clock = null)
+    {
+        var options = _fixture.Options;
+        var events = new PostgresSecurityMasterEventStore(options);
+        var cache = new SecurityMasterProjectionCache();
+        var rebuilder = new SecurityMasterAggregateRebuilder(events, new PostgresSecurityMasterSnapshotStore(options));
+        var projections = new SecurityMasterProjectionService(store, cache, rebuilder,
+            NullLogger<SecurityMasterProjectionService>.Instance);
+        var orchestrator = new SecurityMasterRebuildOrchestrator(events, store, cache, rebuilder, projections,
+            options, NullLogger<SecurityMasterRebuildOrchestrator>.Instance);
+        return new SecurityMasterMoneyMarketFundDirectory(store, events, orchestrator, clock);
+    }
+
     private static string IdentifierValue(Guid securityId) => $"GOLDEN-{securityId:N}";
 
     private static SecurityProjectionRecord Record(Guid securityId, GoldenCase golden)
@@ -318,7 +459,7 @@ public sealed class RegistryMigratedProjectionGoldenTests : IClassFixture<Securi
             SecurityIdentifierKind.InternalCode.ToString(),
             IdentifierValue(securityId),
             JsonSerializer.SerializeToElement(new { displayName = DisplayName, currency = Currency }),
-            terms.RootElement.Clone(),
+            SecurityTermsEnvelope.StampDeclaredFormat(terms.RootElement.Clone()),
             JsonSerializer.SerializeToElement(new { sourceSystem = "integration-test", updatedBy = "registry-golden-fixture" }),
             Version,
             effectiveFrom,

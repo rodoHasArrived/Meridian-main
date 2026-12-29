@@ -30,12 +30,26 @@ public sealed class DataQualityPageSmokeTests
         xaml.Should().Contain("Text=\"{Binding SymbolEmptyStateTitle}\"");
         xaml.Should().Contain("Text=\"{Binding SymbolEmptyStateDetail}\"");
         xaml.Should().Contain("AutomationProperties.AutomationId=\"DataQualityClearSymbolFilterButton\"");
+        xaml.Should().Contain("SelectedItem=\"{Binding SelectedAlert, Mode=TwoWay}\"");
+        xaml.Should().Contain("Content=\"{Binding AcknowledgeVisibleText}\"");
+        xaml.Should().Contain("Text=\"{Binding AlertScopeText}\"");
+        xaml.Should().Contain("IsEnabled=\"{Binding CanAcknowledgeAlerts}\"");
+        xaml.Should().Contain("Text=\"{Binding AcknowledgementStatus}\"");
+        xaml.Should().Contain("Text=\"{Binding GapScopeText}\"");
+        xaml.Should().Contain("Text=\"{Binding GapRepairStatus}\"");
+        xaml.Should().Contain("Text=\"{Binding DisabledReason}\"");
+        xaml.Should().Contain("Click=\"StopGapRepairs_Click\"");
+        xaml.Should().NotContain("No data gaps detected.");
+        xaml.Should().Contain("Click=\"StopAcknowledgement_Click\"");
+        xaml.Should().Contain("Text=\"{Binding Severity}\"");
+        xaml.Should().NotContain("Content=\"Acknowledge All\"");
         code.Should().NotContain("Refresh_Click");
         code.Should().NotContain("RunQualityCheck_Click");
         code.Should().Contain("ClearSymbolFilter_Click");
         code.Should().Contain("_viewModel.ClearSymbolFilter()");
         code.Should().Contain("CompareSelectedProvider_Click");
         code.Should().Contain("_viewModel.SelectedSymbolQuality");
+        code.Should().Contain("_viewModel.CancelAcknowledgement()");
     }
 
     [Fact]

@@ -19,10 +19,36 @@ public sealed class WorkspaceShellHomeTemplateTests
         var descriptor = ShellNavigationCatalog.GetWorkspaceLayoutDescriptor(workspaceId);
         var xaml = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(relativePath));
 
+        xaml.Should().NotContain("WorkspaceAttentionRibbon").And.NotContain("{Binding AttentionRibbon}");
         xaml.Should().Contain($"AutomationProperties.AutomationId=\"{descriptor.HomeTemplateAutomationId}\"");
         xaml.Should().Contain($"AutomationProperties.AutomationId=\"{descriptor.EvidenceStripAutomationId}\"");
         xaml.Should().Contain($"AutomationProperties.AutomationId=\"{descriptor.CommandSurfaceAutomationId}\"");
         xaml.Should().Contain($"AutomationProperties.AutomationId=\"{descriptor.InspectorHostAutomationId}\"");
+    }
+
+    [Theory]
+    [InlineData(@"src\Meridian.Wpf\Features\Trading\Shell\TradingWorkspaceShellPage.xaml")]
+    [InlineData(@"src\Meridian.Wpf\Features\Portfolio\Shell\PortfolioWorkspaceShellPage.xaml")]
+    [InlineData(@"src\Meridian.Wpf\Views\AccountingWorkspaceShellPage.xaml")]
+    [InlineData(@"src\Meridian.Wpf\Features\Reporting\Shell\ReportingWorkspaceShellPage.xaml")]
+    [InlineData(@"src\Meridian.Wpf\Features\Data\Shell\DataWorkspaceShellPage.xaml")]
+    [InlineData(@"src\Meridian.Wpf\Features\Settings\Shell\SettingsWorkspaceShellPage.xaml")]
+    public void WorkspaceShells_ShouldOfferResetLayoutFromTheCommandBar(string relativePath)
+    {
+        var xaml = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(relativePath));
+
+        xaml.Should().Contain(
+            "ResetLayoutCommand=\"{Binding ResetLayoutCommand, RelativeSource={RelativeSource AncestorType=Page}}\"");
+    }
+
+    [Fact]
+    public void StrategyShell_ResetShouldPersistTheDefaultLayout()
+    {
+        // Strategy keeps its own "Reset" action; it must save the defaults like the shared command does.
+        var source = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\Views\StrategyWorkspaceShellPage.xaml.cs"));
+
+        source.Should().Contain("ResetDockLayoutAsync(StrategyDockManager)");
+        source.Should().NotContain("LoadDefaultDockLayoutAsync(StrategyDockManager)");
     }
 
     [Theory]

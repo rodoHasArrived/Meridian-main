@@ -38,84 +38,76 @@ public sealed class SymbolConcentrationRule : IRiskRule
     /// <inheritdoc />
     public RiskRuleSeverity Severity => RiskRuleSeverity.Error;
 
+    /// <summary>Code for an order that would take one name above its share of the portfolio.</summary>
+    public const string ExceededCode = "SYMBOL_CONCENTRATION_EXCEEDED";
+
+    /// <summary>
+    /// Code for an order refused because there is no portfolio value left to measure a share of, when no
+    /// smaller order on the same side would reduce the position either.
+    /// </summary>
+    public const string PortfolioValueExhaustedCode = "SYMBOL_CONCENTRATION_PORTFOLIO_VALUE_EXHAUSTED";
+
+    private const string ConcentrationMeasure = "projected share of portfolio value, percent";
+
+    // A reducing order is admitted while the name is still over its cap, so a pass can carry a
+    // share above the limit. The evidence says so in words.
+    private static string Measure(decimal? share, decimal cap) => share > cap
+        ? $"{ConcentrationMeasure}; above the cap, admitted because the order reduces the position"
+        : ConcentrationMeasure;
+
     /// <inheritdoc />
     public Task<RiskValidationResult> EvaluateAsync(OrderRequest request, CancellationToken ct = default)
     {
         var maxPercent = _maxConcentrationPercent();
         if (maxPercent is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
-        var snapshot = _exposureProvider.GetSnapshot(request.FundAccountId);
-        var symbolExposure = snapshot.GetSymbolExposure(request.Symbol);
-
-        // An order pays the touch, not the midpoint: with a bid of $1 and an ask of $100 a
-        // market buy routes near $100, so measuring it at the $50.50 mid would let it
-        // through at roughly half its real size.
-        decimal? PriceForOrder(string symbol) => _exposureProvider.TryGetExecutablePrice(symbol, request.Side);
-        // A combination's legs each cross their own side of the book.
-        decimal? PriceForLeg(string symbol, OrderSide side) => _exposureProvider.TryGetExecutablePrice(symbol, side);
-
-        // A configured ceiling that an unmeasurable order sails past is not a ceiling. An
-        // order this resolver cannot value — a derivative, or anything with no current
-        // price — consumes no limit and still routes at whatever the market gives it, so
-        // refuse it instead of approving it unmeasured.
-        if (OrderNotionalResolver.DescribeUnmeasurable(request, snapshot, PriceForOrder, PriceForLeg) is { } unmeasurable)
+        var context = OrderNotionalResolver.CreateContext(
+            request, _exposureProvider, incremental: true, maxSymbolConcentrationPercent: maxPercent);
+        if (context is null)
         {
             _logger.LogWarning("Symbol concentration rule rejected an order it cannot value against the configured limits");
-            return Task.FromResult(RiskValidationResult.Unmeasurable(unmeasurable));
+            return Task.FromResult(RiskValidationResult.Unmeasurable(OrderNotionalResolver.UnmeasurableReason));
         }
-        var orderNotional = OrderNotionalResolver.ResolveIncremental(request, snapshot, PriceForOrder, PriceForLeg);
-        var signedOrderNotional = OrderNotionalResolver.ResolveIncrementalSigned(request, snapshot, PriceForOrder, PriceForLeg);
-        // See GrossExposureRule: the projection is only direction-aware when the order's
-        // own account contribution is known.
-        var signedSymbolExposure = symbolExposure.ResolveSignedExposureFor(request.FundAccountId);
-        var context = Interop.RiskInterop.CreatePortfolioContext(
-            request,
-            portfolioExposure: snapshot.GrossExposure,
-            symbolExposure: symbolExposure.GrossExposure,
-            signedSymbolExposure: signedSymbolExposure,
-            portfolioValue: snapshot.PortfolioValue,
-            orderNotional: orderNotional,
-            signedOrderNotional: signedOrderNotional,
-            maxGrossExposure: default,
-            maxSymbolConcentrationPercent: maxPercent,
-            maxOrderNotional: default,
-            escalateOrderNotional: default);
+
         var decision = Interop.RiskInterop.EvaluateSymbolConcentration(context);
 
         if (!decision.Approved)
         {
             var reason = decision.Reasons.FirstOrDefault() ?? "Symbol concentration limit exceeded.";
             _logger.LogWarning("Concentration rule rejected the order; the projected single-name share exceeds the configured cap");
-            return Task.FromResult(RiskValidationResult.Rejected(reason));
+            // Null when portfolio value is not positive: there is no share to report.
+            var projected = Interop.RiskInterop.ConcentrationWarning(context, 0m);
+            // An order that crosses through the held position is refused for its size: a smaller one reduces.
+            var opposesPosition = context.SignedSymbolExposure?.Value is { } held && context.SignedOrderNotional?.Value is { } order
+                && Math.Sign(held) * Math.Sign(order) < 0;
+            return Task.FromResult(RiskValidationResult.Rejected(reason) with
+            {
+                Code = projected is null && !opposesPosition ? PortfolioValueExhaustedCode : ExceededCode,
+                ObservedValue = projected,
+                LimitValue = maxPercent.Value,
+                Measure = ConcentrationMeasure,
+            });
         }
 
-        // Observe band: approved, but flag concentrations at or above the warning fraction
-        // of the cap so operators see pressure building before orders start bouncing.
-        // Direction-aware and gross-preserving, mirroring the F# policy projection.
-        if (snapshot.PortfolioValue > 0m)
+        if (Interop.RiskInterop.ConcentrationWarning(context, ObserveBandFraction) is { } projectedPercent)
         {
-            var projectedExposure = (signedOrderNotional, signedSymbolExposure) switch
+            var warning = string.Create(
+                CultureInfo.InvariantCulture,
+                $"SymbolConcentration: {request.Symbol} at {projectedPercent:F2}% of portfolio value is approaching the {maxPercent.Value:F2}% cap.");
+            return Task.FromResult(RiskValidationResult.ApprovedWithWarnings(warning) with
             {
-                ({ } signedOrder, { } signedSymbol) => Math.Max(
-                    0m,
-                    symbolExposure.GrossExposure
-                        - Math.Abs(signedSymbol)
-                        + Math.Abs(signedSymbol + signedOrder)),
-                _ => symbolExposure.GrossExposure + (orderNotional ?? 0m)
-            };
-            var projectedPercent = projectedExposure / snapshot.PortfolioValue * 100m;
-            if (projectedPercent >= maxPercent.Value * ObserveBandFraction)
-            {
-                var warning = string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"SymbolConcentration: {request.Symbol} at {projectedPercent:F2}% of portfolio value is approaching the {maxPercent.Value:F2}% cap.");
-                return Task.FromResult(RiskValidationResult.ApprovedWithWarnings(warning));
-            }
+                ObservedValue = projectedPercent,
+                LimitValue = maxPercent.Value,
+                Measure = Measure(projectedPercent, maxPercent.Value),
+            });
         }
 
-        return Task.FromResult(RiskValidationResult.Approved());
+        // A zero band asks for the projected share whenever portfolio value is measured and
+        // positive; otherwise there is no percentage to report and the figure stays null.
+        var share = Interop.RiskInterop.ConcentrationWarning(context, 0m);
+        return Task.FromResult(RiskValidationResult.ApprovedMeasured(share, maxPercent.Value, Measure(share, maxPercent.Value)));
     }
 }

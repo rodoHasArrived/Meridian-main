@@ -14,6 +14,9 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
     private readonly StorageOptions _options;
     private readonly ISourceRegistry? _sourceRegistry;
     private readonly string _filePrefix;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<PathKey, string> _paths = new();
+    private readonly record struct PathKey(string Symbol, MarketEventType Type, string? Source, long Hour,
+        System.Globalization.CultureInfo Culture);
 
     public JsonlStoragePolicy(StorageOptions options, ISourceRegistry? sourceRegistry = null)
     {
@@ -22,13 +25,46 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
         _filePrefix = ValidateAndFormatFilePrefix(options.FilePrefix);
     }
 
+    /// <summary>Returns the same single, safe path segment used by the event writer.</summary>
+    public static string SymbolPathSegment(string symbol) => StoragePathSegmentCodec.EncodeSymbol(symbol);
+
+    /// <summary>Two ASCII asset codes with one literal separator. Neither code is a path.</summary>
+    public static bool IsMarketPair(string symbol) =>
+        Meridian.Contracts.SecurityMaster.SecurityIdentifierNormalizer.IsMarketPair(symbol);
+
+    /// <summary>Only expose a pair if it round-trips to the exact directory the writer uses.</summary>
+    public static string DisplaySymbol(string segment)
+    {
+        var decoded = StoragePathSegmentCodec.Decode(segment);
+        return IsMarketPair(decoded) && SymbolPathSegment(decoded) == segment ? decoded : segment;
+    }
+
     /// <summary>
     /// Generates the file path for a market event based on configured naming convention.
     /// </summary>
     public string GetPath(MarketEvent evt)
     {
+        // Only reuse validated paths with immutable routing. A registry can change an
+        // asset class, and relative roots can resolve differently after a cwd change.
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        if (_sourceRegistry is not null || !culture.IsReadOnly || !Path.IsPathFullyQualified(_options.RootPath))
+            return BuildPath(evt);
+
+        var key = new PathKey(evt.EffectiveSymbol, evt.Type, evt.Source,
+            evt.Timestamp.UtcTicks / TimeSpan.TicksPerHour, culture);
+        if (_paths.TryGetValue(key, out var cached))
+            return cached;
+        var path = BuildPath(evt);
+        if (_paths.Count >= 4096)
+            _paths.Clear();
+        _paths.TryAdd(key, path);
+        return path;
+    }
+
+    private string BuildPath(MarketEvent evt)
+    {
         var root = string.IsNullOrWhiteSpace(_options.RootPath) ? "data" : _options.RootPath;
-        var symbol = StoragePathSegmentCodec.EncodeSymbol(evt.EffectiveSymbol);
+        var symbol = SymbolPathSegment(evt.EffectiveSymbol);
         var type = evt.Type.ToString();
         var dateStr = FormatDate(evt.Timestamp.UtcDateTime);
         var ext = GetExtension();
@@ -98,7 +134,8 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
 
     private string GetExtension()
     {
-        if (!_options.Compress)
+        // Files that are compressed only after they close are written, and so named, as plain JSONL.
+        if (!_options.Compress || _options.CompressWhenClosed)
             return ".jsonl";
 
         return _options.CompressionCodec switch
@@ -242,6 +279,7 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
         var fileName = Path.GetFileNameWithoutExtension(parts[^1]);
         // Strip compression extensions
         fileName = StripExtensions(fileName);
+        fileName = StripRevision(fileName);
 
         return _options.NamingConvention switch
         {
@@ -257,6 +295,15 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
         };
     }
 
+    // Late publications rotate the file without changing the economic partition.
+    internal static string StripRevision(string fileName)
+    {
+        var marker = fileName.LastIndexOf(".revision-", StringComparison.Ordinal);
+        return marker > 0 && fileName.Length >= marker + 16 &&
+            fileName.AsSpan(marker + 10).IndexOfAnyExceptInRange('0', '9') < 0
+            ? fileName[..marker] : fileName;
+    }
+
     private static string StripExtensions(string fileName)
     {
         // Strip known compression extensions
@@ -267,8 +314,54 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
                 fileName = fileName[..^ext.Length];
             }
         }
-        return fileName;
+        return StripMergeSuffix(fileName);
     }
+
+    // Maintenance fragments keep the original partition-bearing name verbatim before this
+    // reserved suffix, including provider names which may themselves contain underscores.
+    internal static string StripMergeSuffix(string fileName)
+        => Regex.Replace(fileName, @"\.merged-[0-9a-fA-F]{32}$", string.Empty);
+
+    // Search accepts partial metadata from older layouts. A disposal decision needs an
+    // exact date token and unambiguous symbol, including after a naming-policy change.
+    internal bool MatchesRetentionLayout(string[] parts, ParsedPathMetadata metadata)
+    {
+        if (_options.NamingConvention is FileNamingConvention.BySymbol or FileNamingConvention.ByType
+            && (!IsEventName(metadata.EventType) || IsEventName(metadata.Symbol)))
+            return false;
+
+        if (metadata.Date is not { } stamp || _options.NamingConvention == FileNamingConvention.Canonical)
+            return true;
+
+        var expected = FormatDate(stamp.UtcDateTime);
+        // Legacy writers also used yyyyMMdd and yyyyMMdd_HH. Neither format
+        // changes the covered day. A month alone cannot stand in for a day.
+        bool MatchesDate(string? token) => token == expected ||
+            (_options.DatePartition is DatePartition.Daily or DatePartition.Hourly
+                && token == expected.Replace("-", "", StringComparison.Ordinal));
+
+        if (_options.NamingConvention == FileNamingConvention.ByDate)
+            return MatchesDate(parts[0]);
+
+        // A late-publication rotation (.revision-NNNNNN) keeps the economic partition.
+        var name = StripRevision(StripExtensions(Path.GetFileNameWithoutExtension(parts[^1])));
+        if (!name.StartsWith(_filePrefix, StringComparison.Ordinal))
+            return false;
+        var stem = name[_filePrefix.Length..];
+        if (_options.NamingConvention != FileNamingConvention.Flat)
+            return MatchesDate(stem);
+
+        var tokens = stem.Split('_');
+        var date = _options.DatePartition == DatePartition.Hourly && tokens.Length >= 4
+            ? $"{tokens[2]}_{tokens[3]}" : tokens.ElementAtOrDefault(2);
+        return MatchesDate(date) && IsEventName(metadata.EventType);
+    }
+
+    private static bool IsEventName(string value) =>
+        MarketDataRetentionScope.ClassifyMarketDataType(value) is not null
+        || (Enum.TryParse<MarketEventType>(value, true, out var type)
+            && type != MarketEventType.Unknown && Enum.IsDefined(type)
+            && string.Equals(type.ToString(), value, StringComparison.OrdinalIgnoreCase));
 
     // Flat: {root}/{prefix}{symbol}_{type}_{date}[_{source}].ext
     private ParsedPathMetadata? ParseFlatPath(string fileName)

@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net;
 using FluentAssertions;
+using Meridian.Application.ProviderRouting;
 using Meridian.Application.Services;
+using Meridian.Contracts.Configuration;
 using Meridian.Core.Config;
 using Meridian.Core.IO;
 using Meridian.DataIntegration.Credentials;
@@ -13,7 +15,7 @@ using Meridian.Tests.TestHelpers;
 using Meridian.Tests.Ui;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -70,17 +72,59 @@ public sealed class ProviderFactoryCredentialIsolationTests : IDisposable
     {
         SetEnvironment("ALPACA_KEY_ID", "environment-key");
         SetEnvironment("ALPACA_SECRET_KEY", "environment-secret");
-        var store = new FileProviderCredentialStore(_root);
+        var store = CreateLegacyStore();
         await store.SaveAsync(Request("stored", "", "paper"));
         using var handler = new CredentialCaptureHandler();
         using var services = CreateServices(handler);
-        var factory = CreateFactory(services, new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver()));
+        var factory = CreateHostFactory(services, store, requireOwnership: false);
 
         await AssertUnavailableAsync(factory, handler);
         await store.SaveAsync(Request("stored", "stored-secret", "paper"));
         await AssertConfiguredAsync(factory, handler, "stored", "stored-secret", "paper");
         await store.DeleteAsync("alpaca");
+        (await store.ReadForProviderAsync("alpaca")).Should().BeNull();
         await AssertUnavailableAsync(factory, handler);
+    }
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Test")]
+    public async Task LegacyFallback_UsesOnlyTheHostRecordAndNeverRestoresADeletedScope(string hostEnvironment)
+    {
+        SetEnvironment("ALPACA_KEY_ID", "unselected-process-key");
+        SetEnvironment("ALPACA_SECRET_KEY", "unselected-process-secret");
+        var host = new Dictionary<string, string?>
+        {
+            ["DOTNET_ENVIRONMENT"] = hostEnvironment,
+            ["ALPACA_KEY_ID"] = "host-key",
+            ["ALPACA_SECRET_KEY"] = "host-secret",
+            ["ALPACA_TRADING_ENVIRONMENT"] = "paper"
+        };
+        var store = new FileProviderCredentialStore(_root, name => host.GetValueOrDefault(name));
+        var scope = new ProviderCredentialScope("tenant", "connection", "account", "paper");
+        using var handler = new CredentialCaptureHandler();
+        using var services = CreateServices(handler);
+        var legacy = CreateHostFactory(services, store, requireOwnership: false);
+        var governed = CreateHostFactory(services, store, requireOwnership: true);
+        var owned = CreateFactory(services, new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver(), scope));
+
+        await AssertConfiguredAsync(legacy, handler, "host-key", "host-secret", "paper");
+        await AssertUnavailableAsync(governed, handler);
+        await store.SaveAsync(Request("partial", "", "paper"));
+        await AssertUnavailableAsync(legacy, handler);
+        await store.SaveAsync(Request("stored", "stored-secret", "paper"));
+        await store.SaveScopedAsync(Request("owned", "owned-secret", "paper"), scope);
+        await AssertConfiguredAsync(legacy, handler, "stored", "stored-secret", "paper");
+        await AssertConfiguredAsync(owned, handler, "owned", "owned-secret", "paper");
+
+        await store.DeleteAsync("alpaca");
+        (await store.ReadForProviderAsync("alpaca"))!.Source.Should().Be(ProviderCredentialSourceDto.Environment);
+        await AssertConfiguredAsync(legacy, handler, "host-key", "host-secret", "paper");
+        await AssertConfiguredAsync(owned, handler, "owned", "owned-secret", "paper");
+        await store.DeleteScopedAsync("alpaca", scope);
+        await AssertUnavailableAsync(owned, handler);
+        await AssertUnavailableAsync(governed, handler);
+        await AssertConfiguredAsync(legacy, handler, "host-key", "host-secret", "paper");
     }
 
     [Theory]
@@ -140,11 +184,12 @@ public sealed class ProviderFactoryCredentialIsolationTests : IDisposable
     public async Task CorporateActionConstruction_DeletedRecordCannotResolveEnvironmentInsideAdapter(string providerId, string variable)
     {
         SetEnvironment(variable, "unselected-environment-credential");
-        var store = new FileProviderCredentialStore(_root);
+        var store = CreateLegacyStore();
         await store.DeleteAsync(providerId);
+        (await store.ReadForProviderAsync(providerId)).Should().BeNull();
         using var handler = new CredentialCaptureHandler();
         using var services = CreateServices(handler);
-        var factory = CreateFactory(services, new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver()));
+        var factory = CreateHostFactory(services, store, requireOwnership: false);
         var descriptor = ProviderCapabilityDescriptorCatalog.Descriptors.Single(candidate => candidate.ProviderId == providerId);
         var adapter = descriptor.CorporateActionsFactory!(factory)!;
 
@@ -172,7 +217,10 @@ public sealed class ProviderFactoryCredentialIsolationTests : IDisposable
         await corporate.FetchAsync("AAPL", Guid.NewGuid());
         await using var brokerage = factory.CreateAlpacaBrokerageGateway();
         await brokerage.GetAccountInfoAsync();
-        handler.Requests.Should().HaveCount(3).And.OnlyContain(request => request.Key == key && request.Secret == secret);
+        // One Market Data v1/corporate-actions request (dividends and splits share it) and one
+        // account request; both must carry the selected credentials.
+        handler.Requests.Should().HaveCount(2).And.OnlyContain(request => request.Key == key && request.Secret == secret);
+        handler.Requests.Should().ContainSingle(request => request.Uri.AbsolutePath == "/v1/corporate-actions");
         handler.Requests.Single(request => request.Uri.AbsolutePath == "/v2/account").Uri.Host.Should()
             .Be(environment == "live" ? "api.alpaca.markets" : "paper-api.alpaca.markets");
     }
@@ -193,6 +241,20 @@ public sealed class ProviderFactoryCredentialIsolationTests : IDisposable
         handler.Requests.Should().BeEmpty();
     }
 
+    // The adapter still sees the sentinel environment variables. Give the store the same
+    // keys without inheriting the test runner's Development or Test fallback policy.
+    private FileProviderCredentialStore CreateLegacyStore()
+        => new(_root, name => _environment.ContainsKey(name) ? Environment.GetEnvironmentVariable(name) : null);
+
+    private ProviderFactory CreateHostFactory(IServiceProvider services, FileProviderCredentialStore store, bool requireOwnership)
+    {
+        Directory.CreateDirectory(_root);
+        var configPath = Path.Combine(_root, "appsettings.json");
+        File.WriteAllText(configPath, "{}");
+        return CreateFactory(services, new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver(),
+            new Meridian.Application.UI.ConfigStore(configPath), new ProviderCredentialOwnershipPolicy(requireOwnership)));
+    }
+
     private static ProviderFactory CreateFactory(IServiceProvider services, IProviderCredentialResolver resolver)
         => new(new AppConfig(Alpaca: new AlpacaOptions("config-key", "config-secret")), resolver, services: services,
             moduleContexts: new Dictionary<string, ProviderModuleContext>
@@ -210,7 +272,7 @@ public sealed class ProviderFactoryCredentialIsolationTests : IDisposable
         services.AddLogging();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddEnvironmentVariables().Build());
         services.AddSingleton<IHttpClientFactory>(new CaptureClientFactory(handler));
-        services.AddSingleton(Mock.Of<IAtomicFileWriter>());
+        services.AddSingleton(Substitute.For<IAtomicFileWriter>());
         var publisher = new TestMarketEventPublisher();
         services.AddSingleton(new TradeDataCollector(publisher));
         services.AddSingleton(new QuoteCollector(publisher));

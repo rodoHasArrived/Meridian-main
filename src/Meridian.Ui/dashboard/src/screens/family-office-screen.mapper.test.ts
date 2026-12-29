@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { mapFamilyOfficeOverview } from "@/screens/family-office-screen.mapper";
 import {
   FAMILY_OFFICE_FIXTURE_IDS,
-  buildFamilyOfficeOverviewFixture
+  buildFamilyOfficeOverviewFixture,
+  coverage
 } from "@/screens/family-office-screen.mapper.test-fixture";
-import { buildFamilyOfficeScreenViewModel } from "@/screens/family-office-screen.view-model";
+import { buildFamilyOfficeScreenViewModel, describeAccountCoverage } from "@/screens/family-office-screen.view-model";
 
 describe("mapFamilyOfficeOverview", () => {
   it("keeps the not-connected state when the server reports no family structure", () => {
@@ -48,7 +49,7 @@ describe("mapFamilyOfficeOverview", () => {
 
     const vm = buildFamilyOfficeScreenViewModel(FAMILY_OFFICE_FIXTURE_IDS.llc, structure);
     expect(vm.ownershipGraph.nodes.find((node) => node.id === FAMILY_OFFICE_FIXTURE_IDS.llc)?.percentage)
-      .toBe("Unmapped");
+      .toBe("See relationships");
   });
 
   it("escalates a private mark without complete valuation evidence", () => {
@@ -68,6 +69,81 @@ describe("mapFamilyOfficeOverview", () => {
       { assetClass: "Public equity", value: 30_000_000 },
       { assetClass: "Fixed income", value: 20_000_000 }
     ]);
+  });
+
+  it("keeps balances in another currency out of base-currency figures and names them", () => {
+    const overview = buildFamilyOfficeOverviewFixture();
+    const structure = mapFamilyOfficeOverview({
+      ...overview,
+      accounts: overview.accounts.map((account) =>
+        account.entityId === FAMILY_OFFICE_FIXTURE_IDS.llc ? { ...account, currency: "EUR" } : account),
+      balanceSheet: {
+        ...overview.balanceSheet,
+        otherCurrencyBalances: [{
+          currency: "EUR", accountCount: 1, cashAndEquivalents: 5_000_000, marketableSecurities: 22_000_000,
+          accruedIncome: 0, liabilities: 1_000_000
+        }]
+      }
+    });
+
+    expect(structure?.entities.find((entity) => entity.entityId === FAMILY_OFFICE_FIXTURE_IDS.llc)?.cash).toBe(0);
+    const netWorth = buildFamilyOfficeScreenViewModel(null, structure).panels
+      .find((panel) => panel.id === "total-family-net-worth");
+    expect(netWorth?.tone).toBe("warning");
+    // 5,000,000 + 22,000,000 - 1,000,000
+    expect(netWorth?.detail).toContain("Covers USD only; not converted or included: 26,000,000.00 EUR.");
+    expect(buildFamilyOfficeScreenViewModel(null, structure).panels.find((panel) => panel.id === "cash-and-liabilities")?.detail)
+      .toContain("5,000,000.00 EUR cash and 1,000,000.00 EUR liabilities");
+  });
+
+  it("states how many accounts the total covers beside the total", () => {
+    const structure = mapFamilyOfficeOverview(buildFamilyOfficeOverviewFixture());
+    const netWorth = buildFamilyOfficeScreenViewModel(null, structure).panels.find((panel) => panel.id === "total-family-net-worth");
+
+    expect(netWorth?.detail).toContain("2 of 3 accounts included in the total (1 out of date).");
+    expect(netWorth?.tone).toBe("warning");
+    expect(describeAccountCoverage([])).toBe("No accounts are linked yet.");
+    expect(describeAccountCoverage([coverage("a", null, "Included", true)])).toBe("1 of 1 account included in the total.");
+    expect(describeAccountCoverage([coverage("a", null, "Included", true), coverage("b", null, "Paper", false)]))
+      .toBe("1 of 1 account included in the total. 1 paper account not counted.");
+
+    // A host without coverage makes no claim about it.
+    const older = mapFamilyOfficeOverview(buildFamilyOfficeOverviewFixture({ accountCoverage: undefined }));
+    expect(buildFamilyOfficeScreenViewModel(null, older).panels[0].detail).not.toContain("accounts included");
+  });
+
+  it.each(["DuplicateLink", "Paper"])("leaves %s accounts out of entity roll-ups and exposures", (state) => {
+    const overview = buildFamilyOfficeOverviewFixture();
+    const structure = mapFamilyOfficeOverview({
+      ...overview,
+      accountCoverage: [coverage("account-llc", FAMILY_OFFICE_FIXTURE_IDS.llc, state, false)],
+      publicAssets: overview.publicAssets.map((asset) =>
+        asset.entityId === FAMILY_OFFICE_FIXTURE_IDS.llc ? { ...asset, accountId: "account-llc" } : asset)
+    });
+
+    expect(structure?.entities.find((entity) => entity.entityId === FAMILY_OFFICE_FIXTURE_IDS.llc)?.cash).toBe(0);
+    expect(structure?.assetClassExposures).toEqual([{ assetClass: "Public equity", value: 28_000_000 }]);
+  });
+
+  it("lists every holding but gives an account with several one ownership-map entry", () => {
+    const overview = buildFamilyOfficeOverviewFixture();
+    const [first, second, third] = overview.publicAssets;
+    const structure = mapFamilyOfficeOverview({
+      ...overview,
+      publicAssets: [
+        { ...first, accountId: "account-llc", entityId: FAMILY_OFFICE_FIXTURE_IDS.llc },
+        { ...second, accountId: "account-llc", marketValue: null },
+        { ...third, accountId: "account-trust" }
+      ]
+    });
+
+    expect(structure?.holdings).toHaveLength(3);
+    expect(structure?.publicAssets?.map((asset) => [asset.assetId, asset.displayName, asset.marketValue])).toEqual([
+      ["account-holdings:account-llc", "account-llc custody: 2 holdings", 17_000_000],
+      ["asset-equity-llc", third.displayName, 2_000_000]
+    ]);
+    // An unknown value adds nothing to its asset class.
+    expect(structure?.assetClassExposures).toContainEqual({ assetClass: "Fixed income", value: 0 });
   });
 
   it("synthesizes a consolidated root when the graph exposes no family-office entity", () => {

@@ -27,7 +27,7 @@ public sealed class WorkstationContractSnapshotTests
     {
         var descriptor = BuildDescriptor();
         var actualHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(descriptor)));
-        var approvedHash = "A04D3E0A8766E1CD87D4F5D88FFA0D293D5D282777E2B036A2F48F9DDBB462EC";
+        var approvedHash = "F0D0301BC2D59EF7AADB84439B19F7BA1965BE885031406A7E58D7435ABE47B1";
         Assert.Equal(approvedHash, actualHash);
     }
 

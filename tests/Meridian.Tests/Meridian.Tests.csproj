@@ -13,6 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../benchmarks/Meridian.Benchmarks/WorkflowInteractions.cs" Link="Performance/WorkflowInteractions.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="xunit" />
@@ -27,11 +28,10 @@
     <PackageReference Include="Bogus" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="FsCheck.Xunit" />
-    <PackageReference Include="Moq" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="Testcontainers.PostgreSql" />
-    <PackageReference Include="System.Reactive" />
     <PackageReference Include="TngTech.ArchUnitNET" />
     <PackageReference Include="TngTech.ArchUnitNET.xUnit" />
   </ItemGroup>
@@ -41,6 +41,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj" />
     <ProjectReference Include="..\..\src\Meridian\Meridian.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Application\Meridian.Application.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Audit\Meridian.Audit.csproj" />
@@ -73,20 +74,51 @@
     <ProjectReference Include="..\..\src\Meridian.Workflow\Meridian.Workflow.csproj" />
     <ProjectReference Include="..\Meridian.TestSupport\Meridian.TestSupport.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- One in-memory Security Master for strategy tests, shared with the backtesting test project. -->
+    <Compile Include="..\Meridian.Backtesting.Tests\FakeSecurityMaster.cs" Link="Support\FakeSecurityMaster.cs" />
+  </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\tools\providers\FinancialConnectionCheck\*.cs"
+             Exclude="..\..\tools\providers\FinancialConnectionCheck\Program.cs"
+             Link="Shared\FinancialConnectionCheck\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Configuration\*.cs" Link="Shared\Configuration\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\CorporateActions\*.cs" Link="Shared\CorporateActions\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\SyntheticFinance\*.cs" Link="Shared\SyntheticFinance\%(Filename)%(Extension)" />
     <!-- These desktop adapters are plain .NET projections; exercise their shared-state contract on every test host. -->
     <Compile Include="..\..\src\Meridian.Wpf\Services\FundAccountReadService.cs" Link="Shared\Wpf\FundAccountReadService.cs" />
     <Compile Include="..\..\src\Meridian.Wpf\Services\FundProfileKeyTranslator.cs" Link="Shared\Wpf\FundProfileKeyTranslator.cs" />
+    <Compile Include="..\..\src\Meridian.Wpf\ViewModels\PaperSessionTcaPresentation.cs" Link="Shared\Wpf\PaperSessionTcaPresentation.cs" />
+    <Compile Include="..\..\src\Meridian.Wpf\ViewModels\BindableBase.cs" Link="Shared\Wpf\BindableBase.cs" />
+    <Compile Include="..\..\src\Meridian.Wpf\ViewModels\DataExportViewModel.cs" Link="Shared\Wpf\DataExportViewModel.cs" />
     <None Include="..\Meridian.ProcessTestHelper\Meridian.ProcessTestHelper.runtimeconfig.json" CopyToOutputDirectory="PreserveNewest" Link="Meridian.ProcessTestHelper.runtimeconfig.json" />
+    <None Include="..\fixtures\http\workstation-feature-routes.txt" CopyToOutputDirectory="PreserveNewest" Link="fixtures\http\workstation-feature-routes.txt" />
     <None Include="..\fixtures\corporate-actions\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\corporate-actions\golden\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="..\fixtures\fund-economics\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\fund-economics\golden\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="..\fixtures\margin-stress\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\margin-stress\%(Filename)%(Extension)" />
     <None Include="..\fixtures\fixed-income\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\fixed-income\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="..\fixtures\recurring-journal\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\recurring-journal\golden\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="..\fixtures\schedules\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\schedules\golden\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="..\fixtures\cross-screen-counts\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\cross-screen-counts\%(Filename)%(Extension)" />
+    <None Include="..\fixtures\kpi-definitions\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\kpi-definitions\%(Filename)%(Extension)" />
+    <None Include="..\fixtures\execution\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\execution\%(Filename)%(Extension)" />
     <None Include="..\fixtures\security-master\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\security-master\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Import Project="../Meridian.Storage.Tests/StorageCoreTestSources.props" />
+  <Import Project="../Meridian.Execution.Tests/ExecutionTestSources.props" />
+  <ItemGroup>
+    <Compile Remove="@(StorageCoreTestSource)" />
+    <Compile Remove="@(ExecutionTestSource)" />
+    <Compile Include="../Shared/Ledger/CanonicalCashFlowTestData.cs" Link="Shared/Ledger/CanonicalCashFlowTestData.cs" />
+    <Compile Include="../Shared/Execution/PaperFillReports.cs" Link="Shared/Execution/PaperFillReports.cs" />
   </ItemGroup>
 
   <Import Project="..\..\src\Meridian.QuantScript.Worker\QuantScriptWorker.Sidecar.targets" />
 
+  <ItemGroup>
+    <None Include="../fixtures/provider-simulation/*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures/provider-simulation/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Import Project="../Shared/ProviderSimulation/ProviderSimulation.props" />
 </Project>

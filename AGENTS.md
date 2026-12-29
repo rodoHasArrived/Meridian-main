@@ -31,23 +31,62 @@ Unless the task explicitly requires a different protected-branch flow that
 GitHub repository rules allow, use the pull-request workflow:
 
 1. Begin from the latest `origin/main`.
-2. Create or use a branch named `codex/<short-task-name>`.
+2. Create or use a branch named `codex/<short-task-name>` or `claude/<short-task-name>`; either agent
+   prefix is accepted. When the checkout already holds another task's work, start in a separate
+   worktree instead of switching branches: `python build/python/cli/buildctl.py worktrees add <topic>`
+   creates `claude/<topic>` (or `--prefix codex`) from `origin/main` beside the checkout and leaves
+   the current one untouched; `buildctl.py worktrees` lists every worktree read-only.
 3. Make only changes that are required for the assigned task.
 4. Add or update appropriate automated tests.
 5. Run the checks for the change's Level 1/2/3 tier in `docs/ai/solo-developer-workflow.md#verification-tiers` (routine, financial/architectural, sensitive/destructive); attempt `bash scripts/ci.sh` when proportionate or required, and state precisely if it was not run.
 6. Never claim a check passed when it failed, was unavailable, or was not attempted.
 7. Commit the completed change to the feature branch.
-8. Push the feature branch to GitHub.
-9. Open or update a pull request targeting `main`.
-10. Report the commands run and their results in the pull request.
+8. Run `bash scripts/dev/install-git-hooks.sh` as the first command of every session.
+   Codex setup (`scripts/ai/setup.sh`) also runs this installer. Before every push:
+   (a) `dotnet build` and test every touched project (`buildctl.py recommend-validation`);
+   (b) `python build/python/cli/buildctl.py regen --fix` and commit the outputs in the same push;
+   (c) the pre-push hook checks whitespace, regen freshness, and the fast ratchets (file size,
+   inline SHA-256, test skip register, dashboard type barrel, duplicate helpers).
+   Never push a commit you have not compiled. Do not set
+   `MERIDIAN_SKIP_REGEN_CHECK`. Run `make verify-fast` (or `bash scripts/ci.sh --lane verify-fast`)
+   when proportionate; known CI ratchets are in `docs/ai/ai-known-errors.md`.
+   (d) `python build/python/cli/buildctl.py push-readiness [--run-pre-push]` predicts those hook
+   results read-only before you push. The installer refuses to replace another hooks setup; if it
+   exits 2, report that instead of passing `--force`.
+   (e) A focused run skips database-gated tests (`[LedgerDatabaseFact]` and similar) when no
+   database is available, and still passes. `python build/python/cli/buildctl.py gated-tests --base origin/main`
+   lists the gated tests that reference your change and whether they run here; `buildctl test`
+   prints what it skipped. Do not report skipped tests as passed.
+   When a change touches PostgreSQL-backed stores or `Category=Integration` tests,
+   `python build/python/cli/buildctl.py integration-env up` then `integration-env run --suite <name>`
+   rehearses `Meridian CI / integration-gate` against an isolated loopback database (`--external`
+   for an existing local server). Report it as local rehearsal; the hosted gate stays authoritative.
+9. Push the feature branch to GitHub.
+10. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
+    build on its branch or name it in the body under `Overlaps`.
+    `python build/python/cli/buildctl.py pr-overlap` lists them (read-only) and prints the line.
+    If `main` is red, search open PRs for the failing test or check name before opening a fix.
+    Build on an existing fix PR when one covers the failure.
+11. Open or update a pull request targeting `main`. Fill `.github/pull_request_template.md`
+    verbatim. Keep hand-authored changes under ~80 files per PR; split larger work into stacked
+    PRs.
+12. Report the commands run and their results in the pull request.
+13. A PR that removes a package, type, or code pattern must merge current `main` and get a green
+    run immediately before merging, and must check open PR branches for new uses
+    (`pr-overlap` reports open PRs whose added lines use a removed type or package).
+14. The session that lands a PR or an integration stack closes every PR it includes or supersedes,
+    with a one-line pointer to where the work landed.
 
 ### GitHub Actions Authority
 
 GitHub Actions is the authoritative integration-test result. A successful test run
 inside the Codex environment does not replace the required GitHub Actions check.
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 When GitHub Actions fails:
 
-1. Inspect the failure.
+1. Inspect the failure. `python build/python/cli/buildctl.py ci-failures --pr <n>` lists the failing
+   tests with their messages and focused rerun commands (`--find-prs` when `main` is red).
 2. Correct the underlying problem.
 3. Rerun relevant focused checks, plus `bash scripts/ci.sh` if applicable or required.
 4. Push a new commit to the same pull-request branch.
@@ -119,13 +158,17 @@ Actions remains the merge authority.
 
 ## Current Direction
 
-- Meridian is a .NET 10 operational-finance and trading-platform codebase; fund management is a first-class specialization, not the root model for every workflow.
-- The authoritative local checkout path for this workspace is `D:\Meridian-main`.
+- Meridian is the self-hosted .NET 10 operating system for a principal-run investment office (`DEC-PRINCIPAL-OFFICE-001`, charter Section 0.12). Fund management is a specialization kept for a later stage, not the root model for every workflow.
+- Rank work by the four W15 outcomes: reconciled holdings, entity books and tax records, decision records, then a first bounded live strategy. Security, backup and data-integrity work always qualifies.
+- Do not extend rows with status `paused` until their `resume_when` event; fix breakage only.
+- This repository is public. Never put real account data, holdings or personal financial detail in source, fixtures, docs, issues or PRs.
+- Resolve the checkout and repository root from the active workspace; do not assume a fixed absolute
+  path such as `D:\Meridian-main`.
 - Position roadmap and docs work from current source evidence, the roadmap registry, and the current [Meridian Design Document](docs/product/meridian-design-document.md).
 - Treat prior baselines and named productization targets as roadmap/status evidence, not development ceilings. Expansion lanes can proceed when current source, roadmap, or user direction supports them.
 - Use the current [Meridian Design Document](docs/product/meridian-design-document.md) as the canonical product scope reference.
-- `src/Meridian.Ui/dashboard/` (browser workstation) and `src/Meridian.Wpf/` (desktop workstation) are two active, co-equal operator UI lanes.
-- `src/Meridian.Wpf/` is reactivated as an active product/UI lane; its immediate focus is closing web-UI parity gaps (`W8-WPF-PARITY-001`, see `docs/engineering/plans/wpf-web-ui-alignment-plan.md`). Existing shell compatibility, tests, and release workflows continue.
+- `src/Meridian.Ui/dashboard/` (browser workstation) is the lead operator UI lane; deliver new workflows there.
+- `src/Meridian.Wpf/` (desktop workstation) is paused (`DEC-UI-LANE-004`): keep it building and tested and fix breakage, but add no new surfaces or parity work until `W8-WPF-PARITY-001` resumes.
 - `src/Meridian.Ui/wwwroot/workstation/` remains the built browser workstation asset lane served by the local host.
 - Keep `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/` as shared API/read-model support surfaces that both the browser and WPF workstations consume so neither forks product state.
 - No mobile development lane: do not create mobile applications, mobile-specific product surfaces, native iOS/Android clients, MAUI clients, React Native clients, Flutter clients, or mobile-first workflows. Responsive browser validation is allowed only for the browser workstation.
@@ -184,3 +227,7 @@ The four-lane `Meridian CI / quality-gate` keeps its identity. The always-report
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
 Production Certification, including pull requests and merge groups.
 All CI governance changes require human review.
+
+Generated-file delivery: run `python build/python/cli/buildctl.py regen --fix` after merging.
+Commit reviewed views only; declared machine inventories and workstation builds are CI artifacts.
+Preserve reviewed source hashes. See [generated output delivery](docs/engineering/generated-output-delivery.md).

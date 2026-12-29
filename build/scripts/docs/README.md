@@ -17,6 +17,40 @@ tooling remain visible, so running schema validation does not change the publish
 
 ## Core Scripts
 
+### Source-backed reference documentation
+
+These renderers maintain the public C# declaration catalog, the marked HTTP declaration block in
+`docs/reference/api-reference.md`, and the sample configuration reference. They extract source
+shapes and provenance rather than inferring runtime behavior or readiness.
+
+```bash
+python3 build/scripts/docs/render-public-type-reference.py
+python3 build/scripts/docs/render-endpoint-reference.py
+python3 build/scripts/docs/render-route-authorization-reference.py
+python3 build/scripts/docs/generate-configuration-reference.py
+python3 build/scripts/docs/generate-coverage.py --summary
+```
+
+Each renderer supports `--check`, which reports missing or stale output without writing files.
+The documentation automation `quick`, `core`, and `full` profiles run these drift checks.
+`build/scripts/run-maintained-generation.py --docs-only` runs all three producers before the
+core profile, so generated references and the coverage report converge together.
+`render-route-authorization-reference.py` owns the marked route tables in
+`docs/reference/reconciliation-api-authorization.md`,
+`docs/reference/ledger-posting-close-api-authorization.md` and
+`docs/reference/provider-acquisition-api-authorization.md`. It follows the live registration
+methods (including extension calls and local `MapGroup` builders), resolves `UiApiRoutes`
+constants (including composed ones), and records declared permissions, the built-in roles that
+satisfy them (from `RolePermissions.cs`), scope filters, the rate-limit policy, declared responses
+and refusal codes visible in source. A `Surface` can keep only routes under declared path
+prefixes; a prefix that matches no route fails the run, and so does a documented route on a
+group that declares a permission or rate limit at group level (inline or chained onto `MapGroup`),
+which the table does not model. Add a `Surface` entry to extend it to
+another API family, and register its marker pair under `hybrid_files` in
+`build/scripts/maintained-generation-outputs.json`. Source API pages
+are generator-owned; the HTTP renderer may change only its marked block. Handwritten API guidance
+and the nightly test-coverage suffix retain their existing protection.
+
 ### validate-docs-structure.py
 
 Checks top-level folder ownership, folder indexes, and lifecycle metadata. Run from the
@@ -26,6 +60,10 @@ repository root; neither command writes documentation:
 python3 build/scripts/docs/validate-docs-structure.py --summary
 python3 build/scripts/docs/validate-docs-structure.py --top-level operators --summary
 ```
+
+`--summary` condenses lifecycle warnings into counts by kind and folder plus the first ten;
+omit it to list every warning. Errors, exit codes, `--strict` and `--github-actions` output are
+the same in both modes.
 
 `Status`, `Owner`, and `Reviewed` must be in opening YAML front matter or the opening Markdown
 title/metadata block. YAML keys are case-insensitive and use the pinned PyYAML dependency in
@@ -147,10 +185,19 @@ python3 build/scripts/docs/scan-source-todos.py --summary
 ### validate-doc-hashes.py
 
 Validates hash alignment for generated roadmap/source manifests and registered source modules. The
-hash manifest records source-tree hashes plus README hashes for each registered module, so code
+reviewed baseline in `docs/source/generated/source-hashes/` stores one file per registered module
+(plus a shared `_manifest.json` schema header) with its source-tree and README hashes, so code
 changes can intentionally fail the check until documentation has been reviewed and the manifest is
-refreshed. Use `--write-module` when only specific stale modules have been reviewed; reserve the
+refreshed. Because each module has its own file, branches that review different modules do not
+conflict in Git. Use `--write-module` when only specific stale modules have been reviewed; reserve the
 broad `--write` refresh for a full accepted-baseline review.
+
+Dependency-only bumps (for example Dependabot) do not drift the source hash: `package-lock.json` is
+excluded, and `package.json` is fingerprinted with registry version ranges masked in
+`dependencies`, `devDependencies`, `optionalDependencies`, and `overrides`. Package names,
+`file:`/git/URL/workspace specifiers, npm alias targets, `peerDependencies`, scripts, engines, and
+every other field still participate. Malformed or duplicate-key `package.json` falls back to the raw
+content hash.
 
 ```bash
 python3 build/scripts/docs/validate-doc-hashes.py --summary
@@ -160,8 +207,8 @@ python3 build/scripts/docs/validate-doc-hashes.py --write --summary
 
 ### mark-stale-docs.py
 
-Compares current registered source module hashes to
-`docs/source/generated/source-hash-manifest.json` and writes a deterministic stale-doc report
+Compares current registered source module hashes to the reviewed per-module baseline in
+`docs/source/generated/source-hashes/` and writes a deterministic stale-doc report
 without refreshing the accepted hash baseline. This lets agents and maintainers update only
 outdated module READMEs before accepting a new hash baseline.
 
@@ -255,6 +302,19 @@ python3 generate-ai-navigation.py \
   --markdown-output docs/ai/generated/repo-navigation.md \
   --recent-changes-output docs/ai/generated/recent-changes.md \
   --summary
+```
+
+### check-adr-index-status.py
+
+Fails when `docs/adr/README.md` disagrees with the ADR records it lists: a record that is missing
+or listed twice, an index row whose decision word (Accepted, Proposed, ...) differs from the
+record's `**Status:**` line, a dropped `pending ...` qualifier such as "pending human review", or a
+row that links a record that does not exist. It does not judge implementation status.
+`tests/scripts/test_check_adr_index_status.py` runs it against the real index, so the repo script
+test suite in the `verify-docs` lane gates it; `make verify-adrs` also runs it.
+
+```bash
+python3 check-adr-index-status.py --summary
 ```
 
 ### check-ai-navigation-freshness.py
@@ -451,8 +511,18 @@ Generates documentation health metrics with scoring.
 ```bash
 python3 generate-health-dashboard.py \
   --output docs/status/doc-health-dashboard.md \
-  --json-output health.json
+  --json-output health.json \
+  --details-json-output artifacts/docs/doc-health-details.json
 ```
+
+`--json-output` writes the tracked, merge-stable payload: the health score, its rating and a
+whole-percent ratio per score component. It carries no absolute counts, file lists or per-file
+entries, because every pull request that added or removed a Markdown file changed them and made
+every other open docs pull request conflict on the dashboard after each merge. One added file
+moves a ratio by well under a percentage point, and each ratio has its own block, so parallel pull
+requests normally leave the dashboard unchanged or merge cleanly. `--summary` prints the absolute
+counts, and the optional untracked `--details-json-output` path (older spelling
+`--volatile-json-output`) receives counts, file lists and per-file line counts.
 
 ### repair-links.py
 
@@ -874,10 +944,20 @@ The UI route wiring report answers which mapped backend routes the browser works
 calls. It resolves both sides symbolically — backend routes through `UiApiRoutes` constants,
 `MapGroup` prefixes (including prefixes handed to a helper through a `RouteGroupBuilder`
 parameter), and `*Subroute` helpers; dashboard call sites through the endpoint registry modules
-in `src/Meridian.Ui/dashboard/src/lib/`. A route is `wired` when a non-registry dashboard module
-resolves to it, `registry-only` when just the registry declares it, and `unwired` otherwise.
+in `src/Meridian.Ui/dashboard/src/lib/` (including the split `workstation-endpoints.<area>.ts`
+files), aliases of the generated route map, and local wrappers around its constants. A route is
+`wired` when dashboard code in use resolves to it, `client-only` when just an unused `lib/` client
+function builds it, `registry-only` when just the registry declares it, and `unwired` otherwise.
+Use is judged by name, and paths are compared without their verb. The generated route map must exist:
+run `npm run generate:contracts` in the dashboard first.
 Routes the browser is not meant to call (probes, provider webhooks, `410 Gone` tombstones,
-desktop-only handoffs) are listed separately with the reason, not silently dropped. Use
+desktop-only handoffs) are listed separately with the reason, not silently dropped. A route the
+browser does not call but the WPF workstation, the shared desktop clients
+(`src/Meridian.Ui.Services`) or the MCP read tools (`src/Meridian.Mcp`, whose routes are written
+relative to the API base) reference is reported under "Served by another client only" with
+those clients named, and is not counted as actionable; the actionable list is the browser gaps no
+supported client reaches. C# comments are stripped before scanning, and an interpolated
+`{expression}` in a C# `$"..."` route matches any segment. Use
 `--fail-on-unresolved` to gate on route expressions the analyzer cannot fold to a literal.
 All source scans prune dependency, build, and cache directories before descending, so local
 package junctions cannot recurse back into the repository or invent route coverage.

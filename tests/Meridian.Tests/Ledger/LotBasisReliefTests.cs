@@ -147,6 +147,17 @@ public sealed class LotBasisReliefTests
         allocate.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void UnpooledRelief_RejectsAggregateQuantityOverflow()
+    {
+        var lot = new Lot(decimal.MaxValue, 1m);
+        var slice = new LotSlice<Lot>(lot, lot.Quantity, true);
+        var allocate = () => LotBasisRelief.Allocate([slice, slice],
+            static item => item.Quantity, static item => item.Basis);
+
+        allocate.Should().Throw<OverflowException>();
+    }
+
     private static LotBasisSlice<Lot> Relieve(Lot lot, decimal quantity)
     {
         var consumption = LotConsumption.Consume([lot], quantity, static item => item.Quantity);

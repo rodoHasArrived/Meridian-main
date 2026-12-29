@@ -58,9 +58,9 @@ public sealed class ProviderRoutingEndpointsTests
             (await vault.ReadScopedAsync("alpaca", otherScope!)).Should().BeNull();
             (await vault.ReadScopedAsync("alpaca", scope!))!.Get("KeyId").Should().Be("owned-key");
             var config = new ApplicationConfigStore(path).Load();
-            var dto = JsonSerializer.Deserialize<ProviderConnectionsConfigDto>(JsonSerializer.Serialize(config.ProviderConnections), JsonOptions)!;
-            dto.Connections!.Single(c => c.ConnectionId == "connection-a").TenantId.Should().Be("tenant-a");
-            dto.Connections!.Single(c => c.ConnectionId == "connection-b").CredentialEnvironment.Should().Be("live");
+            var retained = config.ProviderConnections!.Connections!;
+            retained.Single(c => c.ConnectionId == "connection-a").TenantId.Should().Be("tenant-a");
+            retained.Single(c => c.ConnectionId == "connection-b").CredentialEnvironment.Should().Be("live");
             var response = Deserialize<ProviderConnectionDto>(JsonSerializer.Serialize(created));
             response.TenantId.Should().Be("tenant-a");
             response.CredentialEnvironment.Should().Be("paper");
@@ -285,6 +285,8 @@ public sealed class ProviderRoutingEndpointsTests
     [InlineData(UiApiRoutes.ProviderRoutingConnections)]
     [InlineData(UiApiRoutes.ProviderRoutingBindings)]
     [InlineData(UiApiRoutes.ProviderRoutingTrustSnapshots)]
+    [InlineData(UiApiRoutes.ProviderRoutingConnectionCapabilities)]
+    [InlineData(UiApiRoutes.ProviderRoutingInstitutions)]
     public async Task RoutingDiscovery_ExcludesForeignAndUnassignedConnections(string route)
     {
         await using var app = await CreateAppAsync();
@@ -351,6 +353,64 @@ public sealed class ProviderRoutingEndpointsTests
         else
             health.ConnectionIds.Should().BeEmpty();
         app.Services.GetRequiredService<ProviderRoutingService>().GetRouteHistory().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RoutePreview_DisabledPrimaryCannotRankAboveAnEnabledConnection()
+    {
+        await using var app = await CreateAppAsync();
+        var store = app.Services.GetRequiredService<ApplicationConfigStore>();
+        await store.SaveAsync(store.Load() with
+        {
+            ProviderConnections = new ProviderConnectionsConfig(
+                Connections: [new("disabled", "yahoo", "Disabled", TenantId: "tenant-test", Enabled: false),
+                    new("enabled", "yahoo", "Enabled", TenantId: "tenant-test")],
+                Bindings: [new("disabled-binding", ProviderCapabilityKind.HistoricalBars, "disabled", Priority: 1),
+                    new("enabled-binding", ProviderCapabilityKind.HistoricalBars, "enabled", Priority: 100)])
+        });
+
+        var response = await app.GetTestClient().PostAsync(UiApiRoutes.ProviderRoutingPreview,
+            JsonContent(new RoutePreviewRequest(Capability: "HistoricalBars", Symbol: "SPY")));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await ReadAsync<RoutePreviewResponse>(response);
+        preview.IsRoutable.Should().BeTrue();
+        preview.SelectedConnectionId.Should().Be("enabled");
+        preview.Candidates.Should().NotContain(candidate => candidate.ConnectionId == "disabled");
+        preview.SkippedCandidates.Should().Contain("Connection 'disabled' is disabled.");
+        ((HealthyProviderConnectionHealthSource)app.Services.GetRequiredService<IProviderConnectionHealthSource>())
+            .ConnectionIds.Should().NotContain("disabled");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoutePreview_RejectsDisabledOrProductionGatedFallbacks(bool disabled)
+    {
+        await using var app = await CreateAppAsync();
+        var store = app.Services.GetRequiredService<ApplicationConfigStore>();
+        await store.SaveAsync(store.Load() with
+        {
+            ProviderConnections = new ProviderConnectionsConfig(
+                Connections: [new("primary", "yahoo", "Primary", TenantId: "tenant-test", ProductionReady: false),
+                    new("backup", "yahoo", "Backup", TenantId: "tenant-test", Enabled: !disabled, ProductionReady: disabled)],
+                Bindings: [new("primary-binding", ProviderCapabilityKind.HistoricalBars, "primary", FailoverConnectionIds: ["backup"])])
+        });
+        var health = (HealthyProviderConnectionHealthSource)app.Services.GetRequiredService<IProviderConnectionHealthSource>();
+        health.UnhealthyConnectionIds.Add("primary");
+
+        var response = await app.GetTestClient().PostAsync(UiApiRoutes.ProviderRoutingPreview,
+            JsonContent(new RoutePreviewRequest(Capability: "HistoricalBars", RequireProductionReady: true)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await ReadAsync<RoutePreviewResponse>(response);
+        preview.IsRoutable.Should().BeFalse();
+        preview.SelectedConnectionId.Should().BeNull();
+        if (disabled)
+        {
+            preview.Candidates.Should().NotContain(candidate => candidate.ConnectionId == "backup");
+            health.ConnectionIds.Should().NotContain("backup");
+        }
     }
 
     [Fact]
@@ -434,6 +494,35 @@ public sealed class ProviderRoutingEndpointsTests
         body.Should().NotContain("foreign-stream", "a tenant's diagnostics must not select or disclose another tenant's connection");
         using var document = JsonDocument.Parse(body);
         document.RootElement.GetProperty("selection").GetProperty("selectedConnectionId").GetString().Should().Be("owned-stream");
+    }
+
+    [Theory]
+    [InlineData(UiApiRoutes.ProviderComparison, UserPermission.ViewConfig, false)]
+    [InlineData(UiApiRoutes.ProviderComparison, UserPermission.ViewConfig | UserPermission.ManageCredentials, true)]
+    [InlineData(UiApiRoutes.ProviderFailover, UserPermission.ViewDiagnostics, false)]
+    [InlineData(UiApiRoutes.ProviderFailover, UserPermission.ViewDiagnostics | UserPermission.ManageCredentials, true)]
+    public async Task ProviderDiagnostics_NameAccountsOnlyForCredentialManagers(string route, UserPermission permissions, bool named)
+    {
+        await using var app = await CreateAppAsync(permissions);
+        var store = app.Services.GetRequiredService<ApplicationConfigStore>();
+        var config = store.Load() with
+        {
+            ProviderConnections = new ProviderConnectionsConfig(
+            Connections: [new("owned-stream", "yahoo", "Owned", ExternalAccountId: "DU-1", TenantId: "tenant-test")
+                { Accounts = [new("DU-1"), new("DU-2")] }],
+            Bindings: [new("one", ProviderCapabilityKind.RealtimeMarketData, "owned-stream") { ExternalAccountId = "DU-1" },
+                new("two", ProviderCapabilityKind.RealtimeMarketData, "owned-stream", Priority: 200) { ExternalAccountId = "DU-2" }])
+        };
+        await File.WriteAllTextAsync(store.ConfigPath, JsonSerializer.Serialize(config));
+
+        var response = await app.GetTestClient().GetAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        using var document = JsonDocument.Parse(body);
+        document.RootElement.GetProperty("selection").GetProperty("selectedConnectionId").GetString().Should().Be("owned-stream");
+        document.RootElement.GetProperty("rankedAlternatives").GetArrayLength().Should().Be(1);
+        (body.Contains("DU-1", StringComparison.Ordinal), body.Contains("DU-2", StringComparison.Ordinal)).Should().Be((named, named));
     }
 
     [Fact]
@@ -554,6 +643,214 @@ public sealed class ProviderRoutingEndpointsTests
         }));
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ConnectionCapabilities_ReportAReadOnlyBrokerageAsUnableToTakeOrders()
+    {
+        await using var app = await CreateAppAsync();
+        var store = app.Services.GetRequiredService<ApplicationConfigStore>();
+        var account = Guid.Parse("0e5c2f0a-3f51-4a39-8b77-5c3e2d6f1a10");
+        var config = store.Load() with
+        {
+            ProviderConnections = new ProviderConnectionsConfig(
+                Connections: [
+                    new("broker", "unlisted-broker", "Broker", ProviderConnectionType.Brokerage, ProviderConnectionMode.ReadOnly,
+                        TenantId: "tenant-test", ExternalAccountId: "U-100", CredentialEnvironment: "live")],
+                Bindings: [
+                    new("orders", ProviderCapabilityKind.OrderExecution, "broker", Target: new ProviderBindingTarget(AccountId: account)),
+                    new("balances", ProviderCapabilityKind.AccountBalances, "broker", Target: new ProviderBindingTarget(AccountId: account))])
+        };
+        await File.WriteAllTextAsync(store.ConfigPath, JsonSerializer.Serialize(config));
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.ProviderRoutingConnectionCapabilities);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var report = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        report.GetProperty("connectionId").GetString().Should().Be("broker");
+        report.GetProperty("connectionMode").GetString().Should().Be("ReadOnly");
+        var rows = report.GetProperty("capabilities").EnumerateArray()
+            .ToDictionary(row => row.GetProperty("capability").GetString()!, row => row.GetProperty("state").GetString());
+        rows["OrderExecution"].Should().Be("BlockedByConnectionMode");
+        rows["AccountBalances"].Should().Be("Configured");
+        rows["AccountPositions"].Should().Be("NotBound");
+        // Nothing about the credential is part of the report.
+        report.TryGetProperty("credentialReference", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ConnectionCapabilities_WithoutManageCredentials_ReturnsForbidden()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageProviders);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.ProviderRoutingConnectionCapabilities);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Institutions_GroupOwnedConnectionsAndReportTheRoutersBackupDecision()
+    {
+        await using var app = await CreateAppAsync();
+        await SaveInstitutionFixtureAsync(app);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.ProviderRoutingInstitutions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().NotContain("foreign");
+        using var document = JsonDocument.Parse(body);
+        var relationship = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        relationship.GetProperty("institutionLabel").GetString().Should().Be("Prime Broker");
+        relationship.GetProperty("institutionStated").GetBoolean().Should().BeTrue();
+        relationship.GetProperty("connections").GetArrayLength().Should().Be(3);
+        // Two of the three connections reach account U-100; the third reaches U-200.
+        relationship.GetProperty("externalAccounts").GetArrayLength().Should().Be(2);
+        var backups = relationship.GetProperty("backups").EnumerateArray()
+            .ToDictionary(row => row.GetProperty("backupConnectionId").GetString()!, row => row);
+        backups["statements"].GetProperty("outcome").GetString().Should().Be("Eligible");
+        backups["statements"].GetProperty("wouldBeUsed").GetBoolean().Should().BeTrue();
+        backups["second-account"].GetProperty("outcome").GetString().Should().Be("DifferentExternalAccount");
+        backups["second-account"].GetProperty("wouldBeUsed").GetBoolean().Should().BeFalse();
+        // The view carries no credential reference.
+        body.Should().NotContain("credentialReference");
+    }
+
+    [Fact]
+    public async Task Institutions_WithoutManageCredentials_ReturnsForbidden()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageProviders);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.ProviderRoutingInstitutions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task SetInstitution_RegroupsTheConnectionAndLeavesEverythingElseAsItWas()
+    {
+        await using var app = await CreateAppAsync(
+            UserPermission.ManageCredentials | UserPermission.ManageProviders | UserPermission.ModifyConfig);
+        var store = await SaveInstitutionFixtureAsync(app);
+        var before = store.Load().ProviderConnections!.Connections!.Single(connection => connection.ConnectionId == "second-account");
+
+        var response = await app.GetTestClient().PutAsync(
+            UiApiRoutes.ProviderRoutingConnectionInstitution.Replace("{connectionId}", "second-account"),
+            JsonContent(new { institutionId = "  Other   Broker " }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var after = store.Load().ProviderConnections!.Connections!.Single(connection => connection.ConnectionId == "second-account");
+        after.InstitutionId.Should().Be("Other Broker");
+        (after with { InstitutionId = before.InstitutionId }).Should().BeEquivalentTo(before, options => options.ComparingRecordsByMembers());
+        using var document = JsonDocument.Parse(await (await app.GetTestClient().GetAsync(UiApiRoutes.ProviderRoutingInstitutions)).Content.ReadAsStringAsync());
+        document.RootElement.EnumerateArray().Select(row => row.GetProperty("institutionLabel").GetString())
+            .Should().Equal("Other Broker", "Prime Broker");
+    }
+
+    [Theory]
+    [InlineData(UserPermission.ManageCredentials)]
+    [InlineData(UserPermission.ManageCredentials | UserPermission.ManageProviders)]
+    public async Task SetInstitution_WithoutConfigurationAdministration_IsForbiddenAndChangesNothing(UserPermission permissions)
+    {
+        await using var app = await CreateAppAsync(permissions);
+        var store = await SaveInstitutionFixtureAsync(app);
+
+        var response = await app.GetTestClient().PutAsync(
+            UiApiRoutes.ProviderRoutingConnectionInstitution.Replace("{connectionId}", "gateway"),
+            JsonContent(new { institutionId = "Other Broker" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        store.Load().ProviderConnections!.Connections!.Single(connection => connection.ConnectionId == "gateway")
+            .InstitutionId.Should().Be("Prime Broker");
+    }
+
+    [Fact]
+    public async Task SetInstitution_OnAnotherTenantsConnection_IsNotFoundAndChangesNothing()
+    {
+        await using var app = await CreateAppAsync(
+            UserPermission.ManageCredentials | UserPermission.ManageProviders | UserPermission.ModifyConfig);
+        var store = await SaveInstitutionFixtureAsync(app);
+
+        var response = await app.GetTestClient().PutAsync(
+            UiApiRoutes.ProviderRoutingConnectionInstitution.Replace("{connectionId}", "foreign"),
+            JsonContent(new { institutionId = "Prime Broker" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        store.Load().ProviderConnections!.Connections!.Single(connection => connection.ConnectionId == "foreign")
+            .InstitutionId.Should().Be("Elsewhere");
+    }
+
+    [Fact]
+    public async Task SetManifestConnectionLink_RecordsTheSessionActor_AndRefusesWhatTheTenantDoesNotOwn()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "manifest-link", Guid.NewGuid().ToString("N"));
+        var manifests = new Meridian.Storage.Integrations.FileProviderIntegrationManifestStore(root);
+        var connection = new Meridian.Contracts.Integrations.ProviderConnectionDto("bank", "first-bank", "manifest", "First Bank", "production",
+            Meridian.Contracts.Integrations.ProviderIntegrationActivationStateDto.Active, "vault://bank", [], "owner",
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null);
+        await manifests.ForTenant("tenant-test").SaveConnectionAsync(connection);
+        void Register(IServiceCollection services)
+        {
+            services.AddSingleton<Meridian.Contracts.Integrations.IProviderIntegrationManifestStore>(manifests);
+            services.AddSingleton<ManifestConnectionLinkService>();
+        }
+        static string Route(string id) => UiApiRoutes.ProviderRoutingManifestConnectionLink.Replace("{connectionId}", id);
+        await using var app = await CreateAppAsync(
+            UserPermission.ManageCredentials | UserPermission.ManageProviders | UserPermission.ModifyConfig, Register);
+        await SaveInstitutionFixtureAsync(app);
+        var client = app.GetTestClient();
+
+        (await client.PutAsync(Route("bank"), JsonContent(new { routingConnectionId = "gateway" }))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PutAsync(Route("bank"), JsonContent(new { routingConnectionId = "foreign" }))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PutAsync(Route("missing"), JsonContent(new { routingConnectionId = "gateway" }))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var link = (await manifests.ForTenant("tenant-test").ListConnectionLinksAsync()).Should().ContainSingle().Subject;
+        (link.RoutingConnectionId, link.ChangedBy).Should().Be(("gateway", "provider-routing-test-operator"));
+
+        await using var limited = await CreateAppAsync(UserPermission.ManageCredentials | UserPermission.ManageProviders, Register);
+        (await limited.GetTestClient().PutAsync(Route("bank"), JsonContent(new { routingConnectionId = (string?)null })))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public async Task SetInstitution_WithAControlCharacter_IsABadRequest()
+    {
+        await using var app = await CreateAppAsync(
+            UserPermission.ManageCredentials | UserPermission.ManageProviders | UserPermission.ModifyConfig);
+        await SaveInstitutionFixtureAsync(app);
+
+        var response = await app.GetTestClient().PutAsync(
+            UiApiRoutes.ProviderRoutingConnectionInstitution.Replace("{connectionId}", "gateway"),
+            JsonContent(new { institutionId = "Prime\u0007Broker" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("InstitutionLabelInvalid");
+    }
+
+    private static async Task<ApplicationConfigStore> SaveInstitutionFixtureAsync(WebApplication app)
+    {
+        var store = app.Services.GetRequiredService<ApplicationConfigStore>();
+        var config = store.Load() with
+        {
+            ProviderConnections = new ProviderConnectionsConfig(
+                Connections: [
+                    new("gateway", "unlisted-broker", "Gateway", ProviderConnectionType.Brokerage, ProviderConnectionMode.ReadOnly,
+                        InstitutionId: "Prime Broker", ExternalAccountId: "U-100", TenantId: "tenant-test", CredentialEnvironment: "live"),
+                    new("statements", "unlisted-statements", "Statements", ProviderConnectionType.Brokerage, ProviderConnectionMode.ReadOnly,
+                        InstitutionId: "prime broker", ExternalAccountId: "U-100", TenantId: "tenant-test", CredentialEnvironment: "live"),
+                    new("second-account", "unlisted-broker", "Second account", ProviderConnectionType.Brokerage, ProviderConnectionMode.ReadOnly,
+                        InstitutionId: "Prime Broker", ExternalAccountId: "U-200", Tags: ["retain-me"], Description: "kept",
+                        TenantId: "tenant-test", CredentialEnvironment: "live"),
+                    new("foreign", "unlisted-broker", "Foreign", ProviderConnectionType.Brokerage, ProviderConnectionMode.ReadOnly,
+                        InstitutionId: "Elsewhere", ExternalAccountId: "U-100", TenantId: "tenant-other", CredentialEnvironment: "live")],
+                Bindings: [
+                    new("feed", ProviderCapabilityKind.ReconciliationFeed, "gateway",
+                        FailoverConnectionIds: ["statements", "second-account"])])
+        };
+        await File.WriteAllTextAsync(store.ConfigPath, JsonSerializer.Serialize(config));
+        return store;
     }
 
     [Fact]
@@ -866,6 +1163,8 @@ public sealed class ProviderRoutingEndpointsTests
         builder.Services.AddSingleton<ProviderSetupService>();
         builder.Services.AddSingleton<ProviderConnectionService>();
         builder.Services.AddSingleton<ProviderBindingService>();
+        builder.Services.AddSingleton<ProviderConnectionCapabilityService>();
+        builder.Services.AddSingleton<ProviderInstitutionRelationshipService>();
         builder.Services.AddSingleton<KernelObservabilityService>();
         builder.Services.AddSingleton<IProviderConnectionHealthSource, HealthyProviderConnectionHealthSource>();
         builder.Services.AddSingleton<IProviderFamilyCatalogService, TestProviderFamilyCatalogService>();
@@ -897,6 +1196,10 @@ public sealed class ProviderRoutingEndpointsTests
 
         app.UseRateLimiter();
         app.MapProviderEndpoints(new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        });
+        app.MapProviderExtendedEndpoints(new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         });

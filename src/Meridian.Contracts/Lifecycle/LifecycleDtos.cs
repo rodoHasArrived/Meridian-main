@@ -102,5 +102,14 @@ public sealed record LifecycleSessionReceiptDto
     public LifecycleShutdownOutcome? DatabaseOutcome { get; init; }
     public required bool HostForced { get; init; }
     public required bool DatabaseForced { get; init; }
+
+    /// <summary>The host's exit code, or null when no host process ended in this session.</summary>
+    public int? HostExitCode { get; init; }
+
+    /// <summary>
+    /// The cause encoded in <see cref="HostExitCode"/>: a signal name on Unix, a known NTSTATUS or
+    /// exception code on Windows. Null for an ordinary exit code.
+    /// </summary>
+    public string? HostExitDescription { get; init; }
     public string? Message { get; init; }
 }

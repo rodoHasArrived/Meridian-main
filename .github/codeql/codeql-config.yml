@@ -1,8 +1,14 @@
 name: Meridian CodeQL configuration
 
 # Generated/bundled JavaScript is excluded so the javascript-typescript extractor
-# only walks real sources. The authored equivalents of everything listed here are
-# still analyzed, so this narrows extraction cost without narrowing coverage.
+# only walks real sources. The authored equivalents of those bundles are still analyzed.
+#
+# Test code is excluded as well. Both languages use build-mode none, where paths-ignore
+# applies to compiled languages too. tests/ holds about 44% of the repository's C# lines
+# (1.05M of 2.38M, 2026-12-14) and ships in no product; the "Perform CodeQL analysis"
+# step of Analyze csharp took a median 25 minutes per pull request run and Analyze csharp
+# used about 20% of all runner time in the measured window. Shipped sources under src/
+# keep full coverage. detect-codeql-languages.py treats tests/ as irrelevant to match.
 paths-ignore:
   # Vite build output for the browser workstation (~8.3 MB of emitted bundles).
   # The TypeScript sources it is built from live in src/Meridian.Ui/dashboard/.
@@ -10,3 +16,5 @@ paths-ignore:
   # Concatenated design-system bundle (~700 KB). The component sources beside it
   # (Meridian Design System/components/**) are analyzed instead.
   - "Meridian Design System/_ds_bundle.js"
+  # Unit, integration and script tests plus their fixtures; none of it is shipped.
+  - tests

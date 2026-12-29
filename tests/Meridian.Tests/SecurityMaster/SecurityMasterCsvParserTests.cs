@@ -29,6 +29,16 @@ public sealed class SecurityMasterCsvParserTests
     }
 
     [Fact]
+    public void ARowStatedInPence_IsRecordedInPence_AndAnUnsupportedMinorUnitIsRefused()
+    {
+        var pence = Parse($"{Header}\nVOD,Vodafone Group plc,Equity,GBp,XLON,GB00BH4HKS39,,");
+        ReadString(pence.Should().ContainSingle().Subject.CommonTerms, "currency").Should().Be("GBX");
+
+        new SecurityMasterCsvParser().Parse($"{Header}\nNPN,Naspers,Equity,ZAr,XJSE,,,", out var errors, TestActor).Should().BeEmpty();
+        errors.Should().ContainSingle().Which.Should().Contain("Row 2").And.Contain("'ZAr'").And.Contain("minor unit");
+    }
+
+    [Fact]
     public void ParsedRow_StampsTheAssetSpecificTermsSchemaVersion()
     {
         var parsed = Parse($"{Header}\nAAPL,Apple Inc.,Equity,USD,,,,");
@@ -50,14 +60,36 @@ public sealed class SecurityMasterCsvParserTests
     }
 
     [Fact]
-    public void ParsedRow_DefaultsCurrencyAndOmitsAbsentExchange()
+    public void ParsedRow_PreservesExplicitCurrencyAndOmitsAbsentExchange()
     {
-        var parsed = Parse($"{Header}\nAAPL,Apple Inc.,Equity,,,,,");
+        var parsed = Parse($"{Header}\nJPY1,Synthetic JP equity,Equity,JPY,,,,");
 
         var commonTerms = parsed.Should().ContainSingle().Subject.CommonTerms;
-        ReadString(commonTerms, "currency").Should().Be("USD");
+        ReadString(commonTerms, "currency").Should().Be("JPY");
         commonTerms.TryGetProperty("exchange", out _).Should().BeFalse(
             "an absent exchange column must not be persisted as an empty string");
+    }
+
+    [Theory]
+    [InlineData("Ticker,Name,AssetClass", "JP1,Synthetic JP equity,Equity")]
+    [InlineData("Ticker,Name,AssetClass,Currency", "JP1,Synthetic JP equity,Equity,")]
+    [InlineData("Ticker,Name,AssetClass,Currency", "JP1,Synthetic JP equity,Equity,  ")]
+    public void MissingCurrencyRejectsTheOriginalLine(string header, string data)
+    {
+        var requests = new SecurityMasterCsvParser().Parse($"{header}\n\n{data}", out var errors, TestActor);
+
+        requests.Should().BeEmpty();
+        errors.Should().Equal("Row 3: Missing required field 'Currency'");
+    }
+
+    [Fact]
+    public void RepeatedCurrencyCannotSilentlyOverrideTheFirstColumn()
+    {
+        var requests = new SecurityMasterCsvParser().Parse(
+            "\uFEFFCurrency,Ticker,Name,AssetClass, currency \nJPY,JP1,Synthetic JP equity,Equity,USD", out var errors, TestActor);
+
+        requests.Should().BeEmpty();
+        errors.Should().Equal("Row 2: Repeated field 'Currency'");
     }
 
     [Fact]

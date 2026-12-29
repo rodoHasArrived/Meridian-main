@@ -11,11 +11,11 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task DisposalHistory_CertifiesCarryDatesThroughBoundedRetainedLineage()
     {
-        foreach (var scenario in new[]
+        await IndependentLedgerScenarios.RunAsync(new[]
                  {
                      "valid-chain", "ancestor-date", "latest-date", "immutable-anchor", "cycle",
                      "ambiguous-source", "depth-boundary", "depth-limit"
-                 })
+                 }, async scenario =>
         {
             await using var database = await LedgerPostgresTestDatabase.CreateAsync();
             var (template, initialLots, _) = await PrepareProceedsDisposalAsync(database, precisePrice: false,
@@ -100,7 +100,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 result.EvidenceState.Should().Be("MissingEvidence", scenario);
                 result.Disposals.Should().BeEmpty();
             }
-        }
+        });
     }
 
     private static Task<LedgerTaxLotRecord> SaveCarryDateLotAsync(LedgerPostgresTestDatabase database,

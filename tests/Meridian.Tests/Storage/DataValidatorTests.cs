@@ -357,6 +357,21 @@ public sealed class DataValidatorTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task ValidateDirectoryAsync_WhenCallerCancels_ThrowsInsteadOfReturningPartialResults()
+    {
+        // Arrange
+        await WriteJsonlFileAsync(Path.Combine(TestDataRoot, "cancel_dir.jsonl"), CreateTradeEvents("SPY", 2));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        var validate = () => _validator.ValidateDirectoryAsync(TestDataRoot, ct: cts.Token);
+
+        // Assert: before the fix this returned an empty list, as if the directory held no files.
+        await validate.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task ValidateDirectoryAsync_FindsAllJsonlFiles()
     {
         // Arrange

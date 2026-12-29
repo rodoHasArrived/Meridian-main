@@ -29,6 +29,8 @@ export interface DataQueryPanelViewModel {
   run: () => Promise<void>;
   history: SqlWorkbenchHistoryEntry[];
   savedQueries: SqlWorkbenchSavedQuery[];
+  recipes: { name: string; policy: string; sql: string }[];
+  browseRecipes: () => Promise<void>;
   saveCurrentQuery: (name: string) => void;
   loadQuery: (sql: string) => void;
   deleteSavedQuery: (queryId: string) => void;
@@ -56,6 +58,7 @@ export function useDataQueryPanel(
   storage?: StorageLike | null,
 ): DataQueryPanelViewModel {
   const [sql, setSql] = useState(DEFAULT_DATA_QUERY_SQL);
+  const [recipes, setRecipes] = useState<DataQueryPanelViewModel["recipes"]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DataQueryResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +78,25 @@ export function useDataQueryPanel(
     },
     [storage],
   );
+
+  const browseRecipes = useCallback(async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await runQuery({ sql: "SELECT recipe, policy, example_sql FROM meridian_recipes ORDER BY recipe" });
+      if (!response.success) throw new Error(response.error ?? "Recipe lookup failed.");
+      if (response.truncated || !response.rows.length) throw new Error("The recipe catalog is incomplete.");
+      setRecipes(response.rows.map(([name, policy, statement]) => {
+        if (!name || !policy || !statement) throw new Error("Invalid recipe metadata.");
+        return { name, policy, sql: statement };
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Recipe lookup failed.");
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, runQuery]);
 
   const run = useCallback(async () => {
     if (busy) {
@@ -186,6 +208,8 @@ export function useDataQueryPanel(
     result,
     error,
     run,
+    recipes,
+    browseRecipes,
     history: workbenchState.history,
     savedQueries: workbenchState.savedQueries,
     saveCurrentQuery,

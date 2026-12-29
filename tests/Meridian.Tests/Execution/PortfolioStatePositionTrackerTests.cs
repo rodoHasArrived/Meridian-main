@@ -11,9 +11,9 @@ namespace Meridian.Tests.Execution;
 /// Tests for <see cref="PortfolioStatePositionTracker"/>, the production
 /// <see cref="IPositionTracker"/> that projects a live <see cref="IPortfolioState"/> into the
 /// position/P&amp;L view consumed by risk rules. The rule-integration tests deliberately wire the
-/// real <see cref="PositionLimitRule"/> and <see cref="DrawdownCircuitBreaker"/> against a real
-/// <see cref="PaperTradingPortfolio"/> — with no test doubles — to prove those safety-critical
-/// rules can now function in a real deployment.
+/// real <see cref="PositionLimitRule"/> against a real
+/// <see cref="PaperTradingPortfolio"/> — with no test doubles — to prove that safety-critical
+/// rule can function in a real deployment.
 /// </summary>
 public sealed class PortfolioStatePositionTrackerTests
 {
@@ -117,6 +117,36 @@ public sealed class PortfolioStatePositionTrackerTests
         tracker.GetUnrealizedPnl().Should().Be(-1_000m);
     }
 
+    [Fact]
+    public void GetPosition_FractionalHolding_ProjectsExactQuantityAndMark()
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m);
+        portfolio.ApplyFill(BuildFill("AAPL", OrderSide.Buy, qty: 2.5m, price: 150m));
+        portfolio.UpdateMarketPrice("AAPL", 170m);
+        var tracker = new PortfolioStatePositionTracker(portfolio);
+
+        var position = tracker.GetPosition("AAPL");
+
+        // Whole-share rounding would project 2 shares and a mark of 150 + 50/2 = 175.
+        position.Quantity.Should().Be(2.5m);
+        position.MarketPrice.Should().Be(170m);
+    }
+
+    [Fact]
+    public async Task PositionLimitRule_WithRealTracker_SeesFractionalHolding()
+    {
+        var portfolio = new PaperTradingPortfolio(1_000_000m);
+        portfolio.ApplyFill(BuildFill("AAPL", OrderSide.Buy, qty: 0.6m, price: 150m));
+        var tracker = new PortfolioStatePositionTracker(portfolio);
+        var rule = new PositionLimitRule(tracker, maxPositionSize: 1m, NullLogger<PositionLimitRule>.Instance);
+
+        // Current 0.6, buy 0.5 → projected 1.1 > 1. Rounding 0.6 down to 0 would approve it.
+        var result = await rule.EvaluateAsync(BuildOrder("AAPL", OrderSide.Buy, 0.5m));
+
+        result.IsApproved.Should().BeFalse();
+        result.ObservedValue.Should().Be(1.1m);
+    }
+
     // ─── Rule integration — no test doubles ──────────────────────────────────
 
     [Fact]
@@ -141,27 +171,15 @@ public sealed class PortfolioStatePositionTrackerTests
     }
 
     [Fact]
-    public async Task DrawdownCircuitBreaker_WithRealTracker_TripsWhenPortfolioValueFalls()
+    public void GetPortfolioValue_AfterMarkDown_IsCashPlusPositionsAtMark()
     {
         var portfolio = new PaperTradingPortfolio(100_000m);
         portfolio.ApplyFill(BuildFill("AAPL", OrderSide.Buy, qty: 100m, price: 150m));
-        // Mark down to 50 → portfolio value = 85_000 cash + 5_000 mark = 90_000 → 10% drawdown.
+        // 100,000 - 100 x 150 = 85,000 cash; 100 x 50 = 5,000 at mark; 90,000 in total.
         portfolio.UpdateMarketPrice("AAPL", 50m);
         var tracker = new PortfolioStatePositionTracker(portfolio);
 
-        var tightBreaker = new DrawdownCircuitBreaker(
-            tracker, initialCapital: 100_000m, maxDrawdownPercent: 5m, NullLogger<DrawdownCircuitBreaker>.Instance);
-        var looseBreaker = new DrawdownCircuitBreaker(
-            tracker, initialCapital: 100_000m, maxDrawdownPercent: 20m, NullLogger<DrawdownCircuitBreaker>.Instance);
-
-        var tripped = await tightBreaker.EvaluateAsync(BuildOrder("MSFT", OrderSide.Buy, 1m));
-        var allowed = await looseBreaker.EvaluateAsync(BuildOrder("MSFT", OrderSide.Buy, 1m));
-
-        tripped.IsApproved.Should().BeFalse("a 10% drawdown breaches the 5% kill-switch");
-        allowed.IsApproved.Should().BeTrue("a 10% drawdown is within the 20% threshold");
-        // Observed and limit are both percentages, so the recorded evidence is comparable.
-        tripped!.ObservedValue.Should().Be(10m);
-        tripped.LimitValue.Should().Be(5m);
+        tracker.GetPortfolioValue().Should().Be(90_000m);
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────

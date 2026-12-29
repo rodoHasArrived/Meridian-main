@@ -46,6 +46,7 @@ public static class HttpClientNames
     public const string OpenFigi = "openfigi";
     public const string EdgarSymbolSearch = "edgar-symbol-search";
     public const string EdgarSecurityMaster = "edgar-security-master";
+    public const string NasdaqTraderSymbolDirectory = "nasdaq-trader-symbol-directory";
 
     // Options chain providers
     public const string AlpacaOptions = "alpaca-options";
@@ -55,7 +56,6 @@ public static class HttpClientNames
     public const string CredentialValidation = "credential-validation";
     public const string ConnectivityTest = "connectivity-test";
     public const string DailySummaryWebhook = "daily-summary-webhook";
-    public const string OAuthTokenRefresh = "oauth-token-refresh";
     public const string CredentialTesting = "credential-testing";
     public const string PortfolioImport = "portfolio-import";
     public const string IBClientPortal = "ib-client-portal";
@@ -89,6 +89,9 @@ public static class HttpClientConfiguration
     /// </summary>
     public static IServiceCollection AddMarketDataHttpClients(this IServiceCollection services)
     {
+        services.AddPolygonOptionsHttpClient().AddSharedResiliencePolicy();
+        services.AddAlpacaOptionsHttpClient();
+
         // Default client
         services.AddHttpClient(HttpClientNames.Default)
             .ConfigureHttpClient(client =>
@@ -374,15 +377,6 @@ public static class HttpClientConfiguration
             })
             .AddSharedResiliencePolicy();
 
-        // OAuth token refresh client
-        services.AddHttpClient(HttpClientNames.OAuthTokenRefresh)
-            .ConfigureHttpClient(client =>
-            {
-                client.Timeout = SharedResiliencePolicies.DefaultTimeout;
-                client.DefaultRequestHeaders.Add("User-Agent", "Meridian/1.6.1");
-            })
-            .AddSharedResiliencePolicy();
-
         // Credential testing client
         services.AddHttpClient(HttpClientNames.CredentialTesting)
             .ConfigureHttpClient(client =>
@@ -453,6 +447,10 @@ public static class HttpClientConfiguration
         this IServiceCollection services,
         Func<IServiceProvider, Action<string, string, string?>> onStateChanged)
     {
+        services.AddPolygonOptionsHttpClient()
+            .AddSharedResiliencePolicyTracked(HttpClientNames.PolygonOptions, onStateChanged);
+        services.AddAlpacaOptionsHttpClient();
+
         // Default client
         services.AddHttpClient(HttpClientNames.Default)
             .ConfigureHttpClient(client =>
@@ -737,15 +735,6 @@ public static class HttpClientConfiguration
                 client.Timeout = SharedResiliencePolicies.ShortTimeout;
             })
             .AddSharedResiliencePolicyTracked(HttpClientNames.DailySummaryWebhook, onStateChanged);
-
-        // OAuth token refresh client
-        services.AddHttpClient(HttpClientNames.OAuthTokenRefresh)
-            .ConfigureHttpClient(client =>
-            {
-                client.Timeout = SharedResiliencePolicies.DefaultTimeout;
-                client.DefaultRequestHeaders.Add("User-Agent", "Meridian/1.6.1");
-            })
-            .AddSharedResiliencePolicyTracked(HttpClientNames.OAuthTokenRefresh, onStateChanged);
 
         // Credential testing client
         services.AddHttpClient(HttpClientNames.CredentialTesting)

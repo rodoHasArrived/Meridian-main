@@ -71,16 +71,4 @@ internal static class ReportingDistributionStoreGuard
 
     internal static DateTimeOffset? ReadNullableUtcTimestamp(NpgsqlDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : ReadUtcTimestamp(reader, ordinal);
-
-    internal static void ValidateIdentifier(string value, string parameterName)
-    {
-        if (string.IsNullOrWhiteSpace(value)
-            || !(char.IsAsciiLetter(value[0]) || value[0] == '_')
-            || !value.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_'))
-        {
-            throw new ArgumentException(
-                $"PostgreSQL identifier '{value}' is not supported. Use letters, digits, and underscores, and start with a letter or underscore.",
-                parameterName);
-        }
-    }
 }

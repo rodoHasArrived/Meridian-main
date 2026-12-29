@@ -39,19 +39,20 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Adapters/Polygon/stock-exchanges.json" LogicalName="Meridian.Polygon.StockExchanges" />
+
     <!-- Resilience and Retry -->
     <PackageReference Include="Polly" />
-    <PackageReference Include="Polly.Extensions" />
 
     <!-- HttpClientFactory -->
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Microsoft.Extensions.Http.Polly" />
 
-    <!-- WebSocket -->
-    <PackageReference Include="Websocket.Client" />
-
     <!-- Reactive Extensions -->
     <PackageReference Include="System.Reactive" />
+
+    <!-- Required by the binary-only Alpaca options WebSocket. -->
+    <PackageReference Include="MessagePack" />
 
     <!-- DI -->
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
@@ -60,16 +61,13 @@
     <!-- Logging -->
     <PackageReference Include="Serilog" />
 
-    <!-- Validation -->
-    <PackageReference Include="FluentValidation" />
-
     <!-- Performance -->
-    <PackageReference Include="Microsoft.Extensions.ObjectPool" />
     <PackageReference Include="SSH.NET" Condition="'$(EnableSftp)' == 'true'" />
 
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Meridian.FSharp.Pricing\Meridian.FSharp.Pricing.fsproj" />
     <ProjectReference Include="..\Meridian.Core\Meridian.Core.csproj" />
     <ProjectReference Include="..\Meridian.Domain\Meridian.Domain.csproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />

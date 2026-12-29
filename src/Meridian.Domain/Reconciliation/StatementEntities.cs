@@ -11,6 +11,16 @@ public sealed record StatementAccountingScope(
     Guid AccountingPeriodId,
     DateOnly AsOfDate);
 
+/// <summary>A ledger period a statement can be fetched for. Its last day is the scope's as-of date.</summary>
+public sealed record StatementAccountingPeriod(DateOnly PeriodStart, StatementAccountingScope Scope);
+
+/// <summary>What follows a ledger period in the same book, up to its first open period.</summary>
+/// <param name="Open">The first open period, or null when a gap, an ambiguous start or the end of the calendar comes first.</param>
+/// <param name="ClosedPeriodEnds">The last day of each closed period passed on the way, oldest first.</param>
+/// <param name="AmbiguousStart">The day more than one period starts on, where the search stopped; otherwise null.</param>
+public sealed record StatementPeriodSearch(
+    StatementAccountingPeriod? Open, IReadOnlyList<DateOnly> ClosedPeriodEnds, DateOnly? AmbiguousStart = null);
+
 public sealed record CanonicalStatementImport(
     string ImportId,
     string Broker,
@@ -37,6 +47,15 @@ public sealed record CanonicalStatementImport(
     public string CanonicalArtifactHash { get; init; } = SourceChecksum;
     public string DuplicateKey { get; init; } = string.Empty;
     public StatementAccountingScope? AccountingScope { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ExpectedBankStatementReceiptId { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PriorBankRunId { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BankReportWorkflowId { get; init; }
 }
 
 public sealed record StatementSourceRowReference(
@@ -125,6 +144,9 @@ public sealed record CanonicalStatementRow(
     DateOnly TradeDate,
     string RawChecksum)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Meridian.Contracts.Ledger.ActivityComponent>? Components { get; init; }
+
     /// <summary>ISO 4217 currency of the row's monetary amounts. Defaults to USD when unmapped.</summary>
     public string Currency { get; init; } = "USD";
 
@@ -136,6 +158,41 @@ public sealed record CanonicalStatementRow(
 
     /// <summary>The broker/custodian transaction identifier, used for exact transaction matching.</summary>
     public string? ExternalTransactionId { get; init; }
+
+    /// <summary>
+    /// Custodian-stated market value of a holding, when the source states it. Required for bonds,
+    /// whose quantity is face and whose price is quoted per 100 face, so quantity x price is not
+    /// value. Omitted from serialized rows when absent so retained imports keep their content.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? MarketValue { get; init; }
+
+    /// <summary>
+    /// Custodian-stated accrued interest on a holding (absolute amount in <see cref="Currency"/>),
+    /// reconciled against Meridian's accrued interest receivable. Null when the source states none.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AccruedInterest { get; init; }
+
+    /// <summary>The source payment identity linked by a retained reversal.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RelatedTransactionId { get; init; }
+
+    /// <summary>Explicit canonical instrument identity supplied by the source mapping.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+
+    /// <summary>Source allocation JSON; every positive leg identifies one obligation or projected flow.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReceiptAllocations { get; init; }
+
+    /// <summary>Source identity for a payment allocated to one obligation.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObligationKey { get; init; }
+
+    /// <summary>Accepted projected flow identity for a payment allocated to one obligation.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ProjectedCashFlowId { get; init; }
 }
 
 public sealed record ReconciliationCase(
@@ -279,4 +336,10 @@ public static class ReconciliationBreakClassifications
     /// </summary>
     public const string InternalTransactionPopulationUnavailable =
         "internal-transaction-population-unavailable";
+
+    /// <summary>
+    /// The unmatched record's identifier is ambiguous or unknown in the Security Master, so the likely
+    /// fix is a security mapping. The break blocks close outputs like any other.
+    /// </summary>
+    public const string SecurityMapping = "security-mapping";
 }

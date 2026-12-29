@@ -125,11 +125,7 @@ public sealed record StoredCredentialStatus(
 /// </summary>
 /// <param name="WarnDaysBeforeExpiration">Days before expiration to show warning (default: 7).</param>
 /// <param name="CriticalDaysBeforeExpiration">Days before expiration to show critical warning (default: 1).</param>
-/// <param name="AutoRefreshEnabled">Whether to automatically refresh expiring OAuth tokens.</param>
-/// <param name="AutoRefreshDaysBeforeExpiration">Days before expiration to trigger auto-refresh (default: 3).</param>
 public sealed record CredentialExpirationConfig(
     int WarnDaysBeforeExpiration = 7,
-    int CriticalDaysBeforeExpiration = 1,
-    bool AutoRefreshEnabled = true,
-    int AutoRefreshDaysBeforeExpiration = 3
+    int CriticalDaysBeforeExpiration = 1
 );

@@ -1,6 +1,11 @@
-import { ArrowRight, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { reconcileStatementRun } from "@/lib/api/statement-run-detail.api";
+import { StatementImportRows, StatementImportOutcomes } from "./statement-import-rows";
+import { StatementInbox } from "./statement-inbox";
+import { StatementPublicationHistory } from "./statement-publication-history";
+import { ArrowRight, Plus, Trash2 } from "lucide-react";
+
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,29 +24,46 @@ import {
   type StatementImportPanelViewModel,
   type UseStatementImportPanelOptions
 } from "@/screens/statement-import-panel.view-model";
+import { FinancialBatchPanel } from "@/screens/financial-batch-panel";
 import { StatementFetchPanel } from "@/screens/statement-fetch-panel";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
 import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
-import type { ApiErrorDisplay } from "@/lib/api-errors";
+import { StatementReportContinuation, StatementReportPage } from "./statement-import-panel.report";
+import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 
 export interface StatementImportPanelProps extends UseStatementImportPanelOptions {
   fetchServices?: Partial<StatementFetchPanelServices>;
 }
 
 export function StatementImportPanel(options: StatementImportPanelProps = {}) {
+  const [search] = useSearchParams();
+  return search.has("statementReport") ? <StatementReportPage search={search} /> : <StatementImportForm {...options} />;
+}
+
+function StatementImportForm(options: StatementImportPanelProps) {
   const viewModel = useStatementImportPanelViewModel(options);
-  const [sourceMode, setSourceMode] = useState("file");
+  const [search] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const requestedMode = search.get("sourceMode");
+  const sourceMode = requestedMode === "scheduled" || requestedMode === "batches" ? requestedMode : "file";
+  const setSourceMode = (mode: string) => {
+    const next = new URLSearchParams(search);
+    if (mode === "file") next.delete("sourceMode"); else next.set("sourceMode", mode);
+    navigate({ pathname: location.pathname, search: next.toString(), hash: location.hash });
+  };
 
   return (
     <section className="flex flex-col gap-4" aria-label="Import statement">
       <PanelSurface className="p-4">
-        <h1 className="text-base font-semibold text-foreground">Import statement</h1>
+        <h2 className="text-base font-semibold text-foreground">Upload or fetch a statement</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Upload a broker or custodian statement, or fetch it through a configured provider. Review the canonical
+          Upload a bank, broker or custodian statement, or fetch it through a configured provider. Review the canonical
           mapping and confidence before records enter the reconciliation queue.
         </p>
       </PanelSurface>
 
+      <Link className="text-sm text-primary underline" to={{ pathname: "/data/import/start", search: search.toString() }}>Choose another import type</Link>
       <h2 className="sr-only">Statement import workflow</h2>
       {viewModel.loadError ? (
         <ErrorBanner title="Statement connector library failed to load" error={viewModel.loadError} />
@@ -52,12 +74,21 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
         onValueChange={setSourceMode}
         tabs={[
           { id: "file", label: "File upload" },
-          { id: "scheduled", label: "Scheduled fetch" }
+          { id: "scheduled", label: "Scheduled fetch" },
+          { id: "batches", label: "Period batches" }
         ]}
       >
         <TabPanel>
+          {viewModel.commitBusy ? <p role="status">Committing the reviewed import. Source, scope, mapping, and row decisions are locked until the result is known.</p> : null}
+          <fieldset disabled={viewModel.commitBusy} className="min-w-0"><legend className="sr-only">Reviewed statement import</legend>
           <div className="flex flex-col gap-4">
-            <SourceSection viewModel={viewModel} />
+            <StatementInbox viewModel={viewModel} />
+            {viewModel.selectedFile && "deliveryId" in viewModel.selectedFile ? (
+              <StatusBanner tone="info" title={viewModel.selectedFile.name}
+                detail={viewModel.previewBusy ? "Checking retained rows…" : viewModel.selectedFile.recovery
+                  ? "The account, period and review decisions are fixed for this retry."
+                  : "The source account and mapping are fixed. Enter the reporting period to review the rows."} />
+            ) : <SourceSection viewModel={viewModel} />}
             {viewModel.previewError ? (
               <ErrorBanner title="Statement preview failed" error={viewModel.previewError} />
             ) : null}
@@ -68,9 +99,13 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
                 onSelectKind={viewModel.selectKind}
               />
             ) : null}
+            {viewModel.preview ? <StatementImportRows completeDelivery={Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)} key={viewModel.preview.reviewId ?? "legacy"} preview={viewModel.preview} decisions={viewModel.rowDispositions} onChange={viewModel.setRowDisposition} disabled={viewModel.commitBusy || viewModel.previewBusy || Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile && viewModel.selectedFile.recovery)} /> : null}
             <ProfileEditorSection viewModel={viewModel} />
             <CommitSection viewModel={viewModel} />
+            {viewModel.accounts.some(account => account.accountId === viewModel.commitForm.fundAccountId && account.supportsBankPublication) &&
+              <StatementPublicationHistory key={viewModel.commitForm.fundAccountId} accountId={viewModel.commitForm.fundAccountId} />}
           </div>
+          </fieldset>
         </TabPanel>
         <TabPanel>
           {sourceMode === "scheduled" && viewModel.loading ? (
@@ -82,11 +117,17 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
           ) : null}
           {sourceMode === "scheduled" && !viewModel.loading ? (
             <StatementFetchPanel
+              accounts={viewModel.accounts}
               connectors={viewModel.connectors}
               profiles={viewModel.profiles}
               services={options.fetchServices}
             />
           ) : null}
+        </TabPanel>
+        <TabPanel>
+          {sourceMode === "batches" && (viewModel.loading
+            ? <p role="status">Loading statement accounts and connectors…</p>
+            : <FinancialBatchPanel accounts={viewModel.accounts} connectors={viewModel.connectors} profiles={viewModel.profiles} />)}
         </TabPanel>
       </Tabs>
     </section>
@@ -191,7 +232,7 @@ function SourceSection({ viewModel }: { viewModel: StatementImportPanelViewModel
                     type="button"
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-[2px] border border-primary/40 bg-primary/10 px-2.5 py-1",
-                      "font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-primary transition-colors",
+                      "font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary transition-colors",
                       "hover:bg-primary/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
                     )}
                     aria-label={`Apply suggested profile ${suggestion.displayName}, score ${Math.round(suggestion.score * 100)} percent`}
@@ -279,6 +320,38 @@ function ProfileEditorSection({ viewModel }: { viewModel: StatementImportPanelVi
           </div>
         </div>
 
+        {draft.bank && <fieldset className="grid gap-3 md:grid-cols-2" disabled={readOnly}>
+          <legend className="font-medium">Bank CSV conventions</legend>
+          <p className="text-sm text-muted-foreground md:col-span-2">Increase the version when changing a saved mapping. Map a signed cash amount or separate debit and credit columns with positive values.</p>
+          <label className="space-y-1">Quote character
+            <Input value={draft.csvQuote} maxLength={1}
+              onChange={event => viewModel.updateProfileDraft({ csvQuote: event.target.value })} />
+          </label>
+          <label className="space-y-1">Mapping version
+            <Input type="number" min={1} step={1} value={draft.bank.version}
+              onChange={event => viewModel.updateProfileDraft({ bank: { ...draft.bank!, version: Number(event.target.value) } })} />
+          </label>
+          <label className="space-y-1">Number and date culture
+            <Input placeholder="Invariant" value={draft.culture}
+              onChange={event => viewModel.updateProfileDraft({ culture: event.target.value })} />
+          </label>
+          <label className="space-y-1">File encoding
+            <Select value={draft.bank.encoding}
+              onChange={event => viewModel.updateProfileDraft({ bank: { ...draft.bank!, encoding: event.target.value } })}>
+              <option value="utf-8">UTF-8</option>
+              <option value="utf-16le">UTF-16 LE</option>
+              <option value="utf-16be">UTF-16 BE</option>
+              <option value="iso-8859-1">Latin-1</option>
+            </Select>
+          </label>
+          <label className="space-y-1">Signed amounts
+            <Select value={draft.bank.signConvention}
+              onChange={event => viewModel.updateProfileDraft({ bank: { ...draft.bank!, signConvention: event.target.value } })}>
+              <option value="CreditPositive">Credits are positive</option>
+              <option value="DebitPositive">Debits are positive</option>
+            </Select>
+          </label>
+        </fieldset>}
         <fieldset className="flex flex-col gap-2 border-0 p-0">
           <legend className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
             Field mappings
@@ -420,6 +493,7 @@ function ProfileEditorSection({ viewModel }: { viewModel: StatementImportPanelVi
 
 function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel }) {
   const errors = viewModel.commitFormErrors;
+  const delivery = viewModel.selectedFile && "deliveryId" in viewModel.selectedFile ? viewModel.selectedFile : null;
 
   return (
     <Card>
@@ -433,7 +507,17 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
         {viewModel.commitError ? (
           <ErrorBanner title="Statement import commit failed" error={viewModel.commitError} />
         ) : null}
-        {viewModel.hasBlockingIssues ? (
+        {viewModel.accountsError ? (
+          <ErrorBanner title="Fund accounts could not be loaded" error={viewModel.accountsError} />
+        ) : null}
+        {viewModel.preview?.quarantineToken && !viewModel.retryReviewId ? (
+          <Checkbox
+            label={`Quarantine ${viewModel.preview.quarantinedRows?.length} failed rows and commit ${viewModel.preview.recordCount} valid rows`}
+            hint="This saves the valid rows in intake. No run or close evidence is created until the full statement is ready."
+            checked={viewModel.quarantineConfirmed}
+            onCheckedChange={viewModel.confirmQuarantine}
+          />
+        ) : viewModel.hasBlockingIssues ? (
           <StatusBanner
             tone="warning"
             title="Preview reported blocking errors"
@@ -446,29 +530,42 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             <Label htmlFor="statement-commit-source-kind">Source kind</Label>
             <Select
               id="statement-commit-source-kind"
+              disabled={Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)}
               value={viewModel.commitForm.sourceKind}
               onChange={(event) => viewModel.updateCommitForm("sourceKind", event.target.value)}
             >
               <option value="broker">Broker</option>
-              <option value="custodian">Custodian</option>
+              <option value="custodian">Custodian or bank</option>
             </Select>
           </div>
           <CommitField
             id="statement-commit-source-institution"
+            readOnly={Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)}
             label="Source institution"
             value={viewModel.commitForm.sourceInstitution}
             error={errors.sourceInstitution}
             onChange={(value) => viewModel.updateCommitForm("sourceInstitution", value)}
           />
-          <CommitField
-            id="statement-commit-fund-account"
-            label="Fund account"
-            value={viewModel.commitForm.fundAccountId}
-            error={errors.fundAccountId}
-            onChange={(value) => viewModel.updateCommitForm("fundAccountId", value)}
-          />
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="statement-commit-fund-account">Fund account</Label>
+            <Select
+              id="statement-commit-fund-account"
+              value={viewModel.commitForm.fundAccountId}
+              disabled={viewModel.accounts.length === 0 || Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)}
+              aria-invalid={Boolean(errors.fundAccountId)}
+              onChange={(event) => viewModel.updateCommitForm("fundAccountId", event.target.value)}
+            >
+              <option value="">{viewModel.accounts.length ? "Select a fund account" : "No authorized accounts available"}</option>
+              {viewModel.accounts.map((account) => (
+                <option key={account.accountId} value={account.accountId}>
+                  {account.accountCode} · {account.institution}
+                </option>
+              ))}
+            </Select>
+          </div>
           <CommitField
             id="statement-commit-external-account"
+            readOnly={Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)}
             label="External account"
             value={viewModel.commitForm.externalAccountId}
             error={errors.externalAccountId}
@@ -478,6 +575,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             id="statement-commit-period-start"
             label="Period start"
             type="date"
+            readOnly={Boolean(delivery?.recovery)}
             value={viewModel.commitForm.periodStart}
             error={errors.periodStart}
             onChange={(value) => viewModel.updateCommitForm("periodStart", value)}
@@ -486,12 +584,27 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             id="statement-commit-period-end"
             label="Period end"
             type="date"
+            readOnly={Boolean(delivery?.recovery)}
             value={viewModel.commitForm.periodEnd}
             error={errors.periodEnd}
             onChange={(value) => viewModel.updateCommitForm("periodEnd", value)}
           />
         </div>
 
+        {!delivery && viewModel.commitResult?.status !== "Quarantined" ? (
+          <details>
+            <summary className="cursor-pointer text-sm">Resume a saved quarantine</summary>
+            <p className="my-2 text-xs text-muted-foreground">
+              Upload the original file and use the same account and period. Enter the saved review ID to verify the repair.
+            </p>
+            <CommitField
+              id="statement-commit-retry-review"
+              label="Quarantine review ID"
+              value={viewModel.commitForm.retryReviewId ?? ""}
+              onChange={(value) => viewModel.updateCommitForm("retryReviewId", value)}
+            />
+          </details>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -501,7 +614,8 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             busyLabel="Committing statement import…"
             onClick={() => void viewModel.commit()}
           >
-            Commit statement import
+            {viewModel.retryReviewId ? "Retry quarantined rows and run matching"
+              : viewModel.preview?.quarantineToken ? "Commit valid rows" : "Commit statement import"}
           </Button>
         </div>
 
@@ -512,6 +626,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
 }
 
 function CommitField({
+  readOnly,
   id,
   label,
   value,
@@ -524,6 +639,7 @@ function CommitField({
   value: string;
   error?: string;
   type?: string;
+  readOnly?: boolean;
   onChange: (value: string) => void;
 }) {
   const errorId = `${id}-error`;
@@ -533,6 +649,7 @@ function CommitField({
       <Input
         id={id}
         type={type}
+        readOnly={readOnly}
         value={value}
         error={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
@@ -553,6 +670,21 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
     return null;
   }
 
+  if (result.status === "Quarantined") {
+    return (
+      <PanelSurface className="flex flex-col gap-3 p-4">
+        <StatusBanner
+          tone="warning"
+          title={`${result.recordCount} rows accepted · ${result.quarantinedRows?.length} in quarantine`}
+          detail={result.nextAction}
+        />
+        <p className="text-sm">Quarantined source lines {result.quarantinedRows?.join(", ")}</p>
+        <p className="break-all text-xs">Keep this review ID to resume later <code>{result.reviewId}</code></p>
+        <StatementImportOutcomes key={result.reviewId} result={result} />
+      </PanelSurface>
+    );
+  }
+
   if (viewModel.commitOutcome === "duplicate") {
     return (
       <PanelSurface role="status" className="flex flex-col gap-3 p-4">
@@ -561,8 +693,11 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
           title="Duplicate statement detected"
           detail={`This statement was already imported as run ${result.runId}. No new records were committed. ${result.nextAction}`}
         />
+        <StatementImportOutcomes key={`outcomes:${result.reviewId ?? result.runId}`} result={result} />
+        <StatementReportContinuation key={`report:${result.runId}:${result.statementReconciliationReportWorkflowId ?? ""}`} result={result} form={viewModel.commitForm} />
         <TrustedCloseHandoff result={result} />
         <CommitResultActions result={result} />
+        <MatchingPreview key={`matches:${result.runId}`} runId={result.runId} />
       </PanelSurface>
     );
   }
@@ -576,16 +711,16 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
       />
       <dl className="grid gap-2 text-xs sm:grid-cols-2">
         <div>
-          <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Retained source</dt>
+          <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Retained source</dt>
           <dd className="font-mono">{result.retainedSourcePath}</dd>
         </div>
         <div>
-          <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Retained canonical</dt>
+          <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Retained canonical</dt>
           <dd className="font-mono">{result.retainedCanonicalPath}</dd>
         </div>
         {result.evidenceVaultIdentity ? (
           <div>
-            <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Evidence vault</dt>
+            <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Evidence vault</dt>
             <dd className="font-mono">{result.evidenceVaultIdentity.vaultId}</dd>
           </div>
         ) : null}
@@ -597,10 +732,45 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
           ))}
         </ul>
       ) : null}
+      <StatementImportOutcomes key={`outcomes:${result.reviewId ?? result.runId}`} result={result} />
       <CommitCaseLinks result={result} />
+      <StatementReportContinuation key={`report:${result.runId}:${result.statementReconciliationReportWorkflowId ?? ""}`} result={result} form={viewModel.commitForm} />
       <TrustedCloseHandoff result={result} />
       <CommitResultActions result={result} />
+      <MatchingPreview key={`matches:${result.runId}`} runId={result.runId} />
     </PanelSurface>
+  );
+}
+
+function MatchingPreview({ runId }: { runId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<ApiErrorDisplay | null>(null);
+  async function refresh() {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const { matchingPreview } = await reconcileStatementRun(runId);
+      setMessage(matchingPreview
+        ? `Preview returned ${matchingPreview.matchCount} matches and ${matchingPreview.breakCount} breaks. ${matchingPreview.agreesWithRetainedRun ? "Results agree with" : "Results differ from"} the retained run.`
+        : "The server returned the retained run without a fresh preview.");
+    } catch (cause) {
+      setError(describeApiError(cause, "Matching preview failed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button type="button" size="sm" variant="outline" busy={busy} busyLabel="Checking matches…" onClick={() => void refresh()}>
+        Re-run matching
+      </Button>
+      <p className="text-xs text-muted-foreground">Preview current matches without changing the retained run.</p>
+      {message ? <p role="status" className="text-sm">{message}</p> : null}
+      {error ? <ErrorBanner title="Matching preview failed" error={error} /> : null}
+    </div>
   );
 }
 
@@ -613,21 +783,28 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
         role="alert"
         tone="warning"
         title="Trusted close workflow unavailable"
-        detail="The import result did not include an exact Operations Continuity workflow and accounting scope. Retry the import before continuing to close."
+        detail="The receipt lacks an exact Operations Continuity workflow and accounting scope. Verify the import with an authorized operator before continuing to close."
       />
     );
   }
 
-  const closeRoute = workstationRouteWithQuery("accountingOperationsContinuity", {
+  const handoff = result?.closeHandoff;
+  const complete = handoff != null && !!handoff.fundAccountId?.trim() && handoff.entityId?.trim()
+    && Number.isSafeInteger(handoff.workflowVersion) && handoff.workflowVersion >= 0;
+  const closeRoute = workstationRouteWithQuery(complete ? "accountingClose" : "accountingOperationsContinuity", {
     workflowId,
     ledgerBookId: scope.ledgerBookId,
-    periodId: scope.accountingPeriodId
+    periodId: scope.accountingPeriodId,
+    ...(complete ? {
+      fundProfileId: scope.fundProfileId, fundAccountId: handoff.fundAccountId, entityId: handoff.entityId,
+      workflowVersion: String(handoff.workflowVersion), asOfDate: scope.asOfDate, recordScope: "1"
+    } : {})
   });
 
   return (
     <div
       className="flex flex-col gap-3 rounded-[2px] border border-success/40 bg-success/5 p-3"
-      aria-label="Trusted close handoff"
+      aria-label="Trusted close next step"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -636,7 +813,9 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
             <Badge variant="success">Scoped</Badge>
           </div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Continue with the exact account-period workflow created by this statement import.
+            {complete
+              ? "Review this account and period in Close. Current evidence is checked again before publication."
+              : "Review the imported cases in Operations. Select the account and entity in Close to verify the full scope before publication."}
           </p>
         </div>
         <Button asChild size="sm">
@@ -650,20 +829,24 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
         </Button>
       </div>
       <dl className="grid gap-2 text-xs sm:grid-cols-2" aria-label="Trusted close scope">
+        {complete && <>
+          <div className="min-w-0"><dt>Account</dt><dd className="break-all font-mono">{handoff.fundAccountId}</dd></div>
+          <div className="min-w-0"><dt>Entity</dt><dd className="break-all font-mono">{handoff.entityId}</dd></div>
+        </>}
         <div className="min-w-0">
-          <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Fund profile</dt>
+          <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Fund profile</dt>
           <dd className="break-all font-mono text-foreground">{scope.fundProfileId}</dd>
         </div>
         <div className="min-w-0">
-          <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Ledger book</dt>
+          <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Ledger book</dt>
           <dd className="break-all font-mono text-foreground">{scope.ledgerBookId}</dd>
         </div>
         <div className="min-w-0">
-          <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Accounting period</dt>
+          <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Accounting period</dt>
           <dd className="break-all font-mono text-foreground">{scope.accountingPeriodId}</dd>
         </div>
         <div className="min-w-0">
-          <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">As of</dt>
+          <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">As of</dt>
           <dd className="font-mono text-foreground">{scope.asOfDate}</dd>
         </div>
       </dl>
@@ -682,7 +865,7 @@ function CommitCaseLinks({ result }: { result: StatementImportPanelViewModel["co
 
   return (
     <div className="flex flex-col gap-2" aria-label="Statement import reconciliation cases">
-      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+      <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
         Reconciliation cases
       </span>
       <ul className="grid gap-2 sm:grid-cols-2">
@@ -695,7 +878,7 @@ function CommitCaseLinks({ result }: { result: StatementImportPanelViewModel["co
               <span className="min-w-[10rem] flex-1 truncate font-medium text-foreground">{caseLink.label}</span>
               <Button asChild variant="outline" size="sm">
                 <Link to={caseLink.route}>
-                  <span className="max-w-[14rem] truncate font-mono text-[11px]">{caseLink.caseId}</span>
+                  <span className="max-w-[14rem] truncate font-mono text-xs">{caseLink.caseId}</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </Button>

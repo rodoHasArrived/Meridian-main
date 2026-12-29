@@ -50,7 +50,20 @@ public sealed class QuantLabParameterExtractionEndpointTests
         body.RootElement.TryGetProperty("parameters", out _).Should().BeFalse();
     }
 
-    private static async Task<WebApplication> CreateAppAsync()
+    [Theory]
+    [InlineData(UserPermission.ManageStrategies, HttpStatusCode.Forbidden)]
+    [InlineData(UserPermission.ExecuteResearchCode, HttpStatusCode.ServiceUnavailable)]
+    public async Task Run_RequiresExplicitGrantBeforeResolvingWorker(UserPermission permissions, HttpStatusCode expected)
+    {
+        foreach (var role in Enum.GetValues<UserRole>())
+            RolePermissions.HasPermission(role, UserPermission.ExecuteResearchCode).Should().BeFalse();
+
+        await using var app = await CreateAppAsync(permissions);
+        using var response = await app.GetTestClient().PostAsJsonAsync("/api/quant/run", new QuantRunRequest("Print(1);", null));
+        response.StatusCode.Should().Be(expected);
+    }
+
+    private static async Task<WebApplication> CreateAppAsync(UserPermission permissions = UserPermission.ManageStrategies)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -63,7 +76,7 @@ public sealed class QuantLabParameterExtractionEndpointTests
         app.Use(async (context, next) =>
         {
             context.Items[LoginSessionMiddleware.CurrentUserKey] = "strategy-user";
-            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = UserPermission.ManageStrategies;
+            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
             await next(context);
         });
         app.MapQuantLabEndpoints(new JsonSerializerOptions(JsonSerializerDefaults.Web));

@@ -98,7 +98,7 @@ let ``Deterministic accounting close guard blocks hard close before prior period
             Label = "2026-P02"
             StartDate = DateOnly(2026, 2, 1)
             EndDate = DateOnly(2026, 2, 28)
-            Status = Open
+            Status = SoftClosed
             OpenedAt = asOf
             ClosedAt = None
         }
@@ -133,28 +133,6 @@ let ``ReconciliationRules materiality-adjusted classification emits materiality 
     breaks[0] |> snd |> should equal true
 
 [<Fact>]
-let ``Provider degradation scoring is deterministic under unhealthy and healthy health snapshots`` () =
-    let config = ProviderScoringConfig.defaultConfig
-    let degraded =
-        ProviderDegradationScoring.score
-            "provider-a"
-            { IsConnected = false; MissedHeartbeats = 12; ReconnectCount = 12; UptimeHours = 1.0 }
-            { P95LatencyMs = 2500.0 }
-            { ErrorRate = 0.10 }
-            config
-
-    let healthy =
-        ProviderDegradationScoring.score
-            "provider-a"
-            { IsConnected = true; MissedHeartbeats = 0; ReconnectCount = 0; UptimeHours = 24.0 }
-            { P95LatencyMs = 120.0 }
-            { ErrorRate = 0.0 }
-            config
-
-    degraded.IsDegraded |> should equal true
-    healthy.IsDegraded |> should equal false
-
-[<Fact>]
 let ``Security term validation blocks incomplete private-asset modules`` () =
     let definition =
         {
@@ -176,6 +154,7 @@ let ``Security term validation blocks incomplete private-asset modules`` () =
                 Exchange = None
                 LotSize = None
                 TickSize = None
+                RoundLotSize = None
                 PrimaryListingMic = None
                 CountryOfIncorporation = None
                 SettlementCycleDays = None
@@ -216,40 +195,5 @@ let ``Cash-flow settled invariant under exact matches`` () =
         states |> List.exactlyOne |> function
             | Settled (_, _) -> true
             | _ -> false
-
-    Check.One(config, property)
-
-[<Fact>]
-let ``Approval workflow rejects illegal transitions deterministically`` () =
-    let property (seed: int) =
-        let states = [| "Open"; "Submitted"; "UnderReview"; "Approved"; "Rejected"; "Executed" |]
-        let actions = [| "Submit"; "Review"; "Approve"; "Reject"; "Execute"; "Reopen"; "Archive"; "Cancel" |]
-        let state = states[(abs seed) % states.Length]
-        let action = actions[(abs (seed / states.Length)) % actions.Length]
-
-        let result =
-            ApprovalWorkflowRules.evaluate
-                {
-                    LifecycleState = state
-                    Action = action
-                    Actor = "alice"
-                    EvidenceCount = 2
-                    ApprovedBy = "bob"
-                    Reason = "test approval"
-                }
-
-        let isLegal =
-            (state = "Open" && action = "Submit")
-            || (state = "Open" && action = "Cancel")
-            || (state = "Submitted" && action = "Review")
-            || (state = "UnderReview" && (action = "Reject" || action = "Approve"))
-            || (state = "Approved" && action = "Execute")
-            || (state = "Rejected" && action = "Reopen")
-            || (state = "Executed" && action = "Archive")
-
-        if isLegal then
-            result.IsValid |> should equal true
-        else
-            result.ErrorCode |> should equal "IllegalTransition"
 
     Check.One(config, property)

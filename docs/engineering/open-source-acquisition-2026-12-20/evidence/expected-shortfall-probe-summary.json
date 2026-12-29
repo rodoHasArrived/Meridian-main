@@ -1,0 +1,120 @@
+{
+  "scope": "Synthetic local full expected-shortfall integration including native solving and independent financial verification; no comparative speedup claim",
+  "framework": ".NET 10.0.16",
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "architecture": "X64",
+  "processors": 9,
+  "solver": {
+    "Name": "HiGHS",
+    "RuntimeVersion": "1.16.1",
+    "RuntimeGitHash": null,
+    "PackageId": "Highs.Native",
+    "PackageVersion": "1.16.1",
+    "License": "MIT",
+    "UpstreamRepository": "https://github.com/ERGO-Code/HiGHS",
+    "UpstreamCommit": "ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da"
+  },
+  "all_results_usable": true,
+  "cold": {
+    "Assets": 8,
+    "Scenarios": 64,
+    "Measurement": {
+      "ElapsedMilliseconds": 54.09,
+      "CurrentThreadManagedAllocatedBytes": 272144,
+      "Status": "Optimal",
+      "IsUsable": true,
+      "AllocationCount": 8,
+      "ScenarioCount": 64,
+      "ExpectedReturn": 0.0073463042644224645,
+      "ExpectedShortfall": 0.039085196464079285,
+      "ExpectedShortfallAmount": 39085.19646407929,
+      "ScaledSolverObjective": 0.47898525078528537,
+      "LossScale": 0.0816,
+      "SolverIterations": 30,
+      "PrimalCheckCount": 139,
+      "FinancialCheckCount": 97,
+      "Diagnostics": []
+    }
+  },
+  "warm": [
+    {
+      "Assets": 8,
+      "Scenarios": 64,
+      "DecisionVariables": 73,
+      "LinearRows": 66,
+      "MedianMilliseconds": 1.7129,
+      "MinimumMilliseconds": 1.6755,
+      "MaximumMilliseconds": 1.7382,
+      "MedianCurrentThreadManagedAllocatedBytes": 266112,
+      "WarmupStatuses": [
+        "Optimal",
+        "Optimal",
+        "Optimal"
+      ],
+      "MeasuredStatuses": {
+        "Optimal": 9
+      },
+      "first_sample": {
+        "ElapsedMilliseconds": 1.7011,
+        "CurrentThreadManagedAllocatedBytes": 266112,
+        "Status": "Optimal",
+        "IsUsable": true,
+        "AllocationCount": 8,
+        "ScenarioCount": 64,
+        "ExpectedReturn": 0.0073463042644224645,
+        "ExpectedShortfall": 0.039085196464079285,
+        "ExpectedShortfallAmount": 39085.19646407929,
+        "ScaledSolverObjective": 0.47898525078528537,
+        "LossScale": 0.0816,
+        "SolverIterations": 30,
+        "PrimalCheckCount": 139,
+        "FinancialCheckCount": 97,
+        "Diagnostics": []
+      }
+    },
+    {
+      "Assets": 32,
+      "Scenarios": 256,
+      "DecisionVariables": 289,
+      "LinearRows": 258,
+      "MedianMilliseconds": 14.9438,
+      "MinimumMilliseconds": 14.4026,
+      "MaximumMilliseconds": 27.3098,
+      "MedianCurrentThreadManagedAllocatedBytes": 2091840,
+      "WarmupStatuses": [
+        "Optimal",
+        "Optimal",
+        "Optimal"
+      ],
+      "MeasuredStatuses": {
+        "Optimal": 9
+      },
+      "first_sample": {
+        "ElapsedMilliseconds": 16.102,
+        "CurrentThreadManagedAllocatedBytes": 2093512,
+        "Status": "Optimal",
+        "IsUsable": true,
+        "AllocationCount": 32,
+        "ScenarioCount": 256,
+        "ExpectedReturn": 0.0054329842588974695,
+        "ExpectedShortfall": 0.03891077678390003,
+        "ExpectedShortfallAmount": 38910.77678390003,
+        "ScaledSolverObjective": 0.4676776055757209,
+        "LossScale": 0.0832,
+        "SolverIterations": 134,
+        "PrimalCheckCount": 547,
+        "FinancialCheckCount": 361,
+        "Diagnostics": []
+      }
+    }
+  ],
+  "default_mode_negative_control": {
+    "LegacyAccepted": true,
+    "NewAccepted": false,
+    "ExactEigenvalues": [
+      -2e-12,
+      6e-12
+    ]
+  },
+  "default_mode_measurement_count": 8
+}

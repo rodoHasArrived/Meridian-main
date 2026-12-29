@@ -1,7 +1,7 @@
 using Meridian.Storage.Archival;
 using FluentAssertions;
 using Meridian.Domain.Reconciliation;
-using Meridian.Infrastructure.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
 
 namespace Meridian.Tests.Reconciliation;
 
@@ -23,6 +23,19 @@ public sealed class StatementCurrencyCatalogEvidenceTests : IDisposable
         validation.Errors.Should().ContainSingle().Which.Should().Contain("recognized currency code");
         var rejection = await Assert.ThrowsAsync<InvalidDataException>(() => service.ImportAsync(request));
         rejection.Message.Should().Contain("recognized currency code");
+        (await store.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("GBp")]
+    [InlineData("GBX")]
+    [InlineData("ZAr")]
+    public async Task DirectCanonicalImport_MinorUnitIsRefusedInsteadOfReadAsTheMajorCurrency(string currency)
+    {
+        var (service, store, request) = await CreateImportAsync(currency);
+
+        (await service.ValidateAsync(request)).Errors.Should().ContainSingle().Which.Should().Contain(currency);
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.ImportAsync(request));
         (await store.ListImportsAsync()).Should().BeEmpty();
     }
 

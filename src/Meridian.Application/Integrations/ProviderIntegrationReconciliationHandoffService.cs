@@ -34,19 +34,21 @@ public sealed class ProviderIntegrationReconciliationHandoffService
     public async Task<ProviderIntegrationReconciliationHandoffResultDto> HandoffAsync(
         string? tenantId,
         ProviderIntegrationReconciliationHandoffRequestDto request,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<Guid, CancellationToken, Task<StatementDeliveryAccount?>>? authorizeCash = null)
         => await ProviderIntegrationServiceBoundary.RunAsync(
             logger,
             "reconciliation-handoff",
             new ProviderIntegrationBoundaryContext(
                 TenantId: tenantId,
                 ConnectionId: request?.ConnectionId),
-            () => HandoffCoreAsync(tenantId, request, ct)).ConfigureAwait(false);
+            () => HandoffCoreAsync(tenantId, request, authorizeCash, ct)).ConfigureAwait(false);
 
     private async Task<ProviderIntegrationReconciliationHandoffResultDto> HandoffCoreAsync(
         string? tenantId,
         ProviderIntegrationReconciliationHandoffRequestDto request,
-        CancellationToken ct = default)
+        Func<Guid, CancellationToken, Task<StatementDeliveryAccount?>>? authorizeCash,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ConnectionId);
@@ -118,9 +120,35 @@ public sealed class ProviderIntegrationReconciliationHandoffService
                 continue;
             }
 
+            if ((request.Reviewed is not null || row.Destination?.Name == ProviderStatementDelivery.CashReview) &&
+                (request.Reviewed is null || !request.Reviewed.TryGetValue(stagingRecordId, out var review) ||
+                    review is null || review.SourceDigest != row.Destination?.SourceDigest ||
+                    review.AccountId != row.InternalAccountId || review.SecurityId != row.InternalSecurityId))
+            {
+                issues.Add(new("handoff.review.changed", ProviderIntegrationIssueSeverityDto.Critical,
+                    "The source or account and security decision changed. Refresh and review these rows again.",
+                    "reviewed", "Recheck the source before approving."));
+                continue;
+            }
+
             acceptedRows.Add(row);
         }
 
+        var cash = acceptedRows.Where(r => r.Destination?.Name == ProviderStatementDelivery.CashReview).ToArray();
+        StatementDeliveryAccount? account = null;
+        if (cash.Length != 0 && authorizeCash is not null && !string.IsNullOrWhiteSpace(tenantId) &&
+            store is IProviderIntegrationTenantManifestStoreFactory && Guid.TryParse(cash[0].InternalAccountId, out var accountId))
+            account = await authorizeCash(accountId, ct).ConfigureAwait(false);
+        if (cash.Length != 0 && (cash.Length != acceptedRows.Count || account is null || cash.Select(r => r.SyncRunId).Distinct(StringComparer.Ordinal).Count() != 1 ||
+            !await ProviderStatementDelivery.IsCompleteCashStatementAsync(scopedStore, request.ConnectionId,
+                cash[0].SyncRunId, cash.Select(r => r.StagingRecordId).ToArray(), account, ct).ConfigureAwait(false)))
+        {
+            issues.Add(new("handoff.cash.incomplete", ProviderIntegrationIssueSeverityDto.Critical,
+                account is null ? "Bank statement review requires permission to import statements for this account."
+                    : "Select one complete statement for one bank account, currency and date, with unique posted transaction IDs.",
+                "stagingRecordIds", "Resolve all rejects and submit the full corrected statement."));
+            acceptedRows.RemoveAll(r => r.Destination?.Name == ProviderStatementDelivery.CashReview);
+        }
         if (issues.Count > 0)
         {
             return new ProviderIntegrationReconciliationHandoffResultDto(
@@ -150,17 +178,27 @@ public sealed class ProviderIntegrationReconciliationHandoffService
                 request.ApprovalEvidenceId,
                 request.Note,
                 row.ProviderAccountId,
-                row.InternalAccountId,
+                row.Destination?.Name == ProviderStatementDelivery.CashReview
+                    ? Guid.Parse(row.InternalAccountId!).ToString("D") : row.InternalAccountId,
                 row.InternalSecurityId,
                 row.SecurityRoute,
-                row.Issues))
+                row.Issues)
+            {
+                Destination = row.Destination,
+                StatementAccountKey = row.Destination?.Name == ProviderStatementDelivery.CashReview ? account?.ScopeKey : null
+            })
             .ToArray();
 
-        foreach (var record in records)
+        if (scopedStore is not IIntegrationReviewStore target)
+            throw new InvalidOperationException("Atomic retention is required for reconciliation review.");
+        if (!await target.TryRetainAsync(records, ct).ConfigureAwait(false))
         {
-            ct.ThrowIfCancellationRequested();
-            await scopedStore.SaveReconciliationHandoffRecordAsync(record, ct).ConfigureAwait(false);
+            return new(false, null, request.ConnectionId, PromotionTarget, [], 0, records.Length, 1,
+                [new("handoff.record.already-handed-off", ProviderIntegrationIssueSeverityDto.Critical,
+                    "A staged row or bank transaction already has retained review evidence.", "stagingRecordIds",
+                    "Open the previous review before retrying.")], "No duplicate was created.");
         }
+        var names = string.Join(", ", records.Select(r => r.Destination!.Name).Distinct(StringComparer.Ordinal));
 
         return new ProviderIntegrationReconciliationHandoffResultDto(
             Accepted: true,
@@ -172,7 +210,7 @@ public sealed class ProviderIntegrationReconciliationHandoffService
             RejectedRecordCount: 0,
             DuplicateRecordCount: 0,
             Issues: [],
-            Message: "Reconciliation handoff evidence was retained for the selected staged records.");
+            Message: $"Available in {names}. No journal was posted.");
     }
 
     public async Task<ProviderIntegrationReconciliationHandoffHistoryDto> GetHistoryAsync(

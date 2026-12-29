@@ -54,6 +54,8 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
     {
         ArgumentNullException.ThrowIfNull(projection);
         ct.ThrowIfCancellationRequested();
+        if (BrokeragePortfolioSyncService.IsComparisonEvidence(projection))
+            throw new InvalidOperationException("Comparison-only observations cannot become accounting history.");
         if (sourceAsOfUtc == default)
         {
             throw new ArgumentException(
@@ -149,6 +151,8 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
 
         ValidateSourceScope(projection, account.BaseCurrency);
         var balance = projection.Balance!;
+        if (balance.Cash is not { } reportedCash)
+            throw new InvalidOperationException("Accounting position history requires a reported cash balance.");
         var positions = BuildCanonicalPositions(projection.Positions);
         var sourceAsOf = sourceAsOfUtc.ToUniversalTime();
         var pendingWrites = new List<AccountSnapshotRecord>();
@@ -178,8 +182,11 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
                 candidate.AccountId.Trim(),
                 projection.Link.DisplayName.Trim(),
                 projection.Link.AccountKind.ToString(),
-                balance.Cash,
-                balance.MarginBalance,
+                reportedCash,
+                // The stored record has no "not reported" state. Recording an unreported debit as zero
+                // is the behaviour this capture has always had; refusing it would stop capture for any
+                // broker that cannot show "no loan" (IB with a net credit). Kept pending that decision.
+                balance.MarginBalance ?? 0m,
                 positions.Sum(static position => position.UnrealisedPnl),
                 0m,
                 positions,
@@ -298,12 +305,20 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
                     "Brokerage positions require a symbol before accounting history can be captured.");
             }
 
+            if (position.AverageEntryPrice is not { } cost || position.UnrealizedPnl is not { } pnl)
+                throw new InvalidOperationException(
+                    "Brokerage positions require a reported average price and unrealized profit or loss before accounting history can be captured.");
+
             positions.Add(new PositionRecord(
                 position.Symbol.Trim().ToUpperInvariant(),
                 position.Quantity,
-                position.AverageEntryPrice,
-                position.UnrealizedPnl,
-                RealisedPnl: 0m));
+                cost,
+                pnl,
+                RealisedPnl: 0m)
+            {
+                AccruedInterest = position.AccruedInterest,
+                SecurityId = position.Security?.SecurityId is { } securityId && securityId != Guid.Empty ? securityId : null
+            });
         }
 
         return positions

@@ -4,12 +4,20 @@ doc_schema: meridian.product-boundary
 doc_schema_version: "1.0.0"
 owner: core-team
 status: active
-last_reviewed: 2026-10-30
+last_reviewed: 2026-12-28
 ---
 
 # Deferred Expansion Boundaries
 
 This document records the narrow acceptance boundaries for product areas that remain deferred beyond the operational-record baseline. These boundaries are not implementation claims; they define the minimum evidence that must exist before a future roadmap row can move one of these areas into active build scope. A completed boundary item in the implementation tracker means the scope decision and reopening gate are explicit, not that the deferred product has shipped.
+
+## Paused Is Not Deferred
+
+`DEC-PRINCIPAL-OFFICE-001` and `DEC-UI-LANE-004` (2026-12-28) pause nine rows that serve a later
+growth stage or a second client. A paused row was already adopted, and its code, tests and evidence
+are kept. It restarts on its `resume_when` event in the
+[roadmap register](../roadmap/generated/roadmap-register.md). The areas below are different: they were
+never adopted, and each still needs a new roadmap row that meets its boundary.
 
 ## Strategy and Order Management Are Explicit Objectives
 
@@ -44,9 +52,23 @@ The existing non-executing evidence seam must retain regression tests for paymen
 
 Alternative asset operations now have a v1 minimum coverage baseline inside the existing Security Master passport/detail, Asset Operations, and `/api/workstation/portfolio/multi-asset-coverage` flows: `StructuredCredit`, `PrivateFundInterest`, `PrivateCompanyEquity`, `RealEstateHolding`, `CommitmentGuarantee`, and retained `DirectLoan` rows declare required terms, provider/source evidence, ledger classification, reconciliation signals, and close/reporting handoff. Broader expansion remains deferred for live eFront/Yardi/cap-table/trustee adapters, new root workspaces, or core-ledger rewrites until a future roadmap row defines provider integration, posting automation, governance, and acceptance evidence.
 
-## Enterprise Risk
+## Moved Into Scope: Enterprise Risk, Research-Data Provision, and Investment Advice
 
-Enterprise risk remains a future program. A roadmap row must define stress and scenario inputs, independent risk cockpit responsibilities, cross-portfolio governance, breach acknowledgement and acceptance records, retained evidence, and escalation/audit behavior before building an enterprise risk surface.
+`DEC-SCOPE-EXPANSION-001` (2026-12-14) moves three areas into project scope. Enterprise risk is no
+longer a deferred lane, and research-data provision and investment advice are no longer exclusions.
+The decision registers no roadmap row and changes no rank or status; each area enters delivery
+through registry rows that define their own evidence:
+
+- **Enterprise risk:** stress and scenario inputs, independent risk cockpit responsibilities,
+  cross-portfolio governance, breach acknowledgement and acceptance records, retained evidence, and
+  escalation/audit behavior.
+- **Research-data provision:** data sources and their license and redistribution terms, entitlement
+  enforcement per user, provenance on every delivered datum, and truthful stale or unavailable
+  states.
+- **Investment advice:** the regulatory posture under which recommendations are made, the
+  recommendation record (inputs, method version, rationale, and the user it was made for), the
+  disclosures shown, and retained evidence. Recommendations never place orders, post entries, or
+  release reports without the authority the design charter requires.
 
 ## Forecasting
 

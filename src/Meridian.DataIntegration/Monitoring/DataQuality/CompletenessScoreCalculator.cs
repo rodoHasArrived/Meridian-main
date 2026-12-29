@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Meridian.Core.Logging;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.FSharp.Calculations;
 using Serilog;
 
 namespace Meridian.DataIntegration.Monitoring.DataQuality;
@@ -310,9 +311,8 @@ public sealed class CompletenessScoreCalculator : IDisposable
                 if (timestamp > _lastEvent)
                     _lastEvent = timestamp;
 
-                // Track which minutes have data
-                var minuteOfDay = timestamp.Hour * 60 + timestamp.Minute;
-                _coveredMinutes.Add(minuteOfDay);
+                // Track which UTC minutes have data; Date and trading hours are UTC too.
+                _coveredMinutes.Add(CompletenessRules.UtcMinuteOfDay(timestamp));
 
                 // Auto-calibrate expected events per hour from observed activity.
                 // Only applies when: auto-calibration is enabled, no explicit
@@ -324,15 +324,13 @@ public sealed class CompletenessScoreCalculator : IDisposable
                     && _firstEvent != DateTimeOffset.MaxValue)
                 {
                     _calibrationWindowEventCount++;
-                    var elapsed = timestamp - _firstEvent;
-
-                    if (elapsed.TotalMinutes >= _config.CalibrationWindowMinutes
-                        && _calibrationWindowEventCount >= _config.CalibrationMinEvents)
+                    if (CompletenessRules.TryCalibrate(
+                            timestamp - _firstEvent,
+                            _calibrationWindowEventCount,
+                            _config.CalibrationWindowMinutes,
+                            _config.CalibrationMinEvents) is { } observedRatePerHour)
                     {
-                        // Compute observed events-per-hour over the calibration window
-                        // and use it as the expected rate going forward.
-                        var observedRatePerHour = (long)(_calibrationWindowEventCount / elapsed.TotalHours);
-                        _expectedEventsPerHour = Math.Max(1, observedRatePerHour);
+                        _expectedEventsPerHour = observedRatePerHour;
                         _isAutoCalibrated = true;
                     }
                 }
@@ -354,50 +352,21 @@ public sealed class CompletenessScoreCalculator : IDisposable
         {
             lock (_lock)
             {
-                var tradingStart = new TimeOnly(_config.TradingStartHour, _config.TradingStartMinute);
-                var tradingEnd = new TimeOnly(_config.TradingEndHour, _config.TradingEndMinute);
-                var tradingDuration = tradingEnd - tradingStart;
-                var tradingMinutes = (int)tradingDuration.TotalMinutes;
-
-                // Calculate expected events based on trading hours
-                var tradingHours = tradingDuration.TotalHours;
-                var expectedEvents = (long)(tradingHours * _expectedEventsPerHour);
-
-                // Calculate covered duration based on minutes with data
-                var coveredMinutesInTradingHours = _coveredMinutes
-                    .Count(m => m >= tradingStart.Hour * 60 + tradingStart.Minute &&
-                                m <= tradingEnd.Hour * 60 + tradingEnd.Minute);
-                var coveredDuration = TimeSpan.FromMinutes(coveredMinutesInTradingHours);
-
-                // Calculate coverage percentage
-                var coveragePercent = tradingMinutes > 0
-                    ? (double)coveredMinutesInTradingHours / tradingMinutes * 100
-                    : 0;
-
-                // Calculate completeness score
-                double score;
-                if (expectedEvents == 0)
-                {
-                    score = _eventCount > 0 ? 1.0 : 0.0;
-                }
-                else
-                {
-                    // Blend event count completeness with time coverage
-                    var eventScore = Math.Min(1.0, (double)_eventCount / expectedEvents);
-                    var coverageScore = coveragePercent / 100.0;
-                    score = (eventScore * 0.7) + (coverageScore * 0.3);
-                }
+                var result = CompletenessRules.Evaluate(
+                    new CompletenessObservation(_eventCount, _expectedEventsPerHour, _coveredMinutes),
+                    new TimeOnly(_config.TradingStartHour, _config.TradingStartMinute),
+                    new TimeOnly(_config.TradingEndHour, _config.TradingEndMinute));
 
                 return new CompletenessScore(
                     Symbol: Symbol,
                     Date: Date,
-                    Score: Math.Round(score, 4),
-                    ExpectedEvents: expectedEvents,
+                    Score: result.Score,
+                    ExpectedEvents: result.ExpectedEvents,
                     ActualEvents: _eventCount,
-                    MissingEvents: Math.Max(0, expectedEvents - _eventCount),
-                    TradingDuration: tradingDuration,
-                    CoveredDuration: coveredDuration,
-                    CoveragePercent: Math.Round(coveragePercent, 2),
+                    MissingEvents: result.MissingEvents,
+                    TradingDuration: result.TradingDuration,
+                    CoveredDuration: result.CoveredDuration,
+                    CoveragePercent: result.CoveragePercent,
                     CalculatedAt: DateTimeOffset.UtcNow
                 )
                 { IsAutoCalibrated = _isAutoCalibrated };

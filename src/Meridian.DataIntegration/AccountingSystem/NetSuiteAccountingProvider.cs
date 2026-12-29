@@ -20,11 +20,17 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
     public override string ProviderId => Id;
     public override string DisplayName => "NetSuite";
     public override AccountingSystemProviderCapabilities Capabilities { get; } = new(true, true, true, false,
-        ["NetSuiteAccount", "NetSuiteJournalEntry", "NetSuiteTrialBalance"], RequiresCredentials: true);
+        ["NetSuiteAccount", "NetSuiteJournalEntry", "NetSuiteTrialBalance"], RequiresCredentials: true)
+    { JournalPopulationSource = "netsuite:posting-lines:v1" };
     protected override string CompanyField => "AccountId";
+    // External NetSuite evidence remains mandatory. The integration service separately validates
+    // Meridian's posted agreement/account schedule; an internal schedule cannot replace this control.
     protected override string[] ExportControls => ["subsidiary-scope", "classification-segments", "entity-mapping", "intercompany-controls"];
     protected override string ConnectionScope(ProviderCredentialReadResult connection)
         => $"netsuite:account:{Account(connection)}:subsidiary:{NumericField(connection, "SubsidiaryId")}:book:{NumericField(connection, "AccountingBookId")}:basis:date-accrual-calendar-year";
+    protected override string LedgerPartitionId(ProviderCredentialReadResult connection)
+        => Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(ConnectionScope(connection));
+
     protected override Uri TokenEndpoint(ProviderCredentialReadResult connection)
         => new($"{BaseUrl(connection)}/services/rest/auth/oauth2/v1/token");
 
@@ -47,6 +53,7 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
     {
         const int limit = 1000;
         var result = new List<JsonElement>();
+        int? total = null;
         for (var offset = 0; offset < 100_000; offset += limit)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -59,8 +66,15 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
             var items = Rows(root, "items");
             if (root.GetProperty("offset").GetInt32() != offset || root.GetProperty("count").GetInt32() != items.Length || items.Length > limit)
                 throw new InvalidOperationException("NetSuite returned inconsistent pagination.");
+            if (!root.TryGetProperty("totalResults", out var reported) || reported.ValueKind != JsonValueKind.Number ||
+                !reported.TryGetInt32(out var count) || count is < 0 or > 100_000 || total.HasValue && total != count)
+                throw new InvalidOperationException("NetSuite returned a missing, invalid or changing result total.");
+            total = count;
             result.AddRange(items.Select(item => item.Clone()));
-            if (!root.GetProperty("hasMore").GetBoolean())
+            var more = root.GetProperty("hasMore").GetBoolean();
+            if (result.Count > count || more != (result.Count < count))
+                throw new InvalidOperationException("NetSuite page counts disagree with its total.");
+            if (!more)
                 return result;
             if (items.Length != limit)
                 throw new InvalidOperationException("NetSuite returned an incomplete page.");
@@ -124,7 +138,7 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
         var filters = $"WHERE t.posting = 'T' AND t.type <> 'PEJrnl' AND al.posting = 'T' AND al.account IS NOT NULL AND tl.subsidiary = {NumericField(connection, "SubsidiaryId")} " +
             $"AND al.accountingbook = {NumericField(connection, "AccountingBookId")} AND t.trandate <= TO_DATE('{request.PeriodEnd:yyyy-MM-dd}', 'YYYY-MM-DD') ";
         var journalRows = await QueryAsync(connection, token,
-            "SELECT t.id AS journalid, TO_CHAR(t.trandate, 'YYYY-MM-DD') AS accountingdate, t.memo, al.transactionline AS lineid, al.account AS accountid, NVL(al.debit, 0) AS debit, NVL(al.credit, 0) AS credit " +
+            "SELECT t.id AS journalid, TO_CHAR(t.trandate, 'YYYY-MM-DD') AS accountingdate, t.memo, al.transactionline AS lineid, al.account AS accountid, tl.class AS classid, tl.department AS departmentid, tl.location AS locationid, NVL(al.debit, 0) AS debit, NVL(al.credit, 0) AS credit " +
             joins + filters + $"AND t.trandate >= TO_DATE('{request.PeriodStart:yyyy-MM-dd}', 'YYYY-MM-DD') ORDER BY t.id, al.transactionline, al.account", ct).ConfigureAwait(false);
         var journals = journalRows.GroupBy(row => RequiredText(row, "journalid")).Select(group =>
         {
@@ -138,7 +152,17 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
                 var credit = Amount(RequiredText(row, "credit"));
                 if (debit < 0 || credit < 0 || (debit != 0 && credit != 0))
                     throw new InvalidOperationException("NetSuite returned invalid accounting-line amounts.");
-                return new AccountingSystemJournalLineDto(lineId, accountId, account.AccountCode, Text(row, "memo"), debit, credit, currency, $"{evidence}:line:{lineId}");
+                var dimensions = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                foreach (var key in new[] { "class", "department", "location" })
+                {
+                    var dimension = Text(row, key + "id");
+                    if (!string.IsNullOrWhiteSpace(dimension))
+                        dimensions.Add(key, dimension.Trim());
+                }
+                return new AccountingSystemJournalLineDto(lineId, accountId, account.AccountCode, Text(row, "memo"), debit, credit, currency, $"{evidence}:line:{lineId}")
+                {
+                    ProviderDimensions = dimensions.Count == 0 ? null : dimensions
+                };
             }).ToArray();
             if (lines.Select(l => l.ExternalLineId).Distinct().Count() != lines.Length || group.Select(r => RequiredText(r, "accountingdate")).Distinct().Count() != 1)
                 throw new InvalidOperationException("NetSuite journal identities or dates are inconsistent.");
@@ -190,6 +214,10 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
         {
             Summary = detail.Summary with
             {
+                // These notices describe the supported scope. Invalid provider rows throw during ingestion.
+                ReviewWarnings = [],
+                JournalCoverage = AccountingSystemJournalCoverageDto.FromRead(Capabilities.JournalPopulationSource!,
+                    detail.Summary.PeriodStart, detail.Summary.PeriodEnd, currency, detail.JournalEntries),
                 TrialBalanceBasis = new(new(request.PeriodEnd!.Value.Year, 1, 1),
             accounts.Where(IsIncomeStatement).Select(a => a.AccountCode).ToArray(), lookup[retainedId].AccountCode)
             }

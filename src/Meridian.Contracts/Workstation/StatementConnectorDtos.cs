@@ -33,7 +33,11 @@ public sealed record StatementMappingProfileDto(
 public sealed record StatementMappingProfileCsvOptionsDto(
     string Delimiter,
     string Quote,
-    bool HasHeader);
+    bool HasHeader)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementMappingOptionsDto? Bank { get; init; }
+}
 
 public sealed record StatementMappingProfileFieldDto(
     string CanonicalField,
@@ -88,7 +92,33 @@ public sealed record StatementRecordPreviewDto(
     string? ProviderActivityCode = null,
     string? RelatedTransactionId = null,
     string? OrderId = null,
-    string? Description = null);
+    string? Description = null)
+{
+    public string? QuantityExact { get; init; }
+    public string? PriceExact { get; init; }
+    public string? CashAmountExact { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementSourceRowDto? BankSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Ledger.ActivityJournalPreview? JournalPreview { get; init; }
+}
+
+public sealed record StatementImportReviewRowDto(
+    string RowId, int NormalizedIndex, int? SourceRowNumber, StatementRecordPreviewDto Record,
+    IReadOnlyList<StatementImportIssueDto> Issues, bool CanExclude, string? ExclusionDisabledReason,
+    bool CanAcceptAsBreak = false);
+
+public sealed record StatementImportRowDispositionDto(string RowId, string Disposition, string Reason);
+
+public sealed record StatementImportRowOutcomeDto(
+    string RowId, int NormalizedIndex, string Disposition, string? Reason, string Status,
+    string? RunId, IReadOnlyList<string> CaseIds);
+
+public sealed record StatementImportReviewRowsPageDto(
+    IReadOnlyList<StatementImportReviewRowDto> Rows, int TotalRows, int Offset, int Limit);
+
+public sealed record StatementImportRowOutcomesPageDto(
+    IReadOnlyList<StatementImportRowOutcomeDto> RowOutcomes, int TotalRows, int Offset, int Limit);
 
 /// <summary>Provider-reported margin and restriction evidence shown before import.</summary>
 public sealed record StatementAccountSnapshotPreviewDto(
@@ -106,10 +136,10 @@ public sealed record StatementAccountSnapshotPreviewDto(
     decimal? ExcessLiquidity = null,
     decimal? MarginLoan = null,
     decimal? Multiplier = null,
-    bool TradingBlocked = default,
+    bool? TradingBlocked = default,
     bool TransfersBlocked = default,
     bool AccountBlocked = default,
-    bool ShortingEnabled = default,
+    bool? ShortingEnabled = null,
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,
     IReadOnlyList<string> Restrictions = default!);
@@ -141,6 +171,14 @@ public sealed record StatementProfileSuggestionDto(
     string DisplayName,
     decimal Score);
 
+/// <summary>Identifies one statement in the exact uploaded delivery. Period and currency reflect source evidence.</summary>
+public sealed record StatementChoiceDto(
+    string Selector,
+    string? StatementId,
+    DateOnly? PeriodStart,
+    DateOnly? PeriodEnd,
+    string? Currency);
+
 public sealed record StatementImportPreviewDto(
     string ConnectorId,
     string ConnectorDisplayName,
@@ -156,12 +194,33 @@ public sealed record StatementImportPreviewDto(
     string Status,
     string NextAction = default!)
 {
+    public string? QuarantineToken { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementPreviewDto? BankStatement { get; init; }
+    public IReadOnlyList<int> QuarantinedRows { get; init; } = [];
+    public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
     public IReadOnlyList<StatementAccountSnapshotPreviewDto>? AccountSnapshots { get; init; } = [];
     public IReadOnlyList<StatementActivitySubtypeSummaryDto>? ActivitySubtypeSummaries { get; init; } = [];
     public IReadOnlyList<StatementActivityCompletenessDto>? ActivityCompleteness { get; init; } = [];
     public int? TaxLotCount { get; init; }
     public int? BorrowPositionCount { get; init; }
+    public string? ReviewId { get; init; }
+    public IReadOnlyList<StatementImportReviewRowDto> Rows { get; init; } = [];
+    public int TotalRows { get; init; }
+    public string? RowsRoute { get; init; }
 }
+
+public sealed record StatementImportAccountDto(Guid AccountId, string AccountCode, string Institution)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SupportsBankPublication { get; init; }
+
+    /// <summary>Whether retained pickup and REST deliveries can be reviewed for this account.</summary>
+    public bool SupportsInbox { get; init; }
+}
+
+/// <summary>Additional verified dimensions for navigating an intake receipt. Commands revalidate live authority.</summary>
+public sealed record StatementCloseHandoffDto(Guid FundAccountId, Guid EntityId, long WorkflowVersion);
 
 public sealed record StatementImportCommitResultDto(
     string RunId,
@@ -175,6 +234,8 @@ public sealed record StatementImportCommitResultDto(
     string Status,
     string NextAction)
 {
+    public IReadOnlyList<int> QuarantinedRows { get; init; } = [];
+    public string? RetryReviewId { get; init; }
     public EvidenceVaultIdentityDto? EvidenceVaultIdentity { get; init; }
     public string? EvidenceWorkbenchRoute { get; init; }
     public string? ReconciliationRoute { get; init; }
@@ -184,10 +245,18 @@ public sealed record StatementImportCommitResultDto(
     public IReadOnlyList<StatementImportReconciliationCaseLinkDto> ReconciliationCaseLinks { get; init; } = [];
     public IReadOnlyList<string> NextActions { get; init; } = [];
     public string? RetainedCanonicalEvidencePath { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Integrations.StatementPublicationRun? StatementPublication { get; init; }
     public string? StatementReconciliationReportWorkflowId { get; init; }
     public string? StatementReconciliationReportStatusRoute { get; init; }
     public Guid? OperationsWorkflowId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatementCloseHandoffDto? CloseHandoff { get; init; }
     public StatementReconciliationAccountingScopeDto? AccountingScope { get; init; }
+    public string? ReviewId { get; init; }
+    public IReadOnlyList<StatementImportRowOutcomeDto> RowOutcomes { get; init; } = [];
+    public string? OutcomesRoute { get; init; }
+    public int TotalRows { get; init; }
 }
 
 /// <summary>
@@ -307,64 +376,6 @@ public sealed record StatementReconciliationReportWorkflowDto(
     public IReadOnlyList<StatementReconciliationReportArtifactGenerationDto> ArtifactHistory { get; init; } = [];
 }
 
-/// <summary>
-/// Source-compatibility status contract for clients compiled before the operation was renamed.
-/// Newly persisted and returned workflows use <see cref="StatementReconciliationReportWorkflowStatusDto"/>.
-/// </summary>
-[Obsolete("Use StatementReconciliationReportWorkflowStatusDto.")]
-[JsonConverter(typeof(JsonStringEnumConverter<StatementToReportWorkflowStatusDto>))]
-public enum StatementToReportWorkflowStatusDto : byte
-{
-    InputRetained = 0,
-    Importing = 1,
-    AwaitingReconciliation = 2,
-    RenderingReport = 3,
-    Completed = 4,
-    Failed = 5
-}
-
-/// <summary>Source-compatibility artifact contract for pre-rename clients.</summary>
-[Obsolete("Use StatementReconciliationReportArtifactDto.")]
-public sealed record StatementToReportArtifactDto(
-    string ArtifactId,
-    string ArtifactKind,
-    string FileName,
-    string ContentType,
-    long ByteLength,
-    string ContentHashSha256,
-    string DownloadRoute,
-    DateTimeOffset RetainedAtUtc);
-
-/// <summary>
-/// Source-compatibility workflow contract for pre-rename clients. Legacy HTTP routes project this
-/// wire shape directly over the canonical statement reconciliation report operation.
-/// </summary>
-[Obsolete("Use StatementReconciliationReportWorkflowDto.")]
-public sealed record StatementToReportWorkflowDto(
-    string WorkflowId,
-    StatementToReportWorkflowStatusDto Status,
-    long Version,
-    string TenantId,
-    string? CompanyId,
-    string SourceInstitution,
-    string FundAccountId,
-    string ExternalAccountId,
-    DateOnly PeriodStart,
-    DateOnly PeriodEnd,
-    string? StatementRunId,
-    EvidenceVaultIdentityDto? EvidenceVaultIdentity,
-    IReadOnlyList<StatementToReportArtifactDto> RetainedArtifacts,
-    IReadOnlyList<string> EvidenceReferences,
-    int BreakCount,
-    int CaseCount,
-    DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc,
-    DateTimeOffset? CompletedAtUtc,
-    string? FailureReason,
-    string? RecoveryAction,
-    string StatusRoute,
-    string ResumeRoute);
-
 /// <summary>A persisted scheduled-fetch configuration for a fetch-capable connector.</summary>
 public sealed record StatementFetchScheduleDto(
     string ScheduleId,
@@ -382,7 +393,16 @@ public sealed record StatementFetchScheduleDto(
     string SourceKind,
     DateOnly? PeriodStart = null,
     DateOnly? PeriodEnd = null,
-    StatementReconciliationAccountingScopeDto? AccountingScope = null);
+    StatementReconciliationAccountingScopeDto? AccountingScope = null,
+    /// <summary>The schedule moves to the next open ledger period once its current one has settled and been fetched.</summary>
+    bool RollForward = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementFetchProgressDto? Progress { get; init; }
+}
+
+public sealed record StatementFetchProgressDto(long Version, string Status, int Attempt, DateTimeOffset AttemptedAt,
+    DateTimeOffset? RetrievedAt, DateTimeOffset? ImportedAt, int Pages, int Records, string? RunId, bool HasRetainedDocument);
 
 public sealed record StatementFetchScheduleUpsertRequestDto(
     string? ScheduleId,
@@ -396,4 +416,5 @@ public sealed record StatementFetchScheduleUpsertRequestDto(
     bool Enabled,
     string? SourceKind = null,
     DateOnly? PeriodStart = null,
-    DateOnly? PeriodEnd = null);
+    DateOnly? PeriodEnd = null,
+    bool RollForward = false);

@@ -1,4 +1,5 @@
 using Meridian.Contracts.FundStructure;
+using Meridian.Storage.FundAccounts;
 
 namespace Meridian.PortfolioRecords.FundAccounts;
 
@@ -64,16 +65,49 @@ public interface IFundAccountService
     Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(
         Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
 
+    /// <summary>The accepted full statement in force on <paramref name="asOf"/>, with its position lines.</summary>
+    Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(
+        Guid accountId, DateOnly asOf, DateTimeOffset? knownAt = null, CancellationToken ct = default)
+        => Task.FromException<CustodianHoldingSnapshotDto?>(new NotSupportedException("Accepted custodian snapshots are unavailable."));
+
     Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
         Guid accountId,
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Every line of the statements and feed deliveries whose header carries <paramref name="statementDate"/>. See
+    /// <see cref="BankStatementClosingBalanceAuthority.ForStatementDate"/>, which stores without such a read use.
+    /// </summary>
+    async Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesForStatementDateAsync(
+        Guid accountId, DateOnly statementDate, CancellationToken ct = default)
+        => BankStatementClosingBalanceAuthority.ForStatementDate(
+            await GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false), statementDate).ToArray();
+
+    /// <summary>
+    /// The bank lines that can decide one question about the account, for
+    /// <see cref="BankStatementClosingBalanceAuthority"/> to choose from. The default returns the whole history.
+    /// </summary>
+    async Task<BankStatementEvidence> GetBankStatementEvidenceAsync(
+        Guid accountId, BankStatementEvidenceScope scope, CancellationToken ct = default)
+    {
+        var lines = await GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false);
+        return new(lines, lines.Count);
+    }
+
     // ── Reconciliation ────────────────────────────────────────────────────────────
 
     Task<AccountReconciliationRunDto> ReconcileAccountAsync(
         ReconcileAccountRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Retains an operator's check of the account against its statement for one date. A difference stays an
+    /// open break until a later check of the same date agrees.
+    /// </summary>
+    Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(
+        RecordStatementTieOutRequest request, CancellationToken ct = default)
+        => Task.FromException<AccountReconciliationRunDto>(new NotSupportedException("Statement checks cannot be recorded by this account authority."));
 
     Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(
         Guid accountId, CancellationToken ct = default);

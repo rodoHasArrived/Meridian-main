@@ -191,18 +191,20 @@ public sealed class Sha256DigestTests
     {
         var payload = new byte[4096];
         Span<byte> digest = stackalloc byte[32];
-        for (var iteration = 0; iteration < 256; iteration++)
-        {
-            Sha256Digest.ComputeBytes(payload, digest);
-        }
+        // Warm the identical varying-length path, including first-use coverage probes.
+        _ = Measure(payload, digest);
+        var allocated = Measure(payload, digest);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var iteration = 0; iteration < 1024; iteration++)
+        static long Measure(byte[] payload, Span<byte> digest)
         {
-            payload[0] = (byte)iteration;
-            Sha256Digest.ComputeBytes(payload.AsSpan(0, iteration + 1), digest);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var iteration = 0; iteration < 1024; iteration++)
+            {
+                payload[0] = (byte)iteration;
+                Sha256Digest.ComputeBytes(payload.AsSpan(0, iteration + 1), digest);
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0L, allocated);
         Assert.True(digest.SequenceEqual(SHA256.HashData(payload.AsSpan(0, 1024))));

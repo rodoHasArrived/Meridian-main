@@ -9,7 +9,10 @@ public sealed record DirectLendingEventWriteMetadata(
     Guid? CorrelationId,
     Guid? CommandId,
     string? SourceSystem,
-    bool ReplayFlag);
+    bool ReplayFlag)
+{
+    public RemittanceFence? Remittance { get; init; }
+}
 
 /// <summary>
 /// Loads direct lending projections and retains the event and state data used to rebuild them.
@@ -31,6 +34,16 @@ public interface IDirectLendingStateStore
     Task<PersistedDirectLendingState?> LoadAsync(Guid loanId, CancellationToken ct = default);
 
     Task<IReadOnlyList<LoanEventLineageDto>> GetHistoryAsync(Guid loanId, CancellationToken ct = default);
+
+    // Batch forms of the reads above. A loan that is not retained has no entry; a loan without
+    // history has an empty list.
+    Task<IReadOnlyDictionary<Guid, LoanContractDetailDto>> LoadContractProjectionsAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, LoanServicingStateDto>> LoadServicingProjectionsAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, PersistedDirectLendingState>> LoadManyAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<LoanEventLineageDto>>> GetHistoriesAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
 
     Task SaveStateAsync(
         Guid loanId,

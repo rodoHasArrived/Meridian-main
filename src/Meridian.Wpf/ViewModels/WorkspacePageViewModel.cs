@@ -7,6 +7,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Ui.Services;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -41,9 +42,9 @@ public sealed class WorkspaceListItemViewModel : BindableBase
 /// </summary>
 public sealed class WorkspacePageViewModel : BindableBase, IDisposable
 {
-    private const string SuccessColor = "#3FB950";
-    private const string ErrorColor = "#F85149";
-    private const string WarningColor = "#D29922";
+    private static readonly string SuccessColor = BrushRegistry.Success.Color.ToString(CultureInfo.InvariantCulture);
+    private static readonly string ErrorColor = BrushRegistry.Error.Color.ToString(CultureInfo.InvariantCulture);
+    private static readonly string WarningColor = BrushRegistry.Warning.Color.ToString(CultureInfo.InvariantCulture);
 
     private readonly WpfServices.WorkspaceService _workspaceService;
     private readonly WpfServices.NotificationService _notificationService;

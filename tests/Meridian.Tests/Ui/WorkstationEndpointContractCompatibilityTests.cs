@@ -34,7 +34,7 @@ public sealed class WorkstationEndpointContractCompatibilityTests
         ]);
 
         var hash = ComputeSha256(descriptor);
-        hash.Should().Be("C3B6AE5F58B171AE86F937DCDAAF2D0B775D32F3CBD5311C4C6163D373C440BB");
+        hash.Should().Be("0C7859411009F42CBFF461D902D434F43C81536AA96D7FB8CDDEEE19CB01E2FB");
     }
 
     [Fact]
@@ -59,7 +59,10 @@ public sealed class WorkstationEndpointContractCompatibilityTests
             ["ProviderTrustGate"] = 6,
             ["ExecutionControl"] = 7,
             ["LedgerPeriodClose"] = 8,
-            ["BrokerExecutionReconciliation"] = 9
+            ["BrokerExecutionReconciliation"] = 9,
+            ["RiskEscalationApproval"] = 13,
+            ["PaymentApproval"] = 15,
+            ["BackupRecovery"] = 14
         });
 
         AssertEnumHasStableMembers<OperatorWorkItemToneDto>(new Dictionary<string, int>
@@ -100,8 +103,11 @@ public sealed class WorkstationEndpointContractCompatibilityTests
     [Fact]
     public void WorkstationBootstrapContracts_ShouldUseCanonicalWorkspaceTypeNames()
     {
-        var contractTypes = typeof(WorkstationDataPayload).Assembly
-            .GetTypes()
+        // The workstation namespace spans Meridian.Contracts and Meridian.Contracts.Workflows.
+        var contractTypes = new[] { typeof(WorkstationDataPayload), typeof(Meridian.Contracts.Domain.ProviderId), typeof(Meridian.Contracts.Api.UiApiRoutes) }
+            .Select(static type => type.Assembly)
+            .Distinct()
+            .SelectMany(static assembly => assembly.GetTypes())
             .Where(static type => type.Namespace == typeof(WorkstationDataPayload).Namespace)
             .Select(static type => type.Name)
             .ToHashSet(StringComparer.Ordinal);

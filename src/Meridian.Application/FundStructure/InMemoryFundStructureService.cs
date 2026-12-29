@@ -4,12 +4,13 @@ using Meridian.Application.Composition;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Core.Logging;
 using Meridian.Entities.FundStructure;
 using Meridian.Storage.FundStructure;
 using Serilog;
-using static Meridian.Contracts.Text.TextPrimitives;
 using static Meridian.Application.FundStructure.FundStructureProjector;
+using static Meridian.Application.FundStructure.FundStructureCommandRules;
 
 namespace Meridian.Application.FundStructure;
 
@@ -17,7 +18,7 @@ namespace Meridian.Application.FundStructure;
 /// Thread-safe governance structure service backed by an in-memory working set
 /// with optional durable JSON snapshot persistence for local-first workflows.
 /// </summary>
-public sealed partial class InMemoryFundStructureService : INonProductionOnlyService, IFundStructureService
+public sealed partial class InMemoryFundStructureService : INonProductionOnlyService, IFundStructureService, IEntityLifecycleProjectionSink
 {
     private static readonly ILogger Log = LoggingSetup.ForContext<InMemoryFundStructureService>();
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -33,6 +34,8 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
     private readonly IFundStructureStateStore _stateStore;
     private readonly IFundStructurePolicyService _policyService;
     private readonly bool _persistenceEnabled;
+    private readonly IEntityLifecycleStore? _entityLifecycleStore;
+    private readonly IFundScopeTenantAccessor? _lifecycleTenantAccessor;
     private readonly SemaphoreSlim _persistGate = new(1, 1);
     private readonly Dictionary<Guid, OrganizationSummaryDto> _organizations = new();
     private readonly Dictionary<Guid, BusinessSummaryDto> _businesses = new();
@@ -70,7 +73,9 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
         IFundAccountService fundAccountService,
         IGovernanceSharedDataAccessService? sharedDataAccessService,
         ISecurityMasterQueryService? securityMasterQueryService,
-        string? persistencePath)
+        string? persistencePath,
+        IEntityLifecycleStore? entityLifecycleStore = null,
+        IFundScopeTenantAccessor? lifecycleTenantAccessor = null)
     {
         _fundAccountService = fundAccountService ?? throw new ArgumentNullException(nameof(fundAccountService));
         _sharedDataAccessService = sharedDataAccessService;
@@ -80,6 +85,8 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
             ? new JsonFileFundStructureStateStore(persistencePath!)
             : new InMemoryFundStructureStateStore();
         _policyService = new FundStructurePolicyService();
+        _entityLifecycleStore = entityLifecycleStore;
+        _lifecycleTenantAccessor = lifecycleTenantAccessor;
         LoadState();
     }
 
@@ -356,6 +363,8 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
+        var initialLifecycle = _entityLifecycleStore is null ? null
+            : EntityLifecycleInitialization.Create(request, _lifecycleTenantAccessor?.ResolveCallerTenant());
         var summary = new LegalEntitySummaryDto(
             request.EntityId,
             request.EntityType,
@@ -382,6 +391,8 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
         }
 
         await PersistSnapshotAsync(snapshot, ct).ConfigureAwait(false);
+        if (initialLifecycle is not null)
+            await _entityLifecycleStore!.AppendAsync(initialLifecycle, 0, ct).ConfigureAwait(false);
         return summary;
     }
 
@@ -401,25 +412,10 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
                 throw new InvalidOperationException($"LegalEntity {request.EntityId} was not found.");
             }
 
-            updated = NormalizeLegalEntity(existing with
-            {
-                EntityType = request.EntityType ?? existing.EntityType,
-                LegalForm = request.LegalForm ?? existing.LegalForm,
-                Code = CleanRequired(request.Code, existing.Code),
-                Name = CleanRequired(request.Name, existing.Name),
-                Jurisdiction = CleanRequired(request.Jurisdiction, existing.Jurisdiction),
-                BaseCurrency = CleanRequired(request.BaseCurrency, existing.BaseCurrency).ToUpperInvariant(),
-                IsActive = request.IsActive ?? existing.IsActive,
-                EffectiveFrom = request.EffectiveFrom ?? existing.EffectiveFrom,
-                EffectiveTo = request.EffectiveTo ?? existing.EffectiveTo,
-                Description = NormalizeOptional(request.Description) ?? existing.Description,
-                RegistrationNumber = NormalizeOptional(request.RegistrationNumber) ?? existing.RegistrationNumber,
-                LifecycleStatus = request.LifecycleStatus ?? existing.LifecycleStatus,
-                BeneficialOwners = request.BeneficialOwners is null
-                    ? existing.BeneficialOwners
-                    : NormalizeBeneficialOwners(request.BeneficialOwners),
-                LifecycleEvents = AppendLifecycleEvent(existing.LifecycleEvents, request.LifecycleEvent)
-            });
+            if (_entityLifecycleStore is not null && request.LifecycleStatus.HasValue && request.LifecycleStatus.Value != existing.LifecycleStatus)
+                throw new InvalidOperationException("Lifecycle status changes require the entity lifecycle revision endpoint and its expected revision, reason and retained evidence.");
+
+            updated = UpdateLegalEntity(existing, request);
             _entities[request.EntityId] = updated;
             snapshot = CaptureSnapshotLocked();
         }
@@ -841,6 +837,8 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
 
         var snapshot = CreateSnapshot();
         var asOf = query.AsOf ?? DateTimeOffset.UtcNow;
+        snapshot = await EntityLifecycleSnapshotProjection.ApplyAsync(snapshot, _entityLifecycleStore,
+            _lifecycleTenantAccessor?.ResolveCallerTenant(), asOf, ct).ConfigureAwait(false);
         var sharedDataAccess = await GetSharedDataAccessAsync(ct).ConfigureAwait(false);
         var visibleAccounts = AttachSharedDataAccess(
             await GetVisibleAccountsAsync(query.ActiveOnly, asOf, ct).ConfigureAwait(false),
@@ -1172,18 +1170,6 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
         {
             throw new InvalidOperationException($"Entity {entityId} was not found.");
         }
-    }
-
-    private static FundStructureNodeKindDto ResolveKnownNodeKind(
-        Guid nodeId,
-        IReadOnlyDictionary<Guid, FundStructureNodeKindDto> nodeKinds)
-    {
-        if (nodeKinds.TryGetValue(nodeId, out var kind))
-        {
-            return kind;
-        }
-
-        throw new InvalidOperationException($"Node {nodeId} was not found.");
     }
 
     private Dictionary<Guid, FundStructureNodeKindDto> CaptureNodeKindsLocked()
@@ -1518,136 +1504,5 @@ public sealed partial class InMemoryFundStructureService : INonProductionOnlySer
             };
         }
     }
-
-    private static InvestmentPortfolioSummaryDto ApplyOperatingParent(
-        InvestmentPortfolioSummaryDto portfolio,
-        Guid? clientId = null,
-        Guid? fundId = null,
-        Guid? sleeveId = null,
-        Guid? vehicleId = null)
-    {
-        var populated = new[] { clientId.HasValue, fundId.HasValue, sleeveId.HasValue, vehicleId.HasValue }
-            .Count(static hasValue => hasValue);
-        if (populated > 1)
-        {
-            throw new InvalidOperationException(
-                "A portfolio cannot be linked to more than one operating parent.");
-        }
-
-        if (clientId.HasValue)
-        {
-            return portfolio with
-            {
-                ClientId = clientId,
-                FundId = null,
-                SleeveId = null,
-                VehicleId = null
-            };
-        }
-
-        if (fundId.HasValue)
-        {
-            return portfolio with
-            {
-                ClientId = null,
-                FundId = fundId,
-                SleeveId = null,
-                VehicleId = null
-            };
-        }
-
-        if (sleeveId.HasValue)
-        {
-            return portfolio with
-            {
-                ClientId = null,
-                FundId = null,
-                SleeveId = sleeveId,
-                VehicleId = null
-            };
-        }
-
-        if (vehicleId.HasValue)
-        {
-            return portfolio with
-            {
-                ClientId = null,
-                FundId = null,
-                SleeveId = null,
-                VehicleId = vehicleId
-            };
-        }
-
-        return portfolio;
-    }
-
-    private static LegalEntitySummaryDto NormalizeLegalEntity(LegalEntitySummaryDto entity) =>
-        entity with
-        {
-            Code = CleanRequired(entity.Code, entity.Code),
-            Name = CleanRequired(entity.Name, entity.Name),
-            Jurisdiction = CleanRequired(entity.Jurisdiction, entity.Jurisdiction),
-            BaseCurrency = CleanRequired(entity.BaseCurrency, entity.BaseCurrency).ToUpperInvariant(),
-            RegistrationNumber = NormalizeOptional(entity.RegistrationNumber),
-            Description = NormalizeOptional(entity.Description),
-            BeneficialOwners = NormalizeBeneficialOwners(entity.BeneficialOwners),
-            LifecycleEvents = NormalizeLifecycleEvents(entity.LifecycleEvents)
-        };
-
-    private static IReadOnlyList<BeneficialOwnerSummaryDto> NormalizeBeneficialOwners(
-        IReadOnlyList<BeneficialOwnerSummaryDto>? owners) =>
-        owners is null
-            ? []
-            : owners
-                .Where(static owner => !string.IsNullOrWhiteSpace(owner.OwnerName))
-                .Select(static owner => owner with
-                {
-                    OwnerName = owner.OwnerName.Trim(),
-                    OwnerIdentifier = NormalizeOptional(owner.OwnerIdentifier),
-                    Notes = NormalizeOptional(owner.Notes)
-                })
-                .ToList();
-
-    private static IReadOnlyList<LegalEntityLifecycleEventDto> NormalizeLifecycleEvents(
-        IReadOnlyList<LegalEntityLifecycleEventDto>? events) =>
-        events is null
-            ? []
-            : events
-                .Where(static lifecycleEvent => !string.IsNullOrWhiteSpace(lifecycleEvent.RecordedBy)
-                    && !string.IsNullOrWhiteSpace(lifecycleEvent.Summary))
-                .Select(static lifecycleEvent => lifecycleEvent with
-                {
-                    RecordedBy = lifecycleEvent.RecordedBy.Trim(),
-                    Summary = lifecycleEvent.Summary.Trim(),
-                    EvidenceReference = NormalizeOptional(lifecycleEvent.EvidenceReference)
-                })
-                .OrderBy(static lifecycleEvent => lifecycleEvent.OccurredAt)
-                .ThenBy(static lifecycleEvent => lifecycleEvent.EventId)
-                .ToList();
-
-    private static IReadOnlyList<LegalEntityLifecycleEventDto> AppendLifecycleEvent(
-        IReadOnlyList<LegalEntityLifecycleEventDto>? current,
-        LegalEntityLifecycleEventDto? lifecycleEvent)
-    {
-        var events = NormalizeLifecycleEvents(current).ToList();
-        if (lifecycleEvent is not null)
-        {
-            events.AddRange(NormalizeLifecycleEvents([lifecycleEvent]));
-        }
-
-        return events
-            .GroupBy(static item => item.EventId)
-            .Select(static group => group.Last())
-            .OrderBy(static item => item.OccurredAt)
-            .ThenBy(static item => item.EventId)
-            .ToList();
-    }
-
-    private static string CleanRequired(string? candidate, string fallback)
-    {
-        var value = string.IsNullOrWhiteSpace(candidate) ? fallback : candidate;
-        return value.Trim();
-    }
-
 
 }

@@ -54,6 +54,69 @@ public sealed class SharedStartupBootstrapperTests : IDisposable
     }
 
     [Fact]
+    public async Task StandaloneFixedIncomeQuery_WritesOneJsonDocumentBeforeHostStartup()
+    {
+        var original = Console.Out;
+        using var output = new StringWriter();
+        try
+        {
+            Console.SetOut(output);
+            var exit = await SharedStartupBootstrapper.RunAsync(
+                ["--provider-capabilities", "--fixed-income-task", "Terms", "--json"],
+                (_, _, _) => throw new InvalidOperationException("Unexpected dashboard startup."));
+            exit.Should().Be(0);
+            using var json = JsonDocument.Parse(output.ToString());
+            json.RootElement.GetProperty("providers").GetArrayLength().Should().BeGreaterThan(0);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
+    public async Task StandaloneSetupReadiness_ReportsTheConfiguredInstallationBeforeHostStartup_WithoutEchoingTheConnectionString()
+    {
+        var root = CreateTempDirectory();
+        var configPath = Path.Combine(root, "appsettings.json");
+        await new Meridian.Application.UI.ConfigStore(configPath).SaveAsync(new AppConfig(DataRoot: root, DataSource: DataSourceKind.Synthetic));
+        // Generated per run so the test carries no credential-shaped literal for secret scanners.
+        var secret = "synthetic-" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(LedgerStartup.ConnectionStringVariable, $"Host=db.invalid;Database=meridian;Username=meridian;Password={secret}");
+        var before = Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).ToArray();
+
+        var original = Console.Out;
+        using var output = new StringWriter();
+        int exit;
+        try
+        {
+            Console.SetOut(output);
+            exit = await SharedStartupBootstrapper.RunAsync(
+                ["--setup-readiness", "--config", configPath, "--setup-profile", "accounting-reconciliation", "--json"],
+                (_, _, _) => throw new InvalidOperationException("Unexpected dashboard startup."));
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        var text = output.ToString();
+        text.Should().NotContain(secret).And.NotContain("db.invalid");
+        exit.Should().Be(3, "the fund-structure and fund-accounts connections the accounting goal needs are not configured");
+        using var json = JsonDocument.Parse(text);
+        var plan = json.RootElement.GetProperty("plan");
+        plan.GetProperty("evaluatedBy").GetString().Should().Be("offline-cli");
+        plan.GetProperty("environment").GetProperty("configurationPath").GetString().Should().Be(Path.GetFullPath(configPath));
+        var prerequisites = plan.GetProperty("prerequisites").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetString()!, item => item.GetProperty("status").GetString());
+        prerequisites["persistence-ledger"].Should().Be("Satisfied", "the ledger connection is configured in this process environment");
+        prerequisites["schema-ledger"].Should().Be("Unverified", "only the running host attests a migrated schema");
+        prerequisites["persistence-fund-structure"].Should().Be("NotConfigured");
+        Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(before,
+            "the assessment runs before bootstrap, so nothing (configuration, progress, logs) is written under the data root");
+    }
+
+    [Fact]
     public void ResolveConfigPath_PrefersCliArgumentOverEnvironmentVariable()
     {
         Environment.SetEnvironmentVariable("MDC_CONFIG_PATH", "/env/config.json");
@@ -234,6 +297,41 @@ public sealed class SharedStartupBootstrapperTests : IDisposable
 
         server.ReleaseStop();
         await server.StopCompleted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task RunAsync_ImportWithoutAConfigurationFile_DoesNotStopTheFirstHostStart()
+    {
+        var originalDataRoot = Environment.GetEnvironmentVariable("MDC_DATA_ROOT");
+        Environment.SetEnvironmentVariable("MDC_DATA_ROOT", null);
+        try
+        {
+            var root = CreateTempDirectory();
+            var configPath = Path.Combine(root, "appsettings.json");
+            var csv = Path.Combine(root, "bars.csv");
+            await File.WriteAllTextAsync(csv, "Date,Open,High,Low,Close,Volume\n2024-01-02,10,11,9,10.5,1000\n");
+            var dataRoot = Path.Combine(root, "data");
+            await using var configService = new ConfigurationService(_log);
+            var orchestrator = new HostModeOrchestrator(
+                _log,
+                (_, _, _) => throw new InvalidOperationException("An import should not start the dashboard server."));
+
+            var exitCode = await orchestrator.RunAsync(
+                CliArguments.Parse(["--import-bars-csv", csv, "--import-bars-symbol", "SPY", "--import-bars-price-basis", "raw"]),
+                new AppConfig { DataRoot = dataRoot },
+                configPath,
+                configService,
+                DeploymentContext.ForCommand("import-bars-csv", configPath));
+
+            exitCode.Should().Be(0);
+            Directory.EnumerateFiles(dataRoot, "*", SearchOption.AllDirectories).Should().Contain(file => file.Contains("SPY"));
+            var start = () => MissingConfigurationGuard.EnsureCanStart(configPath);
+            start.Should().NotThrow("the import ran on a new installation, so no file was lost");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MDC_DATA_ROOT", originalDataRoot);
+        }
     }
 
     [Fact]

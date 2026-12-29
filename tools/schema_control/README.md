@@ -25,7 +25,7 @@ flowchart LR
     Artifacts --> Drift[Committed-artifact drift check]
 ```
 
-The registry currently covers the ten SQL migration modules under `Meridian.Storage` and
+The registry currently covers the eleven SQL migration modules under `Meridian.Storage` and
 `Meridian.Identity`. Direct Lending remains a distinct migration module even though its default
 physical location is the `security_master` schema.
 
@@ -39,6 +39,11 @@ $baselineSha = git rev-parse --verify 'origin/main^{commit}'
 
 # Fast checks that do not need PostgreSQL.
 python build/scripts/schema-control.py inventory --base-ref $baselineSha
+
+# Refresh source-derived contracts/dependencies/docs using the retained physical catalog.
+# Also runs in the maintained generation catalog and hosted PR repair.
+python build/scripts/generate-contract-manifest.py
+python build/scripts/generate-contract-manifest.py --check
 
 # Scaffold a migration with the next available ordinal and refresh the reservation table.
 python build/scripts/schema-control.py new-migration --migration-set ledger --name example
@@ -69,6 +74,11 @@ unique container and `build/schema-control/runs/<run-id>/candidate`, including c
 the same checkout or different Git worktrees. It waits for a successful PostgreSQL query through
 the mapped host port before invoking the existing `verify` or `snapshot` command.
 
+The source-only generator does not connect to PostgreSQL or change the retained catalog,
+migration manifest, policy report, or reviewed module hashes. Its database documentation describes
+that retained catalog alongside current source contracts; it cannot establish physical schema
+freshness. SQL changes still require `local` verification and reviewed snapshot promotion.
+
 Run directories are retained on success, failure, and cancellation. They contain `run.json`
 (lifecycle, resource identity, exit status, and cleanup result), `docker.log`, `verification.log`,
 `postgres.log`, and any generated candidate manifests and reports. The command prints the exact
@@ -86,6 +96,27 @@ hosted workflow supplies a fresh database and still uses these lower-level comma
 `--database-url` and `--candidate-root`. For local work, prefer the owned `local` wrapper.
 Do not point either lower-level command at a shared or production database.
 
+### Waivers
+
+A reviewed waiver lives in one file per migration script under `database/policies/migration-waivers/`.
+The script `src/Meridian.Storage/Ledger/Migrations/V_ledger_030__x.sql` is waived in
+`Ledger/V_ledger_030__x.json`, with the same `version`, `destructive_changes` and
+`removed_migrations` fields as before. A file in the wrong place, a repeated waiver and an unknown
+field are errors.
+
+The waivers used to be one list, `migration-waivers.json`, and any two pull requests with a waiver
+conflicted there. A branch that still edits it conflicts once, because `main` deleted it. Git keeps
+the branch's version of the file, so convert it and continue the merge:
+
+```powershell
+python build/scripts/schema-control.py split-waivers
+git add --all database/policies
+```
+
+`split-waivers` moves the entries that have no file yet and deletes the list. If a text differs from
+the reviewed one, it stops and changes nothing. Review every file it writes as a new waiver: an old
+list also holds waivers that `main` may have withdrawn since.
+
 ### Migration authoring and reservations
 
 [Migration reservations](../../database/migration-reservations.json) is the machine-readable
@@ -95,11 +126,23 @@ is generated from that register and the SQL files on disk.
 
 `new-migration --migration-set <id> --name <snake_case_name>` selects the next ordinal after the
 highest file ordinal, skips reservations, writes a SQL scaffold, and refreshes the documentation
-table. Add `--ordinal N` to request a particular free number. Occupied numbers and reserved numbers
+table. Add `--ordinal N` to request a particular free number. Occupied, reserved, and retired numbers
 are always refused, including the historical duplicate Ledger ordinal `008`.
+It also reads the migration directory of current `main` and of every open pull request, skips the
+numbers they use, reserve or retire, and lists the ones only pull requests hold. It asks the remote named `origin` and
+fetches Git objects but no refs. If it cannot read all of them it creates nothing and exits 2. `--local-only` skips that check, for work
+offline or for a number you share on purpose; then run `python build/python/cli/buildctl.py landing`
+before you push. Two people who scaffold before either opens a pull request can still pick the same number.
 Generated repository-relative paths use forward slashes on Windows and Unix. Externally supplied
 reservation-register and blueprint paths still reject backslashes, parent traversal, and paths
 outside the repository.
+
+A migration set may also list `retired` ordinals (`{"ordinal": N, "reason": "..."}`): numbers that
+were skipped or withdrawn and must never be reused. Validation reports a SQL file at a retired
+ordinal as `migration-ordinal-retired`, `new-migration` skips retired numbers and refuses them for
+`--ordinal N`, and the generated block lists them. Security Master `061` and `063` are retired. At
+runtime the shared migration runner enforces the same rule for ordinal-tracked sets: it refuses to
+start when an unapplied script's ordinal is below the highest applied ordinal.
 
 Reservations are pending plans. To implement a reserved migration, remove its pending claim from
 the register before scaffolding that number. Move remaining reservations when delivery sequencing
@@ -116,7 +159,11 @@ to validate migration changes against the intended PR base.
 Pull-request runs use `github.event.pull_request.base.sha` as the migration comparison baseline.
 The candidate SHA identifies the commit actually checked out by Actions; for pull requests this is
 normally GitHub's merge commit. Advancing `origin/main` cannot change the comparison for the same
-recorded candidate/baseline pair.
+recorded candidate/baseline pair. PR checkouts fetch two generations, including both merge
+parents and their file contents. When GitHub builds the merge against a newer base, the workflow
+fetches the exact event SHA from the public origin at depth one without changing the candidate.
+If that commit cannot be fetched or verified, the job fails before schema verification.
+Manual runs retain full history for arbitrary baseline refs.
 
 Manual `check` and `snapshot` runs require an explicit `baseline_ref` input. Supply a full commit
 SHA for repeatable runs, or a Git ref that the workflow resolves once before running checks:

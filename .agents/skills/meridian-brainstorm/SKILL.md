@@ -37,7 +37,8 @@ Every brainstorming task follows this 4-step workflow:
 - Read `../_shared/project-context.md` for the authoritative platform framing and abstraction paths
 - Check current product direction in `docs/product/meridian-design-document.md` (the canonical charter) and live status in `docs/roadmap/generated/ROADMAP_SUMMARY.md` — never assert status from memory
 - Fetch the GitHub issue, discussion, or feature request that prompted the brainstorm, when there is one
-- Review [`references/competitive-landscape.md`](references/competitive-landscape.md) for competitive signals relevant to the request
+- Record the inspected revision and current overlapping PRs when recommending implementation; disclose unavailable evidence
+- Read [`references/competitive-landscape.md`](references/competitive-landscape.md) when competitive analysis matters, and verify current claims from dated primary sources
 
 ### 2 — ANALYZE & PLAN
 
@@ -53,9 +54,9 @@ Every brainstorming task follows this 4-step workflow:
 
 ### 4 — COMPLETE
 
-- Append a new entry to `brainstorm-history.jsonl` recording today's session themes
-- When the session produces a durable artifact, write it to `docs/product/<topic>-brainstorm-<yyyy-mm>.md` and register it as a dated working design input, not a status source
-- If the session produced actionable proposals, create GitHub issues for the top 1-3 ideas or open a discussion thread to share the output
+- When repository edits are part of the authorized task, append session themes to `brainstorm-history.jsonl` and record new open ideas in the brainstorm register (`docs/product/brainstorms/README.md`) as a working design input, not a status source
+- For chat-only ideation, return the ideas and next steps without creating repository artifacts
+- Create GitHub issues or discussions only when the user request or existing session authorizes publishing; otherwise provide issue-ready proposals
 
 ---
 
@@ -63,9 +64,9 @@ Every brainstorming task follows this 4-step workflow:
 
 The best ideas for Meridian aren't isolated features. They're extensions that **amplify what already exists**. Before generating any idea, ask:
 
-1. **What does Meridian already do well nearby?** Find the existing capability this idea extends, deepens, wires up, or connects to. An idea with no anchor to current functionality is probably the wrong idea.
+1. **What does Meridian already do well nearby?** Find the capability or compatible integration seam the idea extends, deepens, or connects to. A new capability can be valuable when it has a credible user problem and a practical path into the architecture.
 2. **What would an operator actually see and do?** Every idea must have a concrete UI or interaction moment. If you can't describe what the operator clicks, reads, approves, or resolves — the idea isn't finished yet.
-3. **Does this make a number more provable?** Meridian sells proven numbers: every figure carries a reconstructable chain from source evidence through normalization, validation, reconciliation, ledger impact, approval, report usage, and delivery. Ideas that shorten, strengthen, or expose that chain outrank ideas that only add surface.
+3. **Does this make a number more provable?** Meridian produces proven numbers: every figure carries a reconstructable chain from source evidence through normalization, validation, reconciliation, ledger impact, approval, report usage, and delivery. Ideas that shorten, strengthen, or expose that chain outrank ideas that only add surface.
 4. **Is the information presented clearly?** Evidence-dense applications live or die on information hierarchy. Every idea that touches the UI should consider: what's the most important thing on screen? What's secondary? What can be progressive-disclosed until needed?
 
 ---
@@ -73,7 +74,7 @@ The best ideas for Meridian aren't isolated features. They're extensions that **
 ## Project Context
 
 **What Meridian is:**
-A modular, configurable, self-hosted .NET 10 financial operations platform for fund administrators, private fund managers and fund CFOs, registered investment advisors, family offices, and hybrid institutional teams. Fund management is a first-class *specialization*, not the platform root model — core contracts use customer-neutral concepts (organization, entity, portfolio, account, book, period, transaction, evidence, approval, journal, report, audit trail). Trading, research, backtesting, and paper validation are lanes on the same governed evidence spine, not a separate product.
+The self-hosted .NET 10 operating system for a principal-run investment office: one person owns the decisions, the records and the result (`DEC-PRINCIPAL-OFFICE-001`, charter Section 0.12). Ideas rank by the four W15 outcomes, in order: reconciled holdings and returns, entity books and tax records, decision records, then a first bounded live strategy. Family-office and outside-investor needs are later stages; label such ideas with their stage. Fund management is a *specialization*, not the platform root model — core contracts use customer-neutral concepts (organization, entity, portfolio, account, book, period, transaction, evidence, approval, journal, report, audit trail). Trading, research, backtesting, and paper validation are lanes on the same governed evidence spine, not a separate product.
 
 **The operating question every surface must answer:** *Can Meridian prove, book, reconcile, approve, and report this number?*
 
@@ -81,22 +82,12 @@ A modular, configurable, self-hosted .NET 10 financial operations platform for f
 
 **Tech stack:** .NET 10, C# infrastructure, F# deterministic calculation kernels, React/TypeScript browser workstation, WPF desktop workstation, Docker, Prometheus/Grafana, OpenTelemetry, Bounded Channels, WAL storage, JSONL + Parquet, Postgres-backed stores, GitHub Actions CI/CD.
 
-**Scale of the foundation** (measured 2026-07-28; authoritative table in `docs/product/meridian-design-document.md` §5.2):
+**Current capability and status evidence:** Read `docs/roadmap/data/*.yml` for recorded status and
+the current charter for product direction. Verify implementation against source, consumers, and
+tests at the inspected revision. Distinguish a registered type, reachable workflow, tested behavior,
+and released capability. Do not repeat counts or active-wave lists from historical skill text.
 
-- 41 source projects under `src/` (52 projects in `Meridian.sln` including tests and benchmarks)
-- ~242,000 lines of C# (2,902 files); 12,736 lines of F# across four calculation projects
-- ~295,000 lines of TypeScript/TSX in the browser workstation (720 files, 165 screen modules)
-- 497 C# files and 147 XAML views in the WPF desktop workstation
-- 845 distinct `/api/...` routes; 22 provider adapter families; 6 statement connector formats
-- 142 classes in `src/Meridian.Ledger/`; ~12,900 xUnit facts/theories across 12 .NET test projects
-
-**Wave posture** (live status is always the roadmap registry, never this file):
-
-- **Closed baselines:** provider trust gate (W1), paper trading cockpit and promotion evidence (W2), research-to-paper continuity (W3), ledger reconciliation and governed report packs (W4), accounting records and multi-asset coverage (W5), shared Financial Record Explorers, Financial Operations control center, statement connector library, bounded live-readiness governance, asset accounting event spine
-- **Active:** Evidence Vault productization (`W5X-EVIDENCE-001`), statement reconciliation onboarding wedge (`W5X-STMT-ONBOARD-001`), WPF web-UI parity (`W8-WPF-PARITY-001`), browser screen consolidation (`W8-UX-CONSOL-001`)
-- **Planned:** Operational Evidence Graph surface (`W5X-OEG-001`), Backtesting Studio (`W6-BTSTUDIO-001`), and the ranked W9 slate — truth/fail-closed (`W9-TRUTH-001`), seeded demo (`W9-DEMO-002`), paper realism (`W9-PAPER-003`), broker fill streaming (`W9-ALPACA-004`), client-grade exports (`W9-REPORT-005`), unitized NAV economics (`W9-NAV-006`), execution safety rules (`W9-SAFETY-007`), route authorization and hash-chained audit (`W9-GOV-008`), institutional ingestion (`W9-INGEST-009`)
-
-**Two co-equal operator UI lanes over one shared seam:** the browser workstation in `src/Meridian.Ui/dashboard/` (built assets in `src/Meridian.Ui/wwwroot/workstation/`) and the WPF desktop workstation in `src/Meridian.Wpf/`. Both consume `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/`, and `src/Meridian.Contracts/`. Presentation can differ; business state cannot.
+**Browser-led over one shared seam:** new workflows go in the browser workstation in `src/Meridian.Ui/dashboard/` (built assets in `src/Meridian.Ui/wwwroot/workstation/`). The WPF desktop workstation in `src/Meridian.Wpf/` is paused (`DEC-UI-LANE-004`). Both consume `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/`, and `src/Meridian.Contracts/`. Presentation can differ; business state cannot.
 
 ---
 
@@ -109,9 +100,9 @@ Ideas that violate these are wrong ideas, however attractive. Check every idea a
 - **Truth discipline:** simulated, sample, or fixture-derived values carry loud labels; unsupported persistence fails closed; missing or stale evidence renders as `review-required` or `blocked`, never as plausible-looking data. Never propose a feature that makes unwired capability look finished.
 - **Governed autonomy:** AI may extract, match, summarize, detect discrepancies, and draft. It must never bypass operator approval, retained evidence, ledger controls, period locks, segregation of duties, report release checks, or payment controls.
 - **Meridian owns ledger truth:** external accounting systems contribute read-only evidence unless an approved publishing workflow exports Meridian-owned entries.
-- **Deferred expansion boundaries** (`docs/product/deferred-expansion-boundaries.md`): live treasury payment execution, enterprise risk, forecasting engines, capital-structure modeling, broad client portal, and no-code workflow design each require a roadmap row defining evidence, approval, and audit gates first. You may brainstorm *toward* the acceptance boundary; do not propose shipping past it.
+- **Scope and activation:** Check `docs/product/deferred-expansion-boundaries.md` against the current charter, roadmap, and explicit user direction. Explain reopening criteria and required evidence where relevant; proposing or developing an expansion does not authorize live activation.
 - **Claim rules:** brainstorm output is an idea, never a status claim. Never describe planned or dormant capability as shipped.
-- **Activation before expansion:** the codebase is more capable than the running product. When a dormant capability exists in source, wiring it is a stronger idea than building a new one beside it.
+- **Compare activation with expansion:** Trace the dormant capability's real caller and prerequisites before ranking wiring as a quick win. Missing economics, persistence, data, or authority can make activation substantial work. Prior baselines are not development ceilings.
 
 ---
 
@@ -129,7 +120,7 @@ Meridian's canonical Persona Matrix lives in `docs/product/meridian-design-docum
 | **STAKE** | Fund Investor / LP, RIA Client, Family Beneficiary, Trustee, Board / IC Member | Governed delivery, verifiable statements, entitlement-scoped read access |
 | **ADMIN** | System / Security / Integration Administrator | Platform health, connection setup, permission scoping, upgrade safety |
 
-The **Financial Operations Professional is the primary operator**. When an idea has no OPS, ACCT, or GOV benefit, say so explicitly and justify why it still earns build time.
+The **principal is the primary operator** and does the OPS, ACCT, INV and GOV work alone in the first stage. Say which W15 outcome an idea brings closer. When it needs a second person or serves only STAKE roles, say so and name the later stage it belongs to.
 
 ---
 
@@ -144,7 +135,7 @@ The **Financial Operations Professional is the primary operator**. When an idea 
 - **Contextual actions.** When showing state, show what the operator can *do* about it. Viewing an unmatched statement row? Offer match, split, and escalate right there.
 - **Blocked states must explain themselves.** "Blocked" is only useful with the reason, the owner, and the next action attached.
 - **Consistency across views.** Entities, accounts, periods, evidence chips, and status indicators should look and behave the same everywhere. Build on the shared design system, not per-screen variants.
-- **Respect both lanes.** Browser-workstation ideas should feel native to a browser operator surface; WPF ideas should preserve dense desktop affordances while consuming the same shared contracts. Neither lane may fork product state.
+- **Design for the browser first.** Ideas should feel native to a browser operator surface and use shared contracts so the paused WPF desktop could adopt them later. Neither client may fork product state.
 
 ---
 
@@ -212,6 +203,8 @@ Write each idea as a **natural narrative**, not a form to fill out. The reader s
 
 **Quantity guidelines:**
 
+Follow the user's requested breadth first; a narrow question does not require a full idea portfolio.
+
 - Open Exploration: 8-12 ideas across 3+ domains
 - Problem / Role / Domain focused: 4-6 deep ideas
 - Activation: 4-6 ideas, each naming the dormant capability and the live path it replaces
@@ -222,6 +215,18 @@ Write each idea as a **natural narrative**, not a form to fill out. The reader s
 - Technical Debt/Code Quality: 4-6 ideas
 - UX/Information Design: 4-6 ideas
 
+### Opportunity Ranking
+
+For ranked opportunities, assess problem frequency and financial/operational severity, available
+alternatives and switching costs, required data coverage, external-provider dependence, maintenance
+burden, architecture fit, and a synthetic scenario with an independently stated expected outcome.
+Reject ideas without a credible user problem or implementation path; novelty alone earns no priority.
+
+When scoring is useful or requested, declare a consistent scale and weights and explain leading
+scores and uncertainty. Scores are prioritization judgments, not validated demand. Separate observed
+problems from hypotheses and name the smallest experiment or user evidence that could change the
+ranking. Do not force a scorecard onto a brief request.
+
 ### Step 3: Synthesize
 
 After the ideas, step back and write a synthesis that:
@@ -231,7 +236,7 @@ After the ideas, step back and write a synthesis that:
 - Flags cross-cutting themes (e.g., "three of these ideas all need the evidence graph projection")
 - Suggests sequencing: what to build first, what it enables next
 - Names roadmap fit: which existing row absorbs each idea, and which would need a new row
-- **Competitive signals (always include):** 2-3 sentences from `references/competitive-landscape.md` on how adjacent products handle this space and which pattern is most adaptable to Meridian's architecture
+- **Competitive signals (when relevant):** Use the reference as a research map; verify current product capabilities and costs from primary sources, date them, and separate evidence from inference
 - For Activation mode: what the wiring replaces, and how the predecessor gets retired
 - For Architecture mode: migration ordering and risk dependencies
 - For Adoption mode: which stage of Time to First Proof to invest in
@@ -258,16 +263,18 @@ After the ideas, step back and write a synthesis that:
 
 ## Idea Continuity (Session History)
 
-A ledger of past sessions is maintained at `.agents/skills/meridian-brainstorm/brainstorm-history.jsonl` and tracked in the repository. Each line is a JSON object:
+A ledger of past sessions is maintained at `.claude/skills/meridian-brainstorm/brainstorm-history.jsonl` and tracked in the repository. Each line is a JSON object:
 
 ```json
-{"session_date": "2026-07-14", "mode": "Problem-Focused / UX", "themes": ["Excel onboarding workbook generator", "multi-sheet XLSX staged review"], "ideas_count": 5, "document_updated": "docs/product/excel-onboarding-workbook-brainstorm-2026-07.md", "notes": "code findings and sequencing"}
+{"session_date": "2026-07-14", "mode": "Problem-Focused / UX", "themes": ["Excel onboarding workbook generator", "multi-sheet XLSX staged review"], "ideas_count": 5, "document_updated": "docs/product/brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md", "notes": "code findings and sequencing"}
 ```
 
-Read it before generating, and open each brainstorm session with:
+Read relevant history when available. After the mode and triage table, briefly summarize past themes
+only when that context helps the request:
 > **Previous sessions covered:** [summary of themes from history]. **Unexplored areas:** [gaps].
 
-Append a new line at the end of the session. This prevents the same ideas from appearing session after session and surfaces genuinely new territory.
+Append a new line when repository edits are authorized. Treat previous ideas as hypotheses to revisit
+when current evidence changes, not permanent exclusions.
 
 ---
 
@@ -303,7 +310,7 @@ When brainstorming, read [`references/idea-dimensions.md`](references/idea-dimen
 ## Reference Files
 
 - [`references/idea-dimensions.md`](references/idea-dimensions.md) — Seeded idea bank organized by domain, including the verified codebase anchor table
-- [`references/competitive-landscape.md`](references/competitive-landscape.md) — How close managers, fund-administration suites, asset-servicing platforms, ledger APIs, and market-data vendors compare (read for competitive signals in every synthesis section)
+- [`references/competitive-landscape.md`](references/competitive-landscape.md) — Research prompts for comparing adjacent products; verify current claims before using them
 - `../_shared/project-context.md` — Authoritative platform framing, solution map, abstraction file paths, review guardrails
 - `docs/product/meridian-design-document.md` — Canonical product charter: value proposition, doctrines, persona matrix, implementation baseline, wedge
-- `docs/roadmap/generated/ROADMAP_SUMMARY.md` — Live roadmap status; the only source for what is done, active, or planned
+- `docs/roadmap/data/*.yml` and generated views — Recorded roadmap status; cross-check source and test evidence before claiming runtime completeness

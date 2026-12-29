@@ -46,7 +46,10 @@ public sealed class NotificationService
         return Task.CompletedTask;
     }
 
-    public Task NotifyBackfillCompleteAsync(bool success, int symbolCount, int barsWritten, TimeSpan duration)
+    public Task NotifyBackfillCompleteAsync(bool success, int symbolCount, int barsWritten, TimeSpan duration) =>
+        NotifyBackfillCompleteAsync(success, symbolCount, (long)barsWritten, duration);
+
+    internal Task NotifyBackfillCompleteAsync(bool success, int symbolCount, long barsWritten, TimeSpan duration)
     {
         Discarded(
             success ? NotificationType.Success : NotificationType.Error,

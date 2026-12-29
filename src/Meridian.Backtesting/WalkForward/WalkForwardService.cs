@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Metrics;
 using Meridian.Backtesting.Sdk;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.WalkForward;
 
@@ -31,17 +33,13 @@ public sealed class WalkForwardService : IWalkForwardService
     private readonly ILogger<WalkForwardService> _logger;
     private readonly IBatchBacktestService _batchService;
     private readonly Func<BacktestRequest, BacktestEngine> _engineFactory;
-    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> _runExecutor;
+    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? _runExecutor;
 
     public WalkForwardService(
         ILogger<WalkForwardService> logger,
         IBatchBacktestService batchService,
         Func<BacktestRequest, BacktestEngine> engineFactory)
-        : this(
-            logger,
-            batchService,
-            engineFactory,
-            static (engine, runRequest, strategy, ct) => engine.RunAsync(runRequest, strategy, null, ct))
+        : this(logger, batchService, engineFactory, runExecutor: null)
     {
     }
 
@@ -49,29 +47,39 @@ public sealed class WalkForwardService : IWalkForwardService
         ILogger<WalkForwardService> logger,
         IBatchBacktestService batchService,
         Func<BacktestRequest, BacktestEngine> engineFactory,
-        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> runExecutor)
+        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? runExecutor)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _batchService = batchService ?? throw new ArgumentNullException(nameof(batchService));
         _engineFactory = engineFactory ?? throw new ArgumentNullException(nameof(engineFactory));
-        _runExecutor = runExecutor ?? throw new ArgumentNullException(nameof(runExecutor));
+        _runExecutor = runExecutor;
     }
+
+    /// <summary>First warm-up date for a window starting on <paramref name="windowFrom"/>; null without warm-up.</summary>
+    internal static DateOnly? WarmupStart(DateOnly windowFrom, int warmupDays) =>
+        warmupDays > 0 ? windowFrom.AddDays(-warmupDays) : null;
 
     /// <summary>
     /// Splits an inclusive date range into walk-forward windows. Exposed for testability and for
     /// UI layers that want to preview the window layout before launching a sweep.
     /// </summary>
+    /// <param name="embargoDays">
+    /// Calendar days left unused between each training window's end and its test window's start.
+    /// Zero (default) keeps the test window adjacent to training.
+    /// </param>
     public static IReadOnlyList<WalkForwardWindow> BuildWindows(
         DateOnly from,
         DateOnly to,
         int trainingDays,
         int testDays,
         int stepDays = 0,
-        bool anchoredTraining = false)
+        bool anchoredTraining = false,
+        int embargoDays = 0)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(trainingDays, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(testDays, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(stepDays);
+        ArgumentOutOfRangeException.ThrowIfNegative(embargoDays);
         if (stepDays > 0 && stepDays < testDays)
         {
             throw new ArgumentException(
@@ -91,7 +99,9 @@ public sealed class WalkForwardService : IWalkForwardService
             var offset = index * step;
             var trainFrom = anchoredTraining ? from : from.AddDays(offset);
             var trainTo = from.AddDays(offset + trainingDays - 1);
-            var testFrom = trainTo.AddDays(1);
+            // Embargoed days sit between training and test, so the test does not start in the
+            // market conditions training ended in. Warm-up can still replay them to the strategy.
+            var testFrom = trainTo.AddDays(1 + embargoDays);
             if (testFrom > to)
                 break;
 
@@ -120,6 +130,10 @@ public sealed class WalkForwardService : IWalkForwardService
         ArgumentNullException.ThrowIfNull(request.StrategyFactory);
         if (request.ParameterGrid.Count == 0)
             throw new ArgumentException("Walk-forward requires a non-empty parameter grid.", nameof(request));
+        if (request.WarmupDays is < 0)
+            throw new ArgumentException("Warm-up days cannot be negative.", nameof(request));
+        if (request.WarmupDays is > 0 && request.BaseRequest.CorporateActionMode != BacktestCorporateActionMode.Legacy)
+            throw new ArgumentException("A warm-up replay is not supported with canonical corporate-action replay.", nameof(request));
 
         var windows = BuildWindows(
             request.BaseRequest.From,
@@ -127,7 +141,8 @@ public sealed class WalkForwardService : IWalkForwardService
             request.TrainingDays,
             request.TestDays,
             request.StepDays,
-            request.AnchoredTraining);
+            request.AnchoredTraining,
+            request.EmbargoDays);
 
         if (windows.Count == 0)
         {
@@ -146,6 +161,9 @@ public sealed class WalkForwardService : IWalkForwardService
             "Walk-forward sweep: {Windows} windows ({TrainingDays}d train / {TestDays}d test, anchored={Anchored}), {GridSize} parameter sets, objective {Objective}",
             windows.Count, request.TrainingDays, request.TestDays, request.AnchoredTraining, request.ParameterGrid.Count, request.Objective);
 
+        // Every window reads part of one range, so the stored bars are read once for the study.
+        var studyInputs = new StudyReplayInputs(
+            WarmupStart(windows[0].TrainFrom, request.EffectiveWarmupDays) ?? windows[0].TrainFrom, request.BaseRequest.To);
         foreach (var window in windows)
         {
             ct.ThrowIfCancellationRequested();
@@ -155,6 +173,7 @@ public sealed class WalkForwardService : IWalkForwardService
                     windows.Count,
                     objective,
                     parameterGridIndex,
+                    studyInputs,
                     progress,
                     ct)
                 .ConfigureAwait(false);
@@ -175,10 +194,18 @@ public sealed class WalkForwardService : IWalkForwardService
         int windowCount,
         Func<BacktestMetrics, double> objective,
         ParameterGridIndex parameterGridIndex,
+        StudyReplayInputs studyInputs,
         IProgress<WalkForwardProgress>? progress,
         CancellationToken ct)
     {
-        var trainRequest = request.BaseRequest with { From = window.TrainFrom, To = window.TrainTo };
+        var trainRequest = request.BaseRequest with
+        {
+            From = window.TrainFrom,
+            To = window.TrainTo,
+            WarmupFrom = WarmupStart(window.TrainFrom, request.EffectiveWarmupDays),
+            LedgerJournalScopeId = BatchBacktestService.ChildJournalScope(
+                request.BaseRequest.LedgerJournalScopeId, "walk-forward-training", window.Index)
+        };
 
         var batchProgress = progress is null
             ? null
@@ -198,7 +225,8 @@ public sealed class WalkForwardService : IWalkForwardService
             ParameterGrid = request.ParameterGrid,
             MaxConcurrency = request.MaxConcurrency,
             StrategyDescriptor = request.StrategyDescriptor,
-            StrategyFactory = request.StrategyFactory
+            StrategyFactory = request.StrategyFactory,
+            StudyInputs = studyInputs
         };
         var batch = await BacktestDependencyRunner.RunAsync(
                 () => _batchService.RunBatchAsync(batchRequest, batchProgress!, ct),
@@ -210,22 +238,23 @@ public sealed class WalkForwardService : IWalkForwardService
             .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
 
-        var succeeded = batch.Runs.Where(static run => run.Result is not null).ToList();
-        var failed = batch.Runs.Count - succeeded.Count;
+        var selection = new TrainingSelection();
+        BatchBacktestRun? selected = null;
+        var succeeded = 0;
+        foreach (var run in batch.Runs)
+        {
+            if (run.Result is not { } training)
+                continue;
+            if (training.Snapshots.Any(s => s.Date < window.TrainFrom || s.Date > window.TrainTo))
+                throw new InvalidOperationException("Training evidence contains observations outside the training period.");
+            succeeded++;
+            if (selection.Consider(objective(training.Metrics), parameterGridIndex.Resolve(run.Parameters),
+                    BatchBacktestService.FormatParameterLabel(run.Parameters)))
+                selected = run;
+        }
+        var failed = batch.Runs.Count - succeeded;
 
-        var best = succeeded
-            .Select(run => (
-                Run: run,
-                Objective: objective(run.Result!.Metrics),
-                ParameterGridIndex: parameterGridIndex.Resolve(run.Parameters),
-                ParameterLabel: BatchBacktestService.FormatParameterLabel(run.Parameters)))
-            .Where(static candidate => !double.IsNaN(candidate.Objective))
-            .OrderByDescending(static candidate => candidate.Objective)
-            .ThenBy(static candidate => candidate.ParameterGridIndex)
-            .ThenBy(static candidate => candidate.ParameterLabel, StringComparer.Ordinal)
-            .FirstOrDefault();
-
-        if (best.Run is null)
+        if (selected is null)
         {
             _logger.LogWarning(
                 "Walk-forward window {Index} ({TrainFrom}..{TrainTo}): no training run produced a usable objective; skipping out-of-sample test",
@@ -234,7 +263,7 @@ public sealed class WalkForwardService : IWalkForwardService
             return new WalkForwardWindowResult
             {
                 Window = window,
-                TrainRunsSucceeded = succeeded.Count,
+                TrainRunsSucceeded = succeeded,
                 TrainRunsFailed = failed,
                 ErrorMessage = "No training run produced a usable objective value."
             };
@@ -245,13 +274,20 @@ public sealed class WalkForwardService : IWalkForwardService
             Phase = "testing",
             WindowIndex = window.Index,
             WindowCount = windowCount,
-            CurrentLabel = FormatParameterLabel(best.Run.Parameters)
+            CurrentLabel = BatchBacktestService.FormatParameterLabel(selected.Parameters)
         });
         ct.ThrowIfCancellationRequested();
 
         var testRequest = BatchBacktestService.ApplyParameters(
-            request.BaseRequest with { From = window.TestFrom, To = window.TestTo },
-            best.Run.Parameters);
+            request.BaseRequest with
+            {
+                From = window.TestFrom,
+                To = window.TestTo,
+                WarmupFrom = WarmupStart(window.TestFrom, request.EffectiveWarmupDays),
+                LedgerJournalScopeId = BatchBacktestService.ChildJournalScope(
+                    request.BaseRequest.LedgerJournalScopeId, "walk-forward-test", window.Index)
+            },
+            selected.Parameters);
 
         try
         {
@@ -259,8 +295,10 @@ public sealed class WalkForwardService : IWalkForwardService
                     () =>
                     {
                         var engine = _engineFactory(testRequest);
-                        var strategy = request.StrategyFactory(best.Run.Parameters);
-                        return _runExecutor(engine, testRequest, strategy, ct);
+                        var strategy = request.StrategyFactory(selected.Parameters);
+                        return _runExecutor is null
+                            ? engine.RunAsync(testRequest, strategy, progress: null, studyInputs, ct)
+                            : _runExecutor(engine, testRequest, strategy, ct);
                     },
                     ct,
                     ex => _logger.LogWarning(
@@ -273,12 +311,12 @@ public sealed class WalkForwardService : IWalkForwardService
             return new WalkForwardWindowResult
             {
                 Window = window,
-                SelectedParameters = best.Run.Parameters,
-                TrainMetrics = best.Run.Result!.Metrics,
-                TrainObjective = best.Objective,
+                SelectedParameters = selected.Parameters,
+                TrainMetrics = selected.Result!.Metrics,
+                TrainObjective = selection.Objective,
                 TestResult = testResult,
                 TestObjective = objective(testResult.Metrics),
-                TrainRunsSucceeded = succeeded.Count,
+                TrainRunsSucceeded = succeeded,
                 TrainRunsFailed = failed
             };
         }
@@ -291,10 +329,10 @@ public sealed class WalkForwardService : IWalkForwardService
             return new WalkForwardWindowResult
             {
                 Window = window,
-                SelectedParameters = best.Run.Parameters,
-                TrainMetrics = best.Run.Result!.Metrics,
-                TrainObjective = best.Objective,
-                TrainRunsSucceeded = succeeded.Count,
+                SelectedParameters = selected.Parameters,
+                TrainMetrics = selected.Result!.Metrics,
+                TrainObjective = selection.Objective,
+                TrainRunsSucceeded = succeeded,
                 TrainRunsFailed = failed,
                 ErrorMessage = ex.Message
             };
@@ -321,8 +359,9 @@ public sealed class WalkForwardService : IWalkForwardService
             new(
                 "walk-forward", BiasSeverity.Info, "Out-of-sample methodology",
                 $"Parameters were re-selected on each of {windows.Count} training windows ({request.TrainingDays}d, " +
-                $"{(request.AnchoredTraining ? "anchored" : "rolling")}) by {request.Objective} and evaluated once on the adjacent unseen " +
-                $"{request.TestDays}d test window. Stitched OOS metrics re-normalize capital at every window boundary, so " +
+                $"{(request.AnchoredTraining ? "anchored" : "rolling")}) by {request.Objective} and evaluated once on the " +
+                (request.EmbargoDays > 0 ? $"unseen {request.TestDays}d test window that starts {request.EmbargoDays}d after training ends. " :
+                    $"adjacent unseen {request.TestDays}d test window. ") + "Stitched OOS metrics re-normalize capital at every window boundary, so " +
                 "cross-window compounding and drawdowns that span a boundary are approximated.")
         };
 
@@ -368,58 +407,37 @@ public sealed class WalkForwardService : IWalkForwardService
     /// <summary>
     /// Computes aggregate OOS metrics from the daily-return series of every completed test window,
     /// concatenated in chronological order with capital re-normalized at each boundary. Sharpe uses
-    /// the same excess-daily-return convention as <c>BacktestMetricsEngine</c> (annual rate / 252,
-    /// annualized by √252).
+    /// the same calendar-daily-return convention as <c>BacktestMetricsEngine</c> (annual rate / 365,
+    /// annualized by √365).
     /// </summary>
     internal static WalkForwardOosMetrics? ComputeStitchedOosMetrics(
         IReadOnlyList<WalkForwardWindowResult> completedWindows,
         double annualRiskFreeRate)
     {
-        var dailyReturns = new List<double>();
+        var series = new OutOfSampleSeries(annualRiskFreeRate);
         var totalTrades = 0;
         var totalCommissions = 0m;
 
         foreach (var window in completedWindows.OrderBy(static w => w.Window.TestFrom))
         {
             var result = window.TestResult!;
-            dailyReturns.AddRange(result.Snapshots.Select(static s => (double)s.DailyReturn));
+            var range = window.Window;
+            series.BeginWindow(range.TrainFrom, range.TrainTo, range.TestFrom, range.TestTo);
+            foreach (var point in result.Snapshots)
+                series.Add(point.Date, (double)point.DailyReturn);
             totalTrades += result.Metrics.TotalTrades;
             totalCommissions += result.Metrics.TotalCommissions;
         }
 
-        if (dailyReturns.Count == 0)
+        if (series.Count == 0)
             return null;
 
-        var cumulative = 1.0;
-        var peak = 1.0;
-        var maxDrawdown = 0.0;
-        foreach (var dailyReturn in dailyReturns)
-        {
-            cumulative *= 1.0 + dailyReturn;
-            if (cumulative > peak)
-                peak = cumulative;
-            var drawdown = peak > 0 ? (peak - cumulative) / peak : 0.0;
-            if (drawdown > maxDrawdown)
-                maxDrawdown = drawdown;
-        }
-
-        var totalReturn = cumulative - 1.0;
-        var annualizedReturn = cumulative > 0
-            ? Math.Pow(cumulative, 252.0 / dailyReturns.Count) - 1.0
-            : -1.0;
-
-        var dailyRiskFree = annualRiskFreeRate / 252.0;
-        var excess = dailyReturns.Select(r => r - dailyRiskFree).ToList();
-        var mean = excess.Average();
-        var std = Math.Sqrt(excess.Sum(x => (x - mean) * (x - mean)) / excess.Count);
-        var sharpe = std < 1e-10 ? 0.0 : mean / std * Math.Sqrt(252.0);
-
         return new WalkForwardOosMetrics(
-            TotalReturn: (decimal)totalReturn,
-            AnnualizedReturn: (decimal)annualizedReturn,
-            SharpeRatio: sharpe,
-            MaxDrawdownPercent: (decimal)maxDrawdown,
-            TradingDays: dailyReturns.Count,
+            TotalReturn: ReportedReturn.FromDouble(series.TotalReturn),
+            AnnualizedReturn: ReportedReturn.FromDouble(series.AnnualizedReturn),
+            SharpeRatio: series.Sharpe,
+            MaxDrawdownPercent: (decimal)series.MaxDrawdown,
+            TradingDays: series.Count,
             TotalTrades: totalTrades,
             TotalCommissions: totalCommissions);
     }
@@ -516,9 +534,6 @@ public sealed class WalkForwardService : IWalkForwardService
             }
         }
     }
-
-    private static string FormatParameterLabel(IReadOnlyDictionary<string, object> parameters) =>
-        BatchBacktestService.FormatParameterLabel(parameters);
 
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {

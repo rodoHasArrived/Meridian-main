@@ -1,3 +1,4 @@
+using Meridian.TestSupport;
 using Xunit;
 
 namespace Meridian.Tests.Storage.FundAccounts;
@@ -21,7 +22,7 @@ public sealed class FundAccountDatabaseFactAttribute : FactAttribute
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionStringVariable)))
+        if (!string.IsNullOrWhiteSpace(PostgresTestServer.ResolveExternalConnectionString(ConnectionStringVariable)))
         {
             return;
         }
@@ -31,33 +32,6 @@ public sealed class FundAccountDatabaseFactAttribute : FactAttribute
             Skip = "Fund-account PostgreSQL tests are skipped because Docker is unavailable. " +
                    $"Start Docker, set {ConnectionStringVariable} to an external Postgres instance, " +
                    $"or set {DisableDockerVariable}=true to suppress this suite explicitly.";
-        }
-    }
-}
-
-// Duplicated from the SecurityMaster suite because its helper is file-scoped.
-file static class DockerAvailability
-{
-    public static bool IsDockerAvailable()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                using var pipe = new System.IO.Pipes.NamedPipeClientStream(
-                    ".",
-                    "docker_engine",
-                    System.IO.Pipes.PipeDirection.InOut,
-                    System.IO.Pipes.PipeOptions.Asynchronous);
-                pipe.Connect(250);
-                return pipe.IsConnected;
-            }
-
-            return File.Exists("/var/run/docker.sock");
-        }
-        catch
-        {
-            return false;
         }
     }
 }

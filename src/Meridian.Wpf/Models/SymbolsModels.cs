@@ -1,4 +1,5 @@
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -26,16 +27,16 @@ public sealed class SymbolViewModel
     public string StatusText => SubscribeTrades || SubscribeDepth ? "Active" : "Inactive";
 
     public SolidColorBrush TradesStatusColor => SubscribeTrades
-        ? new SolidColorBrush(Color.FromRgb(63, 185, 80))
-        : new SolidColorBrush(Color.FromRgb(139, 148, 158));
+        ? BrushRegistry.Success
+        : BrushRegistry.MutedText;
 
     public SolidColorBrush DepthStatusColor => SubscribeDepth
-        ? new SolidColorBrush(Color.FromRgb(63, 185, 80))
-        : new SolidColorBrush(Color.FromRgb(139, 148, 158));
+        ? BrushRegistry.Success
+        : BrushRegistry.MutedText;
 
     public SolidColorBrush StatusBackground => SubscribeTrades || SubscribeDepth
-        ? new SolidColorBrush(Color.FromArgb(40, 63, 185, 80))
-        : new SolidColorBrush(Color.FromArgb(40, 139, 148, 158));
+        ? BrushRegistry.SuccessBackground
+        : BrushRegistry.NeutralBackground;
 }
 
 /// <summary>

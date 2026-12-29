@@ -178,6 +178,10 @@
 - **What was done:**
   - 16 shared interfaces in `Ui.Services/Contracts/`: `IConfigService`, `IStatusService`, `IThemeService`, `IMessagingService`, `INotificationService`, `ILoggingService`, `ICredentialService`, `IAdminMaintenanceService`, `IArchiveHealthService`, `ISchemaService`, `IBackgroundTaskSchedulerService`, `IOfflineTrackingPersistenceService`, `IPendingOperationsQueueService`, `IWatchlistService`.
   - Shared types: `ConnectionState`, `ConnectionSettings`, `NavigationEntry`, `NavigationEventArgs`.
+  - Removed 2026-12-08: `IThemeService`, `IMessagingService`, `IArchiveHealthService`,
+    `IBackgroundTaskSchedulerService`, `IOfflineTrackingPersistenceService` and
+    `IPendingOperationsQueueService` had no implementation or consumer. `AppTheme` stays in
+    `Contracts/AppTheme.cs`.
 - **Key files:**
   - `src/Meridian.Ui.Services/Contracts/*`
 

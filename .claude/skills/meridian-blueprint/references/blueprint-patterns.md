@@ -60,12 +60,14 @@ Every blueprint that touches a governed pattern must cite the relevant ADR.
 | ADR-004 | Async Streaming Patterns | All async methods accept `CancellationToken ct = default`. Prefer `IAsyncEnumerable<T>` for streaming |
 | ADR-005 | Attribute-Based Discovery | `[DataSource("name")]`, `[ImplementsAdr("ADR-XXX", "reason")]`, `[StorageSink]` on concrete impls |
 | ADR-007 | WAL + Event Pipeline Durability | All storage writes route through `WriteAheadLog` or `AtomicFileWriter`, never `File.WriteAllText` |
-| ADR-008 | Multi-Format Composite Storage | `CompositeSink` writes JSONL + Parquet simultaneously; never bypass |
-| ADR-009 | F# Type-Safe Domain | F# discriminated unions for domain state; C# interop via generated `.g.cs` |
 | ADR-010 | HttpClient Factory | Inject `HttpClient` via `IHttpClientFactory`; never `new HttpClient()` |
-| ADR-011 | Centralized Configuration | All config via `IOptionsMonitor<T>` with hot-reload support |
 | ADR-013 | Bounded Channel Pipeline Policy | Use `EventPipelinePolicy.Default.CreateChannel<T>()` — never `Channel.CreateUnbounded<T>()` |
 | ADR-014 | JSON Source Generators | Use source-generated contexts: `JsonSerializer.Serialize(obj, MyJsonContext.Default.T)` |
+
+ADR-001 to ADR-016 are in `docs/adr/historical/`; later records are in `docs/adr/`. Cite only a
+record that exists there. Composite JSONL + Parquet storage, the F# domain kernels and
+`IOptionsMonitor<T>` configuration are conventions without an ADR number; describe them, do not
+invent a number for them.
 
 ---
 
@@ -278,7 +280,7 @@ type OptRight     = Call | Put
 ### Standard F# domain record pattern
 
 ```fsharp
-// Discriminated union for status (ADR-009)
+// Discriminated union for status
 type ConnectionStatus =
     | Disconnected
     | Connecting
@@ -341,10 +343,9 @@ _logger.LogError(ex, "Failed to process {EventType} for {Symbol}", eventType, sy
 // ADR-005: attribute decoration on concrete storage sinks
 [StorageSink("xxx-sink")]
 [ImplementsAdr("ADR-007", "WAL durability")]
-[ImplementsAdr("ADR-008", "Multi-format composite storage")]
 public sealed class XxxStorageSink : IStorageSink
 {
-    public async ValueTask WriteAsync(MarketEvent @event, CancellationToken ct = default)
+    public async ValueTask AppendAsync(MarketEvent @event, CancellationToken ct = default)
     {
         // Route through AtomicFileWriter (ADR-007) — never File.WriteAllText
         await _atomicWriter.WriteAsync(@event, ct);

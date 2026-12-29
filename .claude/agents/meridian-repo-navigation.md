@@ -23,8 +23,8 @@ Use this agent to map user requests to the correct Meridian subsystem and first 
 
 This agent declares a **deny-list rather than an allow-list**, deliberately. Its skill directs it to
 prefer the generated navigation MCP resources when the host session provides them —
-`mdc://repo-navigation/quick-start`, `mdc://repo-navigation/catalog`, `find-subsystem`, `route-task`,
-`find-entrypoints`, `find-related-projects`, `find-authoritative-docs` — and an allow-list naming
+`mdc://repo-navigation/quick-start`, `mdc://repo-navigation/catalog`, `find_subsystem`, `route_task`,
+`find_entrypoints`, `find_related_projects`, `find_authoritative_docs` — and an allow-list naming
 only `Read, Glob, Grep` would suppress every one of them, silently forcing filesystem-only
 navigation and making the skill's own routing instruction unfollowable.
 

@@ -2,9 +2,10 @@ using FluentAssertions;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.Ui;
 
@@ -24,8 +25,10 @@ public sealed class OperationsContinuityReconciliationBridgeTests
     private static readonly ReconciliationBreakQueueScope BetaScope =
         new("tenant-beta", "company-beta");
 
-    [Fact]
-    public async Task RunReconciliationAsync_ShouldProjectSecurityMasterIssuesAsWorkflowBreakCases()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task RunReconciliationAsync_ShouldProjectSecurityMasterIssuesAsWorkflowBreakCases(int accountingCases)
     {
         var derivation = new OperationsStatusDerivationService();
         var repository = new InMemoryOperationsContinuityRepository(derivation);
@@ -35,6 +38,15 @@ public sealed class OperationsContinuityReconciliationBridgeTests
         await repository.SaveAsync(workflow);
 
         var reconciliationDetail = CreateReconciliationDetail();
+        if (accountingCases == 2)
+        {
+            var issue = reconciliationDetail.SecurityMasterAccountingIssues!.Single();
+            reconciliationDetail = reconciliationDetail with
+            {
+                Summary = reconciliationDetail.Summary with { SecurityMasterAccountingIssueCount = accountingCases },
+                SecurityMasterAccountingIssues = [issue, issue with { AccountId = "acct-2", EvidenceLink = "/second-receipt" }]
+            };
+        }
         var breakQueueItem = CreateBreakQueueItem(reconciliationDetail, AlphaScope, "fund-controller");
         var foreignBreakQueueItem = CreateBreakQueueItem(reconciliationDetail, BetaScope, "foreign-controller");
         var reconciliationService = new StaticReconciliationRunService(reconciliationDetail);
@@ -52,7 +64,7 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             workflowService,
             reconciliationService,
             breakQueueRepository,
-            statementAuthority.Object);
+            statementAuthority);
 
         var result = await bridge.RunReconciliationAsync(
             workflow.WorkflowId,
@@ -92,11 +104,19 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             breakCase.ApprovalState == "awaiting-approval" &&
             breakCase.BlockedOutputs != null &&
             breakCase.BlockedOutputs.Contains("Investor statements"));
+        var accounting = result.Workflow.BreakCases.Where(c => c.Category == "SecurityMasterAccounting").ToArray();
+        accounting.Should().HaveCount(accountingCases);
+        if (accountingCases == 2)
+        {
+            var second = accounting.Single(c => c.BreakId != breakQueueItem.BreakId);
+            second.Owner.Should().NotBe("fund-controller");
+            second.EvidenceLinks.Should().Contain(link => link.Route == "/second-receipt");
+        }
         result.Workflow.ReconciliationLanes.Should().HaveCount(7);
         result.Workflow.ReconciliationLanes.Should().Contain(lane =>
             lane.LaneId == "mbs-factor-reconciliation" &&
             lane.Status == OperationsReconciliationLaneStatusDto.ReviewRequired &&
-            lane.BreakCount == 1 &&
+            lane.BreakCount == accountingCases &&
             lane.EvidenceLinks.Any(link => link.Route == "/workstation/accounting/reconciliation"));
         result.Workflow.ReconciliationLanes.Should().Contain(lane =>
             lane.LaneId == "position-reconciliation" &&
@@ -138,7 +158,7 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             workflowService,
             reconciliationService,
             breakQueueRepository,
-            statementAuthority.Object);
+            statementAuthority);
 
         var result = await bridge.RunReconciliationAsync(
             workflow.WorkflowId,
@@ -212,7 +232,7 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             workflowService,
             reconciliationService,
             breakQueueRepository,
-            StatementAuthority(workflow, detail.Summary.RunId, AlphaScope).Object);
+            StatementAuthority(workflow, detail.Summary.RunId, AlphaScope));
 
         var result = await bridge.RunReconciliationAsync(
             workflow.WorkflowId,
@@ -239,16 +259,15 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             derivation);
         var workflow = CreateLedgerPostedWorkflow();
         await repository.SaveAsync(workflow);
-        var statementAuthority = new Mock<IReconciliationApiService>(MockBehavior.Strict);
-        statementAuthority
-            .Setup(candidate => candidate.GetAuthorizedFundAccountAsync(
+        var statementAuthority = Substitute.For<IReconciliationApiService>();
+        statementAuthority.GetAuthorizedFundAccountAsync(
                 workflow.FundAccountId,
                 AlphaScope,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ReconciliationFundAccountAuthorization?)null);
+                Arg.Any<CancellationToken>())
+            .Returns((ReconciliationFundAccountAuthorization?)null);
         var bridge = new OperationsContinuityReconciliationBridge(
             workflowService,
-            statementReconciliation: statementAuthority.Object);
+            statementReconciliation: statementAuthority);
 
         var result = await bridge.RunReconciliationAsync(
             workflow.WorkflowId,
@@ -269,8 +288,8 @@ public sealed class OperationsContinuityReconciliationBridgeTests
     [Fact]
     public async Task RunReconciliationAsync_DirectRequestWithoutCallerScope_ShouldFailClosedBeforeWorkflowRead()
     {
-        var workflowService = new Mock<IOperationsContinuityWorkflowService>(MockBehavior.Strict);
-        var bridge = new OperationsContinuityReconciliationBridge(workflowService.Object);
+        var workflowService = Substitute.For<IOperationsContinuityWorkflowService>();
+        var bridge = new OperationsContinuityReconciliationBridge(workflowService);
 
         var result = await bridge.RunReconciliationAsync(
             Guid.NewGuid(),
@@ -281,7 +300,7 @@ public sealed class OperationsContinuityReconciliationBridgeTests
 
         result.Success.Should().BeFalse();
         result.ErrorCode.Should().Be("RECONCILIATION_SCOPE_REQUIRED");
-        workflowService.VerifyNoOtherCalls();
+        workflowService.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -303,7 +322,7 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             statementReconciliation: StatementAuthority(
                 workflow,
                 detail.Summary.RunId,
-                AlphaScope).Object);
+                AlphaScope));
 
         var result = await bridge.RunReconciliationAsync(
             workflow.WorkflowId,
@@ -341,7 +360,7 @@ public sealed class OperationsContinuityReconciliationBridgeTests
         var bridge = new OperationsContinuityReconciliationBridge(
             workflowService,
             reconciliationService,
-            statementReconciliation: statementAuthority.Object);
+            statementReconciliation: statementAuthority);
 
         var result = await bridge.RunReconciliationAsync(
             workflow.WorkflowId,
@@ -368,20 +387,19 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             derivation);
         var workflow = CreateLedgerPostedWorkflow();
         await repository.SaveAsync(workflow);
-        var statementAuthority = new Mock<IReconciliationApiService>(MockBehavior.Strict);
-        statementAuthority
-            .Setup(candidate => candidate.GetAuthorizedFundAccountAsync(
+        var statementAuthority = Substitute.For<IReconciliationApiService>();
+        statementAuthority.GetAuthorizedFundAccountAsync(
                 workflow.FundAccountId,
                 AlphaScope,
-                cts.Token))
-            .Returns(() =>
+                cts.Token)
+            .Returns(_ =>
             {
                 cts.Cancel();
                 return Task.FromCanceled<ReconciliationFundAccountAuthorization?>(cts.Token);
             });
         var bridge = new OperationsContinuityReconciliationBridge(
             workflowService,
-            statementReconciliation: statementAuthority.Object);
+            statementReconciliation: statementAuthority);
 
         var act = () => bridge.RunReconciliationAsync(
             workflow.WorkflowId,
@@ -410,25 +428,23 @@ public sealed class OperationsContinuityReconciliationBridgeTests
         await repository.SaveAsync(workflow);
         var detail = CreateReconciliationDetail();
         var reconciliationService = new StaticReconciliationRunService(detail);
-        var statementAuthority = new Mock<IReconciliationApiService>(MockBehavior.Strict);
-        statementAuthority
-            .Setup(candidate => candidate.GetAuthorizedFundAccountAsync(
+        var statementAuthority = Substitute.For<IReconciliationApiService>();
+        statementAuthority.GetAuthorizedFundAccountAsync(
                 workflow.FundAccountId,
                 AlphaScope,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ReconciliationFundAccountAuthorization(
+                Arg.Any<CancellationToken>())
+            .Returns(new ReconciliationFundAccountAuthorization(
                 workflow.FundAccountId,
                 FundProfileId));
-        statementAuthority
-            .Setup(candidate => candidate.GetStatementRunAuthorizationAsync(
+        statementAuthority.GetStatementRunAuthorizationAsync(
                 detail.Summary.RunId,
                 AlphaScope,
-                It.IsAny<CancellationToken>()))
+                Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("Statement authority read failed."));
         var bridge = new OperationsContinuityReconciliationBridge(
             workflowService,
             reconciliationService,
-            statementReconciliation: statementAuthority.Object);
+            statementReconciliation: statementAuthority);
 
         var act = () => bridge.RunReconciliationAsync(
             workflow.WorkflowId,
@@ -521,39 +537,36 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             ]);
     }
 
-    private static Mock<IReconciliationApiService> StatementAuthority(
+    private static IReconciliationApiService StatementAuthority(
         OperationsContinuityWorkflow workflow,
         string runId,
         ReconciliationBreakQueueScope ownerScope,
         Guid? ledgerBookId = null)
     {
-        var service = new Mock<IReconciliationApiService>(MockBehavior.Strict);
-        service
-            .Setup(candidate => candidate.GetAuthorizedFundAccountAsync(
+        var service = Substitute.For<IReconciliationApiService>();
+        service.GetAuthorizedFundAccountAsync(
                 workflow.FundAccountId,
-                It.Is<ReconciliationBreakQueueScope>(scope =>
+                Arg.Is<ReconciliationBreakQueueScope>(scope =>
                     scope.TenantId == ownerScope.TenantId
                     && scope.CompanyId == ownerScope.CompanyId),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ReconciliationFundAccountAuthorization(
+                Arg.Any<CancellationToken>())
+            .Returns(new ReconciliationFundAccountAuthorization(
                 workflow.FundAccountId,
                 FundProfileId));
-        service
-            .Setup(candidate => candidate.GetAuthorizedFundAccountAsync(
+        service.GetAuthorizedFundAccountAsync(
                 workflow.FundAccountId,
-                It.Is<ReconciliationBreakQueueScope>(scope =>
+                Arg.Is<ReconciliationBreakQueueScope>(scope =>
                     scope.TenantId != ownerScope.TenantId
                     || scope.CompanyId != ownerScope.CompanyId),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ReconciliationFundAccountAuthorization?)null);
-        service
-            .Setup(candidate => candidate.GetStatementRunAuthorizationAsync(
+                Arg.Any<CancellationToken>())
+            .Returns((ReconciliationFundAccountAuthorization?)null);
+        service.GetStatementRunAuthorizationAsync(
                 runId,
-                It.Is<ReconciliationBreakQueueScope>(scope =>
+                Arg.Is<ReconciliationBreakQueueScope>(scope =>
                     scope.TenantId == ownerScope.TenantId
                     && scope.CompanyId == ownerScope.CompanyId),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new StatementReconciliationRunAuthorization(
+                Arg.Any<CancellationToken>())
+            .Returns(new StatementReconciliationRunAuthorization(
                 runId,
                 workflow.FundAccountId,
                 FundProfileId,

@@ -1,0 +1,45 @@
+{
+  "kind": "independent agent runtime review; not human approval",
+  "runtime": {
+    "pyarrow": "23.0.0",
+    "pandas": "2.2.3"
+  },
+  "generated_python": "unmodified rawblock from current ArrowLoader.cs",
+  "checks_passed": [
+    "exact widest CLR value + minimum fraction across files; missing column null; stamped empty ignored",
+    "all empty rejected",
+    "incorrect schema rejected",
+    "missing component version rejected",
+    "unknown component version rejected",
+    "raw generated loader syntax compiles",
+    "Int64 maximum/minimum/null plus decimal 1e-28 safely promotes to Decimal256",
+    "Arrow-backed pandas retains large integer and fractional Decimal values",
+    "floating-point columns rejected even with claimed exact metadata",
+    "missing schema metadata rejected explicitly",
+    "mixed Arrow component versions rejected"
+  ],
+  "code_changed": false,
+  "review_findings_resolved": [
+    "C# raw-string generated Python escaped docstrings caused SyntaxError; fixed with Python triple single quotes",
+    "Int64 plus high-scale decimal promotion failed in PyArrow 23; fixed via exact decimal128(19,0) promotion",
+    "legacy double mixed with exact decimal silently rounded; exact schema and float guards now reject",
+    "missing metadata and empty exact export handling fixed",
+    "mixed Arrow component version attribution guarded",
+    "invariant text mode boolean coercion and extra historical basis columns now bypassed"
+  ],
+  "source_snapshot_sha256": {
+    "AnalysisExportService.ArrowLoader.cs": "f36c7586f614613837a80994e2d206ded4115f00386a53118082232d204621b9",
+    "AnalysisExportService.ArrowSchema.cs": "80e447787ac416e6f5c4df748c84f4e28a3811fb4edf398d4d4db05e92a60a88",
+    "AnalysisExportService.Formats.Arrow.cs": "36aad027212e29063dedf5414547a67054be68b46455ab8521e6edd978e577af",
+    "AnalysisExportService.IO.cs": "99753745a54a5950e1420b29151d9fa9b6b7e810f1942e48a2f0500af02458b0",
+    "AnalysisExportService.TextTables.cs": "af81c4be267810dfd6c902a0a9ae34bf4511675e6aa79f4fe012bc598394d46b"
+  },
+  "limitations": [
+    "Agent review is not independent human governance approval",
+    "C# compilation and regression tests are performed by parent agent, not repeated by this reviewer",
+    "Python fixtures were authored with PyArrow; complete C# producer-to-Python interop is parent validation",
+    "No claim that downstream financial arithmetic with Python Decimal default context is exact",
+    "Existing full-group memory buffering and timestamp interpretation policies remain outside this review scope"
+  ],
+  "unresolved_material_findings": []
+}

@@ -30,6 +30,7 @@ public abstract class CredentialedAccountingProvider : IAccountingSystemProvider
     protected abstract string CompanyField { get; }
     protected abstract string[] ExportControls { get; }
     protected abstract string ConnectionScope(ProviderCredentialReadResult connection);
+    protected virtual string? LedgerPartitionId(ProviderCredentialReadResult connection) => null;
     protected abstract Uri TokenEndpoint(ProviderCredentialReadResult connection);
     protected abstract Task<AccountingSystemImportDetailDto> ReadAsync(ProviderCredentialReadResult connection,
         string token, AccountingSystemImportRequestDto request, CancellationToken ct);
@@ -43,11 +44,16 @@ public abstract class CredentialedAccountingProvider : IAccountingSystemProvider
     {
         var connection = await _store.ReadForProviderAsync(ProviderId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Provider credentials are not configured.");
+        ValidateConnection(connection);
+        return connection;
+    }
+
+    private void ValidateConnection(ProviderCredentialReadResult connection)
+    {
         _ = Field(connection, "ClientId");
         _ = Field(connection, "ClientSecret");
         _ = Field(connection, "RefreshToken");
         _ = ConnectionScope(connection);
-        return connection;
     }
 
     public async Task<AccountingSystemConnectionMetadataDto> GetConnectionMetadataAsync(CancellationToken ct = default)
@@ -55,13 +61,22 @@ public abstract class CredentialedAccountingProvider : IAccountingSystemProvider
         var status = await _store.GetStatusAsync(ProviderId, ct).ConfigureAwait(false);
         var read = await _store.ReadForProviderAsync(ProviderId, ct).ConfigureAwait(false);
         var complete = false;
-        try
-        { _ = await ConnectionAsync(ct).ConfigureAwait(false); complete = true; }
-        catch (InvalidOperationException) { }
+        if (read is not null)
+        {
+            try
+            {
+                ValidateConnection(read);
+                complete = true;
+            }
+            catch (InvalidOperationException) { }
+        }
         return new(ProviderId, status.Environment, read?.Get(CompanyField), read?.Get("CompanyName"),
             complete, !string.IsNullOrWhiteSpace(read?.Get("RefreshToken")), status.LastSuccessfulAt,
             complete ? "Read-only credentials configured" : "Credentials required",
-            "Verify the selected external company before importing GL evidence. Live posting is disabled.", status.MissingFields);
+            "Verify the selected external company before importing GL evidence. Live posting is disabled.", status.MissingFields)
+        {
+            LedgerPartitionId = complete ? LedgerPartitionId(read!) : null
+        };
     }
 
     public async Task<AccountingSystemConnectionVerificationResult> VerifyConnectionAsync(CancellationToken ct = default)

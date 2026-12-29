@@ -98,12 +98,23 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
                 RaisePropertyChanged(nameof(ComparisonRows));
                 RaisePropertyChanged(nameof(ComparisonPanelDetail));
                 RaisePropertyChanged(nameof(ComparisonPlaceholderText));
+                RaisePropertyChanged(nameof(ReplayComparisonWarnings));
             }
         }
     }
 
     /// <summary><c>true</c> when a comparison result is available to display.</summary>
     public bool IsComparisonVisible => ComparisonResult is { Count: > 0 };
+
+    public IReadOnlyList<string> ReplayComparisonWarnings
+    {
+        get
+        {
+            var backtests = ComparisonResult?.Where(row => row.Mode == StrategyRunMode.Backtest).ToArray() ?? [];
+            return [.. StrategyRunContractCompatibility.DescribeSourceMixDifferences(backtests.Select(row => row.SourceMixHash).ToArray()),
+                .. StrategyRunContractCompatibility.DescribeSecurityInputDifferences(backtests.Select(row => row.SecurityInputsHash).ToArray())];
+        }
+    }
 
     /// <summary>Flat metric rows suitable for binding in the comparison diff panel.</summary>
     public IReadOnlyList<ComparisonRow> ComparisonRows
@@ -131,7 +142,7 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
                 new ComparisonRow("Calmar",           FormatDouble(a.CalmarRatio, "F3"),                FormatDouble(b.CalmarRatio, "F3")),
                 new ComparisonRow("Max Drawdown",     FormatDecimal(a.MaxDrawdown, "C2"),               FormatDecimal(b.MaxDrawdown, "C2")),
                 new ComparisonRow("Max DD %",         FormatDecimal(a.MaxDrawdownPercent, "P2"),        FormatDecimal(b.MaxDrawdownPercent, "P2")),
-                new ComparisonRow("DD Recovery",      $"{a.MaxDrawdownRecoveryDays}d",                  $"{b.MaxDrawdownRecoveryDays}d"),
+                new ComparisonRow("DD Recovery",      FormatDays(a.MaxDrawdownRecoveryDays),             FormatDays(b.MaxDrawdownRecoveryDays)),
                 new ComparisonRow("Profit Factor",    FormatDouble(a.ProfitFactor, "F2"),               FormatDouble(b.ProfitFactor, "F2")),
                 new ComparisonRow("Win Rate",         FormatDouble(a.WinRate, "P1"),                    FormatDouble(b.WinRate, "P1")),
                 new ComparisonRow("Total Trades",     a.TotalTrades.ToString(),                         b.TotalTrades.ToString()),
@@ -142,6 +153,8 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
             ];
         }
     }
+
+    private static string FormatDays(int? value) => value.HasValue ? $"{value.Value}d" : "—";
 
     private static string FormatDecimal(decimal? value, string format) =>
         value.HasValue ? value.Value.ToString(format) : "—";
@@ -328,7 +341,13 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
                     : !string.IsNullOrWhiteSpace(SelectedRun.FeedReference)
                         ? SelectedRun.FeedReference
                         : "Unassigned scope";
-            return $"Run {SelectedRun.RunId} · {scope} · Updated {SelectedRun.LastUpdatedAt:g}";
+            var marketData = SelectedRun.Reproducibility switch
+            {
+                StrategyRunReproducibility.Sealed => " · Sealed market data",
+                StrategyRunReproducibility.Mutable => " · Mutable market data (not reproducible by construction)",
+                _ => string.Empty
+            };
+            return $"Run {SelectedRun.RunId} · {scope}{marketData} · Updated {SelectedRun.LastUpdatedAt:g}";
         }
     }
 

@@ -1,0 +1,63 @@
+{
+  "workload": {
+    "files": 96,
+    "bytes_per_file": 524288,
+    "fixture_bytes": 50331648,
+    "retained_snapshots": 4,
+    "serial_repetitions": 5,
+    "file_state": "unchanged; warm from fixture setup and earlier reads",
+    "git_visibility": "tracked in an isolated temporary index; no commit or remote",
+    "git_isolation": "repository overrides and user/system configuration suppressed within fixture scope",
+    "setup_and_verification_measured": false,
+    "gc": "full collection before each repetition, outside measurement",
+    "allocation_scope": "Python tracemalloc current/peak, not process RSS or cumulative allocations",
+    "read_instrumentation": "Path.read_bytes delegates real reads during snapshot calls only",
+    "generation_steps_executed": false
+  },
+  "adopted_generator": {
+    "pr": 4153,
+    "head": "4ef77e7f987b9af40a36d2cc721a07b89bd9ba0e",
+    "sha256": "3d025b609372371e43252dd46c3648bf0d84c98e60f0538a8db4cb4b6535da28"
+  },
+  "comparison": {
+    "elapsed_seconds": {
+      "before_median": 0.22980413000186672,
+      "after_median": 0.15751502100465586,
+      "change": -0.07228910899721086,
+      "change_percent": -31.45683630517156
+    },
+    "tracemalloc_current_bytes": {
+      "before_median": 201381712,
+      "after_median": 50377264,
+      "change": -151004448,
+      "change_percent": -74.98419121593325
+    },
+    "tracemalloc_peak_bytes": {
+      "before_median": 201388728,
+      "after_median": 51432922,
+      "change": -149955806,
+      "change_percent": -74.46087350032819
+    },
+    "read_calls": {
+      "before_median": 384,
+      "after_median": 384,
+      "change": 0,
+      "change_percent": 0.0
+    },
+    "read_bytes": {
+      "before_median": 201326592,
+      "after_median": 201326592,
+      "change": 0,
+      "change_percent": 0.0
+    },
+    "unique_payload_objects": {
+      "before_median": 384,
+      "after_median": 96,
+      "change": -288,
+      "change_percent": -75.0
+    }
+  },
+  "interpretation": "Warm unchanged-file snapshot retention only; real reads preserved; no dependable elapsed-time improvement from five variable samples. Traced memory is not RSS. Effects are separate from application verification.",
+  "run_order": "Original baseline before production edit; subsequent pairs retained as exploratory. Final runner uses prior keyword and measures verbatim baseline, then exact adopted PR4153 implementation. No randomization.",
+  "git_isolation_check": "Optimized final run inherited synthetic external index and nonexistent repository/common/object/worktree overrides; sentinel unchanged and no external directories created."
+}

@@ -82,6 +82,29 @@ is still a failed startup. `Degraded` health never satisfies the launch gate.
   package, preserve both queue-head receipts, and use governed restatement. A cross-store atomic
   queue/release lease remains required before concurrent release and casework can be certified.
 
+## Bank activity sync
+
+Check the [Plaid connection and cutover requirements](plaid-provider-operations.md#cutover-and-recovery)
+first. Record the item, affected accounts, run, attempt and last publication. Use the monitor on
+the Providers screen in the browser or the Provider Health page on desktop.
+
+- **Retry run** retrieves a new attempt from the unchanged committed checkpoint after an
+  interruption. If a newer run already published, inspect its receipt. Never edit a cursor by hand.
+- **Revalidate saved rows** reassesses the retained attempt without a provider call. Use it after
+  adding a missing account mapping or reviewing an unknown removal. Keep all historical mappings.
+  Dropping or redirecting a previously authorized account blocks access to the entire item's history.
+- **Exclude unknown removal** is available only for a removal without matching prior activity or
+  an observed cash amount. Check prior history and enter a single-line reason before excluding it.
+  Revalidate to apply the decision. Do not paste credentials or personal data into review reasons.
+- **Fetch corrected rows** is for a source error that the provider has since corrected. Enter a
+  reason. The system preserves previous attempts and begins a new retrieval from the last committed
+  checkpoint. Earlier exclusions stay attached to their original attempt.
+- **Acknowledge variance** records review of a published difference. It creates no adjustment,
+  journal, transfer or statement balance. Resolve the difference in reconciliation.
+- If a response is lost, reload activity before submitting another command. Check the receipt,
+  row counts and balance observations separately. If ownership or consent changed, restore the
+  authorized connection first. No revalidation or acknowledgement can override an access failure.
+
 ## Completion and handoff
 
 Record the original and recovery operation/attempt IDs, unchanged or newly approved input identity,

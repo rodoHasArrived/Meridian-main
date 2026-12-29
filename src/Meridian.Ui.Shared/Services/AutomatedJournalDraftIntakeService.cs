@@ -1,6 +1,9 @@
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Contracts.Integrity;
+using System.Text.Json;
+using Meridian.Ui.Shared.Serialization;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
@@ -24,6 +27,9 @@ internal sealed class DailyValuationPendingDraftException : InvalidOperationExce
     public IReadOnlyList<Guid> PendingJournalEntryIds { get; }
 
     public string? PendingBatchCorrelationId { get; }
+
+    /// <summary>What the interrupted valuation left unmarked; the pending batch does not cover it either.</summary>
+    public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get; set; } = [];
 }
 
 /// <summary>
@@ -60,7 +66,8 @@ public sealed record AutomatedJournalPreparedDraftIntakeRequest(
     string? CompanyId = null,
     IReadOnlyDictionary<string, AutomatedJournalEvidenceAssessmentDto>? EvidenceAssessments = null,
     string? BatchCorrelationId = null,
-    Guid? RecurringJournalEntryId = null);
+    Guid? RecurringJournalEntryId = null,
+    AccountingBasisKindDto? AccountingBasis = null);
 
 /// <summary>
 /// One event the intake did not turn into a new draft, with the reason it was skipped.
@@ -169,6 +176,11 @@ public sealed class AutomatedJournalDraftIntakeService
             ct).ConfigureAwait(false);
     }
 
+    /// <summary>The workbench journals already retained in one fund, book and owner scope.</summary>
+    internal Task<IReadOnlyList<ManualJournalEntryDraftDto>> ListDraftsAsync(
+        string fundProfileId, Guid ledgerBookId, string? tenantId, string? companyId, CancellationToken ct)
+        => _draftStore.ListAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId);
+
     /// <summary>
     /// Admits prebuilt drafts (for example period-close closing entries) into the workbench
     /// queue with the same idempotent dedup, chart mapping, and human approve lifecycle as
@@ -184,6 +196,13 @@ public sealed class AutomatedJournalDraftIntakeService
 
         return IntakeCoreAsync(request, [], ct);
     }
+
+    /// <summary>Admits unit-register capital journals; the <c>AdmitCapitalJournalDrafts</c> port.</summary>
+    public async Task<IReadOnlySet<Guid>> AdmitCapitalDraftsAsync(PrivateCapitalScopeDto scope, IReadOnlyList<AutomatedJournalDraft> drafts,
+        string periodId, AccountingBasisKindDto accountingBasis, string actor, CancellationToken ct)
+        => (await IntakeDraftsAsync(new(scope.FundProfileId, scope.Currency, drafts, actor, scope.LedgerBookId, periodId,
+            scope.EntityId, scope.TenantId, scope.CompanyId, AccountingBasis: accountingBasis), ct).ConfigureAwait(false))
+            .Created.Select(static draft => draft.JournalEntryId).ToHashSet();
 
     private async Task<AutomatedJournalDraftIntakeResult> IntakeCoreAsync(
         AutomatedJournalPreparedDraftIntakeRequest request,
@@ -240,6 +259,16 @@ public sealed class AutomatedJournalDraftIntakeService
                      existing.RecurringJournalEvidenceJson != draft.Metadata.Tags?.GetValueOrDefault(RecurringJournalEvidenceGuard.EvidenceTag) ||
                      existing.RecurringJournalEvidenceDigest != draft.Metadata.Tags?.GetValueOrDefault(RecurringJournalEvidenceGuard.DigestTag)))
                     throw new InvalidOperationException("The retained recurring draft does not match this exact occurrence provenance.");
+                var incomingCapitalAuthority = draft.Metadata.Tags?.GetValueOrDefault(PrivateCapitalPostingAuthority.MetadataTag);
+                if ((existing.PrivateCapitalAuthorityJson is not null || incomingCapitalAuthority is not null)
+                    && existing.PrivateCapitalAuthorityJson != incomingCapitalAuthority)
+                    throw new InvalidOperationException("This capital-call posting identity already retains different approved inputs or funding evidence.");
+                if (existing.DistributionDeclarationJson != draft.Metadata.Tags?.GetValueOrDefault(DistributionDeclarationDraftProducer.DeclarationTag))
+                    throw new InvalidOperationException("This distribution identity already retains different declaration terms or waterfall tiers.");
+                var priorSource = ReadPriorPeriodAdjustmentSource(draft);
+                if ((existing.PriorPeriodAdjustmentSource is null) != (priorSource is null)
+                    || (priorSource is not null && existing.PriorPeriodAdjustmentSource! with { ExpectedLines = priorSource.ExpectedLines } != priorSource))
+                    throw new InvalidOperationException("This prior-period adjustment identity already retains different source, target, policy or reason.");
                 var incomingAssessment = request.EvidenceAssessments is not null &&
                                          request.EvidenceAssessments.TryGetValue(idempotencyKey, out var candidateAssessment)
                     ? candidateAssessment
@@ -419,6 +448,16 @@ public sealed class AutomatedJournalDraftIntakeService
 
     private sealed record ValuationScopeKey(Guid? SecurityId, string? Symbol, string? FinancialAccountId);
 
+    internal static ManualJournalEntryDraftDto PreviewPreparedDraft(
+        AutomatedJournalPreparedDraftIntakeRequest request, IReadOnlyList<ChartOfAccountsNodeDto> chart)
+    {
+        var draft = request.Drafts.Single();
+        var key = draft.Event.IdempotencyKey ?? throw new ArgumentException("A prepared draft identity is required.");
+        var links = draft.Metadata.EvidenceReferences.Select(r => r.Uri).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return BuildDraftDto(request, draft, BuildDeterministicJournalEntryId(request, key), key,
+            links, ChartAccountLookup.Build(chart), request.EvidenceAssessments?.GetValueOrDefault(key));
+    }
+
     private static ManualJournalEntryDraftDto BuildDraftDto(
         AutomatedJournalPreparedDraftIntakeRequest request,
         AutomatedJournalDraft draft,
@@ -442,22 +481,27 @@ public sealed class AutomatedJournalDraftIntakeService
                     Amount: isDebit ? line.debit : line.credit,
                     Currency: request.Currency,
                     AccountPath: chartLookup.ResolvePath(line.account),
-                    SecurityId: line.account.Symbol is not null ? draft.Event.SecurityId : null,
+                    SecurityId: line.account.Symbol is not null ? line.dimensions?.InstrumentId ?? draft.Event.SecurityId : null,
                     SecurityDisplayName: line.account.Symbol,
-                    Description: line.account.ToString(),
+                    Description: draft.LineMemos?.GetValueOrDefault(index) ?? line.account.ToString(),
                     EvidenceLink: firstEvidenceLink,
                     Dimensions: LedgerDimensionMapper.ToDto(line.dimensions),
                     LedgerAccountSymbol: line.account.Symbol,
-                    LedgerAccountFinancialAccountId: line.account.FinancialAccountId);
+                    LedgerAccountFinancialAccountId: line.account.FinancialAccountId)
+                {
+                    LedgerAccountSecurityId = line.account.SecurityId
+                };
             })
             .ToArray();
+
+        var priorPeriodSource = ReadPriorPeriodAdjustmentSource(draft);
 
         return new ManualJournalEntryDraftDto(
             JournalEntryId: journalEntryId,
             Status: ManualJournalEntryStatusDto.Draft,
             FundProfileId: request.FundProfileId,
             LedgerBookId: request.LedgerBookId,
-            AccountingBasis: AccountingBasisKindDto.Primary,
+            AccountingBasis: request.AccountingBasis ?? AccountingBasisKindDto.Primary,
             AccountingDate: effectiveDate,
             PeriodId: request.PeriodId,
             EntityId: request.EntityId,
@@ -492,18 +536,30 @@ public sealed class AutomatedJournalDraftIntakeService
             RequiresValuationMarkEvidence: ValuationMarkEvidenceGuard.IsValuation(draft.Metadata.IdempotencyKey),
             RecurringJournalEvidenceJson: draft.Metadata.Tags?.GetValueOrDefault(RecurringJournalEvidenceGuard.EvidenceTag),
             RecurringJournalEvidenceDigest: draft.Metadata.Tags?.GetValueOrDefault(RecurringJournalEvidenceGuard.DigestTag),
-            RequiresRecurringJournalEvidence: RecurringJournalEvidenceGuard.IsRecurring(draft.Event.IdempotencyKey));
+            RequiresRecurringJournalEvidence: RecurringJournalEvidenceGuard.IsRecurring(draft.Event.IdempotencyKey))
+        {
+            PriorPeriodAdjustmentSource = priorPeriodSource is null ? null : priorPeriodSource with { ExpectedLines = lines },
+            ReversalOfJournalEntryId = priorPeriodSource?.SourceJournalEntryId,
+            // A waterfall allocation follows the period close it draws on, so it posts as an approved
+            // adjustment into the soft-closed period rather than as an ordinary entry.
+            IsAdjustingEntry = draft.Event.Kind == AutomatedJournalEventKind.PartnershipProfitAllocated,
+            PrivateCapitalAuthorityJson = draft.Metadata.Tags?.GetValueOrDefault("private-capital.authority"),
+            DistributionDeclarationJson = draft.Metadata.Tags?.GetValueOrDefault(DistributionDeclarationDraftProducer.DeclarationTag)
+        };
     }
 
     private static ManualJournalEntryTypeDto MapEntryType(AutomatedJournalEventKind kind)
         => kind switch
         {
+            AutomatedJournalEventKind.PriorPeriodAdjustment => ManualJournalEntryTypeDto.Reversal,
             AutomatedJournalEventKind.DividendDeclared => ManualJournalEntryTypeDto.AccruedBalance,
             AutomatedJournalEventKind.ManagementFeeAccrued or
             AutomatedJournalEventKind.PerformanceFeeAccrued or
             AutomatedJournalEventKind.CommissionAccrued or
             AutomatedJournalEventKind.WithholdingTaxAccrued => ManualJournalEntryTypeDto.AccruedExpense,
-            AutomatedJournalEventKind.CorporateActionExpense => ManualJournalEntryTypeDto.Expense,
+            AutomatedJournalEventKind.CorporateActionExpense or
+            // Borrow fees and payments in lieu are period expenses paid in cash.
+            AutomatedJournalEventKind.StatementCashPayment or AutomatedJournalEventKind.ShortCarryCharged => ManualJournalEntryTypeDto.Expense,
             // Closing entries carry a dedicated type so the workbench posts them as the sanctioned
             // ClosingEntry kind into the (closed) period being finalized.
             AutomatedJournalEventKind.PeriodCloseClosingEntries => ManualJournalEntryTypeDto.ClosingEntry,
@@ -511,8 +567,28 @@ public sealed class AutomatedJournalDraftIntakeService
             // counts them in the commitment roll-forward; funding stays General (a cash receipt),
             // otherwise it would double-count as a second call.
             AutomatedJournalEventKind.CapitalCallIssued => ManualJournalEntryTypeDto.CapitalCall,
+            // A declared distribution posts as the sanctioned Distribution kind so the
+            // private-capital projection reports it as one.
+            AutomatedJournalEventKind.DistributionDeclared => ManualJournalEntryTypeDto.Distribution,
+            // A payment of either stays General: its capital effect was posted with the payable.
+            AutomatedJournalEventKind.FundUnitsSubscribed => ManualJournalEntryTypeDto.Subscription,
+            AutomatedJournalEventKind.FundUnitsRedeemed => ManualJournalEntryTypeDto.Redemption,
             _ => ManualJournalEntryTypeDto.General
         };
+
+    private static PriorPeriodAdjustmentSourceDto? ReadPriorPeriodAdjustmentSource(AutomatedJournalDraft draft)
+    {
+        var json = draft.Metadata.Tags?.GetValueOrDefault(PeriodAdjustmentPreparationService.SourceTag);
+        if (draft.Event.Kind != AutomatedJournalEventKind.PriorPeriodAdjustment)
+        {
+            if (json is not null)
+                throw new InvalidOperationException("Prior-period source authority is reserved for the correction preparation path.");
+            return null;
+        }
+        return json is null ? throw new InvalidOperationException("Prior-period correction source authority is required.")
+            : JsonSerializer.Deserialize(json, PeriodAdjustmentJsonContext.Default.PriorPeriodAdjustmentSourceDto)
+                ?? throw new InvalidOperationException("Prior-period correction source authority is invalid.");
+    }
 
     private static string BuildFallbackIdempotencyKey(AutomatedJournalEvent journalEvent)
     {

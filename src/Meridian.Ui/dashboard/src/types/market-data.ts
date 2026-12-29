@@ -30,6 +30,54 @@ export interface SessionStatsDto {
   lastTradeAt: string;
 }
 
+/** A retained provider directory row. An unresolved numeric ID has no execution MIC. */
+export interface MarketExchangeReference {
+  id: number;
+  assetClass: string;
+  name: string | null;
+  mic: string | null;
+  operatingMic: string | null;
+  type: string | null;
+  referenceRevision: string | null;
+  isReportingFacility: boolean;
+}
+
+export interface MarketQuoteOrigin {
+  feed: string;
+  sizeUnit: "Unknown" | "RoundLots" | "Shares" | "BaseAsset" | "Contracts" | 0 | 1 | 2 | 3 | 4;
+  bidExchange: MarketExchangeReference | null;
+  askExchange: MarketExchangeReference | null;
+  participantTime: string | null;
+  condition: number | null;
+  indicators: number[] | null;
+  tape: number | null;
+  bidExchangeCode?: string | null;
+  askExchangeCode?: string | null;
+  conditionCode?: string | null;
+  rawConditions?: string[] | null;
+  tapeCode?: string | null;
+  nanosecondRemainder?: number;
+  exactBidSize?: number | null;
+  exactAskSize?: number | null;
+  sizesUnavailable?: boolean;
+  providerReceivedTime?: string | null;
+}
+
+export interface MarketTradeOrigin {
+  feed: string;
+  tradingDate: string;
+  tradeId: string | null;
+  tape: string | null;
+  exchange: MarketExchangeReference | null;
+  reportingFacilityId: number | null;
+  participantTime: string | null;
+  reportingFacilityTime: string | null;
+  isOffExchange: boolean | null;
+  amendmentId?: string | null;
+  amendmentKnownAt?: string | null;
+  providerReceivedTime?: string | null;
+}
+
 export interface QuoteDataResponse {
   symbol: string;
   timestamp: string;
@@ -40,9 +88,11 @@ export interface QuoteDataResponse {
   midPrice: number | null;
   spread: number | null;
   sequenceNumber: number;
+  isProviderSequence?: boolean | null;
   streamId: string | null;
   venue: string | null;
   session: SessionStatsDto | null;
+  origin?: MarketQuoteOrigin | null;
 }
 
 export interface QuotesResponse {
@@ -64,15 +114,26 @@ export interface QuotesSnapshotItem {
   lastSize: number | null;
   lastTradeTimestamp: string | null;
   sequenceNumber: number;
+  isProviderSequence?: boolean | null;
   streamId: string | null;
   venue: string | null;
   session: SessionStatsDto | null;
+  origin?: MarketQuoteOrigin | null;
 }
 
 export interface QuotesSnapshotResponse {
   timestamp: string;
   count: number;
   quotes: QuotesSnapshotItem[];
+  detail?: MarketDetailSnapshot | null;
+}
+
+export interface MarketDetailSnapshot {
+  symbol: string;
+  timestamp: string;
+  quote: QuotesResponse;
+  trades: TradesResponse;
+  orderBook: OrderBookResponse;
 }
 
 export interface TradeDataResponse {
@@ -84,6 +145,9 @@ export interface TradeDataResponse {
   sequenceNumber: number;
   streamId: string | null;
   venue: string | null;
+  origin?: MarketTradeOrigin | null;
+  exactSize?: number | null;
+  arrivalId?: string | null;
 }
 
 export interface TradesResponse {
@@ -133,6 +197,7 @@ export interface HistoricalBarPoint {
   volume: number;
   vwap: number;
   tradeCount: number;
+  exactSizeTradeCount: number;
   source?: string | null;
   isAdjusted?: boolean | null;
 }

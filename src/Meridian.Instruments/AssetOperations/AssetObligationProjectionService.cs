@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.Calendars;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
@@ -17,11 +18,14 @@ public sealed partial class AssetObligationProjectionService
     private const string SecurityMasterSourceDomain = "SecurityMaster";
     private readonly IBondCalculationPolicy? _bondPolicy;
     private readonly TimeProvider _clock;
+    private readonly IBusinessDayCalendarSource? _calendars;
 
-    public AssetObligationProjectionService(IBondCalculationPolicy? bondPolicy = null, TimeProvider? clock = null)
+    public AssetObligationProjectionService(
+        IBondCalculationPolicy? bondPolicy = null, TimeProvider? clock = null, IBusinessDayCalendarSource? calendars = null)
     {
         _bondPolicy = bondPolicy;
         _clock = clock ?? TimeProvider.System;
+        _calendars = calendars;
     }
 
     public AssetOperationsDetailDto ProjectFromSecurityMaster(SecurityDetailDto security)
@@ -31,9 +35,17 @@ public sealed partial class AssetObligationProjectionService
     public AssetOperationsDetailDto ProjectFromSecurityMaster(
         SecurityDetailDto security, BondCalculationContext context,
         StructuredCashFlowProjectionDto? calculatedProjection = null)
-        => ProjectCore(security, context, _bondPolicy is null
-            || !SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure ? calculatedProjection
-            : BlockedProjection(security, context, "Live bond policy requires the asynchronous obligation projection entry point."));
+    {
+        ArgumentNullException.ThrowIfNull(security);
+        ArgumentNullException.ThrowIfNull(context);
+        var blocker = _bondPolicy is null
+            || !SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure
+            ? null
+            : "Live bond policy requires the asynchronous obligation projection entry point.";
+        return ProjectCore(security, context,
+            blocker is null ? calculatedProjection : BlockedProjection(security, context, blocker),
+            ResolveDeclaredExercise(security, context, blocker));
+    }
 
     /// <summary>Evaluates live cutover policy before exposing projected obligation economics.</summary>
     public async Task<AssetOperationsDetailDto> ProjectFromSecurityMasterAsync(
@@ -44,7 +56,9 @@ public sealed partial class AssetObligationProjectionService
         ArgumentNullException.ThrowIfNull(context);
         ct.ThrowIfCancellationRequested();
         var blocker = _bondPolicy is null ? null : await _bondPolicy.GetBlockerAsync(security, ct).ConfigureAwait(false);
-        return ProjectCore(security, context, blocker is null ? calculatedProjection : BlockedProjection(security, context, blocker));
+        return ProjectCore(security, context,
+            blocker is null ? calculatedProjection : BlockedProjection(security, context, blocker),
+            ResolveDeclaredExercise(security, context, blocker));
     }
 
     private static StructuredCashFlowProjectionDto BlockedProjection(
@@ -54,7 +68,8 @@ public sealed partial class AssetObligationProjectionService
 
     private static AssetOperationsDetailDto ProjectCore(
         SecurityDetailDto security, BondCalculationContext context,
-        StructuredCashFlowProjectionDto? calculatedProjection)
+        StructuredCashFlowProjectionDto? calculatedProjection,
+        BondExerciseNoticeWatchResult? declaredExercise)
     {
         ArgumentNullException.ThrowIfNull(security);
         ArgumentNullException.ThrowIfNull(context);
@@ -101,15 +116,31 @@ public sealed partial class AssetObligationProjectionService
         };
         var declaresConventions = SecurityVersionedTerms.ReadDeclaredScheduleConventions(
             security.AssetClass, security.AssetSpecificTerms).Status != SecurityDeclaredConventionsStatus.None;
-        var blockedReason = calculatedProjection?.BlockedReason
+        var projectionBlocker = calculatedProjection?.Blocker
+            ?? (calculatedProjection is null && !declaresConventions
+                ? SecurityBondCalculationSupport.LegacyObligationBlocker(security) : null)
+            ?? StructuredCreditBlocker(security, calculatedProjection, declaresConventions)
+            ?? (IsFixedIncome(security.AssetClass)
+                && SecurityRateFieldUnits.Find(security.AssetClass, SecurityRateFieldUnits.CouponFieldKey(security.AssetClass))?.AllowsNegative == true
+                && StructuredCashFlowTermsResolver.Resolve(security).CouponRate is < 0m
+                ? SecurityInterestSupport.NegativeInterestBlocker : null);
+        var blockedReason = projectionBlocker?.Reason ?? calculatedProjection?.BlockedReason
             ?? (declaresConventions && calculatedProjection is null
                 ? "Declared bond economics require the shared cash-flow calculation; legacy fallback is disabled."
                 : null);
+        // A blocked run exposes no projected economics, declared exercise dates included. The cutover
+        // policy reaches this method as a blocked projection, so the gate cannot be bypassed by a caller
+        // that evaluated the policy itself.
+        if (blockedReason is not null && declaredExercise is { IsBlocked: false })
+        {
+            declaredExercise = BondExerciseNoticeWatch.Blocked(security, projectionAsOf, 0, "ProjectionBlocked", blockedReason);
+        }
+
         var run = new AssetCashFlowProjectionRunDto(
             projectionRunId,
             security.SecurityId,
             projectionAsOf,
-            calculatedProjection?.ScheduleEvidence is null ? EngineVersion : "asset-obligation-declared-v3",
+            calculatedProjection?.ScheduleEvidence is null ? EngineVersion : AssetOperationsEngineVersions.DeclaredObligation,
             blockedReason is null ? "Completed" : "Blocked",
             generatedAt,
             SecurityMasterSourceDomain,
@@ -120,12 +151,14 @@ public sealed partial class AssetObligationProjectionService
                 termsHash = terms[0].TermsHash,
                 termsContentSha256 = AssetOperationsProjectionBuilder.BondTermsContentHash(terms[0].ExtensionPayload!.Value),
                 inputManifest = calculatedProjection?.InputManifest
-            }));
+            }))
+        { Blocker = projectionBlocker };
         IReadOnlyList<AssetProjectedCashFlowDto> flows = blockedReason is not null ? []
             : calculatedProjection is not null
                 ? AssetOperationsProjectionBuilder.MapCanonicalBondCashFlows(security, calculatedProjection, projectionRunId)
                 : BuildProjectedCashFlowsFromSecurityTerms(security, projectionRunId, projectionAsOf).ToArray();
-        var ledger = BuildLedgerSupport(security, projectionAsOf, flows).ToArray();
+        // A strip's flows can be shown but not drafted: its income-recognition policy is not decided.
+        var ledger = BuildLedgerSupport(security, projectionAsOf, flows, draftable: calculatedProjection?.StripKind is null).ToArray();
         var readyCapabilities = AssetOperationsProjectionBuilder.ReadyCapabilities(
             subject.OperationalProfile,
             terms,
@@ -143,7 +176,8 @@ public sealed partial class AssetObligationProjectionService
             additionalWarnings:
             [
                 "Only Expected/Projected support was synthesized from Security Master. Publish a reviewed Asset Operations projection and attach accepted retained evidence before downstream use.",
-                .. (blockedReason is null ? Array.Empty<string>() : new[] { blockedReason })
+                .. (blockedReason is null ? Array.Empty<string>() : new[] { blockedReason }),
+                .. DeclaredExerciseWarnings(declaredExercise)
             ],
             allowReady: false,
             evaluatedAt: context.AsOf);
@@ -162,14 +196,31 @@ public sealed partial class AssetObligationProjectionService
             lifecycle);
         // The calculation context's economic cutoff is the deterministic "now" for a projection
         // built from retained terms; it keeps the obligation timeline replayable without a wall clock.
-        return AssetOperationsProjectionBuilder.WithTermsObligationsTimeline(detail, context.AsOf);
+        return AssetOperationsProjectionBuilder.WithTermsObligationsTimeline(detail, context.AsOf, declaredExercise);
+    }
+
+    // Without a calculated projection the terms fallback below would pay a strip principal, or date and
+    // measure a pool's coupons on assumed conventions. A record with no numeric coupon projects only
+    // factor-scaled principal, which assumes nothing.
+    private static SecurityCashFlowBlockerDto? StructuredCreditBlocker(
+        SecurityDetailDto security, StructuredCashFlowProjectionDto? calculatedProjection, bool declaresConventions)
+    {
+        if (calculatedProjection is not null || !SecurityStructuredCreditSupport.AppliesTo(security.AssetClass))
+            return null;
+        if (SecurityStructuredCreditSupport.EvaluateStrip(security) is { } strip)
+            return strip;
+        var terms = StructuredCashFlowTermsResolver.Resolve(security);
+        return !declaresConventions && terms.CouponRate is > 0m
+            ? SecurityStructuredCreditSupport.EvaluateConventions(security.AssetClass, terms)
+            : null;
     }
 
     public static IReadOnlyList<AssetTermsObligationTimelineEventDto> BuildProjectedObligationEvents(
         AssetOperationSubjectDto subject,
         IReadOnlyList<AssetTermsVersionDto> terms,
         DateOnly projectionAsOf,
-        IReadOnlyList<AssetLedgerProjectionDto> ledgerProjections)
+        IReadOnlyList<AssetLedgerProjectionDto> ledgerProjections,
+        BondExerciseNoticeWatchResult? declaredExercise = null)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(terms);
@@ -194,7 +245,7 @@ public sealed partial class AssetObligationProjectionService
 
         if (IsFixedIncome(subject.AssetClass))
         {
-            AddFixedIncomeObligations(events, subject, term, payload, projectionAsOf, currency, ledgerReference);
+            AddFixedIncomeObligations(events, subject, term, payload, projectionAsOf, currency, ledgerReference, declaredExercise);
         }
 
         if (IsDirectLoan(subject.AssetClass))
@@ -343,7 +394,8 @@ public sealed partial class AssetObligationProjectionService
     private static IEnumerable<AssetLedgerProjectionDto> BuildLedgerSupport(
         SecurityDetailDto security,
         DateOnly projectionAsOf,
-        IReadOnlyList<AssetProjectedCashFlowDto> flows)
+        IReadOnlyList<AssetProjectedCashFlowDto> flows,
+        bool draftable)
     {
         if (!SecurityAssetClassCatalog
             .GetAssetOperationsCapabilities(security.AssetClass)
@@ -358,7 +410,7 @@ public sealed partial class AssetObligationProjectionService
             "AssetObligationLedgerSupport",
             flows.OrderBy(static flow => flow.DueDate).FirstOrDefault()?.DueDate ?? projectionAsOf,
             "Primary",
-            flows.Count == 0 ? "ManualReview" : "Draftable",
+            flows.Count == 0 || !draftable ? "ManualReview" : "Draftable",
             null,
             null,
             security.Currency,
@@ -374,9 +426,16 @@ public sealed partial class AssetObligationProjectionService
         JsonElement payload,
         DateOnly projectionAsOf,
         string currency,
-        string? ledgerReference)
+        string? ledgerReference,
+        BondExerciseNoticeWatchResult? declaredExercise)
     {
-        if (TryReadDate(payload, out var callDate, "callDate", "mandatoryPutDate", "preRefundDate") && callDate >= projectionAsOf)
+        // A declared call or put schedule is the authority for the record's option events; the scalar
+        // probe (SCH-DEF-012) is not consulted for it, resolved or blocked, so no exercise is shown twice.
+        if (declaredExercise is not null)
+        {
+            AddDeclaredExerciseObligations(events, subject, term, projectionAsOf, currency, ledgerReference, declaredExercise);
+        }
+        else if (TryReadDate(payload, out var callDate, "callDate", "mandatoryPutDate", "preRefundDate") && callDate >= projectionAsOf)
         {
             events.Add(BuildObligationEvent(
                 subject,
@@ -752,22 +811,30 @@ public sealed partial class AssetObligationProjectionService
 
     /// <summary>
     /// The bond projector's accrual convention carries the coupon in percentage points (4.5 for
-    /// 4.5%). Deposit terms declare <c>interestRate</c> without a unit convention and are written
-    /// both ways (0.045 and 4.5), so they are normalised the way the Security Master cash-flow
-    /// service already does: a value at or below 1 is a fraction. Bond-family classes keep their
-    /// percentage-point convention untouched (a 0.5 coupon is half a percent).
+    /// 4.5%). A class whose coupon field declares a default unit in <see cref="SecurityRateFieldUnits"/>
+    /// (Deposit <c>interestRate</c>: Fraction) reads through <see cref="RateUnitNormalizer"/> and is
+    /// converted to percentage points; a value outside the declared range (a legacy 4.5 written in
+    /// percentage points) yields no accrual convention instead of being reinterpreted by its magnitude
+    /// (review D10, slice 4). Bond-family classes declare no default, and this reader keeps its
+    /// percentage-point convention for them untouched (a 0.5 coupon is half a percent); declared bonds
+    /// read the shared Security Master projection instead.
     /// </summary>
-    private static decimal? NormalizeCouponRatePercent(string? assetClass, decimal? couponRate)
+    private static decimal? NormalizeCouponRatePercent(string? assetClass, decimal? couponRate, RateUnit? recordUnit = null)
     {
         if (couponRate is not { } rate)
         {
             return null;
         }
 
-        return SecurityAssetClassCatalog.GetOrDefault(assetClass).QuotesRatesAsFractions
-               && rate <= 1m
-            ? rate * 100m
-            : rate;
+        var field = SecurityRateFieldUnits.Find(assetClass, SecurityRateFieldUnits.CouponFieldKey(assetClass));
+        if (field?.DefaultUnit is null && recordUnit is null)
+        {
+            return rate;
+        }
+
+        return RateUnitNormalizer.Normalize(field, rate, recordUnit).TryGetFraction(out var fraction)
+            ? fraction * 100m
+            : null;
     }
 
     private static bool IsFactorAmortizing(string? assetClass)

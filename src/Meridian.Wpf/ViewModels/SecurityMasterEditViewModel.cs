@@ -15,7 +15,9 @@ namespace Meridian.Wpf.ViewModels;
 
 /// <summary>
 /// ViewModel for creating or editing a security in the Security Master.
-/// Uses <see cref="ISecurityMasterService"/> directly for in-process create and amend operations.
+/// Uses <see cref="ISecurityMasterService"/> directly for in-process amend operations. A create goes
+/// through <see cref="Meridian.Application.SecurityMaster.ISecurityMasterCreationGate"/>, which stages it
+/// for approval or refuses it under the Institutional governance profile.
 /// </summary>
 public sealed partial class SecurityMasterEditViewModel : BindableBase
 {
@@ -24,6 +26,8 @@ public sealed partial class SecurityMasterEditViewModel : BindableBase
     private readonly ISecurityMasterService _service;
     private readonly WpfServices.IDesktopAuthorizationSource? _operatorContext;
     private readonly WpfServices.IDesktopMutationAuthorization? _mutationAuthorization;
+    private readonly Meridian.Application.SecurityMaster.IGovernedTermAmendmentPolicy? _governedTermAmendmentPolicy;
+    private readonly Meridian.Application.SecurityMaster.ISecurityMasterCreationGate _creationGate;
     private JsonElement _assetSpecificTerms;
 
     private static readonly IReadOnlyList<string> AssetClassesList = SecurityAssetClassCatalog.AssetClasses;
@@ -48,7 +52,11 @@ public sealed partial class SecurityMasterEditViewModel : BindableBase
             [SecurityIdentifierKind.Cik] = "CIK",
             [SecurityIdentifierKind.LoanX] = "LoanX ID",
             [SecurityIdentifierKind.Clip] = "CLIP",
-            [SecurityIdentifierKind.ListingId] = "Listing (Ticker:MIC)"
+            [SecurityIdentifierKind.ListingId] = "Listing (Ticker:MIC)",
+            [SecurityIdentifierKind.Uti] = "UTI",
+            [SecurityIdentifierKind.Upi] = "UPI",
+            [SecurityIdentifierKind.MarkitRedEntity] = "Markit RED entity (RED6)",
+            [SecurityIdentifierKind.MarkitRedPair] = "Markit RED pair (RED9)"
         };
     private static readonly IReadOnlyDictionary<string, SecurityIdentifierKind> IdentifierKindLookup =
         IdentifierKindDisplayNames.ToDictionary(static pair => pair.Value, static pair => pair.Key, StringComparer.OrdinalIgnoreCase);
@@ -98,13 +106,17 @@ public sealed partial class SecurityMasterEditViewModel : BindableBase
         WpfServices.NotificationService notificationService,
         ISecurityMasterService service,
         WpfServices.IDesktopAuthorizationSource? operatorContext = null,
-        WpfServices.IDesktopMutationAuthorization? mutationAuthorization = null)
+        WpfServices.IDesktopMutationAuthorization? mutationAuthorization = null,
+        Meridian.Application.SecurityMaster.IGovernedTermAmendmentPolicy? governedTermAmendmentPolicy = null,
+        Meridian.Application.SecurityMaster.ISecurityMasterCreationGate? creationGate = null)
     {
         _loggingService = loggingService;
         _notificationService = notificationService;
         _service = service;
         _operatorContext = operatorContext;
         _mutationAuthorization = mutationAuthorization;
+        _governedTermAmendmentPolicy = governedTermAmendmentPolicy;
+        _creationGate = creationGate ?? Meridian.Application.SecurityMaster.SecurityMasterCreationGate.Direct;
         _assetSpecificTerms = CreateAssetSpecificTermsTemplate("Equity");
 
         CancelCommand = new RelayCommand(() => CancelRequested?.Invoke());
@@ -163,9 +175,11 @@ public sealed partial class SecurityMasterEditViewModel : BindableBase
         WpfServices.NotificationService notificationService,
         ISecurityMasterService service,
         WpfServices.IDesktopAuthorizationSource? operatorContext = null,
-        WpfServices.IDesktopMutationAuthorization? mutationAuthorization = null)
+        WpfServices.IDesktopMutationAuthorization? mutationAuthorization = null,
+        Meridian.Application.SecurityMaster.IGovernedTermAmendmentPolicy? governedTermAmendmentPolicy = null,
+        Meridian.Application.SecurityMaster.ISecurityMasterCreationGate? creationGate = null)
     {
-        return new SecurityMasterEditViewModel(loggingService, notificationService, service, operatorContext, mutationAuthorization)
+        return new SecurityMasterEditViewModel(loggingService, notificationService, service, operatorContext, mutationAuthorization, governedTermAmendmentPolicy, creationGate)
         {
             IsEditMode = false,
             Currency = "USD",
@@ -295,7 +309,24 @@ public sealed partial class SecurityMasterEditViewModel : BindableBase
             SourceRecordId: null,
             Reason: "Created via WPF UI");
 
-        return await _service.CreateAsync(request, ct).ConfigureAwait(false);
+        var result = await _creationGate.BeginRun().SubmitAsync(
+            _service, request, new(actor, "Created via WPF UI") { ProposeAgainAfterRejection = true }, ct).ConfigureAwait(false);
+        if (result.Outcome != Meridian.Application.SecurityMaster.SecurityMasterCreationOutcome.Created)
+            ReportNotCreated(result);
+
+        // Null unless a security exists: a staged draft must never look like a saved security.
+        return result.Created;
+    }
+
+    private void ReportNotCreated(Meridian.Application.SecurityMaster.SecurityMasterCreationResult result)
+    {
+        var waitsForApproval = result.Outcome is Meridian.Application.SecurityMaster.SecurityMasterCreationOutcome.DraftStaged
+            or Meridian.Application.SecurityMaster.SecurityMasterCreationOutcome.DraftPending;
+        var message = result.Message ?? "The security was not created.";
+        StatusText = message;
+        _notificationService.ShowNotification("Security Master", message, waitsForApproval ? NotificationType.Info : NotificationType.Error);
+        if (!waitsForApproval)
+            _loggingService.LogWarning("Security Master create refused: the security was neither created nor staged.");
     }
 
     private void ReportUnauthorizedWrite()
@@ -308,6 +339,16 @@ public sealed partial class SecurityMasterEditViewModel : BindableBase
 
     private async Task<SecurityDetailDto?> AmendSecurityAsync(CancellationToken ct)
     {
+        // A direct amendment bypasses maker-checker. Honour the same deployment switch the web API
+        // enforces: when it is on, the edit must be staged through the governed workbench instead.
+        if (_governedTermAmendmentPolicy?.RefusalReason is { } governedRefusal)
+        {
+            StatusText = governedRefusal;
+            _notificationService.ShowNotification("Security Master", governedRefusal, NotificationType.Error);
+            _loggingService.LogWarning("Security Master direct amendment refused: governed term amendments are required.");
+            return null;
+        }
+
         if (!TryAuthorizeMutation(out var actor))
         {
             ReportUnauthorizedWrite();
@@ -327,7 +368,19 @@ public sealed partial class SecurityMasterEditViewModel : BindableBase
             SourceRecordId: null,
             Reason: "Amended via WPF UI");
 
-        return await _service.AmendTermsAsync(request, ct).ConfigureAwait(false);
+        try
+        {
+            return await _service.AmendTermsAsync(request, ct).ConfigureAwait(false);
+        }
+        catch (Meridian.Application.SecurityMaster.GovernedTermAmendmentRequiredException refusal)
+        {
+            // The service enforces the same setting itself, so a desktop composed without the policy
+            // (or whose setting changed after the check above) still cannot write directly.
+            StatusText = refusal.Message;
+            _notificationService.ShowNotification("Security Master", refusal.Message, NotificationType.Error);
+            _loggingService.LogWarning("Security Master direct amendment refused by the service: governed term amendments are required.");
+            return null;
+        }
     }
 
     partial void OnAssetClassChanged(string value)

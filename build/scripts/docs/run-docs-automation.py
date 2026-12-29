@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Sequence
@@ -76,6 +78,30 @@ SCRIPT_CONFIG: Dict[str, Dict[str, Sequence[str] | str]] = {
         "script": "check-docfx-navigation.py",
         "args": ["--summary"],
     },
+    "check-cli-flag-docs": {
+        "script": "check-cli-flag-docs.py",
+        "args": ["--summary"],
+    },
+    "check-config-reference-coverage": {
+        "script": "check-config-reference-coverage.py",
+        "args": ["--summary"],
+    },
+    "check-migration-doc-references": {
+        "script": "check-migration-doc-references.py",
+        "args": ["--summary"],
+    },
+    "check-api-reference-routes": {
+        "script": "check-api-reference-routes.py",
+        "args": ["--summary"],
+    },
+    "check-doc-path-references": {
+        "script": "check-doc-path-references.py",
+        "args": ["--summary"],
+    },
+    "check-doc-route-citations": {
+        "script": "check-doc-route-citations.py",
+        "args": ["--summary"],
+    },
     "validate-agent-definitions": {
         "script": "validate-agent-definitions.py",
         "args": [],
@@ -90,7 +116,16 @@ SCRIPT_CONFIG: Dict[str, Dict[str, Sequence[str] | str]] = {
     },
     "generate-health-dashboard": {
         "script": "generate-health-dashboard.py",
-        "args": ["--output", "docs/status/doc-health-dashboard.md", "--json-output", "docs/status/doc-health-dashboard.json"],
+        # Absolute counts, file lists and line counts go only to the ignored artifacts/
+        # tree; the tracked dashboard keeps the score and ratios. See generate-health-dashboard.py.
+        "args": [
+            "--output",
+            "docs/status/doc-health-dashboard.md",
+            "--json-output",
+            "docs/status/doc-health-dashboard.json",
+            "--details-json-output",
+            "artifacts/docs/doc-health-details.json",
+        ],
         "output": "docs/status/doc-health-dashboard.md",
     },
     "repair-links": {
@@ -219,6 +254,22 @@ SCRIPT_CONFIG: Dict[str, Dict[str, Sequence[str] | str]] = {
         "args": ["--output", "docs/status/coverage-report.md"],
         "output": "docs/status/coverage-report.md",
     },
+    "check-public-type-reference": {
+        "script": "render-public-type-reference.py",
+        "args": ["--check"],
+    },
+    "check-endpoint-reference": {
+        "script": "render-endpoint-reference.py",
+        "args": ["--check"],
+    },
+    "check-route-authorization-reference": {
+        "script": "render-route-authorization-reference.py",
+        "args": ["--check"],
+    },
+    "check-configuration-reference": {
+        "script": "generate-configuration-reference.py",
+        "args": ["--check"],
+    },
     "generate-changelog": {
         "script": "generate-changelog.py",
         "args": ["--output", "docs/status/CHANGELOG.md", "--recent", "50"],
@@ -288,9 +339,19 @@ SCRIPT_CONFIG: Dict[str, Dict[str, Sequence[str] | str]] = {
 
 PROFILE_CONFIG: Dict[str, List[str]] = {
     "quick": [
+        "check-public-type-reference",
+        "check-endpoint-reference",
+        "check-route-authorization-reference",
+        "check-configuration-reference",
         "scan-todos",
         "validate-docs-structure",
         "check-docfx-navigation",
+        "check-cli-flag-docs",
+        "check-config-reference-coverage",
+        "check-migration-doc-references",
+        "check-api-reference-routes",
+        "check-doc-path-references",
+        "check-doc-route-citations",
         "validate-agent-definitions",
         "validate-adapter-readiness",
         "check-adapter-readiness-matrix",
@@ -306,15 +367,24 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
         "generate-workflow-manifest",
     ],
     "core": [
+        "check-public-type-reference",
+        "check-endpoint-reference",
+        "check-route-authorization-reference",
+        "check-configuration-reference",
         "scan-todos",
         "validate-docs-structure",
         "check-docfx-navigation",
+        "check-cli-flag-docs",
+        "check-config-reference-coverage",
+        "check-migration-doc-references",
+        "check-api-reference-routes",
+        "check-doc-path-references",
+        "check-doc-route-citations",
         "validate-agent-definitions",
         "validate-adapter-readiness",
         "check-adapter-readiness-matrix",
         "generate-structure-docs",
         "generate-health-dashboard",
-        "validate-examples",
         "check-ai-inventory",
         "check-ai-handoff-strict",
         "check-ai-contract-drift",
@@ -330,11 +400,25 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
         "generate-governance-readiness-dashboard",
         "generate-api-contract-coverage-dashboard",
         "generate-workflow-manifest",
+        # Last: it scans every docs/**/*.md, so it must follow every Markdown producer in the
+        # profile (the in-progress summary is written before the manifest). Running it earlier
+        # made a fresh checkout's first pass miss those files and forced a third full pass.
+        "validate-examples",
     ],
     "full": [
+        "check-public-type-reference",
+        "check-endpoint-reference",
+        "check-route-authorization-reference",
+        "check-configuration-reference",
         "scan-todos",
         "validate-docs-structure",
         "check-docfx-navigation",
+        "check-cli-flag-docs",
+        "check-config-reference-coverage",
+        "check-migration-doc-references",
+        "check-api-reference-routes",
+        "check-doc-path-references",
+        "check-doc-route-citations",
         "validate-agent-definitions",
         "validate-adapter-readiness",
         "check-adapter-readiness-matrix",
@@ -493,6 +577,30 @@ def run_script_with_args(name: str, root: Path, extra_args: Sequence[str] | None
     )
 
 
+# Scripts that, with the arguments configured above, only read the tree and report. Neighbours in a
+# profile run at the same time; a script that writes keeps its place, so every check still sees
+# exactly the files it saw in a serial run.
+READ_ONLY_SCRIPTS = frozenset({
+    "check-public-type-reference", "check-endpoint-reference", "check-route-authorization-reference",
+    "check-configuration-reference", "validate-docs-structure", "check-docfx-navigation", "check-cli-flag-docs",
+    "check-config-reference-coverage", "check-migration-doc-references", "check-api-reference-routes",
+    "check-doc-path-references", "check-doc-route-citations", "validate-agent-definitions",
+    "validate-adapter-readiness", "check-adapter-readiness-matrix",
+})
+PARALLEL_CHECKS = min(4, os.cpu_count() or 1)
+
+
+def script_groups(selected: Sequence[str]) -> List[List[str]]:
+    """Split the selection, in order, into runs of read-only neighbours and single other scripts."""
+    groups: List[List[str]] = []
+    for name in selected:
+        if name in READ_ONLY_SCRIPTS and groups and groups[-1][-1] in READ_ONLY_SCRIPTS:
+            groups[-1].append(name)
+        else:
+            groups.append([name])
+    return groups
+
+
 def run_script(name: str, root: Path) -> ScriptResult:
     return run_script_with_args(name, root, extra_args=None)
 
@@ -547,6 +655,32 @@ def write_markdown_summary(path: Path, results: Iterable[ScriptResult], dry_run:
 
     path.parent.mkdir(parents=True, exist_ok=True)
     write_text_lf(path, "\n".join(lines) + "\n")
+
+
+def write_run_summaries(args: argparse.Namespace, root: Path, selected: Sequence[str],
+                        results: Sequence[ScriptResult], *, in_progress: bool = False) -> None:
+    if args.summary_output:
+        write_markdown_summary(Path(args.summary_output), results, args.dry_run)
+        if in_progress:
+            output = Path(args.summary_output)
+            write_text_lf(output, output.read_text(encoding="utf-8") + "\nRun in progress; selected steps without results have not completed.\n")
+        if not in_progress:
+            print(f"Wrote markdown summary: {args.summary_output}")
+
+    if args.json_output:
+        payload = {
+            "dry_run": args.dry_run,
+            "profile": args.profile,
+            "selected_scripts": selected,
+            "results": [stable_result(result, root) for result in results],
+        }
+        if in_progress:
+            payload["in_progress"] = True
+        out = Path(args.json_output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write_text_lf(out, json.dumps(payload, indent=2) + "\n")
+        if not in_progress:
+            print(f"Wrote JSON summary: {args.json_output}")
 
 
 def main() -> int:  # noqa: C901
@@ -609,13 +743,25 @@ def main() -> int:  # noqa: C901
             )
             print(f"[dry-run] {' '.join(issue_cmd)}")
     else:
+        finished: Dict[str, ScriptResult] = {}
+        leaders = {group[0]: group for group in script_groups(selected) if len(group) > 1}
         for name in selected:
+            if name in leaders:
+                group = leaders[name]
+                print(f"Running {len(group)} read-only checks, up to {PARALLEL_CHECKS} at a time...")
+                with ThreadPoolExecutor(PARALLEL_CHECKS) as pool:
+                    finished.update(zip(group, pool.map(lambda item: run_script_with_args(item, root, extra_args=[]), group)))
             extra_args: List[str] = []
             if name == "scan-todos" and args.auto_create_todos:
                 extra_args.extend(["--json-output", TODO_SCAN_JSON_PATH])
 
+            if name == "generate-workflow-manifest":
+                # The manifest audits these files. Publish completed results
+                # before invoking it; selected-but-unrun steps remain absent,
+                # so this partial report makes no success claim for the child.
+                write_run_summaries(args, root, selected, results, in_progress=True)
             print(f"Running {name}...")
-            result = run_script_with_args(name, root, extra_args=extra_args)
+            result = finished.pop(name, None) or run_script_with_args(name, root, extra_args=extra_args)
             results.append(result)
             print(f" -> {result.status} ({result.duration_seconds:.3f}s)")
 
@@ -651,21 +797,7 @@ def main() -> int:  # noqa: C901
                 if todo_result.status != "success" and not args.continue_on_error:
                     print("Stopping due to failure. Use --continue-on-error to continue.", file=sys.stderr)
 
-    if args.summary_output:
-        write_markdown_summary(Path(args.summary_output), results, args.dry_run)
-        print(f"Wrote markdown summary: {args.summary_output}")
-
-    if args.json_output:
-        payload = {
-            "dry_run": args.dry_run,
-            "profile": args.profile,
-            "selected_scripts": selected,
-            "results": [stable_result(result, root) for result in results],
-        }
-        out = Path(args.json_output)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        write_text_lf(out, json.dumps(payload, indent=2) + "\n")
-        print(f"Wrote JSON summary: {args.json_output}")
+    write_run_summaries(args, root, selected, results)
 
     failed = [r for r in results if r.status == "failed"]
     return 1 if failed else 0

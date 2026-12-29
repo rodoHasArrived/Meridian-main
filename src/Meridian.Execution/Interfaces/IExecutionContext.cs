@@ -10,7 +10,7 @@ namespace Meridian.Execution.Interfaces;
 /// </summary>
 public interface IExecutionContext
 {
-    /// <summary>The order gateway used to submit and cancel orders in this session.</summary>
+    /// <summary>Read-only view of the gateway this session's orders route through (name, mode, capabilities).</summary>
     IOrderGateway Gateway { get; }
 
     /// <summary>Live market data adapter for the symbols in this session.</summary>

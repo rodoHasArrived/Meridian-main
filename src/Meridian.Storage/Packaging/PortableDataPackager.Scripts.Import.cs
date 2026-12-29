@@ -7,258 +7,88 @@ namespace Meridian.Storage.Packaging;
 /// </summary>
 public sealed partial class PortableDataPackager
 {
-    private string GeneratePythonImport(PackageManifest manifest)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("#!/usr/bin/env python3");
-        sb.AppendLine("\"\"\"");
-        sb.AppendLine($"Database Import Script for {manifest.Name}");
-        sb.AppendLine($"Package ID: {manifest.PackageId}");
-        sb.AppendLine($"Generated: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
-        sb.AppendLine();
-        sb.AppendLine("This script imports market data from the package into a PostgreSQL database.");
-        sb.AppendLine("Requires: psycopg2, pandas");
-        sb.AppendLine("\"\"\"");
-        sb.AppendLine();
-        sb.AppendLine("import json");
-        sb.AppendLine("import pandas as pd");
-        sb.AppendLine("import psycopg2");
-        sb.AppendLine("from psycopg2.extras import execute_values");
-        sb.AppendLine("from pathlib import Path");
-        sb.AppendLine("from typing import Optional");
-        sb.AppendLine("import os");
-        sb.AppendLine();
-        sb.AppendLine("# Database connection settings (override via environment variables)");
-        sb.AppendLine("DB_HOST = os.getenv('DB_HOST', 'localhost')");
-        sb.AppendLine("DB_PORT = os.getenv('DB_PORT', '5432')");
-        sb.AppendLine("DB_NAME = os.getenv('DB_NAME', 'marketdata')");
-        sb.AppendLine("DB_USER = os.getenv('DB_USER', 'postgres')");
-        sb.AppendLine("DB_PASSWORD = os.getenv('DB_PASSWORD', '')");
-        sb.AppendLine();
-        sb.AppendLine("PACKAGE_DIR = Path(__file__).parent.parent");
-        sb.AppendLine("DATA_DIR = PACKAGE_DIR / 'data'");
-        sb.AppendLine();
-        sb.AppendLine();
-        sb.AppendLine("def get_connection():");
-        sb.AppendLine("    \"\"\"Create a database connection.\"\"\"");
-        sb.AppendLine("    return psycopg2.connect(");
-        sb.AppendLine("        host=DB_HOST,");
-        sb.AppendLine("        port=DB_PORT,");
-        sb.AppendLine("        dbname=DB_NAME,");
-        sb.AppendLine("        user=DB_USER,");
-        sb.AppendLine("        password=DB_PASSWORD");
-        sb.AppendLine("    )");
-        sb.AppendLine();
-        sb.AppendLine();
-        sb.AppendLine("def create_tables(conn):");
-        sb.AppendLine("    \"\"\"Create database tables if they don't exist.\"\"\"");
-        sb.AppendLine("    with conn.cursor() as cur:");
-        sb.AppendLine("        cur.execute('''");
-        sb.AppendLine("            CREATE TABLE IF NOT EXISTS trades (");
-        sb.AppendLine("                id SERIAL PRIMARY KEY,");
-        sb.AppendLine("                timestamp TIMESTAMPTZ NOT NULL,");
-        sb.AppendLine("                symbol VARCHAR(20) NOT NULL,");
-        sb.AppendLine("                price DECIMAL(18, 8) NOT NULL,");
-        sb.AppendLine("                size BIGINT NOT NULL,");
-        sb.AppendLine("                side VARCHAR(10),");
-        sb.AppendLine("                exchange VARCHAR(20),");
-        sb.AppendLine("                sequence_number BIGINT");
-        sb.AppendLine("            );");
-        sb.AppendLine("            CREATE INDEX IF NOT EXISTS idx_trades_symbol_time ON trades(symbol, timestamp);");
-        sb.AppendLine("            ");
-        sb.AppendLine("            CREATE TABLE IF NOT EXISTS quotes (");
-        sb.AppendLine("                id SERIAL PRIMARY KEY,");
-        sb.AppendLine("                timestamp TIMESTAMPTZ NOT NULL,");
-        sb.AppendLine("                symbol VARCHAR(20) NOT NULL,");
-        sb.AppendLine("                bid_price DECIMAL(18, 8),");
-        sb.AppendLine("                bid_size BIGINT,");
-        sb.AppendLine("                ask_price DECIMAL(18, 8),");
-        sb.AppendLine("                ask_size BIGINT");
-        sb.AppendLine("            );");
-        sb.AppendLine("            CREATE INDEX IF NOT EXISTS idx_quotes_symbol_time ON quotes(symbol, timestamp);");
-        sb.AppendLine("        ''')");
-        sb.AppendLine("        conn.commit()");
-        sb.AppendLine();
-        sb.AppendLine();
-        sb.AppendLine("def import_trades(conn, df: pd.DataFrame) -> int:");
-        sb.AppendLine("    \"\"\"Import trades DataFrame into database.\"\"\"");
-        sb.AppendLine("    if df.empty:");
-        sb.AppendLine("        return 0");
-        sb.AppendLine("    ");
-        sb.AppendLine("    columns = ['timestamp', 'symbol', 'price', 'size', 'side', 'exchange', 'sequence_number']");
-        sb.AppendLine("    records = []");
-        sb.AppendLine("    for _, row in df.iterrows():");
-        sb.AppendLine("        records.append((");
-        sb.AppendLine("            row.get('Timestamp') or row.get('timestamp'),");
-        sb.AppendLine("            row.get('Symbol') or row.get('symbol'),");
-        sb.AppendLine("            row.get('Price') or row.get('price'),");
-        sb.AppendLine("            row.get('Size') or row.get('size'),");
-        sb.AppendLine("            row.get('Side') or row.get('side'),");
-        sb.AppendLine("            row.get('Exchange') or row.get('exchange'),");
-        sb.AppendLine("            row.get('SequenceNumber') or row.get('sequence_number')");
-        sb.AppendLine("        ))");
-        sb.AppendLine("    ");
-        sb.AppendLine("    with conn.cursor() as cur:");
-        sb.AppendLine("        execute_values(cur, '''");
-        sb.AppendLine("            INSERT INTO trades (timestamp, symbol, price, size, side, exchange, sequence_number)");
-        sb.AppendLine("            VALUES %s");
-        sb.AppendLine("        ''', records)");
-        sb.AppendLine("        conn.commit()");
-        sb.AppendLine("    ");
-        sb.AppendLine("    return len(records)");
-        sb.AppendLine();
-        sb.AppendLine();
-        sb.AppendLine("def import_package():");
-        sb.AppendLine("    \"\"\"Import all data from the package into the database.\"\"\"");
-        sb.AppendLine("    # Load manifest");
-        sb.AppendLine("    with open(PACKAGE_DIR / 'manifest.json') as f:");
-        sb.AppendLine("        manifest = json.load(f)");
-        sb.AppendLine("    ");
-        sb.AppendLine("    print(f\"Importing package: {manifest['name']}\")");
-        sb.AppendLine("    print(f\"Files: {manifest['totalFiles']}, Events: {manifest['totalEvents']:,}\")");
-        sb.AppendLine("    ");
-        sb.AppendLine("    conn = get_connection()");
-        sb.AppendLine("    create_tables(conn)");
-        sb.AppendLine("    ");
-        sb.AppendLine("    total_imported = 0");
-        sb.AppendLine("    for file_entry in manifest['files']:");
-        sb.AppendLine("        file_path = PACKAGE_DIR / file_entry['path']");
-        sb.AppendLine("        if not file_path.exists():");
-        sb.AppendLine("            continue");
-        sb.AppendLine("        ");
-        sb.AppendLine("        event_type = file_entry.get('eventType', '').lower()");
-        sb.AppendLine("        df = pd.read_json(file_path, lines=True)");
-        sb.AppendLine("        ");
-        sb.AppendLine("        if event_type == 'trade':");
-        sb.AppendLine("            count = import_trades(conn, df)");
-        sb.AppendLine("            total_imported += count");
-        sb.AppendLine("            print(f\"  Imported {count:,} trades from {file_entry['path']}\")");
-        sb.AppendLine("    ");
-        sb.AppendLine("    conn.close()");
-        sb.AppendLine("    print(f\"\\nTotal records imported: {total_imported:,}\")");
-        sb.AppendLine();
-        sb.AppendLine();
-        sb.AppendLine("if __name__ == '__main__':");
-        sb.AppendLine("    import_package()");
+    // Bind the original JSON before any client-side numeric conversion.
+    private static string GeneratePythonImport(PackageManifest manifest) => $$""""
+        #!/usr/bin/env python3
+        import gzip
+        import json
+        import os
+        from pathlib import Path
 
-        return sb.ToString();
-    }
+        import psycopg2
+        from psycopg2.extras import execute_values
 
-    private string GenerateRImport(PackageManifest manifest)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("# Database Import Script for " + manifest.Name);
-        sb.AppendLine("# Package ID: " + manifest.PackageId);
-        sb.AppendLine("# Generated: " + DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss") + " UTC");
-        sb.AppendLine("#");
-        sb.AppendLine("# This script imports market data from the package into a PostgreSQL database.");
-        sb.AppendLine("# Requires: DBI, RPostgres, jsonlite, dplyr");
-        sb.AppendLine();
-        sb.AppendLine("library(DBI)");
-        sb.AppendLine("library(RPostgres)");
-        sb.AppendLine("library(jsonlite)");
-        sb.AppendLine("library(dplyr)");
-        sb.AppendLine();
-        sb.AppendLine("# Database connection settings (override via environment variables)");
-        sb.AppendLine("DB_HOST <- Sys.getenv('DB_HOST', 'localhost')");
-        sb.AppendLine("DB_PORT <- as.integer(Sys.getenv('DB_PORT', '5432'))");
-        sb.AppendLine("DB_NAME <- Sys.getenv('DB_NAME', 'marketdata')");
-        sb.AppendLine("DB_USER <- Sys.getenv('DB_USER', 'postgres')");
-        sb.AppendLine("DB_PASSWORD <- Sys.getenv('DB_PASSWORD', '')");
-        sb.AppendLine();
-        sb.AppendLine("# Get package directory");
-        sb.AppendLine("get_package_dir <- function() {");
-        sb.AppendLine("  dirname(dirname(rstudioapi::getActiveDocumentContext()$path))");
-        sb.AppendLine("}");
-        sb.AppendLine();
-        sb.AppendLine("# Create database connection");
-        sb.AppendLine("get_connection <- function() {");
-        sb.AppendLine("  dbConnect(");
-        sb.AppendLine("    Postgres(),");
-        sb.AppendLine("    host = DB_HOST,");
-        sb.AppendLine("    port = DB_PORT,");
-        sb.AppendLine("    dbname = DB_NAME,");
-        sb.AppendLine("    user = DB_USER,");
-        sb.AppendLine("    password = DB_PASSWORD");
-        sb.AppendLine("  )");
-        sb.AppendLine("}");
-        sb.AppendLine();
-        sb.AppendLine("# Create tables");
-        sb.AppendLine("create_tables <- function(conn) {");
-        sb.AppendLine("  dbExecute(conn, \"");
-        sb.AppendLine("    CREATE TABLE IF NOT EXISTS trades (");
-        sb.AppendLine("      id SERIAL PRIMARY KEY,");
-        sb.AppendLine("      timestamp TIMESTAMPTZ NOT NULL,");
-        sb.AppendLine("      symbol VARCHAR(20) NOT NULL,");
-        sb.AppendLine("      price DECIMAL(18, 8) NOT NULL,");
-        sb.AppendLine("      size BIGINT NOT NULL,");
-        sb.AppendLine("      side VARCHAR(10),");
-        sb.AppendLine("      exchange VARCHAR(20),");
-        sb.AppendLine("      sequence_number BIGINT");
-        sb.AppendLine("    );\")");
-        sb.AppendLine("  dbExecute(conn, \"CREATE INDEX IF NOT EXISTS idx_trades_symbol_time ON trades(symbol, timestamp);\")");
-        sb.AppendLine("}");
-        sb.AppendLine();
-        sb.AppendLine("# Import trades");
-        sb.AppendLine("import_trades <- function(conn, df) {");
-        sb.AppendLine("  if (nrow(df) == 0) return(0)");
-        sb.AppendLine("  ");
-        sb.AppendLine("  # Normalize column names");
-        sb.AppendLine("  names(df) <- tolower(names(df))");
-        sb.AppendLine("  ");
-        sb.AppendLine("  # Select and rename columns");
-        sb.AppendLine("  trades_df <- df %>%");
-        sb.AppendLine("    select(");
-        sb.AppendLine("      timestamp = any_of(c('timestamp', 'Timestamp')),");
-        sb.AppendLine("      symbol = any_of(c('symbol', 'Symbol')),");
-        sb.AppendLine("      price = any_of(c('price', 'Price')),");
-        sb.AppendLine("      size = any_of(c('size', 'Size')),");
-        sb.AppendLine("      side = any_of(c('side', 'Side')),");
-        sb.AppendLine("      exchange = any_of(c('exchange', 'Exchange')),");
-        sb.AppendLine("      sequence_number = any_of(c('sequencenumber', 'sequence_number'))");
-        sb.AppendLine("    )");
-        sb.AppendLine("  ");
-        sb.AppendLine("  dbWriteTable(conn, 'trades', trades_df, append = TRUE, row.names = FALSE)");
-        sb.AppendLine("  nrow(trades_df)");
-        sb.AppendLine("}");
-        sb.AppendLine();
-        sb.AppendLine("# Main import function");
-        sb.AppendLine("import_package <- function() {");
-        sb.AppendLine("  package_dir <- get_package_dir()");
-        sb.AppendLine("  manifest <- fromJSON(file.path(package_dir, 'manifest.json'))");
-        sb.AppendLine("  ");
-        sb.AppendLine("  cat(sprintf('Importing package: %s\\n', manifest$name))");
-        sb.AppendLine("  cat(sprintf('Files: %d, Events: %s\\n', manifest$totalFiles, format(manifest$totalEvents, big.mark = ',')))");
-        sb.AppendLine("  ");
-        sb.AppendLine("  conn <- get_connection()");
-        sb.AppendLine("  create_tables(conn)");
-        sb.AppendLine("  ");
-        sb.AppendLine("  total_imported <- 0");
-        sb.AppendLine("  for (i in seq_len(nrow(manifest$files))) {");
-        sb.AppendLine("    file_entry <- manifest$files[i, ]");
-        sb.AppendLine("    file_path <- file.path(package_dir, file_entry$path)");
-        sb.AppendLine("    ");
-        sb.AppendLine("    if (!file.exists(file_path)) next");
-        sb.AppendLine("    ");
-        sb.AppendLine("    event_type <- tolower(file_entry$eventType)");
-        sb.AppendLine("    df <- stream_in(file(file_path), verbose = FALSE)");
-        sb.AppendLine("    ");
-        sb.AppendLine("    if (event_type == 'trade') {");
-        sb.AppendLine("      count <- import_trades(conn, df)");
-        sb.AppendLine("      total_imported <- total_imported + count");
-        sb.AppendLine("      cat(sprintf('  Imported %s trades from %s\\n', format(count, big.mark = ','), file_entry$path))");
-        sb.AppendLine("    }");
-        sb.AppendLine("  }");
-        sb.AppendLine("  ");
-        sb.AppendLine("  dbDisconnect(conn)");
-        sb.AppendLine("  cat(sprintf('\\nTotal records imported: %s\\n', format(total_imported, big.mark = ',')))");
-        sb.AppendLine("}");
-        sb.AppendLine();
-        sb.AppendLine("# Run import");
-        sb.AppendLine("import_package()");
+        DDL = """{{Export.AnalysisExportService.ObservationDdl}}"""
+        ROOT = Path(__file__).resolve().parent.parent
+        INSERT = """
+        INSERT INTO meridian_observation_v2
+        SELECT encode(sha256(convert_to(line, 'UTF8')), 'hex'), line
+        FROM (VALUES %s) AS src(line) ON CONFLICT DO NOTHING
+        """
 
-        return sb.ToString();
-    }
+        def observations(files):
+            for entry in files:
+                path = (ROOT / entry['path']).resolve()
+                if ROOT / 'data' not in path.parents:
+                    raise ValueError('Invalid data path')
+                if not path.name.endswith(('.jsonl', '.jsonl.gz')):
+                    raise ValueError('Observation import requires JSONL or gzip JSONL')
+                opener = gzip.open if path.suffix == '.gz' else open
+                with opener(path, 'rt', encoding='utf-8-sig') as stream:
+                    for line in stream:
+                        if line.strip():
+                            yield (line.rstrip('\r\n'),)
+
+        def import_package():
+            files = json.loads((ROOT / 'manifest.json').read_text(encoding='utf-8-sig'))['files']
+            conn = psycopg2.connect(host=os.getenv('DB_HOST', 'localhost'), port=os.getenv('DB_PORT', '5432'),
+                                    dbname=os.getenv('DB_NAME', 'marketdata'), user=os.getenv('DB_USER', 'postgres'),
+                                    password=os.getenv('DB_PASSWORD', ''))
+            try:
+                with conn, conn.cursor() as cursor:
+                    cursor.execute(DDL)
+                    execute_values(cursor, INSERT, observations(files), page_size=500)
+            finally:
+                conn.close()
+
+        if __name__ == '__main__':
+            import_package()
+        """";
+
+    private static string GenerateRImport(PackageManifest manifest) => $$"""
+        # Run with Rscript from the extracted package directory.
+        library(DBI)
+        library(RPostgres)
+        library(jsonlite)
+
+        import_package <- function(root = getwd()) {
+          files <- fromJSON(file.path(root, 'manifest.json'))$files
+          conn <- dbConnect(Postgres(), host=Sys.getenv('DB_HOST', 'localhost'),
+            port=as.integer(Sys.getenv('DB_PORT', '5432')), dbname=Sys.getenv('DB_NAME', 'marketdata'),
+            user=Sys.getenv('DB_USER', 'postgres'), password=Sys.getenv('DB_PASSWORD', ''))
+          on.exit(dbDisconnect(conn))
+          dbWithTransaction(conn, {
+            ddl <- "{{Export.AnalysisExportService.ObservationDdl.Replace("\n", "\\n", StringComparison.Ordinal)}}"
+            for (statement in strsplit(ddl, ';', fixed=TRUE)[[1]]) dbExecute(conn, statement)
+            for (path in files$path) {
+              file <- normalizePath(file.path(root, path), mustWork=TRUE)
+              stopifnot(startsWith(file, paste0(normalizePath(file.path(root, 'data')), .Platform$file.sep)))
+              stopifnot(endsWith(file, '.jsonl') || endsWith(file, '.jsonl.gz'))
+              stream <- if (endsWith(file, '.gz')) gzfile(file, 'rt') else base::file(file, 'rt')
+              tryCatch(repeat {
+                lines <- readLines(stream, n=500, warn=FALSE)
+                if (length(lines) == 0) break
+                for (line in lines[nzchar(trimws(lines))]) {
+                  dbExecute(conn, "INSERT INTO meridian_observation_v2
+                    VALUES (encode(sha256(convert_to($1::text, 'UTF8')), 'hex'), $1::text)
+                    ON CONFLICT DO NOTHING", params=list(line))
+                }
+              }, finally=close(stream))
+            }
+          })
+        }
+        import_package()
+        """;
 
     private string GenerateSparkImport(PackageManifest manifest)
     {
@@ -275,7 +105,7 @@ public sealed partial class PortableDataPackager
         sb.AppendLine();
         sb.AppendLine("import json");
         sb.AppendLine("from pathlib import Path");
-        sb.AppendLine("from pyspark.sql import SparkSession");
+        sb.AppendLine("from pyspark.sql import SparkSession, functions as F");
         sb.AppendLine("from pyspark.sql.types import (");
         sb.AppendLine("    StructType, StructField, StringType, DecimalType, LongType, TimestampType");
         sb.AppendLine(")");
@@ -288,7 +118,8 @@ public sealed partial class PortableDataPackager
         sb.AppendLine("    StructField('Timestamp', TimestampType(), False),");
         sb.AppendLine("    StructField('Symbol', StringType(), False),");
         sb.AppendLine("    StructField('Price', DecimalType(18, 8), False),");
-        sb.AppendLine("    StructField('Size', LongType(), False),");
+        sb.AppendLine("    StructField('Size', DecimalType(26, 6), False),");
+        sb.AppendLine("    StructField('ExactSize', DecimalType(26, 6), True),");
         sb.AppendLine("    StructField('Side', StringType(), True),");
         sb.AppendLine("    StructField('Exchange', StringType(), True),");
         sb.AppendLine("    StructField('SequenceNumber', LongType(), True)");
@@ -314,7 +145,7 @@ public sealed partial class PortableDataPackager
         sb.AppendLine();
         sb.AppendLine("def load_manifest():");
         sb.AppendLine("    \"\"\"Load the package manifest.\"\"\"");
-        sb.AppendLine("    with open(PACKAGE_DIR / 'manifest.json') as f:");
+        sb.AppendLine("    with open(PACKAGE_DIR / 'manifest.json', encoding='utf-8-sig') as f:");
         sb.AppendLine("        return json.load(f)");
         sb.AppendLine();
         sb.AppendLine();
@@ -330,7 +161,21 @@ public sealed partial class PortableDataPackager
         sb.AppendLine("    if not trade_files:");
         sb.AppendLine("        return spark.createDataFrame([], TRADE_SCHEMA)");
         sb.AppendLine("    ");
-        sb.AppendLine("    return spark.read.json(trade_files, schema=TRADE_SCHEMA)");
+        sb.AppendLine("""
+                lines = spark.read.text(trade_files)
+                def field(name):
+                    native = name[0].lower() + name[1:]
+                    return F.coalesce(*[F.get_json_object('value', '$.' + prefix + key)
+                                        for prefix in ['payload.', 'Payload.', ''] for key in [native, name]])
+                return lines.select(
+                    field('Timestamp').cast('timestamp').alias('Timestamp'), field('Symbol').alias('Symbol'),
+                    field('Price').cast('decimal(18,8)').alias('Price'),
+                    F.coalesce(field('ExactSize'), field('Size')).cast('decimal(26,6)').alias('Size'),
+                    field('ExactSize').cast('decimal(26,6)').alias('ExactSize'),
+                    F.coalesce(field('Side'), field('Aggressor')).alias('Side'),
+                    F.coalesce(field('Exchange'), field('Venue')).alias('Exchange'),
+                    field('SequenceNumber').cast('long').alias('SequenceNumber'))
+            """);
         sb.AppendLine();
         sb.AppendLine();
         sb.AppendLine("def load_quotes(spark: SparkSession):");

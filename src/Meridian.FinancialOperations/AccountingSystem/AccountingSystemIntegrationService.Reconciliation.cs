@@ -69,6 +69,8 @@ public sealed partial class AccountingSystemIntegrationService
                     : BuildDetail(status, variance),
                 external?.EvidenceRef)
             {
+                ExternalCurrency = string.IsNullOrWhiteSpace(external?.Currency) ? null : external.Currency,
+                MeridianCurrency = meridian?.SourceCurrency,
                 PeriodDebit = latest.Summary.TrialBalanceBasis is null ? null : meridian?.PeriodDebit ?? 0m,
                 PeriodCredit = latest.Summary.TrialBalanceBasis is null ? null : meridian?.PeriodCredit ?? 0m,
                 ExternalEvidenceReferences = rowExternalEvidenceReferences,
@@ -105,6 +107,8 @@ public sealed partial class AccountingSystemIntegrationService
             latest.Summary.LedgerBookId,
             latest.Summary.ContentHash)
         {
+            AppliedMappingProfileId = accountKeys.Count == 0 ? null : mappingProfile?.Profile.ProfileId,
+            MappedAccountCount = accountKeys.Count,
             EvidencePackages = BuildEvidencePackages(
                 latest,
                 externalEvidenceReferences,
@@ -126,12 +130,19 @@ public sealed partial class AccountingSystemIntegrationService
         AccountingSystemImportDetailDto import, ScopedExternalGlMappingProfile? mapping)
     {
         var keys = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (import.Summary.TrialBalanceBasis is null || mapping is null ||
+        // A trial-balance file states its own scope, so a certified mapping applies to period activity
+        // as well as to cumulative balances. Connectors without a retained basis keep matching by code.
+        var isFile = IsTrialBalanceFile(import);
+        if ((import.Summary.TrialBalanceBasis is null && !isFile) || mapping is null ||
             mapping.Profile.CertificationState != AccountingCertificationStateDto.Certified || !MappingMatchesImport(import, mapping))
             return keys;
         var externalIds = import.ChartAccounts.Select(account => account.ExternalAccountId).ToHashSet(StringComparer.Ordinal);
         foreach (var (meridianAccount, externalId) in mapping.Profile.AccountMappings)
         {
+            // A file lists only the accounts with a balance, so a mapped account can be absent from one
+            // period. Its Meridian balance, if any, is still reported as missing from the external side.
+            if (isFile && !externalIds.Contains(externalId))
+                continue;
             if (!externalIds.Contains(externalId) || !keys.TryAdd(externalId, meridianAccount))
                 throw new InvalidOperationException("Live GL reconciliation requires unambiguous one-to-one mappings to imported external account identities.");
         }
@@ -140,6 +151,9 @@ public sealed partial class AccountingSystemIntegrationService
             throw new InvalidOperationException("Live GL reconciliation account mappings collide with imported account codes.");
         return keys;
     }
+
+    private static bool IsTrialBalanceFile(AccountingSystemImportDetailDto import)
+        => string.Equals(import.Summary.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase);
 
     private async Task<Dictionary<string, MeridianAccountTotal>> LoadMeridianTotalsAsync(
         AccountingSystemImportSummaryDto summary,
@@ -162,7 +176,10 @@ public sealed partial class AccountingSystemIntegrationService
         MeridianAccountTotal Total(string code)
         {
             if (!totals.TryGetValue(code, out var total))
-                totals[code] = total = new MeridianAccountTotal(code, currency);
+                totals[code] = total = new MeridianAccountTotal(code, currency)
+                {
+                    SourceCurrency = string.IsNullOrWhiteSpace(book?.BaseCurrency) ? null : book.BaseCurrency
+                };
             return total;
         }
         foreach (var period in periods.Where(period => period.StartDate <= summary.PeriodEnd &&

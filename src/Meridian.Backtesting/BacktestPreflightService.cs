@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Meridian.Backtesting.Engine;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
@@ -24,13 +25,34 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
     };
 
     private readonly ISecurityValidationGateService? _securityValidationGate;
+    private readonly BacktestInstrumentSupportService? _instrumentSupport;
 
-    public BacktestPreflightService(ISecurityValidationGateService? securityValidationGate = null)
+    public BacktestPreflightService(
+        ISecurityValidationGateService? securityValidationGate = null,
+        BacktestInstrumentSupportService? instrumentSupport = null)
     {
         _securityValidationGate = securityValidationGate;
+        _instrumentSupport = instrumentSupport;
     }
 
-    public async Task<BacktestPreflightReportV2Dto> RunAsync(BacktestPreflightRequestDto request, CancellationToken ct = default)
+    public Task<BacktestPreflightReportV2Dto> RunAsync(BacktestPreflightRequestDto request, CancellationToken ct = default)
+        => RunStudyAsync(request, null, ct);
+
+    internal static Task<BacktestPreflightReportV2Dto> RunHostedAsync(
+        IBacktestPreflightService service, BacktestRequest request, StudyReplayInputs? inputs, CancellationToken ct)
+    {
+        var preflight = new BacktestPreflightRequestDto(request.From, request.To, request.DataRoot,
+            request.Symbols, request.DefaultExecutionModel.ToString())
+        {
+            RequireTermsRecordedByEnd = request.RequireTermsRecordedByEnd
+        };
+        return service is BacktestPreflightService hosted && inputs is not null && request.ResearchWorkingSetId is null
+            ? hosted.RunStudyAsync(preflight, inputs, ct)
+            : service.RunAsync(preflight, ct);
+    }
+
+    internal async Task<BacktestPreflightReportV2Dto> RunStudyAsync(
+        BacktestPreflightRequestDto request, StudyReplayInputs? inputs, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -43,9 +65,25 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
             ValidateSymbols(request.Symbols),
         };
 
-        if (Directory.Exists(request.DataRoot))
+        var normalizedSymbols = (request.Symbols ?? [])
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (Directory.Exists(request.DataRoot) && normalizedSymbols.Length > 0)
         {
-            checks.AddRange(ValidateReplayCoverage(request));
+            Dictionary<(string Symbol, DateOnly Month), HashSet<string>> Discover() =>
+                IndexReplayData(request.DataRoot, normalizedSymbols, request.From, request.To, ct);
+            // Order-book coverage is a blocking check on live L2 files, which a daily study does not hold.
+            var requireLiveBook = string.Equals(request.RequiredExecutionModel, "OrderBook", StringComparison.OrdinalIgnoreCase);
+            var index = inputs is null || requireLiveBook ? Discover() : await inputs.CoverageAsync(
+                Path.GetFullPath(request.DataRoot), request.From, request.To, normalizedSymbols, Discover, ct).ConfigureAwait(false);
+            checks.AddRange(ValidateReplayCoverage(request, normalizedSymbols, index));
+        }
+
+        if (_instrumentSupport is { IsSecurityMasterAvailable: true } && NormalizeSymbols(request.Symbols) is { Length: > 0 } symbols)
+        {
+            checks.Add(await ValidateInstrumentSupportAsync(_instrumentSupport, symbols, request, ct).ConfigureAwait(false));
         }
 
         if (_securityValidationGate is not null)
@@ -70,6 +108,68 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
             TotalDurationMs: sw.ElapsedMilliseconds,
             CheckedAt: DateTimeOffset.UtcNow,
             SummaryMessage: summary);
+    }
+
+    /// <summary>
+    /// Refuses, before any data is read, every requested symbol the engine cannot price. The engine
+    /// refuses the same instruments itself, but only one at a time and after the universe is loaded.
+    /// </summary>
+    private static async Task<BacktestPreflightCheckResultDto> ValidateInstrumentSupportAsync(
+        BacktestInstrumentSupportService support, string[] symbols, BacktestPreflightRequestDto request, CancellationToken ct)
+    {
+        const string name = "Instrument Support";
+        // The same instant the engine resolves a run's securities at.
+        var asOf = AppliedOn.StartOf(request.To).Instant;
+        var window = request.From > request.To
+            ? null // the date-range check already fails this run
+            : new ReplaySupportWindow(AppliedOn.StartOf(request.From).Instant,
+                new DateTimeOffset(request.To, TimeOnly.MaxValue, TimeSpan.Zero), request.RequireTermsRecordedByEnd);
+        var assessed = await support.AssessAsync(symbols, asOf, ct, window).ConfigureAwait(false);
+        var details = new Dictionary<string, string>();
+        void Detail(string key, IEnumerable<BacktestSymbolSupportDto> rows)
+        {
+            if (string.Join(",", rows.Select(static row => row.Symbol)) is { Length: > 0 } joined)
+                details[key] = joined;
+        }
+
+        var refused = assessed
+            .Where(static row => row.Paths.For(BacktestPaths.NativeReplay).State == BacktestSupportState.Unsupported)
+            .ToArray();
+        var unread = assessed.Where(static row => row.Resolution == BacktestSymbolResolution.Unavailable).ToArray();
+        Detail("unsupportedSymbols", refused);
+        Detail("uncheckedSymbols", unread);
+        Detail("termsRecordedLaterSymbols", assessed.Where(static row => row.TermsRecordedLater is not null));
+        Detail("assumedShareSymbols", assessed.Where(static row => row.Resolution == BacktestSymbolResolution.NotFound));
+
+        if (refused.Length > 0)
+        {
+            return new BacktestPreflightCheckResultDto(
+                name,
+                BacktestPreflightCheckStatusDto.Failed,
+                "The backtest engine cannot price " + string.Join(" ", refused.Select(static row =>
+                    $"'{row.Symbol}'{(row.AssetClass is { } assetClass ? $" ({assetClass})" : "")}: {row.Paths.For(BacktestPaths.NativeReplay).Reason}")),
+                "Remove these symbols from the run, or correct their asset class, dates and terms in the Security Master if they are recorded wrongly.",
+                details);
+        }
+
+        if (unread.Length > 0)
+        {
+            return new BacktestPreflightCheckResultDto(
+                name,
+                BacktestPreflightCheckStatusDto.Warning,
+                $"The Security Master could not be read for {unread.Length} symbol(s), so whether the engine can price them was not checked.",
+                "Check the Security Master, then run again.",
+                details);
+        }
+
+        return new BacktestPreflightCheckResultDto(
+            name,
+            BacktestPreflightCheckStatusDto.Passed,
+            "The engine can price every requested symbol."
+                + (details.ContainsKey("assumedShareSymbols") ? " Symbols without a known security for the period are replayed as plain shares." : "")
+                + (details.ContainsKey("termsRecordedLaterSymbols")
+                    ? " Some terms were recorded after the period; the run uses those that applied then as known now, or else the earliest recorded." : ""),
+            Details: details.Count == 0 ? null : details);
     }
 
     private async Task<BacktestPreflightCheckResultDto> ValidateSecurityMasterAsync(
@@ -153,21 +253,11 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
             Message: "Requested strategy input symbols passed Security Master validation.");
     }
 
-    private static IEnumerable<BacktestPreflightCheckResultDto> ValidateReplayCoverage(BacktestPreflightRequestDto request)
+    private static IEnumerable<BacktestPreflightCheckResultDto> ValidateReplayCoverage(
+        BacktestPreflightRequestDto request, string[] normalizedSymbols,
+        Dictionary<(string Symbol, DateOnly Month), HashSet<string>> bySymbolMonth)
     {
-        var normalizedSymbols = (request.Symbols ?? [])
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .Select(s => s.Trim().ToUpperInvariant())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (normalizedSymbols.Length == 0)
-        {
-            yield break;
-        }
-
         var requiredTypes = ResolveRequiredTypes(request.RequiredReplayDataTypes, request.RequiredExecutionModel);
-        var bySymbolMonth = IndexReplayData(request.DataRoot, normalizedSymbols, request.From, request.To);
-
         var gaps = new List<string>();
         var orderBookMissing = new List<string>();
         foreach (var symbol in normalizedSymbols)
@@ -236,13 +326,14 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
         }
     }
 
-    private static Dictionary<(string Symbol, DateOnly Month), HashSet<string>> IndexReplayData(string dataRoot, IReadOnlyList<string> symbols, DateOnly from, DateOnly to)
+    private static Dictionary<(string Symbol, DateOnly Month), HashSet<string>> IndexReplayData(string dataRoot, IReadOnlyList<string> symbols, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var symbolSet = new HashSet<string>(symbols, StringComparer.OrdinalIgnoreCase);
         var dict = new Dictionary<(string Symbol, DateOnly Month), HashSet<string>>();
 
         foreach (var file in Directory.EnumerateFiles(dataRoot, "*.jsonl*", SearchOption.AllDirectories))
         {
+            ct.ThrowIfCancellationRequested();
             if (!TryParseReplayFile(file, dataRoot, symbolSet, out var symbol, out var type, out var date))
                 continue;
 

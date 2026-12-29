@@ -1,5 +1,5 @@
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
@@ -19,7 +19,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
     private sealed record ApprovalDecision(int ProtocolVersion, string Decision, Guid JournalEntryId,
         string ApprovalId, string Actor, DateTimeOffset ApprovedAtUtc, string? TenantId, string? CompanyId,
         string FundProfileId, Guid LedgerBookId, Guid PeriodId, AccountingBasisKindDto AccountingBasis,
-        Guid EventId, long EventVersion, string CandidateFingerprint, string SubjectId, string? Notes);
+        Guid EventId, long EventVersion, string CandidateFingerprint, string SubjectId, string? Notes,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CandidateResultFingerprint = null);
 
     private static bool HasPendingAssetPost(ManualJournalEntryDraftDto draft)
         => draft.AssetAccountingPostIntent is not null && draft.AssetAccountingPostingResult is null;
@@ -43,6 +44,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
             AssetAccountingEventSpineValidator.CanonicalPayloadFingerprint(current.Scope) !=
                 AssetAccountingEventSpineValidator.CanonicalPayloadFingerprint(source.Scope))
             throw new InvalidOperationException("The retained asset candidate no longer matches the reviewed draft.");
+        if (draft.AssetAccountingDraft.Candidate.ResolvedAccounts is not { Count: > 0 })
+            throw new InvalidOperationException("This asset draft predates resolved ledger account evidence. Prepare a new governed candidate for review.");
         var period = _journalStore is null ? null : await _journalStore.GetPeriodAsync(source.Scope.PeriodId, ct).ConfigureAwait(false);
         if (period is null || period.LedgerBookId != source.Scope.LedgerBookId || period.Status != "Open" ||
             period.Version != source.DraftedCandidate!.ExpectedPeriodVersion)
@@ -66,9 +69,10 @@ public sealed partial class ManualJournalEntryWorkbenchService
         var subject = AssetAccountingEvidenceSubjects.PostingApprovalSubjectId(source.EventId, source.EventVersion,
             draft.FundProfileId, source.Scope.LedgerBookId, source.Scope.PeriodId, draft.AccountingBasis,
             approvalId, fingerprint, draft.TenantId, draft.CompanyId);
-        var decision = new ApprovalDecision(1, "Approve", draft.JournalEntryId, approvalId, request.Actor,
+        var decision = new ApprovalDecision(2, "Approve", draft.JournalEntryId, approvalId, request.Actor,
             now, draft.TenantId, draft.CompanyId, draft.FundProfileId, source.Scope.LedgerBookId,
-            source.Scope.PeriodId, draft.AccountingBasis, source.EventId, source.EventVersion, fingerprint, subject, request.Notes);
+            source.Scope.PeriodId, draft.AccountingBasis, source.EventId, source.EventVersion, fingerprint, subject, request.Notes,
+            source.DraftedCandidateResultFingerprint);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(decision, AssetReceiptJson);
         if (bytes.Length > MaxAssetApprovalReceiptBytes)
             throw new InvalidOperationException("The approval command receipt exceeds the supported size.");
@@ -84,7 +88,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
             }).ConfigureAwait(false);
     }
 
-    private static byte[] ValidateAssetApprovalReceipt(ManualJournalEntryDraftDto draft)
+    internal static byte[] ValidateAssetApprovalReceipt(ManualJournalEntryDraftDto draft)
     {
         EnsureAssetAccountingDraftMatchesSource(draft);
         var receipt = draft.AssetAccountingApproval ?? throw new InvalidOperationException("The asset draft has no authenticated approval receipt.");
@@ -112,7 +116,17 @@ public sealed partial class ManualJournalEntryWorkbenchService
         var expectedSubject = AssetAccountingEvidenceSubjects.PostingApprovalSubjectId(source.EventId, source.EventVersion,
             draft.FundProfileId, source.Scope.LedgerBookId, source.Scope.PeriodId, draft.AccountingBasis,
             receipt.ApprovalId, source.DraftedCandidateFingerprint!, draft.TenantId, draft.CompanyId);
-        if (decision.ProtocolVersion != 1 || decision.Decision != "Approve" || decision.JournalEntryId != draft.JournalEntryId ||
+        // V1 omitted the result hash. Preserve its canonical bytes for a retained posting command
+        // that may already have committed, including recovery of a completed workbench mirror.
+        var matchesResult = decision.ProtocolVersion switch
+        {
+            2 => draft.AssetAccountingDraft.Candidate.ResolvedAccounts is { Count: > 0 } &&
+                 decision.CandidateResultFingerprint == source.DraftedCandidateResultFingerprint,
+            1 => draft.AssetAccountingPostIntent is not null && draft.AssetAccountingDraft.Candidate.ResolvedAccounts is null &&
+                 decision.CandidateResultFingerprint is null,
+            _ => false
+        };
+        if (!matchesResult || decision.Decision != "Approve" || decision.JournalEntryId != draft.JournalEntryId ||
             decision.ApprovalId != receipt.ApprovalId || receipt.ApprovalId != draft.ApprovalId ||
             decision.Actor != receipt.Approver || receipt.Approver != draft.ApprovedBy ||
             string.Equals(receipt.Approver, draft.PreparedBy, StringComparison.OrdinalIgnoreCase) ||

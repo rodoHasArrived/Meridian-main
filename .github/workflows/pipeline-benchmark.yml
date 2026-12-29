@@ -4,6 +4,7 @@ name: Pipeline Budget Benchmark
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - '.github/workflows/pipeline-benchmark.yml'
@@ -15,38 +16,35 @@ on:
       - 'tests/scripts/test_benchmark_pipeline.py'
       - 'src/Meridian.Application/Pipeline/**'
       - 'src/Meridian.Storage/Archival/**'
+      - 'src/Meridian.Storage/Sinks/**'
+      - 'src/Meridian.Storage/Policies/**'
+      - 'src/Meridian.Storage/StorageProfiles.cs'
       - 'src/Meridian.Core/Serialization/**'
       - 'src/Meridian.Contracts/**'
       - 'src/Meridian.Domain/**'
       - 'Directory.*.props'
       - 'global.json'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/pipeline-benchmark.yml'
-      - 'benchmarks/**'
-      - 'build/config/testing/pipeline-benchmark-profile.json'
-      - 'build/scripts/ci/benchmark-pipeline.py'
-      - 'build/scripts/validate_budget.py'
-      - 'src/Meridian.Application/Pipeline/**'
-      - 'src/Meridian.Storage/Archival/**'
-      - 'src/Meridian.Core/Serialization/**'
-      - 'src/Meridian.Contracts/**'
-      - 'src/Meridian.Domain/**'
-      - 'Directory.*.props'
-      - 'global.json'
+  # Main is validated nightly rather than on every merge: a burst of merges otherwise
+  # starts and cancels this workflow on each push, holding shared runners for no result.
+  schedule:
+    - cron: "29 4 * * *"
 
 permissions:
   contents: read
 
+# A newer push to a pull request supersedes the benchmark of its previous head, which can
+# otherwise hold a runner for the whole job on a commit nobody will merge. Nightly and
+# manual runs still run to completion.
 concurrency:
   group: pipeline-benchmark-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pipeline-budget:
+    # Draft pull requests skip this job (a draft cannot merge); marking the PR ready runs it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       CI: true
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -58,18 +56,43 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+      - name: Derive exact benchmark SDK configuration
+        id: benchmark-sdk
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+
+          # Keep the repository version as the source of truth, but retain the fixed
+          # benchmark profile: setup-dotnet v6 honors latestMinor roll-forward.
+          config = json.loads(Path('global.json').read_text(encoding='utf-8'))
+          config['sdk']['rollForward'] = 'disable'
+          destination = Path(os.environ['RUNNER_TEMP']) / 'pipeline-global.json'
+          destination.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
+              output.write(f'global-json-file={destination}\n')
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         env:
-          # global.json permits SDK roll-forward; isolate this lane from preinstalled SDKs.
+          # Isolate the exact SDK/runtime from preinstalled SDKs on the runner.
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/pipeline-dotnet
         with:
-          dotnet-version: '10.0.100'
+          global-json-file: ${{ steps.benchmark-sdk.outputs.global-json-file }}
+          skip-lts-prepass: true
       - name: Install validator test dependency
         run: python -m pip install pytest==8.4.2
       - name: Prove harness and validator failure propagation
         run: python -m pytest tests/scripts/test_benchmark_pipeline.py build/scripts/tests/test_validate_budget.py -q
       - name: Measure fixed pipeline stages and enforce existing budgets
         run: python build/scripts/ci/benchmark-pipeline.py
+      - name: Measure the durable pipeline and enforce its flush and file-growth limits
+        # The previous step built this assembly. Limits are ratios and counts, so a slower runner
+        # disk does not fail them; see benchmarks/Meridian.Benchmarks/DurablePipelineProbe.cs.
+        env:
+          DOTNET_gcServer: '1'
+        run: >-
+          dotnet benchmarks/Meridian.Benchmarks/bin/Release/net10.0/Meridian.Benchmarks.dll
+          --durable-pipeline --output artifacts/pipeline-benchmark/durable-pipeline.json
       - name: Retain commit-bound measurements and verdict, including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

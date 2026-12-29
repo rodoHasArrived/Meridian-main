@@ -40,8 +40,9 @@ public sealed record DailyPortfolioPriceMark
     {
         if (string.IsNullOrWhiteSpace(Symbol))
             throw new ArgumentException("Symbol must not be null or whitespace.", nameof(Symbol));
-        if (Quantity <= 0m)
-            throw new ArgumentOutOfRangeException(nameof(Quantity), Quantity, "Position quantity must be positive.");
+        if (Quantity < 0m || (Quantity == 0m && !PriorCarryingValue.HasValue))
+            throw new ArgumentOutOfRangeException(nameof(Quantity), Quantity,
+                "Position quantity must be positive, or zero to release the carrying value of a sold holding.");
         if (CostPrice < 0m)
             throw new ArgumentOutOfRangeException(nameof(CostPrice), CostPrice, "Cost price cannot be negative.");
         if (MarkPrice < 0m)
@@ -96,6 +97,9 @@ public sealed record DailyPortfolioPriceMark
     public string? FinancialAccountId { get; }
 
     public string? InstrumentType { get; }
+
+    /// <summary>The instrument's recorded contract size or multiplier; null when none is recorded.</summary>
+    public decimal? ContractMultiplier { get; init; }
 
     /// <summary>ASC 820 fair-value classification of the mark price.</summary>
     public FairValueLevel FairValueLevel { get; }

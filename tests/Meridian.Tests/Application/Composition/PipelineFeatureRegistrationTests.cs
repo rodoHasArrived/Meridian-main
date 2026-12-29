@@ -15,6 +15,8 @@ using Meridian.Domain.Events;
 using Meridian.Storage;
 using Meridian.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Tests.Application.Composition;
 
@@ -44,6 +46,105 @@ public sealed class PipelineFeatureRegistrationTests : IDisposable
         var outputDirectory = GetReportOutputDirectory(monitoring.ReportGenerator);
         outputDirectory.Should().Be(Path.Combine(dataRoot, "reports"));
         Directory.Exists(outputDirectory).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(typeof(EventPipeline))]
+    [InlineData(typeof(JsonlStorageSink))]
+    public async Task Register_GivesThePipelineAndJsonlSinkTheHostLogger_NotNullLogger(Type componentType)
+    {
+        // Without a logger these fall back to NullLogger, and their backpressure, flush-failure and
+        // consumer-fault lines never reach the host's log providers.
+        var root = CreateTempDirectory();
+        var configPath = WriteConfig(root, new AppConfig(DataRoot: "persistent-data"));
+        var captured = new CapturingLoggerProvider();
+
+        var services = new ServiceCollection();
+        services.AddLogging(logging => logging.AddProvider(captured));
+        services.AddSingleton(new StorageOptions { RootPath = Path.Combine(root, "persistent-data") });
+
+        var options = CompositionOptions.WebDashboard with { ConfigPath = configPath };
+        new ConfigurationFeatureRegistration().Register(services, options);
+        new PipelineFeatureRegistration().Register(services, options);
+
+        await using var provider = services.BuildServiceProvider();
+        var component = provider.GetRequiredService(componentType);
+
+        var field = componentType.GetField("_logger", BindingFlags.Instance | BindingFlags.NonPublic);
+        field.Should().NotBeNull();
+        var logger = field!.GetValue(component).Should().BeAssignableTo<ILogger>().Subject;
+        logger.GetType().IsGenericType.Should().BeTrue();
+        logger.GetType().GetGenericTypeDefinition().Should().NotBe(typeof(NullLogger<>));
+
+        logger.LogWarning("wiring probe");
+        captured.Categories.Should().Contain(componentType.FullName!);
+    }
+
+    [Fact]
+    public async Task Register_CollectorAndBackfillWorkloads_OwnSeparateDurabilityDirectories()
+    {
+        var root = CreateTempDirectory();
+        var dataRoot = Path.Combine(root, "persistent-data");
+        var configPath = WriteConfig(root, new AppConfig(DataRoot: "persistent-data"));
+
+        // State left by the shared pre-workload layout: one segment and one ledger.
+        var legacyWal = Path.Combine(dataRoot, "_wal");
+        await using (var legacy = new Meridian.Storage.Archival.WriteAheadLog(legacyWal))
+        {
+            await legacy.InitializeAsync();
+            await legacy.AppendAsync("legacy-record", "Trade");
+            await legacy.FlushAsync();
+        }
+        Directory.CreateDirectory(Path.Combine(dataRoot, "_dedup"));
+        await File.WriteAllTextAsync(Path.Combine(dataRoot, "_dedup", "dedup_ledger.jsonl"), string.Empty);
+
+        await using var collector = BuildPipelineProvider(dataRoot, CompositionOptions.Streaming with { ConfigPath = configPath });
+        await using var backfill = BuildPipelineProvider(dataRoot, CompositionOptions.BackfillOnly with { ConfigPath = configPath });
+
+        var collectorWal = collector.GetRequiredService<Meridian.Storage.Archival.WriteAheadLog>();
+        var backfillWal = backfill.GetRequiredService<Meridian.Storage.Archival.WriteAheadLog>();
+        collectorWal.WalDirectory.Should().Be(Path.Combine(dataRoot, "_wal", "collector"));
+        backfillWal.WalDirectory.Should().Be(Path.Combine(dataRoot, "_wal", "backfill"));
+
+        // Both workloads initialize against one data root at the same time.
+        await backfillWal.InitializeAsync();
+        await collectorWal.InitializeAsync();
+
+        Directory.GetFiles(legacyWal, "*.wal").Should().BeEmpty("the collector adopts legacy segments");
+        var collectorRecords = new List<string>();
+        await foreach (var record in collectorWal.GetUncommittedRecordsAsync())
+            collectorRecords.Add(record.DeserializePayload<string>()!);
+        collectorRecords.Should().Equal("legacy-record");
+        var backfillRecords = 0;
+        await foreach (var _ in backfillWal.GetUncommittedRecordsAsync())
+            backfillRecords++;
+        backfillRecords.Should().Be(0, "only one workload may replay legacy segments");
+
+        collector.GetRequiredService<PersistentDedupLedger>().LedgerPath
+            .Should().Be(Path.Combine(dataRoot, "_dedup", "collector", "dedup_ledger.jsonl"));
+        backfill.GetRequiredService<PersistentDedupLedger>().LedgerPath
+            .Should().Be(Path.Combine(dataRoot, "_dedup", "backfill", "dedup_ledger.jsonl"));
+        File.Exists(Path.Combine(dataRoot, "_dedup", "collector", "dedup_ledger.jsonl")).Should().BeTrue();
+        File.Exists(Path.Combine(dataRoot, "_dedup", "dedup_ledger.jsonl")).Should().BeFalse("the collector adopted the legacy ledger");
+    }
+
+    [Fact]
+    public void CompositionPresets_SelectTheExpectedPipelineWorkload()
+    {
+        CompositionOptions.BackfillOnly.PipelineWorkload.Should().Be(PipelineWorkload.Backfill);
+        CompositionOptions.Streaming.PipelineWorkload.Should().Be(PipelineWorkload.Collector);
+        CompositionOptions.Default.PipelineWorkload.Should().Be(PipelineWorkload.Collector);
+        CompositionOptions.WebDashboard.PipelineWorkload.Should().Be(PipelineWorkload.Collector);
+    }
+
+    private static ServiceProvider BuildPipelineProvider(string dataRoot, CompositionOptions options)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(new StorageOptions { RootPath = dataRoot });
+        new ConfigurationFeatureRegistration().Register(services, options);
+        new PipelineFeatureRegistration().Register(services, options);
+        return services.BuildServiceProvider();
     }
 
     [Fact]
@@ -215,6 +316,29 @@ public sealed class PipelineFeatureRegistrationTests : IDisposable
         File.WriteAllText(path, json);
         _tempFiles.Add(path);
         return path;
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _categories = new();
+
+        public IReadOnlyCollection<string> Categories => _categories;
+
+        public ILogger CreateLogger(string categoryName) => new CategoryLogger(categoryName, _categories);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CategoryLogger(string category, System.Collections.Concurrent.ConcurrentQueue<string> categories) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                => categories.Enqueue(category);
+        }
     }
 
     public void Dispose()

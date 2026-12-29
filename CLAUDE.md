@@ -4,15 +4,18 @@ This file is intentionally short. Keep it focused on actionable, high-signal ins
 Claude-compatible assistants. Use the linked AI indexes for broad repository navigation instead
 of copying generated trees into this file.
 
+**Last verified:** 2026-12-28
+
 ## What Meridian Is
 
-Meridian is a .NET 10 trading and operational-finance platform with fund operations as a first-class specialization and:
+Meridian is the self-hosted .NET 10 operating system for a principal-run investment office. One person
+owns the decisions, records and result. It includes:
 
 - market data ingestion, streaming, and historical backfill,
 - strategy, backtesting, paper validation, and execution workflows,
 - risk, ledger, reconciliation, approval, and governed reporting surfaces,
 - a browser-based operator workstation,
-- an active WPF desktop workstation (co-equal UI lane) whose current focus is web-UI parity over shared contracts,
+- a paused WPF desktop workstation that keeps building over the same shared contracts,
 - MCP and AI workflow assets for repository navigation and task automation.
 
 **Solo-developer default:** [Proportional AI-assisted workflow](docs/ai/solo-developer-workflow.md). One developer owns merge and activation decisions; use synthetic fixtures and targeted checks. Live accounts, invented human review teams, and full production certification are not prerequisites for ordinary development. GitHub required checks still apply.
@@ -30,11 +33,35 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
 9. For broad generation, domain modeling, workflow design, or architecture-sensitive refactors, load the MDIF spine in `docs/architecture/meridian-development-intelligence-framework.md`, `docs/architecture/meridian-vision.md`, `docs/architecture/meridian-domain-model.md`, `docs/domain/README.md`, and `docs/ai/context/README.md`.
 10. Local work may happen on `main` when the user explicitly requests it or the checkout is
     intentionally operating there. Do not bypass GitHub branch protections; for PR-ready publishing,
-    use a `codex/<short-task-name>` branch, open a PR to `main`, and treat GitHub Actions
-    `Meridian CI / quality-gate` as the authoritative merge gate.
+    use a `codex/<short-task-name>` or `claude/<short-task-name>` branch (either agent prefix is
+    accepted), open a PR to `main`, and treat GitHub Actions `Meridian CI / quality-gate` as the
+    authoritative merge gate. It must succeed on the exact PR head SHA before merge.
+    A pending, cancelled, skipped, or missing check does not qualify.
+11. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
+    build on its branch or name it in the body under `Overlaps`. `buildctl.py pr-overlap` lists them
+    read-only, prints the `Overlaps:` line, and flags open PRs adding uses of names you remove (rule 13).
+    If `main` is red, search open PRs for the failing test or check name before opening a fix.
+    Build on an existing fix PR when one covers the failure.
+12. Keep hand-authored changes under ~80 files per PR; split larger work into stacked PRs and say
+    in the body which part of the stack this is. Generated files do not count toward the limit.
+13. A PR that removes a package, type, or code pattern must merge current `main` and get a green
+    run immediately before merging, and must check open PR branches for new uses of what it removes.
+14. Before the first push, run the test project for every touched `src/` project (see
+    `python build/python/cli/buildctl.py recommend-validation`) and list it under "Checks actually
+    run". Never push a commit you have not compiled. Known CI ratchets and their fixes are in `docs/ai/ai-known-errors.md`.
+15. The session that lands a PR or an integration stack closes every PR it includes or supersedes,
+    with a one-line pointer to where the work landed.
 
 ## Current Product Direction
 
+- **Rank work by the four W15 outcomes** (`DEC-PRINCIPAL-OFFICE-001`, charter Section 0.12): reconciled
+  holdings, entity books and tax records, decision records, then a first bounded live strategy. Ask
+  which outcome a change brings closer. Security, backup and data-integrity work always qualifies.
+- Do not extend rows with status `paused` until their `resume_when` event; fix breakage only. The
+  family-office and outside-investor stages open by owner decision, and live trading waits for the
+  first two outcomes on the traded account.
+- This repository is public. Never put real account data, holdings or personal financial detail in
+  source, fixtures, docs, issues or PRs.
 - Start documentation and planning orientation from `docs/README.md`, `docs/product/README.md`,
   `docs/engineering/README.md`, and the [canonical design charter](docs/product/meridian-design-document.md).
   Use the roadmap registry (`docs/roadmap/README.md` and
@@ -43,16 +70,11 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
   charter. Treat prior baselines and named productization targets as roadmap/status evidence, not
   development ceilings; expansion lanes can proceed when current source, roadmap, or user direction
   supports them.
-- Operator UI work runs across two active, co-equal lanes: the browser workstation in
-  `src/Meridian.Ui/dashboard/` and the reactivated WPF desktop workstation in `src/Meridian.Wpf/`.
-  The WPF lane's immediate focus is closing web-UI parity gaps (`W8-WPF-PARITY-001`); see
-  `docs/engineering/plans/wpf-web-ui-alignment-plan.md`.
-- Built browser-workstation assets live in `src/Meridian.Ui/wwwroot/workstation/`.
-- Shared read-model and endpoint support belongs in `src/Meridian.Ui.Services/` and
-  `src/Meridian.Ui.Shared/`.
-- Keep both the browser and WPF workflows backed by shared contracts, read models, and API seams so
-  neither client forks product state; new WPF parity surfaces consume the shared seam before
-  composing presentation.
+- Deliver operator UI work in the browser workstation, `src/Meridian.Ui/dashboard/`. The WPF desktop
+  in `src/Meridian.Wpf/` is paused (`DEC-UI-LANE-004`): keep it building and tested and fix breakage,
+  but add no new surfaces or parity work until `W8-WPF-PARITY-001` resumes.
+- Keep workflows backed by shared contracts, read models, and API seams so neither client forks
+  product state and the desktop can resume later.
 - **No mobile development lane:** do not create mobile applications, mobile-specific product
   surfaces, native iOS/Android clients, MAUI clients, React Native clients, Flutter clients, or
   mobile-first workflows. Responsive browser validation may continue for the browser workstation.
@@ -61,14 +83,22 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
 
 ## Quick Commands
 
+**Before every push:** `dotnet format whitespace Meridian.sln --verify-no-changes`,
+`python build/python/cli/buildctl.py regen --fix`, then `make verify-fast` (or the touched lane).
+Commit the regenerated reviewed files in the same push. The `.githooks/pre-push` hook installed by
+`bash scripts/dev/install-git-hooks.sh` enforces the whitespace part for pushed C#/VB files, and
+blocks a push that changes `src/`, `docs/`, `tests/`, `build/` or `.github/` unless `regen` last ran
+on exactly the pushed tree. If it blocks, rerun `regen --fix` and commit; agents must not set
+`MERIDIAN_SKIP_REGEN_CHECK`. `python build/python/cli/buildctl.py push-readiness` predicts those
+hook results read-only (`--run-pre-push` runs the hook itself) without pushing.
+
 Use the narrowest relevant command:
 
 ```bash
 bash scripts/ci.sh
 dotnet restore Meridian.sln /p:EnableWindowsTargeting=true
 dotnet build Meridian.sln -c Release --no-restore /p:EnableWindowsTargeting=true
-dotnet test tests/Meridian.Tests -c Release /p:EnableWindowsTargeting=true
-dotnet test tests/Meridian.FSharp.Tests -c Release /p:EnableWindowsTargeting=true
+python3 build/scripts/ci/run-dotnet-ci-tests.py
 npm --prefix src/Meridian.Ui/dashboard run test
 npm --prefix src/Meridian.Ui/dashboard run build
 python3 build/scripts/docs/check-ai-inventory.py --summary
@@ -78,6 +108,11 @@ python3 build/scripts/docs/validate-skill-packages.py
 GNU Make targets are optional convenience wrappers. In Windows shells where `where.exe make` finds
 nothing, use the direct `dotnet`, `npm`, `pwsh`, and `python` commands above instead of `make ...`.
 For PR-ready work, use risk-appropriate checks first and state honestly if the full local `bash scripts/ci.sh` was not run; the GitHub-hosted `quality-gate` remains authoritative where required before merge.
+
+`make test` and `make pre-pr` use that same CI .NET test roster, excluding integration and
+performance tests. `make test-unit` remains a focused C# helper. `make verify-fast` calls
+`bash scripts/ci.sh --lane verify-fast`: the complete .NET and browser lanes, including their
+formatting and ratchet checks.
 
 For incremental .NET iteration, `buildctl.py recommend-validation` selects a stable session profile
 per test project; add `--fresh` for independent-output recommendations. The local full gate overlaps
@@ -103,13 +138,18 @@ gh workflow run targeted-test.yml --ref <branch> -f mode=dotnet-filtered -f dotn
 ## Repository Layout
 
 - `src/Meridian.Ui/dashboard/` - active browser-based operator workstation
-- `src/Meridian.Ui/wwwroot/workstation/` - built workstation assets served by `Meridian.Ui`
+- `src/Meridian.Ui/wwwroot/workstation/` - built workstation assets, served by the `src/Meridian/` host
+  (`src/Meridian.Ui/` has no project file)
 - `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/` - shared UI/API read-model surface
-- `src/Meridian.Wpf/` - active Windows desktop workstation (co-equal UI lane); current focus is web-UI parity
+- `src/Meridian.Wpf/` - Windows desktop workstation (paused; maintained, no new surfaces)
 - `src/Meridian.Application/` - orchestration and pipelines
 - `src/Meridian.Infrastructure/` - provider and integration adapters
 - `src/Meridian.Storage/` - WAL, archival, packaging, and durability paths
 - `src/Meridian.Execution/`, `src/Meridian.Risk/` - order routing and pre-trade controls
+- `src/Meridian.Ledger/`, `src/Meridian.FSharp.Ledger/`, `src/Meridian.FinancialOperations/` - ledger, posting, and
+  accounting operations
+- `src/Meridian.Application/DirectLending/`, `src/Meridian.FSharp.DirectLending.Aggregates/` - direct lending
+  services and F# aggregates (there is no `Meridian.Lending` project)
 - `tests/` - regression and subsystem coverage
 
 ## Quality Guardrails
@@ -126,7 +166,6 @@ gh workflow run targeted-test.yml --ref <branch> -f mode=dotnet-filtered -f dotn
 - `.claude/settings.local.json` - tracked repo-local allowlist used by this project.
 - `.claude/agents/` - lightweight Claude agent entrypoints that route to shared skills and docs.
 - `.claude/skills/` - portable Agent Skill packages for Claude-compatible hosts.
-- `.claude/plugins/` - checked-in Claude plugin packages with plugin manifests, agents, and skills.
 - `.claude/skills/_shared/project-context.md` - canonical Claude-side project grounding.
 
 Keep Claude-specific files focused on host mechanics and discovery. Shared policy belongs in
@@ -138,37 +177,23 @@ Route work by scope. Use a single specialist agent (blueprint, test-writer, code
 single-domain tasks. For work that crosses subsystems, needs an approval gate, or requires evidence
 synthesis, compose multiple specialist agents and hold to the provider-agnostic Human-in-the-loop
 Gates in `docs/ai/assistant-workflow-contract.md`; those gates define when to pause and confirm
-before an action proceeds. Treat the following as signals that a task needs the gated, multi-agent
-path:
+before an action proceeds. Readiness reviews, reconciliation summaries, and report-pack approvals
+are typical gated work.
 
-- The request crosses multiple subsystems and needs evidence from more than one source.
-- The request requires an approval gate or operator sign-off before an action can proceed.
-- The request needs a structured briefing with trace/evidence retention (e.g. readiness reviews,
-  reconciliation summaries, report-pack approvals).
-
-> Note: the out-of-process Chief of Staff (CoS) ADK runtime that previously owned this heavy-duty
-> path was archived in commit `7ee19e38f`, and the archive copies of its code and plan were
-> removed from the tree by the 2026-09-11 archive cleanup (`982eea2d`). For historical reference
-> only, recover them from the parent commit, e.g. `git show 8a420730:archive/docs/plans/chief-of-staff-runtime.md`. Do not wire new work to it — use specialist agents plus the
-> workflow-contract gates instead.
+> The archived Chief of Staff (CoS) ADK runtime no longer owns this path and its code was removed
+> from the tree (`982eea2d`). Do not wire new work to it.
 
 ### Agent Design Patterns
 
-When composing multiple agents, choose the right topology for the work:
+- **Parallel** — independent subtasks with no output dependency (separate subsystems, review
+  alongside a security scan).
+- **Sequential** — each step feeds the next; the default single-domain lane is Repo Navigation →
+  Specialist → Implementation → Review → Assurance.
+- **Hierarchical** — a coordinating session delegates to specialists, aggregates their evidence,
+  and enforces the workflow-contract gates. Use it for multi-domain, gated, or evidence-synthesis
+  work.
 
-- **Parallel** — subtasks are independent with no output dependency between them. Use when
-  investigating separate subsystems concurrently, or running review and security scan
-  simultaneously.
-- **Sequential** — each step's output feeds the next. Use for the default single-domain lane:
-  Repo Navigation → Specialist → Implementation → Review → Assurance.
-- **Hierarchical** — a coordinating session delegates to specialist agents, aggregates their
-  evidence, and enforces the workflow-contract approval gates before proceeding. Use this pattern
-  whenever a task is multi-domain, gated, or requires structured evidence synthesis.
-
-Key resources:
-- `docs/ai/assistant-workflow-contract.md` — Human-in-the-loop Gates and shared assistant policy.
-- `docs/ai/work-modes.md` — select a work mode before implementation.
-- `docs/ai/agent-handoff-checklist.md` — required handoff format for multi-agent/lane workflows.
+The handoff format and work-mode selection are Critical Rules 7 and 8.
 
 ## Skills
 
@@ -201,12 +226,11 @@ Do not embed the generated repository tree in `CLAUDE.md`. Use these maintained 
 - `docs/documentation-ownership.md` for docs ownership, generated-doc, and archive rules.
 - `docs/architecture/project-structure.md` for the maintained repository map.
 - `docs/architecture/module-map.md` for layer ownership and dependency boundaries.
-- `docs/architecture/meridian-development-intelligence-framework.md`, `docs/architecture/meridian-vision.md`, `docs/architecture/meridian-domain-model.md`, `docs/domain/README.md`, and `docs/ai/context/README.md` for MDIF grounding before broad AI-assisted generation or architecture-sensitive work.
-- `docs/start/README.md` and `docs/engineering/README.md` for current local build, test, and run commands.
 - `docs/prompts/repo-maintenance-prompts.md` for prompt, agent, and skill maintenance rules.
 - `docs/ai/navigation/README.md` for the generated repo-navigation workflow.
 - `docs/ai/generated/repo-navigation.md` for subsystem routing and entrypoints.
-- `docs/generated/repository-structure.md` for the full generated repository tree.
+- `docs/generated/repository-structure.md` for the full generated repository tree (CI-built; not committed. Run
+  `python build/python/cli/buildctl.py regen --fix --docs-only` to create it locally).
 - `docs/ai/agents/README.md` for agent catalogs.
 - `docs/ai/skills/README.md` for skill catalogs and validation commands.
 
@@ -227,3 +251,7 @@ The four-lane `Meridian CI / quality-gate` keeps its identity. The always-report
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
 Production Certification, including pull requests and merge groups.
 All CI governance changes require human review.
+
+Generated-file delivery: run `python build/python/cli/buildctl.py regen --fix` after merging.
+Commit reviewed views only; declared machine inventories and workstation builds are CI artifacts.
+Preserve reviewed source hashes. See [generated output delivery](docs/engineering/generated-output-delivery.md).

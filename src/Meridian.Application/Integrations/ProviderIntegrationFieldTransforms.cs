@@ -1,5 +1,8 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Meridian.Contracts.Integrations;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Application.Integrations;
 
@@ -15,6 +18,115 @@ namespace Meridian.Application.Integrations;
 /// </remarks>
 internal static class ProviderIntegrationFieldTransforms
 {
+    /// <summary>
+    /// Applies a mapping's transform to one resolved source value. This is the only table of
+    /// transform names: every import path dispatches through it, so a manifest transform cannot be
+    /// honored by one path and skipped by another.
+    /// </summary>
+    /// <param name="readConditionValue">
+    /// Resolves another field of the same source record, for transforms that depend on one.
+    /// </param>
+    /// <returns>
+    /// The transformed value, or <see langword="null"/> when the value was rejected and an issue was
+    /// recorded. A mapping with no transform, or with a name this table does not list, returns the
+    /// value unchanged.
+    /// </returns>
+    public static object? Apply(
+        string value,
+        FieldMappingDto mapping,
+        Func<string, string?> readConditionValue,
+        List<ValidationIssueDto> issues)
+    {
+        // Read the stated unit before any transform can upper-case GBp to GBP. One mapped currency covers
+        // amounts mapped separately, so a minor unit is refused and never converted. A security's own
+        // listing currency covers no amount, so there pence is kept as GBX, as in every Security Master import.
+        if (mapping.TargetField.EndsWith("currency", StringComparison.OrdinalIgnoreCase))
+        {
+            var isListing = mapping.Capability == ProviderCapabilityKindDto.SecurityReferenceData
+                && mapping.TargetField.Equals("security.currency", StringComparison.OrdinalIgnoreCase);
+            string? code, refusal;
+            if (isListing
+                ? !ProviderCurrencyCodes.TryNormalize(value, out code, out refusal)
+                : !ProviderCurrencyCodes.TryNormalizeMajorUnit(value, out code, out refusal))
+            {
+                issues.Add(new ValidationIssueDto(
+                    "currency.minor-unit",
+                    ProviderIntegrationIssueSeverityDto.Critical,
+                    refusal!,
+                    mapping.TargetField,
+                    "Have the provider state amounts and currency in the major unit, then import again."));
+                return null;
+            }
+            if (code == ProviderCurrencyCodes.PenceSterling)
+                return code;
+        }
+
+        var transformType = mapping.Transform?.Type.Trim();
+        if (string.IsNullOrWhiteSpace(transformType))
+        {
+            return value;
+        }
+
+        return transformType.ToLowerInvariant() switch
+        {
+            "trim" => value.Trim(),
+            "uppercase" or "trimuppercase" => value.Trim().ToUpperInvariant(),
+            "lowercase" or "trimlowercase" => value.Trim().ToLowerInvariant(),
+            "decimal" or "decimalparsing" => ParseDecimal(value, mapping.TargetField, issues),
+            "boolean" => ParseBoolean(value, mapping.TargetField, issues),
+            "json" => ParseJson(value, mapping.TargetField, issues),
+            "signedamount" => ParseSignedAmount(value, mapping, readConditionValue, issues),
+            "date" or "dateparsing" or "isodate" => ParseDate(value, mapping.TargetField, issues),
+            "enum" or "enummapping" => MapEnum(value, mapping, issues),
+            _ => value
+        };
+    }
+
+    /// <summary>
+    /// Maps a provider value through the transform's parameters, trying the trimmed value and then
+    /// its upper-case form, and recording <c>transform.enum.unmapped</c> when neither is listed.
+    /// </summary>
+    public static object? MapEnum(string value, FieldMappingDto mapping, List<ValidationIssueDto> issues)
+    {
+        var normalized = value.Trim();
+        if (mapping.Transform?.Parameters.TryGetValue(normalized, out var mapped) == true ||
+            mapping.Transform?.Parameters.TryGetValue(normalized.ToUpperInvariant(), out mapped) == true)
+        {
+            return mapped;
+        }
+
+        issues.Add(new ValidationIssueDto(
+            "transform.enum.unmapped",
+            ProviderIntegrationIssueSeverityDto.Critical,
+            $"Value '{value}' is not mapped to an allowed canonical value.",
+            mapping.TargetField,
+            "Add this provider value to the enum mapping before activation."));
+        return null;
+    }
+
+    public static object? ParseBoolean(string value, string targetField, List<ValidationIssueDto> issues)
+    {
+        if (bool.TryParse(value.Trim(), out var parsed))
+            return parsed;
+        issues.Add(new("transform.boolean.invalid", ProviderIntegrationIssueSeverityDto.Critical,
+            "Boolean values must explicitly be true or false.", targetField, "Supply the declared source convention."));
+        return null;
+    }
+
+    public static object? ParseJson(string value, string targetField, List<ValidationIssueDto> issues)
+    {
+        try
+        {
+            var parsed = JsonNode.Parse(value);
+            if (parsed is JsonObject or JsonArray)
+                return parsed;
+        }
+        catch (JsonException) { }
+        issues.Add(new("transform.json.invalid", ProviderIntegrationIssueSeverityDto.Critical,
+            "Structured contractual fields require a JSON object or array.", targetField,
+            "Supply retained contractual terms without converting them to a scalar string."));
+        return null;
+    }
     /// <summary>
     /// Parses a provider value as a decimal, recording <c>transform.decimal.invalid</c> when it
     /// cannot be coerced.

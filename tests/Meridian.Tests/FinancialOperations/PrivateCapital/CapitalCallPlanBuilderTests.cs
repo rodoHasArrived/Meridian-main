@@ -125,4 +125,71 @@ public sealed class CapitalCallPlanBuilderTests
         installment.CallAmount.Should().Be(line.CallAmount);
         installment.DueDate.Should().Be(new DateOnly(2026, 4, 15));
     }
+
+    private static CommitmentRollForward RollForwardIn(string currency, string investor, decimal total)
+        => CommitmentRollForwardCalculator.Build(
+            new InvestorCommitment(
+                $"commitment:fund-a:{investor}:1",
+                "fund-a",
+                null,
+                $"ca:{investor}",
+                investor,
+                currency,
+                total,
+                new DateOnly(2026, 1, 1),
+                new DateOnly(2031, 1, 1),
+                CommitmentStatus.Active),
+            []);
+
+    private static CapitalCallPlanRequest EqualThreeWayCall(string currency, decimal amount, decimal commitmentEach)
+        => new(
+            "call-three-way",
+            "fund-a",
+            amount,
+            new DateOnly(2026, 4, 1),
+            new DateOnly(2026, 4, 15),
+            [
+                RollForwardIn(currency, "lp-1", commitmentEach),
+                RollForwardIn(currency, "lp-2", commitmentEach),
+                RollForwardIn(currency, "lp-3", commitmentEach)
+            ]);
+
+    // Independent expectations: an equal three-way split of a total that does not divide evenly in
+    // the currency's minor unit leaves one minor unit of residual, which the documented policy (the
+    // last open investor takes the residual) assigns deterministically to lp-3.
+    //   USD 100.00     -> 33.33 / 33.33 / 33.34
+    //   JPY 1,000,000  -> 333,333 / 333,333 / 333,334   (whole yen; was 333,333.33 / .33 / .34)
+    //   KWD 1.000      -> 0.333 / 0.333 / 0.334         (fils; was 0.33 / 0.33 / 0.34)
+    [Theory]
+    [InlineData("USD", "100", "33.33", "33.34")]
+    [InlineData("JPY", "1000000", "333333", "333334")]
+    [InlineData("jpy", "1000000", "333333", "333334")]
+    [InlineData("KWD", "1.000", "0.333", "0.334")]
+    public void EqualSplit_RoundsEachNoticeToTheCallCurrencyMinorUnitAndConservesTheTotal(
+        string currency, string amount, string share, string lastShare)
+    {
+        var total = decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture);
+        var plan = CapitalCallPlanBuilder.Build(EqualThreeWayCall(currency, total, 10_000_000m));
+
+        plan.IsExecutable.Should().BeTrue();
+        plan.Lines.Sum(static line => line.CallAmount).Should().Be(total, "allocation neither loses nor creates money");
+        var byInvestor = plan.Lines.ToDictionary(static line => line.Commitment.InvestorId, static line => line.CallAmount);
+        byInvestor["lp-1"].Should().Be(decimal.Parse(share, System.Globalization.CultureInfo.InvariantCulture));
+        byInvestor["lp-2"].Should().Be(decimal.Parse(share, System.Globalization.CultureInfo.InvariantCulture));
+        byInvestor["lp-3"].Should().Be(decimal.Parse(lastShare, System.Globalization.CultureInfo.InvariantCulture));
+        var precision = CurrencyMinorUnits.GetPrecision(currency);
+        plan.Lines.Should().OnlyContain(line => decimal.Round(line.CallAmount, precision) == line.CallAmount,
+            "every notice must be payable in the currency's minor unit");
+    }
+
+    [Theory]
+    [InlineData("JPY", "1000.5")]
+    [InlineData("USD", "100.005")]
+    [InlineData("KWD", "1.0005")]
+    public void AmountFinerThanTheCurrencyMinorUnit_IsRejectedRatherThanPushedOntoTheLastInvestor(string currency, string amount)
+    {
+        var act = () => EqualThreeWayCall(currency, decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture), 10_000_000m);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("amountToCall");
+    }
 }

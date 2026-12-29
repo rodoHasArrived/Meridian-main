@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "prd112-linux-x64-net10-v1",
+  "id": "prd112-linux-x64-net10-v3",
   "runnerLabel": "ubuntu-24.04",
   "os": "Linux",
   "architecture": "x86_64",
@@ -13,15 +13,18 @@
   "warmupCount": 3,
   "iterationCount": 8,
   "iterationTimeMs": 250,
-  "buildTimeoutSeconds": 300,
+  "buildTimeoutSeconds": 600,
   "generatedBuildTimeoutSeconds": 600,
   "benchmarkTimeoutSeconds": 1200,
+  "buildProperties": {
+    "MeridianPipelineBudgetOnly": "true"
+  },
   "environment": {
     "DOTNET_ROLL_FORWARD": "Disable",
     "DOTNET_ROLL_FORWARD_TO_PRERELEASE": "0",
     "DOTNET_TieredCompilation": "1",
     "DOTNET_TieredPGO": "1",
-    "DOTNET_gcServer": "0"
+    "DOTNET_gcServer": "1"
   },
   "requiredStages": [
     "DedupKey_CacheHit",

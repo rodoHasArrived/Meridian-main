@@ -34,6 +34,9 @@ public sealed class KillSwitchSweepTripHandlerTests
             CancellationToken.None);
 
         orderManager.CancelAllCalls.Should().Be(1, "the trip reuses the OMS kill-switch sweep, not a second sweep");
+        orderManager.SweepAuthority!.Origin.Should().Be(OrderCommandOrigin.KillSwitch);
+        orderManager.SweepAuthority.Actor.Should().Be("risk-engine/gross-exposure",
+            "the OMS records what tripped the breaker on every cancellation the sweep makes");
 
         var entries = await auditTrail.GetRecentAsync(10);
         var entry = entries.Should().ContainSingle().Subject;
@@ -68,6 +71,23 @@ public sealed class KillSwitchSweepTripHandlerTests
             nameof(KillSwitchSweepOutcome.Partial),
             "a broker refusing a cancellation must never be audited as a completed kill switch");
         entry.Message.Should().Contain("MDN-1", "the operator acting on the audit needs the surviving order named");
+    }
+
+    [Fact]
+    public async Task OnCircuitBreakerTripped_BrokenLocalListingCannotSuppressCancellationOrReportAnEmptyBook()
+    {
+        var orderManager = new StubOrderManager { ListingFails = true, SweepResult = null! };
+        await using var auditTrail = CreateAuditTrail();
+        var handler = new KillSwitchSweepTripHandler(
+            () => orderManager, NullLogger<KillSwitchSweepTripHandler>.Instance, auditTrail);
+
+        await handler.OnCircuitBreakerTrippedAsync("halt", "risk-engine", CancellationToken.None);
+
+        orderManager.CancelAllCalls.Should().Be(1);
+        var entry = (await auditTrail.GetRecentAsync(10)).Should().ContainSingle().Subject;
+        entry.Outcome.Should().Be("Failed");
+        entry.Metadata![ExecutionAuditTrailService.RequiresOperatorActionKey].Should().Be("true");
+        entry.Message.Should().NotContain("0 of 0");
     }
 
     [Fact]
@@ -130,9 +150,20 @@ public sealed class KillSwitchSweepTripHandlerTests
         public Task<OrderResult> ModifyOrderAsync(string orderId, OrderModification modification, CancellationToken ct = default) =>
             Task.FromResult(new OrderResult { Success = true, OrderId = orderId });
 
-        public IReadOnlyList<OrderState> GetOpenOrders() => [];
+        public bool ListingFails { get; init; }
+
+        public IReadOnlyList<OrderState> GetOpenOrders() =>
+            ListingFails ? throw new InvalidOperationException("Local order listing failed") : [];
 
         public OrderState? GetOrder(string orderId) => null;
+
+        public OrderSubmissionAuthority? SweepAuthority { get; private set; }
+
+        public Task<KillSwitchSweepResult> CancelAllAsync(OrderCancelAllCommand command, CancellationToken ct = default)
+        {
+            SweepAuthority = command.Authority;
+            return CancelAllAsync(ct);
+        }
 
         public Task<KillSwitchSweepResult> CancelAllAsync(CancellationToken ct = default)
         {

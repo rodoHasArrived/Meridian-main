@@ -1,5 +1,10 @@
 using System;
+using System.Globalization;
+using Meridian.Contracts.Api.Quality;
 using Meridian.Ui.Services;
+using Meridian.Ui.Services.DataQuality;
+using DesktopAuthenticationSession = Meridian.Wpf.Services.DesktopAuthenticationSession;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -11,17 +16,19 @@ namespace Meridian.Wpf.ViewModels;
 public sealed class AdvancedAnalyticsViewModel : BindableBase
 {
     private readonly AdvancedAnalyticsServiceBase _analyticsService;
+    private readonly DesktopAuthenticationSession? _authenticationSession;
     private GapAnalysisResult? _lastGapAnalysis;
 
     // ---- Symbol / date inputs ----
     private string _gapSymbol = string.Empty;
     private string _compareSymbol = string.Empty;
-    private DateTime _compareDate = DateTime.Today;
+    private DateTime? _compareDate = DateTime.UtcNow.Date;
+    private string _compareEventType = "Trade";
 
     // ---- Quality report state ----
     private string _overallScoreText = "--";
     private string _gradeText = "--";
-    private Brush _gradeBadgeBackground = new SolidColorBrush(Color.FromArgb(40, 245, 101, 101));
+    private Brush _gradeBadgeBackground = BrushRegistry.ErrorBackground;
     private string _completenessText = "--";
 
     // ---- Gap analysis state ----
@@ -36,9 +43,8 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
     // ---- Comparison state ----
     private bool _isComparisonBusy;
-    private bool _isComparisonResultsVisible;
-    private string _consistencyScoreText = "--";
-    private string _discrepancyCountText = "0";
+    private DataQualityProviderComparisonPresentation? _comparison;
+    private CancellationTokenSource? _comparisonCts;
 
     // ---- Recommendations ----
     private bool _isRecommendationsVisible;
@@ -46,16 +52,17 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
     // ---- InfoBar ----
     private bool _isStatusVisible;
     private string _statusIcon = string.Empty;
-    private Brush _statusBrush = new SolidColorBrush(Color.FromRgb(72, 187, 120));
+    private Brush _statusBrush = BrushRegistry.Success;
     private string _statusTitle = string.Empty;
     private string _statusMessage = string.Empty;
 
     // ---- Busy guard ----
     private bool _isRefreshBusy;
 
-    public AdvancedAnalyticsViewModel(AdvancedAnalyticsServiceBase analyticsService)
+    public AdvancedAnalyticsViewModel(AdvancedAnalyticsServiceBase analyticsService, DesktopAuthenticationSession? authenticationSession = null)
     {
         _analyticsService = analyticsService ?? throw new ArgumentNullException(nameof(analyticsService));
+        _authenticationSession = authenticationSession;
 
         RefreshAllCommand = new AsyncRelayCommand(() => RefreshAllAsync(), () => CanRefreshAll);
         GenerateReportCommand = new AsyncRelayCommand(() => GenerateReportAsync(), () => CanGenerateReport);
@@ -63,7 +70,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         RequestRepairGapsCommand = new RelayCommand(RequestRepairGaps, () => CanRequestRepairGaps);
         ConfirmRepairGapsCommand = new AsyncRelayCommand(() => RepairGapsAsync(), () => CanConfirmRepairGaps);
         CancelRepairGapsCommand = new RelayCommand(CancelRepairGaps, () => IsRepairConfirmationVisible);
-        CompareProvidersCommand = new AsyncRelayCommand(() => CompareProvidersAsync(), () => CanCompareProviders);
+        CompareProvidersCommand = new AsyncRelayCommand(CompareProvidersAsync, () => CanCompareProviders);
         DismissStatusCommand = new RelayCommand(DismissStatus, () => IsStatusVisible);
     }
 
@@ -82,7 +89,6 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
     public ObservableCollection<SymbolQualityDisplayItem> SymbolQualityItems { get; } = new();
     public ObservableCollection<string> Recommendations { get; } = new();
     public ObservableCollection<GapDisplayItem> GapItems { get; } = new();
-    public ObservableCollection<DiscrepancyDisplayItem> DiscrepancyItems { get; } = new();
     public ObservableCollection<LatencyDisplayItem> LatencyItems { get; } = new();
     public ObservableCollection<RateLimitDisplayItem> RateLimitItems { get; } = new();
 
@@ -99,24 +105,85 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         set
         {
             if (SetProperty(ref _compareSymbol, value))
-            {
-                RaisePropertyChanged(nameof(CanCompareProviders));
-                RaisePropertyChanged(nameof(CompareGuidanceText));
-                CompareProvidersCommand.NotifyCanExecuteChanged();
-            }
+                InvalidateComparison();
         }
     }
 
-    public DateTime CompareDate
+    public DateTime? CompareDate
     {
         get => _compareDate;
         set
         {
             if (SetProperty(ref _compareDate, value))
-            {
-                RaisePropertyChanged(nameof(CompareGuidanceText));
-            }
+                InvalidateComparison();
         }
+    }
+
+    public string CompareEventType
+    {
+        get => _compareEventType;
+        set
+        {
+            if (SetProperty(ref _compareEventType, value))
+                InvalidateComparison();
+        }
+    }
+
+    private long? _comparisonEndpointRevision;
+
+    public void ObserveComparisonService()
+    {
+        if (_authenticationSession is not null)
+        {
+            _authenticationSession.SignedOut -= OnSignedOut;
+            _authenticationSession.SignedOut += OnSignedOut;
+        }
+        _analyticsService.ComparisonServiceChanged -= OnComparisonServiceChanged;
+        _analyticsService.ComparisonServiceChanged += OnComparisonServiceChanged;
+        if (_comparisonEndpointRevision is { } previous && previous != _analyticsService.ComparisonEndpointRevision)
+            InvalidateComparison();
+    }
+
+    public void StopObservingComparisonService()
+    {
+        if (_authenticationSession is not null)
+            _authenticationSession.SignedOut -= OnSignedOut;
+        _analyticsService.ComparisonServiceChanged -= OnComparisonServiceChanged;
+        CompareProvidersCommand.Cancel();
+        InvalidateComparison();
+    }
+
+    private void OnSignedOut(object? sender, EventArgs e)
+    {
+        void Clear()
+        {
+            StopObservingComparisonService();
+            CompareSymbol = string.Empty;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+            Clear();
+        else
+            _ = dispatcher.InvokeAsync(Clear, System.Windows.Threading.DispatcherPriority.Send);
+    }
+
+    private void OnComparisonServiceChanged(object? sender, ServiceUrlChangedEventArgs e)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+            InvalidateComparison();
+        else
+            _ = dispatcher.InvokeAsync(InvalidateComparison);
+    }
+
+    private void InvalidateComparison()
+    {
+        _comparisonCts?.Cancel();
+        Comparison = null;
+        RaisePropertyChanged(nameof(CanCompareProviders));
+        RaisePropertyChanged(nameof(CompareGuidanceText));
+        CompareProvidersCommand.NotifyCanExecuteChanged();
     }
 
     // ---- Quality report properties ----
@@ -246,22 +313,16 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         }
     }
 
-    public bool IsComparisonResultsVisible
-    {
-        get => _isComparisonResultsVisible;
-        private set => SetProperty(ref _isComparisonResultsVisible, value);
-    }
+    public bool IsComparisonResultsVisible => Comparison is not null;
 
-    public string ConsistencyScoreText
+    public DataQualityProviderComparisonPresentation? Comparison
     {
-        get => _consistencyScoreText;
-        private set => SetProperty(ref _consistencyScoreText, value);
-    }
-
-    public string DiscrepancyCountText
-    {
-        get => _discrepancyCountText;
-        private set => SetProperty(ref _discrepancyCountText, value);
+        get => _comparison;
+        private set
+        {
+            if (SetProperty(ref _comparison, value))
+                RaisePropertyChanged(nameof(IsComparisonResultsVisible));
+        }
     }
 
     // ---- Recommendations visibility ----
@@ -334,7 +395,8 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
     public bool CanConfirmRepairGaps => CanRequestRepairGaps && IsRepairConfirmationVisible;
 
-    public bool CanCompareProviders => !IsComparisonBusy && !string.IsNullOrWhiteSpace(CompareSymbol);
+    public bool CanCompareProviders => !IsComparisonBusy && !string.IsNullOrWhiteSpace(CompareSymbol)
+        && CompareDate is not null && CompareEventType is "Trade" or "Quote";
 
     public string CompareGuidanceText
     {
@@ -343,15 +405,19 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
             if (IsComparisonBusy)
                 return "Provider comparison is running.";
 
-            var symbol = CompareSymbol.Trim();
-            if (string.IsNullOrWhiteSpace(symbol))
-                return "Enter a symbol before comparing provider consistency.";
+            if (string.IsNullOrWhiteSpace(CompareSymbol))
+                return "Enter a symbol to compare retained streaming observations.";
+            if (CompareDate is null)
+                return "Choose a UTC date.";
+            if (CompareEventType is not ("Trade" or "Quote"))
+                return "Choose Trade or Quote observations.";
 
-            return $"Ready to compare {symbol.ToUpperInvariant()} provider data for {CompareDate:MMM d, yyyy}.";
+            return string.Create(CultureInfo.InvariantCulture,
+                $"{CompareSymbol.Trim().ToUpperInvariant()} · {CompareEventType} · {CompareDate:yyyy-MM-dd} UTC · All recorded providers");
         }
     }
 
-    public string RepairConfirmationTitle => "Confirm gap repair";
+    public string RepairConfirmationTitle => "Confirm bar backfill";
 
     public string RepairConfirmationDetail
     {
@@ -365,10 +431,11 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                 : GapSymbol.Trim().ToUpperInvariant();
 
             var repairableLabel = _repairableGapCount == 1
-                ? "1 repairable gap"
-                : $"{RepairableGapsText} repairable gaps";
+                ? "1 bar gap"
+                : $"{RepairableGapsText} bar gaps";
 
-            return $"This will request alternative-provider backfill for {repairableLabel} in {scope}.";
+            return $"This backfills daily price bars for {repairableLabel} in {scope}. " +
+                "It does not recover missing trades or quotes, so trade and quote gaps stay open.";
         }
     }
 
@@ -494,19 +561,24 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
             var result = await _analyticsService.AnalyzeGapsAsync(new GapAnalysisOptions
             {
-                Symbol = symbol,
-                MinGapMinutes = 5
+                Symbol = symbol
             }, ct);
 
             _lastGapAnalysis = result;
 
-            if (result.Success)
+            if (result.Success && !result.MonitoringAvailable)
+            {
+                // No monitoring data is not the same as no gaps: never show an empty summary here.
+                ClearGapResults();
+                ShowError("Gap analysis unavailable", result.Message ?? "Data-quality monitoring is not available on the server.");
+            }
+            else if (result.Success)
             {
                 IsGapSummaryVisible = true;
                 TotalGapsText = result.TotalGaps.ToString();
                 TotalGapDurationText = FormatDuration(result.TotalGapDuration);
 
-                var repairableCount = result.Gaps.Count(g => g.IsRepairable);
+                var repairableCount = result.Gaps.Count(IsBarBackfillRepairable);
                 _repairableGapCount = repairableCount;
                 RepairableGapsText = repairableCount.ToString();
                 CanRepairGaps = repairableCount > 0;
@@ -519,12 +591,12 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                     {
                         Symbol = g.Symbol,
                         EventType = g.EventType,
-                        TimeRange = $"{g.StartTime:HH:mm} - {g.EndTime:HH:mm}",
+                        TimeRange = FormatHelpers.FormatDisplayTimeRange(g.GapStart, g.GapEnd),
                         DurationText = FormatDuration(g.Duration),
-                        RepairableText = g.IsRepairable ? "Repairable" : "Manual",
-                        RepairableBackground = new SolidColorBrush(g.IsRepairable
-                            ? Color.FromArgb(40, 72, 187, 120)
-                            : Color.FromArgb(40, 160, 160, 160))
+                        RepairableText = IsBarBackfillRepairable(g) ? "Bar backfill" : "Not repairable here",
+                        RepairableBackground = IsBarBackfillRepairable(g)
+                            ? BrushRegistry.SuccessBackground
+                            : BrushRegistry.NeutralBackground
                     });
                 }
             }
@@ -543,6 +615,26 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         }
     }
 
+    private void ClearGapResults()
+    {
+        IsGapSummaryVisible = false;
+        TotalGapsText = "0";
+        TotalGapDurationText = "--";
+        _repairableGapCount = 0;
+        RepairableGapsText = "0";
+        CanRepairGaps = false;
+        IsRepairConfirmationVisible = false;
+        GapItems.Clear();
+    }
+
+    /// <summary>
+    /// The repair action backfills historical price bars only, so it can repair bar gaps but
+    /// never missing trades or quotes. Those are shown as not repairable here. The server marks
+    /// bar gaps; the event type is checked again so a mislabelled row can never enable repair.
+    /// </summary>
+    internal static bool IsBarBackfillRepairable(AnalyticsGapRow gap) =>
+        gap.IsBarBackfillRepairable && AnalyticsGapRepairScope.IsBarEventType(gap.EventType);
+
     public async Task RepairGapsAsync(CancellationToken ct = default)
     {
         if (_lastGapAnalysis == null || !CanRepairGaps)
@@ -554,14 +646,18 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         try
         {
             IsRepairConfirmationVisible = false;
+            var repairable = _lastGapAnalysis.Gaps.Where(IsBarBackfillRepairable).ToList();
             var result = await _analyticsService.RepairGapsAsync(new GapRepairOptions
             {
+                Symbols = repairable.Select(g => g.Symbol).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                From = DateOnly.FromDateTime(repairable.Min(g => g.GapStart).UtcDateTime),
+                To = DateOnly.FromDateTime(repairable.Max(g => g.GapEnd).UtcDateTime),
                 UseAlternativeProviders = true
             }, ct);
 
             if (result.Success)
             {
-                ShowSuccess($"Repair complete. {result.GapsRepaired} gaps repaired, {result.RecordsRecovered} records recovered.");
+                ShowSuccess($"Bar backfill finished: daily bars written for {result.GapsRepaired} of {result.GapsAttempted} symbols ({result.RecordsRecovered} bars). Trade and quote gaps are not refilled by this action.");
                 await AnalyzeGapsAsync(ct);
             }
             else
@@ -579,51 +675,47 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
     public async Task CompareProvidersAsync(CancellationToken ct = default)
     {
-        var symbol = CompareSymbol.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(symbol))
-        {
-            ShowError("Validation", "Please enter a symbol to compare.");
+        if (!CanCompareProviders || CompareDate is not { } date || ct.IsCancellationRequested)
             return;
-        }
 
+        var symbol = CompareSymbol.Trim().ToUpperInvariant();
+        _comparisonEndpointRevision = _analyticsService.ComparisonEndpointRevision;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _comparisonCts = request;
+        Comparison = null;
         IsComparisonBusy = true;
         try
         {
             var result = await _analyticsService.CompareProvidersAsync(new CrossProviderComparisonOptions
             {
                 Symbol = symbol,
-                Date = DateOnly.FromDateTime(CompareDate)
-            }, ct);
+                Date = DateOnly.FromDateTime(date),
+                EventType = CompareEventType
+            }, request.Token);
 
-            if (result.Success)
-            {
-                IsComparisonResultsVisible = true;
-                ConsistencyScoreText = $"{result.OverallConsistencyScore:F1}%";
-                DiscrepancyCountText = result.Discrepancies.Count.ToString();
-
-                DiscrepancyItems.Clear();
-                foreach (var d in result.Discrepancies)
-                {
-                    DiscrepancyItems.Add(new DiscrepancyDisplayItem
-                    {
-                        TimestampText = d.Timestamp.ToString("HH:mm:ss"),
-                        DiscrepancyType = d.DiscrepancyType,
-                        Values = $"{d.Provider1}: {d.Value1} | {d.Provider2}: {d.Value2}",
-                        DifferenceText = $"{d.Difference:F2}%"
-                    });
-                }
-            }
+            // Some transports return an unavailable result on cancellation. Never show it for a new scope.
+            if (request.IsCancellationRequested)
+                return;
+            if (result.Error is { } error)
+                ShowError("Comparison unavailable", error);
             else
-            {
-                ShowError("Comparison failed", result.Error ?? "Unknown error");
-            }
+                Comparison = DataQualityPresentationService.BuildSourceAgreement(symbol, result.Agreement, DateTimeOffset.UtcNow);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            // The user changed scope or left the page.
         }
         catch (Exception ex)
         {
-            ShowError("Comparison failed", ex.Message);
+            if (!request.IsCancellationRequested)
+            {
+                Comparison = DataQualityPresentationService.BuildSourceAgreement(symbol, null, DateTimeOffset.UtcNow);
+                ShowError("Comparison unavailable", ex.Message);
+            }
         }
         finally
         {
+            _comparisonCts = null;
             IsComparisonBusy = false;
         }
     }
@@ -692,12 +784,12 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                         UsagePercent = p.UsagePercent,
                         UsageText = $"{p.RequestsUsed}/{p.RequestsPerMinute}",
                         StatusText = p.IsThrottled ? "Throttled" : (p.UsagePercent > 80 ? "High" : "OK"),
-                        UsageColor = new SolidColorBrush(p.IsThrottled
-                            ? Color.FromRgb(245, 101, 101)
-                            : (p.UsagePercent > 80 ? Color.FromRgb(237, 137, 54) : Color.FromRgb(72, 187, 120))),
-                        StatusBackground = new SolidColorBrush(p.IsThrottled
-                            ? Color.FromArgb(40, 245, 101, 101)
-                            : (p.UsagePercent > 80 ? Color.FromArgb(40, 237, 137, 54) : Color.FromArgb(40, 72, 187, 120)))
+                        UsageColor = p.IsThrottled
+                            ? BrushRegistry.Error
+                            : (p.UsagePercent > 80 ? BrushRegistry.Warning : BrushRegistry.Success),
+                        StatusBackground = p.IsThrottled
+                            ? BrushRegistry.ErrorBackground
+                            : (p.UsagePercent > 80 ? BrushRegistry.WarningBackground : BrushRegistry.SuccessBackground)
                     });
                 }
             }
@@ -734,10 +826,10 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
     public void CancelRepairGaps() => IsRepairConfirmationVisible = false;
 
     public void ShowSuccess(string message) =>
-        SetStatus("\uE73E", Color.FromRgb(72, 187, 120), "Success", message);
+        SetStatus("\uE73E", BrushRegistry.Success.Color, "Success", message);
 
     private void ShowError(string title, string message) =>
-        SetStatus("\uEA39", Color.FromRgb(245, 101, 101), title, message);
+        SetStatus("\uEA39", BrushRegistry.Error.Color, title, message);
 
     private void SetStatus(string icon, Color color, string title, string message)
     {
@@ -759,10 +851,10 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
     private static SolidColorBrush GetGradeBackground(string grade) => grade switch
     {
-        "A" or "A+" => new SolidColorBrush(Color.FromArgb(40, 72, 187, 120)),
-        "B" or "B+" => new SolidColorBrush(Color.FromArgb(40, 88, 166, 255)),
-        "C" or "C+" => new SolidColorBrush(Color.FromArgb(40, 237, 137, 54)),
-        _ => new SolidColorBrush(Color.FromArgb(40, 245, 101, 101))
+        "A" or "A+" => BrushRegistry.SuccessBackground,
+        "B" or "B+" => BrushRegistry.InfoBackground,
+        "C" or "C+" => BrushRegistry.WarningBackground,
+        _ => BrushRegistry.ErrorBackground
     };
 }
 
@@ -793,17 +885,6 @@ public sealed class GapDisplayItem
     public string DurationText { get; set; } = string.Empty;
     public string RepairableText { get; set; } = string.Empty;
     public SolidColorBrush? RepairableBackground { get; set; }
-}
-
-/// <summary>
-/// Presents a discrepancy's timestamp, type, compared values, and difference.
-/// </summary>
-public sealed class DiscrepancyDisplayItem
-{
-    public string TimestampText { get; set; } = string.Empty;
-    public string DiscrepancyType { get; set; } = string.Empty;
-    public string Values { get; set; } = string.Empty;
-    public string DifferenceText { get; set; } = string.Empty;
 }
 
 /// <summary>

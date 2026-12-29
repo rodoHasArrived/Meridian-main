@@ -14,8 +14,8 @@ namespace Meridian.Application.Composition;
 
 /// <summary>
 /// Centralizes all shared service registration for the application.
-/// This composition root is consumed by <see cref="HostStartup"/>, <see cref="HostBuilder"/>,
-/// and the extracted startup orchestration layer so every host mode builds from the same graph.
+/// This composition root is consumed by <see cref="HostStartup"/> and the extracted startup
+/// orchestration layer so every host mode builds from the same graph.
 /// </summary>
 /// <remarks>
 /// <para><b>Design Philosophy:</b></para>
@@ -29,26 +29,27 @@ namespace Meridian.Application.Composition;
 [ImplementsAdr("ADR-001", "Centralized composition root for service configuration")]
 public static class ServiceCompositionRoot
 {
-    // Feature registration modules — instantiated once and reused across calls.
-    // Registration order matters: later modules may depend on services registered by earlier ones.
-    private static readonly IServiceFeatureRegistration[] FeatureModules =
+    // One ordered plan owns feature membership and activation. Keep configuration/storage before
+    // their consumers, providers before symbol/backfill services, and canonicalization after pipeline.
+    // Modules are stateless registration helpers; instances are reused across independent hosts.
+    private static readonly (string Id, IServiceFeatureRegistration Module, Func<CompositionOptions, bool> IsEnabled)[] FeatureModules =
     [
-        new ConfigurationFeatureRegistration(),
-        new CoordinationFeatureRegistration(),
-        new StorageFeatureRegistration(),
-        new LedgerFeatureRegistration(),
-        new CredentialFeatureRegistration(),
-        new ProviderFeatureRegistration(),
-        new ProviderRoutingFeatureRegistration(),
-        new SymbolManagementFeatureRegistration(),
-        new BackfillFeatureRegistration(),
-        new EtlFeatureRegistration(),
-        new MaintenanceFeatureRegistration(),
-        new DiagnosticsFeatureRegistration(),
-        new PipelineFeatureRegistration(),
-        new CollectorFeatureRegistration(),
-        new CanonicalizationFeatureRegistration(),
-        new HttpClientFeatureRegistration(),
+        ("configuration", new ConfigurationFeatureRegistration(), static _ => true),
+        ("coordination", new CoordinationFeatureRegistration(), static _ => true),
+        ("storage", new StorageFeatureRegistration(), static _ => true),
+        ("ledger", new LedgerFeatureRegistration(), static _ => true),
+        ("credentials", new CredentialFeatureRegistration(), static options => options.EnableCredentialServices),
+        ("providers", new ProviderFeatureRegistration(), static options => options.EnableProviderServices),
+        ("provider-routing", new ProviderRoutingFeatureRegistration(), static options => options.EnableProviderServices),
+        ("symbols", new SymbolManagementFeatureRegistration(), static options => options.EnableSymbolManagement),
+        ("backfill", new BackfillFeatureRegistration(), static options => options.EnableBackfillServices),
+        ("etl", new EtlFeatureRegistration(), static options => options.EnableEtlServices),
+        ("maintenance", new MaintenanceFeatureRegistration(), static options => options.EnableMaintenanceServices),
+        ("diagnostics", new DiagnosticsFeatureRegistration(), static options => options.EnableDiagnosticServices),
+        ("pipeline", new PipelineFeatureRegistration(), static options => options.EnablePipelineServices),
+        ("collectors", new CollectorFeatureRegistration(), static options => options.EnableCollectorServices),
+        ("canonicalization", new CanonicalizationFeatureRegistration(), static options => options.EnableCanonicalizationServices),
+        ("http-client", new HttpClientFeatureRegistration(), static options => options.EnableHttpClientFactory),
     ];
 
     /// <summary>
@@ -77,57 +78,23 @@ public static class ServiceCompositionRoot
         options ??= CompositionOptions.Default;
         services.TryAddSingleton(new CompositionConfiguration(options.Configuration));
 
+        services.AddDatabaseStartupPlan();
         services.AddFundScopeTenantServices();
 
-        // Core configuration and storage — always required
-        services.RegisterFeature<ConfigurationFeatureRegistration>(options);
-        services.RegisterFeature<CoordinationFeatureRegistration>(options);
-        services.RegisterFeature<StorageFeatureRegistration>(options);
+        var modules = new List<string>();
+        foreach (var (id, module, isEnabled) in FeatureModules)
+        {
+            if (!isEnabled(options))
+                continue;
+            module.Register(services, options);
+            modules.Add(id);
+        }
 
-        // Ledger services — always registered; ProjectLedgerBook is a lightweight singleton
-        services.RegisterFeature<LedgerFeatureRegistration>(options);
-
-        // Credential services — must come before provider services
-        if (options.EnableCredentialServices)
-            services.RegisterFeature<CredentialFeatureRegistration>(options);
-
-        // Provider services — must come before dependent services (Symbol, Backfill)
-        if (options.EnableProviderServices)
-            services.RegisterFeature<ProviderFeatureRegistration>(options);
-
-        if (options.EnableProviderServices)
-            services.RegisterFeature<ProviderRoutingFeatureRegistration>(options);
-
-        // Symbol management — depends on ProviderFactory/ProviderRegistry
-        if (options.EnableSymbolManagement)
-            services.RegisterFeature<SymbolManagementFeatureRegistration>(options);
-
-        // Backfill services — depends on ProviderRegistry/ProviderFactory
-        if (options.EnableBackfillServices)
-            services.RegisterFeature<BackfillFeatureRegistration>(options);
-
-        if (options.EnableEtlServices)
-            services.RegisterFeature<EtlFeatureRegistration>(options);
-
-        // Remaining optional services
-        if (options.EnableMaintenanceServices)
-            services.RegisterFeature<MaintenanceFeatureRegistration>(options);
-
-        if (options.EnableDiagnosticServices)
-            services.RegisterFeature<DiagnosticsFeatureRegistration>(options);
-
-        if (options.EnablePipelineServices)
-            services.RegisterFeature<PipelineFeatureRegistration>(options);
-
-        if (options.EnableCollectorServices)
-            services.RegisterFeature<CollectorFeatureRegistration>(options);
-
-        // Canonicalization — must come after pipeline (decorates IMarketEventPublisher)
-        if (options.EnableCanonicalizationServices)
-            services.RegisterFeature<CanonicalizationFeatureRegistration>(options);
-
-        if (options.EnableHttpClientFactory)
-            services.RegisterFeature<HttpClientFeatureRegistration>(options);
+        var master = services.LastOrDefault(descriptor => !descriptor.IsKeyedService
+            && descriptor.ServiceType == typeof(Meridian.Contracts.SecurityMaster.SecurityMasterOptions))
+            ?.ImplementationInstance as Meridian.Contracts.SecurityMaster.SecurityMasterOptions;
+        services.TryAddSingleton(new HostCapabilityPlan(modules, options.EnableProcessWideHostedServices,
+            master?.EnableCorporateActionRefresh));
 
         ProductionServiceRegistrationPolicy.Validate(services);
 
@@ -140,25 +107,6 @@ public static class ServiceCompositionRoot
 
         return services;
     }
-
-    /// <summary>
-    /// Locates the singleton feature module instance of type <typeparamref name="T"/>
-    /// from the static module array and invokes its registration.
-    /// </summary>
-    private static IServiceCollection RegisterFeature<T>(
-        this IServiceCollection services,
-        CompositionOptions options) where T : IServiceFeatureRegistration
-    {
-        foreach (var module in FeatureModules)
-        {
-            if (module is T feature)
-                return feature.Register(services, options);
-        }
-
-        // Fallback: create a new instance (should not happen with the static array)
-        return Activator.CreateInstance<T>().Register(services, options);
-    }
-
 }
 
 /// <summary>
@@ -280,7 +228,8 @@ public sealed record CompositionOptions
         EnableProviderServices = true,
         EnablePipelineServices = true,
         EnableCollectorServices = false,
-        EnableHttpClientFactory = true
+        EnableHttpClientFactory = true,
+        PipelineWorkload = PipelineWorkload.Backfill
     };
 
     /// <summary>
@@ -328,4 +277,11 @@ public sealed record CompositionOptions
     /// listener; independent utility and ETL hosts still own telemetry even without workers.
     /// </summary>
     public bool OwnsTracingProvider { get; init; } = true;
+
+    /// <summary>
+    /// The workload whose WAL and dedup ledger directories this graph's pipeline uses. Separate
+    /// workloads can run against one data root at the same time; two hosts of the same workload
+    /// cannot, because the WAL refuses a directory another live instance owns.
+    /// </summary>
+    public PipelineWorkload PipelineWorkload { get; init; } = PipelineWorkload.Collector;
 }

@@ -1,9 +1,9 @@
 {
-  "description": "Polygon extended-hours trade on NYSE (venue code '1') with condition '12' (FormT_ExtendedHours).",
+  "description": "Polygon extended-hours trade on NYSE (venue code '10') with condition '12' (FormT_ExtendedHours).",
   "raw": {
     "symbol": "MSFT",
     "source": "POLYGON",
-    "venue": "1",
+    "venue": "10",
     "conditions": ["12"],
     "price": 415.80,
     "size": 25,

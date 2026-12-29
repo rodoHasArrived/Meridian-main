@@ -27,7 +27,7 @@ Settings.
 
 **Key facts for reviewers:**
 - **Use current repo docs as authoritative context.** Treat `README.md`, `docs/roadmap/data/*.yml`, `docs/roadmap/generated/ROADMAP_SUMMARY.md`, and `.claude/skills/_shared/project-context.md` as the source of truth rather than stale file-count snapshots or migrated status stubs.
-- **Browser and WPF are two active co-equal operator UI lanes.** `Meridian.Ui.Services` and `Meridian.Ui.Shared` serve shared read models to both; flag WPF-only leakage into shared projects.
+- **The browser leads and the WPF desktop is paused (`DEC-UI-LANE-004`).** Question new WPF surfaces or parity work. `Meridian.Ui.Services` and `Meridian.Ui.Shared` serve shared read models to both; flag WPF-only leakage into shared projects.
 - The project already has strong backend patterns — bounded channels, WAL durability, backpressure handling, replay, and shared read-model seams. Review run, portfolio, ledger, and governance workflows as first-class product surfaces, not optional add-ons.
 - There is a dedicated `Meridian.ProviderSdk` project with clean interfaces for provider implementations.
 - F# domain models in `Meridian.FSharp` still require care at C#/F# interop boundaries.
@@ -214,7 +214,7 @@ Meridian must handle provider disconnections, rate limits, data corruption, and 
 
 ### Lens 4: Test Code Quality
 
-The project uses xUnit + FluentAssertions + Moq/NSubstitute. Review test code for correctness, maintainability, and coverage.
+The project uses xUnit + FluentAssertions + NSubstitute (Moq was removed; flag any reintroduction). Review test code for correctness, maintainability, and coverage.
 
 **What to look for:**
 
@@ -257,8 +257,8 @@ Provider implementations in `Infrastructure/` must follow the `ProviderSdk` cont
 
 1. **Interface completeness** — Every provider must implement `IMarketDataClient` fully:
    - `ConnectAsync` with proper auth and `CancellationToken`
-   - `SubscribeAsync` with symbol validation
-   - `StreamEventsAsync` as a proper `IAsyncEnumerable<MarketEvent>`
+   - `DisconnectAsync` that stops publishing and releases the connection
+   - `SubscribeTrades` / `SubscribeMarketDepth` (returning a subscription id) with symbol validation, and the matching `Unsubscribe*` methods
    - `DisposeAsync` with cleanup (cancel tokens, close connections, flush)
 
 2. **Rate limit enforcement** — Historical providers must extend `BaseHistoricalDataProvider` and call `WaitForRateLimitSlotAsync(ct)` before each request (which delegates to `RateLimiter.WaitForSlotAsync(ct)`). `ProviderRateLimitTracker` is a status/tracking utility — not a wait mechanism. Flag:

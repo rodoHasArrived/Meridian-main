@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       workflow:
-        description: Desktop workflow to run.
+        description: Desktop workflow to run. full-manual generates the complete desktop user manual.
         required: true
         type: choice
         default: debug-startup
@@ -15,6 +15,7 @@ on:
           - manual-data
           - manual-strategy-and-trading
           - manual-accounting
+          - full-manual
 
 permissions:
   contents: read
@@ -34,7 +35,8 @@ jobs:
   run-workflow:
     name: Run ${{ inputs.workflow }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    # The full manual runs every manual workflow in sequence and needs the longer budget.
+    timeout-minutes: ${{ inputs.workflow == 'full-manual' && 120 || 60 }}
 
     steps:
       - name: Check out repository
@@ -43,18 +45,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Set up .NET SDK
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
-        with:
-          global-json-file: global.json
-
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-v1-${{ hashFiles('**/*.csproj', '**/*.fsproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/*.packages.lock.json', '**/NuGet.Config', 'global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-v1-
+      - name: Set up .NET SDK and NuGet cache
+        uses: ./.github/actions/setup-dotnet-nuget
 
       - name: Restore WPF project
         shell: pwsh
@@ -64,16 +56,25 @@ jobs:
           /p:EnableFullWpfBuild=true
 
       - name: Run desktop workflow
+        if: inputs.workflow != 'full-manual'
         shell: pwsh
         run: >
           scripts/dev/run-desktop-workflow.ps1
           -Workflow ${{ inputs.workflow }}
+
+      - name: Generate desktop user manual
+        if: inputs.workflow == 'full-manual'
+        shell: pwsh
+        run: scripts/dev/generate-desktop-user-manual.ps1
 
       - name: Upload run artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-workflow-run-${{ inputs.workflow }}-${{ github.run_number }}
-          path: artifacts/desktop-workflows/
+          path: |
+            artifacts/desktop-workflows/
+            artifacts/desktop-manuals/
+            artifacts/desktop-manual-runs/
           if-no-files-found: ignore
           retention-days: 14

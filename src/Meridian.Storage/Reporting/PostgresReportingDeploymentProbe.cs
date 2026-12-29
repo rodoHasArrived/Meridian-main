@@ -108,6 +108,7 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
     [
         "reporting_schema_migrations",
         "reporting_governed_runs",
+        "reporting_financial_impact_revisions",
         "reporting_restatement_requests",
         "reporting_governance_audit",
         "reporting_artifact_blobs",
@@ -129,6 +130,13 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
 
     internal static readonly ReportingTriggerBinding[] RequiredTriggerBindings =
     [
+        new(
+            "trg_reporting_financial_impact_guard",
+            "reporting_financial_impact_revisions",
+            "guard_reporting_financial_impact",
+            RequiredTypeMask: BeforeStatementTruncateTriggerTypeMask | ReportingTriggerType.Delete | ReportingTriggerType.Update,
+            ForbiddenTypeMask: ReportingTriggerType.Row | ReportingTriggerType.Insert | ReportingTriggerType.Instead,
+            DefinitionFragment: "financial impact revisions are append-only"),
         new(
             "trg_reporting_artifact_blobs_immutable",
             "reporting_artifact_blobs",
@@ -322,6 +330,7 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
     [
         new("reporting_schema_migrations", ["filename"]),
         new("reporting_governed_runs", ["tenant_id", "run_id"]),
+        new("reporting_financial_impact_revisions", ["tenant_id", "impact_id", "version"]),
         new("reporting_governed_runs", ["tenant_id", "series_id", "revision"]),
         new("reporting_restatement_requests", ["tenant_id", "request_id"]),
         new(
@@ -479,13 +488,15 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
                 .ToArray());
 
     internal const string ProbeCommandText =
-        """
+        $$"""
         select required.table_name
         from unnest(@required_tables::text[]) as required(table_name)
         left join pg_catalog.pg_tables existing
           on existing.schemaname = @schema
          and existing.tablename = required.table_name
         where existing.tablename is null
+           or (required.table_name = 'reporting_financial_impact_revisions'
+               and not {{ReportingFinancialScope.ImpactPolicyPresent}})
         order by required.table_name;
 
         select required.trigger_name
@@ -529,6 +540,11 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
               and function_schema.nspname = @schema
               and not trigger_row.tgisinternal
               and trigger_row.tgenabled in ('O', 'A')
+            -- OFFSET 0 keeps this subquery from being flattened into the outer join, so the
+            -- definition is deparsed only for rows already filtered to @schema. Flattened, the
+            -- planner deparses same-named objects in every schema first, and another schema's
+            -- concurrent DROP or lock then fails or blocks this probe.
+            offset 0
         ) existing
           on existing.trigger_name = required.trigger_name
          and existing.table_name = required.table_name
@@ -660,6 +676,8 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
             join pg_catalog.pg_namespace target_schema
               on target_schema.oid = target_table.relnamespace
             where target_schema.nspname = @schema
+            -- OFFSET 0: deparse only constraints already filtered to @schema (see triggers above).
+            offset 0
         ) existing
           on existing.table_name = required.table_name
          and existing.constraint_name = required.constraint_name
@@ -694,7 +712,7 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.ConnectionString);
-        ReportingDistributionStoreGuard.ValidateIdentifier(options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(options.Schema, nameof(options.Schema));
 
         var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString)
         {

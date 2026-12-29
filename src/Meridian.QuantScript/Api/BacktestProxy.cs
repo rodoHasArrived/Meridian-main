@@ -1,5 +1,6 @@
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
+using Meridian.Backtesting.Sdk.Strategies;
 using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.QuantScript.Api;
@@ -28,11 +29,17 @@ public sealed class BacktestProxy
     private decimal _commissionMinimum = 1.00m;
     private decimal _commissionMaximum = decimal.MaxValue;
     private decimal _slippageBasisPoints = 5m;
-    private decimal _maxParticipationRate;
+    private decimal _slippageVolatilityMultiplier = BacktestDefaults.SlippageVolatilityMultiplier;
+    private decimal _maxParticipationRate = BacktestDefaults.MaxParticipationRate;
     private decimal _marketImpactCoefficient = 0.1m;
     private decimal _orderBookQueueAheadFraction;
+    private OrderBookReplayPolicy? _orderBookReplay;
     private bool _adjustForCorporateActions = true;
+    private CorporateActionInformation? _corporateActions;
+
+    private BacktestCorporateActionMode _corporateActionMode;
     private double _riskFreeRate = 0.04;
+    private IReadOnlyList<AssetEvent>? _assetEvents;
     private readonly LambdaBacktestStrategy _strategy = new();
     private Func<CancellationToken> _cancellationTokenProvider;
 
@@ -140,8 +147,19 @@ public sealed class BacktestProxy
     }
 
     /// <summary>
-    /// Caps the fraction of a bar's volume a single fill may consume (e.g. 0.05 for 5%).
-    /// Zero (default) preserves unconstrained fills.
+    /// Sets how strongly bar fills scale the stated slippage with each bar's range (default 50: a 2%
+    /// range doubles it). Zero charges exactly the stated basis points.
+    /// </summary>
+    public BacktestProxy WithSlippageVolatilityMultiplier(decimal multiplier)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(multiplier);
+        _slippageVolatilityMultiplier = multiplier;
+        return this;
+    }
+
+    /// <summary>
+    /// Caps the fraction of a bar's volume all orders on the bar may fill together (e.g. 0.05 for 5%).
+    /// Defaults to the engine's 10%. Zero removes the cap; a bar with no traded volume still fills nothing.
     /// </summary>
     public BacktestProxy WithParticipationCap(decimal maxParticipationRate)
     {
@@ -159,6 +177,14 @@ public sealed class BacktestProxy
         return this;
     }
 
+    /// <summary>Share displayed depth across eligible orders at each normal-market L2 snapshot.</summary>
+    public BacktestProxy WithOrderBookReplay(OrderBookReplayPolicy? policy)
+    {
+        policy?.Validate();
+        _orderBookReplay = policy;
+        return this;
+    }
+
     /// <summary>Fraction of visible depth assumed to be queued ahead under order-book execution.</summary>
     public BacktestProxy WithOrderBookQueueAheadFraction(decimal fraction)
     {
@@ -172,7 +198,39 @@ public sealed class BacktestProxy
     public BacktestProxy WithCorporateActionAdjustment(bool enabled)
     {
         _adjustForCorporateActions = enabled;
+        if (!enabled)
+            _corporateActions = null;
         return this;
+    }
+
+    /// <summary>Enables adjustment using a fixed record-time cutoff or end-of-period restatement.</summary>
+    public BacktestProxy WithCorporateActionInformation(CorporateActionInformation information)
+    {
+        ArgumentNullException.ThrowIfNull(information);
+        _adjustForCorporateActions = true;
+        _corporateActions = information;
+        return this;
+    }
+
+    /// <summary>Selects legacy price adjustments or canonical accounting over explicitly raw bars.</summary>
+    public BacktestProxy WithCorporateActionMode(BacktestCorporateActionMode mode)
+    {
+        if (!Enum.IsDefined(mode))
+            throw new ArgumentOutOfRangeException(nameof(mode), "Unknown corporate-action mode.");
+        _corporateActionMode = mode;
+        return this;
+    }
+
+    /// <summary>Accepts the named mode, case-insensitively; numeric and unknown modes are rejected.</summary>
+    public BacktestProxy WithCorporateActionMode(string mode)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mode);
+        return mode.Trim().ToLowerInvariant() switch
+        {
+            "legacy" => WithCorporateActionMode(BacktestCorporateActionMode.Legacy),
+            "rawpriceswithcanonicalevents" => WithCorporateActionMode(BacktestCorporateActionMode.RawPricesWithCanonicalEvents),
+            _ => throw new ArgumentException("Expected Legacy or RawPricesWithCanonicalEvents.", nameof(mode))
+        };
     }
 
     /// <summary>Sets the annualised risk-free rate used for Sharpe/Sortino (default 0.04).</summary>
@@ -187,6 +245,40 @@ public sealed class BacktestProxy
         return this;
     }
 
+    /// <summary>
+    /// Supplies dividends, coupons, splits, and other asset events to apply during the run, for
+    /// instruments whose corporate actions are not in the Security Master. Cash events need raw
+    /// prices: combine with <c>WithCorporateActionAdjustment(false)</c> so income is not counted
+    /// both in the event and in back-adjusted prices.
+    /// </summary>
+    public BacktestProxy WithAssetEvents(IEnumerable<AssetEvent> events)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        _assetEvents = events.ToArray();
+        return this;
+    }
+
+    /// <summary>
+    /// Runs a ready-made strategy, such as a <c>ComposedStrategy</c> built from a strategy
+    /// definition, instead of script lambdas. It replaces every callback set so far.
+    /// </summary>
+    public BacktestProxy UseStrategy(IBacktestStrategy strategy)
+    {
+        ArgumentNullException.ThrowIfNull(strategy);
+        _strategy.SetOnInitialize(strategy.Initialize);
+        _strategy.SetOnBar(strategy.OnBar);
+        _strategy.SetOnTrade(strategy.OnTrade);
+        _strategy.SetOnQuote(strategy.OnQuote);
+        _strategy.SetOnOrderBook(strategy.OnOrderBook);
+        _strategy.SetOnFill(strategy.OnOrderFill);
+        _strategy.SetOnDayEnd(strategy.OnDayEnd);
+        _strategy.SetOnFinished((ctx, _) => strategy.OnFinished(ctx));
+        // Without this a strategy that tracks its working orders waits forever for one the engine
+        // has ended, and trades differently here than in the Strategy Builder.
+        _strategy.SetOnOrderTerminated(strategy is IBacktestOrderTerminationObserver observer ? observer.OnOrderTerminated : null);
+        return this;
+    }
+
     public BacktestProxy OnInitialize(Action<IBacktestContext> handler) { _strategy.SetOnInitialize(handler); return this; }
     public BacktestProxy OnBar(Action<HistoricalBar, IBacktestContext> handler) { _strategy.SetOnBar(handler); return this; }
     public BacktestProxy OnTrade(Action<Trade, IBacktestContext> handler) { _strategy.SetOnTrade(handler); return this; }
@@ -195,6 +287,9 @@ public sealed class BacktestProxy
     public BacktestProxy OnFill(Action<FillEvent, IBacktestContext> handler) { _strategy.SetOnFill(handler); return this; }
     public BacktestProxy OnDayEnd(Action<DateOnly, IBacktestContext> handler) { _strategy.SetOnDayEnd(handler); return this; }
     public BacktestProxy OnFinished(Action<IBacktestContext, BacktestResult> handler) { _strategy.SetOnFinished(handler); return this; }
+
+    /// <summary>The strategy handed to the engine: the script's callbacks, or the one given to <see cref="UseStrategy"/>.</summary>
+    internal IBacktestStrategy EngineStrategy => _strategy;
 
     /// <summary>Fills produced by the most recent backtest run.</summary>
     public IReadOnlyList<FillEvent> CapturedFills => _capturedFills;
@@ -242,6 +337,7 @@ public sealed class BacktestProxy
         Symbols: _symbols.Length > 0 ? _symbols : null,
         InitialCash: _initialCash,
         DataRoot: _dataRoot ?? _options.DefaultDataRoot,
+        AssetEvents: _assetEvents,
         DefaultExecutionModel: _fillModel,
         SlippageBasisPoints: _slippageBasisPoints,
         CommissionKind: _commissionKind,
@@ -255,7 +351,14 @@ public sealed class BacktestProxy
         OrderBookQueueAheadFraction: _orderBookQueueAheadFraction,
         FillTiming: _fillTiming,
         FillConservatism: _fillConservatism,
-        DelistingPolicy: _delistingPolicy);
+        DelistingPolicy: _delistingPolicy)
+    {
+        CorporateActions = _corporateActions ?? CorporateActionInformation.EndOfPeriodRestated,
+        ApplyStoredCorporateActions = _corporateActions is null,
+        OrderBookReplay = _orderBookReplay,
+        CorporateActionMode = _corporateActionMode,
+        SlippageVolatilityMultiplier = _slippageVolatilityMultiplier
+    };
 
     /// <summary>
     /// The execution-realism configuration this proxy will run with, for lineage and disclosure.

@@ -2,9 +2,13 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Operations;
 using Meridian.Identity.Auth;
+using Meridian.QuantScript.Api;
 using Meridian.QuantScript.Compilation;
 using Meridian.QuantScript.Plotting;
+using Meridian.Storage;
+using Meridian.Storage.Lifecycle;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -22,8 +26,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <remarks>
 /// QuantScript compiles and executes each request in a dedicated, killable worker process with
 /// bounded admission, protocol, output, time, memory, CPU, process-count, and host-data RPC usage.
-/// The worker still has the launching user's file/network permissions, so this is containment for
-/// trusted operators rather than a hostile-code sandbox. Keep the routes behind workstation auth.
+/// The web host requires OS isolation. Submitting source additionally requires an explicit
+/// ExecuteResearchCode grant, separate from managing strategy definitions.
 /// </remarks>
 public static class QuantLabEndpoints
 {
@@ -64,7 +68,19 @@ public static class QuantLabEndpoints
             var parameters = request.Parameters ?? new Dictionary<string, object?>();
             try
             {
+                // Worker inputs are untrusted paths. Only pin the configured host storage root.
+                var storage = services.GetService<StorageOptions>();
+                using var readLease = storage is null ? null
+                    : await MarketDataEvidenceLock.AcquireReadLeaseAsync(storage.RootPath, ct).ConfigureAwait(false);
                 var result = await runner.RunAsync(request.Source, parameters, ct).ConfigureAwait(false);
+                var completedUtc = DateTimeOffset.UtcNow;
+                result = result with
+                {
+                    CapturedBacktests = result.CapturedBacktests.Select(backtest => backtest with
+                    {
+                        ProviderProvenance = ResearchProviderProvenance.FromWorkerResult(backtest, completedUtc)
+                    }).ToArray()
+                };
                 await RecordResearchRunsAsync(services, request, result, ct).ConfigureAwait(false);
                 return Results.Json(QuantRunResponse.From(result), jsonOptions);
             }
@@ -82,7 +98,8 @@ public static class QuantLabEndpoints
                     statusCode: StatusCodes.Status500InternalServerError);
             }
         })
-        .WithName("RunQuantScript").RequirePermission(UserPermission.ManageStrategies)
+        .WithName("RunQuantScript").RequirePermission(UserPermission.ExecuteResearchCode)
+        .Produces(403)
         .Produces(200)
         .Produces(400)
         .Produces(500)
@@ -143,6 +160,35 @@ public static class QuantLabEndpoints
         })
         .WithName("GetQuantTemplates").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .Produces(200);
+
+        // GET /api/quant/indicators — the indicators scripts can call, with warm-up, inputs and
+        // provenance (Skender package version or pinned LEAN commit). Static metadata: it does not
+        // need the QuantScript worker, so it answers even when Quant Lab execution is unavailable.
+        group.MapGet(UiApiRoutes.QuantIndicators, () =>
+        {
+            var indicators = IndicatorCatalog.All
+                .Select(static d => new QuantIndicatorDto(
+                    d.Id,
+                    d.DisplayName,
+                    d.Family,
+                    d.ScriptCall,
+                    d.Source.ToString(),
+                    d.Inputs.ToString(),
+                    d.Parameters.Select(static p => new QuantIndicatorParameterDto(p.Name, p.DefaultValue, p.Minimum, p.IsInteger)).ToArray(),
+                    d.Outputs,
+                    d.WarmUpBarsAtDefaults,
+                    d.WarmUpRule,
+                    d.Frequency,
+                    d.ComponentId,
+                    d.ComponentVersion,
+                    d.UpstreamPath,
+                    d.License,
+                    d.Notes))
+                .ToArray();
+            return Results.Json(new QuantIndicatorsResponse(indicators), jsonOptions);
+        })
+        .WithName("GetQuantIndicators").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces(200);
     }
 
     /// <summary>
@@ -157,8 +203,8 @@ public static class QuantLabEndpoints
     /// worker returned.
     /// </para>
     /// <para>
-    /// This is a no-op unless the caller supplies a strategy identity and the host has registered a
-    /// recorder, so existing callers are unaffected. Failures are logged and swallowed: a recording
+    /// Scoped runs without a strategy identity use the Quant Lab research library identity.
+    /// Failures are logged and swallowed: a recording
     /// problem must not discard a completed run, and an unrecorded run simply carries no lineage.
     /// </para>
     /// </remarks>
@@ -168,7 +214,7 @@ public static class QuantLabEndpoints
         ScriptRunResult result,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.StrategyId) || result.CapturedBacktests.Count == 0)
+        if (result.CapturedBacktests.Count == 0)
         {
             return;
         }
@@ -179,10 +225,6 @@ public static class QuantLabEndpoints
             return;
         }
 
-        var strategyName = string.IsNullOrWhiteSpace(request.StrategyName)
-            ? request.StrategyId
-            : request.StrategyName;
-
         // Scope comes from authenticated middleware, never the request body. An entry that
         // declares neither tenant nor company is treated as a legacy unscoped run and becomes
         // visible under every scope, so omitting it would leak one tenant's research into another's
@@ -191,6 +233,12 @@ public static class QuantLabEndpoints
             accessor.TryGetCurrent(out var trusted)
                 ? trusted
                 : null;
+        var isAdHoc = string.IsNullOrWhiteSpace(request.StrategyId);
+        if (scope?.HasTenantScope != true)
+            return;
+        var strategyId = isAdHoc ? "quant-lab-research" : request.StrategyId!;
+        var strategyName = isAdHoc ? "Quant Lab research" : string.IsNullOrWhiteSpace(request.StrategyName)
+            ? strategyId : request.StrategyName;
 
         for (var index = 0; index < result.CapturedBacktests.Count; index++)
         {
@@ -201,15 +249,29 @@ public static class QuantLabEndpoints
             // them gave materially different experiments the same input hash. The realism
             // descriptor and the per-run inputs come from the backtest's own request.
             var descriptor = new ResearchRunDescriptor(
-                StrategyId: request.StrategyId,
+                StrategyId: strategyId,
                 StrategyName: strategyName,
                 CorrelationId: BuildCorrelationId(request.CorrelationId, index),
-                DatasetReference: backtest.Request.DataRoot,
+                DatasetReference: isAdHoc ? null : backtest.Request.DataRoot,
                 ParameterSet: BuildParameterSet(backtest, index, scope),
-                ExecutionRealism: backtest.Request.ToRealismDescriptor());
+                ExecutionRealism: backtest.ToResolvedRealismDescriptor());
 
             try
             {
+                if (services.GetService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>() is { } artifacts)
+                {
+                    var effectiveParameters = (request.Parameters ?? new Dictionary<string, object?>()).ToDictionary(
+                        pair => pair.Key,
+                        pair => pair.Value is JsonElement value
+                            ? value.GetRawText()
+                            : Convert.ToString(pair.Value, CultureInfo.InvariantCulture) ?? "null",
+                        StringComparer.Ordinal);
+                    var artifact = new Meridian.Strategies.Artifacts.StrategyArtifact(
+                        request.StrategyId, Meridian.Strategies.Artifacts.StrategyAuthoringRoute.QuantScript,
+                        "quantscript", effectiveParameters, backtest.Request.Symbols ?? [], descriptor.DatasetReference,
+                        descriptor.ExecutionRealism?.ToCanonicalString(), ScriptSource: request.Source);
+                    descriptor = descriptor with { StrategyArtifactId = await artifacts.RetainAsync(artifact, ct).ConfigureAwait(false) };
+                }
                 await recorder.RecordAsync(descriptor, backtest, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -293,7 +355,7 @@ public static class QuantLabEndpoints
             return false;
         }
 
-        return (permissions & UserPermission.ManageStrategies) == UserPermission.ManageStrategies;
+        return (permissions & UserPermission.ExecuteResearchCode) == UserPermission.ExecuteResearchCode;
     }
 
     private static IResult QuantLabUnavailable(JsonSerializerOptions jsonOptions)
@@ -389,6 +451,35 @@ public sealed record QuantTemplateDto(string Id, string Title, string Descriptio
 /// <summary>Response returned by <c>/api/quant/templates</c>.</summary>
 public sealed record QuantTemplatesResponse(IReadOnlyList<QuantTemplateDto> Templates);
 
+/// <summary>One parameter of a Quant Lab indicator.</summary>
+public sealed record QuantIndicatorParameterDto(string Name, double DefaultValue, double Minimum, bool IsInteger);
+
+/// <summary>
+/// One indicator scripts can call, as listed by <c>/api/quant/indicators</c>. <c>Source</c> is
+/// <c>SkenderPackage</c> or <c>LeanSourcePort</c>; <c>ComponentVersion</c> is the package version or
+/// the pinned LEAN commit, so a result can be traced to the code that computed it.
+/// </summary>
+public sealed record QuantIndicatorDto(
+    string Id,
+    string DisplayName,
+    string Family,
+    string ScriptCall,
+    string Source,
+    string Inputs,
+    IReadOnlyList<QuantIndicatorParameterDto> Parameters,
+    IReadOnlyList<string> Outputs,
+    int WarmUpBarsAtDefaults,
+    string WarmUpRule,
+    string Frequency,
+    string ComponentId,
+    string ComponentVersion,
+    string? UpstreamPath,
+    string License,
+    string? Notes);
+
+/// <summary>Response returned by <c>/api/quant/indicators</c>.</summary>
+public sealed record QuantIndicatorsResponse(IReadOnlyList<QuantIndicatorDto> Indicators);
+
 /// <summary>Response returned by <c>/api/quant/run</c>.</summary>
 public sealed record QuantRunResponse(
     bool Success,
@@ -404,6 +495,8 @@ public sealed record QuantRunResponse(
     IReadOnlyList<QuantTradeDto> Trades,
     IReadOnlyList<QuantParameterDto> RuntimeParameters)
 {
+    public IReadOnlyList<ProviderProvenanceReceipt> ProviderProvenanceReceipts { get; init; } = [];
+
     /// <summary>Maps a strongly-typed <see cref="ScriptRunResult"/> into the JSON DTO.</summary>
     public static QuantRunResponse From(ScriptRunResult result) => new(
         Success: result.Success,
@@ -440,7 +533,11 @@ public sealed record QuantRunResponse(
                 Min: double.IsFinite(p.Min) ? p.Min : null,
                 Max: double.IsFinite(p.Max) ? p.Max : null,
                 Description: p.Description))
-            .ToArray());
+            .ToArray())
+    {
+        ProviderProvenanceReceipts = result.CapturedBacktests.Select(backtest => backtest.ProviderProvenance)
+            .OfType<ProviderProvenanceReceipt>().ToArray()
+    };
 
     /// <summary>Constructs an error response for unhandled exceptions.</summary>
     public static QuantRunResponse FromError(string message) => new(
@@ -571,6 +668,51 @@ internal static class QuantLabTemplates
 
                 PrintMetric("A final", a[^1].Value);
                 PrintMetric("B final", b[^1].Value);
+                """),
+        new QuantTemplateDto(
+            Id: "market-breadth",
+            Title: "Market breadth (LEAN indicators)",
+            Description: "Advance/decline, Arms Index and McClellan oscillator over a synthetic universe, plus LEAN's Mass Index on one member. GET /api/quant/indicators lists every indicator with its warm-up and source.",
+            Source: """
+                using System;
+                using System.Collections.Generic;
+                using System.Linq;
+                using Meridian.QuantScript.Plotting;
+
+                // Synthetic universe: replace with Data series for real research. Breadth needs every
+                // expected member on every date; give BreadthConstituent a From/To for listings and
+                // delistings so they are not reported as missing.
+                static PriceSeries Walk(string symbol, int seed)
+                {
+                    var rng = new Random(seed);
+                    var bars = new List<PriceBar>();
+                    var close = 100m;
+                    var date = new DateOnly(2026, 1, 2);
+                    for (var i = 0; i < 120; i++)
+                    {
+                        var open = close;
+                        close = Math.Round(close * (1m + (decimal)((rng.NextDouble() - 0.49) * 0.04)), 2);
+                        bars.Add(new PriceBar(date, open, Math.Max(open, close) + 0.5m, Math.Min(open, close) - 0.5m, close, 1_000_000 + rng.Next(250_000)));
+                        date = date.AddDays(1);
+                    }
+                    return new PriceSeries(symbol, bars);
+                }
+
+                var universe = Enumerable.Range(1, 25).Select(i => Walk($"S{i:00}", i)).ToList();
+                var breadth = MarketBreadth.Observe(universe);
+                var oscillator = MarketBreadth.McClellanOscillator(breadth);   // null for the first 39 complete dates
+                var trin = MarketBreadth.ArmsIndex(breadth);                   // null when undefined (no decliners)
+
+                static List<(DateOnly, double)> Ready(IEnumerable<(DateOnly Date, double? Value)> values) =>
+                    values.Where(v => v.Value is not null).Select(v => (v.Date, v.Value!.Value)).ToList();
+
+                PlotQueue.Current?.Enqueue(new PlotRequest("McClellan oscillator", PlotType.Line, Ready(oscillator)));
+                PlotQueue.Current?.Enqueue(new PlotRequest("Arms Index (TRIN)", PlotType.Line, Ready(trin)));
+                PlotQueue.Current?.Enqueue(new PlotRequest("S01 Mass Index (LEAN)", PlotType.Line,
+                    Ready(universe[0].MassIndex().Select(r => (r.Date, r.MassIndex)))));
+
+                PrintMetric("Complete breadth dates", breadth.Count(o => o.IsComplete));
+                PrintMetric("Latest McClellan", oscillator[^1].Oscillator ?? double.NaN);
                 """),
     };
 }

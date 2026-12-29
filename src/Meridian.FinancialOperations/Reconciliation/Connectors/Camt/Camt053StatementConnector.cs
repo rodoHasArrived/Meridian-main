@@ -1,9 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Workstation;
 using Meridian.Core.ReferenceData;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors.Camt;
@@ -26,8 +26,10 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors.Camt;
 public sealed class Camt053StatementConnector : IStatementConnector
 {
     public const string ConnectorId = "camt053";
+    internal const string BalanceBadCurrencyCode = "CAMT_BALANCE_BAD_CURRENCY";
 
     private readonly StatementIngressLimits _limits;
+    private readonly string _balanceCode;
 
     public Camt053StatementConnector()
         : this(StatementIngressLimits.Default)
@@ -35,9 +37,24 @@ public sealed class Camt053StatementConnector : IStatementConnector
     }
 
     public Camt053StatementConnector(StatementIngressLimits limits)
+        : this(limits, StatementBalanceRole.Closing)
+    {
+    }
+
+    /// <summary>
+    /// Creates a connector that emits the closing booked balance (CLBD, the default used by every
+    /// reconciliation run) or, only when explicitly requested, the opening booked balance (OPBD).
+    /// </summary>
+    public Camt053StatementConnector(StatementIngressLimits limits, StatementBalanceRole balanceRole)
     {
         ArgumentNullException.ThrowIfNull(limits);
         _limits = limits;
+        _balanceCode = balanceRole switch
+        {
+            StatementBalanceRole.Closing => "CLBD",
+            StatementBalanceRole.Opening => "OPBD",
+            _ => throw new ArgumentOutOfRangeException(nameof(balanceRole))
+        };
     }
 
     public StatementConnectorDescriptor Descriptor { get; } = new(
@@ -49,13 +66,13 @@ public sealed class Camt053StatementConnector : IStatementConnector
         RequiresMappingProfile: false,
         DefaultProfileId: null);
 
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Structure : StatementDocumentMatch.None;
+
     public bool CanHandle(StatementSourceDocument document)
     {
-        // Content sniff, not just extension: camt.053 shares the .xml extension with IB Flex, so match
-        // on the camt namespace or the Bank-to-Customer Statement root element and let Flex claim its own.
-        var text = Sniff(document);
-        return text.Contains("camt.053", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("BkToCstmrStmt", StringComparison.OrdinalIgnoreCase);
+        var prefix = StatementXmlEnvelope.Prefix(document);
+        return prefix.Content.Span.Contains((byte)'<') && HasStatementEnvelope(prefix);
     }
 
     public Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
@@ -71,9 +88,7 @@ public sealed class Camt053StatementConnector : IStatementConnector
             return Task.FromResult(EmptyResult(issues));
         }
 
-        // Pass one counts statements and collects each statement's account identifier. Only the small
-        // Acct subtrees are materialized, so the multi-statement diagnostics below keep the exact wording
-        // they had when the whole document was loaded, without a whole-document parse tree.
+        // Scan identity and period metadata before returning choices or interpreting financial rows.
         if (!TryScanStatements(document, ct, out var scan, out var scanIssue))
         {
             issues.Add(scanIssue!);
@@ -88,21 +103,50 @@ public sealed class Camt053StatementConnector : IStatementConnector
             return Task.FromResult(EmptyResult(issues));
         }
 
-        // A camt.053 file may carry several Stmt elements, but a statement run reconciles a single
-        // account for a single statement period against one internal cash record. Combining multiple
-        // statements — even for the same account across different periods — would give the matcher
-        // several closing balances for one internal record and let it match one while opening a false
-        // break for the others under the single operator-supplied period. Require exactly one statement;
-        // the operator must split the file into one document per statement before importing.
+        var selectedIndex = 0;
+        StatementChoiceDto? selection = null;
+        if (scan.StatementCount == 1 && document.StatementSelector is not null)
+        {
+            issues.Add(StatementParseIssue.Error("CAMT_INVALID_SELECTOR", "Single-statement deliveries do not use a selector."));
+            return Task.FromResult(EmptyResult(issues));
+        }
+
         if (scan.StatementCount > 1)
         {
-            var (code, message) = scan.DistinctAccounts.Count > 1
-                ? ("CAMT_MULTIPLE_ACCOUNTS",
-                    "The camt.053 document contains statements for more than one account, but a statement run reconciles a single account. Split the file into one document per account before importing.")
-                : ("CAMT_MULTIPLE_STATEMENTS",
-                    $"The camt.053 document contains {scan.StatementCount} statements for one account, but a statement run reconciles a single statement period. Split the file into one document per statement before importing.");
-            issues.Add(StatementParseIssue.Error(code, message));
-            return Task.FromResult(EmptyResult(issues));
+            if (scan.AmbiguousAccount || scan.DistinctAccounts.Count != 1
+                || (document.ExternalAccountId is not null && !scan.DistinctAccounts.Contains(document.ExternalAccountId.Trim())))
+            {
+                var mixed = scan.DistinctAccounts.Count > 1;
+                issues.Add(StatementParseIssue.Error(mixed ? "CAMT_MULTIPLE_ACCOUNTS" : "CAMT_MULTIPLE_STATEMENTS",
+                    mixed ? "The camt.053 document contains statements for more than one account. Split it by account before importing."
+                        : $"The camt.053 document contains {scan.StatementCount} statements without a single verified matching account."));
+                return Task.FromResult(EmptyResult(issues));
+            }
+
+            if (scan.InvalidMetadata)
+            {
+                issues.Add(StatementParseIssue.Error("CAMT_AMBIGUOUS_STATEMENT_METADATA",
+                    "A statement contains ambiguous or invalid identifying metadata. Repair or split the delivery before importing."));
+                return Task.FromResult(EmptyResult(issues));
+            }
+
+            if (scan.StatementCount > MaxSelectableStatements || document.StatementSelector is null)
+            {
+                var choices = scan.StatementCount <= MaxSelectableStatements ? scan.Choices : [];
+                issues.Add(StatementParseIssue.Error("CAMT_MULTIPLE_STATEMENTS",
+                    $"The camt.053 document contains {scan.StatementCount} statements for one account. "
+                    + (choices.Count > 0 ? "Select one statement before importing." : "Split the document before importing.")));
+                return Task.FromResult(EmptyResult(issues) with { StatementChoices = choices });
+            }
+
+            selectedIndex = scan.Choices.FindIndex(choice => string.Equals(choice.Selector, document.StatementSelector, StringComparison.Ordinal));
+            if (selectedIndex < 0)
+            {
+                issues.Add(StatementParseIssue.Error("CAMT_INVALID_SELECTOR", "This selection does not identify a statement in this delivery."));
+                return Task.FromResult(EmptyResult(issues));
+            }
+
+            selection = scan.Choices[selectedIndex];
         }
 
         // Balances and entries accumulate separately and are concatenated balance-first below. The
@@ -131,14 +175,17 @@ public sealed class Camt053StatementConnector : IStatementConnector
         // shape survived from BAI2 to Ntry to Bal across three rounds.
         // Seed alongside identity so a Bal or Ntry before Acct can inherit explicit account
         // currency when Amt omits Ccy. Absence of all currency evidence stays invalid.
-        var accountCurrency = scan.FirstAccountCurrency ?? string.Empty;
+        var accountCurrency = scan.Choices[selectedIndex].Currency ?? string.Empty;
 
         try
         {
             using var stream = AsStream(document);
             using var reader = XmlReader.Create(stream, SecureSettings());
             var statementDepth = -1;
+            var messageDepth = -1;
             var parseNodes = 0;
+
+            var statementIndex = -1;
 
             // Pass two walks the single statement once, materializing one Acct, Bal, or Ntry subtree at a
             // time. Only direct children of Stmt are significant, mirroring the element-axis navigation
@@ -184,15 +231,17 @@ public sealed class Camt053StatementConnector : IStatementConnector
                     continue;
                 }
 
+                var beginsStatement = IsStatementStart(reader, ref messageDepth);
                 if (reader.NodeType != XmlNodeType.Element)
                 {
                     continue;
                 }
 
-                if (string.Equals(reader.LocalName, "Stmt", StringComparison.Ordinal))
+                if (beginsStatement)
                 {
                     // An empty <Stmt/> raises no end element, so it never opens a subtree to read.
-                    statementDepth = reader.IsEmptyElement ? -1 : reader.Depth;
+                    statementIndex++;
+                    statementDepth = !reader.IsEmptyElement && statementIndex == selectedIndex ? reader.Depth : -1;
                     continue;
                 }
 
@@ -251,9 +300,10 @@ public sealed class Camt053StatementConnector : IStatementConnector
                                 return Task.FromResult(EmptyResult(issues));
                             }
 
-                            // Only the closing booked balance (CLBD) is reconciled; opening and interim/available
-                            // balances are informational and would otherwise double-count against the ledger.
-                            if (!string.Equals(BalanceCode(balance), "CLBD", StringComparison.OrdinalIgnoreCase))
+                            // Only one booked balance is emitted: the closing balance (CLBD) for reconciliation runs,
+                            // or the opening balance (OPBD) when onboarding opts in. Other balances are informational
+                            // and would otherwise double-count against the ledger.
+                            if (!string.Equals(BalanceCode(balance), _balanceCode, StringComparison.OrdinalIgnoreCase))
                             {
                                 continue;
                             }
@@ -268,12 +318,12 @@ public sealed class Camt053StatementConnector : IStatementConnector
                                 return Task.FromResult(EmptyResult(issues));
                             }
 
-                            var balanceAmount = TrySignedAmount(balance, accountCurrency, out var balanceValue, out var balanceCurrency);
+                            var balanceAmount = TrySignedAmount(balance, accountCurrency, document.RetainedReplay, out var balanceValue, out var balanceCurrency);
                             rowNumber++;
                             if (balanceAmount != CamtAmountResult.Ok)
                             {
                                 var (code, message) = balanceAmount == CamtAmountResult.BadCurrency
-                                    ? ("CAMT_BALANCE_BAD_CURRENCY", "Closing balance requires explicit recognized amount or account currency.")
+                                    ? (BalanceBadCurrencyCode, "Closing balance requires explicit recognized amount or account currency. A minor unit such as GBp is not converted.")
                                     : balanceAmount == CamtAmountResult.BadDirection
                                     ? ("CAMT_BALANCE_BAD_DIRECTION",
                                         "Closing balance has a missing or unrecognized CdtDbtInd (credit/debit direction); the statement cannot be reconciled.")
@@ -345,12 +395,12 @@ public sealed class Camt053StatementConnector : IStatementConnector
                                 continue;
                             }
 
-                            var entryAmount = TrySignedAmount(entry, accountCurrency, out var entryValue, out var entryCurrency);
+                            var entryAmount = TrySignedAmount(entry, accountCurrency, document.RetainedReplay, out var entryValue, out var entryCurrency);
                             rowNumber++;
                             if (entryAmount != CamtAmountResult.Ok)
                             {
                                 var (code, message) = entryAmount == CamtAmountResult.BadCurrency
-                                    ? ("CAMT_ENTRY_BAD_CURRENCY", "Entry requires explicit recognized amount or account currency.")
+                                    ? ("CAMT_ENTRY_BAD_CURRENCY", "Entry requires explicit recognized amount or account currency. A minor unit such as GBp is not converted.")
                                     : entryAmount == CamtAmountResult.BadDirection
                                     ? ("CAMT_ENTRY_BAD_DIRECTION",
                                         "Entry has a missing or unrecognized CdtDbtInd (credit/debit direction); the statement cannot be reconciled.")
@@ -433,7 +483,7 @@ public sealed class Camt053StatementConnector : IStatementConnector
 
         var detectedColumns = new[] { "Bal/CLBD/Amt", "Ntry/Amt", "Ntry/CdtDbtInd", "Ntry/Refs" };
         var fingerprint = new StatementFormatFingerprint(
-            Sha256Digest.Compute(document.Content.Span),
+            scan.SourceHash,
             detectedColumns.Select(static column => column.ToLowerInvariant()).ToArray(),
             "camt053");
 
@@ -445,12 +495,10 @@ public sealed class Camt053StatementConnector : IStatementConnector
             records,
             issues,
             fingerprint)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForBuiltIn(ConnectorId) });
+        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForBuiltIn(ConnectorId), SelectedStatement = selection });
     }
 
-    // Pass one: counts Stmt elements and resolves each one's account identifier, materializing only the
-    // Acct subtrees. Returns false with the blocking issue when the document is malformed or breaches the
-    // nesting bound, so the caller reports the same diagnostic the whole-document load used to produce.
+    // Count every statement for diagnostics while retaining at most one inventory page.
     private bool TryScanStatements(
         StatementSourceDocument document,
         CancellationToken ct,
@@ -458,10 +506,15 @@ public sealed class Camt053StatementConnector : IStatementConnector
         out StatementParseIssue? issue)
     {
         var statementCount = 0;
-        var distinctAccounts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var distinctAccounts = new HashSet<string>(StringComparer.Ordinal);
         string? firstAccount = null;
-        string? firstAccountCurrency = null;
-        scan = new StatementScan(0, distinctAccounts, null, null);
+        var choices = new List<StatementChoiceDto>();
+        var ambiguousAccount = false;
+        string? firstAccountIdKind = null;
+        var invalidMetadata = false;
+        ct.ThrowIfCancellationRequested();
+        var sourceHash = Sha256Digest.Compute(document.Content.Span);
+        scan = default;
         issue = null;
 
         try
@@ -469,9 +522,12 @@ public sealed class Camt053StatementConnector : IStatementConnector
             using var stream = AsStream(document);
             using var reader = XmlReader.Create(stream, SecureSettings());
             var statementDepth = -1;
+            var messageDepth = -1;
             var parseNodes = 0;
             var accountSeenForStatement = false;
             var statementOpen = false;
+            var periodSeen = false;
+            var idSeen = false;
 
             while (reader.Read())
             {
@@ -511,17 +567,19 @@ public sealed class Camt053StatementConnector : IStatementConnector
                     continue;
                 }
 
+                var beginsStatement = IsStatementStart(reader, ref messageDepth);
                 if (reader.NodeType != XmlNodeType.Element)
                 {
                     continue;
                 }
 
-                if (string.Equals(reader.LocalName, "Stmt", StringComparison.Ordinal))
+                if (beginsStatement)
                 {
                     // A statement that closed without an Acct of its own contributes the unknown-account
                     // placeholder, matching the null entry the previous per-statement list carried.
                     if (statementOpen && !accountSeenForStatement)
                     {
+                        ambiguousAccount = true;
                         AddDistinctAccount(distinctAccounts, UnknownAccount);
                     }
 
@@ -529,32 +587,88 @@ public sealed class Camt053StatementConnector : IStatementConnector
                     statementDepth = reader.IsEmptyElement ? -1 : reader.Depth;
                     accountSeenForStatement = false;
                     statementOpen = true;
+                    periodSeen = false;
+                    idSeen = false;
                     statementCount++;
+                    if (statementCount <= MaxSelectableStatements)
+                    {
+                        choices.Add(new StatementChoiceDto(FormattableString.Invariant($"{sourceHash}:{statementCount}"), null, null, null, null));
+                    }
+
                     continue;
                 }
 
-                // Only the first direct-child Acct of each statement identifies it, matching the
-                // first-element navigation the previous implementation used.
-                if (statementDepth < 0
-                    || accountSeenForStatement
-                    || reader.Depth != statementDepth + 1
-                    || !string.Equals(reader.LocalName, "Acct", StringComparison.Ordinal))
+                if (statementDepth < 0 || reader.Depth != statementDepth + 1)
                 {
                     continue;
                 }
 
-                if (!TryReadBoundedSubtree(reader, statementDepth, ref parseNodes, out var accountElement, out var scanRefusal))
+                var name = reader.LocalName;
+                if (name != "Acct" && !(statementCount <= MaxSelectableStatements && name is ("Id" or "FrToDt")))
+                {
+                    continue;
+                }
+
+                if (!TryReadBoundedSubtree(reader, statementDepth, ref parseNodes, out var element, out var scanRefusal))
                 {
                     issue = scanRefusal;
                     return false;
                 }
 
+                if (name != "Acct")
+                {
+                    var current = choices[^1];
+                    if (name == "Id")
+                    {
+                        var statementId = element.Value.Trim();
+                        invalidMetadata |= idSeen || element.HasElements || statementId.Length is 0 or > 140;
+                        idSeen = true;
+                        choices[^1] = current with { StatementId = statementId.Length <= 140 ? statementId : null };
+                    }
+                    else
+                    {
+                        var validStart = TryPeriodDate(element, "Fr", out var start);
+                        var validEnd = TryPeriodDate(element, "To", out var end);
+                        invalidMetadata |= periodSeen || !validStart || !validEnd || end < start;
+                        periodSeen = true;
+                        choices[^1] = current with { PeriodStart = start, PeriodEnd = end };
+                    }
+
+                    continue;
+                }
+
+                if (accountSeenForStatement)
+                {
+                    ambiguousAccount = true;
+                    continue;
+                }
+
                 accountSeenForStatement = true;
-                var resolvedAccount = ResolveAccount(accountElement);
+                var resolvedAccount = ResolveAccount(element);
+                // The account contract identifies an unqualified account string. A scheme- or
+                // issuer-qualified Othr cannot safely be equated to the same literal elsewhere.
+                var ids = element.Elements().Where(child => child.Name.LocalName == "Id").Take(2).ToArray();
+                var id = ids.Length == 1 ? ids[0] : null;
+                var iban = Element(id, "IBAN");
+                var other = Element(id, "Othr");
+                var kind = iban is null ? "Othr" : "IBAN";
+                firstAccountIdKind ??= kind;
+                ambiguousAccount |= string.IsNullOrWhiteSpace(resolvedAccount) || firstAccountIdKind != kind
+                    || id is null || id.Elements().Count() != 1 || (iban?.HasElements ?? false)
+                    || (other is not null && (other.Elements().Count() != 1 || Element(other, "Id") is not { HasElements: false }));
                 if (statementCount == 1)
                 {
                     firstAccount = resolvedAccount;
-                    firstAccountCurrency = Value(accountElement, "Ccy");
+                }
+
+                if (statementCount <= MaxSelectableStatements)
+                {
+                    var currency = Value(element, "Ccy");
+                    invalidMetadata |= currency is not null && (currency.Length != 3
+                        || !StatementCurrencyReading.TryMajor(currency, document.RetainedReplay, out var major, out _)
+                        || !CurrencyCodeCatalog.IsRecognized(major));
+                    invalidMetadata |= element.Elements().Count(child => child.Name.LocalName == "Ccy") > 1;
+                    choices[^1] = choices[^1] with { Currency = currency };
                 }
 
                 AddDistinctAccount(distinctAccounts, resolvedAccount ?? UnknownAccount);
@@ -562,6 +676,7 @@ public sealed class Camt053StatementConnector : IStatementConnector
 
             if (statementOpen && !accountSeenForStatement)
             {
+                ambiguousAccount = true;
                 AddDistinctAccount(distinctAccounts, UnknownAccount);
             }
         }
@@ -571,7 +686,7 @@ public sealed class Camt053StatementConnector : IStatementConnector
             return false;
         }
 
-        scan = new StatementScan(statementCount, distinctAccounts, firstAccount, firstAccountCurrency);
+        scan = new StatementScan(statementCount, distinctAccounts, firstAccount, choices, ambiguousAccount, invalidMetadata, sourceHash);
         return true;
     }
 
@@ -594,19 +709,76 @@ public sealed class Camt053StatementConnector : IStatementConnector
         }
     }
 
-    /// <summary>
-    /// What the first pass needs to choose between the multi-statement diagnostics, without retaining
-    /// per-statement state. The previous shape appended one list entry per <c>Stmt</c>, so a document of
-    /// compact <c>&lt;Stmt/&gt;</c> elements allocated in proportion to a count that is certain to be
-    /// rejected after the second. The count is now an integer, and the set grows only with genuinely
-    /// distinct account identifiers — each of which costs its own <c>Acct</c> subtree in a document that
-    /// is already byte-capped. Both diagnostics keep their exact wording.
-    /// </summary>
+    // Both passes use the same document-order boundaries. A Stmt-like element inside an entry,
+    // account or extension must never change the identity of a selected sibling.
+    private static bool IsStatementStart(XmlReader reader, ref int messageDepth)
+    {
+        if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == messageDepth)
+        {
+            messageDepth = -1;
+        }
+        else if (reader.NodeType == XmlNodeType.Element)
+        {
+            if (messageDepth < 0 && reader.LocalName == "BkToCstmrStmt" && reader.Depth <= 1)
+            {
+                messageDepth = reader.IsEmptyElement ? -1 : reader.Depth;
+            }
+
+            return messageDepth >= 0 && reader.Depth == messageDepth + 1 && reader.LocalName == "Stmt";
+        }
+
+        return false;
+    }
+
+    private const int MaxSelectableStatements = 64;
+
+    // Periods are local civil dates reported by the institution. Converting an offset timestamp
+    // to UTC here could move the displayed period boundary into the adjacent day.
+    private static bool TryPeriodDate(XElement period, string prefix, out DateOnly? date)
+    {
+        date = null;
+        var fields = period.Elements().Where(child => child.Name.LocalName == prefix + "Dt" || child.Name.LocalName == prefix + "DtTm").Take(2).ToArray();
+        if (fields.Length != 1 || fields[0].HasElements)
+        {
+            return false;
+        }
+
+        var value = fields[0].Value.Trim();
+        if (fields[0].Name.LocalName == prefix + "Dt")
+        {
+            if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            {
+                return false;
+            }
+
+            date = parsed;
+            return true;
+        }
+
+        if (value.Length < 19 || value[10] != 'T')
+        {
+            return false;
+        }
+
+        try
+        {
+            date = DateOnly.FromDateTime(XmlConvert.ToDateTimeOffset(value).DateTime);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
     private readonly record struct StatementScan(
         int StatementCount,
         HashSet<string> DistinctAccounts,
         string? FirstAccount,
-        string? FirstAccountCurrency);
+        List<StatementChoiceDto> Choices,
+        bool AmbiguousAccount,
+        bool InvalidMetadata,
+        string SourceHash);
 
     // Materializes the element the reader is positioned on, and nothing else, enforcing the nesting bound
     // as it goes. XElement.Load over a subtree reader would copy the subtree without checking depth, so a
@@ -758,6 +930,31 @@ public sealed class Camt053StatementConnector : IStatementConnector
         return root is not null;
     }
 
+    // Retention authority cannot rely on the short UTF-8 discovery hint: an XML prolog,
+    // comment, or UTF-16 encoding can move the message name outside that prefix.
+    internal static bool HasStatementEnvelope(StatementSourceDocument document)
+    {
+        if (document.Content.Length > StatementConnectorLimits.MaxFileBytes)
+            throw new InvalidDataException("Statement exceeds the retention size limit.");
+        try
+        {
+            using var reader = XmlReader.Create(AsStream(document), SecureSettings());
+            if (reader.MoveToContent() != XmlNodeType.Element)
+                return false;
+            if (reader.LocalName == "BkToCstmrStmt" || reader.NamespaceURI.Contains(":camt.053.", StringComparison.Ordinal))
+                return true;
+            if (reader.LocalName != "Document" || reader.IsEmptyElement)
+                return false;
+            reader.Read();
+            return reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "BkToCstmrStmt";
+        }
+        catch (XmlException)
+        {
+            // Other supported statement formats include delimited text and SGML.
+            return false;
+        }
+    }
+
     private static Stream AsStream(StatementSourceDocument document)
         => System.Runtime.InteropServices.MemoryMarshal.TryGetArray(document.Content, out var segment) && segment.Array is not null
             ? new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false)
@@ -787,13 +984,15 @@ public sealed class Camt053StatementConnector : IStatementConnector
     // (BadDirection), or currency evidence is missing/invalid (BadCurrency). A manufactured amount or wrong-signed value could exact-match an internal
     // balance or transaction and leave a malformed statement apparently reconciled, so the caller must
     // reject the record instead.
-    private static CamtAmountResult TrySignedAmount(XElement element, string fallbackCurrency, out decimal signed, out string currency)
+    private static CamtAmountResult TrySignedAmount(XElement element, string fallbackCurrency, bool retainedReplay, out decimal signed, out string currency)
     {
         signed = 0m;
         var amountElement = Element(element, "Amt");
         var currencyAttribute = amountElement?.Attribute("Ccy");
-        currency = currencyAttribute is null ? fallbackCurrency.Trim().ToUpperInvariant()
-            : currencyAttribute.Value.Trim().ToUpperInvariant();
+        // ISO 20022 requires an ISO 4217 code here, so a minor unit such as GBp is invalid evidence.
+        var majorUnit = StatementCurrencyReading.TryMajor(
+            currencyAttribute is null ? fallbackCurrency : currencyAttribute.Value, retainedReplay, out var stated, out _);
+        currency = stated ?? string.Empty;
         // Amt is an unsigned magnitude; CdtDbtInd owns its direction. NumberStyles.Number
         // accepts grouping commas (even "1,25" as 125) and negative values that invert a debit.
         if (amountElement is null
@@ -809,7 +1008,7 @@ public sealed class Camt053StatementConnector : IStatementConnector
             return CamtAmountResult.BadDirection;
         }
 
-        if (!CurrencyCodeCatalog.IsRecognized(currency))
+        if (!majorUnit || !CurrencyCodeCatalog.IsRecognized(currency))
         {
             return CamtAmountResult.BadCurrency;
         }
@@ -929,12 +1128,6 @@ public sealed class Camt053StatementConnector : IStatementConnector
         return string.IsNullOrWhiteSpace(endToEnd) || string.Equals(endToEnd, "NOTPROVIDED", StringComparison.OrdinalIgnoreCase)
             ? null
             : endToEnd.Trim();
-    }
-
-    private static string Sniff(StatementSourceDocument document)
-    {
-        var span = document.Content.Span;
-        return Encoding.UTF8.GetString(span.Length > 1024 ? span[..1024] : span);
     }
 
     // Namespace-agnostic navigation: camt.053 ships in several versions (001.02, 001.08, ...) under

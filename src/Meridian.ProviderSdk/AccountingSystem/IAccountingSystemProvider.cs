@@ -40,7 +40,11 @@ public sealed record AccountingSystemProviderCapabilities(
     bool SupportsTrialBalance,
     bool SupportsPosting,
     IReadOnlyList<string> EvidenceKinds,
-    bool RequiresCredentials = false);
+    bool RequiresCredentials = false)
+{
+    /// <summary>Versioned full-ledger read supported by this adapter. Journal previews alone do not qualify.</summary>
+    public string? JournalPopulationSource { get; init; }
+}
 
 public sealed record AccountingSystemConnectionVerificationResult(
     bool Success,

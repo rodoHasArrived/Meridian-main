@@ -31,9 +31,19 @@ public interface IQuantDataContext
     Task<SecurityDetailDto?> SecMasterAsync(string symbol, CancellationToken ct = default);
 
     /// <summary>
-    /// Returns the time-ordered list of corporate action events for <paramref name="symbol"/>.
+    /// Returns the corporate actions in force for <paramref name="symbol"/>, in ex-date order: amended
+    /// actions once on their latest terms, cancelled ones left out.
     /// Returns an empty list when no corporate actions are recorded or when no Security Master is configured.
     /// </summary>
     Task<IReadOnlyList<CorporateActionDto>> CorporateActionsAsync(
         string symbol, CancellationToken ct = default);
+
+    /// <summary>Strict canonical replay identity. Unavailable sources fail instead of implying no actions.</summary>
+    Task<SecurityDetailDto> CanonicalSecurityMasterAsync(string symbol, DateTimeOffset effectiveThroughUtc, CancellationToken ct = default)
+        => throw new NotSupportedException("Canonical replay Security Master access is unavailable.");
+
+    /// <summary>Strict action terms for the exact security identity resolved at the replay cutoff.</summary>
+    Task<IReadOnlyList<CorporateActionDto>> CanonicalCorporateActionsAsync(
+        string symbol, Guid expectedSecurityId, DateTimeOffset effectiveThroughUtc, CancellationToken ct = default)
+        => throw new NotSupportedException("Canonical replay corporate-action access is unavailable.");
 }

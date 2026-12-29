@@ -4,7 +4,8 @@ using Meridian.Contracts.Calendars;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Instruments.FixedIncome;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.FixedIncome;
 
@@ -29,8 +30,8 @@ public sealed class BondAnalyticsScheduleRefusalTests
         var result = await service.CalculateAsync(Request(version));
 
         AssertBlocked(result!, version, diagnosticCode, $"assetSpecificTerms.profileFields.{key}{rowPath}");
-        query.Verify(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>()), Times.Once);
-        query.VerifyNoOtherCalls();
+        _ = query.Received(1).GetByIdAsync(SecurityId, Arg.Any<CancellationToken>());
+        query.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
     }
 
     [Theory]
@@ -56,15 +57,15 @@ public sealed class BondAnalyticsScheduleRefusalTests
         Exception failure = storageFailure
             ? new IOException("Synthetic retained-store failure.")
             : new InvalidOperationException("Synthetic query runtime failure.");
-        var query = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-        query.Setup(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>())).ThrowsAsync(failure);
-        var service = new BondAnalyticsService(query.Object);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+        var service = new BondAnalyticsService(query);
 
         Func<Task> calculate = () => service.CalculateAsync(Request(version));
 
         (await calculate.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
-        query.Verify(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>()), Times.Once);
-        query.VerifyNoOtherCalls();
+        _ = query.Received(1).GetByIdAsync(SecurityId, Arg.Any<CancellationToken>());
+        query.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
     }
 
     [Theory]
@@ -112,12 +113,12 @@ public sealed class BondAnalyticsScheduleRefusalTests
         result.Capabilities.Single(value => value.Operation == "Projection").Supported.Should().BeFalse();
     }
 
-    private static (BondAnalyticsService Service, Mock<ISecurityMasterQueryService> Query) Service(
+    private static (BondAnalyticsService Service, ISecurityMasterQueryService Query) Service(
         SecurityDetailDto security, IBondCalculationPolicy? policy = null)
     {
-        var query = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-        query.Setup(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(security);
-        return (new BondAnalyticsService(query.Object,
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(security);
+        return (new BondAnalyticsService(query,
             new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), policy), query);
     }
 

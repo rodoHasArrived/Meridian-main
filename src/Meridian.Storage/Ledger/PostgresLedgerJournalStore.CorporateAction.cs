@@ -112,7 +112,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
         if (!functionalOnly && !acquisitionCurrency)
             throw new LedgerValidationException("Successor journal currency must retain either exact functional amounts or allocated transaction basis at acquisition FX.");
         if (new[] { line.Debit, line.Credit, currency.TransactionDebit, currency.TransactionCredit, currency.FxRateToFunctional }
-            .Any(value => decimal.Round(value, 10) != value))
+            .Any(value => !LedgerDecimal.FitsJournal(value)))
             throw new LedgerValidationException("Successor journal amounts and FX must be exactly representable at durable ten-decimal precision.");
     }
 
@@ -136,10 +136,12 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
                 throw new LedgerValidationException("Successor security authority contains inconsistent expected versions or hashes.");
             var expected = group.First();
             var actual = await securities.LockForLotPostingAsync(connection, transaction, group.Key, ct).ConfigureAwait(false);
-            if (actual is null || actual.Version != expected.Version || OpenLotAmortization.SecurityHash(actual) != expected.Hash
-                || actual.Currency != source.Acquisition.AcquisitionCurrency || actual.Status != SecurityStatusDto.Active
+            // Retirement permits the predecessor to run off, never a new lot on an inactive successor.
+            var sourceOnly = group.Key == source.SecurityId && group.Count() == 1;
+            if (actual is null || actual.Version != expected.Version || !OpenLotAmortization.AcceptedSecurityHashes(actual).Contains(expected.Hash)
+                || actual.Currency != source.Acquisition.AcquisitionCurrency || !(actual.Status == SecurityStatusDto.Active || sourceOnly && actual.Status == SecurityStatusDto.Inactive)
                 || DateOnly.FromDateTime(actual.EffectiveFrom.UtcDateTime) > effectiveDate
-                || (actual.EffectiveTo is { } until && DateOnly.FromDateTime(until.UtcDateTime) < effectiveDate))
+                || (actual.Status == SecurityStatusDto.Active && actual.EffectiveTo is { } until && DateOnly.FromDateTime(until.UtcDateTime) < effectiveDate))
                 throw new LedgerValidationException("Successor Security Master version or hash is missing or stale; rebuild and review the projection.");
         }
         var book = await LoadLedgerBookAsync(connection, transaction, command.LedgerBookId, ct).ConfigureAwait(false)
@@ -223,7 +225,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
         await LockSuccessorLotLabelsAsync(connection, transaction, command, before.Account, ct).ConfigureAwait(false);
         await CorporateActionSuccessorAncestry.ValidateAsync(before, instruction, async birthBatchId =>
         {
-            var batch = await LoadAtomicTaxLotBatchAsync(connection, transaction, birthBatchId, ct).ConfigureAwait(false);
+            var batch = await _lotReader.LoadBatchAsync(connection, transaction, new LedgerMutationBatchId(birthBatchId), ct).ConfigureAwait(false);
             if (batch is null)
                 return null;
             if (batch.LedgerBookId != command.LedgerBookId)
@@ -253,7 +255,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
         guard.CommandText = $"""
             select tax_lot_record_id from {Qualified("tax_lots")}
             where ledger_book_id = @book and account_name = @account_name and account_type = @account_type
-              and coalesce(symbol, '') = coalesce(@symbol, '')
+              and {AccountInstrumentMatch()}
               and lower(coalesce(financial_account_id, '')) = lower(coalesce(@financial_account_id, ''))
               and lot_id = any(@labels)
             order by tax_lot_record_id
@@ -287,11 +289,11 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
         var quantity = target.OriginalQuantity / (face ? LedgerTaxLotFaceValueTerms.LedgerLotParBasis : 1m);
         var unitCost = target.Acquisition.FunctionalCostBasis / quantity;
         if (!face)
-            unitCost = decimal.Round(unitCost, 12, MidpointRounding.ToEven);
-        if (decimal.Round(quantity, 12) != quantity || decimal.Round(unitCost, 12) != unitCost
+            unitCost = decimal.Round(unitCost, LedgerDecimal.LotScale, MidpointRounding.ToEven);
+        if (!LedgerDecimal.FitsLot(quantity) || !LedgerDecimal.FitsLot(unitCost)
             || (face && quantity * unitCost != target.Acquisition.FunctionalCostBasis)
-            || decimal.Round(target.OpenTransactionCostBasis, 12) != target.OpenTransactionCostBasis
-            || decimal.Round(target.OpenFunctionalCostBasis, 12) != target.OpenFunctionalCostBasis)
+            || !LedgerDecimal.FitsLot(target.OpenTransactionCostBasis)
+            || !LedgerDecimal.FitsLot(target.OpenFunctionalCostBasis))
             throw new LedgerValidationException("Successor quantity and basis must be exactly representable at durable twelve-decimal precision.");
         var adjustment = new OpenLotBasisAdjustmentDto(command.MutationBatchId,
             OpenLotBasisAdjustmentReasons.CorporateActionSuccessor, quantity,

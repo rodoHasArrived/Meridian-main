@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using Meridian.Core.Diagnostics;
 using Meridian.Core.Logging;
 using Meridian.Core.Resilience;
 using Meridian.Application.Monitoring;
@@ -282,7 +283,7 @@ public sealed class DailySummaryWebhook : IMonitoringWebhookSink, IAsyncDisposab
 
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _log.Warning("Webhook {WebhookName} returned {StatusCode}: {Error} (attempt {Attempt})",
-                    webhook.Name, (int)response.StatusCode, errorBody, attempt);
+                    webhook.Name, (int)response.StatusCode, RuntimeDiagnosticRedactor.SanitizeText(errorBody), attempt);
 
                 if (attempt <= _config.RetryCount)
                 {

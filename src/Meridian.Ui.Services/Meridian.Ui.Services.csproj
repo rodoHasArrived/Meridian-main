@@ -19,7 +19,6 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="ZstdSharp.Port" />
     <PackageReference Include="Microsoft.Extensions.Http" />
-    <PackageReference Include="Microsoft.Extensions.Http.Polly" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,6 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
+    <ProjectReference Include="..\Meridian.Contracts.Workflows\Meridian.Contracts.Workflows.csproj" />
     <ProjectReference Include="..\Meridian.Infrastructure\Meridian.Infrastructure.csproj" />
     <ProjectReference Include="..\Meridian.Platform\Meridian.Platform.csproj" />
     <ProjectReference Include="..\Meridian.Reporting\Meridian.Reporting.csproj" />

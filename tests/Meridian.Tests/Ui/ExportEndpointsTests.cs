@@ -496,6 +496,127 @@ public sealed class ExportEndpointsTests
         researchPayload.RootElement.GetProperty("error").GetString().Should().Be("Export service not available");
     }
 
+    [Fact]
+    public async Task MapExportEndpoints_AnalysisForRedistributionWithoutDeclaredRights_IsRefusedWithAssessment()
+    {
+        // The synthetic records carry no provider identity, so redistribution cannot be established.
+        var dataRoot = CreateDataRoot();
+
+        try
+        {
+            await using var app = await CreateAppAsync(new AnalysisExportService(dataRoot));
+            var client = app.GetTestClient();
+
+            var response = await client.PostAsJsonAsync(
+                UiApiRoutes.ExportAnalysis,
+                new ExportAnalysisApiRequest(
+                    "r-stats", new[] { "SPY" }, null,
+                    new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                    new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc))
+                {
+                    IntendedUse = " Redistribution "
+                });
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var payload = await response.Content.ReadFromJsonAsync<ExportAnalysisApiResponse>(JsonOptions);
+            payload!.Success.Should().BeFalse();
+            payload.Status.Should().Be("usage-rights-review-required");
+            payload.Files.Should().BeEmpty();
+            payload.OutputDirectory.Should().NotBeNullOrWhiteSpace();
+            Directory.Exists(payload.OutputDirectory).Should().BeFalse();
+            payload.UsageRights.Should().NotBeNull();
+            payload.UsageRights!.IntendedUse.Should().Be("redistribution");
+            payload.UsageRights.Sources.Should().ContainSingle(s => s.Outcome == "unattributed" && s.Blocking);
+        }
+        finally
+        {
+            DeleteDirectory(dataRoot);
+        }
+    }
+
+    [Fact]
+    public async Task MapExportEndpoints_AnalysisWithoutIntendedUse_IsJudgedAsInternalResearch()
+    {
+        var dataRoot = CreateDataRoot();
+        string? outputDirectory = null;
+
+        try
+        {
+            await using var app = await CreateAppAsync(new AnalysisExportService(dataRoot));
+            var client = app.GetTestClient();
+
+            var response = await client.PostAsJsonAsync(
+                UiApiRoutes.ExportAnalysis,
+                new ExportAnalysisApiRequest(
+                    "r-stats", new[] { "SPY" }, null,
+                    new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                    new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc)));
+
+            var payload = await response.Content.ReadFromJsonAsync<ExportAnalysisApiResponse>(JsonOptions);
+            outputDirectory = payload!.OutputDirectory;
+            payload.Success.Should().BeTrue(payload.Error);
+            payload.UsageRights!.IntendedUse.Should().Be("research");
+            payload.UsageRights.Status.Should().Be("permitted-with-assumptions");
+        }
+        finally
+        {
+            DeleteDirectory(outputDirectory);
+            DeleteDirectory(dataRoot);
+        }
+    }
+
+    [Fact]
+    public async Task MapExportEndpoints_AnalysisWithUnknownIntendedUse_ShouldReturnBadRequest()
+    {
+        var dataRoot = CreateDataRoot();
+
+        try
+        {
+            await using var app = await CreateAppAsync(new AnalysisExportService(dataRoot));
+            var client = app.GetTestClient();
+
+            var response = await client.PostAsJsonAsync(
+                UiApiRoutes.ExportAnalysis,
+                new ExportAnalysisApiRequest("r-stats", new[] { "SPY" }, null, null, null) { IntendedUse = "resale" });
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var payload = await response.Content.ReadFromJsonAsync<ExportAnalysisApiResponse>(JsonOptions);
+            payload!.Error.Should().Contain("Unsupported intended use: resale");
+        }
+        finally
+        {
+            DeleteDirectory(dataRoot);
+        }
+    }
+
+    [Fact]
+    public async Task MapExportEndpoints_UsageRightsPreview_ReturnsAssessmentWithoutWriting()
+    {
+        var dataRoot = CreateDataRoot();
+
+        try
+        {
+            await using var app = await CreateAppAsync(new AnalysisExportService(dataRoot));
+            var client = app.GetTestClient();
+
+            var response = await client.GetAsync(
+                $"{UiApiRoutes.ExportUsageRights}?symbols=SPY&eventTypes=Trade&startDate=2026-01-01&endDate=2026-01-05&use=valuation");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var assessment = await response.Content.ReadFromJsonAsync<ExportUsageRightsAssessment>(JsonOptions);
+            assessment!.IsPermitted.Should().BeFalse();
+            assessment.IntendedUse.Should().Be("valuation");
+            assessment.Remediation.Should().Contain("Nothing was written");
+
+            var invalid = await client.GetAsync($"{UiApiRoutes.ExportUsageRights}?use=resale");
+            invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        finally
+        {
+            DeleteDirectory(dataRoot);
+        }
+    }
+
     private static async Task<WebApplication> CreateAppAsync(AnalysisExportService? exportService = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions

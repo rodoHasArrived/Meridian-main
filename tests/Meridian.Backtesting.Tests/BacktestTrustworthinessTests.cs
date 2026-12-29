@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
@@ -53,6 +54,32 @@ public sealed class BacktestTrustworthinessTests : IDisposable
         result.Fills.Should().HaveCount(1);
         DateOnly.FromDateTime(result.Fills[0].FilledAt.UtcDateTime).Should().Be(new DateOnly(2024, 1, 3),
             "an order signalled on the Jan 2 bar must not fill until the Jan 3 bar under next-bar timing");
+    }
+
+    [Theory]
+    [InlineData(TimeInForce.ImmediateOrCancel, 0)]
+    [InlineData(TimeInForce.FillOrKill, 0)]
+    [InlineData(TimeInForce.GoodTilCancelled, 1)]
+    public async Task ImmediateOrder_NotFillableOnItsFirstExecutableBar_DoesNotFillOnALaterBar(
+        TimeInForce timeInForce, int expectedFills)
+    {
+        // Jan 2: the signal bar. Jan 3: trades 95-105, so a buy limit at 90 cannot fill.
+        // Jan 4: trades 80-90, where the same limit would fill if the order were still working.
+        WriteBars("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3), basePrice: 100m);
+        WriteBars("AAPL", new DateOnly(2024, 1, 4), new DateOnly(2024, 1, 4), basePrice: 85m);
+
+        var strategy = new LimitBuyOnFirstBarStrategy("AAPL", quantity: 10, limitPrice: 90m, timeInForce);
+        var request = new BacktestRequest(
+            From: new DateOnly(2024, 1, 2),
+            To: new DateOnly(2024, 1, 4),
+            DataRoot: _dataRoot);
+
+        var result = await _engine.RunAsync(request, strategy);
+
+        result.Fills.Should().HaveCount(expectedFills,
+            timeInForce == TimeInForce.GoodTilCancelled
+                ? "a resting order keeps working until its limit is reached"
+                : "an immediate order that cannot fill on its first executable bar is cancelled");
     }
 
     [Fact]
@@ -132,8 +159,11 @@ public sealed class BacktestTrustworthinessTests : IDisposable
         var liquidation = result.Fills.Should().ContainSingle(fill => fill.OrderId == Guid.Empty).Subject;
         liquidation.FilledQuantity.Should().Be(-10L, "the open long must be fully closed");
         liquidation.FillPrice.Should().Be(100m, "liquidation uses the last observed price when no haircut is configured");
-        DateOnly.FromDateTime(liquidation.FilledAt.UtcDateTime).Should().Be(new DateOnly(2024, 1, 11),
-            "liquidation triggers at the first day-end more than the 5-day grace period past the last data date (Jan 5)");
+        // The grace period counts missed sessions (backtesting-002). Data ends Friday Jan 5; with no
+        // other symbol trading, weekdays Jan 8-12 are the five grace sessions, so the sixth missed
+        // session, Monday Jan 15, liquidates.
+        DateOnly.FromDateTime(liquidation.FilledAt.UtcDateTime).Should().Be(new DateOnly(2024, 1, 15),
+            "liquidation triggers at the first day-end more than 5 missed sessions past the last data date (Jan 5)");
 
         result.Snapshots.Last().Positions.Should().NotContainKey("GONE");
 
@@ -161,6 +191,48 @@ public sealed class BacktestTrustworthinessTests : IDisposable
 
         var liquidation = result.Fills.Should().ContainSingle(fill => fill.OrderId == Guid.Empty).Subject;
         liquidation.FillPrice.Should().Be(75m, "a 25% haircut against a long position reduces the 100 last price to 75");
+    }
+
+    [Fact]
+    public async Task DelistedSymbol_FullHaircut_WritesOffTheRetainedBasisWithoutCashProceeds()
+    {
+        WriteBars("GONE", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 5), basePrice: 100m);
+        var request = new BacktestRequest(
+            From: new DateOnly(2024, 1, 2),
+            To: new DateOnly(2024, 1, 20),
+            DataRoot: _dataRoot,
+            SlippageBasisPoints: 0m,
+            DelistingHaircutPercent: 1m);
+
+        var result = await _engine.RunAsync(request, new BuyOnFirstBarStrategy("GONE", quantity: 10));
+
+        result.Fills.Should().ContainSingle(fill => fill.OrderId == Guid.Empty && fill.FillPrice == 0m);
+        result.Snapshots.Last().Positions.Should().NotContainKey("GONE");
+        result.Ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("GONE"), BacktestDefaults.DefaultBrokerageAccountId))
+            .Should().Be(0m);
+        result.Ledger.GetBalance(LedgerAccounts.RealizedLossFor(BacktestDefaults.DefaultBrokerageAccountId))
+            .Should().Be(1_000m);
+        var liquidation = result.Ledger.GetJournalEntries(new LedgerQuery(OrderId: Guid.Empty)).Should().ContainSingle().Subject;
+        liquidation.IsBalanced.Should().BeTrue();
+        liquidation.Lines.Should().OnlyContain(line => line.Account.Name != "Cash");
+
+        var cash = await _engine.RunAsync(request, new NoTradeStrategy());
+        StrategyStudyRun Study(string id, BacktestResult replay) =>
+            new(id, replay.ResearchWorkingSet?.DatasetIdentity ?? "delisting", "full-haircut", "USD", replay);
+        StrategyComparison Compare(BacktestResult trial) =>
+            StrategyStudy.Compare(Study("cash", cash), [Study("long", trial)], new(3));
+
+        var comparison = Assert.Single(Compare(result).Comparisons);
+        Assert.Equal(-1_000m, comparison.Change.Trading);
+        Assert.Equal(-1_000m - result.Metrics.TotalCommissions + comparison.Change.Funding, comparison.Change.Net);
+        Assert.Null(comparison.Change.ExecutionPrice);
+        Assert.Throws<ArgumentException>(() => Compare(result with { BiasDisclosure = null }));
+        var disclosure = result.BiasDisclosure!;
+        var exit = Assert.Single(disclosure.DelistingLiquidations);
+        Assert.Throws<ArgumentException>(() => Compare(result with
+        {
+            BiasDisclosure = disclosure with { DelistingLiquidations = [exit with { Quantity = -exit.Quantity }] }
+        }));
     }
 
     [Fact]
@@ -256,6 +328,55 @@ public sealed class BacktestTrustworthinessTests : IDisposable
             item.Code == "universe" && item.Severity == BiasSeverity.Caution);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RecycledTicker_RefusesBeforeResolvingTicks_EvenWithInactiveOwner(bool strict)
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var day = new DateOnly(2024, 1, 2);
+        var end = new DateTimeOffset(2024, 1, 3, 0, 0, 0, TimeSpan.Zero);
+        WriteBars("SPY", day, day.AddDays(1), basePrice: 470m);
+        var identity = new DatedIdentityQuery(second, end)
+        {
+            Owners = [new(first, false), new(second, true)]
+        };
+        var trading = new RecordingTradingParametersQuery();
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()), trading, securityIdentityQueryService: identity);
+        var request = new BacktestRequest(From: day, To: day.AddDays(1), Symbols: ["SPY"],
+            DataRoot: _dataRoot, FailOnUnknownSymbols: strict);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => engine.RunAsync(request, new NoTradeStrategy()));
+
+        error.Message.Should().Contain("SPY").And.Contain(first.ToString()).And.Contain(second.ToString());
+        identity.Window.Should().Be(("SPY", end.AddDays(-1), end.AddDays(1).AddTicks(-1)));
+        identity.AsOfRequests.Should().BeEmpty();
+        trading.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EndDateResolution_WithoutMatchingWindowEvidence_Refuses(bool noOwners)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        var cutoff = new DateTimeOffset(2024, 1, 2, 0, 0, 0, TimeSpan.Zero);
+        WriteBars("SPY", day, day, basePrice: 470m);
+        var identity = new DatedIdentityQuery(Guid.NewGuid(), cutoff)
+        {
+            Owners = noOwners ? [] : [new(Guid.NewGuid(), true)]
+        };
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()), securityMasterQueryService: null,
+            securityIdentityQueryService: identity);
+        var request = new BacktestRequest(From: day, To: day, Symbols: ["SPY"], DataRoot: _dataRoot);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => engine.RunAsync(request, new NoTradeStrategy()));
+        error.Message.Should().Contain("SPY").And.Contain("ownership claim");
+    }
+
     [Fact]
     public async Task SeparateSecurityContracts_ResolveUniverseAndTradingParametersAtReplayCutoff()
     {
@@ -264,7 +385,7 @@ public sealed class BacktestTrustworthinessTests : IDisposable
         var cutoff = new DateTimeOffset(2024, 1, 3, 0, 0, 0, TimeSpan.Zero);
         var securityId = Guid.NewGuid();
         WriteBars("SPY", from, to, basePrice: 470m);
-        var identity = new DatedIdentityQuery(securityId, cutoff);
+        var identity = new DatedIdentityQuery(securityId, cutoff) { Owners = [new(securityId, true)] };
         var trading = new RecordingTradingParametersQuery();
         var catalog = new StorageCatalogService(_dataRoot, new StorageOptions());
         var engine = new BacktestEngine(
@@ -274,16 +395,24 @@ public sealed class BacktestTrustworthinessTests : IDisposable
 
         var result = await engine.RunAsync(request, new NoTradeStrategy());
 
-        identity.AsOfRequests.Should().Equal(new DateTimeOffset?[] { cutoff, cutoff },
-            "universe validation and tick-size identity lookup must both use the replay cutoff");
+        identity.AsOfRequests.Should().Equal(new DateTimeOffset?[] { cutoff },
+            "the tick query must reuse the preflight security rather than resolve the ticker twice");
         trading.Requests.Should().ContainSingle().Which.Should().Be((securityId, cutoff));
+        var observation = result.EngineMetadata!.InputCoverage!.SecurityInputs.Should().ContainSingle().Subject;
+        observation.WindowOwnerId.Should().Be(securityId);
+        observation.IdentityAsOf.Should().Be(cutoff);
+        observation.SecurityId.Should().Be(securityId);
+        observation.IdentityLookup.Should().Be(ReplayIdentityLookup.WindowChecked);
+        observation.TickLookup.Should().Be(ReplayTickLookup.PointOnly);
+        observation.TickChanges.Should().ContainSingle().Which.EffectiveAt.Should().Be(cutoff);
+        observation.Multiplier.Should().Be(1m);
         result.BiasDisclosure!.SymbolsMissingFromSecurityMaster.Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData("Bond")]
     [InlineData("Option")]
-    public async Task KnownNonShareSecurity_RejectsIncompatiblePricingBeforeReplay(string assetClass)
+    [InlineData("Future")]
+    public async Task KnownContractSecurity_RejectsIncompatiblePricingBeforeReplay(string assetClass)
     {
         var from = new DateOnly(2024, 1, 2);
         var to = new DateOnly(2024, 1, 3);
@@ -299,6 +428,35 @@ public sealed class BacktestTrustworthinessTests : IDisposable
 
         await act.Should().ThrowAsync<NotSupportedException>()
             .WithMessage("*compatible asset pricing model*");
+    }
+
+    [Fact]
+    public async Task KnownBondSecurity_BooksFaceValueLotsAtPercentOfPar()
+    {
+        var from = new DateOnly(2024, 1, 2);
+        var to = new DateOnly(2024, 1, 3);
+        var cutoff = new DateTimeOffset(2024, 1, 3, 0, 0, 0, TimeSpan.Zero);
+        WriteBars("BOND", from, to, basePrice: 101.25m);
+        var identity = new DatedIdentityQuery(Guid.NewGuid(), cutoff, "Bond");
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()),
+            new RecordingTradingParametersQuery(), securityIdentityQueryService: identity);
+        var request = new BacktestRequest(From: from, To: to, Symbols: ["BOND"], DataRoot: _dataRoot,
+            InitialCash: 1_000_000m, CommissionKind: BacktestCommissionKind.Free);
+
+        var result = await engine.RunAsync(request, new BuyOnFirstBarStrategy("BOND", 100_000));
+
+        var fill = result.Fills.Should().ContainSingle().Which;
+        var snapshot = result.Snapshots.Last();
+        var position = snapshot.Positions["BOND"];
+        var lot = position.OpenLots!.Should().ContainSingle().Which;
+        lot.UnitKind.Should().Be(SecurityLotUnitKind.FaceValue);
+        lot.Quantity.Should().Be(100_000m);
+        lot.CostBasis().Should().Be(100_000m * fill.FillPrice / 100m);
+        snapshot.Cash.Should().Be(1_000_000m - 100_000m * fill.FillPrice / 100m,
+            "100,000 face at a percent-of-par quote settles face × price / 100, not face × price");
+        position.AverageCostBasis.Should().Be(fill.FillPrice, "average cost stays in the percent-of-par quote convention");
+        snapshot.LongMarketValue.Should().Be(100_000m * 101.25m / 100m, "the position marks at the last bar close");
     }
 
     [Fact]
@@ -341,6 +499,16 @@ public sealed class BacktestTrustworthinessTests : IDisposable
 
     private sealed class DatedIdentityQuery(Guid securityId, DateTimeOffset cutoff, string assetClass = "Equity") : ISecurityIdentityQueryService
     {
+        public IReadOnlyList<SecurityIdentityClaim>? Owners { get; init; }
+        public (string Symbol, DateTimeOffset From, DateTimeOffset Through) Window { get; private set; }
+
+        public Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+            string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
+        {
+            Window = (ticker, from, through);
+            return Task.FromResult(Owners);
+        }
+
         public List<DateTimeOffset?> AsOfRequests { get; } = [];
 
         public Task<SecurityDetailDto?> GetByIdentifierAsync(
@@ -413,6 +581,30 @@ file sealed class BuyOnFirstBarStrategy(string symbol, long quantity) : IBacktes
         {
             ctx.PlaceOrder(new OrderRequest(symbol, quantity, OrderType.Market, TimeInForce: TimeInForce.GoodTilCancelled));
             _bought = true;
+        }
+    }
+
+    public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
+    public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
+    public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
+    public void OnFinished(IBacktestContext ctx) { }
+}
+
+file sealed class LimitBuyOnFirstBarStrategy(string symbol, long quantity, decimal limitPrice, TimeInForce timeInForce) : IBacktestStrategy
+{
+    private bool _placed;
+
+    public string Name => "LimitBuyOnFirstBar";
+    public void Initialize(IBacktestContext ctx) { }
+    public void OnTrade(Trade trade, IBacktestContext ctx) { }
+    public void OnQuote(BboQuotePayload quote, IBacktestContext ctx) { }
+
+    public void OnBar(HistoricalBar bar, IBacktestContext ctx)
+    {
+        if (!_placed && bar.Symbol.Equals(symbol, StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.PlaceOrder(new OrderRequest(symbol, quantity, OrderType.Limit, LimitPrice: limitPrice, TimeInForce: timeInForce));
+            _placed = true;
         }
     }
 

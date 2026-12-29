@@ -90,6 +90,7 @@ public sealed partial class AssetAccountingEventSpineServiceTests
             .Returns(fixture.Security);
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(fixture.Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(fixture.Book);
+        books.GetBookAsOfAsync(fixture.Book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(fixture.Book);
         books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns([fixture.Period]);
         var policies = Substitute.For<IAccountingPolicyService>();
         policies.ResolvePolicyAsync(Arg.Any<AccountingPolicyQuery>(), Arg.Any<CancellationToken>()).Returns(BuildPolicy());
@@ -278,6 +279,10 @@ public sealed partial class AssetAccountingEventSpineServiceTests
         var entry = write.Entry;
         var lines = entry.Lines.Select(line => new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp,
             line.Account with { FinancialAccountId = null }, line.Debit, line.Credit, line.Description, line.Dimensions, line.Currency)).ToArray();
-        return result with { Write = write with { Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, lines, entry.Metadata) } };
+        return result with
+        {
+            Candidate = result.Candidate with { ResolvedAccounts = FixtureBindings(result.Candidate.GeneratedPostingLines, lines) },
+            Write = write with { Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, lines, entry.Metadata) }
+        };
     }
 }

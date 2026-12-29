@@ -82,7 +82,21 @@ public sealed record PortfolioExposureSnapshot(
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyDictionary<string, decimal> BrokerAvailableCoveredSaleQuantities { get; init; } =
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Coverage each working sell holds, keyed by order ID: the held shares it reserves out of
+    /// <see cref="BrokerAvailableCoveredSaleQuantities"/> plus the shares it has already sold. An
+    /// amendment of that order carries its full quantity, fills included, so it adds this credit back.
+    /// </summary>
+    public IReadOnlyDictionary<string, decimal> BrokerWorkingSellCoverageByOrderId { get; init; } =
+        new Dictionary<string, decimal>(StringComparer.Ordinal);
     public IReadOnlyList<string> BlockingReasons { get; init; } = [];
+
+    /// <summary>
+    /// Account permissions reported by the broker for a brokerage snapshot; null when the latest
+    /// snapshot carried no account evidence.
+    /// </summary>
+    public BrokerageAccountEntitlements? Entitlements { get; init; }
 
     /// <summary>Snapshot representing an empty (or unavailable) portfolio.</summary>
     public static PortfolioExposureSnapshot Empty { get; } = new(
@@ -216,3 +230,26 @@ public static class PortfolioExposureProviderExtensions
             ? scoped.GetSnapshot(fundAccountId)
             : provider.GetSnapshot();
 }
+
+/// <summary>
+/// Broker-reported account permissions used by pre-trade entitlement checks. Null values mean the
+/// broker did not report the permission; they are unknown, never "allowed" and never "denied".
+/// </summary>
+/// <param name="AsOf">When the broker observed the account.</param>
+/// <param name="IsFresh">False when the observation is older than the live-sync freshness window.</param>
+/// <param name="IsLiveAccount">True for a live (real-money) account; false only when the broker reported paper.</param>
+/// <param name="EffectiveOptionsLevel">
+/// The options level the account can trade at now: the lower of the broker's approved level and its
+/// configured trading level when both are reported (Alpaca's <c>options_trading_level</c>), else
+/// whichever is reported.
+/// </param>
+public sealed record BrokerageAccountEntitlements(
+    DateTimeOffset AsOf,
+    bool IsFresh,
+    bool IsLiveAccount,
+    Meridian.Execution.Sdk.BrokerageMarginRegime MarginRegime,
+    bool? ShortingEnabled,
+    int? EffectiveOptionsLevel,
+    bool TradingBlocked,
+    decimal? Cash,
+    decimal? SettledCash);

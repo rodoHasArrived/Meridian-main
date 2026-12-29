@@ -24,7 +24,7 @@ public sealed class PostgresReportingArtifactAuditStore : IReportingArtifactAudi
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.ConnectionString);
-        ValidateDatabaseIdentifier(_options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(_options.Schema, nameof(options.Schema));
         _headTable = $"\"{_options.Schema}\".\"reporting_artifact_audit_chain_head\"";
         _auditTable = $"\"{_options.Schema}\".\"reporting_artifact_audit\"";
     }
@@ -373,18 +373,6 @@ public sealed class PostgresReportingArtifactAuditStore : IReportingArtifactAudi
         {
             throw new ArgumentException(
                 "Reporting audit hashes must contain exactly 64 lowercase hexadecimal characters.",
-                parameterName);
-        }
-    }
-
-    private static void ValidateDatabaseIdentifier(string value, string parameterName)
-    {
-        if (string.IsNullOrWhiteSpace(value)
-            || !(char.IsAsciiLetter(value[0]) || value[0] == '_')
-            || !value.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_'))
-        {
-            throw new ArgumentException(
-                $"PostgreSQL identifier '{value}' is not supported. Use letters, digits, and underscores, and start with a letter or underscore.",
                 parameterName);
         }
     }

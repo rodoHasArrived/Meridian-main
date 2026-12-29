@@ -2,7 +2,9 @@ using System.IO;
 using System.Windows.Media;
 using FluentAssertions;
 using Meridian.Contracts.Api;
+using Meridian.Ui.Services.Contracts;
 using Meridian.Wpf.ViewModels;
+using NSubstitute;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -92,6 +94,20 @@ public sealed class StatusBarViewModelTests
 
         high.Should().NotBeSameAs(low);
         high.Should().NotBeSameAs(Brushes.Transparent);
+    }
+
+    // ── Initial state ─────────────────────────────────────────────────────
+
+    [Fact]
+    public void BeforeTheFirstPoll_TheLabelAndDotBothSayNothingIsKnownYet()
+    {
+        using var vm = new StatusBarViewModel(Substitute.For<IStatusService>(), Substitute.For<INotificationService>());
+
+        // The bar used to open on "Disconnected" beside a green dot.
+        vm.BackendStatus.Should().Be("Connecting…");
+        var (_, connectedBrush) = StatusBarViewModel.DeriveBackendStatus(new StatusResponse { IsConnected = true }, dropRate: 0);
+        var (_, disconnectedBrush) = StatusBarViewModel.DeriveBackendStatus(status: null, dropRate: 0);
+        vm.StatusDotBrush.Should().NotBeSameAs(connectedBrush).And.NotBeSameAs(disconnectedBrush);
     }
 
     // ── DeriveBackendStatus ───────────────────────────────────────────────

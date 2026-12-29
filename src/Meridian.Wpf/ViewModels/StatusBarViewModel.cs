@@ -46,7 +46,9 @@ public sealed class StatusBarViewModel : BindableBase, IDisposable
     private long _previousDroppedTotal;
     private bool _hasPreviousDrops;
 
-    private string _backendStatus = "Disconnected";
+    // Nothing is known until the first poll returns, so the bar says so instead of pairing a
+    // "Disconnected" label with a green dot.
+    private string _backendStatus = "Connecting…";
     public string BackendStatus
     {
         get => _backendStatus;
@@ -144,7 +146,7 @@ public sealed class StatusBarViewModel : BindableBase, IDisposable
     {
         _statusService = statusService ?? throw new ArgumentNullException(nameof(statusService));
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
-        _statusDotBrush = _greenBrush;
+        _statusDotBrush = _mutedBrush;
         _errorBadgeBrush = _transparentBrush;
         _pipelineQueueBrush = _mutedBrush;
     }

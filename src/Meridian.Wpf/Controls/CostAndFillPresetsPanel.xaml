@@ -1,0 +1,224 @@
+<UserControl x:Class="Meridian.Wpf.Controls.CostAndFillPresetsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Loaded="OnLoaded" Unloaded="OnUnloaded"
+             AutomationProperties.AutomationId="CostAndFillPresetsPanel">
+    <Border x:Name="PanelRoot" Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+        <StackPanel>
+            <TextBlock Text="Cost and fill presets" Style="{StaticResource CardHeaderStyle}" />
+            <TextBlock Style="{StaticResource CardDescriptionStyle}" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Text="Commission, slippage, market impact, volume cap and fill timing for simulated runs on this host. Each change adds a version with a reason; runs record the version they used, so earlier results stay explainable." />
+
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                <Button Content="New preset" Command="{Binding StartCreateCommand}" Style="{StaticResource SecondaryButtonStyle}"
+                        AutomationProperties.AutomationId="NewCostAndFillPreset" />
+                <Button Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource GhostButtonStyle}" Margin="8,0,0,0"
+                        AutomationProperties.AutomationId="RefreshCostAndFillPresets" />
+            </StackPanel>
+
+            <TextBlock Text="{Binding StatusText}" Margin="0,12,0,0" TextWrapping="Wrap"
+                       Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                       AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="CostAndFillPresetsStatus" />
+
+            <DataGrid ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                      CanUserDeleteRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                      SelectionMode="Single" MaxHeight="320" Margin="0,8,0,0"
+                      Background="Transparent" BorderThickness="0"
+                      AutomationProperties.Name="Cost and fill presets"
+                      AutomationProperties.AutomationId="CostAndFillPresetsGrid">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="Preset" Width="2*" SortMemberPath="Name">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Badges}" FontSize="12" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="70" />
+                    <DataGridTextColumn Header="Commission" Binding="{Binding Commission}" Width="2*" />
+                    <DataGridTextColumn Header="Slippage" Binding="{Binding Slippage}" Width="80" />
+                    <DataGridTextColumn Header="Fills" Binding="{Binding Fills}" Width="2*" />
+                    <DataGridTemplateColumn Header="Last change" Width="3*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding LastChange}" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <TextBlock Text="{Binding Message}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="CostAndFillPresetsMessage" />
+            <TextBlock Text="{Binding ErrorText}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource ErrorColorBrush}"
+                       AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="CostAndFillPresetsError" />
+            <ItemsControl ItemsSource="{Binding Problems}" Margin="0,4,0,0"
+                          AutomationProperties.Name="Fix before saving" AutomationProperties.AutomationId="CostAndFillPresetsProblems">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding StringFormat=• {0}}" TextWrapping="Wrap" Foreground="{StaticResource ErrorColorBrush}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Selected preset: settings, default control and version history. -->
+            <Border Margin="0,12,0,0" Padding="12" BorderThickness="1" BorderBrush="{StaticResource ConsoleBorderBrush}" CornerRadius="4"
+                    Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.Name="{Binding DetailTitle}" AutomationProperties.AutomationId="CostAndFillPresetDetail">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding DetailTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="Revise preset" Command="{Binding StartReviseCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="ReviseCostAndFillPreset" />
+                    </Grid>
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="Commission" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DetailCommission}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Text="Slippage" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DetailSlippage}" />
+                        <TextBlock Grid.Row="2" Text="Market impact coefficient" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DetailMarketImpact}" />
+                        <TextBlock Grid.Row="3" Text="Volume cap" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding DetailVolumeCap}" />
+                        <TextBlock Grid.Row="4" Text="Fill timing" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding DetailFills}" TextWrapping="Wrap" />
+                    </Grid>
+
+                    <TextBlock Text="Runs that do not choose a preset use this one." Margin="0,8,0,0" FontSize="12"
+                               Foreground="{StaticResource ConsoleTextMutedBrush}"
+                               Visibility="{Binding IsSelectedDefault, Converter={StaticResource BoolToVisibility}}" />
+                    <Grid Margin="0,8,0,0" Visibility="{Binding CanMakeDefault, Converter={StaticResource BoolToVisibility}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="DefaultReasonLabel" Text="Reason for making this the host default" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding DefaultReason, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=DefaultReasonLabel}"
+                                     AutomationProperties.AutomationId="CostAndFillPresetDefaultReason" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Make host default" Command="{Binding MakeDefaultCommand}" VerticalAlignment="Bottom"
+                                Margin="8,0,0,0" Style="{StaticResource SecondaryButtonStyle}"
+                                AutomationProperties.AutomationId="MakeCostAndFillPresetDefault" />
+                    </Grid>
+
+                    <TextBlock Text="Version history" Margin="0,12,0,4" FontWeight="SemiBold" />
+                    <ItemsControl ItemsSource="{Binding History}" AutomationProperties.Name="Version history"
+                                  AutomationProperties.AutomationId="CostAndFillPresetHistory">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,4">
+                                    <TextBlock Text="{Binding Change}" TextWrapping="Wrap" FontSize="12" />
+                                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Editor: a new preset or a new version of the selected one. -->
+            <Border Margin="0,12,0,0" Padding="12" BorderThickness="1" BorderBrush="{StaticResource ConsoleBorderBrush}" CornerRadius="4"
+                    Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.Name="{Binding EditorTitle}" AutomationProperties.AutomationId="CostAndFillPresetEditor">
+                <StackPanel>
+                    <TextBlock Text="{Binding EditorTitle}" FontWeight="SemiBold" />
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" Grid.ColumnSpan="3" Visibility="{Binding IsCreating, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock x:Name="PresetNameLabel" Text="Name" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=PresetNameLabel}" AutomationProperties.AutomationId="CostAndFillPresetName" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1" Grid.Column="0">
+                            <TextBlock x:Name="CommissionKindLabel" Text="Commission type" Style="{StaticResource FormLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding CommissionKinds}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                      SelectedValue="{Binding CommissionKind, Mode=TwoWay}" Style="{StaticResource FormComboBoxStyle}"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=CommissionKindLabel}" AutomationProperties.AutomationId="CostAndFillPresetCommissionKind" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Grid.Column="2">
+                            <TextBlock x:Name="CommissionRateLabel" Text="{Binding CommissionRateLabel}" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding CommissionRate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=CommissionRateLabel}" AutomationProperties.AutomationId="CostAndFillPresetCommissionRate" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="0">
+                            <TextBlock x:Name="CommissionMinimumLabel" Text="Commission minimum ($)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding CommissionMinimum, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=CommissionMinimumLabel}" AutomationProperties.AutomationId="CostAndFillPresetCommissionMinimum" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="2">
+                            <TextBlock x:Name="CommissionMaximumLabel" Text="Commission maximum ($, blank for no cap)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding CommissionMaximum, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=CommissionMaximumLabel}" AutomationProperties.AutomationId="CostAndFillPresetCommissionMaximum" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="3" Grid.Column="0">
+                            <TextBlock x:Name="SlippageLabel" Text="Slippage (bps)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding SlippageBasisPoints, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=SlippageLabel}" AutomationProperties.AutomationId="CostAndFillPresetSlippage" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="3" Grid.Column="2">
+                            <TextBlock x:Name="MarketImpactLabel" Text="Market impact coefficient" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding MarketImpactCoefficient, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=MarketImpactLabel}" AutomationProperties.AutomationId="CostAndFillPresetMarketImpact" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="4" Grid.Column="0">
+                            <TextBlock x:Name="VolumeCapLabel" Text="Volume cap (% of bar volume, 0 for none)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding VolumeCapPercent, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=VolumeCapLabel}" AutomationProperties.AutomationId="CostAndFillPresetVolumeCap" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="4" Grid.Column="2">
+                            <TextBlock x:Name="FillTimingLabel" Text="Fill timing" Style="{StaticResource FormLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding FillTimings}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                      SelectedValue="{Binding FillTiming, Mode=TwoWay}" Style="{StaticResource FormComboBoxStyle}"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=FillTimingLabel}" AutomationProperties.AutomationId="CostAndFillPresetFillTiming" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="5" Grid.Column="0">
+                            <TextBlock x:Name="FillConservatismLabel" Text="Limit and stop fills" Style="{StaticResource FormLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding FillConservatisms}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                      SelectedValue="{Binding FillConservatism, Mode=TwoWay}" Style="{StaticResource FormComboBoxStyle}"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=FillConservatismLabel}" AutomationProperties.AutomationId="CostAndFillPresetFillConservatism" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="5" Grid.Column="2">
+                            <TextBlock x:Name="ReasonLabel" Text="Reason for this change" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=ReasonLabel}" AutomationProperties.AutomationId="CostAndFillPresetReason" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" Style="{StaticResource PrimaryButtonStyle}"
+                                AutomationProperties.AutomationId="SaveCostAndFillPreset" />
+                        <Button Content="Cancel" Command="{Binding CancelEditCommand}" Style="{StaticResource GhostButtonStyle}" Margin="8,0,0,0"
+                                AutomationProperties.AutomationId="CancelCostAndFillPresetEdit" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</UserControl>

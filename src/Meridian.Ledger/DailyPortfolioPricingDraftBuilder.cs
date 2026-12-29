@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
+using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ledger;
 
@@ -53,22 +54,6 @@ public static class DailyPortfolioPricingDraftBuilder
         return drafts;
     }
 
-    /// <summary>
-    /// Compatibility helper for a single-security projection. Multi-security projections fail
-    /// closed so a caller cannot silently discard drafts; use <see cref="BuildDrafts"/> instead.
-    /// </summary>
-    public static AutomatedJournalDraft? BuildDraft(DailyPortfolioPricingProjection projection)
-    {
-        var drafts = BuildDrafts(projection);
-        return drafts.Count switch
-        {
-            0 => null,
-            1 => drafts[0],
-            _ => throw new InvalidOperationException(
-                "Daily portfolio pricing produced multiple security/account drafts; use BuildDrafts to retain the full batch.")
-        };
-    }
-
     private static AutomatedJournalDraft BuildDraft(
         DailyPortfolioPricingProjection projection,
         DraftScope scope,
@@ -104,6 +89,8 @@ public static class DailyPortfolioPricingDraftBuilder
             : $"account {scope.FinancialAccountId}";
         var description = FormattableString.Invariant(
             $"Daily fair-value mark for {scope.Symbol} ({securityLabel}), {accountLabel}, fund {input.Policy.FundId}, period {input.PeriodId} as of {effectiveDate:yyyy-MM-dd}");
+        if (input.ExcludedHoldings.Count > 0)
+            description = $"{description}. {DailyValuationExcludedHoldingDto.DescribePartialCoverage(input.ExcludedHoldings)}";
 
         var journalEvent = new AutomatedJournalEvent(
             AutomatedJournalEventKind.FairValueMarkAdjustment,
@@ -165,6 +152,27 @@ public static class DailyPortfolioPricingDraftBuilder
                 .Order(StringComparer.Ordinal))
         };
 
+        if (pricingLines.Any(static line => StructuredNoteAccountingTemplate.AppliesTo(line.InstrumentType)))
+        {
+            if (!pricingLines.All(static line => StructuredNoteAccountingTemplate.AppliesTo(line.InstrumentType)))
+                throw new InvalidOperationException("One security/account valuation scope cannot mix accounting treatments.");
+
+            tags["accounting.template"] = StructuredNoteAccountingTemplate.TemplateId;
+            tags["accounting.classification"] = "FairValueThroughProfitOrLoss";
+            tags["valuation.quoteConvention"] = Meridian.Contracts.SecurityMaster.LotQuantity
+                .QuoteConventionFor(pricingLines[0].InstrumentType).ToString();
+            tags["valuation.quantityUnit"] = Meridian.Contracts.SecurityMaster.LotQuantity
+                .UnitFor(pricingLines[0].InstrumentType).UnitKind.ToString();
+        }
+
+        if (input.ExcludedHoldings.Count > 0)
+        {
+            tags["valuation.batchCoverage"] = "Partial";
+            tags["valuation.excludedHoldingCount"] = input.ExcludedHoldings.Count.ToString(CultureInfo.InvariantCulture);
+            tags["valuation.excludedHoldings"] = string.Join(",", input.ExcludedHoldings
+                .Select(static holding => holding.Symbol).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal));
+        }
+
         tags[ValuationMarkEvidenceGuard.DigestTag] = Sha256Digest.ComputeUtf8(tags[ValuationMarkEvidenceGuard.EvidenceTag]);
 
         var metadata = new JournalEntryMetadata(
@@ -218,6 +226,21 @@ public static class DailyPortfolioPricingDraftBuilder
             }
         }
 
+        foreach (var excluded in input.ExcludedHoldings)
+        {
+            evidence.Add(new JournalEvidenceReference(
+                EvidenceId: FormattableString.Invariant(
+                    $"fair-value-excluded:{excluded.SecurityId:D}:{input.PeriodId}:{fingerprint[..16]}:{index++}"),
+                Uri: excluded.EvidenceReference,
+                Kind: "valuation-exclusion",
+                SourceSystem: "daily-valuation-schedule",
+                RetainedAtUtc: excluded.AuthorizedAtUtc ?? input.AsOf,
+                RetainedBy: excluded.AuthorizedBy ?? input.Policy.ApprovedBy,
+                SubjectId: excluded.SecurityId.ToString("D"),
+                Description: FormattableString.Invariant(
+                    $"{excluded.Symbol} ({excluded.Quantity} held) is valued elsewhere and not marked in this batch: {excluded.Rationale}")).Normalize());
+        }
+
         return evidence;
     }
 
@@ -246,6 +269,12 @@ public static class DailyPortfolioPricingDraftBuilder
 
         foreach (var line in lines)
         {
+            // New note economics have their own retry identity; historical generic valuations keep
+            // their existing fingerprints. Retain the convention as well as the template version.
+            if (StructuredNoteAccountingTemplate.AppliesTo(line.InstrumentType))
+                canonical.Append("|template=").Append(StructuredNoteAccountingTemplate.TemplateId)
+                    .Append("|quote=").Append(Meridian.Contracts.SecurityMaster.LotQuantity.QuoteConventionFor(line.InstrumentType));
+
             canonical
                 .Append("||").Append(Format(line.Quantity))
                 .Append('|').Append(Format(line.CostPrice))

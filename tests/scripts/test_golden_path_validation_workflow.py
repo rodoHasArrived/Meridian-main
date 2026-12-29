@@ -37,9 +37,12 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
         self.assertIn("FullyQualifiedName~PilotAcceptanceHarnessTests", self.workflow)
         self.assertIn("tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs", self.workflow)
 
-    def test_workflow_uses_current_dotnet_sdk(self) -> None:
-        self.assertIn("DOTNET_VERSION: '10.0.x'", self.workflow)
-        self.assertNotIn("DOTNET_VERSION: '9.0.x'", self.workflow)
+    def test_workflow_uses_repository_dotnet_sdk(self) -> None:
+        for job_id in ["wpf-w4-acceptance", "pilot-harness"]:
+            with self.subTest(job=job_id):
+                self.assertIn("global-json-file: global.json", self.job(job_id))
+        self.assertNotIn("dotnet-version:", self.workflow)
+        self.assertNotIn("DOTNET_VERSION:", self.workflow)
 
     def test_workflow_publishes_pilot_readiness_artifact(self) -> None:
         self.assertIn("generate-pilot-readiness-dashboard.py", self.workflow)
@@ -58,13 +61,25 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
         for job_id in ["browser-w4-parity", "wpf-w4-acceptance", "pilot-harness"]:
             with self.subTest(job=job_id):
                 header = self.job(job_id).split("    steps:\n", 1)[0]
-                self.assertNotRegex(header, r"(?m)^    (needs|if):")
+                self.assertNotRegex(header, r"(?m)^    needs:")
+                if job_id == "wpf-w4-acceptance":
+                    # Windows Desktop Build owns WPF W4 on PRs and its nightly main run.
+                    self.assertIn("    if: github.event_name == 'workflow_dispatch'\n", header)
+                else:
+                    # Only the draft skip (test_pr_draft_gating) may hold these jobs back.
+                    self.assertIn(
+                        "    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true\n",
+                        header,
+                    )
         self.assertIn("    timeout-minutes: 35\n", self.job("pilot-harness"))
         self.assertNotIn("continue-on-error:", self.workflow)
 
     def test_parallel_jobs_keep_all_acceptance_checks(self) -> None:
         expected_commands = {
             "browser-w4-parity": [
+                "command -v pwsh",
+                "python3 -m unittest tests/scripts/test_generate_dk1_pilot_parity_packet.py",
+                "python3 -m unittest tests/scripts/test_prepare_dk1_operator_signoff.py",
                 "npm --prefix src/Meridian.Ui/dashboard run test:w4",
             ],
             "wpf-w4-acceptance": [
@@ -73,8 +88,6 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
             "pilot-harness": [
                 'dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~PilotAcceptanceHarnessTests" --logger "trx;LogFilePrefix=pilot-acceptance" --results-directory artifacts/test-results/pilot-acceptance /p:EnableWindowsTargeting=true',
                 "python3 -m unittest build/scripts/docs/tests/test_pilot_readiness_dashboard.py",
-                "python3 -m unittest tests/scripts/test_generate_dk1_pilot_parity_packet.py",
-                "python3 -m unittest tests/scripts/test_prepare_dk1_operator_signoff.py",
                 "python3 build/scripts/docs/generate-pilot-readiness-dashboard.py --output artifacts/pilot-acceptance/latest/pilot-readiness-dashboard.md --json-output artifacts/pilot-acceptance/latest/pilot-readiness-dashboard.json",
             ],
         }
@@ -86,7 +99,11 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
     def test_acceptance_gate_preserves_stable_check_and_requires_every_job(self) -> None:
         gate = self.job("pilot-acceptance")
         self.assertIn("    name: Pilot Acceptance Evidence\n", gate)
-        self.assertIn("    if: always()\n", gate)
+        # always() reports any input outcome; the draft clause skips the gate with its inputs.
+        self.assertIn(
+            "    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true)\n",
+            gate,
+        )
         self.assertIn("    timeout-minutes: 5\n", gate)
         needs = re.search(r"^    needs:\n((?:^      - .*\n)+)", gate, re.MULTILINE)
         self.assertIsNotNone(needs)
@@ -103,29 +120,63 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("actions/checkout", gate)
         self.assertNotIn("dotnet ", gate)
 
+    def run_gate(self, results: dict[str, str]) -> subprocess.CompletedProcess:
+        keys = ("BROWSER_RESULT", "WPF_RESULT", "PILOT_RESULT", "EVENT_NAME")
+        base_environment = {key: value for key, value in os.environ.items() if key not in keys}
+        return subprocess.run(
+            [sys.executable, "-c", self.gate_script()],
+            env={**base_environment, **results},
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+
     def test_acceptance_gate_passes_only_when_all_evidence_succeeds(self) -> None:
-        script = self.gate_script()
+        self.assertIn("EVENT_NAME: ${{ github.event_name }}", self.job("pilot-acceptance"))
         success = dict.fromkeys(["BROWSER_RESULT", "WPF_RESULT", "PILOT_RESULT"], "success")
-        cases = [("all succeeded", success, 0)]
-        for variable in success:
-            for result in ["failure", "cancelled", "skipped", "unknown", ""]:
-                cases.append((f"{variable}={result!r}", {**success, variable: result}, 1))
-            missing = {key: value for key, value in success.items() if key != variable}
-            cases.append((f"{variable} missing", missing, 1))
-        base_environment = {key: value for key, value in os.environ.items() if key not in success}
+        manual = {**success, "EVENT_NAME": "workflow_dispatch"}
+        automatic = {**success, "WPF_RESULT": "skipped", "EVENT_NAME": "pull_request"}
+        cases = [("manual all succeeded", manual, 0), ("automatic WPF skipped", automatic, 0),
+                 ("nightly WPF skipped", {**automatic, "EVENT_NAME": "schedule"}, 0)]
+        for base_label, base in (("manual", manual), ("automatic", automatic)):
+            for variable in success:
+                for result in ["failure", "cancelled", "skipped", "unknown", ""]:
+                    if base[variable] == result:
+                        continue
+                    cases.append((f"{base_label} {variable}={result!r}", {**base, variable: result}, 1))
+                missing = {key: value for key, value in base.items() if key != variable}
+                cases.append((f"{base_label} {variable} missing", missing, 1))
+        # A manual run must produce WPF evidence; a missing event name is never automatic.
+        cases.append(("manual WPF skipped", {**manual, "WPF_RESULT": "skipped"}, 1))
+        cases.append(("unsupported event", {**automatic, "EVENT_NAME": "push"}, 1))
+        cases.append(("event missing", {k: v for k, v in automatic.items() if k != "EVENT_NAME"}, 1))
         for label, results, expected_exit in cases:
             with self.subTest(case=label):
-                completed = subprocess.run(
-                    [sys.executable, "-c", script],
-                    env={**base_environment, **results},
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                    check=False,
-                )
+                completed = self.run_gate(results)
                 self.assertEqual(completed.returncode, expected_exit, completed.stdout + completed.stderr)
                 if expected_exit:
                     self.assertIn("::error::", completed.stdout)
+
+    def test_filtered_suites_require_passing_trx_before_upload(self) -> None:
+        for job_id, suite in [("pilot-harness", "pilot-acceptance"), ("wpf-w4-acceptance", "wpf-w4-acceptance")]:
+            job = self.job(job_id)
+            directory = f"artifacts/test-results/{suite}"
+            check = (f"python build/scripts/ci/validate-test-results.py --results-dir {directory} "
+                     f"--require-trx-prefix {suite} --output {directory}/evidence.json")
+            self.assertLess(job.index("dotnet test"), job.index(check))
+            self.assertLess(job.index(check), job.index("uses: actions/upload-artifact"))
+
+    def test_verify_pilot_reports_before_upload(self) -> None:
+        job = self.job("pilot-harness")
+        verify = "run: python3 build/scripts/docs/generate-pilot-readiness-dashboard.py --verify-pilot-reports"
+        self.assertLess(job.index("generate-pilot-readiness-dashboard.py --output"), job.index(verify))
+        self.assertLess(job.index(verify), job.index("uses: actions/upload-artifact"))
+        upload = job.split("      - name: Upload pilot acceptance evidence", 1)[1]
+        for suffix in ("", "-dashboard"):
+            for ext in ("md", "json"):
+                self.assertIn(f"artifacts/pilot-acceptance/latest/pilot-readiness{suffix}.{ext}", upload)
+        self.assertIn("artifacts/test-results/pilot-acceptance/", upload)
 
     def test_parallel_jobs_keep_failure_diagnostics(self) -> None:
         for job_id, step_name, artifact in [
@@ -139,14 +190,15 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
                 self.assertIn("          if-no-files-found: ignore\n", upload)
                 self.assertIn("          retention-days: 30\n", upload)
 
-    def test_workflow_triggers_on_w4_browser_and_desktop_surfaces(self) -> None:
+    def test_workflow_triggers_on_w4_browser_surfaces(self) -> None:
         for watched_path in [
             "src/Meridian.Ui/dashboard/package.json",
             "src/Meridian.Ui/dashboard/src/screens/**",
-            "src/Meridian.Wpf/**",
-            "tests/Meridian.Wpf.Tests/**",
         ]:
             self.assertIn(watched_path, self.workflow)
+        # WPF-only changes start Windows Desktop Build, which owns WPF W4 on automatic runs.
+        for unwatched_path in ["src/Meridian.Wpf/**", "tests/Meridian.Wpf.Tests/**"]:
+            self.assertNotIn(f'"{unwatched_path}"', self.workflow)
 
     def test_workflow_triggers_on_shared_golden_path_surfaces(self) -> None:
         for watched_path in [

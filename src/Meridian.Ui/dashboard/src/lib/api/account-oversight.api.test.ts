@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGetJson, apiPostJson } from "@/lib/api";
 import * as api from "@/lib/api/account-oversight.api";
@@ -246,6 +247,19 @@ describe("account oversight API authority and exact evidence", () => {
     await expect(api.getCashForecast(scope, "forecast / snapshot 1")).rejects.toThrow();
   });
 
+  it("investigates one retained input through a scoped GET and rejects foreign periods", async () => {
+    const input = forecast();
+    const expectation = input.flows[0];
+    const result = { scope: input.scope, versionId: expectation.versionId, requiresAccountingReview: true, canPost: false,
+      canRecalculate: false, confirmed: [{ snapshotId: "retained", expectation, periods: [] }], possible: [], proposedReplacements: [] };
+    get.mockResolvedValue(result);
+    await expect(api.investigateCashForecast(scope, "retained", expectation.versionId)).resolves.toEqual(result);
+    expect(get).toHaveBeenCalledWith(`${base}/cash-forecasts/retained/impact?versionId=coupon-v1`, { allowDevelopmentFallback: false });
+    get.mockResolvedValue({ ...result, firstAffectedPeriod: { ledgerBookId: foreignAccount } });
+    await expect(api.investigateCashForecast(scope, "retained", expectation.versionId)).rejects.toThrow("another book");
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("rejects rounded JSON numbers anywhere in returned financial evidence", async () => {
     const cash = run(); Object.assign(cash.comparisons[0].evidence[0], { numericDelta: 0.1 }); get.mockResolvedValue(cash);
     await expect(api.replayCashRun(scope, "run / 1")).rejects.toThrow("exact decimal string");
@@ -330,4 +344,58 @@ describe("account oversight handoff imports", () => {
     expect(() => api.parseCashForecastImport("not-json", scope)).toThrow("valid JSON");
     expect(() => api.parseCashComparisonImport(" ".repeat(1024 * 1024 + 1), scope)).toThrow("1 MiB");
   });
+});
+
+describe("funding preview evidence", () => {
+  const receipt = { expectedFlowId: "receipt", paymentDate: "2026-10-15" };
+  const bill = { expectedFlowId: "bill", paymentDate: "2026-10-16" };
+  const preview = { snapshotId: "forecast", assumptions: [bill, receipt], currencyLadders: [], residuals: [], blockers: [] };
+  const run = () => api.previewAccountFunding(scope, preview.snapshotId, [receipt, bill]);
+
+  it("accepts canonical ordering without changing the submitted dates", async () => {
+    post.mockResolvedValueOnce(preview);
+    await expect(run()).resolves.toEqual(preview);
+    expect(post.mock.calls.at(-1)?.[1]).toEqual([receipt, bill]);
+  });
+
+  it.each([
+    ["missing payment", [bill]],
+    ["unexpected identity", [bill, { ...receipt, expectedFlowId: "other" }]],
+    ["duplicate identity", [bill, bill]],
+    ["changed date", [bill, { ...receipt, paymentDate: bill.paymentDate }]],
+    ["extra payment", [bill, receipt, { ...receipt, expectedFlowId: "extra" }]],
+  ] as const)("rejects a %s on the correct snapshot", async (_, assumptions) => {
+    post.mockResolvedValueOnce({ ...preview, assumptions });
+    await expect(run()).rejects.toThrow(/hypothetical payment/i);
+  });
+
+  it("rejects duplicate requests before posting", async () => {
+    post.mockClear();
+    await expect(api.previewAccountFunding(scope, preview.snapshotId, [bill, bill])).rejects.toThrow(/duplicate/i);
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
+it("binds receipt stress to the selected source and rejects partial or imprecise responses", async () => {
+  const retained = snapshot();
+  retained.currencyLadders = [retained.forecastLadder];
+  retained.residuals = [{ expectedFlowId: "coupon-1", currency: "USD", remainingAmount: "0.01",
+    includedInForecast: true, status: "Expected", originalReceiptDate: businessDate, revisedReceiptDate: null }];
+  const baseline = { minimumCash: precise, minimumCashDate: businessDate, minimumAtOpening: true,
+    firstBreachDate: null, firstRecoveryDate: null, additionalFundingRequired: "0" };
+  const credit = { expectedFlowId: "coupon-1", versionId: "coupon-v1", receiptDate: businessDate,
+    amount: "0.01", deferred: baseline, increase: "0" };
+  const usd = { currency: "USD", reserve: "0", baseline, joint: baseline, jointIncrease: "0", jointOnlyIncrease: false,
+    baselineAtJointMinimum: precise, withheldAtJointMinimum: "0", receipts: [credit] };
+  const valid = { snapshotId: retained.snapshotId, method: "native-receipt-deferral-v1", scope: retained.inputs.scope,
+    recordedAtUtc: timestamp, through: businessDate, currencies: [usd] };
+  get.mockResolvedValueOnce(valid);
+  expect(await api.stressReceipts(scope, retained)).toEqual(valid);
+  expect(get).toHaveBeenCalledWith(base + "/cash-forecasts/forecast%20%2F%20snapshot%201/receipt-stress", { allowDevelopmentFallback: false });
+  for (const invalid of [{ snapshotId: "other" }, { scope: { ...valid.scope, companyId: "other" } },
+    { currencies: [] }, { currencies: [{ ...usd, receipts: [] }] }, { currencies: [{ ...usd, jointIncrease: 0 }] },
+    { currencies: [{ ...usd, receipts: [{ ...credit, versionId: "other" }] }] }]) {
+    get.mockResolvedValueOnce({ ...valid, ...invalid });
+    await expect(api.stressReceipts(scope, retained)).rejects.toThrow();
+  }
 });

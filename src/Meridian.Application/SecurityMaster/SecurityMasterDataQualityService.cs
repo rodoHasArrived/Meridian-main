@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Core.ReferenceData;
 using Meridian.Ledger;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging;
@@ -21,6 +22,7 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
     private readonly ILogger<SecurityMasterDataQualityService> _logger;
     private readonly IReadOnlyList<ISecurityCoverageSymbolSource> _coverageSources;
     private readonly Meridian.Contracts.SecurityMaster.ISecurityResolver? _securityResolver;
+    private readonly SecurityPenceDividendRule? _penceDividends;
 
     private static readonly int MaxTermsAgeDays = 180;
 
@@ -48,13 +50,17 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
         ISecurityMasterQualityReportStore reportStore,
         ILogger<SecurityMasterDataQualityService> logger,
         IEnumerable<ISecurityCoverageSymbolSource>? coverageSources = null,
-        Meridian.Contracts.SecurityMaster.ISecurityResolver? securityResolver = null)
+        Meridian.Contracts.SecurityMaster.ISecurityResolver? securityResolver = null,
+        ISecurityMasterEventStore? eventStore = null,
+        ISecurityMasterPricingStore? pricingStore = null,
+        ICorporateActionOperationsStore? corporateActionStore = null)
     {
         _securityStore = securityStore;
         _reportStore = reportStore;
         _logger = logger;
         _coverageSources = coverageSources?.ToArray() ?? [];
         _securityResolver = securityResolver;
+        _penceDividends = eventStore is null ? null : new(eventStore, pricingStore, corporateActionStore);
     }
 
     public async Task<SecurityMasterQualityReportDto> RunQualityChecksAsync(CancellationToken ct = default)
@@ -74,13 +80,24 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
             scanned++;
             violations.AddRange(RunMinimumAttributeRules(security, now));
             violations.AddRange(RunTaxonomyRules(security, now));
+            violations.AddRange(RunTermsFormatRules(security, now));
             violations.AddRange(RunConsistencyRules(security, now));
+            violations.AddRange(RunListingIdentityRules(security, now));
+            violations.AddRange(RunStructuredCreditRules(security, now));
             violations.AddRange(RunStalenessRules(security, now));
         }
 
+        violations.AddRange(SecurityIssuerConventionRule.Evaluate(securities, now));
+        if (_penceDividends is not null)
+            violations.AddRange(await _penceDividends.EvaluateAsync(securities, now, ct).ConfigureAwait(false));
         violations.AddRange(await RunCoverageRulesAsync(now, ct).ConfigureAwait(false));
 
-        var report = new SecurityMasterQualityReportDto(now, scanned, violations.Count, violations);
+        var untaggedTermsPayloads = await CountUntaggedTermsPayloadsAsync(ct).ConfigureAwait(false);
+
+        var report = new SecurityMasterQualityReportDto(now, scanned, violations.Count, violations)
+        {
+            UntaggedTermsPayloadCount = untaggedTermsPayloads,
+        };
         await _reportStore.SaveAsync(report, ct).ConfigureAwait(false);
 
         _logger.LogInformation(
@@ -110,11 +127,10 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
         if (requiresMaturity)
         {
             // The canonical Security Master mapper stores maturity under "maturity" for
-            // Bond/CD/CP/TBill and "maturityDate" for swaps; accept either spelling.
-            var maturity = TryReadDateField(security.AssetSpecificTerms, "maturity")
-                ?? TryReadDateField(security.AssetSpecificTerms, "maturityDate")
-                ?? TryReadDateField(security.CommonTerms, "maturity")
-                ?? TryReadDateField(security.CommonTerms, "maturityDate");
+            // Bond/CD/CP/TBill and "maturityDate" for swaps; accept every spelling the schema
+            // declares for the term (MaturitySpellings), asset-specific terms first.
+            var maturity = TryReadFirstDateField(security.AssetSpecificTerms, MaturitySpellings)
+                ?? TryReadFirstDateField(security.CommonTerms, MaturitySpellings);
 
             if (maturity is null)
             {
@@ -146,6 +162,27 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
                         $"Fixed-coupon {assetClass} securities require a coupon rate.",
                         DataQualityRuleSeverity.Error, now);
                 }
+                else if (coupon == 0m)
+                {
+                    yield return ZeroCouponViolation(security, assetClass, "fixed-coupon", now);
+                }
+            }
+            else if (string.Equals(couponType, "InflationLinked", StringComparison.OrdinalIgnoreCase))
+            {
+                // couponRate holds a linker's real rate; without it the bond reads as a 0% real coupon.
+                var realRate = TryReadDecimalField(security.AssetSpecificTerms, "couponRate");
+                if (realRate is null)
+                {
+                    yield return Violation(
+                        "MA002", "Missing Real Coupon Rate", DataQualityRuleCategory.MinimumAttribute,
+                        security.SecurityId, "assetSpecificTerms.couponRate",
+                        $"Inflation-linked {assetClass} securities require a real coupon rate.",
+                        DataQualityRuleSeverity.Error, now);
+                }
+                else if (realRate == 0m)
+                {
+                    yield return ZeroCouponViolation(security, assetClass, "inflation-linked", now);
+                }
             }
         }
 
@@ -172,6 +209,67 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
                 security.SecurityId, $"assetSpecificTerms.{field.Key}",
                 $"{assetClass} securities require '{field.Key}'.",
                 DataQualityRuleSeverity.Error, now);
+        }
+    }
+
+    // Creates and amendments once stored a missing rate as 0, so the row alone cannot say which it is.
+    // MA002 owns the visibly missing rate; this rule lists only stored zeros, for a check against the
+    // source documents. It is Info because 0% can be right: a Warning would open a dated case that nobody
+    // could close, since the condition stays observed after the check.
+    private static DataQualityRuleViolationDto ZeroCouponViolation(
+        SecurityProjectionRecord security, string assetClass, string structure, DateTimeOffset now)
+        => Violation(
+            "VC004", "Zero Coupon Needs Review", DataQualityRuleCategory.ValueConsistency,
+            security.SecurityId, "assetSpecificTerms.couponRate",
+            $"This {structure} {assetClass} is stored with a 0% coupon. A stored 0 cannot be told apart from a coupon that was missing when the record was written. "
+            + "Check the source document; amend the rate, or the coupon type, if 0% is wrong.",
+            DataQualityRuleSeverity.Info, now);
+
+    // The work list for ADR-024 v7: records whose cash flows are refused until the reference-data owner
+    // supplies the missing conventions with evidence. The scan names them and never fills one in.
+    private static IEnumerable<DataQualityRuleViolationDto> RunStructuredCreditRules(
+        SecurityProjectionRecord security, DateTimeOffset now)
+    {
+        if (!SecurityStructuredCreditSupport.AppliesTo(security.AssetClass))
+            yield break;
+
+        var detail = SecurityMasterMapping.ToDetail(security);
+        var declaresConventions = SecurityVersionedTerms.ReadDeclaredScheduleConventions(
+            security.AssetClass, security.AssetSpecificTerms).Status != SecurityDeclaredConventionsStatus.None;
+        StructuredCashFlowTerms? terms = null;
+        string? invalidSchedule = null;
+        try
+        {
+            terms = StructuredCashFlowTermsResolver.Resolve(detail);
+        }
+        catch (SecurityScheduleValidationException exception)
+        {
+            invalidSchedule = exception.Message;
+        }
+
+        // One unreadable record is a finding on that record, never the end of the whole scan.
+        if (terms is null)
+        {
+            yield return Violation(
+                "SC003", "Economic Schedule Invalid", DataQualityRuleCategory.ValueConsistency,
+                security.SecurityId, "assetSpecificTerms", invalidSchedule!, DataQualityRuleSeverity.Error, now);
+            yield break;
+        }
+
+        if (!declaresConventions
+            && SecurityStructuredCreditSupport.EvaluateConventions(security.AssetClass, terms) is { } conventions)
+        {
+            yield return Violation(
+                "SC001", "Structured Credit Conventions Missing", DataQualityRuleCategory.MinimumAttribute,
+                security.SecurityId, "assetSpecificTerms", conventions.Reason, DataQualityRuleSeverity.Error, now);
+        }
+
+        if (SecurityStructuredCreditSupport.ResolveStripKind(detail) is { } kind
+            && SecurityStructuredCreditSupport.EvaluateStripProjection(kind, terms) is { } strip)
+        {
+            yield return Violation(
+                "SC002", "Strip Cash Flows Unsupported", DataQualityRuleCategory.ValueConsistency,
+                security.SecurityId, "assetSpecificTerms.structuredCreditKind", strip.Reason, DataQualityRuleSeverity.Warning, now);
         }
     }
 
@@ -222,8 +320,7 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
         {
             var issueDate = TryReadDateField(security.AssetSpecificTerms, "issueDate")
                 ?? TryReadDateField(security.CommonTerms, "issueDate");
-            var maturity = TryReadDateField(security.AssetSpecificTerms, "maturity")
-                ?? TryReadDateField(security.AssetSpecificTerms, "maturityDate");
+            var maturity = TryReadFirstDateField(security.AssetSpecificTerms, MaturitySpellings);
 
             if (issueDate.HasValue && maturity.HasValue && maturity.Value <= issueDate.Value)
             {
@@ -254,6 +351,67 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
             }
         }
     }
+
+    // ── Listing identity (extensibility review D8) ──────────────────────────
+
+    /// <summary>
+    /// The listing-identity consistency rules (<see cref="SecurityListingIdentity"/>): a stated
+    /// <c>primaryListingMic</c> that is not a MIC (LI001), an <c>exchange</c> label that resolves to
+    /// another market (LI002), and an active primary listing identifier that names another market
+    /// (LI003). Secondary listing identifiers and venue MICs are different concepts and are not compared.
+    /// </summary>
+    private static IEnumerable<DataQualityRuleViolationDto> RunListingIdentityRules(
+        SecurityProjectionRecord security, DateTimeOffset now)
+    {
+        foreach (var finding in SecurityListingIdentity.Evaluate(security.CommonTerms, security.Identifiers, now))
+        {
+            var (name, severity) = finding.Code switch
+            {
+                SecurityListingIdentity.MalformedPrimaryListingMicCode => ("Malformed Primary Listing MIC", DataQualityRuleSeverity.Error),
+                SecurityListingIdentity.ExchangeLabelDisagreesCode => ("Exchange Label Disagrees With Primary Listing MIC", DataQualityRuleSeverity.Warning),
+                _ => ("Primary Listing Identifier Names Another Market", DataQualityRuleSeverity.Error)
+            };
+            yield return Violation(
+                finding.Code, name, DataQualityRuleCategory.ValueConsistency,
+                security.SecurityId, finding.FieldPath, finding.Message, severity, now);
+        }
+    }
+
+    // ── Terms payload format (ADR-024 decision 5) ───────────────────────────
+
+    /// <summary>
+    /// Flags an active record whose asset-specific terms carry no declared <c>termsFormat</c> tag
+    /// (rule TX003). Migration 068 declared the family on every stored row and its constraint refuses
+    /// new untagged rows, and live readers no longer infer a family by shape (ADR-024 amendment
+    /// 2026-11-13 step 5), so the rule stays as a regression monitor: a violation names a record that
+    /// live readers refuse. The report-level
+    /// <see cref="SecurityMasterQualityReportDto.UntaggedTermsPayloadCount"/> gauges the whole
+    /// stored population, inactive rows included.
+    /// </summary>
+    private static IEnumerable<DataQualityRuleViolationDto> RunTermsFormatRules(
+        SecurityProjectionRecord security, DateTimeOffset now)
+    {
+        if (SecurityTermsEnvelope.GetDeclaredFormat(security.AssetSpecificTerms) is not null)
+        {
+            yield break;
+        }
+
+        yield return Violation(
+            "TX003", "Untagged Terms Payload Format", DataQualityRuleCategory.TaxonomyCheck,
+            security.SecurityId, "assetSpecificTerms.termsFormat",
+            "Asset-specific terms declare no termsFormat. Live readers no longer infer the family by shape and refuse " +
+            "the payload; migration 068 should have declared it, so this record indicates a writer that bypassed stamping.",
+            DataQualityRuleSeverity.Warning, now);
+    }
+
+    /// <summary>
+    /// The ADR-024 decision-5 retirement-gate count over every stored row, active and inactive:
+    /// one store-level aggregate (<see cref="ISecurityMasterStore.CountUntaggedAssetSpecificTermsAsync"/>)
+    /// with the same semantics as <c>SecurityTermsEnvelope.GetDeclaredFormat</c>, so the gauge
+    /// never loads full projections just to count.
+    /// </summary>
+    private Task<int> CountUntaggedTermsPayloadsAsync(CancellationToken ct)
+        => _securityStore.CountUntaggedAssetSpecificTermsAsync(ct);
 
     // ── StalenessMonitor rules ──────────────────────────────────────────────
 
@@ -355,9 +513,15 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
         => field.Type == SecurityAssetTermFieldType.Date
            && (IsMaturityKey(field.Key) || field.Aliases.Any(IsMaturityKey));
 
+    /// <summary>
+    /// The maturity term's declared spellings (key first, then schema aliases): today
+    /// <c>maturity</c>, <c>maturityDate</c>. Pinned by
+    /// <c>MaturitySpellings_DeriveTheRetainedPair</c> so a new schema alias is a deliberate change.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> MaturitySpellings = SecurityAssetTermsSchema.DeclaredSpellings("maturity");
+
     private static bool IsMaturityKey(string key)
-        => string.Equals(key, "maturity", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(key, "maturityDate", StringComparison.OrdinalIgnoreCase);
+        => MaturitySpellings.Contains(key, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether the terms carry a value of the declared kind under the field's key or one of its
@@ -473,6 +637,19 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
         return DateOnly.TryParse(value.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var date)
             ? new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : null;
+    }
+
+    private static DateTimeOffset? TryReadFirstDateField(JsonElement element, IReadOnlyList<string> fieldNames)
+    {
+        foreach (var fieldName in fieldNames)
+        {
+            if (TryReadDateField(element, fieldName) is { } value)
+            {
+                return value;
+            }
+        }
+
+        return null;
     }
 
     private static DateTimeOffset? TryReadDateField(JsonElement element, string fieldName)

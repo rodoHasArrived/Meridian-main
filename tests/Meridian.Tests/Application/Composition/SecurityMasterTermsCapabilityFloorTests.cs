@@ -75,11 +75,32 @@ public sealed class SecurityMasterTermsCapabilityFloorTests
     public async Task UnconfiguredHost_DoesNotResolveThePersistenceReader()
     {
         var services = new ServiceCollection();
+        services.AddSingleton<DatabaseMigrationReadinessReceipt>();
         services.AddSingleton<IBusinessDayCalendarSource>(new StaticBusinessDayCalendarSource([]));
         services.AddSingleton<ISecurityMasterTermsCapabilityStore>(_ => throw new InvalidOperationException("Must remain lazy."));
         services.AddSecurityMasterTermsCapability(_ => throw new InvalidOperationException("Custom calendar source wins."));
         await using var provider = services.BuildServiceProvider();
         await provider.GetServices<IHostedService>().Single().StartAsync(CancellationToken.None);
+        provider.GetRequiredService<DatabaseMigrationReadinessReceipt>().SecurityMasterTermsVerified.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ARejectedStartupCannotReuseEarlierTermsEvidence()
+    {
+        var store = Substitute.For<ISecurityMasterTermsCapabilityStore>();
+        store.ReadAsync(Arg.Any<CancellationToken>()).Returns(
+            new SecurityMasterTermsCapabilityState(true, Floor()),
+            new SecurityMasterTermsCapabilityState(true, Floor() with { MinimumKernelVersion = "newer-kernel" }));
+        await using var provider = ConfiguredHost(store);
+        var receipt = provider.GetRequiredService<DatabaseMigrationReadinessReceipt>();
+        var service = provider.GetServices<IHostedService>().Single();
+        await service.StartAsync(CancellationToken.None);
+        receipt.SecurityMasterTermsVerified.Should().BeTrue();
+        receipt.SecurityMasterSchemaReady.Should().BeFalse();
+
+        var restart = () => service.StartAsync(CancellationToken.None);
+        await restart.Should().ThrowAsync<StartupRefusedException>();
+        receipt.SecurityMasterTermsVerified.Should().BeFalse();
     }
 
     [Fact]
@@ -163,6 +184,7 @@ public sealed class SecurityMasterTermsCapabilityFloorTests
     private static ServiceProvider ConfiguredHost(ISecurityMasterTermsCapabilityStore store)
     {
         var services = new ServiceCollection();
+        services.AddSingleton<DatabaseMigrationReadinessReceipt>();
         services.AddSingleton(new SecurityMasterOptions { ConnectionString = "Host=not-contacted" });
         services.AddSingleton<IBusinessDayCalendarSource>(new StaticBusinessDayCalendarSource([]));
         services.AddSingleton(store);

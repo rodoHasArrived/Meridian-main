@@ -8,6 +8,7 @@ using Meridian.Ui.Services;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.ViewModels;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Views;
 
@@ -83,7 +84,7 @@ public partial class NotificationCenterPage : Page
         var severityColor = group.Severity switch
         {
             AlertSeverity.Critical or AlertSeverity.Emergency => (Brush)FindResource("ErrorColorBrush"),
-            AlertSeverity.Error => new SolidColorBrush(Color.FromRgb(255, 87, 34)),
+            AlertSeverity.Error => (Brush)FindResource("SeverityErrorBrush"),
             AlertSeverity.Warning => (Brush)FindResource("WarningColorBrush"),
             _ => (Brush)FindResource("InfoColorBrush")
         };
@@ -128,7 +129,7 @@ public partial class NotificationCenterPage : Page
 
         titlePanel.Children.Add(new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(30, 139, 148, 158)),
+            Background = BrushRegistry.NeutralBackground,
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(6, 2, 6, 2),
             Margin = new Thickness(8, 0, 0, 0),
@@ -272,7 +273,7 @@ public partial class NotificationCenterPage : Page
         {
             var stepBorder = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(15, 88, 166, 255)),
+                Background = BrushRegistry.InfoBackground,
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(12, 8, 12, 8),
                 Margin = new Thickness(0, 0, 0, 6)

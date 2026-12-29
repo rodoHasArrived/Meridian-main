@@ -29,7 +29,7 @@ vi.mock("@/lib/historical-chart/indicators-worker-client", () => ({
 }));
 
 function bar(start: string, open: number, high: number, low: number, close: number, volume: number): HistoricalBarPoint {
-  return { start, open, high, low, close, volume, vwap: close, tradeCount: 1 };
+  return { start, open, high, low, close, volume, vwap: close, tradeCount: 1, exactSizeTradeCount: 0 };
 }
 
 function deferred<T>() {
@@ -160,6 +160,42 @@ describe("computeChartStats", () => {
     expect(stats.low).toBe(99);
     expect(stats.volume).toBe(2200);
   });
+
+  it("sums fractional quantities without exposing a binary rounding tail", () => {
+    const stats = computeChartStats([
+      bar("2026-12-07T14:30:00Z", 25, 25, 25, 25, 0.1),
+      bar("2026-12-07T14:31:00Z", 25, 25, 25, 25, 0.2)
+    ]);
+    expect(stats.volume).toBe(0.3);
+    expect(stats.vwap).toBeCloseTo(25);
+  });
+
+  it("preserves volume without substituting the close for missing VWAP evidence", () => {
+    const first = bar("2026-12-07T14:30:00Z", 26, 26, 25, 25, 1010);
+    const next = bar("2026-12-07T14:31:00Z", 25, 25, 25, 25, 100);
+    const stats = computeChartStats([{ ...first, vwap: 0 }, next]);
+    expect(stats.volume).toBe(1110);
+    expect(stats.last).toBe(25);
+    expect(stats.vwap).toBeNull();
+    expect(computeChartStats([{ ...first, vwap: 25260 / 1010 }, next]).vwap).toBeCloseTo(27760 / 1110);
+  });
+
+  it("can recover a single execution price but withholds ambiguous or invalid VWAPs", () => {
+    const first = { ...bar("2026-12-07T14:30:00Z", 10, 10, 10, 10, 0.5), vwap: 0 };
+    const next = bar("2026-12-07T14:31:00Z", 20, 20, 20, 20, 1.5);
+    expect(computeChartStats([first, next]).vwap).toBe(17.5);
+    for (const item of [
+      { ...first, tradeCount: 0 },
+      { ...first, tradeCount: 2 },
+      { ...first, high: 11 },
+      { ...first, vwap: -1 },
+      { ...first, vwap: Number.NaN }
+    ]) {
+      const result = computeChartStats([item, next]);
+      expect(result.vwap).toBeNull();
+      expect(result.volume).toBe(2);
+    }
+  });
 });
 
 describe("buildCandlestickChartViewModel", () => {
@@ -230,7 +266,7 @@ describe("buildCandlestickChartViewModel", () => {
     }
   });
 
-  it("includes OHLC values in tooltip label for each bar", () => {
+  it("includes OHLC values in the evidence for each bar", () => {
     const bars = [
       bar("2026-05-01T14:30:00Z", 100, 105, 99, 103, 1000)
     ];
@@ -241,12 +277,15 @@ describe("buildCandlestickChartViewModel", () => {
       timeframe: "1D"
     });
 
-    expect(vm?.bars[0]?.tooltipLabel).toContain("103");
-    expect(vm?.bars[0]?.tooltipLabel).toContain("105");
-    expect(vm?.bars[0]?.tooltipLabel).toContain("99");
+    expect(vm?.bars[0]?.evidence.values.slice(0, 4)).toMatchObject([
+      { series: "Open", value: 100 },
+      { series: "High", value: 105 },
+      { series: "Low", value: 99 },
+      { series: "Close", value: 103 }
+    ]);
   });
 
-  it("exposes per-bar hover detail with OHLC, volume, and change-from-prev", () => {
+  it("exposes per-bar decision evidence with OHLC, volume, and change-from-prev", () => {
     const bars = [
       bar("2026-05-01T14:30:00Z", 100, 102, 99, 100, 1000),
       bar("2026-05-01T14:35:00Z", 100, 105, 100, 104, 1500)
@@ -258,25 +297,20 @@ describe("buildCandlestickChartViewModel", () => {
       timeframe: "1D"
     });
 
-    const firstHover = vm?.bars[0]?.hover;
-    expect(firstHover?.index).toBe(0);
-    expect(firstHover?.openLabel).toBe("100.00");
-    expect(firstHover?.highLabel).toBe("102.00");
-    expect(firstHover?.lowLabel).toBe("99.00");
-    expect(firstHover?.closeLabel).toBe("100.00");
-    expect(firstHover?.volumeLabel).toBe("1.0K");
-    // First bar has no prior close, so change is "-"
-    expect(firstHover?.changeLabel).toBe("-");
-    expect(firstHover?.changeTone).toBe("neutral");
-    expect(firstHover?.ariaLabel).toContain("Open 100.00");
-    expect(firstHover?.ariaLabel).toContain("Volume 1.0K");
+    const first = vm?.bars[0]?.evidence;
+    expect(first?.asOf).toBe("2026-05-01T14:30:00Z");
+    expect(first?.values).toMatchObject([
+      { series: "Open", value: 100 },
+      { series: "High", value: 102 },
+      { series: "Low", value: 99 },
+      { series: "Close", value: 100 },
+      { series: "Volume", value: 1000, unit: "Instrument units" }
+    ]);
+    expect(first?.sourceDetail).not.toContain("Close change");
+    expect(first?.proof?.href).toContain("intervalMinutes=5&from=2026-05-01&to=2026-05-01");
 
-    const secondHover = vm?.bars[1]?.hover;
-    expect(secondHover?.index).toBe(1);
-    // Close moved from 100 -> 104, +4 (+4%)
-    expect(secondHover?.changeLabel).toContain("+4");
-    expect(secondHover?.changeLabel).toContain("%");
-    expect(secondHover?.changeTone).toBe("positive");
+    const second = vm?.bars[1]?.evidence;
+    expect(second?.sourceDetail).toContain("Close change from the previous bar +4.00 (+4.00%)");
   });
 
   it("exposes geometry needed for crosshair hit-testing", () => {
@@ -552,6 +586,19 @@ describe("useHistoricalChartViewModel", () => {
     expect(run.mock.calls[1]?.[0]).toEqual(secondCloses);
     await waitFor(() =>
       expect(result.current.candlestickChart?.smaOverlays[0]?.points).not.toBe(firstSmaPoints));
+  });
+
+  it("preserves small asset quantities in historical volume", async () => {
+    vi.mocked(getHistoricalBars).mockResolvedValue({
+      success: true, message: null, symbol: "SYN/USD", intervalMinutes: 5,
+      from: null, to: null, totalBars: 1, filesProcessed: 1, totalFiles: 1, queryTimeMs: 1,
+      bars: [bar("2026-12-07T14:30:00Z", 0.000012, 0.000013, 0.000012, 0.000013, 0.000000001)], sources: ["ALPACA"]
+    });
+    const { result } = renderHook(() => useHistoricalChartViewModel("SYN/USD"));
+    await waitFor(() => expect(result.current.statTiles.find((tile) => tile.id === "volume")?.value).toBe("0.000000001"));
+    expect(result.current.lastPriceText).toBe("0.000013");
+    expect(result.current.changeText).toContain("+0.000001");
+    expect(result.current.candlestickChart?.ariaLabel).toContain("0.000012");
   });
 
   it("defaults to candles chart mode and exposes a working toggle", async () => {

@@ -66,13 +66,35 @@ public static class DataQualityEndpoints
 
         // ==================== DASHBOARD ====================
 
-        app.MapGet(UiApiRoutes.QualityDashboard, (CancellationToken ct) =>
+        app.MapGet(UiApiRoutes.QualityDashboard, (HttpContext context, CancellationToken ct) =>
             guard.HandleAsync(async () =>
             {
                 var legacy = ToResponse(qualityService.GetDashboard());
                 var composite = compositeService is null
                     ? null
                     : await compositeService.GetDashboardAsync(ct).ConfigureAwait(false);
+                context.Response.Headers.CacheControl = "private, no-store";
+                if (composite is not null)
+                {
+                    var reason = !EndpointAuthorization.HasPermission(context, UserPermission.ManageStorage)
+                        ? "Storage management permission is required to backfill gaps."
+                        : remediationService is null ? "Quality gap remediation is unavailable." : null;
+                    if (reason is not null)
+                    {
+                        // Both dashboard and symbol rows expose the same action. Project a
+                        // per-request copy to preserve the underlying operator-neutral evidence.
+                        QualityCompositeGapResponse Disable(QualityCompositeGapResponse gap) =>
+                            gap.CanBackfill ? gap with { CanBackfill = false, DisabledReason = reason } : gap;
+                        composite = composite with
+                        {
+                            OpenGaps = composite.OpenGaps.Select(Disable).ToArray(),
+                            Symbols = composite.Symbols.Select(row => row with
+                            {
+                                OpenGaps = row.OpenGaps.Select(Disable).ToArray()
+                            }).ToArray()
+                        };
+                    }
+                }
                 var response = legacy with { Composite = composite };
                 return Results.Json(response, QualityApiJsonContext.Default.QualityDashboardResponse);
             }, ct)).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
@@ -128,11 +150,21 @@ public static class DataQualityEndpoints
                 return Json(qualityService.GapAnalyzer.GetRecentGaps(count ?? 100).Select(ToResponse).ToArray());
             })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
+        IResult ReadGapAnalysis(string symbol, string? date) =>
+            Json(qualityService.GapAnalyzer.AnalyzeGaps(symbol, ParseDateOrToday(date)));
+
         app.MapGet(UiApiRoutes.QualityGapsBySymbol, (string symbol, string? date) =>
+            guard.HandleSync(() => ReadGapAnalysis(symbol, date)))
+            .RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
+        // Query binding preserves symbols with slashes and names that coincide with static routes.
+        app.MapGet(UiApiRoutes.QualityGapAnalysis, (string? symbol, string? date) =>
             guard.HandleSync(() =>
             {
-                var targetDate = ParseDateOrToday(date);
-                return Json(qualityService.GapAnalyzer.AnalyzeGaps(symbol, targetDate));
+                if (string.IsNullOrWhiteSpace(symbol))
+                    throw new DataQualityRequestValidationException("symbol", "A symbol is required.");
+
+                return ReadGapAnalysis(symbol, date);
             })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
         app.MapPost(UiApiRoutes.QualityGapsBySymbol, (
@@ -180,7 +212,10 @@ public static class DataQualityEndpoints
                     From: outcome.From,
                     To: outcome.To,
                     IdempotencyKey: outcome.IdempotencyKey,
-                    Message: DescribeRemediationOutcome(outcome.Outcome));
+                    Message: DescribeRemediationOutcome(outcome.Outcome),
+                    DashboardVersion: target.DashboardVersion,
+                    GapStart: target.Gap.GapStart,
+                    GapEnd: target.Gap.GapEnd);
 
                 return outcome.Outcome switch
                 {
@@ -340,6 +375,39 @@ public static class DataQualityEndpoints
         app.MapGet(UiApiRoutes.QualityComparisonStatistics, () =>
             guard.HandleSync(() => Json(qualityService.CrossProvider.GetStatistics()))).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
+        app.MapGet(UiApiRoutes.QualitySourceAgreement, async (string symbol, string? date, string? eventType, string? utcHour, CancellationToken ct) =>
+            await guard.HandleAsync(async () =>
+            {
+                if (string.IsNullOrWhiteSpace(symbol))
+                {
+                    throw new DataQualityRequestValidationException(nameof(symbol), "symbol is required.");
+                }
+
+                int? detailHour = null;
+                if (utcHour is not null)
+                {
+                    if (!int.TryParse(utcHour, NumberStyles.None, CultureInfo.InvariantCulture, out var hour) || hour > 23)
+                    {
+                        throw new DataQualityRequestValidationException(nameof(utcHour), "Use a UTC hour from 0 through 23.");
+                    }
+
+                    detailHour = hour;
+                }
+
+                var normalizedEventType = NormalizeAgreementEventType(eventType);
+                var targetDate = ParseDateOrToday(date);
+                var trimmedSymbol = symbol.Trim();
+                var comparison = qualityService.CrossProvider.Compare(trimmedSymbol, targetDate, normalizedEventType);
+                var response = SourceAgreementProjector.Project(
+                    comparison,
+                    qualityService.CrossProvider.Config,
+                    qualityService.CrossProvider.ResolvePolicy(trimmedSymbol),
+                    detailHour,
+                    qualityService.DiscrepancyHistory is { } history
+                        ? await history.ReadAsync(trimmedSymbol, targetDate, normalizedEventType, ct) : null);
+                return Results.Json(response, QualityApiJsonContext.Default.SourceAgreementResponse);
+            }, ct)).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
         // ==================== REPORTS ====================
 
         app.MapGet(UiApiRoutes.QualityReportsDaily, async (string? date, CancellationToken ct) =>
@@ -421,6 +489,21 @@ public static class DataQualityEndpoints
             guard.HandleSync(() => Json(qualityService.GetUnhealthySymbols()))).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
     }
 
+    private static string NormalizeAgreementEventType(string? eventType)
+    {
+        if (string.IsNullOrWhiteSpace(eventType) || string.Equals(eventType, "Trade", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Trade";
+        }
+
+        if (string.Equals(eventType, "Quote", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Quote";
+        }
+
+        throw new DataQualityRequestValidationException(nameof(eventType), "eventType must be Trade or Quote.");
+    }
+
     private static QualityDashboardResponse ToResponse(DataQualityDashboard dashboard) =>
         new(
             Timestamp: dashboard.Timestamp,
@@ -437,11 +520,13 @@ public static class DataQualityEndpoints
 
     private static string DescribeRemediationOutcome(AutoRemediationOutcome outcome) => outcome switch
     {
-        AutoRemediationOutcome.Completed => "The gap backfill completed successfully.",
+        AutoRemediationOutcome.None => "The gap backfill request was accepted.",
+        AutoRemediationOutcome.Completed => "The gap backfill completed. Gap resolution still requires verification.",
         AutoRemediationOutcome.Skipped => "The gap was not queued because a remediation guardrail is active.",
         AutoRemediationOutcome.FailedTransient => "The gap backfill failed with a transient provider error.",
         AutoRemediationOutcome.FailedPermanent => "The gap backfill failed and requires operator review.",
-        _ => "The gap backfill request was accepted."
+        AutoRemediationOutcome.Cancelled => "The gap backfill was cancelled. Review the gap before retrying.",
+        _ => "The gap backfill outcome is unknown. Check the execution history before retrying."
     };
 
     private static QualityRealTimeMetricsResponse ToResponse(RealTimeQualityMetrics metrics) =>

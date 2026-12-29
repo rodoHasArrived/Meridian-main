@@ -15,7 +15,7 @@ public sealed class BrokeragePortfolioStateRule(IPortfolioExposureProvider expos
         ct.ThrowIfCancellationRequested();
         var snapshot = exposureProvider.GetSnapshot(request.FundAccountId);
         if (!snapshot.IsBrokerageSnapshot)
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         if (!snapshot.IsComplete || request.FundAccountId is null || snapshot.FundAccountId != request.FundAccountId)
             return Task.FromResult(Rejected("BROKER_PORTFOLIO_BLOCKED",
                 string.Join(" ", snapshot.BlockingReasons.DefaultIfEmpty("Brokerage account evidence is incomplete; synchronize and reconcile before placing orders."))));
@@ -26,9 +26,7 @@ public sealed class BrokeragePortfolioStateRule(IPortfolioExposureProvider expos
             && !pair.Value.Equals(snapshot.Currency, StringComparison.OrdinalIgnoreCase)))
             return Task.FromResult(Rejected("BROKER_CURRENCY_MISMATCH", "Order currency differs from the synchronized brokerage account."));
 
-        decimal? Price(string symbol) => exposureProvider.TryGetExecutablePrice(symbol, request.Side);
-        decimal? LegPrice(string symbol, OrderSide side) => exposureProvider.TryGetExecutablePrice(symbol, side);
-        var notional = OrderNotionalResolver.Resolve(request, snapshot, Price, LegPrice);
+        var notional = OrderNotionalResolver.Resolve(request, snapshot, sideAwarePriceLookup: exposureProvider.TryGetExecutablePrice);
         if (notional is not { } measured || measured <= 0m)
             return Task.FromResult(Rejected("BROKER_BUYING_POWER_UNMEASURABLE", "Order notional cannot be measured against broker buying power."));
 
@@ -39,11 +37,14 @@ public sealed class BrokeragePortfolioStateRule(IPortfolioExposureProvider expos
         var coveredSale = request.Side == OrderSide.Sell && request.Legs is not { Count: > 0 }
             && held >= request.Quantity && request.Quantity > 0m
             && BrokerNotionalMetadata.TryRead(request.Metadata, request.Quantity) is null;
-        return Task.FromResult(!coveredSale && measured > Math.Max(0m, buyingPower)
+        if (coveredSale)
+            return Task.FromResult(RiskValidationResult.Approved() with { Measure = "sale covered by held shares; buying power not drawn" });
+
+        return Task.FromResult(measured > Math.Max(0m, buyingPower)
             ? Rejected("BROKER_BUYING_POWER_EXCEEDED", "Order exceeds synchronized broker buying power.")
                 with
-            { ObservedValue = measured, LimitValue = Math.Max(0m, buyingPower) }
-            : RiskValidationResult.Approved());
+            { ObservedValue = measured, LimitValue = Math.Max(0m, buyingPower), Measure = "order notional against broker buying power" }
+            : RiskValidationResult.ApprovedMeasured(measured, Math.Max(0m, buyingPower), "order notional against broker buying power"));
     }
 
     private static RiskValidationResult Rejected(string code, string reason) =>

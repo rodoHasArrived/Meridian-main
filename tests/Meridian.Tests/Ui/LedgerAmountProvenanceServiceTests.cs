@@ -145,14 +145,11 @@ public sealed class LedgerAmountProvenanceServiceTests
     }
 
     [Fact]
-    public async Task GetAsync_LegacyTextKeysAndUnscopedRequests_FailClosed()
+    public async Task GetAsync_TextKeysAndUnretainedAmounts_FailClosed()
     {
         var snapshot = Snapshot();
         var service = Service(snapshot, Case("case-retained"));
         (await service.GetAsync(snapshot.ReportId, "Securities:AAPL", Access)).Should().BeNull();
-#pragma warning disable CS0618
-        (await service.GetAsync(snapshot.ReportId, AmountId.ToString("D"))).Should().BeNull();
-#pragma warning restore CS0618
         snapshot = snapshot with { Provenance = snapshot.Provenance with { LedgerAmounts = [] } };
         (await Read(Service(snapshot), snapshot)).Should().BeNull();
     }
@@ -173,6 +170,27 @@ public sealed class LedgerAmountProvenanceServiceTests
         var result = await Read(Service(snapshot, item), snapshot);
         result!.Evidence.Should().NotContain(evidence => evidence.EvidenceType == "provider-event");
         result.Evidence.Should().OnlyContain(evidence => evidence.ProviderEventId == null && evidence.CashAmount == null);
+    }
+
+    [Fact]
+    public async Task GetAsync_SeveralLinkedCases_ReadTheBreakQueueOnce()
+    {
+        var snapshot = Snapshot();
+        snapshot = snapshot with
+        {
+            Provenance = snapshot.Provenance with
+            { LineagePointers = [.. snapshot.Provenance.LineagePointers, Pointer("reconciliation-case", "case-second")] }
+        };
+        var reports = Substitute.For<IGovernanceReportPackRepository>();
+        reports.GetAsync(snapshot.ReportId, Arg.Any<CancellationToken>()).Returns(snapshot);
+        var queue = Substitute.For<IReconciliationBreakQueueRepository>();
+        queue.GetAllAsync(Arg.Any<ReconciliationBreakQueueScope>(), null, Arg.Any<CancellationToken>())
+            .Returns([Case("case-retained"), Case("case-second")]);
+
+        var result = await Read(new(reports, queue), snapshot);
+
+        result!.Reconciliation.RelatedCaseIds.Should().BeEquivalentTo("case-retained", "case-second");
+        await queue.Received(1).GetAllAsync(Arg.Any<ReconciliationBreakQueueScope>(), null, Arg.Any<CancellationToken>());
     }
 
     private static Task<LedgerAmountProvenanceDetailDto?> Read(LedgerAmountProvenanceService service, FundReportPackSnapshotDto snapshot)

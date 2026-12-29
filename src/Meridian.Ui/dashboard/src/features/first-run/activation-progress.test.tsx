@@ -6,7 +6,8 @@ import { ActivationHeaderProgress } from "./activation-progress";
 import { resetActivationProgressForTests } from "@/lib/first-run/activation";
 import type { FirstRunStatus } from "./types";
 
-vi.mock("@/lib/api", () => ({ apiPostJson: vi.fn().mockResolvedValue({}) }));
+const apiPostJson = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+vi.mock("@/lib/api", () => ({ apiPostJson }));
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("react-router-dom", async () => ({
@@ -82,7 +83,8 @@ describe("ActivationHeaderProgress", () => {
     await waitFor(() => expect(screen.queryByText("Next step")).not.toBeInTheDocument());
   });
 
-  it("keeps showing the sample-workspace badge alongside the checklist", () => {
+  it("keeps sample-workspace safety context in the checklist disclosure", async () => {
+    const user = userEvent.setup();
     renderWithRouter(<ActivationHeaderProgress status={status({
       workspace: {
         id: "sample",
@@ -94,6 +96,39 @@ describe("ActivationHeaderProgress", () => {
       }
     })} />);
 
-    expect(screen.getByText("SAMPLE · PAPER")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Workspace safety context" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Getting started/ }));
+    expect(screen.getByRole("region", { name: "Workspace safety context" })).toHaveTextContent("SAMPLE · PAPER");
+    expect(screen.getByRole("region", { name: "Workspace safety context" })).toHaveTextContent("Sample data only. No live trading or production accounting.");
+  });
+
+  it("leaves the masthead entirely once every step is done; desktop launch lives in utilities", () => {
+    const { container } = renderWithRouter(<ActivationHeaderProgress status={status({
+      workspace: {
+        id: "sample",
+        name: "Meridian Sample Workspace",
+        isSample: true,
+        badge: "SAMPLE · PAPER",
+        safetyMessage: "Sample data only. No live trading or production accounting.",
+        samplePackVersion: "2026.1"
+      },
+      outcomes: [
+        { key: "workspace-opened", label: "Open or create a workspace", actionLabel: "Open workspace", route: "/portfolio", isComplete: true, completedAtUtc: "2026-08-01T10:00:00Z" },
+        { key: "data-imported", label: "Import sample or real data", actionLabel: "Import data", route: "/accounting/statement-import", isComplete: true, completedAtUtc: "2026-08-01T10:05:00Z" }
+      ]
+    })} />);
+
+    expect(screen.queryByRole("button", { name: /Getting started/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("SAMPLE · PAPER")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open desktop workstation" })).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("never sends the desktop launch request", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<ActivationHeaderProgress status={status()} />);
+    await user.click(screen.getByRole("button", { name: /Getting started/ }));
+
+    expect(apiPostJson).not.toHaveBeenCalled();
   });
 });

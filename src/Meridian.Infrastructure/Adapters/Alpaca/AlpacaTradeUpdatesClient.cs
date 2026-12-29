@@ -255,6 +255,18 @@ public sealed class AlpacaTradeUpdatesClient : IAsyncDisposable
             ReadTime(order, "updated_at") ??
             throw new JsonException("Alpaca trade update lacks a stable timestamp.");
         var eventType = ReadString(data, "event");
+        // A multi-leg parent names no instrument (Alpaca sends an empty symbol and side), so it
+        // has no single-instrument execution report. Admitting one is refused by the durable
+        // inbox and marks the whole stream failed for every other order.
+        if (string.Equals(ReadString(order, "order_class"), "mleg", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrWhiteSpace(ReadString(order, "symbol")))
+        {
+            _logger.LogWarning(
+                "Alpaca trade update {EventType} for a multi-leg parent order was not normalized; it carries no instrument symbol and only its legs are tracked",
+                eventType);
+            return;
+        }
+
         var status = order.TryGetProperty("status", out var statusElement) ? statusElement.GetString() : null;
         var mapped = Map(status);
         var report = new ExecutionReport
@@ -888,6 +900,9 @@ public sealed class AlpacaTradeUpdatesClient : IAsyncDisposable
             ? parsed
             : null;
 
+    // The trade-update mapping is part of each persisted event's content hash, so its values must
+    // not change; a status outside Alpaca's documented set still reads as a working order but is
+    // logged once per value rather than absorbed silently.
     private static (OrderStatus status, ExecutionReportType type) Map(string? status) =>
         status?.ToLowerInvariant() switch
         {
@@ -896,8 +911,36 @@ public sealed class AlpacaTradeUpdatesClient : IAsyncDisposable
             "canceled" => (OrderStatus.Cancelled, ExecutionReportType.Cancelled),
             "rejected" => (OrderStatus.Rejected, ExecutionReportType.Rejected),
             "expired" => (OrderStatus.Expired, ExecutionReportType.Expired),
-            _ => (OrderStatus.Accepted, ExecutionReportType.New)
+            var other => NoteWorkingStatus(other)
         };
+
+    private static readonly HashSet<string> DocumentedWorkingStatuses = new(StringComparer.Ordinal)
+    {
+        "new", "accepted", "accepted_for_bidding", "pending_new", "held", "replaced", "pending_replace",
+        "pending_cancel", "done_for_day", "stopped", "suspended", "calculated"
+    };
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> s_unrecognisedStatuses =
+        new(StringComparer.Ordinal);
+
+    /// <summary>Statuses the trade-update mapping has had to read as working because it does not model them.</summary>
+    internal static IReadOnlyCollection<string> UnrecognisedStatusesSeen => s_unrecognisedStatuses.Keys.ToArray();
+
+    private static (OrderStatus status, ExecutionReportType type) NoteWorkingStatus(string? status)
+    {
+        if (status is null || !DocumentedWorkingStatuses.Contains(status))
+        {
+            var key = status ?? "<null>";
+            if (s_unrecognisedStatuses.Count < 64 && s_unrecognisedStatuses.TryAdd(key, 0))
+            {
+                Meridian.Core.Logging.LoggingSetup.ForContext("AlpacaTradeUpdates").Warning(
+                    "Alpaca trade update carried order status {AlpacaStatus}, which Meridian does not model; it is read as a working order",
+                    key);
+            }
+        }
+
+        return (OrderStatus.Accepted, ExecutionReportType.New);
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -1183,28 +1226,19 @@ public sealed class FileAlpacaTradeUpdateCursorStore : IAlpacaTradeUpdateCursorS
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_lockPath)!);
         _pathGuard.EnsurePath(_lockPath);
-        var stopwatch = Stopwatch.StartNew();
-        IOException? lastFailure = null;
-        while (stopwatch.Elapsed < WriterLeaseTimeout)
+        // Synchronous: the cursor-store contract is synchronous and this runs under the in-process
+        // _gate monitor, so only another process can contend. Only sharing/lock refusals are retried;
+        // any other I/O fault surfaces immediately instead of spinning for the full lease timeout.
+        try
         {
-            try
-            {
-                return new FileStream(
-                    _lockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None);
-            }
-            catch (IOException ex)
-            {
-                lastFailure = ex;
-                Thread.Sleep(25);
-            }
+            return ExclusiveFileLock.Acquire(_lockPath, WriterLeaseTimeout);
         }
-
-        throw new IOException(
-            $"Timed out acquiring the Alpaca trade-update state lease for '{_path}'.",
-            lastFailure);
+        catch (TimeoutException ex)
+        {
+            throw new IOException(
+                $"Timed out acquiring the Alpaca trade-update state lease for '{_path}'.",
+                ex.InnerException);
+        }
     }
 
     private static string NormalizeEnvironment(string tradingEnvironment)
@@ -1251,6 +1285,7 @@ internal static class AlpacaTradeUpdateStateCodec
             new AlpacaTradeUpdateHashMaterial(report with
             {
                 LastFillQuantity = null,
+                BrokerActivityId = null,
                 AssetClass = null,
                 FillPriceIsCumulativeAverage = false,
                 ReplacesOrderId = null,

@@ -3,11 +3,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -26,6 +28,33 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private const string SessionActor = "session.actor";
+
+    [Fact]
+    public async Task Create_Refused_KeepsTheErrorEnvelope_AndAddsStructuredIssues()
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        service.ProposeSecurityCreationAsync(Arg.Any<ProposeSecurityCreationRequest>(), Arg.Any<CancellationToken>())
+            .Throws(new SecurityCreationRefusedException(
+                [new SecurityValidationIssueDto(SecurityValidationSeverityDto.Error, "bond_coupon_invalid", "Create refused",
+                    "Bond coupon rate must be zero or greater when present.", ["assetSpecificTerms.couponRate"], "Correct the named value and try again.", [])],
+                "request"));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster);
+        var body = new ProposeSecurityCreationRequest(
+            new CreateSecurityRequest(Guid.NewGuid(), "Bond", JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }),
+                [], DateTimeOffset.UtcNow, "workbench", "", null, null),
+            null, "New issue.", "");
+
+        using var response = await app.GetTestClient().PostAsJsonAsync("/api/security-master/workbench/create", body, Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        payload.GetProperty("error").GetString().Should().Be("unprocessable");
+        payload.GetProperty("message").GetString().Should().Contain("[bond_coupon_invalid]");
+        var issue = payload.GetProperty("issues").EnumerateArray().Single();
+        issue.GetProperty("code").GetString().Should().Be("bond_coupon_invalid");
+        issue.GetProperty("affectedFields")[0].GetString().Should().Be("assetSpecificTerms.couponRate");
+        issue.GetProperty("suggestedAction").GetString().Should().NotBeNullOrWhiteSpace();
+    }
 
     [Fact]
     public async Task Field_WithoutModifyPermission_Returns403()
@@ -177,6 +206,44 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         await service.DidNotReceive().UpdateSecurityFieldAsync(
             Arg.Any<UpdateSecurityFieldRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("fund", "other-company")]
+    [InlineData("fund", null)]
+    [InlineData("wrong-fund", "company")]
+    public async Task Lifecycle_DoesNotStageADraftOutsideItsReviewScope(string returnedFund, string? ownerCompany)
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.BindAsync("fund", "tenant-test", "company", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(returnedFund, "tenant-test", ownerCompany));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster,
+            fundRegistry: registry, company: "company");
+        var id = Guid.NewGuid();
+        using var response = await app.GetTestClient().PostAsJsonAsync($"/api/security-master/{id:D}/workbench/lifecycle",
+            new SecurityLifecycleProposal(id, 2, "Retire", "Delisted", FundProfileId: "fund"));
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await registry.Received(1).BindAsync("fund", "tenant-test", "company", Arg.Any<CancellationToken>());
+        await service.DidNotReceiveWithAnyArgs().ProposeLifecycleAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstitutionalStaging_RequiresAnAvailableFundOwner(bool configured)
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.BindAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("Registry unavailable"));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster,
+            fundRegistry: configured ? registry : null, company: "company", institutional: true);
+        var id = Guid.NewGuid();
+        using var response = await app.GetTestClient().PostAsJsonAsync($"/api/security-master/{id:D}/workbench/lifecycle",
+            new SecurityLifecycleProposal(id, 2, "Retire", "Delisted", FundProfileId: "fund"));
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await service.DidNotReceiveWithAnyArgs().ProposeLifecycleAsync(default!, default);
     }
 
     [Fact]
@@ -389,7 +456,169 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
         await service.DidNotReceive().UpdateSecurityFieldAsync(Arg.Any<UpdateSecurityFieldRequest>(), Arg.Any<CancellationToken>());
     }
 
+    private const string WindowRoute = "workbench/historical-identifier-window";
+
+    [Fact]
+    public async Task HistoricalWindow_WithoutModifyPermission_Returns403()
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        await using var app = await CreateAppAsync(service, UserPermission.ViewSecurityMaster);
+        var client = app.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/security-master/{Guid.NewGuid():D}/{WindowRoute}", WindowRequest(Guid.NewGuid()), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await service.DidNotReceive().ProposeHistoricalIdentifierWindowAsync(
+            Arg.Any<ProposeHistoricalIdentifierWindowRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HistoricalWindow_WithPermission_Returns200_AndServerOverridesPathIdAndProposer()
+    {
+        var pathId = Guid.NewGuid();
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        ProposeHistoricalIdentifierWindowRequest? captured = null;
+        service.ProposeHistoricalIdentifierWindowAsync(
+                Arg.Do<ProposeHistoricalIdentifierWindowRequest>(r => captured = r), Arg.Any<CancellationToken>())
+            .Returns(ci => EditResult(((ProposeHistoricalIdentifierWindowRequest)ci[0]).SecurityId));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster);
+        var client = app.GetTestClient();
+
+        // A spoofed proposer would let the real maker escape the proposer-cannot-approve rule.
+        var spoofed = WindowRequest(Guid.NewGuid()) with { Actor = "spoofed.actor" };
+        using var response = await client.PostAsJsonAsync(
+            $"/api/security-master/{pathId:D}/{WindowRoute}", spoofed, Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        captured.Should().NotBeNull();
+        captured!.SecurityId.Should().Be(pathId);
+        captured.Actor.Should().Be(SessionActor);
+        captured.Kind.Should().Be(Meridian.Contracts.SecurityMaster.SecurityIdentifierKind.Ticker);
+        captured.ValidFrom.Should().Be(new DateTimeOffset(2012, 5, 18, 0, 0, 0, TimeSpan.Zero));
+        captured.EvidenceReference.Should().Be("evidence-vault://security-master/meta-ticker-change");
+    }
+
+    [Fact]
+    public async Task HistoricalWindow_RefusedProposal_Returns422()
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        service.ProposeHistoricalIdentifierWindowAsync(Arg.Any<ProposeHistoricalIdentifierWindowRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ArgumentException("Historical identifier window refused: an Evidence Vault reference is required."));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster);
+        var client = app.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/security-master/{Guid.NewGuid():D}/{WindowRoute}", WindowRequest(Guid.NewGuid()) with { EvidenceReference = "" }, Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task HistoricalWindow_StaleVersion_Returns409()
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        service.ProposeHistoricalIdentifierWindowAsync(Arg.Any<ProposeHistoricalIdentifierWindowRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SecurityMasterConcurrencyException(Guid.NewGuid(), 3, 4));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster);
+        var client = app.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/security-master/{Guid.NewGuid():D}/{WindowRoute}", WindowRequest(Guid.NewGuid()), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task HistoricalWindow_WithForeignFundProfile_Returns403_WithoutPersisting()
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        var guard = Substitute.For<IFundProfileTenantGuard>();
+        guard.EvaluateAsync(Arg.Any<WorkstationTenantContext>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(FundProfileTenantDecision.Deny("foreign"));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster, fundGuard: guard);
+        var client = app.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/security-master/{Guid.NewGuid():D}/{WindowRoute}",
+            WindowRequest(Guid.NewGuid()) with { FundProfileId = "fund-other-company" }, Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await service.DidNotReceive().ProposeHistoricalIdentifierWindowAsync(
+            Arg.Any<ProposeHistoricalIdentifierWindowRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PendingRevisions_ForOneSecurity_LinkUseBDraftsToTheirConflict()
+    {
+        var securityId = Guid.NewGuid();
+        var otherSecurityId = Guid.NewGuid();
+        var conflictId = Guid.NewGuid();
+        var revisions = new InMemorySecurityMasterRevisionStore();
+        var useB = await revisions.CreateDraftAsync(securityId, "alice.ops", "EconomicDefinition.Coupon", DateTimeOffset.UtcNow,
+            $"[adopt-conflict-candidate {conflictId:D} vendor-b] Adopt vendor-b's value for Coupon. Vendor confirmed.");
+        var ordinary = await revisions.CreateDraftAsync(securityId, "bob.ops", "EconomicDefinition.Maturity", DateTimeOffset.UtcNow, "Term sheet.");
+        await revisions.CreateDraftAsync(otherSecurityId, "carol.ops", "EconomicDefinition.Coupon", DateTimeOffset.UtcNow, "Elsewhere.");
+        await using var app = await CreateAppAsync(Substitute.For<ISecurityMasterWorkbenchCommandService>(), UserPermission.ViewSecurityMaster,
+            revisions: revisions);
+
+        var rows = await app.GetTestClient().GetFromJsonAsync<SecurityMasterPendingRevisionDto[]>(
+            $"/api/security-master/workbench/revisions?state=Draft,Submitted,Approved&securityId={securityId:D}", Json);
+
+        rows.Should().NotBeNull();
+        rows!.Select(row => row.RevisionId).Should().BeEquivalentTo([useB.RevisionId, ordinary.RevisionId], "only this security's revisions are listed");
+        var candidate = rows.Single(row => row.RevisionId == useB.RevisionId);
+        candidate.ConflictId.Should().Be(conflictId);
+        candidate.ConflictCandidateSource.Should().Be("vendor-b");
+        var plain = rows.Single(row => row.RevisionId == ordinary.RevisionId);
+        plain.ConflictId.Should().BeNull();
+        plain.ConflictCandidateSource.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PendingRevisions_WithoutSecurity_StillListsEverySecurity()
+    {
+        var revisions = new InMemorySecurityMasterRevisionStore();
+        await revisions.CreateDraftAsync(Guid.NewGuid(), "alice.ops", "EconomicDefinition.Coupon", DateTimeOffset.UtcNow, "One.");
+        await revisions.CreateDraftAsync(Guid.NewGuid(), "bob.ops", "EconomicDefinition.Coupon", DateTimeOffset.UtcNow, "Two.");
+        await using var app = await CreateAppAsync(Substitute.For<ISecurityMasterWorkbenchCommandService>(), UserPermission.ViewSecurityMaster,
+            revisions: revisions);
+
+        var rows = await app.GetTestClient().GetFromJsonAsync<SecurityMasterPendingRevisionDto[]>(
+            "/api/security-master/workbench/revisions?state=Draft", Json);
+
+        rows.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData("[adopt-conflict-candidate 3f2504e0-4f89-11d3-9a0c-0305e82c3301 vendor-b] Adopt it.", true, "vendor-b")]
+    [InlineData("Ordinary justification.", false, "")]
+    [InlineData(null, false, "")]
+    [InlineData("[adopt-conflict-candidate not-a-guid vendor-b]", false, "")]
+    public void TryReadConflictCandidate_ReadsOnlyTheUseBMarker(string? justification, bool expected, string expectedSource)
+    {
+        SecurityMasterWorkbenchCommandService.TryReadConflictCandidate(justification, out var conflictId, out var source).Should().Be(expected);
+        source.Should().Be(expectedSource);
+        if (expected)
+        {
+            conflictId.Should().Be(Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301"));
+        }
+    }
+
     // ---- helpers ------------------------------------------------------------------------------
+
+    private static ProposeHistoricalIdentifierWindowRequest WindowRequest(Guid securityId)
+        => new(
+            SecurityId: securityId,
+            ExpectedVersion: 3,
+            Kind: Meridian.Contracts.SecurityMaster.SecurityIdentifierKind.Ticker,
+            Value: "FB",
+            Provider: null,
+            ValidFrom: new DateTimeOffset(2012, 5, 18, 0, 0, 0, TimeSpan.Zero),
+            ValidTo: new DateTimeOffset(2022, 6, 9, 0, 0, 0, TimeSpan.Zero),
+            EvidenceReference: "evidence-vault://security-master/meta-ticker-change",
+            Justification: "Listed as FB until the 2022 ticker change.",
+            Actor: "ops.analyst");
 
     private static UpdateSecurityFieldRequest FieldRequest(Guid securityId)
         => new(
@@ -422,16 +651,50 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
                 ChangedFields: ["EconomicDefinition.Coupon"],
                 ChangedFieldsSummary: "EconomicDefinition.Coupon"));
 
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("other", "company", false)]
+    [InlineData("tenant", "unrelated-company", false)]
+    [InlineData("tenant", null, false)]
+    [InlineData("TENANT", " COMPANY ", true)]
+    [InlineData("tenant", "company", true)]
+    public async Task ImportOwnership_RequiresExistingAuthority_WithoutBindingOnReadsOrFailedStage(
+        string? owner, string? company, bool allowed)
+    {
+        var context = new DefaultHttpContext();
+        context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant";
+        context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company";
+        var guard = Substitute.For<IFundProfileTenantGuard>();
+        guard.EvaluateAsync(Arg.Any<WorkstationTenantContext>(), "fund", Arg.Any<CancellationToken>())
+            .Returns(FundProfileTenantDecision.Allow("permissive guard"));
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund", Arg.Any<CancellationToken>())
+            .Returns(owner is null ? null : new FundProfileOwnership("fund", owner, company));
+        foreach (var method in new[] { "GET", "POST" })
+        {
+            context.Request.Method = method;
+            var refusal = await SecurityMasterWorkstationEndpoints.GuardReviewFundAsync(context, "fund", guard, registry);
+            (refusal is null).Should().Be(allowed);
+        }
+        await registry.DidNotReceiveWithAnyArgs().BindAsync(default!, default!, default, default);
+    }
+
     private static async Task<WebApplication> CreateAppAsync(
         ISecurityMasterWorkbenchCommandService service,
         UserPermission permissions,
         string? sessionActor = SessionActor,
         IFundProfileTenantGuard? fundGuard = null,
-        IFundProfileTenancyRegistry? fundRegistry = null)
+        IFundProfileTenancyRegistry? fundRegistry = null,
+        ISecurityMasterRevisionStore? revisions = null,
+        string? company = null,
+        bool institutional = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(service);
+        if (institutional)
+            builder.Services.AddSingleton<ISecurityMasterGovernanceRequirements>(
+                Meridian.Tests.SecurityMaster.GovernanceRequirementsFor.Institutional(byProductionComposition: true));
         if (fundGuard is not null)
         {
             builder.Services.AddSingleton(fundGuard);
@@ -442,11 +705,18 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
             builder.Services.AddSingleton(fundRegistry);
         }
 
+        if (revisions is not null)
+        {
+            builder.Services.AddSingleton(revisions);
+        }
+
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant-test";
+            if (company is not null)
+                context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = company;
             if (sessionActor is not null)
             {
                 context.Items[LoginSessionMiddleware.CurrentUserKey] = sessionActor;

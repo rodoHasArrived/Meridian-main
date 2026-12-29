@@ -2,9 +2,18 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-12-24
 
 This page is the canonical operator guide for Meridian recovery posture and failover response.
+
+> **What has actually been exercised (as of 2026-12-13).** The only recovery runs on record are the
+> hosted `Production Certification` archive drills: a fresh-backup `-Mode Drill` on `ubuntu-latest`
+> against disposable PostgreSQL databases and synthetic fixtures. No recovery objective has been
+> recorded as `proven` (see the
+> [evidence ledger](../engineering/production-certification-evidence-chain.md#prd-015-recovery-drill-operator-review)),
+> and no retained-backup drill, standalone Backup or Restore on a Windows host, operator-run restore
+> of real data, or [migration rollback](#migration-rollback) rehearsal is recorded. Treat those
+> procedures as written from the script's behavior and its tests, not from a completed drill.
 
 ## Prerequisites and execution context
 
@@ -43,9 +52,10 @@ AES-256 encryption and HMAC-SHA256 authentication keys, verifies plaintext and c
 hashes, authenticates the exact manifest bytes with a separately derived HMAC key, publishes the
 backup atomically, applies retention only after success, and emits a JSON receipt. Keep the detached
 `manifest.hmac` alongside `manifest.json`; metadata authentication is checked before any manifest
-evidence is trusted or either store is restored. The encryption key must be a 32-byte random value supplied through
-`MDC_RECOVERY_ENCRYPTION_KEY_BASE64`; store it in the approved secret manager, never in the backup
-location or repository.
+evidence is trusted or either store is restored. The encryption key must be a 32-byte random value, base64-encoded. The script reads it from
+`MDC_RECOVERY_ENCRYPTION_KEY_BASE64` unless `-EncryptionKeyBase64` is passed; prefer the environment
+variable so the key does not appear in shell history. Store it in the approved secret manager, never
+in the backup location or repository. A lost key makes every backup it protected unrecoverable.
 
 Receipts are created exclusively before backup or restore work begins. An existing `-ReceiptPath`
 is rejected without changing it or starting recovery work. Omit that option for a unique per-run
@@ -56,6 +66,37 @@ cannot be an ancestor of either root. This includes Restore's fallback to `DataR
 or files, taking a backup, quarantining a target, or invoking PostgreSQL tools; directory symlinks
 and normalized path segments do not bypass this check.
 Use ordinary drive or UNC paths on Windows; device namespace paths are rejected by preflight.
+
+Without `-ReceiptPath`, the receipt is written to
+`<BackupRoot>/recovery-<mode>-<UTC stamp>-<guid>-receipt.json`. Once the receipt is reserved, a
+failed run still writes it with `status: failed` and an `error` field before the script exits with
+an error. A failure earlier than that (a missing parameter, or a receipt path rejected by the
+preflight above) writes no receipt. Every mode also needs a commit identity: without
+`-SourceCommit`, `GITHUB_SHA` or a git checkout, the run fails (see
+[Recovery Drill And Objectives](#recovery-drill-and-objectives)).
+
+To show the last backup and restore drill under **Settings > Diagnostics**, add
+`-PublishReceiptSummary`. After the run it writes a short copy of the receipt, without paths or error
+text, to `<DataRoot>/_recovery-receipts`. The full receipt and the outcome of the run do not change.
+A drill's recovery objectives stay unproven there until you also save its evaluated receipt in that
+folder with the validator's `-OutputPath`. Without either, the card says "Never recorded".
+
+Restore and drill target checks (the last four rows below) run first, before any backup, archive
+verification, PostgreSQL call or file-system change; a refused run leaves only its failed receipt.
+The other checks run when their step starts, so a fresh drill can still publish a backup before a
+later step fails. Verify the source and both targets before starting a drill.
+
+| Refusal | Why |
+| --- | --- |
+| `BackupRoot` equal to or inside `DataRoot` | The data-root ZIP would capture earlier backups. |
+| `DataRoot` does not exist | Nothing to back up. |
+| `-Mode Backup` with `-BackupPath` | Backup always creates a new archive. |
+| `-Mode Restore` without `-BackupPath` | Restore needs a named archive. |
+| `-Mode Restore` with `-LastVerifiedRecoverablePointAtUtc` or `-RecoverablePointEvidence` | Recoverable-point assertions belong to the backup that created the archive. |
+| Restore or drill without `-AllowDatabaseOverwrite` | `pg_restore` runs with `--clean`. |
+| Restore or drill without both `-RestoreConnectionString` and `-RestoreDataRoot` (unless Restore uses `-RestoreInPlace`) | A forgotten target must not mean "restore over the source". |
+| A target database with the source's host, port and database name, or a target data root that equals, contains or sits inside the source data root (symbolic links followed) | The target would be the source. The database check is lexical: it treats `localhost`, `127.0.0.1` and `::1` as one host, but cannot see other aliases of the same server. |
+| `-RestoreInPlace` outside Restore mode, or together with either restore target | In-place restore replaces both targets; a drill never restores over its source. |
 
 ## Backup
 
@@ -76,16 +117,76 @@ pwsh ./build/scripts/recovery/invoke-production-recovery.ps1 `
   -RecoverablePointEvidence $recoverablePointEvidence
 ```
 
+The script does not quiesce anything itself: it dumps the database and zips the data root as they
+are when it runs. Stopping or draining writers first is the operator's step above.
+
+In Backup mode, retention runs once the new backup is published. A fresh drill, including the nightly
+check, runs it only after that backup has been restored and verified, and marks the backup with
+`restore-verified.json`. In every mode, the backup most recently marked this way is kept however old it
+is, so failing checks never delete the last backup known to restore. It deletes every `backup-*` directory
+under `BackupRoot` whose last-write time is older than `-RetentionDays` (default 35), so do not
+keep backups you need for longer in the same `BackupRoot`.
+
 Copy the completed `backup-<UTC timestamp>` directory to the approved off-host backup target. Never
 copy a staging directory whose name starts with `.backup-`. The optional recoverable-point assertion
 is retained in the manifest; archive hashing does not infer the latest recoverable committed work.
 Omitting the assertion or its evidence still permits an archive backup but leaves recovery objectives
 unproven.
 
+Each backup also stores an encrypted fingerprint of the database, read from the same PostgreSQL
+snapshot as the dump: a row count and content hash for every table, sequence positions, and the
+definition of every constraint, index, trigger, rule, function, view, enum, domain and row policy. The script opens one
+`psql` session for this and holds the snapshot until the dump and fingerprint are complete. It needs
+a direct connection: a transaction-pooling proxy cannot hold a snapshot. `-SkipDatabaseFingerprint`
+takes a backup without one, but restores of that backup cannot prove the database is complete.
+
 ## Clean Restore
 
 Restore into a clean, dedicated database and an empty data root first. The database overwrite switch
-is deliberately mandatory. A non-empty data root is rejected unless `-AllowDataOverwrite` is
+is deliberately mandatory.
+
+Restore needs both `-RestoreConnectionString` and `-RestoreDataRoot`, and refuses targets that name
+the source database or overlap the source data root (see the refusal table above). The script
+checks names, not servers: a DNS alias, another address or a socket path for the source server is
+not detected, so confirm that the target database and data directory are isolated from the source
+before every restore or drill.
+
+> **Restoring over the live unit.** When replacing the source database and data root is the
+> intended, approved action (for example, rebuilding the same workstation after loss), pass
+> `-RestoreInPlace` instead of the two targets, with `-AllowDatabaseOverwrite` and, for a non-empty
+> data root, `-AllowDataOverwrite`. `pg_restore` then runs with `--clean --if-exists` against the
+> database named by `-ConnectionString`, the current data root moves to a
+> `<DataRoot>.pre-restore-<UTC stamp>` quarantine, and the receipt records `restoreInPlace: true`.
+> Before 2026-12-14 an omitted target silently fell back to the source in this way.
+
+The target database must already exist; the script does not create it. After `pg_restore`, the
+script recomputes the backup's database fingerprint on the target and compares the two. A missing or
+changed item of any kind listed under [Backup](#backup) fails the restore, and the error names the
+first 20, with row counts where they differ. The receipt's `databaseVerification` records the outcome:
+
+| `status` | Meaning |
+| --- | --- |
+| `verified` | Every item in the fingerprint is present and matches. |
+| `failed` | Something is missing or different; see `error`. Do not start a host on this database. |
+| `not-recorded` | The backup has no fingerprint (taken before 2026-12-24, or with `-SkipDatabaseFingerprint`), so nothing was compared. |
+| `not-run` | The run was a backup, or stopped before this check. |
+
+Objects that exist only in the target fail a drill, because a drill target must be clean. A real
+restore only warns and counts them in `unexpectedObjects`. When the target runs another PostgreSQL
+major version, schema definitions are checked for presence only (`definitionsCompared: false`).
+Roles, ownership, grants and server settings are not part of the backup, so nothing compares them.
+Materialized view contents and extended statistics are not compared either. PostgreSQL rewrites brackets
+and casts in some definitions when it restores them, so a change to only those is not detected.
+
+Supply `-MeridianPath` (the installed `Meridian` executable or `Meridian.dll`) to also verify the
+[ledger audit chain](../reference/cli-reference.md#reference-data-statements-ledger-and-runbooks) on
+the restored database; the receipt records it as `ledgerAudit`. The business checks after the example
+below remain the operator's job. The data root is extracted (and any non-empty prior root quarantined) before
+`pg_restore` runs, and there is no automatic rollback: if `pg_restore` fails, the target data root
+holds the restored files while the database may be partly restored. Retry into a fresh target
+rather than reusing it. Verifying an archive decrypts the dump and the data-root ZIP into a
+per-run directory under the system temp path, which the script deletes afterwards; make sure that
+temp location is on a protected disk. A non-empty data root is rejected unless `-AllowDataOverwrite` is
 explicit; when allowed, the prior root is moved to a timestamped quarantine sibling rather than
 deleted.
 
@@ -101,14 +202,122 @@ pwsh ./build/scripts/recovery/invoke-production-recovery.ps1 `
   -AllowDatabaseOverwrite
 ```
 
+`MERIDIAN_RECOVERY_CONNECTION_STRING` is a placeholder for the operator's recovery-target
+connection string; Meridian itself does not read that variable. `MERIDIAN_LEDGER_CONNECTION_STRING`
+must be set explicitly in the recovery shell even when the host gets its database from
+`MERIDIAN_DATABASE_URL`, because the script needs the keyword form described above. The recovery
+unit is one database: a deployment that splits domains across several `MERIDIAN_*_CONNECTION_STRING`
+databases needs one backup per database, and this script does not coordinate them.
+
 After restore, start the host against the recovery database/root and verify `/startupz`, audit-chain
 integrity, ledger totals, open reconciliation cases, report-pack hashes, strategy/promotion lineage,
 and the operator inbox before approving traffic.
 
+## Nightly Restore Check
+
+`build/scripts/recovery/invoke-nightly-restore-check.ps1` proves every night that the newest backup can
+actually be restored. Each run takes a backup, restores it into a throwaway database and directory,
+compares the copy with its source as described above, checks the ledger audit chain when
+`-MeridianPath` is given, and then removes the copy.
+
+The host can stay running. The database dump is consistent, but the data root is copied while files
+are open (`-AllowLiveDataRoot`), so its files may not agree with each other or with the database; the
+receipt records `dataRootCapturedLive: true`. Linked folders are followed, and a link
+whose target is unavailable fails the backup. An empty mount point cannot be told from an empty folder. Schedule it for a quiet hour: on Windows, a host
+operation that needs a file exclusively can fail while that file is being copied. For a backup you
+intend to recover from as one consistent unit, still use the quiesced [Backup](#backup) procedure.
+
+```powershell
+pwsh ./build/scripts/recovery/invoke-nightly-restore-check.ps1 `
+  -BackupRoot 'E:\MeridianBackups' `
+  -WorkRoot 'D:\MeridianRecovery\nightly' `
+  -MeridianPath 'C:\path\to\Meridian.exe'
+```
+
+The connection string, data root and encryption key come from `MERIDIAN_LEDGER_CONNECTION_STRING`,
+`MDC_DATA_ROOT` and `MDC_RECOVERY_ENCRYPTION_KEY_BASE64` unless passed. The PostgreSQL login needs
+`CREATEDB`. `WorkRoot` needs room for a full copy of the data root and the database server needs room
+for a second copy of the database. While the check runs, that copy is not encrypted, so keep both on
+protected disks. To keep the load off the live server, pass `-RestoreServerConnectionString`. The
+throwaway database is named `meridian_restore_check_<UTC stamp>`; the script only ever drops names of
+that form. The next run also removes copies, staging and decryption directories more than a day old that an
+interrupted run left behind.
+
+Schedule it on Windows with an account that can read those three values:
+
+```powershell
+$script = 'C:\path\to\Meridian\build\scripts\recovery\invoke-nightly-restore-check.ps1'
+$action = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument "-NoProfile -File `"$script`" -BackupRoot E:\MeridianBackups -WorkRoot D:\MeridianRecovery\nightly -SourceCommit <installed commit>"
+$trigger = New-ScheduledTaskTrigger -Daily -At 2am
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 6)
+Register-ScheduledTask -TaskName 'Meridian nightly restore check' -Action $action -Trigger $trigger -Settings $settings
+```
+
+On Linux, run the same `pwsh` command from cron. `-SourceCommit` is needed only when the script does
+not run from a git checkout.
+
+Every run rewrites `<BackupRoot>/restore-check-status.json` and exits non-zero on failure:
+
+| Field | Meaning |
+| --- | --- |
+| `status`, `error` | `passed`, or `failed` with every reason. |
+| `lastPassedAtUtc` | The last time a backup was proven restorable. Older than about a day means the check is failing or not running. |
+| `consecutiveFailures` | Failed runs since the last pass. |
+| `databaseVerification`, `ledgerAudit` | Results from the run's receipt. `ledgerAudit` is `not-run` without `-MeridianPath`, so a pass then says nothing about ledger tampering. |
+| `comparedWithSource` | Always `database`. Restored data files are covered by the archive's checksums, not compared with the live folder. |
+| `continuousArchiving` | `verified`, `failed`, or `not-required` without `-RequireContinuousArchiving`. |
+| `receiptPath` | The run's full recovery receipt. |
+
+Meridian warns in the operator inbox, for operators who can open the inbox and may view diagnostics:
+
+| Inbox item | Shown when |
+| --- | --- |
+| The nightly restore check failed | The latest check failed, including when the backup disk is full or missing. It clears when a later one passes. |
+| The nightly restore check has stopped running | No check has reported for 36 hours. Change this with `-OverdueAfterHours`. |
+| The last restore check result could not be read | The result file is damaged or unreadable. |
+
+It reads a short result, without paths or error text, that each run leaves in
+`<DataRoot>/_restore-check/status.json`. Meridian looks in the data root of its configuration and in
+`MDC_DATA_ROOT`. Those can differ, so pass `-DataRoot` with the folder that holds your data. If the check has never run against this data root, or it was
+last run by a script from before this file existed, nothing is shown, so confirm the first scheduled
+run yourself. Meridian must be running for anyone to see the warning; it sends no email or push message.
+
+A passing check proves the backup is complete and restorable. It does not prove a
+recovery objective, which still needs the reconciliation and operator acceptance described next.
+
+## Continuous Archiving Before Go-Live
+
+A nightly backup alone can lose a day of work. Before Meridian handles live money, PostgreSQL must
+also archive its write-ahead log (WAL) continuously to storage on another machine. Losing the server
+then loses at most about five minutes of committed database work. This is release blocker `PRD-021`
+and is **not yet set up**. It is met when all of these hold on the production host:
+
+1. `archive_mode` is `on`, `archive_timeout` is between 1 and 300 seconds, and `archive_command` (or
+   `archive_library`) copies each segment off-host, never overwrites an existing segment, and returns
+   success only after the copy is durable.
+2. Regular physical base backups (`pg_basebackup` or an equivalent tool) are kept with the WAL that
+   follows them. The logical dumps made by the recovery script cannot be rolled forward with WAL.
+   Both contain readable financial data, so encrypt them like the other backups.
+3. The nightly check runs with `-RequireContinuousArchiving` and passes. It fails when archiving is
+   off, when `archive_timeout` is too long, or when PostgreSQL does not archive a segment finished
+   during the check within `-MaximumArchiveTimeoutSeconds` (default 300). The login needs permission
+   to run `pg_switch_wal()`. It reads PostgreSQL's own report; it cannot tell whether the destination
+   is really off-host.
+4. One point-in-time recovery into a clean server, to a chosen minute between two base backups, has
+   been drilled and its evidence retained.
+
+Point-in-time recovery covers only the database. The data root is still restored from the most recent
+recovery-unit backup, so after a point-in-time recovery reconcile the two before approving traffic: the
+database can be newer than the files. A managed PostgreSQL service with point-in-time recovery meets
+items 1 and 2 when its documented recovery point is five minutes or less; ADR-019's supported
+topology uses a local server. See PostgreSQL's
+[Continuous Archiving and Point-in-Time Recovery](https://www.postgresql.org/docs/current/continuous-archiving.html).
+
 ## Recovery Drill And Objectives
 
-`Production Certification` runs the same encrypted backup and clean restore path against disposable
-PostgreSQL source/target databases. It validates a retained
+`Production Certification` runs a fresh-backup `-Mode Drill` (the same encrypted backup and clean
+restore code) on a Linux runner against disposable PostgreSQL source and target databases. It does
+not run a retained-backup drill (`-BackupPath`), a standalone Backup or Restore, or a Windows host. It validates a retained
 database business row and an encrypted-vault file after restore. Before backup, it records a
 committed checkpoint for that isolated fixture, verifies both stores, and retains checkpoint JSON
 inside the data root with a SHA-256-bound evidence reference. The restored checkpoint and state
@@ -179,7 +388,10 @@ and the one-hour/two-hour policy.
 4. Write the completion-evidence JSON using the drill's exact bindings and the recorded operator
    values. In the example below, populate the five completion variables from the completed
    reconciliation and acceptance records before writing the file. `Read-RecoveryJson` preserves
-   the exact timestamp strings required by the evidence bindings:
+   the exact timestamp strings required by the evidence bindings. Write the five completion
+   timestamps as UTC strings ending in `Z` or `+00:00`; a PowerShell `DateTime` serialized in local
+   time is rejected, as is any field not shown below other than an optional `schemaVersion: 2`.
+   `-OutputPath` must name a new file:
 
 ```powershell
 . ./build/scripts/recovery/recovery-evidence.ps1
@@ -217,6 +429,30 @@ archives without their key. Protect the original receipt and its retained artifa
 Earlier schema-2 receipts without authenticated-manifest evidence cannot be upgraded by adding
 those fields in completion JSON; run a new authenticated drill.
 
+For the one-commit `Desktop Installer Release` train, the recovery-acceptance job waits behind
+the protected `desktop-release-signing` environment after the archive drill. Configure and verify
+a required-reviewer protection rule on that environment before dispatching the train, so fresh
+completion evidence can be entered after the drill and before approval. Download the exact
+`production-recovery-drill-<run id>-<attempt>` artifact and complete the reconciliation and
+acceptance procedure above. Set the GitHub Actions **configuration variable** (repository or environment variable, not a
+secret) `MDC_RECOVERY_COMPLETION_JSON` to the resulting completion JSON before approving that waiting
+job. The job reads `vars.MDC_RECOVERY_COMPLETION_JSON`; a value stored as a secret reaches it as
+empty and the job fails. Its bytes are retained in the
+release audit artifact in this public repository. Use only non-secret evidence references,
+without credentials or private operator data. The automated source drill uses synthetic fixtures;
+the owner's reconciliation and acceptance must identify that scope and cannot claim production
+account or business-dataset validation. Environment
+approval authorizes the evaluator to run; it cannot replace the named operator's acceptance or
+its evidence. The job independently validates the immutable source receipt and completion JSON,
+then retains `production-recovery-objectives-<run id>-<attempt>` with a separate evaluated receipt.
+
+The completion JSON must match this run's exact backup, manifest, source and loss milestones.
+Remove stale completion input after use. A rerun with a new drill requires new completion
+evidence. The two-hour RTO remains measured from actual declared loss to actual acceptance,
+including reconciliation time; do not substitute job-approval time, backdate acceptance or extend
+the budget to accommodate the workflow. Missing, mismatched, invalid or breached evidence keeps
+`PRD-015` blocked and prevents release promotion.
+
 A workflow definition or green archive job is not accepted recovery-objective evidence. Retain
 the release-commit run URL, its `production-recovery-drill-*` artifact, original receipt,
 completion-evidence JSON, evaluated receipt with `objectiveStatus: proven`, referenced verification/
@@ -233,6 +469,62 @@ restore the pre-migration recovery unit into a clean target, replay only command
 idempotency keys are later than the backup boundary, reconcile ledger/evidence totals, and switch the
 lifecycle configuration to the restored target. Do not attempt an ad-hoc reverse migration when it
 would discard data.
+
+### Return to a version that gzips live market data
+
+Current versions write an open day as plain `x.jsonl` and, when compression is on, gzip it after it closes.
+Older versions write `x.jsonl.gz` from the first event, even with `"Compress": false`. If an older version starts while a plain
+file is present, it creates the archive beside it, and every strict reader then refuses that day with
+"Conflicting JSONL archive representations". Convert the plain files first. No data is lost if this was
+missed: the same steps join the two files.
+
+1. Stop every Meridian process on the data root with a normal shutdown, so nothing is left to replay. The
+   older version cannot tell which events of an interrupted checkpoint window are already stored and would
+   store them twice.
+2. Back up the data root.
+3. Skip this step if the older version runs with a profile or setting that stores plain files (for example
+   `LowLatency`). Otherwise run the script below. It finds every plain file of stored market events by its
+   content, turns it into an archive, keeps the original under `ASIDE`, and can be run again after an
+   interruption. That includes historical bars from an on-demand backfill, which current versions leave plain.
+   Bars from a scheduled backfill (`HistoricalBar/bar_daily_2026-01-02.jsonl`) or a CSV import
+   (`HistoricalBar/bars_csv_2026-01-02.jsonl`) are left alone, because every version keeps those plain. So are
+   folders starting with `_` or `.`.
+4. Start the older version and replay the current day once. Delete `ASIDE` only after that succeeds.
+
+```bash
+#!/usr/bin/env bash
+# Linux, needs jq. DATA_ROOT: absolute path of the data root. ASIDE: a new folder outside it.
+set -euo pipefail
+: "${DATA_ROOT:?}" "${ASIDE:?}"
+stored='has("symbol") and has("payload") and has("schemaVersion") and .type != null'
+# Bars from a scheduled backfill or a CSV import: older versions also keep these plain.
+always_plain='/HistoricalBar/(bar_[0-9a-z]+|bars_csv)_[0-9]{4}-[0-9]{2}-[0-9]{2}\.jsonl$'
+find "$DATA_ROOT" -mindepth 1 \( -name '_*' -o -name '.*' \) -prune -o -type f -name '*.jsonl' -print0 |
+while IFS= read -r -d '' f; do
+  [[ ! "$f" =~ $always_plain ]] || continue
+  head -n 1 "$f" | jq -e "$stored" > /dev/null 2>&1 || continue
+  new="$f.gz.rollback"
+  if [ ! -e "$f.gz" ]; then
+    gzip -c "$f" > "$new"
+  elif ! cmp -s "$f" <(gzip -dc "$f.gz" | head -c "$(stat -c %s "$f")"); then
+    { gzip -c "$f"; cat "$f.gz"; } > "$new"   # the older version already started its own archive
+  else
+    cp "$f.gz" "$new"                          # the archive already holds this file
+  fi
+  gzip -t "$new"
+  sync "$new"
+  mv "$new" "$f.gz"
+  mkdir -p "$ASIDE$(dirname "$f")"
+  mv "$f" "$ASIDE$f"
+  for sum in "$f.sha256" "$f.gz.sha256"; do
+    [ ! -e "$sum" ] || mv "$sum" "$ASIDE$sum"
+  done
+done
+```
+
+On Windows, gzip each plain `.jsonl` file of stored market events, except the scheduled and imported bars
+named in step 3, to the same name plus `.gz`, check that the archive opens, and move the original out of the
+data root. If an archive already exists beside such a file, join the two on a Linux copy with the script.
 
 ## Recovery Posture
 
@@ -252,6 +544,9 @@ loss.
   gap in WAL-flushed data as an incident. Events a crash catches in the in-memory queue,
   accepted but not yet WAL-flushed, are lost by design (see the producer-acceptance bullet
   below) and are not a replay defect.
+- A checkpoint window that a crash left open is checked against the JSONL files, so events already there
+  are not stored again. This also holds when another sink was added to the configuration before the
+  restart: that sink receives the whole window, JSONL only what it lacks.
 - Deduplication entries are versioned. Version-2 entries mean "sink durability confirmed" and
   suppress replay; legacy version-1 entries (written before this versioning existed) only
   suppress live ingress and are deliberately replayed during recovery, then upgraded. After
@@ -263,6 +558,28 @@ loss.
   deserialized follow `WalOptions.CorruptionMode` (`Halt` blocks startup for operator review).
 - Producer acceptance (`TryPublish`/`PublishAsync`) is admission into the in-memory queue only —
   never treat it as a durable acknowledgement when reasoning about loss windows.
+- Each workload owns its own WAL and dedup ledger (`_wal/collector`, `_wal/backfill`, and the
+  same under `_dedup`), so a collector and a backfill can share a data root. A second process of
+  the same workload fails at startup with `WalDirectoryInUseException`, and `--wal-repair`
+  refuses a directory a running process owns; stop that process first rather than deleting the
+  `.owner.lock` file. On upgrade, the collector adopts segments and the ledger left in the old
+  shared `_wal/` and `_dedup/` locations; stop older-version processes before upgrading.
+- If an older version ran again after the upgrade, its segments can reuse sequence numbers the
+  collector already holds. Startup then stops with `WalLegacySegmentConflictException` and moves
+  nothing, because merging them would lose records. Run the older version once more and shut it
+  down cleanly so it commits its own records, or move its `.wal` files out of `_wal/` to start
+  without them. Segments that were fully committed do not block startup.
+- With more than one storage sink, events a failing sink missed are recorded in
+  `_wal/{workload}/undelivered/{sink}` and delivered when that sink recovers, including after a
+  restart. Back this directory up with the WAL and do not delete it while
+  `mdc_sink_undelivered_events` is above zero. Removing the sink from the configuration leaves its
+  record in place. Gaps from before this record existed are not detected or repaired.
+- A segment that a crash created but never finished opening holds no records. Startup moves it to
+  `_wal/{workload}/quarantine/` and continues.
+- Compressed copies of committed segments in `_wal/{workload}/archive/` are kept by
+  default. Set `Storage.WalArchiveRetentionDays` to delete them by age, or
+  `Storage.WalArchiveMaxMegabytes` to cap their size per workload, oldest deleted first. Copies holding damaged records are renamed `*.wal.damaged.gz` and
+  kept for you to inspect.
 
 ## Executed Fill Delivery Semantics
 

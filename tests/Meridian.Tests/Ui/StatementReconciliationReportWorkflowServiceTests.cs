@@ -8,6 +8,8 @@ using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Reporting;
 using Meridian.Strategies.Services;
+using Meridian.DataIntegration.Reconciliation;
+using Meridian.Storage.Archival;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +33,50 @@ public sealed class StatementReconciliationReportWorkflowServiceTests : IDisposa
         Path.GetTempPath(),
         "meridian-statement-reconciliation-report-tests",
         Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task ReviewedRowAcceptance_creates_one_scoped_blocking_case_and_retains_row_outcome_on_retry()
+    {
+        var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(_root));
+        var registry = new StatementConnectorRegistry([new CsvStatementConnector(catalog)]);
+        var store = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
+        var runs = StatementRunWorkflowService.CreateEphemeralForTesting(store,
+            new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
+            new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()),
+            new CsvBrokerStatementService(store), new StatementReconciliationContextAdapter(new StatementReconciliationService()));
+        var imports = new StatementImportService(registry, catalog, runs, _root);
+        var queue = new FileReconciliationBreakQueueRepository(_root, NullLogger<FileReconciliationBreakQueueRepository>.Instance);
+        var service = CreateService(imports, new FakeEvidenceRetainer(), runs, queue);
+        var request = BuildCommand().Import with
+        {
+            Document = new StatementSourceDocument("review.csv", "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\nexternal-alpha,AAPL,1,100,0,position,2026-06-30,USD"u8.ToArray()),
+            ConnectorId = null,
+            AccountingScope = AccountingScope,
+            TenantId = QueueScope.TenantId,
+            CompanyId = QueueScope.CompanyId,
+            AllowAcceptAsBreak = true
+        };
+        var preview = await imports.PreviewReviewAsync(request);
+        preview.Rows.Single().CanAcceptAsBreak.Should().BeTrue();
+        var command = new StatementReconciliationReportStartCommand(request with
+        {
+            ReviewId = preview.ReviewId,
+            RowDispositions = [new(preview.Rows[0].RowId, "AcceptAsBreak", "Operator requests retained classification review.")]
+        }, QueueScope.TenantId, QueueScope.CompanyId);
+
+        var first = await service.StartAsync(command);
+        first.Workflow.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.AwaitingReconciliation);
+        var rowCase = (await queue.GetAllAsync(QueueScope)).Single(item => item.SourceType == "statement-import-review");
+        rowCase.FundProfileId.Should().Be(AccountingScope.FundProfileId);
+        rowCase.LedgerBookId.Should().Be(AccountingScope.LedgerBookId);
+        rowCase.BlockedOutputs.Should().Contain("PeriodClose");
+        first.ImportResult!.RowOutcomes.Single().CaseIds.Should().Contain(rowCase.BreakId);
+        first.ImportResult.RowOutcomes.Single().Status.Should().Be("AcceptedAsBreak");
+
+        await service.StartAsync(command);
+        (await queue.GetAllAsync(QueueScope)).Count(item => item.SourceType == "statement-import-review").Should().Be(1);
+        (await queue.GetAuditHistoryAsync(QueueScope, rowCase.BreakId)).Count(item => item.EventType == "CaseCreated").Should().Be(1);
+    }
 
     [Fact]
     public async Task StartAsync_CleanStatement_RetainsReportsAndIsIdempotentAcrossRestart()
@@ -105,6 +151,24 @@ public sealed class StatementReconciliationReportWorkflowServiceTests : IDisposa
         result.Workflow.RecoveryAction.Should().Contain("canonical statement run is unavailable");
         result.Workflow.RecoveryAction.Should().Contain("durable raw, canonical, and run-evidence");
         imports.CommitCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task StartAsync_RunThatStoppedBeforeItsComparison_IsNotCertifiedAsReconciled()
+    {
+        var runs = new FakeStatementRunWorkflowService { ReturnReconciled = true, Incomplete = true };
+        var service = CreateService(new FakeImportService(BuildImportResult()), new FakeEvidenceRetainer(), runs,
+            intakeAuthority: new ResolvingIntakeAuthority(AccountingScope));
+
+        var result = await service.StartAsync(BuildCommand());
+
+        result.Workflow.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.AwaitingReconciliation);
+        result.Workflow.RetainedArtifacts.Should().BeEmpty("no breaks and no cases prove nothing when nothing was compared");
+        result.Workflow.RecoveryAction.Should().Contain("Import the same statement again");
+
+        runs.Incomplete = false;
+        (await service.ResumeAsync(result.Workflow.WorkflowId, "tenant-alpha", "company-alpha"))!
+            .Workflow.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.Completed);
     }
 
     [Fact]
@@ -1012,34 +1076,6 @@ public sealed class StatementReconciliationReportWorkflowServiceTests : IDisposa
             .WithMessage("*IStatementReconciliationIntakeAuthority*");
     }
 
-    [Fact]
-    public async Task PreRenameServiceAdapter_DirectConstructionWithoutAuthority_FailsClosedBeforeRetention()
-    {
-        var imports = new FakeImportService(BuildImportResult());
-        var evidence = new FakeEvidenceRetainer();
-        var canonicalCommand = BuildCommand();
-#pragma warning disable CS0618 // Verifies fail-closed source compatibility for pre-rename callers.
-        var service = new StatementToReportWorkflowService(
-            imports,
-            evidence,
-            new FakeStatementRunWorkflowService { ReturnReconciled = true },
-            _root);
-
-        var act = () => service.StartAsync(
-            new StatementToReportStartCommand(
-                canonicalCommand.Import,
-                canonicalCommand.TenantId,
-                canonicalCommand.CompanyId));
-
-        var failure = await act.Should()
-            .ThrowAsync<StatementReconciliationIntakeAuthorityException>();
-        failure.Which.Code.Should().Be("STATEMENT_INTAKE_AUTHORITY_UNAVAILABLE");
-        imports.CommitCount.Should().Be(0);
-        evidence.RetainCount.Should().Be(0);
-        Directory.Exists(_root).Should().BeFalse();
-#pragma warning restore CS0618
-    }
-
     private StatementReconciliationReportWorkflowService CreateService(
         IStatementImportCommitService imports,
         IStatementImportEvidenceRetainer evidence,
@@ -1318,13 +1354,14 @@ public sealed class StatementReconciliationReportWorkflowServiceTests : IDisposa
     private sealed class FakeStatementRunWorkflowService : IStatementRunWorkflowService
     {
         public bool ReturnReconciled { get; set; }
+        public bool Incomplete { get; set; }
         public IReadOnlyList<ReconciliationCase> Cases { get; set; } = [];
 
         public Task<StatementRunWorkflowResult?> GetAsync(
             string runId,
             CancellationToken cancellationToken = default)
             => Task.FromResult<StatementRunWorkflowResult?>(
-                ReturnReconciled ? new StatementRunWorkflowResult(null!, [], Cases) : null);
+                ReturnReconciled ? new StatementRunWorkflowResult(null!, [], Cases) { IsIncomplete = Incomplete } : null);
 
         public Task<IReadOnlyList<CanonicalStatementImport>> ListImportsAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<CanonicalStatementImport>>([]);

@@ -14,7 +14,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_DistinctConcurrentCommands_CommitOneAndRejectTheStaleLoser()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var first = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         var second = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         first.SourceEventId.Should().NotBe(second.SourceEventId);
@@ -61,7 +61,12 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     private static async Task AssertRetainedSuccessorLabelRefusedAsync(bool closeExistingLot)
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        // A posted book's basis is frozen, so each variant stays on one basis: the closed-lot variant
+        // closes the lot with a GAAP split and exchanges into a single GAAP successor; the open-lot
+        // variant uses the Statutory advance refunding into two successors.
+        var advanceRefunding = !closeExistingLot;
+        await using var fixture = await AmortFixture.CreateAsync(premium: true,
+            accountingBasis: advanceRefunding ? AccountingBasisKindDto.Statutory : AccountingBasisKindDto.Gaap);
         var existing = await AcquireSplitAncestryUnitsAsync(fixture);
         if (closeExistingLot)
         {
@@ -71,12 +76,12 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 .Single(lot => lot.TaxLotRecordId == existing.TaxLotRecordId);
             existing.OpenQuantity.Should().Be(0m);
         }
-        var valid = await SuccessorCommandAsync(fixture, advanceRefunding: true);
+        var valid = await SuccessorCommandAsync(fixture, advanceRefunding);
         var instruction = valid.CorporateAction!;
         var ordered = instruction.Successors.OrderBy(target => target.Lot.TaxLotRecordId).ToArray();
-        // Both target identities and labels are distinct, but one label is already retained by a
+        // Every target identity and label is distinct, but the last label is already retained by a
         // separately acquired lot under the same full account key.
-        var collision = ordered[1] with { Lot = ordered[1].Lot with { LotId = existing.LotId } };
+        var collision = ordered[^1] with { Lot = ordered[^1].Lot with { LotId = existing.LotId } };
         instruction = instruction with
         {
             Successors = instruction.Successors.Select(target =>
@@ -109,7 +114,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             [command.Journal.Entry.JournalEntryId])).Should().BeEmpty();
         var posted = await fixture.Restart().AppendAssetPostingAsync(valid);
         posted.IsExactReplay.Should().BeFalse();
-        posted.Mutations.Should().HaveCount(3);
+        posted.Mutations.Should().HaveCount(ordered.Length + 1, "the predecessor and every successor lot are mutated");
         (await fixture.Restart().AppendAssetPostingAsync(valid)).IsExactReplay.Should().BeTrue();
     }
 
@@ -117,7 +122,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_TypeAliasesUntypedCommandsAndMissingApproval_LeaveNoWrites()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var posting = command.Journal.PostingCommand!;
         var aliasEvent = posting.EconomicEvent! with { EventType = "CorporateAction" };
@@ -150,7 +155,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_CorrectionMetadataCannotAuthorizeAnUnsupportedCorporateActionCorrection()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var journalId = fixture.Lot.SourceJournalEntryId!.Value;
         var posting = command.Journal.PostingCommand!;
@@ -180,7 +185,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_JournalDimensionTamperCannotChangeTheLockedPositionScope()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var entry = command.Journal.Entry;
         var target = command.CorporateAction!.Successors.Single().Lot;
@@ -207,7 +212,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_BackdatedSourceSecurityDatesAndHash_RefuseWithoutWritesThenReviewedRetrySucceeds()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         var entry = command.Journal.Entry;
         var postedAt = entry.Timestamp.AddDays(14);
@@ -305,7 +310,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_LabelsRetainedInOtherAccountsOrBooks_DoNotBlockPostingOrChangeUnrelatedLots()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         var otherBook = (await fixture.Store.GetLedgerBookAsync(fixture.BookId))! with
         { LedgerBookId = Guid.NewGuid(), FundStructureNodeId = Guid.NewGuid(), DisplayName = "Unrelated retained labels" };

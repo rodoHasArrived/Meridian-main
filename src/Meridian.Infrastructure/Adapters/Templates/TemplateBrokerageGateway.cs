@@ -14,7 +14,7 @@ using TimeInForce = Meridian.Execution.Sdk.TimeInForce;
 namespace Meridian.Infrastructure.Adapters.Templates;
 
 /// <summary>
-/// Template brokerage gateway scaffold. Copy this file and fill in the TODOs
+/// Template brokerage gateway scaffold. Copy this file and replace the scaffold methods
 /// to implement a new brokerage provider.
 ///
 /// Steps to implement a new brokerage:
@@ -34,7 +34,7 @@ namespace Meridian.Infrastructure.Adapters.Templates;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [Obsolete("TemplateBrokerageGateway is a scaffold/copy-target and must not be registered or used in production. " +
-          "Copy it to Adapters/{BrokerName}/ and implement all TODO items before use.")]
+          "Copy it to Adapters/{BrokerName}/ and replace every scaffold method before use.")]
 public sealed class TemplateBrokerageGateway : IBrokerageGateway
 {
     private readonly ILogger<TemplateBrokerageGateway> _logger;
@@ -58,8 +58,10 @@ public sealed class TemplateBrokerageGateway : IBrokerageGateway
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        _reportChannel = EventPipelinePolicy.Default.CreateChannel<ExecutionReport>(
-            singleReader: false, singleWriter: false);
+        // Execution reports carry fills and terminal order states, so they must never be
+        // evicted: wait for the consumer instead of dropping the oldest report when full.
+        _reportChannel = (EventPipelinePolicy.Default with { FullMode = BoundedChannelFullMode.Wait })
+            .CreateChannel<ExecutionReport>(singleReader: false, singleWriter: false);
     }
 
     public string GatewayId => _options.GatewayId;
@@ -228,6 +230,11 @@ public sealed class TemplateBrokerageGateway : IBrokerageGateway
                 return BrokerHealthStatus.Unhealthy("Not connected");
             var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
             return BrokerHealthStatus.Healthy($"Account {account.AccountId}");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled check has not found the broker unhealthy.
+            throw;
         }
         catch (Exception ex)
         {

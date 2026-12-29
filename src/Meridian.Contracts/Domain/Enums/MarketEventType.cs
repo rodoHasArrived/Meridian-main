@@ -128,5 +128,8 @@ public enum MarketEventType : byte
     /// <summary>
     /// Venue-side order replace where the venue reassigns the order identifier.
     /// </summary>
-    OrderReplace = 24
+    OrderReplace = 24,
+
+    /// <summary>Provider correction, cancel or error for an earlier trade.</summary>
+    TradeAmendment = 25
 }

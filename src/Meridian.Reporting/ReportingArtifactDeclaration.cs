@@ -11,7 +11,9 @@ public enum ReportingDeclaredArtifactKind
     CertifiedSourceSchedule,
     SupportingSchedules,
     EvidenceAppendix,
-    ReportWriterGrid
+    ReportWriterGrid,
+    StatementControlManifest,
+    StatementControlParquet
 }
 
 /// <summary>One exact byte-producing artifact declared by the orchestration manifest.</summary>
@@ -45,7 +47,8 @@ public static class ReportingArtifactDeclaration
             parameters,
             gridIds,
             includeCertifiedSourceSchedule,
-            includePreview: true);
+            includePreview: true,
+            includeStatementControl: IsStatementControlTemplate(template.TemplateId));
     }
 
     /// <summary>
@@ -73,7 +76,8 @@ public static class ReportingArtifactDeclaration
             includePreview: !manifest.Artifacts.IsDefault
                 && manifest.Artifacts.Contains(
                     $"{normalizedRunId}.preview.json",
-                    StringComparer.Ordinal));
+                    StringComparer.Ordinal),
+            includeStatementControl: IsStatementControlTemplate(manifest.TemplateId));
     }
 
     private static ImmutableArray<ReportingDeclaredArtifact> BuildCore(
@@ -81,7 +85,8 @@ public static class ReportingArtifactDeclaration
         ReportingRunParametersDto? parameters,
         IEnumerable<string> gridIds,
         bool includeCertifiedSourceSchedule,
-        bool includePreview)
+        bool includePreview,
+        bool includeStatementControl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         var normalizedRunId = runId.Trim();
@@ -90,12 +95,20 @@ public static class ReportingArtifactDeclaration
         artifacts.Add(new ReportingDeclaredArtifact(
             $"{normalizedRunId}.manifest.json",
             $"{normalizedRunId}.manifest.json",
-            "application/json",
+            ReportingDocumentFormat.Json.ContentType,
             ReportingDeclaredArtifactKind.Manifest));
 
         foreach (var primaryOutput in BuildPrimaryOutputs(normalizedRunId, output))
         {
             artifacts.Add(primaryOutput);
+        }
+
+        if (includeStatementControl)
+        {
+            var controlId = $"{normalizedRunId}.statement-controls";
+            artifacts.Add(new($"{controlId}.json", $"{controlId}.json", ReportingDocumentFormat.Json.ContentType, ReportingDeclaredArtifactKind.StatementControlManifest));
+            if (output is ReportingOutputFormatDto.Xlsx or ReportingOutputFormatDto.ClientPackage)
+                artifacts.Add(new($"{controlId}.parquet", $"{controlId}.parquet", "application/vnd.apache.parquet", ReportingDeclaredArtifactKind.StatementControlParquet));
         }
 
         if (includePreview)
@@ -112,7 +125,7 @@ public static class ReportingArtifactDeclaration
             artifacts.Add(new ReportingDeclaredArtifact(
                 $"{normalizedRunId}.certified-source.csv",
                 $"{normalizedRunId}.certified-source.csv",
-                "text/csv",
+                ReportingDocumentFormat.Csv.ContentType,
                 ReportingDeclaredArtifactKind.CertifiedSourceSchedule));
         }
 
@@ -121,7 +134,7 @@ public static class ReportingArtifactDeclaration
             artifacts.Add(new ReportingDeclaredArtifact(
                 $"{normalizedRunId}.supporting-schedules.csv",
                 $"{normalizedRunId}.supporting-schedules.csv",
-                "text/csv",
+                ReportingDocumentFormat.Csv.ContentType,
                 ReportingDeclaredArtifactKind.SupportingSchedules));
         }
 
@@ -164,45 +177,35 @@ public static class ReportingArtifactDeclaration
         return built;
     }
 
+    private static bool IsStatementControlTemplate(string? templateId) => string.Equals(templateId,
+        DefaultReportingTemplateCatalog.FinancialStatementControlTemplateId, StringComparison.OrdinalIgnoreCase);
+
     private static IEnumerable<ReportingDeclaredArtifact> BuildPrimaryOutputs(
         string normalizedRunId,
         ReportingOutputFormatDto output)
     {
         if (output == ReportingOutputFormatDto.ClientPackage)
         {
-            yield return Pdf(normalizedRunId);
-            yield return Xlsx(normalizedRunId);
+            yield return Primary(ReportingDocumentFormat.Pdf);
+            yield return Primary(ReportingDocumentFormat.Workbook);
             yield break;
         }
 
-        yield return output switch
+        yield return Primary(output switch
         {
-            ReportingOutputFormatDto.Xlsx => Xlsx(normalizedRunId),
-            ReportingOutputFormatDto.Csv => new ReportingDeclaredArtifact(
-                $"{normalizedRunId}.csv",
-                $"{normalizedRunId}.csv",
-                "text/csv",
-                ReportingDeclaredArtifactKind.PrimaryOutput),
-            ReportingOutputFormatDto.EvidenceVault => new ReportingDeclaredArtifact(
-                $"{normalizedRunId}.evidence-vault.json",
-                $"{normalizedRunId}.evidence-vault.json",
-                "application/vnd.meridian.reporting-evidence+json",
-                ReportingDeclaredArtifactKind.PrimaryOutput),
-            _ => Pdf(normalizedRunId)
-        };
+            ReportingOutputFormatDto.Pdf => ReportingDocumentFormat.Pdf,
+            ReportingOutputFormatDto.Xlsx => ReportingDocumentFormat.Workbook,
+            ReportingOutputFormatDto.Csv => ReportingDocumentFormat.Csv,
+            ReportingOutputFormatDto.EvidenceVault => ReportingDocumentFormat.EvidenceVault,
+            _ => throw new ReportingGovernanceException($"Unsupported certified output format '{output}'.")
+        });
+
+        ReportingDeclaredArtifact Primary(ReportingDocumentFormat format)
+        {
+            var name = $"{normalizedRunId}.{format.Extension}";
+            return new(name, name, format.ContentType, ReportingDeclaredArtifactKind.PrimaryOutput);
+        }
     }
-
-    private static ReportingDeclaredArtifact Pdf(string normalizedRunId) => new(
-        $"{normalizedRunId}.pdf",
-        $"{normalizedRunId}.pdf",
-        "application/pdf",
-        ReportingDeclaredArtifactKind.PrimaryOutput);
-
-    private static ReportingDeclaredArtifact Xlsx(string normalizedRunId) => new(
-        $"{normalizedRunId}.xlsx",
-        $"{normalizedRunId}.xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        ReportingDeclaredArtifactKind.PrimaryOutput);
 
     private static string NormalizeFileToken(string value)
     {

@@ -163,6 +163,9 @@ class Collector:
             repeated = False
             for item in items:
                 identity = item.get("id") if isinstance(item, dict) else None
+                if identity is not None and not isinstance(identity, (int, str)):
+                    self.error(scope, url, "Invalid record ID in paginated response.")
+                    continue
                 if identity is not None and identity in seen:
                     repeated = True
                     continue
@@ -402,12 +405,28 @@ class Collector:
                     sourceRunIds=sorted(sources or {run["id"]}), inferredFromPeerWorkflow=not bool(own_refs),
                     checkoutLogs=checkout_logs)
 
+    @staticmethod
+    def has_run_metadata(run: dict) -> bool:
+        """Only reuse terminal inventory entries with change attribution inputs."""
+        repository = run.get("head_repository") or {}
+        return (run.get("status") == "completed" and bool(run.get("conclusion"))
+                and type(run.get("run_attempt")) is int and run["run_attempt"] > 0
+                and all(run.get(field) for field in ("event", "head_sha", "head_branch"))
+                and bool(repository.get("id") or repository.get("full_name"))
+                and isinstance(run.get("pull_requests"), list)
+                and isinstance(run.get("referenced_workflows"), list))
+
     def attempts(self, listed: dict) -> list:
         endpoint = f"{self.prefix}/actions/runs/{listed['id']}"
-        latest = self.get(endpoint, "attempts")
-        latest = latest if isinstance(latest, dict) else listed
+        # The listing replaces only the latest-run lookup. Fetch every attempt
+        # independently and recheck the bounded inventory after all jobs.
+        latest = listed
+        if not self.has_run_metadata(listed):
+            refreshed = self.get(endpoint, "attempts")
+            if isinstance(refreshed, dict):
+                latest = refreshed
         maximum = latest.get("run_attempt")
-        if not isinstance(maximum, int) or maximum < 1:
+        if type(maximum) is not int or maximum < 1:
             self.error("attempts", endpoint, "Missing positive run_attempt; attempt inventory is unknown.")
             return []
         results = []
@@ -424,8 +443,11 @@ class Collector:
             before = len(self.errors)
             attempt_url = f"{endpoint}/attempts/{number}"
             detail = self.get(attempt_url, "attempts")
-            if not isinstance(detail, dict) or detail.get("run_attempt") != number:
-                if detail is not None:
+            if (not isinstance(detail, dict) or type(detail.get("run_attempt")) is not int
+                    or detail["run_attempt"] != number or type(detail.get("id")) is not int
+                    or detail["id"] != listed["id"]
+                    or detail.get("head_sha") != sha or detail.get("event") != latest.get("event")):
+                if len(self.errors) == before:
                     self.error("attempts", attempt_url, "Attempt metadata does not match the requested attempt.")
                 detail = dict(latest, run_attempt=number, status=None, conclusion=None,
                               run_started_at=None, updated_at=None)
@@ -456,10 +478,6 @@ class Collector:
                                if "number" in p and p.get("head", {}).get("sha") == record.get("head_sha"))
             record["change_key"] = f"{record.get('event')}:{prs or record.get('head_branch')}:{record.get('head_sha')}"
             results.append(record)
-        # A concurrent rerun can otherwise create a silently missing attempt.
-        final = self.get(endpoint, "attempts")
-        if isinstance(final, dict) and final.get("run_attempt") != maximum:
-            self.error("attempts", endpoint, "Run attempt changed during collection; rerun the export.")
         return results
 
     def collect(self) -> dict:
@@ -478,12 +496,25 @@ class Collector:
                                                        path=run.get("path"), source="bounded_run_inventory")
                               for run in listed if run.get("workflow_id")}.values())
         attempts, seen = [], set()
+        collected_attempts = {}
         for run in listed:
             if run["id"] in seen:
                 self.error("runs", self.prefix + "/actions/runs", "Duplicate run across time partitions.")
                 continue
             seen.add(run["id"])
-            attempts.extend(self.attempts(run))
+            records = self.attempts(run)
+            attempts.extend(records)
+            if records:
+                collected_attempts[run["id"]] = records[-1]["run_attempt"]
+        # Recheck the bounded inventory after collecting jobs. Paging the same
+        # window verifies retry counters for many runs with one request.
+        final = self.runs(self.since, self.until)
+        final_attempts = {run["id"]: run["run_attempt"] for run in final
+                          if isinstance(run, dict) and type(run.get("id")) is int and run["id"] > 0
+                          and type(run.get("run_attempt")) is int and run["run_attempt"] > 0}
+        if len(final_attempts) != len(final) or final_attempts != collected_attempts:
+            self.error("attempts", self.prefix + "/actions/runs",
+                       "Run inventory or attempt changed during collection; rerun the export.")
         run_data_complete = not any(error["scope"] in ("runs", "attempts", "jobs")
                                     for error in self.errors)
         changes_complete = all(run["changes"]["complete"] for run in attempts

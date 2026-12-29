@@ -1,73 +1,95 @@
-import { useMemo, useState, type ChangeEvent, type ChangeEventHandler } from "react";
+import { useState, type ChangeEventHandler } from "react";
 import { CheckCircle2, GitBranch, LoaderCircle, Network, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { TechnicalDetails } from "@/components/ui/technical-details";
+import { formatEnumLabel } from "@/lib/display-labels";
+import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { createFundStructureSetupDraft, validateFundStructureSetupDraft, type FundStructureSetupDraft, type FundStructureSetupPreview, type FundStructureSetupResult } from "@/lib/api";
 
 const legalEntityTypes = ["Fund", "ManagementCompany", "GeneralPartner", "LimitedPartner", "Vehicle", "Custodian", "Broker", "Counterparty", "Other"] as const;
-const legalForms = ["LimitedPartnership", "LimitedLiabilityCompany", "SeriesLimitedLiabilityCompany", "SegregatedPortfolioCompany", "StatutoryTrust", "Corporation", "Trust", "Foundation", "Other"] as const;
-const lifecycleStatuses = ["Forming", "Active", "AmendmentPending", "Restructuring", "WindingDown", "Dissolved", "Merged"] as const;
-const lifecycleEventKinds = ["Formation", "Amendment", "Restructure", "SpvRollup", "BeneficialOwnershipChange", "LegalFormChange", "JurisdictionChange", "Other"] as const;
+const legalForms = ["Unspecified", "LimitedPartnership", "GeneralPartnership", "ExemptedCompany", "LimitedLiabilityCompany", "SeriesLimitedLiabilityCompany", "SegregatedPortfolioCompany", "StatutoryTrust", "Corporation", "Trust", "Foundation", "Other"] as const;
+const lifecycleStatuses = ["Draft", "Forming", "Active", "AmendmentPending", "Restructuring", "WindingDown", "Dissolved", "Merged"] as const;
+const lifecycleEventKinds = ["Formation", "Amendment", "Restructure", "SpvRollup", "BeneficialOwnershipChange", "LegalFormChange", "JurisdictionChange", "NameChange", "Dissolution", "Reactivation", "Other"] as const;
 
-interface DraftFields {
-  organizationCode: string;
-  organizationName: string;
-  businessCode: string;
-  businessName: string;
-  clientOrFundCode: string;
-  clientOrFundName: string;
-  legalEntityType: string;
-  legalForm: string;
-  lifecycleStatus: string;
-  legalEntityCode: string;
-  legalEntityName: string;
-  jurisdiction: string;
-  registrationNumber: string;
-  beneficialOwnerName: string;
-  beneficialOwnerPercent: string;
-  lifecycleEventKind: string;
-  lifecycleEventSummary: string;
-  vehicleCode: string;
-  vehicleName: string;
-  portfolioCode: string;
-  portfolioName: string;
-  accountCode: string;
-  accountDisplayName: string;
-  baseCurrency: string;
-  requestedBy: string;
+const groups = [
+  {
+    title: "Organization and fund",
+    fields: [
+      { key: "organizationCode", label: "Organization code" },
+      { key: "organizationName", label: "Organization name" },
+      { key: "baseCurrency", label: "Base currency", hint: "Three-letter ISO code" },
+      { key: "businessCode", label: "Business code" },
+      { key: "businessName", label: "Business name" },
+      { key: "businessKind", label: "Business kind", choices: ["FinancialAdvisor", "FundManager", "Hybrid"] },
+      { key: "clientOrFundCode", label: "Fund code" },
+      { key: "clientOrFundName", label: "Fund name" }
+    ]
+  },
+  {
+    title: "Legal entity",
+    fields: [
+      { key: "legalEntityCode", label: "Legal entity code" },
+      { key: "legalEntityName", label: "Legal entity name", hint: "Registered name" },
+      { key: "jurisdiction", label: "Jurisdiction", hint: "Place of registration" },
+      { key: "legalEntityType", label: "Entity type", choices: legalEntityTypes },
+      { key: "legalForm", label: "Legal form", choices: legalForms },
+      { key: "registrationNumber", label: "Registration number", hint: "As shown on registry documents", optional: true },
+      { key: "lifecycleStatus", label: "Lifecycle status", choices: lifecycleStatuses },
+      { key: "lifecycleEventKind", label: "Lifecycle event", choices: lifecycleEventKinds },
+      { key: "lifecycleEventSummary", label: "Lifecycle summary", optional: true },
+      { key: "beneficialOwnerName", label: "Beneficial owner", optional: true },
+      { key: "beneficialOwnerPercent", label: "Owner percent", hint: "0–100, leave blank if unknown", optional: true },
+      { key: "controlPerson", label: "Control person", choices: ["Yes", "No"], optional: true }
+    ]
+  },
+  {
+    title: "Vehicle and portfolio",
+    fields: [
+      { key: "vehicleCode", label: "Vehicle code" },
+      { key: "vehicleName", label: "Vehicle name" },
+      { key: "portfolioCode", label: "Portfolio code" },
+      { key: "portfolioName", label: "Portfolio name" }
+    ]
+  },
+  {
+    title: "Account",
+    fields: [
+      { key: "accountCode", label: "Account code" },
+      { key: "accountDisplayName", label: "Account name" },
+      { key: "accountType", label: "Account type", choices: ["Brokerage", "Custody", "Bank", "Margin", "PrimeBroker", "LedgerControl", "Other"] }
+    ]
+  }
+] as const;
+
+type DraftKey = (typeof groups)[number]["fields"][number]["key"];
+type DraftFields = Record<DraftKey, string>;
+type Field = { key: DraftKey; label: string; choices?: readonly string[]; hint?: string; optional?: boolean };
+const inputFields = groups.flatMap<Field>((group) => group.fields);
+const initialFields = Object.fromEntries(inputFields.map(({ key }) => [key, ""])) as DraftFields;
+
+function draftBlocker(fields: DraftFields): string | null {
+  const owner = fields.beneficialOwnerName.trim();
+  const percent = fields.beneficialOwnerPercent.trim();
+  if (!owner && (percent || fields.controlPerson)) return "Enter the beneficial owner or clear the ownership details.";
+  if (owner && !fields.controlPerson) return "Choose whether the beneficial owner is a control person.";
+  if (percent) {
+    if (!/^(?:\d+|\d*\.\d+)$/.test(percent) || Number(percent) > 100) {
+      return "Enter an owner percent from 0 to 100 or leave it blank if unknown.";
+    }
+    // The request sends a JSON number and the service stores a .NET decimal.
+    const fraction = percent.split(".")[1] ?? "";
+    if (!equalExactDecimals(percent.replace(/^\./, "0."), Number(percent)) || /[1-9]/.test(fraction.slice(28))) {
+      return "Owner percent cannot be saved at this precision.";
+    }
+  }
+  const missing = inputFields.find((field) => !field.optional && !fields[field.key].trim());
+  if (missing) return `${missing.label} is required.`;
+  if (!/^[a-z]{3}$/i.test(fields.baseCurrency.trim())) return "Enter a three-letter currency code.";
+  return null;
 }
-
-const initialFields: DraftFields = {
-  organizationCode: "ORG",
-  organizationName: "New Organization",
-  businessCode: "INV",
-  businessName: "Investment Management",
-  clientOrFundCode: "FUND",
-  clientOrFundName: "Flagship Fund",
-  legalEntityType: "Fund",
-  legalForm: "LimitedPartnership",
-  lifecycleStatus: "Active",
-  legalEntityCode: "LE",
-  legalEntityName: "Flagship LP",
-  jurisdiction: "US-DE",
-  registrationNumber: "DE-FUND-001",
-  beneficialOwnerName: "Flagship GP",
-  beneficialOwnerPercent: "100",
-  lifecycleEventKind: "Formation",
-  lifecycleEventSummary: "Initial formation and operating setup.",
-  vehicleCode: "VEH",
-  vehicleName: "Flagship Vehicle",
-  portfolioCode: "PORT",
-  portfolioName: "Core Portfolio",
-  accountCode: "ACCT",
-  accountDisplayName: "Primary brokerage handoff",
-  baseCurrency: "USD",
-  requestedBy: "browser-operator"
-};
 
 export function EntitySetupWizard() {
   const [fields, setFields] = useState(initialFields);
@@ -75,46 +97,44 @@ export function EntitySetupWizard() {
   const [result, setResult] = useState<FundStructureSetupResult | null>(null);
   const [status, setStatus] = useState("Validate the setup draft before review and create.");
   const [busy, setBusy] = useState(false);
-  const [validatedDraftSignature, setValidatedDraftSignature] = useState<string | null>(null);
-  const draft = useMemo(() => buildDraft(fields), [fields]);
-  const draftSignature = useMemo(() => JSON.stringify(draft), [draft]);
+  const [validated, setValidated] = useState<FundStructureSetupDraft | null>(null);
+  const blocker = draftBlocker(fields);
   const blockingCount = preview?.validationSummary.issues.filter((issue) => issue.isBlocking).length ?? 0;
-  const validationIsCurrent = preview?.validationSummary.isValid === true && validatedDraftSignature === draftSignature;
+  const blocked = preview && (!preview.validationSummary.isValid || blockingCount > 0);
   const createDisabledReason = busy
     ? "Validation or creation is in progress."
-    : !preview
-      ? "Validate the current draft before creating the entity graph."
-      : validatedDraftSignature !== draftSignature
-        ? "The draft changed after validation. Validate it again before creating records."
-        : !preview.validationSummary.isValid
+    : result
+      ? "These records have already been created."
+      : blocker || !preview || !validated
+        ? "Validate the current draft before creating records."
+        : blocked
           ? "Resolve blocking validation issues before creating records."
           : null;
 
-  const update = (key: keyof DraftFields) => (event: ChangeEvent<HTMLInputElement>) => {
-    setFields((current) => ({ ...current, [key]: event.target.value }));
+  const update = (key: DraftKey): ChangeEventHandler<HTMLInputElement | HTMLSelectElement> => (event) => {
+    const value = event.target.value;
+    setFields((current) => ({ ...current, [key]: value }));
     setPreview(null);
     setResult(null);
-    setValidatedDraftSignature(null);
-    setStatus("Draft changed. Validate it again before review and create.");
-  };
-  const updateSelect = (key: keyof DraftFields) => (event: ChangeEvent<HTMLSelectElement>) => {
-    setFields((current) => ({ ...current, [key]: event.target.value }));
-    setPreview(null);
-    setResult(null);
-    setValidatedDraftSignature(null);
-    setStatus("Draft changed. Validate it again before review and create.");
+    setValidated(null);
+    setStatus("Draft changed. Validate it again before creating records.");
   };
 
   async function validate() {
+    if (blocker || busy || result) return;
+    const draft = buildDraft(fields);
     setBusy(true);
     try {
       const response = await validateFundStructureSetupDraft(draft);
       setPreview(response);
-      setValidatedDraftSignature(response.validationSummary.isValid ? draftSignature : null);
-      setStatus(response.validationSummary.isValid ? "Draft is valid. Review the graph preview." : `Resolve ${response.validationSummary.issues.length} setup issue(s).`);
+      setValidated(draft);
+      const { isValid, issues } = response.validationSummary;
+      setStatus(isValid && !issues.some((issue) => issue.isBlocking)
+        ? "Draft is valid. Review the graph preview."
+        : "The draft did not pass validation. Review the setup before creating records.");
     } catch {
       setPreview(null);
-      setValidatedDraftSignature(null);
+      setValidated(null);
       setStatus("Validation could not be completed. No records can be created until the shared setup workflow responds.");
     } finally {
       setBusy(false);
@@ -122,20 +142,19 @@ export function EntitySetupWizard() {
   }
 
   async function create() {
-    if (!validationIsCurrent) {
-      setStatus("Validate the current draft before creating records.");
-      return;
-    }
+    if (!validated || createDisabledReason) return;
 
     setBusy(true);
     try {
-      const response = await createFundStructureSetupDraft(draft);
+      const response = await createFundStructureSetupDraft(validated);
       setResult(response);
       setPreview({ nodes: response.graph.nodes, ownershipLinks: [], validationSummary: response.validationSummary });
       setStatus(`Created ${response.businessLane.name} and ${response.investmentPortfolio.name}.`);
     } catch {
       setResult(null);
-      setStatus("Creation failed. The validated draft remains available for review and retry.");
+      setPreview(null);
+      setValidated(null);
+      setStatus("Creation could not be confirmed. Check existing records before validating this draft again.");
     } finally {
       setBusy(false);
     }
@@ -150,58 +169,49 @@ export function EntitySetupWizard() {
               <CardTitle id="entity-setup-title" className="flex items-center gap-2 text-base">
                 <Network className="h-4 w-4" aria-hidden="true" /> Entity setup wizard
               </CardTitle>
-              <CardDescription>Shared /api/fund-structure workflow for organization, lane, fund, entity, vehicle, portfolio, ownership, and account handoff setup.</CardDescription>
+              <CardDescription>Enter the details from your records. Review the fund structure before creating it.</CardDescription>
             </div>
-            <Badge variant={!preview ? "outline" : blockingCount > 0 ? "warning" : "success"}>
-              {!preview ? "Not validated" : `${blockingCount} blockers`}
+            <Badge variant={!preview ? "outline" : blocked ? "warning" : "success"}>
+              {!preview ? "Not validated" : blockingCount ? `${blockingCount} blocking issue(s)` : blocked ? "Validation failed" : "Validated"}
             </Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-4 p-4">
-          <fieldset className="space-y-3 rounded-sm border border-border/70 p-3">
-            <legend className="px-1 text-sm font-semibold text-foreground">Organization and fund</legend>
-            <div className="grid gap-3 md:grid-cols-3">
-              <Field label="Organization code" value={fields.organizationCode} onChange={update("organizationCode")} />
-              <Field label="Organization name" value={fields.organizationName} onChange={update("organizationName")} />
-              <Field label="Base currency" value={fields.baseCurrency} onChange={update("baseCurrency")} />
-              <Field label="Business code" value={fields.businessCode} onChange={update("businessCode")} />
-              <Field label="Business name" value={fields.businessName} onChange={update("businessName")} />
-              <Field label="Requested by" value={fields.requestedBy} onChange={update("requestedBy")} />
-              <Field label="Fund code" value={fields.clientOrFundCode} onChange={update("clientOrFundCode")} />
-              <Field label="Fund name" value={fields.clientOrFundName} onChange={update("clientOrFundName")} />
+          {groups.map((group) => (
+            <fieldset key={group.title} disabled={busy} className="space-y-3 rounded-sm border border-border/70 p-3">
+              <legend className="px-1 text-sm font-semibold text-foreground">{group.title}</legend>
+              <div className={group.fields.length === 4 ? "grid gap-3 md:grid-cols-2" : "grid gap-3 md:grid-cols-3"}>
+                {group.fields.map((field: Field) => {
+                  const required = !field.optional || (field.key === "controlPerson" && Boolean(fields.beneficialOwnerName.trim()));
+                  const props = { value: fields[field.key], required, onChange: update(field.key), "aria-label": field.label };
+                  return (
+                    <label key={field.key} className="space-y-1 text-sm text-muted-foreground">
+                      <span>{field.label}{!required && " (optional)"}</span>
+                      {field.choices ? (
+                        <Select {...props}>
+                          <option value="">Choose…</option>
+                          {field.choices.map((item) => <option key={item} value={item}>{formatEnumLabel(item)}</option>)}
+                        </Select>
+                      ) : (
+                        <Input {...props} placeholder={field.hint} />
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" onClick={validate} disabled={busy || Boolean(blocker) || Boolean(result)} disabledReason={blocker ?? undefined}>
+                {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ShieldAlert className="h-4 w-4" />} Validate draft
+              </Button>
+              <Button type="button" onClick={create} disabled={createDisabledReason !== null} disabledReason={createDisabledReason ?? undefined}>
+                {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Review and create
+              </Button>
             </div>
-          </fieldset>
-          <fieldset className="space-y-3 rounded-sm border border-border/70 p-3">
-            <legend className="px-1 text-sm font-semibold text-foreground">Legal entity</legend>
-            <div className="grid gap-3 md:grid-cols-3">
-              <Field label="Jurisdiction" value={fields.jurisdiction} onChange={update("jurisdiction")} />
-              <SelectField label="Entity type" value={fields.legalEntityType} values={legalEntityTypes} onChange={updateSelect("legalEntityType")} />
-              <SelectField label="Legal form" value={fields.legalForm} values={legalForms} onChange={updateSelect("legalForm")} />
-              <SelectField label="Lifecycle status" value={fields.lifecycleStatus} values={lifecycleStatuses} onChange={updateSelect("lifecycleStatus")} />
-              <Field label="Legal entity code" value={fields.legalEntityCode} onChange={update("legalEntityCode")} />
-              <Field label="Legal entity name" value={fields.legalEntityName} onChange={update("legalEntityName")} />
-              <Field label="Registration number" value={fields.registrationNumber} onChange={update("registrationNumber")} />
-              <Field label="Beneficial owner" value={fields.beneficialOwnerName} onChange={update("beneficialOwnerName")} />
-              <Field label="Owner percent" value={fields.beneficialOwnerPercent} onChange={update("beneficialOwnerPercent")} />
-            </div>
-          </fieldset>
-          <TechnicalDetails label="Advanced structure and handoff">
-            <div className="grid gap-3 md:grid-cols-3">
-              <SelectField label="Lifecycle event" value={fields.lifecycleEventKind} values={lifecycleEventKinds} onChange={updateSelect("lifecycleEventKind")} />
-              <Field label="Lifecycle summary" value={fields.lifecycleEventSummary} onChange={update("lifecycleEventSummary")} />
-              <Field label="Vehicle code" value={fields.vehicleCode} onChange={update("vehicleCode")} />
-              <Field label="Vehicle name" value={fields.vehicleName} onChange={update("vehicleName")} />
-              <Field label="Portfolio code" value={fields.portfolioCode} onChange={update("portfolioCode")} />
-              <Field label="Portfolio name" value={fields.portfolioName} onChange={update("portfolioName")} />
-              <Field label="Account handoff code" value={fields.accountCode} onChange={update("accountCode")} />
-              <Field label="Account handoff name" value={fields.accountDisplayName} onChange={update("accountDisplayName")} />
-            </div>
-          </TechnicalDetails>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="secondary" onClick={validate} disabled={busy}>{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ShieldAlert className="h-4 w-4" />} Validate draft</Button>
-            <Button type="button" onClick={create} disabled={createDisabledReason !== null} disabledReason={createDisabledReason ?? undefined}>{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Review and create</Button>
+            <p className="min-w-0 flex-[1_1_16rem] text-sm text-muted-foreground" role="status">{blocker ?? status}</p>
           </div>
-          <p className="text-sm text-muted-foreground" role="status">{status}</p>
         </CardContent>
       </Card>
 
@@ -217,7 +227,7 @@ export function EntitySetupWizard() {
                 <div className="font-medium">{issue.message}</div>
                 <div className="font-mono text-xs text-muted-foreground">{issue.fieldPath}</div>
               </div>
-            )) : <p className="text-sm text-muted-foreground">No validation issues loaded yet.</p>}
+            )) : <p className="text-sm text-muted-foreground">{!preview ? "Validate the draft to see issues." : blocked ? "No issue details were returned." : "No issues reported."}</p>}
           </CardContent>
         </Card>
 
@@ -229,13 +239,13 @@ export function EntitySetupWizard() {
           <CardContent className="space-y-3 p-4">
             {(preview?.nodes ?? []).map((node) => (
               <div key={node.nodeId} className="rounded-sm border border-border/70 p-2 text-sm">
-                <div className="font-medium">{node.kind}: {node.code}</div>
+                <div className="font-medium">{formatEnumLabel(node.kind)}: {node.code}</div>
                 <div className="text-muted-foreground">{node.name}</div>
               </div>
             ))}
             {(preview?.ownershipLinks ?? []).map((link, index) => (
               <div key={`${link.parent}-${link.child}-${index}`} className="font-mono text-xs text-muted-foreground">
-                {link.parent} → {link.child} ({link.relationshipType})
+                {formatEnumLabel(link.parent)} → {formatEnumLabel(link.child)} ({formatEnumLabel(link.relationshipType)})
               </div>
             ))}
             {result ? <div className="rounded-sm border border-success/50 bg-success/10 p-3 text-sm">Created graph with {result.graph.nodes.length} nodes and {result.graph.ownershipLinks.length} ownership links.</div> : null}
@@ -246,34 +256,19 @@ export function EntitySetupWizard() {
   );
 }
 
-function Field({ label, value, onChange }: { label: string; value: string; onChange: ChangeEventHandler<HTMLInputElement> }) {
-  return <label className="space-y-1 text-xs font-medium text-muted-foreground"><span>{label}</span><Input value={value} onChange={onChange} /></label>;
-}
-
-function SelectField<T extends readonly string[]>({ label, value, values, onChange }: { label: string; value: string; values: T; onChange: ChangeEventHandler<HTMLSelectElement> }) {
-  return (
-    <label className="space-y-1 text-xs font-medium text-muted-foreground">
-      <span>{label}</span>
-      <Select value={value} onChange={onChange}>
-        {values.map((item) => <option key={item} value={item}>{formatEnumLabel(item)}</option>)}
-      </Select>
-    </label>
-  );
-}
-
 function buildDraft(fields: DraftFields): FundStructureSetupDraft {
-  const beneficialOwnerPercent = Number.parseFloat(fields.beneficialOwnerPercent);
+  const percent = fields.beneficialOwnerPercent.trim();
   const beneficialOwners = fields.beneficialOwnerName.trim()
     ? [{
         ownerName: fields.beneficialOwnerName.trim(),
-        ownershipPercent: Number.isFinite(beneficialOwnerPercent) ? beneficialOwnerPercent : null,
-        isControlPerson: true
+        ownershipPercent: percent ? Number(percent) : null,
+        isControlPerson: fields.controlPerson === "Yes"
       }]
     : [];
 
   return {
     organization: { code: fields.organizationCode, name: fields.organizationName, baseCurrency: fields.baseCurrency },
-    businessLane: { businessKind: "FundManager", code: fields.businessCode, name: fields.businessName, baseCurrency: fields.baseCurrency },
+    businessLane: { businessKind: fields.businessKind, code: fields.businessCode, name: fields.businessName, baseCurrency: fields.baseCurrency },
     clientOrFund: { createClient: false, code: fields.clientOrFundCode, name: fields.clientOrFundName, baseCurrency: fields.baseCurrency, clientSegmentKind: "Unspecified" },
     legalEntity: {
       entityType: fields.legalEntityType,
@@ -283,19 +278,14 @@ function buildDraft(fields: DraftFields): FundStructureSetupDraft {
       name: fields.legalEntityName,
       jurisdiction: fields.jurisdiction,
       baseCurrency: fields.baseCurrency,
-      registrationNumber: fields.registrationNumber || null,
+      registrationNumber: fields.registrationNumber.trim() || null,
       beneficialOwners,
       initialLifecycleEventKind: fields.lifecycleEventKind,
-      initialLifecycleEventSummary: fields.lifecycleEventSummary || null
+      initialLifecycleEventSummary: fields.lifecycleEventSummary.trim() || null
     },
     vehicle: { code: fields.vehicleCode, name: fields.vehicleName, baseCurrency: fields.baseCurrency },
     investmentPortfolio: { code: fields.portfolioCode, name: fields.portfolioName, baseCurrency: fields.baseCurrency },
-    accountHandoff: { accountCode: fields.accountCode, displayName: fields.accountDisplayName, accountType: "Brokerage", baseCurrency: fields.baseCurrency },
-    initialOwnershipLinks: [],
-    requestedBy: fields.requestedBy
+    accountHandoff: { accountCode: fields.accountCode, displayName: fields.accountDisplayName, accountType: fields.accountType, baseCurrency: fields.baseCurrency },
+    initialOwnershipLinks: []
   };
-}
-
-function formatEnumLabel(value: string) {
-  return value.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
 }

@@ -1,4 +1,5 @@
 <Page x:Class="Meridian.Wpf.Views.FundStructureSetupPage"
+        FontFamily="{DynamicResource MeridianBodyFontFamily}"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       Title="Entity Setup">
@@ -24,7 +25,7 @@
             <TextBlock Text="Create the organization, business lane, client or fund, legal entity, vehicle, investment portfolio, ownership links, and account handoff through the shared setup orchestration service. On the desktop this lane persists to workstation-local storage, not the server."
                        TextWrapping="Wrap" Margin="0,6,0,18" />
 
-            <UniformGrid Columns="3" Margin="0,0,0,16">
+            <UniformGrid Columns="3" Margin="0,0,0,16" IsEnabled="{Binding CanEdit}">
                 <StackPanel Margin="0,0,12,12">
                     <TextBlock Text="Organization code" />
                     <TextBox Text="{Binding OrganizationCode, UpdateSourceTrigger=PropertyChanged}" />
@@ -36,18 +37,25 @@
                     <TextBox Text="{Binding BusinessCode, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBlock Text="Business name" Margin="0,8,0,0" />
                     <TextBox Text="{Binding BusinessName, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="Business kind" Margin="0,8,0,0" />
+                    <ComboBox ItemsSource="{Binding BusinessKindOptions}" SelectedItem="{Binding BusinessKind}"
+                              IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Business kind" />
                 </StackPanel>
                 <StackPanel Margin="0,0,0,12">
-                    <TextBlock Text="Base currency" />
+                    <TextBlock Text="Base currency (three-letter code)" />
                     <TextBox Text="{Binding BaseCurrency, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBlock Text="Requested by" Margin="0,8,0,0" />
                     <TextBox Text="{Binding RequestedBy, UpdateSourceTrigger=PropertyChanged}" />
                 </StackPanel>
             </UniformGrid>
 
-            <UniformGrid Columns="3" Margin="0,0,0,16">
+            <UniformGrid Columns="3" Margin="0,0,0,16" IsEnabled="{Binding CanEdit}">
                 <StackPanel Margin="0,0,12,12">
-                    <CheckBox Content="Create client instead of fund" IsChecked="{Binding CreateClient}" Margin="0,0,0,8" />
+                    <TextBlock Text="Record to create" />
+                    <ComboBox ItemsSource="{Binding RecordOptions}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                              SelectedValue="{Binding CreateClient}" IsSynchronizedWithCurrentItem="False"
+                              AutomationProperties.Name="Record to create" />
+                    <TextBlock Text="Client setup also creates an operating fund." TextWrapping="Wrap" Margin="0,4,0,8" />
                     <TextBlock Text="Client/fund code" />
                     <TextBox Text="{Binding ClientOrFundCode, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBlock Text="Client/fund name" Margin="0,8,0,0" />
@@ -56,10 +64,12 @@
                 <StackPanel Margin="0,0,12,12">
                     <TextBlock Text="Entity type" />
                     <ComboBox ItemsSource="{Binding LegalEntityTypeOptions}"
+                              IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Entity type"
                               SelectedItem="{Binding LegalEntityType}"
                               Margin="0,0,0,8" />
                     <TextBlock Text="Legal form" />
                     <ComboBox ItemsSource="{Binding LegalEntityFormOptions}"
+                              IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Legal form"
                               SelectedItem="{Binding LegalEntityForm}"
                               Margin="0,0,0,8" />
                     <TextBlock Text="Legal entity code" />
@@ -68,29 +78,35 @@
                     <TextBox Text="{Binding LegalEntityName, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBlock Text="Jurisdiction" Margin="0,8,0,0" />
                     <TextBox Text="{Binding Jurisdiction, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock Text="Registration number" Margin="0,8,0,0" />
+                    <TextBlock Text="Registration number (optional)" Margin="0,8,0,0" />
                     <TextBox Text="{Binding RegistrationNumber, UpdateSourceTrigger=PropertyChanged}" />
                 </StackPanel>
                 <StackPanel Margin="0,0,0,12">
                     <TextBlock Text="Lifecycle status" />
                     <ComboBox ItemsSource="{Binding LegalEntityLifecycleStatusOptions}"
+                              IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Lifecycle status"
                               SelectedItem="{Binding LegalEntityLifecycleStatus}"
                               Margin="0,0,0,8" />
                     <TextBlock Text="Lifecycle event" />
                     <ComboBox ItemsSource="{Binding InitialLifecycleEventKindOptions}"
+                              IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Lifecycle event"
                               SelectedItem="{Binding InitialLifecycleEventKind}"
                               Margin="0,0,0,8" />
-                    <TextBlock Text="Lifecycle summary" />
+                    <TextBlock Text="Lifecycle summary (optional)" />
                     <TextBox Text="{Binding InitialLifecycleEventSummary, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock Text="Beneficial owner" Margin="0,8,0,0" />
+                    <TextBlock Text="Beneficial owner (optional)" Margin="0,8,0,0" />
                     <TextBox Text="{Binding BeneficialOwnerName, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock Text="Owner percent" Margin="0,8,0,0" />
+                    <TextBlock Text="Owner percent (leave blank if unknown)" TextWrapping="Wrap" Margin="0,8,0,0" />
                     <TextBox Text="{Binding BeneficialOwnerPercent, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="Control person (required for a named owner)" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    <ComboBox ItemsSource="{Binding ControlPersonOptions}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                              SelectedValue="{Binding IsControlPerson}" IsSynchronizedWithCurrentItem="False"
+                              AutomationProperties.Name="Control person" />
                     <TextBlock Text="{Binding LegalEntityProfileSummary}" FontWeight="SemiBold" Margin="0,8,0,0" />
                 </StackPanel>
             </UniformGrid>
 
-            <UniformGrid Columns="3" Margin="0,0,0,16">
+            <UniformGrid Columns="3" Margin="0,0,0,16" IsEnabled="{Binding CanEdit}">
                 <StackPanel Margin="0,0,12,12">
                     <TextBlock Text="Vehicle code" />
                     <TextBox Text="{Binding VehicleCode, UpdateSourceTrigger=PropertyChanged}" />
@@ -108,9 +124,12 @@
                     <TextBox Text="{Binding AccountCode, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBlock Text="Account display name" Margin="0,8,0,0" />
                     <TextBox Text="{Binding AccountDisplayName, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock Text="Institution" Margin="0,8,0,0" />
+                    <TextBlock Text="Account type" Margin="0,8,0,0" />
+                    <ComboBox ItemsSource="{Binding AccountTypeOptions}" SelectedItem="{Binding AccountType}"
+                              IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Account type" />
+                    <TextBlock Text="Institution (optional)" Margin="0,8,0,0" />
                     <TextBox Text="{Binding Institution, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock Text="Ledger reference" Margin="0,8,0,0" />
+                    <TextBlock Text="Ledger reference (optional)" Margin="0,8,0,0" />
                     <TextBox Text="{Binding LedgerReference, UpdateSourceTrigger=PropertyChanged}" />
                 </StackPanel>
             </UniformGrid>

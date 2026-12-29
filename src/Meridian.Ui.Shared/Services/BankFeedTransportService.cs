@@ -1,12 +1,17 @@
 using System.Globalization;
-using System.Security.Cryptography;
+using Meridian.Application.Integrations;
 using System.Text;
 using Meridian.Contracts.Etl;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Plaid;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.Integrity;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
+using System.Text.Json;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -29,7 +34,8 @@ public sealed record BankFeedScheduleDefinition(
     DateOnly? StatementDate = null,
     string? Notes = null,
     bool IsBackfill = false,
-    string RequestedBy = "bank-feed-scheduler");
+    string RequestedBy = "bank-feed-scheduler",
+    string? TenantId = null, string? CompanyId = null, string? MappingProfileId = null, int? ProfileVersion = null);
 
 public sealed record BankFeedTransportRunResult(
     string ScheduleId,
@@ -63,20 +69,28 @@ public sealed record BankFeedTransportRunResult(
 /// <summary>
 /// Runs scheduled bank-feed transport and parses received statements into import batches.
 /// </summary>
-public sealed class BankFeedTransportService
+public sealed partial class BankFeedTransportService
 {
     private readonly IFundAccountService _fundAccountService;
     private readonly IReadOnlyList<IEtlSourceReader> _sourceReaders;
     private readonly IPlaidIngestionService? _plaidIngestionService;
+    private readonly StatementPublicationCoordinator? _statements;
+    private readonly StatementMappingProfileCatalog? _profiles;
+    private readonly IFundProfileTenancyRegistry? _tenancy;
 
     public BankFeedTransportService(
         IFundAccountService fundAccountService,
         IEnumerable<IEtlSourceReader> sourceReaders,
-        IPlaidIngestionService? plaidIngestionService = null)
+        IPlaidIngestionService? plaidIngestionService = null,
+        StatementPublicationCoordinator? statements = null, StatementMappingProfileCatalog? profiles = null,
+        IFundProfileTenancyRegistry? tenancy = null)
     {
         _fundAccountService = fundAccountService;
         _sourceReaders = sourceReaders.ToArray();
         _plaidIngestionService = plaidIngestionService;
+        _statements = statements;
+        _profiles = profiles;
+        _tenancy = tenancy;
     }
 
     public bool IsDue(BankFeedScheduleDefinition schedule, DateTimeOffset nowUtc)
@@ -147,7 +161,7 @@ public sealed class BankFeedTransportService
         }
 
         var account = await _fundAccountService.GetAccountAsync(accountId, ct).ConfigureAwait(false);
-        if (account is null)
+        if (account is null || account.AccountId != accountId)
         {
             return Failed(schedule, nowUtc, $"Bank account '{accountId:D}' was not found.");
         }
@@ -155,6 +169,21 @@ public sealed class BankFeedTransportService
         if (account.AccountType != AccountTypeDto.Bank)
         {
             return Failed(schedule, nowUtc, "File bank feed schedules can only target bank accounts.");
+        }
+
+        if (_statements is not null && (string.IsNullOrWhiteSpace(schedule.TenantId) ||
+            string.IsNullOrWhiteSpace(schedule.CompanyId) || !account.IsActive ||
+            account.OperationalStatus != AccountOperationalStatusDto.Active))
+            return Failed(schedule, nowUtc, "File schedules require an active account and its tenant and company.");
+
+        if (_statements is not null)
+        {
+            if (_tenancy is null || account.FundId is not { } fund || fund == Guid.Empty)
+                return Failed(schedule, nowUtc, "An authorized fund is required for scheduled bank files.");
+            var owner = await _tenancy.ResolveAsync(fund.ToString("D"), ct).ConfigureAwait(false);
+            if (owner is null || !owner.IsHeldBy(schedule.TenantId) ||
+                !string.Equals(owner.CompanyId, schedule.CompanyId, StringComparison.OrdinalIgnoreCase))
+                return Failed(schedule, nowUtc, "The schedule is outside the bank account's ownership scope.");
         }
 
         var reader = _sourceReaders.FirstOrDefault(candidate => candidate.Kind == schedule.Source.Kind);
@@ -176,12 +205,35 @@ public sealed class BankFeedTransportService
             try
             {
                 var staged = await reader.StageFileAsync(jobId, schedule.Source, file, ct).ConfigureAwait(false);
+                if (_statements is not null && new FileInfo(staged.StagedPath).Length > StatementIngressLimits.Default.MaxDocumentBytes)
+                    throw new InvalidDataException("This file exceeds the statement upload limit.");
                 var fileBytes = await File.ReadAllBytesAsync(staged.StagedPath, ct).ConfigureAwait(false);
                 var bankName = string.IsNullOrWhiteSpace(schedule.BankName)
                     ? account.BankDetails?.BankName ?? account.Institution ?? "Bank feed"
                     : schedule.BankName!.Trim();
-                var batchId = BankStatementCsvImportMapper.BuildBatchId(fileBytes, accountId, bankName, schedule.StatementDate);
-                var mapped = BankStatementCsvImportMapper.Parse(fileBytes, accountId, batchId, schedule.StatementDate);
+                BankStatementCsvImportMappingResult mapped;
+                if (_statements is null && schedule.MappingProfileId is null)
+                {
+                    var id = BankStatementCsvImportMapper.BuildBatchId(fileBytes, accountId, bankName, schedule.StatementDate);
+                    mapped = await BankStatementCsvImportMapper.PreferRetainedAsync(_fundAccountService, accountId,
+                        BankStatementCsvImportMapper.Parse(fileBytes, accountId, id, schedule.StatementDate),
+                        () => Task.FromResult(BankStatementCsvImportMapper.Parse(
+                            fileBytes, accountId, id, schedule.StatementDate, retainedReplay: true)), ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    if (_profiles is null || _statements is null)
+                        throw new InvalidOperationException("Scheduled bank mappings require the statement publication store.");
+                    var review = await BankStatementCsvImportMapper.ReviewAsync(_profiles, fileBytes, account, bankName,
+                        schedule.StatementDate, schedule.MappingProfileId, schedule.TenantId, schedule.CompanyId, ct).ConfigureAwait(false);
+                    mapped = await BankStatementCsvImportMapper.PreferRetainedAsync(_fundAccountService, accountId, review.Mapping,
+                        async () => (await BankStatementCsvImportMapper.ReviewAsync(_profiles, fileBytes, account, bankName,
+                            schedule.StatementDate, schedule.MappingProfileId, schedule.TenantId, schedule.CompanyId, ct,
+                            retainedReplay: true).ConfigureAwait(false)).Mapping, ct).ConfigureAwait(false);
+                    if (mapped.BankStatement is { } summary && (summary.DriftDetected ||
+                        summary.ProfileVersion != (schedule.ProfileVersion ?? 1)))
+                        throw new InvalidDataException("Review the statement columns and approved profile version before retrying.");
+                }
                 var errorIssues = mapped.Issues
                     .Where(static issue => string.Equals(issue.Severity, "Error", StringComparison.OrdinalIgnoreCase))
                     .ToArray();
@@ -201,20 +253,34 @@ public sealed class BankFeedTransportService
                 var notes = string.IsNullOrWhiteSpace(schedule.Notes)
                     ? retainedReference
                     : $"{schedule.Notes.Trim()} | {retainedReference}";
-                var batch = await _fundAccountService
-                    .IngestBankStatementAsync(
-                        new IngestBankStatementRequest(
-                            batchId,
-                            accountId,
-                            mapped.StatementDate!.Value,
-                            bankName,
-                            notes,
-                            mapped.Lines,
-                            schedule.RequestedBy,
-                            schedule.IsBackfill,
-                            mapped.StatementRevision),
-                        ct)
-                    .ConfigureAwait(false);
+                BankStatementBatchDto batch;
+                if (_statements is not null)
+                {
+                    var request = mapped.ToRequest(account, fileBytes, bankName, schedule.TenantId,
+                        schedule.CompanyId, schedule.RequestedBy, null);
+                    var delivery = await _statements.ImportFileAsync(account, request, mapped.Source!,
+                        schedule.TransportKind.ToString(), ct).ConfigureAwait(false);
+                    batch = delivery.Batch;
+                    await _profiles!.RecordAcceptedFingerprintAsync(mapped.BankStatement!.ProfileId, mapped.Fingerprint!,
+                        ct, mapped.BankStatement.ProfileDigest).ConfigureAwait(false);
+                }
+                else
+                {
+                    batch = await _fundAccountService
+                        .IngestBankStatementAsync(
+                            new IngestBankStatementRequest(
+                                mapped.Lines[0].BatchId,
+                                accountId,
+                                mapped.StatementDate!.Value,
+                                bankName,
+                                notes,
+                                mapped.Lines,
+                                schedule.RequestedBy,
+                                schedule.IsBackfill,
+                                mapped.StatementRevision),
+                            ct)
+                        .ConfigureAwait(false);
+                }
 
                 filesProcessed++;
                 linesImported += batch.LineCount;
@@ -222,7 +288,10 @@ public sealed class BankFeedTransportService
 
                 if (schedule.Source.DeleteAfterSuccess && schedule.Source.Kind == EtlSourceKind.Local && File.Exists(file.Path))
                 {
-                    File.Delete(file.Path);
+                    // A later file may already have replaced the staged one while this delivery ran.
+                    if (new FileInfo(file.Path).Length == fileBytes.Length &&
+                        Sha256Digest.Compute(await File.ReadAllBytesAsync(file.Path, ct).ConfigureAwait(false)) == Sha256Digest.Compute(fileBytes))
+                        File.Delete(file.Path);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -259,9 +328,15 @@ public sealed class BankFeedTransportService
             return Failed(schedule, nowUtc, "Plaid API bank feed schedules require a Plaid item id.");
         }
 
+        var command = new Guid(Sha256Digest.ComputeBytesUtf8(
+            $"scheduled:{schedule.ScheduleId}:{schedule.PlaidItemId.Trim()}:{schedule.LastRunAtUtc?.UtcTicks ?? nowUtc.UtcTicks}")[..16]);
         var result = await _plaidIngestionService
-            .SyncItemAsync(new PlaidSyncRequest(schedule.PlaidItemId.Trim(), RequestedBy: schedule.RequestedBy), ct)
-            .ConfigureAwait(false);
+            .SyncItemAsync(new PlaidSyncRequest(schedule.PlaidItemId.Trim(), SyncInvestments: false, SyncIdentity: false, RequestedBy: schedule.RequestedBy)
+            { CommandId = command }, ct).ConfigureAwait(false);
+        if (result.TransactionSync is { } sync && (sync.Status != FinancialSyncStatus.Completed || sync.ReceiptId is null))
+            return Failed(schedule, nowUtc, $"Financial synchronization {sync.RunId} is {sync.Status}.");
+        if (result.StreamOutcomes?.Any(pair => pair.Value != FinancialSyncStatus.Completed) == true)
+            return Failed(schedule, nowUtc, "One or more requested financial streams did not complete.");
 
         return new BankFeedTransportRunResult(
             schedule.ScheduleId,
@@ -300,6 +375,100 @@ public sealed class BankFeedTransportService
 
 internal static class BankStatementCsvImportMapper
 {
+    internal static async Task<(BankStatementUploadPreviewDto Preview, BankStatementCsvImportMappingResult Mapping)>
+        ReviewAsync(StatementMappingProfileCatalog catalog, byte[] fileBytes, AccountSummaryDto account, string bankName,
+        DateOnly? statementDate, string? profileId, string? tenantId, string? companyId, CancellationToken ct,
+        bool retainedReplay = false)
+    {
+        profileId = string.IsNullOrWhiteSpace(profileId) ? StatementBuiltInProfiles.BankCsvV1ProfileId : profileId.Trim();
+        var document = new StatementSourceDocument("statement.csv", fileBytes, profileId, account.AccountCode)
+        { BankStatementDate = statementDate, RetainedReplay = retainedReplay };
+        var parse = await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
+        var summary = parse.BankStatement;
+        var issues = parse.Issues.Select(i => new DataUploadValidationIssueDto(i.Severity, i.Field ?? i.Code, i.Message, i.RowNumber)).ToList();
+        if (summary is null && !parse.HasErrors)
+            issues.Add(new("Error", "mappingProfileId", "Select a bank CSV profile.", null));
+        if (summary?.Currency is { } currency && !string.Equals(currency, account.BaseCurrency, StringComparison.OrdinalIgnoreCase))
+            issues.Add(new("Error", "currency", "The statement currency differs from the bank account.", null));
+        foreach (var row in parse.Records)
+        {
+            if (!BankStatementLineDto.CanRetainAmount(row.CashAmount))
+                issues.Add(UnretainableAmount("amount", row.BankSource?.RowNumber));
+            if (row.BankSource?.RunningBalance is { } balance && !BankStatementLineDto.CanRetainAmount(balance))
+                issues.Add(UnretainableAmount("closing_balance", row.BankSource.RowNumber));
+        }
+        if (summary?.DriftDetected == true)
+            issues.Add(new("Warning", "headers", "The bank changed its columns. Review the mappings before importing.", null));
+        var previewId = summary is null || parse.Records.Count == 0 || issues.Any(i => i.Severity == "Error") ? null :
+            Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+            {
+                tenantId,
+                companyId,
+                account.AccountId,
+                StatementAccountScope.From(account, tenantId ?? "", companyId ?? "").AccountBindingDigest,
+                account.EntityId,
+                account.AccountCode,
+                account.BaseCurrency,
+                bankName,
+                statementDate,
+                statement = summary with { DriftDetected = false }
+            }));
+        var implicitDate = parse.Records.Select(r => r.BankSource?.StatementDate).FirstOrDefault(d => d.HasValue)
+            ?? parse.Records.Select(r => r.SettlementDate > r.TradeDate ? r.SettlementDate.Value : r.TradeDate).Cast<DateOnly?>().Max();
+        var batch = statementDate is { } declared && declared != implicitDate
+            ? BankStatementLineIdentity.Batch(account.AccountId, bankName, Sha256Digest.Compute(fileBytes), declared)
+            : BuildBatchId(fileBytes, account.AccountId, bankName);
+        var lines = summary is null ? [] : parse.Records.Select(row =>
+        {
+            var source = row.BankSource!;
+            var reference = source.Reference;
+            var lineId = BankStatementLineIdentity.Line(batch, source.RowNumber, row.TradeDate, row.SettlementDate ?? row.TradeDate,
+                row.CashAmount, row.Currency!, row.ActivityType, reference, row.Description ?? row.ActivityType);
+            return new BankStatementLineDto(lineId, batch, account.AccountId, row.TradeDate, row.SettlementDate ?? row.TradeDate,
+                row.CashAmount, row.Currency!, row.ActivityType, row.Description ?? row.ActivityType, reference, source.RunningBalance,
+                source.Sequence);
+        }).ToArray();
+        var sample = lines.Take(10).Select(line => line with
+        {
+            StatementAsOfDate = summary?.StatementDate,
+            StatementRevision = summary?.Revision
+        }).ToArray();
+        return (new(previewId, account.AccountId, summary, sample, issues),
+            new(lines, summary?.StatementDate, issues, summary?.Revision ?? 1)
+            { Source = parse, BankStatement = summary, Fingerprint = parse.Fingerprint });
+    }
+
+    /// <summary>
+    /// Returns <paramref name="current"/>, or the reading a file had when it was imported if current rules
+    /// refuse it and every line of that reading is already retained for the account. A re-delivery of a
+    /// retained <c>GBp</c> file then resolves to its batch. A new file is still refused.
+    /// </summary>
+    internal static async Task<BankStatementCsvImportMappingResult> PreferRetainedAsync(IFundAccountService accounts, Guid accountId,
+        BankStatementCsvImportMappingResult current, Func<Task<BankStatementCsvImportMappingResult>> readAsRetained, CancellationToken ct)
+    {
+        if (!HasErrors(current))
+            return current;
+        var replay = await readAsRetained().ConfigureAwait(false);
+        if (HasErrors(replay) || replay.Lines.Count == 0)
+            return current;
+        var retained = (await accounts.GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false))
+            .Select(static line => line.LineId).ToHashSet();
+        if (!replay.Lines.All(line => retained.Contains(line.LineId)))
+            return current;
+        return replay with
+        {
+            Issues = [.. replay.Issues, new DataUploadValidationIssueDto("Warning", "currency",
+                "This file was already imported, but it states a minor unit such as pence and its amounts were read as major units, so they may be 100 times too large. Correct the retained lines before relying on them.",
+                RowNumber: null)]
+        };
+
+        static bool HasErrors(BankStatementCsvImportMappingResult result) => result.Issues.Any(static issue =>
+            string.Equals(issue.Severity, "Error", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static DataUploadValidationIssueDto UnretainableAmount(string field, int? rowNumber)
+        => new("Error", field, "The value is too large or has more than six decimal places.", RowNumber: rowNumber);
+
     private static readonly string[] RequiredFields =
     [
         "transaction_date",
@@ -309,16 +478,8 @@ internal static class BankStatementCsvImportMapper
         "description"
     ];
 
-    public static Guid BuildBatchId(byte[] fileBytes, Guid accountId, string bankName)
-    {
-        // Deliberately NOT routed through Sha256Digest (which lowercases): the hash feeds the
-        // deterministic batch GUID, so changing its casing would change every derived batch ID
-        // and break duplicate detection against previously imported batches (#2691).
-        return BuildGuid(LegacyBatchKey(fileBytes, accountId, bankName));
-    }
-
-    private static string LegacyBatchKey(byte[] fileBytes, Guid accountId, string bankName) =>
-        $"bank-statement-batch|{accountId:N}|{bankName}|{Convert.ToHexString(SHA256.HashData(fileBytes))}";
+    public static Guid BuildBatchId(byte[] fileBytes, Guid accountId, string bankName) =>
+        BankStatementLineIdentity.Batch(accountId, bankName, Sha256Digest.Compute(fileBytes));
 
     /// <summary>
     /// Batch identity for an import whose statement date may be declared outside the file. A
@@ -328,12 +489,13 @@ internal static class BankStatementCsvImportMapper
     /// </summary>
     public static Guid BuildBatchId(byte[] fileBytes, Guid accountId, string bankName, DateOnly? declaredStatementDate)
     {
-        var legacyKey = LegacyBatchKey(fileBytes, accountId, bankName);
-        var legacy = BuildGuid(legacyKey);
+        var legacy = BuildBatchId(fileBytes, accountId, bankName);
         if (declaredStatementDate is not { } declared)
             return legacy;
-        var implied = Parse(fileBytes, accountId, legacy).StatementDate;
-        return implied == declared ? legacy : BuildGuid($"{legacyKey}|{declared:yyyyMMdd}");
+        // The earlier reading keeps rows stated in a minor unit, so a batch retained from one keeps its identity.
+        var implied = Parse(fileBytes, accountId, legacy, retainedReplay: true).StatementDate;
+        return implied == declared ? legacy :
+            BankStatementLineIdentity.Batch(accountId, bankName, Sha256Digest.Compute(fileBytes), declared);
     }
 
     /// <param name="declaredStatementDate">Statement as-of date from the upload form or schedule;
@@ -342,7 +504,8 @@ internal static class BankStatementCsvImportMapper
         byte[] fileBytes,
         Guid accountId,
         Guid batchId,
-        DateOnly? declaredStatementDate = null)
+        DateOnly? declaredStatementDate = null,
+        bool retainedReplay = false)
     {
         using var stream = new MemoryStream(fileBytes);
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
@@ -433,6 +596,12 @@ internal static class BankStatementCsvImportMapper
                 continue;
             }
 
+            if (!BankStatementLineDto.CanRetainAmount(amount))
+            {
+                issues.Add(UnretainableAmount("amount", lineNumber));
+                continue;
+            }
+
             decimal? closingBalance = null;
             var closingBalanceValue = ReadValue(headerIndex, values, "closing_balance");
             if (!string.IsNullOrWhiteSpace(closingBalanceValue))
@@ -440,6 +609,12 @@ internal static class BankStatementCsvImportMapper
                 if (!TryParseDecimal(closingBalanceValue, out var parsedClosingBalance))
                 {
                     issues.Add(new DataUploadValidationIssueDto("Error", "closing_balance", "Closing balance must be a decimal value.", RowNumber: lineNumber));
+                    continue;
+                }
+
+                if (!BankStatementLineDto.CanRetainAmount(parsedClosingBalance))
+                {
+                    issues.Add(UnretainableAmount("closing_balance", lineNumber));
                     continue;
                 }
 
@@ -489,12 +664,18 @@ internal static class BankStatementCsvImportMapper
                 issues.Add(new DataUploadValidationIssueDto("Error", "line_sequence", "Source line sequences must be unique within a statement.", RowNumber: lineNumber));
                 continue;
             }
+            var refusal = (string?)null;
+            var stated = retainedReplay ? currencyValue.Trim().ToUpperInvariant() : null;
+            if (!retainedReplay && !ProviderCurrencyCodes.TryNormalizeMajorUnit(currencyValue, out stated, out refusal))
+            {
+                issues.Add(new DataUploadValidationIssueDto("Error", "currency", refusal!, RowNumber: lineNumber));
+                continue;
+            }
             statementRevision = revision;
-            var currency = currencyValue.Trim().ToUpperInvariant();
+            var currency = stated!;
             acceptedSequences.Add(sequence);
             lines.Add(new BankStatementLineDto(
-                LineId: BuildGuid(
-                    $"bank-statement-line|{batchId:N}|{lineNumber.ToString(CultureInfo.InvariantCulture)}|{transactionDate:yyyyMMdd}|{valueDate:yyyyMMdd}|{amount.ToString(CultureInfo.InvariantCulture)}|{currency}|{transactionType}|{reference}|{description}"),
+                LineId: BankStatementLineIdentity.Line(batchId, lineNumber, transactionDate, valueDate, amount, currency, transactionType, reference, description),
                 BatchId: batchId,
                 AccountId: accountId,
                 TransactionDate: transactionDate,
@@ -610,17 +791,34 @@ internal static class BankStatementCsvImportMapper
             CultureInfo.InvariantCulture,
             out amount);
 
-    private static Guid BuildGuid(string value)
-    {
-        var hash = Sha256Digest.ComputeBytesUtf8(value);
-        var bytes = new byte[16];
-        Array.Copy(hash, bytes, bytes.Length);
-        return new Guid(bytes);
-    }
 }
 
 internal sealed record BankStatementCsvImportMappingResult(
     IReadOnlyList<BankStatementLineDto> Lines,
     DateOnly? StatementDate,
     IReadOnlyList<DataUploadValidationIssueDto> Issues,
-    int StatementRevision = 1);
+    int StatementRevision = 1)
+{
+    public StatementParseResult? Source { get; init; }
+    public StatementImportCommitRequest ToRequest(AccountSummaryDto account, byte[] bytes, string bankName,
+        string? tenant, string? company, string actor, string? reviewId)
+    {
+        if (Source is null || BankStatement is null || StatementDate is null || Lines.Count == 0)
+            throw new InvalidDataException("A complete mapped statement is required.");
+        var source = new StatementSourceDocument("statement.csv", bytes, BankStatement.ProfileId, account.AccountCode)
+        {
+            BankStatementDate = StatementDate,
+            ExpectedBankCurrency = account.BaseCurrency
+        };
+        return new(source, Source.ConnectorId, "custodian", bankName, account.AccountId.ToString("D"),
+            account.AccountCode, Lines.Min(line => line.TransactionDate), StatementDate.Value, null, actor)
+        {
+            TenantId = tenant,
+            CompanyId = company,
+            ReviewId = reviewId
+        };
+    }
+
+    public BankStatementPreviewDto? BankStatement { get; init; }
+    public StatementFormatFingerprint? Fingerprint { get; init; }
+}

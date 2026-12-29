@@ -368,7 +368,16 @@ public sealed record OrganizationStructureGraphDto(
     IReadOnlyList<FundStructureNodeDto> Nodes,
     IReadOnlyList<OwnershipLinkDto> OwnershipLinks,
     IReadOnlyList<FundStructureAssignmentDto> Assignments,
-    FundStructureSharedDataAccessDto? SharedDataAccess = null);
+    FundStructureSharedDataAccessDto? SharedDataAccess = null)
+{
+    /// <summary>
+    /// Accounts this read may see that belong to no organization, fund, entity or portfolio, and so
+    /// appear nowhere in <see cref="Accounts"/>. Empty for a filtered read. Kept out of the payload:
+    /// readers that need it state why each account is outside their view.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<AccountSummaryDto> UnlinkedAccounts { get; init; } = [];
+}
 
 public sealed record AdvisoryClientViewDto(
     ClientSummaryDto Client,

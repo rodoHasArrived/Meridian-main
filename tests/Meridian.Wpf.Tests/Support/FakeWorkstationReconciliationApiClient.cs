@@ -1,7 +1,8 @@
 using System.Net.Http;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
+using Meridian.Strategies.Services;
 using Meridian.Wpf.Services;
 
 namespace Meridian.Wpf.Tests.Support;
@@ -17,6 +18,72 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
     public VerifiedOperationOutcome? ResolveOutcome { get; set; }
     public ISet<string> UnavailableRunIds { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public Action? LatestRunDetailReadStarted { get; set; }
+
+    /// <summary>Every resolve or dismiss request the workstation sent, in order.</summary>
+    public List<ResolveReconciliationBreakRequest> ResolveRequests { get; } = [];
+
+    /// <summary>The governed case taxonomy served to the workstation; mirrors the server's codes by default.</summary>
+    public ReconciliationTaxonomySnapshot? CaseTaxonomy { get; set; } = DefaultCaseTaxonomy;
+
+    public static ReconciliationTaxonomySnapshot DefaultCaseTaxonomy { get; } = new(
+        Version: 1,
+        RootCauses:
+        [
+            new("BrokerCashTiming", "BrokerCashTiming", 1, true),
+            new("CustodianPositionLag", "CustodianPositionLag", 1, true),
+            new("LedgerClassification", "LedgerClassification", 1, true),
+            new("DismissedFalsePositive", "DismissedFalsePositive", 1, true)
+        ],
+        ResolutionCodes:
+        [
+            new("LedgerAdjusted", "LedgerAdjusted", 1, true, ["ledger-event:", "journal:"]),
+            new("EvidenceAccepted", "EvidenceAccepted", 1, true, ["report-pack:", "evidence:"]),
+            new("DismissedFalsePositive", "DismissedFalsePositive", 1, true),
+            new("LegacyResolved", "LegacyResolved", 1, true)
+        ]);
+
+    public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
+        => Task.FromResult(CaseTaxonomy);
+
+    /// <summary>Every governed casework command the workstation sent, with the route it targeted.</summary>
+    public List<(string RouteTemplate, ReconciliationCaseworkCommand Command)> CaseworkRequests { get; } = [];
+
+    /// <summary>Retained audit history served per break id; a missing id answers as not found.</summary>
+    public Dictionary<string, IReadOnlyList<ReconciliationBreakQueueAuditEvent>> AuditHistory { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+        string breakId,
+        string routeTemplate,
+        ReconciliationCaseworkCommand command,
+        CancellationToken ct = default)
+    {
+        if (!_breakQueueById.TryGetValue(breakId, out var item))
+        {
+            return Task.FromResult(new WorkstationReconciliationActionResult(false, "Break was not found.", null));
+        }
+
+        CaseworkRequests.Add((routeTemplate, command));
+        if (command.ExpectedVersion != item.Version)
+        {
+            return Task.FromResult(new WorkstationReconciliationActionResult(false, "Case version conflict.", item));
+        }
+
+        var updated = command.Action switch
+        {
+            ReconciliationCaseworkAction.Assign => item with { AssignedTo = command.Assignee },
+            ReconciliationCaseworkAction.Waive => item with { LifecycleState = ReconciliationCaseLifecycleState.Resolved, Status = ReconciliationBreakQueueStatus.Resolved, ResolvedBy = command.Actor },
+            ReconciliationCaseworkAction.Supersede => item with { LifecycleState = ReconciliationCaseLifecycleState.Superseded, Status = ReconciliationBreakQueueStatus.Dismissed, SupersedingBreakId = command.SupersedingBreakId },
+            ReconciliationCaseworkAction.SignOff => item with { LifecycleState = ReconciliationCaseLifecycleState.SignedOff, Status = ReconciliationBreakQueueStatus.SignedOff, SignedOffBy = command.Actor },
+            ReconciliationCaseworkAction.Reopen => item with { LifecycleState = ReconciliationCaseLifecycleState.Reopened, Status = ReconciliationBreakQueueStatus.Open },
+            _ => item
+        };
+        updated = updated with { Version = item.Version + 1, LastUpdatedAt = DateTimeOffset.UtcNow };
+        _breakQueueById[breakId] = updated;
+        return Task.FromResult(BuildSuccessfulActionResult(updated, null));
+    }
+
+    public Task<IReadOnlyList<ReconciliationBreakQueueAuditEvent>?> GetAuditHistoryAsync(string breakId, CancellationToken ct = default)
+        => Task.FromResult(AuditHistory.TryGetValue(breakId, out var history) ? history : null);
 
     public FakeWorkstationReconciliationApiClient(
         IEnumerable<ReconciliationBreakQueueItem>? breakQueueItems = null,
@@ -40,11 +107,32 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
         => Task.FromResult<ReconciliationCalibrationSummaryDto?>(
             _calibrationSummaryOverride ?? BuildCalibrationSummary(_breakQueueById.Values));
 
+    /// <summary>
+    /// When set, each returned case carries the permissions the real endpoint publishes for this
+    /// user, computed by the server's own <see cref="ReconciliationBreakQueueRepository.GetPermittedCommands"/>.
+    /// Off by default, like a host that predates the projection.
+    /// </summary>
+    public bool PublishPermittedCommands { get; set; }
+
+    public string PermittedCommandsActor { get; set; } = "ops-1";
+
+    public bool PermittedCommandsPrivileged { get; set; } = true;
+
     public Task<IReadOnlyList<ReconciliationBreakQueueItem>?> GetBreakQueueAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<ReconciliationBreakQueueItem>?>(
             _breakQueueById.Values
                 .OrderByDescending(item => item.DetectedAt)
+                .Select(WithPublishedPermissions)
                 .ToArray());
+
+    private ReconciliationBreakQueueItem WithPublishedPermissions(ReconciliationBreakQueueItem item)
+        => PublishPermittedCommands
+            ? item with
+            {
+                PermittedCommands = ReconciliationBreakQueueRepository.GetPermittedCommands(
+                    item, PermittedCommandsActor, canMutate: true, humanOperator: true, privileged: PermittedCommandsPrivileged)
+            }
+            : item;
 
     public Task<IReadOnlyList<StatementRunSummaryDto>> GetStatementRunsAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<StatementRunSummaryDto>>([]);
@@ -97,6 +185,7 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
 
         var updated = item with
         {
+            Version = item.Version + 1,
             Status = ReconciliationBreakQueueStatus.InReview,
             AssignedTo = request.AssignedTo,
             LastUpdatedAt = DateTimeOffset.UtcNow,
@@ -117,9 +206,19 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
             return Task.FromResult(new WorkstationReconciliationActionResult(false, "Break was not found.", null));
         }
 
+        ResolveRequests.Add(request);
+        if (request.ExpectedVersion.HasValue && request.ExpectedVersion != item.Version)
+        {
+            return Task.FromResult(new WorkstationReconciliationActionResult(
+                false, "Case version conflict. Review the latest case before confirming.", item));
+        }
+
         var updated = item with
         {
+            Version = item.Version + 1,
             Status = request.Status,
+            RootCauseCode = request.RootCauseCode,
+            ResolutionCode = request.ResolutionCode,
             LastUpdatedAt = DateTimeOffset.UtcNow,
             ResolvedBy = request.ResolvedBy,
             ResolvedAt = DateTimeOffset.UtcNow,

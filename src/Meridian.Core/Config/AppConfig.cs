@@ -30,7 +30,7 @@ namespace Meridian.Core.Config;
 /// <param name="Coordination">Multi-instance coordination configuration.</param>
 /// <param name="Canonicalization">Canonicalization configuration for condition codes and venue MICs.</param>
 /// <param name="Validation">Configuration for the F# validation pipeline stage.</param>
-/// <param name="OfflineFirstMode">When true, enables air-gapped offline-first mode: backfill requests are queued and deferred until connectivity is restored. Default is false.</param>
+/// <param name="OfflineFirstMode">Deprecated and ignored. Accepted when reading existing files; the configuration pipeline warns when it is true. The connectivity probe it depended on was never registered in any host, so backfill never paused for connectivity, and the probe was retired on 2026-12-14.</param>
 /// <param name="PluginsPath">Optional directory path for loading external data source plugins. When set, plugins are loaded and registered dynamically.</param>
 /// <param name="CoLocationProfile">When true, activates exchange colocation profile: low-latency GC settings and network tuning. Default is false.</param>
 /// <param name="ProviderConnections">Relationship-aware provider operations configuration (connections, bindings, policies).</param>
@@ -75,6 +75,14 @@ public sealed record AppConfig(
     TracingConfig? Tracing = null
 )
 {
+    /// <summary>Restart-required vendor quota and entitlement declarations; contains no credentials.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProviderQuotasConfig? ProviderQuotas { get; init; }
+
+    /// <summary>User-editable data-quality tolerances (cross-provider comparison); absent keeps built-in defaults.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DataQualityConfig? DataQuality { get; init; }
+
     /// <summary>
     /// Preserves top-level configuration sections this model does not declare (host-level
     /// sections such as <c>ApiHost</c>, <c>PaperTrading</c>, <c>Status</c>, and
@@ -98,9 +106,15 @@ public sealed record AppConfig(
 /// Per-call timeout, in seconds, for periodic sink flushes, preventing a hung sink from stalling
 /// the pipeline indefinitely.
 /// </param>
+/// <param name="CheckpointIntervalMilliseconds">
+/// How long stored events may wait before their data files and identities are flushed to disk together.
+/// Until then the write-ahead log, which is on disk before an event is stored, is the durable copy and
+/// startup recovery replays it. Default 1000; 0 flushes every batch.
+/// </param>
 public sealed record PipelineRuntimeConfig(
     int? FinalFlushTimeoutSeconds = null,
-    int? SinkFlushTimeoutSeconds = null
+    int? SinkFlushTimeoutSeconds = null,
+    int? CheckpointIntervalMilliseconds = null
 );
 
 /// <summary>
@@ -168,7 +182,18 @@ public sealed record StorageConfig(
     // Explicit list of storage sink plugin IDs to activate (e.g., ["jsonl", "parquet"]).
     // When non-empty, overrides EnableParquetSink and drives dynamic sink composition.
     // </summary>
-    List<string>? Sinks = null
+    List<string>? Sinks = null,
+
+    // <summary>
+    // Days to keep compressed copies of committed write-ahead log segments.
+    // Null or zero keeps them regardless of age. Copies with damaged records are never deleted.
+    // </summary>
+    int? WalArchiveRetentionDays = null,
+
+    // <summary>
+    // Cap in megabytes on those copies per workload. Null or zero sets no cap.
+    // </summary>
+    long? WalArchiveMaxMegabytes = null
 );
 
 /// <summary>

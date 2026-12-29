@@ -161,7 +161,7 @@ public static class OrderPriceLimbs
     /// <summary>
     /// Signed deviation of the order's price from the reference, oriented so that a positive
     /// value always means "aggressive" — a buy paying above the market, or a sell hitting below
-    /// it. Mirrors the F# policy's orientation so the reported number matches the one compared,
+    /// it. Uses the same F# calculation as the gate,
     /// including its saturation: a ratio whose scaling by 100 would exceed
     /// <see cref="decimal.MaxValue"/> is capped rather than thrown, so the evidence attached to a
     /// breach can never itself turn a structured rejection into an evaluation failure.
@@ -169,38 +169,6 @@ public static class OrderPriceLimbs
     public static decimal? AggressiveDeviationPercent(
         OrderSide side,
         decimal? orderPrice,
-        decimal? referencePrice)
-    {
-        if (orderPrice is not > 0m || referencePrice is not > 0m)
-        {
-            return null;
-        }
-
-        // Mirrors the F# helper exactly, including why the quotient is never formed when it
-        // could overflow: MaxValue over a 0.1 reference overflows the division itself, before
-        // any scaling. The comparison uses cap x reference, which is representable precisely
-        // when the reference is at most 100 (cap x 100 = MaxValue); above that the ratio cannot
-        // reach the cap, because the numerator is bounded by MaxValue.
-        const decimal hundred = 100m;
-        var cap = decimal.MaxValue / hundred;
-        var difference = orderPrice.Value - referencePrice.Value;
-
-        decimal signedDeviation;
-        if (referencePrice.Value > hundred)
-        {
-            signedDeviation = difference / referencePrice.Value * hundred;
-        }
-        else
-        {
-            var limit = cap * referencePrice.Value;
-            signedDeviation = difference switch
-            {
-                _ when difference > limit => decimal.MaxValue,
-                _ when difference < -limit => decimal.MinValue,
-                _ => difference / referencePrice.Value * hundred
-            };
-        }
-
-        return side is OrderSide.Buy ? signedDeviation : -signedDeviation;
-    }
+        decimal? referencePrice) =>
+        Meridian.FSharp.Interop.RiskInterop.AggressiveDeviationPercent(side, orderPrice, referencePrice);
 }

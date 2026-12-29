@@ -1,0 +1,43 @@
+{
+  "CertificateOfDeposit": {
+    "terms": {
+      "issuerName": "Example Bank", "issueDate": "2026-01-01", "maturity": "2027-01-01",
+      "principal": 10000, "couponRate": 5, "rateUnit": "Percent",
+      "paymentFrequency": "AtMaturity", "dayCount": "ACT/365"
+    },
+    "expectedStamp": 6, "firstInterest": 1000, "totalPrincipal": 10000
+  },
+  "Bond": {
+    "terms": {
+      "subclass": "Corporate", "issueDate": "2026-01-01", "maturity": "2027-01-01",
+      "par": 10000, "couponType": "Floating", "floatingIndex": "SOFR", "spreadBps": 100,
+      "paymentFrequency": "Quarterly", "dayCount": "30/360", "isCallable": false
+    },
+    "expectedStamp": 1, "firstInterest": 100, "totalPrincipal": 10000
+  },
+  "DirectLoan": {
+    "terms": {
+      "borrower": "Example Borrower", "maturity": "2027-01-01",
+      "currentCouponRate": 6, "rateUnit": "Percent", "principalSchedule": [], "covenants": []
+    },
+    "expectedStamp": 3, "firstInterest": 6, "totalPrincipal": 100
+  },
+  "Swap": {
+    "terms": {
+      "effectiveDate": "2026-01-01", "maturityDate": "2027-01-01", "rateUnit": "Fraction",
+      "legs": [
+        {
+          "legId": "receive-fixed", "legType": "Fixed", "direction": "Receive", "fixedRate": 0.05,
+          "currency": "USD", "notional": 10000, "paymentFrequency": "Quarterly",
+          "dayCount": "30/360", "exchangesPrincipal": false
+        },
+        {
+          "legId": "pay-floating", "legType": "Floating", "direction": "Pay", "index": "SOFR", "spreadBps": 100,
+          "currency": "USD", "notional": 10000, "paymentFrequency": "Quarterly",
+          "dayCount": "30/360", "exchangesPrincipal": false
+        }
+      ]
+    },
+    "expectedStamp": 4, "firstInterest": 25, "totalPrincipal": 0
+  }
+}

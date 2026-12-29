@@ -1,4 +1,6 @@
 using Meridian.Identity.Auth;
+using Meridian.Application.Integrations;
+using Meridian.Contracts.Integrations;
 using Meridian.Application.Composition;
 using System.Globalization;
 using System.Text;
@@ -13,6 +15,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Meridian.Contracts.Integrity;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -24,6 +27,7 @@ public static partial class WorkstationEndpoints
 
     private static void MapDataUploadEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        MapStatementPublicationEndpoints(group, jsonOptions);
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationDataUploadTemplates), () =>
         {
             return Results.Json(BuildDataUploadTemplateCatalog(), jsonOptions);
@@ -226,8 +230,50 @@ public static partial class WorkstationEndpoints
                 fileBytes = buffer.ToArray();
             }
 
-            var batchId = BankStatementCsvImportMapper.BuildBatchId(fileBytes, accountId, bankName, statementDate);
-            var parsed = BankStatementCsvImportMapper.Parse(fileBytes, accountId, batchId, statementDate);
+            var profileId = form["mappingProfileId"].FirstOrDefault();
+            var previewId = form["previewId"].FirstOrDefault();
+            var previewOnly = form.ContainsKey("previewOnly");
+            if (previewOnly && (form["previewOnly"].Count != 1 ||
+                !bool.TryParse(form["previewOnly"].FirstOrDefault(), out previewOnly)))
+                return MissingDataUploadPayload("previewOnly", "Choose true to preview or false to import reviewed rows.");
+
+            BankStatementCsvImportMappingResult parsed;
+            Guid batchId;
+            StatementMappingProfileCatalog? bankCatalog = null;
+            var requestedReview = form.ContainsKey("previewOnly") || profileId is not null || previewId is not null;
+            var publisher = context.RequestServices.GetService<StatementPublicationCoordinator>();
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (requestedReview || publisher is not null)
+            {
+                bankCatalog = context.RequestServices.GetService<StatementMappingProfileCatalog>();
+                if (bankCatalog is null)
+                    return ReconciliationWorkstationEndpoints.StatementConnectorsNotRegistered();
+                if (account.AccountId != accountId ||
+                    !await MayPublishStatementAsync(context, owner, account, bankName).ConfigureAwait(false))
+                    return EndpointHelpers.Forbidden();
+                var review = await BankStatementCsvImportMapper.ReviewAsync(bankCatalog, fileBytes, account, bankName,
+                    statementDate, profileId, owner.TenantId, owner.CompanyId, context.RequestAborted).ConfigureAwait(false);
+                if (previewOnly)
+                    return Results.Json(review.Preview, jsonOptions);
+                var mapping = await BankStatementCsvImportMapper.PreferRetainedAsync(fundAccountService, accountId, review.Mapping,
+                    async () => (review = await BankStatementCsvImportMapper.ReviewAsync(bankCatalog, fileBytes, account, bankName,
+                        statementDate, profileId, owner.TenantId, owner.CompanyId, context.RequestAborted,
+                        retainedReplay: true).ConfigureAwait(false)).Mapping, context.RequestAborted).ConfigureAwait(false);
+                if (requestedReview && (string.IsNullOrWhiteSpace(previewId) || previewId != review.Preview.PreviewId) ||
+                    !requestedReview && review.Preview.Summary?.DriftDetected == true)
+                    return Results.Problem("Preview the current bank file, mapping and account before importing.", statusCode: 409);
+                parsed = mapping;
+                batchId = parsed.Lines.FirstOrDefault()?.BatchId ?? Guid.Empty;
+            }
+            else
+            {
+                batchId = BankStatementCsvImportMapper.BuildBatchId(fileBytes, accountId, bankName, statementDate);
+                var id = batchId;
+                parsed = await BankStatementCsvImportMapper.PreferRetainedAsync(fundAccountService, accountId,
+                    BankStatementCsvImportMapper.Parse(fileBytes, accountId, id, statementDate),
+                    () => Task.FromResult(BankStatementCsvImportMapper.Parse(
+                        fileBytes, accountId, id, statementDate, retainedReplay: true)), context.RequestAborted).ConfigureAwait(false);
+            }
             if (parsed.Issues.Any(static issue => string.Equals(issue.Severity, "Error", StringComparison.OrdinalIgnoreCase)))
             {
                 return DataUploadValidationProblem(parsed.Issues);
@@ -252,21 +298,51 @@ public static partial class WorkstationEndpoints
             var effectiveStatementDate = parsed.StatementDate!.Value;
             var notes = form["notes"].FirstOrDefault();
             var isBackfill = bool.TryParse(form["isBackfill"].FirstOrDefault(), out var parsedBackfill) && parsedBackfill;
-            var batch = await fundAccountService
-                .IngestBankStatementAsync(
-                    new IngestBankStatementRequest(
-                        batchId,
-                        accountId,
-                        effectiveStatementDate,
-                        bankName,
-                        BuildBankStatementImportNotes(notes, relativePath),
-                        parsed.Lines,
-                        currentUser,
-                        isBackfill,
-                        parsed.StatementRevision),
-                    context.RequestAborted)
-                .ConfigureAwait(false);
+            BankStatementBatchDto batch;
+            StatementPublicationRun? publication = null;
+            if (publisher is not null)
+            {
+                try
+                {
+                    var input = parsed.ToRequest(account, fileBytes, bankName, owner.TenantId, owner.CompanyId, currentUser, previewId);
+                    (batch, publication) = await publisher.ImportFileAsync(account, input, parsed.Source!, "Upload",
+                        context.RequestAborted).ConfigureAwait(false);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    return EndpointHelpers.Forbidden();
+                }
+                catch (InvalidDataException)
+                {
+                    return MissingDataUploadPayload("file", "Statement controls failed. Correct the file and preview it again.");
+                }
+                catch (InvalidOperationException)
+                {
+                    return Results.Problem("Publication could not complete. Check the bank account's import history before retrying.",
+                        statusCode: 409);
+                }
+            }
+            else
+            {
+                batch = await fundAccountService
+                    .IngestBankStatementAsync(
+                        new IngestBankStatementRequest(
+                            batchId,
+                            accountId,
+                            effectiveStatementDate,
+                            bankName,
+                            BuildBankStatementImportNotes(notes, relativePath),
+                            parsed.Lines,
+                            currentUser,
+                            isBackfill,
+                            parsed.StatementRevision),
+                        context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
 
+            if (bankCatalog is not null && parsed.BankStatement is { } summary && parsed.Fingerprint is { } fingerprint)
+                await bankCatalog.RecordAcceptedFingerprintAsync(summary.ProfileId, fingerprint, context.RequestAborted,
+                    summary.ProfileDigest).ConfigureAwait(false);
             var response = new BankStatementImportResultDto(
                 UploadId: uploadId,
                 BatchId: batch.BatchId,
@@ -282,7 +358,10 @@ public static partial class WorkstationEndpoints
                 LineCount: batch.LineCount,
                 Issues: parsed.Issues,
                 Status: "Imported",
-                NextAction: "Use the retained bank evidence in reconciliation; Meridian-owned ledger posting still requires approval.");
+                NextAction: "Use the retained bank evidence in reconciliation; Meridian-owned ledger posting still requires approval.")
+            {
+                StatementPublication = publication
+            };
 
             return Results.Json(response, jsonOptions);
         })
@@ -435,11 +514,11 @@ public static partial class WorkstationEndpoints
                     TargetWorkflow: "Preview -> Validate -> Import Evidence -> Apply Accepted Rows",
                     FileName: "meridian-servicer-remittance-statement-template.csv",
                     ContentType: "text/csv",
-                    HeaderLine: "rowId,kind,loanId,securitySymbol,servicerLoanNumber,borrowerReference,fundAccountId,cashAccountId,statementDate,effectiveDate,settlementDate,grossAmount,principalAmount,interestAmount,feeAmount,penaltyAmount,currency,externalRef,applyMode",
+                    HeaderLine: "rowId,kind,loanId,securitySymbol,servicerLoanNumber,borrowerReference,fundAccountId,cashAccountId,statementDate,effectiveDate,settlementDate,grossAmount,principalAmount,interestAmount,feeAmount,penaltyAmount,currency,externalRef,applyMode,securityId,sourceEventId,sourceRevision,correctsSourceEventId",
                     Fields:
                     [
-                        RequiredUploadField("rowId", "Row ID", "REM-1", "Stable row identifier from the servicer remittance statement."),
-                        OptionalUploadField("kind", "Kind", "Remittance", "Position, Remittance, or Mixed; defaults to the selected import kind."),
+                        RequiredUploadField("rowId", "Row ID", "REM-1", "Unique row locator within this statement."),
+                        OptionalUploadField("kind", "Kind", "Remittance", "Remittance only. Upload position balances separately."),
                         OptionalUploadField("loanId", "Loan ID", "85d3d906-5a20-4d40-90dd-7ad8b7b33190", "Direct Lending loan id when known."),
                         OptionalUploadField("securitySymbol", "Security symbol", "DL-ACME-2028", "Security Master symbol for the direct loan instrument."),
                         OptionalUploadField("servicerLoanNumber", "Servicer loan number", "SLN-10001", "Loan number assigned by the servicer."),
@@ -454,17 +533,23 @@ public static partial class WorkstationEndpoints
                         OptionalUploadField("interestAmount", "Interest amount", "3200.00", "Interest component."),
                         OptionalUploadField("feeAmount", "Fee amount", "300.00", "Fee component."),
                         OptionalUploadField("penaltyAmount", "Penalty amount", "0.00", "Penalty component."),
-                        OptionalUploadField("currency", "Currency", "USD", "Payment currency; mismatches are hard validation issues."),
+                        RequiredUploadField("currency", "Currency", "USD", "Payment currency must match the loan."),
                         OptionalUploadField("externalRef", "External reference", "remit-202606-001", "Servicer payment or retained source reference."),
-                        OptionalUploadField("applyMode", "Apply mode", "ApplyMixedPayment", "ApplyMixedPayment, ApplyPrincipalPayment, AssessFee, ChargePenalty, or CreateCashOnly.")
+                        OptionalUploadField("applyMode", "Apply mode", "ApplyMixedPayment", "ApplyMixedPayment, ApplyPrincipalPayment, AssessFee, or ChargePenalty."),
+                        OptionalUploadField("securityId", "Security ID", "", "All supplied identifiers must resolve to one facility."),
+                        OptionalUploadField("sourceEventId", "Source event ID", "PAY-202606-001", "Use the servicer's stable event ID, preserving case and leading zeros."),
+                        OptionalUploadField("sourceRevision", "Source revision", "1", "Revision supplied by the servicer."),
+                        OptionalUploadField("correctsSourceEventId", "Corrected event ID", "", "When assigning a new event ID to a correction, give the prior event ID.")
                     ],
                     SampleRows:
                     [
-                        "REM-1,Remittance,,DL-ACME-2028,SLN-10001,Acme Borrower LLC,FUND-A-DL,FUND-A-CASH,2026-06-30,2026-06-28,2026-06-30,12500.00,9000.00,3200.00,300.00,0.00,USD,remit-202606-001,ApplyMixedPayment"
+                        "REM-1,Remittance,,DL-ACME-2028,SLN-10001,Acme Borrower LLC,FUND-A-DL,FUND-A-CASH,2026-06-30,2026-06-28,2026-06-30,12500.00,9000.00,3200.00,300.00,0.00,USD,remit-202606-001,ApplyMixedPayment,,PAY-202606-001,1,"
                     ],
                     ValidationNotes:
                     [
-                        "Remittance rows are never applied automatically; operators must import evidence and then apply selected accepted rows.",
+                        "Select the authorized servicer and collection account using sourceBindingId and sourceAccountId on the request.",
+                        "Missing or unverified event IDs require independent evidence and review. A row ID or external reference alone cannot identify a payment.",
+                        "Import evidence first, then apply selected accepted rows.",
                         "Split principal, interest, fee, and penalty amounts so Direct Lending commands receive explicit allocations."
                     ]),
                 new DataUploadTemplateDto(
@@ -608,7 +693,7 @@ public static partial class WorkstationEndpoints
             ],
             "servicer-remittance-statement" =>
             [
-                "Map rowId, statementDate, effectiveDate, grossAmount, and currency before applying rows.",
+                "Map rowId, statementDate, effectiveDate, grossAmount, currency and the original sourceEventId when available.",
                 "Split principal, interest, fee, and penalty amounts before command review.",
                 "Use applyMode only after the previewed allocation is accepted."
             ],
@@ -752,7 +837,7 @@ public static partial class WorkstationEndpoints
         return values;
     }
 
-    private static bool HasAcceptedDataUploadExtension(string fileName, IReadOnlyList<string> acceptedFileExtensions)
+    internal static bool HasAcceptedDataUploadExtension(string fileName, IReadOnlyList<string> acceptedFileExtensions)
     {
         var extension = Path.GetExtension(fileName);
         return acceptedFileExtensions.Any(candidate =>
@@ -798,12 +883,12 @@ public static partial class WorkstationEndpoints
             "data-uploads");
     }
 
-    private static string FormatBytes(long bytes)
+    internal static string FormatBytes(long bytes)
         => bytes < 1024 * 1024
             ? $"{bytes / 1024} KB"
             : $"{bytes / (1024 * 1024)} MB";
 
-    private static IResult MissingDataUploadPayload(string field, string message)
+    internal static IResult MissingDataUploadPayload(string field, string message)
         => Results.ValidationProblem(new Dictionary<string, string[]>
         {
             [field] = [message]
@@ -821,7 +906,7 @@ public static partial class WorkstationEndpoints
                     .ToArray(),
                 StringComparer.OrdinalIgnoreCase));
 
-    private static bool TryParseDataUploadDate(string value, out DateOnly date)
+    internal static bool TryParseDataUploadDate(string value, out DateOnly date)
         => DateOnly.TryParseExact(
                 value.Trim(),
                 "yyyy-MM-dd",

@@ -1,0 +1,134 @@
+{
+  "run": {
+    "runId": "327a171844164d3596b49d15c705e94a",
+    "executedAtUtc": "2026-12-11T00:56:48.2747343+00:00",
+    "executedBy": "synthetic",
+    "modelId": "meridian-linear-account-stress",
+    "modelVersion": "1",
+    "retained": true,
+    "note": null,
+    "baselines": [
+      {
+        "providerId": "ib-flex",
+        "accountId": "U1",
+        "currency": "USD",
+        "asOf": "1970-01-01T00:00:00+00:00",
+        "evidencePath": null,
+        "marginRegime": "RegulationT",
+        "reportedEquity": 20000,
+        "reportedCash": 18000,
+        "providerMarginLoan": null,
+        "providerMaintenanceMargin": null,
+        "providerExcessLiquidity": null,
+        "positions": [
+          {
+            "symbol": "AAPL  250117C00150000",
+            "quantity": 1,
+            "marketValue": 2000,
+            "currency": "EUR",
+            "treatment": "OptionNotModeled"
+          }
+        ],
+        "fingerprint": "81e2aec5ab4e2a8063e0314228ac6d152026778bdbfd8115d2fc5052fe4082ec"
+      }
+    ],
+    "scenarios": [
+      {
+        "scenario": {
+          "name": "Rally",
+          "equityPriceChangePercent": 20,
+          "symbolShocks": [],
+          "longMaintenanceRatePercent": null,
+          "shortMaintenanceRatePercent": null,
+          "baseFinancingRatePercent": null,
+          "stressedFinancingRatePercent": null,
+          "horizonDays": 30,
+          "dayCountBasis": 360
+        },
+        "accounts": [
+          {
+            "providerId": "ib-flex",
+            "accountId": "U1",
+            "currency": "USD",
+            "coverage": "Partial",
+            "baselineEquity": 20000,
+            "stressedEquity": 20000,
+            "equityChange": 0,
+            "equityChangePercent": 0,
+            "baselineGrossLeverage": 0.1,
+            "stressedGrossLeverage": 0.1,
+            "baselineModeledMaintenance": 500.00,
+            "stressedModeledMaintenance": 500.00,
+            "baselineModeledHeadroom": 19500.00,
+            "stressedModeledHeadroom": 19500.00,
+            "modeledBreach": false,
+            "marginLoan": null,
+            "horizonFinancingCostAtBaseRate": null,
+            "horizonFinancingCostAtStressedRate": null,
+            "incrementalFinancingCost": null,
+            "stressedHeadroomAfterFinancing": null,
+            "reverseStressStatus": "NoLinearExposure",
+            "uniformPriceChangeToZeroHeadroomPercent": null,
+            "maximumFinancingRatePercentBeforeZeroHeadroom": null,
+            "notModeledMarketValue": 2000,
+            "notModeledPositionCount": 1,
+            "positions": [
+              {
+                "symbol": "AAPL  250117C00150000",
+                "treatment": "OptionNotModeled",
+                "baselineMarketValue": 2000,
+                "priceChangePercent": null,
+                "stressedMarketValue": null,
+                "valueChange": null,
+                "stressedModeledMaintenance": 500.00
+              }
+            ],
+            "warnings": [
+              "1 option position(s) worth 2000.00 USD are not revalued and stay at their reported value."
+            ]
+          }
+        ],
+        "currencyTotals": [
+          {
+            "currency": "USD",
+            "accountCount": 1,
+            "completeCoverageAccountCount": 0,
+            "baselineEquity": 20000,
+            "stressedEquity": 20000,
+            "equityChange": 0,
+            "modeledBreachCount": 0,
+            "headroomUnavailableCount": 0
+          }
+        ]
+      }
+    ],
+    "methodology": [
+      "Baseline: the most recent retained provider account snapshot and position rows for each account. Reported equity is the starting point; nothing is recomputed from trades.",
+      "Price shock: each linear position\u0027s market value is multiplied by (1 \u002B change). A symbol override replaces the uniform change for that symbol. Shorts gain when prices fall.",
+      "Stressed equity = reported equity \u002B sum of linear value changes. Cash, the margin loan and positions the model does not revalue stay at their reported values.",
+      "Modeled maintenance = sum of |market value| x rate. Default rates: Reg T 25% long and 130% short; portfolio margin 12%; cash accounts 0%. Scenario overrides replace them.",
+      "Modeled headroom = equity - modeled maintenance. A breach means modeled headroom below zero.",
+      "Financing: margin loan x annual simple rate x horizon days / day-count basis, at the base and the stressed rate. Loan principal is held constant and prices stay at the stressed level for the horizon.",
+      "Reverse stress: the uniform price change m with H0 \u002B m(S - A) = 0, where S is the net and A the rate-weighted absolute linear market value. Exact within this linear model; per-symbol overrides do not apply to it.",
+      "Maximum financing rate: the annual rate at which stressed headroom less horizon financing reaches zero.",
+      "Totals are formed only within one reporting currency."
+    ],
+    "limitations": [
+      "Hypothetical analysis. Results are not balances, not broker requirements and not predictions of broker action.",
+      "Options are not revalued (no delta, gamma or vega); they are held at their reported value and listed as not modeled.",
+      "Positions reported in a currency other than the account\u0027s are held at their reported value; no FX rate is assumed, so the account\u0027s modeled maintenance, headroom and leverage are unavailable. A position row with no currency is taken to be in the account\u0027s currency.",
+      "A position with quantity but no reported market value is unvalued: its value is unknown, modeled maintenance and headroom are unavailable for that account.",
+      "Asset class is not retained on statement position rows; futures and other contracts with multipliers are treated as linear at their reported value.",
+      "Broker house requirements, concentration add-ons and borrow availability under stress are not modeled.",
+      "Financing uses simple interest on a constant loan; fees, compounding and changes in borrowing capacity are excluded."
+    ],
+    "authorityNote": "Hypothetical results from a simplified Meridian model. They are not balances, not broker margin requirements and not forecasts, and nothing here places orders, moves cash or collateral, or changes borrowing."
+  },
+  "owners": [
+    {
+      "fundAccountId": null,
+      "providerId": "ib-flex",
+      "accountId": "U1"
+    }
+  ]
+}

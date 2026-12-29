@@ -2,15 +2,33 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
 
 namespace Meridian.Instruments.AssetOperations;
 
 /// <summary>Source-backed account cash reconciliation using the existing shared cash ladder.</summary>
-public static class AccountCashForecastEngine
+public static partial class AccountCashForecastEngine
 {
     public const string EngineVersion = "account-cash-forecast-v1";
 
     public static AccountCashForecastSnapshotDto Build(AccountCashForecastRequestDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.CalculationVersion is null or EngineVersion
+            && (request.NativeOpeningBalances is not null || request.NativeClosingBalances is not null
+                || request.PaymentAllocations is not null || request.ReceiptRevisions is not null))
+            throw new ArgumentException("Native cash and receipt allocations require explicit native engine selection.", nameof(request));
+        return request.CalculationVersion switch
+        {
+            null or EngineVersion => BuildV1(request),
+            LegacyNativeEngineVersion => BuildV2Checked(request, LegacyNativeEngineVersion),
+            V3EngineVersion => BuildV2Checked(request, V3EngineVersion),
+            NativeEngineVersion => BuildV2Checked(request, NativeEngineVersion),
+            _ => throw new ArgumentException("The requested account cash forecast engine is not retained.", nameof(request))
+        };
+    }
+
+    private static AccountCashForecastSnapshotDto BuildV1(AccountCashForecastRequestDto request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var inputs = Canonicalize(request);
@@ -240,12 +258,21 @@ public static class AccountCashForecastEngine
             || copy.OpeningCash is { Provenance: null } || copy.OpeningCash?.Provenance is { Evidence: null }
             || copy.ClosingCash is { Provenance: null } || copy.ClosingCash?.Provenance is { Evidence: null })
             throw new ArgumentException("Forecast inputs and source provenance collections must be complete.", nameof(request));
+        if (copy.NativeOpeningBalances?.Any(static row => row is null || row.Provenance?.Evidence is null) == true
+            || copy.NativeClosingBalances?.Any(static row => row is null || row.Provenance?.Evidence is null) == true
+            || copy.PaymentAllocations?.Any(static row => row is null) == true
+            || copy.ReceiptRevisions?.Any(static row => row is null || row.Evidence?.Evidence is null) == true)
+            throw new ArgumentException("Native balance, allocation and receipt-revision collections must be complete.", nameof(request));
         return copy with
         {
             Flows = copy.Flows.OrderBy(static row => row.FlowId, StringComparer.Ordinal).ThenBy(static row => row.Status)
                 .ThenBy(static row => row.VersionId, StringComparer.Ordinal).ToArray(),
             FxConversions = copy.FxConversions.OrderBy(static row => row.Currency, StringComparer.Ordinal)
-                .ThenBy(static row => row.BaseCurrency, StringComparer.Ordinal).ThenBy(static row => row.ConversionDate).ToArray()
+                .ThenBy(static row => row.BaseCurrency, StringComparer.Ordinal).ThenBy(static row => row.ConversionDate).ToArray(),
+            NativeOpeningBalances = copy.NativeOpeningBalances?.OrderBy(static row => row.Currency, StringComparer.Ordinal).ToArray(),
+            NativeClosingBalances = copy.NativeClosingBalances?.OrderBy(static row => row.Currency, StringComparer.Ordinal).ToArray(),
+            PaymentAllocations = copy.PaymentAllocations?.OrderBy(static row => row.AllocationId, StringComparer.Ordinal).ToArray(),
+            ReceiptRevisions = copy.ReceiptRevisions?.OrderBy(static row => row.ExpectedFlowId, StringComparer.Ordinal).ToArray()
         };
     }
 
@@ -255,13 +282,10 @@ public static class AccountCashForecastEngine
         || (left.Evidence.EvidenceVersion == right.Evidence.EvidenceVersion
             && (string.Equals(left.Evidence.EvidenceId?.Trim(), right.Evidence.EvidenceId?.Trim(), StringComparison.Ordinal)
                 || string.Equals(left.Evidence.EvidenceUri?.Trim(), right.Evidence.EvidenceUri?.Trim(), StringComparison.Ordinal)));
-    private static decimal Round(decimal amount, string currency) => decimal.Round(amount, CurrencyMinorUnits(currency), MidpointRounding.AwayFromZero);
-    private static int CurrencyMinorUnits(string currency) => currency switch
-    {
-        "BHD" or "IQD" or "JOD" or "KWD" or "LYD" or "OMR" or "TND" => 3,
-        "BIF" or "CLP" or "DJF" or "GNF" or "ISK" or "JPY" or "KMF" or "KRW" or "PYG" or "RWF" or "UGX" or "UYI" or "VND" or "VUV" or "XAF" or "XOF" or "XPF" => 0,
-        _ => 2
-    };
+    // A malformed code such as "jpy" is blocked, not normalized. It keeps two decimals so that the
+    // blockers retained with it, and therefore its replay, do not change.
+    private static decimal Round(decimal amount, string currency) =>
+        decimal.Round(amount, IsCurrency(currency) ? CurrencyMinorUnits.GetPrecision(currency) : 2, MidpointRounding.AwayFromZero);
     private static string ResolveLane(string flowType) => flowType switch
     {
         "Coupon" or "Interest" => "Coupons & interest",

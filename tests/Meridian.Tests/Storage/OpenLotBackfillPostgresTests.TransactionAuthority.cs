@@ -4,8 +4,8 @@ using Meridian.Ledger;
 using Meridian.Storage.AssetOperations;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -34,8 +34,8 @@ public sealed partial class OpenLotBackfillPostgresTests
         var invalid = new (PostgresLedgerJournalStore Store, string Message)[]
         {
             (new(database.Options), "*Authoritative PostgreSQL*"),
-            (new(database.Options, backfillSecurityMaster: () => Mock.Of<ISecurityMasterStore>(),
-                backfillPositions: () => Mock.Of<IInstrumentPositionProjectionStore>()), "*Authoritative PostgreSQL*"),
+            (new(database.Options, backfillSecurityMaster: () => Substitute.For<ISecurityMasterStore>(),
+                backfillPositions: () => Substitute.For<IInstrumentPositionProjectionStore>()), "*Authoritative PostgreSQL*"),
             (new(database.Options, backfillSecurityMaster: () => new PostgresSecurityMasterStore(new()
                 { ConnectionString = otherDatabase, Schema = authority.SecurityOptions.Schema }),
                 backfillPositions: () => authority.Positions), "*Security Master in the same PostgreSQL database*"),

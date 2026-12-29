@@ -3,6 +3,8 @@ using Meridian.Identity.Auth;
 using Meridian.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -95,6 +97,8 @@ public sealed class EndpointNonMutatingMetadata
 /// </summary>
 public sealed class EndpointIndependentAuthenticationMetadata
 {
+    internal sealed record RequestBody(ReadOnlyMemory<byte> Bytes);
+
     public EndpointIndependentAuthenticationMetadata(string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -300,7 +304,8 @@ public static class EndpointAuthorization
     /// that declares itself honestly must still be refused, which is the capability the control was
     /// written for; overwriting the body outright would make the gate unforgeable and, in the same
     /// stroke, untriggerable for anything holding a session. So a declared non-human origin is
-    /// carried through as-is, keeping the specific kind for evidence, and only a declared
+    /// mapped to its recognized server value, keeping the specific kind for evidence; unrecognized
+    /// numeric values fail closed as automation. Only a declared
     /// <see cref="OperationsActionOriginDto.HumanOperator"/> is re-derived.
     /// </para>
     /// <para>
@@ -327,9 +332,15 @@ public static class EndpointAuthorization
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return declaredOrigin == OperationsActionOriginDto.HumanOperator
-            ? DeriveActionOriginFromPrincipal(context)
-            : declaredOrigin;
+        // Construct the admitted value on the server. The declaration may narrow standing,
+        // but neither an unrecognised numeric enum nor the original bound value is authority.
+        return declaredOrigin switch
+        {
+            OperationsActionOriginDto.HumanOperator => DeriveActionOriginFromPrincipal(context),
+            OperationsActionOriginDto.AutomationSuggestion => OperationsActionOriginDto.AutomationSuggestion,
+            OperationsActionOriginDto.AssistantDraft => OperationsActionOriginDto.AssistantDraft,
+            _ => OperationsActionOriginDto.AutomationAssistant
+        };
     }
 
     /// <summary>
@@ -556,21 +567,8 @@ public static class EndpointAuthorization
         builder.AddEndpointFilter((context, next) =>
         {
             var httpContext = context.HttpContext;
-            var isApiKey = httpContext.Items.ContainsKey(ApiKeyMiddleware.ApiKeyPrincipalKey);
-            var isAnonymous = httpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey);
-            var isValidatedSession = !isApiKey && !isAnonymous;
-            var carriesLocalScope =
-                httpContext.Items.TryGetValue(LoginSessionMiddleware.CurrentTenantIdKey, out var rawTenant) &&
-                rawTenant is string tenant &&
-                !string.IsNullOrWhiteSpace(tenant) &&
-                httpContext.Items.TryGetValue(LoginSessionMiddleware.CurrentUserCompanyIdKey, out var rawCompany) &&
-                rawCompany is string company &&
-                !string.IsNullOrWhiteSpace(company);
-            var isScopedLocalOperatorRead =
-                !isApiKey &&
-                isAnonymous &&
-                (httpContext.Items.ContainsKey(LoginSessionMiddleware.DemoLocalOperatorPrincipalKey) || carriesLocalScope) &&
-                (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method));
+            var isValidatedSession = !IsNonSessionPrincipal(httpContext);
+            var isScopedLocalOperatorRead = IsScopedLocalOperatorRead(httpContext);
 
             return TryResolveActor(httpContext, out _) &&
                    TryGetPermissions(httpContext, out _) &&
@@ -581,6 +579,56 @@ public static class EndpointAuthorization
         builder.WithMetadata(new EndpointAuthorizationMetadata(Array.Empty<UserPermission>(), requireAll: false));
         return builder;
     }
+
+    /// <summary>
+    /// Requires a validated workstation session, except that the seeded demo's own local operator may
+    /// also read. For operator-owned state such as triage, worklists and saved views: the demo host
+    /// binds to loopback and has no accounts, so nothing of anyone else's can be read there. An
+    /// optional-mode host outside the demo is refused even when it names a tenant, because an
+    /// anonymous caller there may be anyone who can reach the host.
+    /// </summary>
+    public static TBuilder RequireAuthenticatedSessionOrDemoOperatorRead<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.AddEndpointFilter((context, next) =>
+        {
+            var httpContext = context.HttpContext;
+            var isDemoRead = IsDemoLocalOperator(httpContext) &&
+                (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method));
+
+            return TryResolveActor(httpContext, out _) &&
+                   TryGetPermissions(httpContext, out _) &&
+                   (!IsNonSessionPrincipal(httpContext) || isDemoRead)
+                ? next(context)
+                : ValueTask.FromResult<object?>(ApiProblemDetails.Unauthorized(httpContext));
+        });
+        builder.WithMetadata(new EndpointAuthorizationMetadata(Array.Empty<UserPermission>(), requireAll: false));
+        return builder;
+    }
+
+    /// <summary>
+    /// True for a safe read by the anonymous local operator of a deployment that named that operator's
+    /// tenant, or of the seeded demo. Never true for an API key or for a write.
+    /// </summary>
+    private static bool IsScopedLocalOperatorRead(HttpContext httpContext)
+        => httpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey) &&
+           !httpContext.Items.ContainsKey(ApiKeyMiddleware.ApiKeyPrincipalKey) &&
+           (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method)) &&
+           (httpContext.Items.ContainsKey(LoginSessionMiddleware.DemoLocalOperatorPrincipalKey) ||
+            HasNonBlankItem(httpContext, LoginSessionMiddleware.CurrentTenantIdKey) &&
+            HasNonBlankItem(httpContext, LoginSessionMiddleware.CurrentUserCompanyIdKey));
+
+    private static bool HasNonBlankItem(HttpContext httpContext, string key)
+        => httpContext.Items.TryGetValue(key, out var raw) && raw is string text && !string.IsNullOrWhiteSpace(text);
+
+    /// <summary>
+    /// True only for the seeded demo's own local operator, on its own loopback-bound host. The demo
+    /// has no accounts, so nothing about a real deployment's people or roles can be read this way.
+    /// </summary>
+    internal static bool IsDemoLocalOperator(HttpContext httpContext)
+        => httpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey) &&
+           httpContext.Items.ContainsKey(LoginSessionMiddleware.DemoLocalOperatorPrincipalKey) &&
+           !httpContext.Items.ContainsKey(ApiKeyMiddleware.ApiKeyPrincipalKey);
 
     /// <summary>
     /// Requires only that the caller is an established principal -- a validated workstation session,
@@ -601,20 +649,10 @@ public static class EndpointAuthorization
         {
             var httpContext = context.HttpContext;
             var isAnonymous = httpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey);
-            var carriesLocalScope =
-                httpContext.Items.TryGetValue(LoginSessionMiddleware.CurrentTenantIdKey, out var rawTenant) &&
-                rawTenant is string tenant &&
-                !string.IsNullOrWhiteSpace(tenant) &&
-                httpContext.Items.TryGetValue(LoginSessionMiddleware.CurrentUserCompanyIdKey, out var rawCompany) &&
-                rawCompany is string company &&
-                !string.IsNullOrWhiteSpace(company);
 
             // An anonymous principal still has to be a scoped local operator making a safe read; the
             // widening here is for API keys, which are validated before they reach any route.
-            var isScopedLocalOperatorRead =
-                isAnonymous &&
-                (httpContext.Items.ContainsKey(LoginSessionMiddleware.DemoLocalOperatorPrincipalKey) || carriesLocalScope) &&
-                (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method));
+            var isScopedLocalOperatorRead = IsScopedLocalOperatorRead(httpContext);
 
             return TryResolveActor(httpContext, out _) &&
                    TryGetPermissions(httpContext, out _) &&
@@ -656,7 +694,46 @@ public static class EndpointAuthorization
     public static TBuilder DeclareIndependentAuthentication<TBuilder>(this TBuilder builder, string reason)
         where TBuilder : IEndpointConventionBuilder
     {
-        builder.WithMetadata(new EndpointIndependentAuthenticationMetadata(reason));
+        const int limit = 64 * 1024;
+        builder.WithMetadata(new EndpointIndependentAuthenticationMetadata(reason), new RequestSizeLimitAttribute(limit));
+        builder.RequireRateLimiting(UiEndpoints.IndependentRateLimitPolicy);
+        // Wrap the completed delegate so even JSON model binding and hosts without a Kestrel
+        // size feature are bounded. Content-Length may be absent on streamed requests.
+        builder.Finally(endpoint =>
+        {
+            var next = endpoint.RequestDelegate!;
+            endpoint.RequestDelegate = async context =>
+            {
+                var request = context.Request;
+                if (request.ContentLength > limit)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
+
+                var original = request.Body;
+                var bytes = new byte[limit + 1];
+                var count = await original.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false,
+                    cancellationToken: context.RequestAborted);
+                if (count > limit)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
+
+                using var body = new MemoryStream(bytes, 0, count, writable: false);
+                context.Features.Set(new EndpointIndependentAuthenticationMetadata.RequestBody(bytes.AsMemory(0, count)));
+                request.Body = body;
+                try
+                {
+                    await next(context);
+                }
+                finally
+                {
+                    request.Body = original;
+                }
+            };
+        });
         return builder;
     }
 

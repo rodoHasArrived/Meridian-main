@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.Contracts.Api;
 
@@ -9,11 +11,16 @@ public sealed record TradeDataResponse(
     string Symbol,
     DateTimeOffset Timestamp,
     decimal Price,
-    long Size,
+    decimal Size,
     string Aggressor,
     long SequenceNumber,
     string? StreamId,
-    string? Venue
+    string? Venue,
+    TradeOrigin? Origin = null,
+    decimal? ExactSize = null,
+    // Retained local identity for a print without a provider identifier or sequence.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ArrivalId = null
 );
 
 /// <summary>
@@ -36,7 +43,7 @@ public sealed record SessionStatsDto(
     decimal High,
     decimal Low,
     decimal Last,
-    long Volume,
+    decimal Volume,
     decimal Vwap,
     long TradeCount,
     decimal Change,
@@ -60,8 +67,16 @@ public sealed record QuoteDataResponse(
     long SequenceNumber,
     string? StreamId,
     string? Venue,
-    SessionStatsDto? Session = null
-);
+    SessionStatsDto? Session = null,
+    QuoteOrigin? Origin = null,
+    // Older responses did not distinguish local receipt order from a provider sequence.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsProviderSequence = null
+)
+{
+    public bool HasBid => BidPrice > 0;
+    public bool HasAsk => AskPrice > 0;
+}
 
 /// <summary>
 /// Response DTO wrapping quotes for one or more symbols.
@@ -88,22 +103,43 @@ public sealed record QuotesSnapshotItem(
     decimal? MidPrice,
     decimal? Spread,
     decimal? LastPrice,
-    long? LastSize,
+    decimal? LastSize,
     DateTimeOffset? LastTradeTimestamp,
     long SequenceNumber,
     string? StreamId,
     string? Venue,
-    SessionStatsDto? Session = null
-);
+    SessionStatsDto? Session = null,
+    QuoteOrigin? Origin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsProviderSequence = null
+)
+{
+    public bool HasBid => BidPrice > 0;
+    public bool HasAsk => AskPrice > 0;
+}
 
 /// <summary>
 /// Multi-symbol quotes snapshot response. Used by the watchlist screen to refresh prices for
-/// every subscribed symbol from a single endpoint.
+/// every subscribed symbol from a single endpoint. <c>Detail</c> is set only on a workstation
+/// stream opened for a selected symbol; every other response leaves it null.
 /// </summary>
 public sealed record QuotesSnapshotResponse(
     DateTimeOffset Timestamp,
     int Count,
-    IReadOnlyList<QuotesSnapshotItem> Quotes
+    IReadOnlyList<QuotesSnapshotItem> Quotes,
+    MarketDetailSnapshot? Detail = null
+);
+
+/// <summary>
+/// The quote, recent trades, and order book of one symbol, read together so a screen never pairs a
+/// current quote with an older book. The parts are the same payloads their REST routes return.
+/// </summary>
+public sealed record MarketDetailSnapshot(
+    string Symbol,
+    DateTimeOffset Timestamp,
+    QuotesResponse Quote,
+    TradesResponse Trades,
+    OrderBookResponse OrderBook
 );
 
 /// <summary>
@@ -148,8 +184,15 @@ public sealed record BboResponse(
     decimal? Spread,
     long SequenceNumber,
     string? StreamId,
-    string? Venue
-);
+    string? Venue,
+    QuoteOrigin? Origin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsProviderSequence = null
+)
+{
+    public bool HasBid => BidPrice > 0;
+    public bool HasAsk => AskPrice > 0;
+}
 
 /// <summary>
 /// Response DTO for order flow statistics.
@@ -157,9 +200,9 @@ public sealed record BboResponse(
 public sealed record OrderFlowResponse(
     string Symbol,
     DateTimeOffset Timestamp,
-    long BuyVolume,
-    long SellVolume,
-    long UnknownVolume,
+    decimal BuyVolume,
+    decimal SellVolume,
+    decimal UnknownVolume,
     decimal VWAP,
     decimal Imbalance,
     int TradeCount,

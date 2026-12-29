@@ -65,7 +65,12 @@ a durable concept is built around.
    net schedule and refusing to extrapolate past the curve. Market values use the F# market-value
    functions with the factor applied once: the quoted model scales a percent-of-par quote by the
    factor in effect on the valuation date, and the discounted model quotes per 100 of the outstanding
-   face its projection repays.
+   face its projection repays. `quoted-price` v2 added dated opening principal and refuses
+   a missing one. Since v3 (2026-12-27), the quoted model scales a contract
+   class by its `LotMultiplierTermKey` through `LotQuantity`, refuses a missing multiplier, and refuses
+   a class whose catalog fact `SettlesDailyVariationMargin` is set, because its notional is not its
+   market value. It also reads the price's stated quote currency: a different currency is refused
+   without FX, and pence (`GBX`) on a GBP security converts at exactly 100 to 1.
 6. **Model outputs never post.** A valuation is a rebuildable view over retained inputs (curve version
    ids and hashes, the selection receipt, the terms version). It does not become a raw price, a
    golden copy, a close-price line, a mark or a ledger entry; when blocked it carries no number.
@@ -226,7 +231,7 @@ This command verifies referenced files and directories exist; it does not valida
 
 - [Market Curve](../domain/market-curve.md)
 - [ADR-025: Contractual Schedule Kernel and Business-Day Calendar Seam](025-contractual-schedule-kernel.md)
-- [Security Master extensibility review](../architecture/security-master-extensibility-review.md) (finding G4)
+- [Security Master extensibility review](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md) (finding G4)
 - [Meridian domain model](../architecture/meridian-domain-model.md)
 
 ---

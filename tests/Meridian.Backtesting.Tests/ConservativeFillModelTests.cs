@@ -205,4 +205,52 @@ public sealed class ConservativeFillModelTests
         result.Fills.Should().OnlyContain(fill => fill.FillPrice >= 405m,
             "no slice of a triggered buy stop may execute below the stop price");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UntriggeredStop_ReusesOrderUntilFirstCrossing(bool useMarketImpact)
+    {
+        var commission = new FixedCommissionModel(0m);
+        IFillModel model = useMarketImpact
+            ? new MarketImpactFillModel(commission, impactCoefficient: 0m, slippageBasisPoints: 0m)
+            : new BarMidpointFillModel(commission, slippageBasisPoints: 0m);
+        var order = new Order(Guid.NewGuid(), "SPY", OrderType.StopMarket, 10L,
+            LimitPrice: null, StopPrice: 410m, DateTimeOffset.UtcNow, TimeInForce.ImmediateOrCancel);
+
+        var resting = model.TryFill(order, MakeBarEvent("SPY", 400m, 405m, 395m, 402m));
+        resting.UpdatedOrder.Should().BeSameAs(order);
+        resting.RemoveOrder.Should().BeFalse();
+        resting.WasTriggered.Should().BeFalse();
+
+        var crossing = model.TryFill(resting.UpdatedOrder, MakeBarEvent("SPY", 408m, 412m, 405m, 411m));
+        crossing.WasTriggered.Should().BeTrue();
+        crossing.RemoveOrder.Should().BeTrue();
+        crossing.Fills.Should().NotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StopLimitSell_GapBelowLimit_StaysTriggeredUntilRestingFill(bool useMarketImpact)
+    {
+        var commission = new FixedCommissionModel(0m);
+        IFillModel model = useMarketImpact
+            ? new MarketImpactFillModel(commission, impactCoefficient: 0m, slippageBasisPoints: 0m)
+            : new BarMidpointFillModel(commission, slippageBasisPoints: 0m);
+        var order = new Order(Guid.NewGuid(), "SPY", OrderType.StopLimit, -10L,
+            LimitPrice: 398m, StopPrice: 400m, DateTimeOffset.UtcNow);
+
+        var gap = model.TryFill(order, MakeBarEvent("SPY", 395m, 402m, 390m, 399m));
+        gap.Fills.Should().BeEmpty();
+        gap.WasTriggered.Should().BeTrue();
+        gap.UpdatedOrder.IsTriggered.Should().BeTrue();
+        gap.RemoveOrder.Should().BeFalse();
+
+        // This bar never crosses the stop. Only a previously triggered order can fill.
+        var next = model.TryFill(gap.UpdatedOrder, MakeBarEvent("SPY", 403m, 405m, 401m, 404m));
+        next.WasTriggered.Should().BeFalse();
+        next.Fills.Should().ContainSingle().Which.FillPrice.Should().Be(403m);
+        next.RemoveOrder.Should().BeTrue();
+    }
 }

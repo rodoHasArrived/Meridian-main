@@ -13,7 +13,9 @@ public sealed class DataQualityRefreshCoordinator : IDisposable
     private readonly IRefreshScheduler _scheduler;
     private readonly Func<CancellationToken, Task> _refreshAsync;
     private readonly Action<Exception>? _onRefreshError;
-    private bool _isStarted;
+    private readonly object _lifetimeGate = new();
+    private object? _pendingStart;
+    private volatile bool _isStarted;
 
     public DataQualityRefreshCoordinator(
         IRefreshScheduler scheduler,
@@ -29,14 +31,35 @@ public sealed class DataQualityRefreshCoordinator : IDisposable
 
     public async Task StartAsync(TimeSpan interval, CancellationToken cancellationToken = default)
     {
-        if (_isStarted)
+        var attempt = new object();
+        lock (_lifetimeGate)
         {
-            return;
+            if (_isStarted || _pendingStart is not null || cancellationToken.IsCancellationRequested)
+                return;
+            _pendingStart = attempt;
         }
 
-        await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
-        _scheduler.Start(interval, RefreshCoreAsync, cancellationToken);
-        _isStarted = true;
+        try
+        {
+            await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
+            lock (_lifetimeGate)
+            {
+                // The page may have closed and reopened for another operator while
+                // its first read was in flight. Only the original activation can arm it.
+                if (_pendingStart != attempt || cancellationToken.IsCancellationRequested)
+                    return;
+                _scheduler.Start(interval, RefreshCoreAsync, cancellationToken);
+                _isStarted = true;
+            }
+        }
+        finally
+        {
+            lock (_lifetimeGate)
+            {
+                if (_pendingStart == attempt)
+                    _pendingStart = null;
+            }
+        }
     }
 
     public Task RefreshAsync(CancellationToken cancellationToken = default)
@@ -44,13 +67,14 @@ public sealed class DataQualityRefreshCoordinator : IDisposable
 
     public void Stop()
     {
-        if (!_isStarted)
+        lock (_lifetimeGate)
         {
-            return;
+            _pendingStart = null;
+            if (!_isStarted)
+                return;
+            _isStarted = false;
+            _scheduler.Stop();
         }
-
-        _scheduler.Stop();
-        _isStarted = false;
     }
 
     public void Dispose()

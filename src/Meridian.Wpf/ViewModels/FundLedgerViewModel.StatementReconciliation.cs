@@ -1,9 +1,10 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Workstation;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Workstation.Models;
+using UtcFormat = Meridian.Ui.Services.FormatHelpers;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -11,6 +12,18 @@ public sealed partial class FundLedgerViewModel
 {
     private StatementReconciliationWorkbenchSnapshot? _statementSnapshot;
     private bool _isStatementReconciliationLoading;
+
+    public StatementActionsViewModel? StatementActions { get; }
+
+    private async Task RefreshAfterStatementActionAsync(string runId, CancellationToken ct)
+    {
+        await RefreshStatementReconciliationAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        SelectedStatementRun = StatementRuns.FirstOrDefault(item => item.RunId == runId);
+        if (StatementActions is not null)
+            StatementActions.RunId = runId;
+        await RefreshReconciliationWorkbenchAsync(ct);
+    }
 
     public ObservableCollection<StatementRunWorkbenchRow> StatementRuns => ReconciliationSection.StatementRuns;
 
@@ -29,6 +42,8 @@ public sealed partial class FundLedgerViewModel
         {
             if (SetReconciliationSectionProperty(ReconciliationSection.SelectedStatementRun, item => ReconciliationSection.SelectedStatementRun = item, value))
             {
+                if (StatementActions is not null)
+                    StatementActions.RunId = value?.RunId;
                 ApplySelectedStatementRunDetail();
             }
         }
@@ -167,13 +182,14 @@ public sealed partial class FundLedgerViewModel
         StatementValidationIssuesText = issueRows.Length.ToString("N0");
         StatementUnresolvedBreaksText = breakRows.Length.ToString("N0");
         StatementCasesText = snapshot.OpenCases.Count.ToString("N0");
-        StatementLastRefreshText = snapshot.RefreshedAt.LocalDateTime.ToString("g");
+        StatementLastRefreshText = UtcFormat.FormatDisplayTimestamp(snapshot.RefreshedAt);
         StatementStatusText = runRows.Length == 0 && issueRows.Length == 0 && breakRows.Length == 0
             ? "No statement reconciliation evidence is currently exposed by the shared workstation endpoints."
             : $"Loaded {runRows.Length} statement run(s), {issueRows.Length} validation issue(s), and {breakRows.Length} unresolved statement break(s).";
 
         SelectedStatementRun = runRows.FirstOrDefault(row => string.Equals(row.RunId, previousRunId, StringComparison.OrdinalIgnoreCase))
             ?? runRows.FirstOrDefault();
+        BindBankReport();
         SelectedStatementBreak = breakRows.FirstOrDefault(row => string.Equals(row.BreakId, previousBreakId, StringComparison.OrdinalIgnoreCase))
             ?? breakRows.FirstOrDefault();
 
@@ -183,8 +199,15 @@ public sealed partial class FundLedgerViewModel
         }
     }
 
+    private void BindBankReport()
+    {
+        var review = _statementSnapshot?.StatementRuns.FirstOrDefault(row => row.RunId == SelectedStatementRun?.RunId)?.BankReview;
+        StatementActions?.SetBankReport(review is { Current: false } ? review.ReportWorkflowId : null);
+    }
+
     private void ApplySelectedStatementRunDetail()
     {
+        BindBankReport();
         if (SelectedStatementRun is null)
         {
             ApplyEmptyStatementDetail();
@@ -193,6 +216,8 @@ public sealed partial class FundLedgerViewModel
 
         StatementDetailTitle = $"Statement run {SelectedStatementRun.RunId}";
         StatementDetailSubtitle = $"Import {SelectedStatementRun.ImportId} · {SelectedStatementRun.StatusText} · {SelectedStatementRun.OpenExceptionCount:N0} open item(s).";
+        if (_statementSnapshot?.StatementRuns.FirstOrDefault(r => r.RunId == SelectedStatementRun.RunId)?.BankReview is { } review)
+            StatementDetailSubtitle += DescribeBankReview(review);
         if (SelectedStatementBreak is null)
         {
             StatementDisabledReasonText = "Select an unresolved statement break to enable case-action recovery links.";
@@ -215,6 +240,8 @@ public sealed partial class FundLedgerViewModel
 
         StatementDetailTitle = $"Break {SelectedStatementBreak.BreakId}";
         StatementDetailSubtitle = $"{SelectedStatementBreak.BreakTypeLabel} · {SelectedStatementBreak.StatusLabel} · {SelectedStatementBreak.DeltaText} · {SelectedStatementBreak.SlaLabel}.";
+        if (_statementSnapshot?.UnresolvedBreaks.FirstOrDefault(b => b.BreakId == SelectedStatementBreak.BreakId)?.BankActivity is { } evidence)
+            StatementDetailSubtitle += DescribeBankEvidence(evidence);
         StatementDisabledReasonText = string.IsNullOrWhiteSpace(SelectedStatementBreak.OwnerLabel) || SelectedStatementBreak.OwnerLabel == "Unassigned"
             ? "Assign an owner before close sign-off; evidence and comment actions remain available."
             : "Case actions are available from the shared reconciliation break endpoints.";
@@ -243,7 +270,7 @@ public sealed partial class FundLedgerViewModel
         StatementValidationIssues.Clear();
         StatementUnresolvedBreaks.Clear();
         StatementCaseActions.Clear();
-        ReconciliationSection.SelectedStatementRun = null;
+        SelectedStatementRun = null;
         ReconciliationSection.SelectedStatementBreak = null;
         StatementRunsText = "0";
         StatementValidationIssuesText = "0";
@@ -254,9 +281,47 @@ public sealed partial class FundLedgerViewModel
         ApplyEmptyStatementDetail();
     }
 
-    private static StatementRunWorkbenchRow MapStatementRun(StatementRunSummaryDto run)
+    internal static string DescribeBankReview(BankReconciliationReview review) =>
+        $"\n{(review.Current ? "Current comparison" : "Bank evidence changed or is incomplete. Resume the statement report.")} · " +
+        $"{review.MatchedMovements} matched to the ledger · {review.CorroboratedMovements} also confirmed by the bank · " +
+        $"{review.UnallocatedFeedMovements} bank movements without a statement match. Receipt {review.ReceiptId:D}" +
+        string.Concat((review.Categories ?? []).Select(row =>
+            $"\n{row.Category} · {row.Movements} total · {row.ReviewRequired} for classification review"));
+
+    internal static string DescribeBankEvidence(BankActivityMatchEvidence bank)
+    {
+        var status = bank.Status switch
+        {
+            "Confirmed" => "Confirmed by bank",
+            "StatementOnly" => "No connected bank feed",
+            "Ambiguous" => "Competing bank movements",
+            "DateConflict" => "Dates disagree",
+            "AmountConflict" => "Amounts disagree",
+            "CurrencyConflict" => "Currencies disagree",
+            "LedgerOnly" => "Ledger entry only",
+            "FeedOnly" => "Bank movement only",
+            "Stale" => "Bank evidence changed",
+            _ => "No matching bank movement"
+        };
+        var summary = $"\n{status} · {bank.Currency} · Statement {bank.StatementTotal ?? "Unavailable"} · " +
+            $"Booked {bank.FeedTotal ?? "Unavailable"} · Difference {bank.Residual ?? "Unavailable"}\n" +
+            $"Statement revision {bank.StatementRevision} · Receipt {bank.StatementReceiptId:D} · {bank.Rule}";
+        return string.Join("\n", new[] { summary }
+            .Concat((bank.Classifications ?? []).Select(row =>
+                $"{row.Category} · {(row.ReviewRequired ? "Review required" : "Suggested classification")} · " +
+                $"{row.Amount} {bank.Currency} · Booked {row.BookingDate:yyyy-MM-dd} · Value {row.ValueDate:yyyy-MM-dd}\n" +
+                $"{row.Reason} · {row.Rule} · Line {row.LineId:D}"))
+            .Concat(bank.StatementLineIds.Select(id => $"Statement line {id:D}"))
+            .Concat(bank.Feed.Select(row => $"Bank line {row.LineId:D} · Revision {row.Revision} · {row.Amount} · Receipt {row.ReceiptId:D}"))
+            .Concat(bank.LedgerEntryIds.Select(id => $"Ledger entry {id:D}")));
+    }
+
+    internal static StatementRunWorkbenchRow MapStatementRun(StatementRunSummaryDto run)
     {
         var open = run.OpenExceptionCount;
+        // A run that stopped has no open items because it compared nothing.
+        var stopped = run.Status == StatementRunStatus.Failed;
+        var review = stopped || open > 0 || run.BankReview is { Current: false };
         return new StatementRunWorkbenchRow(
             run.RunId,
             run.ImportId,
@@ -266,9 +331,9 @@ public sealed partial class FundLedgerViewModel
             run.CashMatches,
             run.TransactionMatches,
             open,
-            open > 0 ? "Review required" : "Matched",
-            open > 0 ? WorkstationReadinessTone.Blocked : WorkstationReadinessTone.Ready,
-            open > 0 ? WorkspaceTone.Danger : WorkspaceTone.Success);
+            stopped ? "Not compared" : review ? "Review required" : "Matched",
+            review ? WorkstationReadinessTone.Blocked : WorkstationReadinessTone.Ready,
+            review ? WorkspaceTone.Danger : WorkspaceTone.Success);
     }
 
     private static StatementValidationIssueRow MapValidationIssue(StatementRunExceptionDto issue)
@@ -390,7 +455,7 @@ public sealed partial class FundLedgerViewModel
         => FormatDateTimeText(ParseDateTimeOffset(value));
 
     private static string FormatDateTimeText(DateTimeOffset? value)
-        => value?.LocalDateTime.ToString("g") ?? "-";
+        => value is { } timestamp ? UtcFormat.FormatDisplayTimestamp(timestamp) : "-";
 
     private static DateTimeOffset? ParseDateTimeOffset(string? value)
         => DateTimeOffset.TryParse(value, out var parsed) ? parsed : null;

@@ -1,3 +1,5 @@
+import { memo, useMemo } from "react";
+import { DesignSystemStatus } from "@/design-system/status";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -6,7 +8,6 @@ import {
   ArrowUp,
   BellPlus,
   CheckCircle2,
-  FileSpreadsheet,
   ListPlus,
   LineChart,
   Pause,
@@ -28,12 +29,13 @@ import { FreshnessChip } from "@/components/ui/freshness-chip";
 import { freshnessInputFromLifecycle } from "@/components/ui/freshness-chip.view-model";
 import { EmptyState } from "@/components/data/empty-state";
 import { HistoricalChartCard } from "@/components/meridian/historical-chart";
-import { DepthChart } from "@/components/charts";
+import { DepthQuantityIllustration } from "@/screens/depth-quantity-illustration";
+import { ChartEvidenceMark, ChartEvidenceView } from "@/components/charts/chart-evidence";
 import { DenseDataTable, EntitySummary, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { denseTableVirtualization } from "@/lib/dense-table-virtualization";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { getLiveOrderbook, getLiveQuote, getLiveQuotesSnapshot, getLiveTrades, submitOrder } from "@/lib/api";
+import { getLiveOrderbook, getLiveQuote, getLiveQuotesSnapshot, getLiveTrades, getSymbols, submitOrder } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   computeIntradayMetrics,
@@ -42,41 +44,67 @@ import {
   type LiveMarketDataCommandId,
   type LiveMarketDataWorkspaceViewModel,
   type LiveQuotesBboPanelViewModel,
+  type LiveQuotesApi,
   type LiveQuotesDepthLadderViewModel,
   type LiveQuotesDepthLevelViewModel,
-  type LiveQuotesMarketDataViewModel,
+  type LiveQuotesDepthSection,
   type LiveQuotesPanelState,
   type LiveQuotesPriceChartViewModel,
+  type LiveQuotesQuoteSection,
+  type LiveQuotesRouteBinding,
+  type LiveQuotesScreenViewModel,
   type LiveQuotesSessionStatsViewModel,
   type LiveQuotesSparklineViewModel,
   type LiveQuotesTradeRowViewModel,
+  type LiveQuotesTradesSection,
   type QuickTradeTicketViewModel
 } from "@/screens/live-quotes-screen.view-model";
+import { eyebrowClassName, usesTrackedCaps } from "@/design-system/label-case";
+import { previewExecutionOrder } from "@/lib/api/execution-workflows.api";
+import { useOperatingFundAccountId } from "@/lib/operating-scope/operating-fund-account-context";
+import { QuickTicketConsequencePanel, QuickTicketReceiptPanel } from "@/screens/live-quotes-screen.quick-trade-review";
 
 export { computeIntradayMetrics };
 
-export function LiveQuotesScreen() {
+type WorkspaceControls = Pick<
+  LiveMarketDataWorkspaceViewModel,
+  "commands" | "removeSelectedSymbol" | "pinSymbolSet" | "togglePaused" | "loadStarterSet"
+>;
+
+// Live data re-renders the screen several times a second. Each card below is memoized on its own
+// part of the view model, so a push redraws only the cards whose data changed, and never the
+// symbol form, the order ticket, or the historical chart.
+export function LiveQuotesScreen({ fundAccountId: fundAccountOverride }: { fundAccountId?: string | null } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const vm = useLiveQuotesScreenViewModel(
-    { getLiveQuote, getLiveTrades, getLiveOrderbook, getLiveQuotesSnapshot, submitOrder },
-    {
-      routeSymbol: searchParams.get("symbol") ?? "",
-      routeSymbols: searchParams.get("symbols") ?? undefined,
-      setRouteSymbol: (symbol) => setSearchParams(symbol ? { symbol } : {}, { replace: true }),
-      setRouteSymbols: (symbols, selectedSymbol) => {
-        const next = new URLSearchParams();
-        if (selectedSymbol) {
-          next.set("symbol", selectedSymbol);
-        }
-        if (symbols.length > 1) {
-          next.set("symbols", symbols.join(","));
-        }
-        setSearchParams(next, { replace: true });
+  const operatingFundAccountId = useOperatingFundAccountId();
+  const fundAccountId = fundAccountOverride !== undefined ? fundAccountOverride : operatingFundAccountId;
+  const api = useMemo<LiveQuotesApi>(() => ({
+    getLiveQuote, getLiveTrades, getLiveOrderbook, getLiveQuotesSnapshot, submitOrder,
+    previewOrder: previewExecutionOrder, getWatchlistSymbols: getSymbols,
+    fundAccountId
+  }), [fundAccountId]);
+  const route = useMemo<LiveQuotesRouteBinding>(() => ({
+    routeSymbol: searchParams.get("symbol") ?? "",
+    routeSymbols: searchParams.get("symbols") ?? undefined,
+    setRouteSymbol: (symbol) => setSearchParams(symbol ? { symbol } : {}, { replace: true }),
+    setRouteSymbols: (symbols, selectedSymbol) => {
+      const next = new URLSearchParams();
+      if (selectedSymbol) {
+        next.set("symbol", selectedSymbol);
       }
+      if (symbols.length > 1) {
+        next.set("symbols", symbols.join(","));
+      }
+      setSearchParams(next, { replace: true });
     }
+  }), [searchParams, setSearchParams]);
+  const vm = useLiveQuotesScreenViewModel(api, route);
+  const { activeSymbol, market: marketVm, panels, quickTrade, workspace: workspaceVm } = vm;
+  const { commands, loadStarterSet, pinSymbolSet, removeSelectedSymbol, togglePaused } = workspaceVm;
+  const controls = useMemo<WorkspaceControls>(
+    () => ({ commands, loadStarterSet, pinSymbolSet, removeSelectedSymbol, togglePaused }),
+    [commands, loadStarterSet, pinSymbolSet, removeSelectedSymbol, togglePaused]
   );
-  const { activeSymbol, lookup: symbolLookupVm, market: marketVm, quickTrade, workspace: workspaceVm } = vm;
-  const session = marketVm.sessionStats;
 
   return (
     <ScreenLayout
@@ -86,308 +114,410 @@ export function LiveQuotesScreen() {
           {workspaceVm.title}
         </span>
       }
-      scope="Data Lane"
-      description={`${workspaceVm.description} Refreshes every ${vm.pollIntervalSecondsLabel}s unless paused.`}
+      description={`${workspaceVm.description} ${vm.updateCadenceLabel}`}
     >
       <Card>
         <CardContent>
-          <form
-            onSubmit={vm.submitLookup}
-            className="flex flex-col gap-3 sm:flex-row sm:items-center"
-            aria-label={symbolLookupVm.formLabel}
-          >
-            <label htmlFor={symbolLookupVm.inputId} className="sr-only">{symbolLookupVm.inputLabel}</label>
-            <Input
-              id={symbolLookupVm.inputId}
-              placeholder={symbolLookupVm.inputPlaceholder}
-              value={vm.symbolInput}
-              onChange={(event) => vm.setSymbolInput(event.target.value)}
-              leadingIcon={<Search className="h-4 w-4" />}
-              autoComplete="off"
-              spellCheck={false}
-              error={symbolLookupVm.inputInvalid}
-              aria-describedby={symbolLookupVm.statusId}
-            />
-            <div className="flex items-center gap-2">
-              <Button
-                type="submit"
-                variant="default"
-                disabled={symbolLookupVm.command.disabled}
-                disabledReason={symbolLookupVm.command.disabledReason}
-                aria-label={symbolLookupVm.command.ariaLabel}
-              >
-                <ListPlus className="h-4 w-4" aria-hidden="true" />
-                <span className="ml-1.5">
-                {symbolLookupVm.command.label}
-                </span>
-              </Button>
-              {activeSymbol ? (
-                <WorkspaceCommandButton
-                  id="remove-symbol"
-                  workspace={workspaceVm}
-                  icon={<X className="h-4 w-4" aria-hidden="true" />}
-                />
-              ) : null}
-              {workspaceVm.symbolSet.length > 0 ? (
-                <WorkspaceCommandButton
-                  id="pin-set"
-                  workspace={workspaceVm}
-                  icon={<ListPlus className="h-4 w-4" aria-hidden="true" />}
-                />
-              ) : null}
-              <WorkspaceCommandButton
-                id="pause-updates"
-                workspace={workspaceVm}
-                icon={<Pause className="h-4 w-4" aria-hidden="true" />}
-              />
-              <WorkspaceCommandButton
-                id="reset-layout"
-                workspace={workspaceVm}
-                icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
-              />
-              <Button asChild variant="outline" size="sm">
-                <Link to={marketDataDeskPath("watchlist")} aria-label="Open symbol watchlist">
-                  <ListPlus className="h-4 w-4" aria-hidden="true" />
-                  <span className="ml-1.5">Watchlist</span>
-                </Link>
-              </Button>
-              {activeSymbol ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link
-                    to={marketDataDeskPath("alerts", { symbol: activeSymbol })}
-                    aria-label={`Set a price alert for ${activeSymbol}`}
-                  >
-                    <BellPlus className="h-4 w-4" aria-hidden="true" />
-                    <span className="ml-1.5">Set alert</span>
-                  </Link>
-                </Button>
-              ) : null}
-              {vm.refreshCommand ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void vm.refreshMarketData()}
-                  aria-label={vm.refreshCommand.ariaLabel}
-                  disabled={vm.refreshCommand.disabled}
-                  disabledReason={vm.refreshCommand.disabledReason}
-                  busy={vm.refreshCommand.busy}
-                  busyLabel="Refreshing..."
-                >
-                  <RefreshCw className={`h-4 w-4 ${vm.refreshCommand.busy ? "animate-spin" : ""}`} aria-hidden="true" />
-                  <span className="ml-1.5">{vm.refreshCommand.label}</span>
-                </Button>
-              ) : null}
-            </div>
-          </form>
-          <p
-            id={symbolLookupVm.statusId}
-            role={symbolLookupVm.status.role}
-            aria-live={symbolLookupVm.status.role === "status" ? "polite" : undefined}
-            className={`mt-2 text-xs ${symbolLookupVm.status.toneClass}`}
-          >
-            {symbolLookupVm.status.message}
-          </p>
+          <SymbolLookupForm
+            lookup={vm.lookup}
+            symbolInput={vm.symbolInput}
+            setSymbolInput={vm.setSymbolInput}
+            submitLookup={vm.submitLookup}
+            activeSymbol={activeSymbol}
+            hasSymbolSet={workspaceVm.symbolSet.length > 0}
+            controls={controls}
+            refreshCommand={vm.refreshCommand}
+            refreshMarketData={vm.refreshMarketData}
+          />
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" aria-label="Market status strip">
             {workspaceVm.marketStatusBadges.map((badge) => (
               <Badge key={badge.id} variant={badge.tone === "success" ? "success" : badge.tone === "warning" ? "warning" : badge.tone === "danger" ? "danger" : "outline"} aria-label={badge.ariaLabel}>
                 {badge.label}: {badge.value}
               </Badge>
             ))}
-            <span className="font-semibold text-foreground">{workspaceVm.symbolSetLabel}</span>
+            {workspaceVm.hasSymbols ? <span className="font-semibold text-foreground">{workspaceVm.symbolSetLabel}</span> : null}
             {marketVm.venueLabel ? <Badge variant="outline">{marketVm.venueLabel}</Badge> : null}
-            {marketVm.stale ? <Badge variant="warning">Stale</Badge> : null}
+            {marketVm.stale ? <DesignSystemStatus status="stale">Stale</DesignSystemStatus> : null}
             <FreshnessChip
               {...freshnessInputFromLifecycle(vm.requestStatus.market, LIVE_QUOTES_FRESHNESS_BUDGET_MS, "Market panels")}
+              live={vm.marketStreaming}
+              showLiveAge
+              timestamp={vm.marketUpdatedAt}
+              showLabel
             />
             <FreshnessChip
               {...freshnessInputFromLifecycle(vm.requestStatus.snapshot, LIVE_QUOTES_FRESHNESS_BUDGET_MS, "Quote matrix")}
               live={vm.quoteStreamHealthy}
+              showLabel
             />
             {activeSymbol ? <span>Selected {activeSymbol}; last update {marketVm.lastUpdateLabel}</span> : null}
           </div>
         </CardContent>
       </Card>
 
+      {!workspaceVm.hasSymbols && !activeSymbol ? (
+        // One explanation and one next step for an empty quote list, instead of "No symbols"
+        // repeated in the status strip, the matrix description, the panel message and the table.
+        <Card>
+          <CardContent className="pt-6">
+            <EmptyState
+              icon="search"
+              title="Start a quote list"
+              detail="Add symbols to monitor bid and ask prices, spreads and quote age. Select a symbol to inspect its trades, order book or replay."
+              action="Add starter symbols"
+              onAction={workspaceVm.loadStarterSet}
+            />
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              Or{" "}
+              <Link className="text-primary underline underline-offset-2" to={marketDataDeskPath("watchlist")} aria-label="Import symbols from watchlist">
+                import your watchlist
+              </Link>
+              , or enter a symbol above.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,0.75fr)]">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Quote matrix</CardTitle>
-            <CardDescription>{workspaceVm.selectedSymbolSummary}</CardDescription>
+            {workspaceVm.selectedSymbolSummary ? <CardDescription>{workspaceVm.selectedSymbolSummary}</CardDescription> : null}
           </CardHeader>
           <CardContent>
             <PanelStateMessage state={workspaceVm.snapshotState} />
             <div className="mt-3">
-              <QuoteMatrixGrid workspace={workspaceVm} />
+              <QuoteMatrixGrid
+                rows={workspaceVm.matrixRows}
+                selectedSymbol={workspaceVm.selectedSymbol}
+                selectSymbol={workspaceVm.selectSymbol}
+                emptyText={workspaceVm.matrixEmptyText}
+                tableLabel={workspaceVm.matrixTableLabel}
+              />
             </div>
           </CardContent>
         </Card>
         {activeSymbol ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Selected symbol detail</CardTitle>
-            <CardDescription>{workspaceVm.selectedDetail.description}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <EntitySummary
-              eyebrow="Selected symbol"
-              title={workspaceVm.selectedDetail.title}
-              subtitle={workspaceVm.selectedDetail.subtitle}
-              description={workspaceVm.diagnostics.summary}
-              status={<Badge variant={workspaceVm.selectedDetail.statusTone === "success" ? "success" : workspaceVm.selectedDetail.statusTone === "warning" ? "warning" : workspaceVm.selectedDetail.statusTone === "danger" ? "danger" : "outline"}>{workspaceVm.selectedDetail.statusLabel}</Badge>}
-              fields={workspaceVm.selectedDetail.fields}
-              ariaLabel={workspaceVm.selectedDetail.ariaLabel}
-              actions={<WorkspaceDetailActions workspace={workspaceVm} />}
-            />
-          </CardContent>
-        </Card>
+        <SelectedSymbolCard
+          detail={workspaceVm.selectedDetail}
+          diagnosticsSummary={workspaceVm.diagnostics.summary}
+          controls={controls}
+        />
         ) : (
         <Card>
-          <CardContent className="space-y-3 pt-6">
+          <CardContent className="pt-6">
             <EmptyState
               icon="search"
-              title="Start a quote list"
-              detail="Add symbols before opening detail, order book, replay, or ticket workflows."
+              title="Select a symbol"
+              detail="Select a row in the quote matrix to open its detail, order book, replay and ticket workflows."
               compact
             />
-            <div className="grid gap-2 sm:grid-cols-3">
-              <Button type="button" variant="default" size="sm" onClick={workspaceVm.loadStarterSet}>
-                <ListPlus className="h-4 w-4" aria-hidden="true" />
-                Add starter symbols
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link to={marketDataDeskPath("watchlist")} aria-label="Import symbols from watchlist">
-                  <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-                  Import watchlist
-                </Link>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => document.getElementById(symbolLookupVm.inputId)?.focus()}
-              >
-                <Search className="h-4 w-4" aria-hidden="true" />
-                Search symbol
-              </Button>
-            </div>
           </CardContent>
         </Card>
         )}
       </div>
+      )}
 
       {activeSymbol ? (
         <>
-        <HistoricalChartCard symbol={activeSymbol} />
+        <SymbolHistoryCard key={activeSymbol} symbol={activeSymbol} />
         <PriceChartCard
-          viewModel={marketVm.priceChart}
+          viewModel={panels.trades.priceChart}
         />
         <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Best bid / offer</CardTitle>
-              <CardDescription>Click bid or ask to seed the trade ticket</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!marketVm.quoteState.showData || marketVm.bboPanels.length === 0 ? (
-                <PanelStateMessage state={marketVm.quoteState} />
-              ) : (
-                <div className="space-y-3">
-                  {session ? <SessionStatsBanner session={session} /> : null}
-                  <PanelStateMessage state={marketVm.quoteState} />
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {marketVm.bboPanels.map((panel) => (
-                      <BboPanel
-                        key={panel.id}
-                        panel={panel}
-                        icon={panel.id === "bid" ? <ArrowDown className="h-4 w-4" aria-hidden="true" /> : <ArrowUp className="h-4 w-4" aria-hidden="true" />}
-                        onSeed={() => quickTrade.seedTicket(panel.seedSide, panel.price)}
-                      />
-                    ))}
-                    {marketVm.quoteMetrics.map((metric) => (
-                      <MetricRow key={metric.id} label={metric.label} value={metric.value} />
-                    ))}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
+          <BestBidOfferCard quote={panels.quote} seedTicket={quickTrade.seedTicket} />
           <QuickTradeCard
             symbol={activeSymbol}
             vm={quickTrade}
           />
-
-          <Card id="order-book">
-            <CardHeader>
-              <CardTitle className="text-base">Order book (L2)</CardTitle>
-              <CardDescription>{marketVm.orderbookDescription}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!marketVm.orderbookState.showData || !marketVm.orderbook ? (
-                <PanelStateMessage state={marketVm.orderbookState} />
-              ) : (
-                <div className="space-y-3">
-                  <PanelStateMessage state={marketVm.orderbookState} />
-                  {marketVm.orderbook.bids.length > 0 || marketVm.orderbook.asks.length > 0 ? (
-                    <div
-                      className="overflow-hidden rounded-[var(--radius-card,2px)] border border-border/70 bg-background/40"
-                      role="img"
-                      aria-label={`Order-book depth profile for ${activeSymbol}: cumulative bid and ask size around the mid price.`}
-                    >
-                      <DepthChart
-                        bids={marketVm.orderbook.bids.map((level) => ({ price: level.price, size: level.size }))}
-                        asks={marketVm.orderbook.asks.map((level) => ({ price: level.price, size: level.size }))}
-                        mid={marketVm.orderbook.midPrice ?? null}
-                      />
-                    </div>
-                  ) : null}
-                  <DepthLadder
-                    ladder={marketVm.depthLadder}
-                    onSeedBuy={(price) => quickTrade.seedTicket("Buy", price)}
-                    onSeedSell={(price) => quickTrade.seedTicket("Sell", price)}
-                  />
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card id="trade-tape">
-            <CardHeader>
-              <CardTitle className="text-base">Recent trades</CardTitle>
-              <CardDescription>{marketVm.tradesDescription}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!marketVm.tradesState.showData ? (
-                <PanelStateMessage state={marketVm.tradesState} />
-              ) : (
-                <div className="space-y-3">
-                  <PanelStateMessage state={marketVm.tradesState} />
-                  <TradesTable market={marketVm} />
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card id="latency-diagnostics">
-            <CardHeader>
-              <CardTitle className="text-base">Latency and throughput diagnostics</CardTitle>
-              <CardDescription>{workspaceVm.diagnostics.summary}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {workspaceVm.diagnostics.items.map((item) => (
-                  <MetricRow key={item.id} label={item.label} value={item.value} />
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+          <OrderBookCard depth={panels.depth} seedTicket={quickTrade.seedTicket} />
+          <TradeTapeCard trades={panels.trades} />
+          <DiagnosticsCard diagnostics={workspaceVm.diagnostics} />
         </div>
         </>
       ) : null}
     </ScreenLayout>
   );
 }
+
+interface SymbolLookupFormProps {
+  lookup: LiveQuotesScreenViewModel["lookup"];
+  symbolInput: string;
+  setSymbolInput: (value: string) => void;
+  submitLookup: LiveQuotesScreenViewModel["submitLookup"];
+  activeSymbol: string | null;
+  hasSymbolSet: boolean;
+  controls: WorkspaceControls;
+  refreshCommand: LiveQuotesScreenViewModel["refreshCommand"];
+  refreshMarketData: () => Promise<void>;
+}
+
+const SymbolLookupForm = memo(function SymbolLookupForm({
+  lookup,
+  symbolInput,
+  setSymbolInput,
+  submitLookup,
+  activeSymbol,
+  hasSymbolSet,
+  controls,
+  refreshCommand,
+  refreshMarketData
+}: SymbolLookupFormProps) {
+  return (
+    <>
+      <form
+        onSubmit={submitLookup}
+        className="flex flex-col gap-3 sm:flex-row sm:items-center"
+        aria-label={lookup.formLabel}
+      >
+        <label htmlFor={lookup.inputId} className="sr-only">{lookup.inputLabel}</label>
+        <Input
+          id={lookup.inputId}
+          placeholder={lookup.inputPlaceholder}
+          value={symbolInput}
+          onChange={(event) => setSymbolInput(event.target.value)}
+          leadingIcon={<Search className="h-4 w-4" />}
+          autoComplete="off"
+          spellCheck={false}
+          error={lookup.inputInvalid}
+          aria-describedby={lookup.statusId}
+        />
+        <div className="flex items-center gap-2">
+          <Button
+            type="submit"
+            variant="default"
+            disabled={lookup.command.disabled}
+            disabledReason={lookup.command.disabledReason}
+            aria-label={lookup.command.ariaLabel}
+          >
+            <ListPlus className="h-4 w-4" aria-hidden="true" />
+            <span className="ml-1.5">
+            {lookup.command.label}
+            </span>
+          </Button>
+          {activeSymbol ? (
+            <WorkspaceCommandButton
+              id="remove-symbol"
+              controls={controls}
+              icon={<X className="h-4 w-4" aria-hidden="true" />}
+            />
+          ) : null}
+          {hasSymbolSet ? (
+            <WorkspaceCommandButton
+              id="pin-set"
+              controls={controls}
+              icon={<ListPlus className="h-4 w-4" aria-hidden="true" />}
+            />
+          ) : null}
+          <WorkspaceCommandButton
+            id="pause-updates"
+            controls={controls}
+            icon={<Pause className="h-4 w-4" aria-hidden="true" />}
+          />
+          <WorkspaceCommandButton
+            id="reset-layout"
+            controls={controls}
+            icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
+          />
+          <Button asChild variant="outline" size="sm">
+            <Link to={marketDataDeskPath("watchlist")} aria-label="Open symbol watchlist">
+              <ListPlus className="h-4 w-4" aria-hidden="true" />
+              <span className="ml-1.5">Watchlist</span>
+            </Link>
+          </Button>
+          {activeSymbol ? (
+            <Button asChild variant="outline" size="sm">
+              <Link
+                to={marketDataDeskPath("alerts", { symbol: activeSymbol })}
+                aria-label={`Set a price alert for ${activeSymbol}`}
+              >
+                <BellPlus className="h-4 w-4" aria-hidden="true" />
+                <span className="ml-1.5">Set alert</span>
+              </Link>
+            </Button>
+          ) : null}
+          {refreshCommand ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refreshMarketData()}
+              aria-label={refreshCommand.ariaLabel}
+              disabled={refreshCommand.disabled}
+              disabledReason={refreshCommand.disabledReason}
+              busy={refreshCommand.busy}
+              busyLabel="Fetching..."
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshCommand.busy ? "animate-spin" : ""}`} aria-hidden="true" />
+              <span className="ml-1.5">{refreshCommand.label}</span>
+            </Button>
+          ) : null}
+        </div>
+      </form>
+      <p
+        id={lookup.statusId}
+        role={lookup.status.role}
+        aria-live={lookup.status.role === "status" ? "polite" : undefined}
+        className={`mt-2 text-xs ${lookup.status.toneClass}`}
+      >
+        {lookup.status.message}
+      </p>
+    </>
+  );
+});
+
+const SymbolHistoryCard = memo(HistoricalChartCard);
+
+const SelectedSymbolCard = memo(function SelectedSymbolCard({
+  detail,
+  diagnosticsSummary,
+  controls
+}: {
+  detail: LiveMarketDataWorkspaceViewModel["selectedDetail"];
+  diagnosticsSummary: string;
+  controls: WorkspaceControls;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Selected symbol detail</CardTitle>
+        <CardDescription>{detail.description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <EntitySummary
+          eyebrow="Selected symbol"
+          title={detail.title}
+          subtitle={detail.subtitle}
+          description={diagnosticsSummary}
+          status={<Badge variant={detail.statusTone === "success" ? "success" : detail.statusTone === "warning" ? "warning" : detail.statusTone === "danger" ? "danger" : "outline"}>{detail.statusLabel}</Badge>}
+          fields={detail.fields}
+          ariaLabel={detail.ariaLabel}
+          actions={<WorkspaceDetailActions controls={controls} />}
+        />
+      </CardContent>
+    </Card>
+  );
+});
+
+const BestBidOfferCard = memo(function BestBidOfferCard({
+  quote,
+  seedTicket
+}: {
+  quote: LiveQuotesQuoteSection;
+  seedTicket: QuickTradeTicketViewModel["seedTicket"];
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Best bid / offer</CardTitle>
+        <CardDescription>
+          {quote.bboPanels.some((side) => side.price > 0)
+            ? "Select an available price to fill the trade ticket."
+            : "No quote is available to fill the trade ticket."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!quote.quoteState.showData || quote.bboPanels.length === 0 ? (
+          <PanelStateMessage state={quote.quoteState} />
+        ) : (
+          <div className="space-y-3">
+            {quote.sessionStats ? <SessionStatsBanner session={quote.sessionStats} /> : null}
+            <PanelStateMessage state={quote.quoteState} />
+            <div className="grid gap-4 sm:grid-cols-2">
+              {quote.bboPanels.map((panel) => (
+                <BboPanel
+                  key={panel.id}
+                  panel={panel}
+                  icon={panel.id === "bid" ? <ArrowDown className="h-4 w-4" aria-hidden="true" /> : <ArrowUp className="h-4 w-4" aria-hidden="true" />}
+                  onSeed={() => seedTicket(panel.seedSide, panel.price)}
+                />
+              ))}
+              {quote.quoteMetrics.map((metric) => (
+                <MetricRow key={metric.id} label={metric.label} value={metric.value} />
+              ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+});
+
+const OrderBookCard = memo(function OrderBookCard({
+  depth,
+  seedTicket
+}: {
+  depth: LiveQuotesDepthSection;
+  seedTicket: QuickTradeTicketViewModel["seedTicket"];
+}) {
+  return (
+    <Card id="order-book">
+      <CardHeader>
+        <CardTitle className="text-base">Order book (L2)</CardTitle>
+        <CardDescription>{depth.orderbookDescription}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!depth.orderbookState.showData || !depth.orderbook ? (
+          <PanelStateMessage state={depth.orderbookState} />
+        ) : (
+          <div className="space-y-3">
+            <PanelStateMessage state={depth.orderbookState} />
+            {depth.orderbook.bids.length > 0 || depth.orderbook.asks.length > 0 ? (
+              <DepthQuantityIllustration key={depth.orderbook.symbol} book={depth.orderbook} />
+            ) : null}
+            <DepthLadder
+              ladder={depth.depthLadder}
+              onSeedBuy={(price) => seedTicket("Buy", price)}
+              onSeedSell={(price) => seedTicket("Sell", price)}
+            />
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+});
+
+const TradeTapeCard = memo(function TradeTapeCard({ trades }: { trades: LiveQuotesTradesSection }) {
+  return (
+    <Card id="trade-tape">
+      <CardHeader>
+        <CardTitle className="text-base">Recent trades</CardTitle>
+        <CardDescription>{trades.tradesDescription}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!trades.tradesState.showData ? (
+          <PanelStateMessage state={trades.tradesState} />
+        ) : (
+          <div className="space-y-3">
+            <PanelStateMessage state={trades.tradesState} />
+            <TradesTable market={trades} />
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+});
+
+const DiagnosticsCard = memo(function DiagnosticsCard({
+  diagnostics
+}: {
+  diagnostics: LiveMarketDataWorkspaceViewModel["diagnostics"];
+}) {
+  return (
+    <Card id="latency-diagnostics">
+      <CardHeader>
+        <CardTitle className="text-base">Quote and trade status</CardTitle>
+        <CardDescription>{diagnostics.summary}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {diagnostics.items.map((item) => (
+            <MetricRow key={item.id} label={item.label} value={item.value} />
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+});
 
 function MetricRow({ label, value }: { label: string; value: string }) {
   return (
@@ -400,27 +530,27 @@ function MetricRow({ label, value }: { label: string; value: string }) {
 
 function WorkspaceCommandButton({
   id,
-  workspace,
+  controls,
   icon
 }: {
   id: LiveMarketDataCommandId;
-  workspace: LiveMarketDataWorkspaceViewModel;
+  controls: WorkspaceControls;
   icon: React.ReactNode;
 }) {
-  const command = workspace.commands[id];
+  const command = controls.commands[id];
   const onClick = () => {
     switch (id) {
       case "remove-symbol":
-        workspace.removeSelectedSymbol();
+        controls.removeSelectedSymbol();
         return;
       case "pin-set":
-        workspace.pinSymbolSet();
+        controls.pinSymbolSet();
         return;
       case "pause-updates":
-        workspace.togglePaused();
+        controls.togglePaused();
         return;
       case "reset-layout":
-        workspace.loadStarterSet();
+        controls.loadStarterSet();
         return;
       default:
         return;
@@ -507,7 +637,7 @@ const quoteMatrixColumns: DenseDataTableColumn<LiveMarketDataWorkspaceViewModel[
   },
   {
     id: "latency",
-    label: "Latency",
+    label: "Quote age",
     className: "font-mono text-muted-foreground",
     render: (row) => row.quoteAgeLabel
   }
@@ -520,39 +650,55 @@ const quoteMatrixToneClass = {
   default: "text-muted-foreground"
 } as const;
 
-function QuoteMatrixGrid({ workspace }: { workspace: LiveMarketDataWorkspaceViewModel }) {
+const quoteMatrixRowId = (row: LiveMarketDataWorkspaceViewModel["matrixRows"][number]) => row.id;
+const quoteMatrixRowLabel = (row: LiveMarketDataWorkspaceViewModel["matrixRows"][number]) => row.ariaLabel;
+const quoteMatrixRowSelectLabel = (row: LiveMarketDataWorkspaceViewModel["matrixRows"][number]) => row.selectAriaLabel;
+
+const QuoteMatrixGrid = memo(function QuoteMatrixGrid({
+  rows,
+  selectedSymbol,
+  selectSymbol,
+  emptyText,
+  tableLabel
+}: {
+  rows: LiveMarketDataWorkspaceViewModel["matrixRows"];
+  selectedSymbol: string | null;
+  selectSymbol: (symbol: string) => void;
+  emptyText: string;
+  tableLabel: string;
+}) {
   return (
     <DenseDataTable
       columns={quoteMatrixColumns}
-      rows={workspace.matrixRows}
-      getRowId={(row) => row.id}
-      getRowAriaLabel={(row) => row.ariaLabel}
-      getRowSelectAriaLabel={(row) => row.selectAriaLabel}
-      onRowSelect={(row) => workspace.selectSymbol(row.symbol)}
-      selectedRowId={workspace.selectedSymbol}
-      emptyText={workspace.matrixEmptyText}
-      ariaLabel={workspace.matrixTableLabel}
+      rows={rows}
+      getRowId={quoteMatrixRowId}
+      getRowAriaLabel={quoteMatrixRowLabel}
+      getRowSelectAriaLabel={quoteMatrixRowSelectLabel}
+      onRowSelect={(row) => selectSymbol(row.symbol)}
+      selectedRowId={selectedSymbol}
+      emptyText={emptyText}
+      ariaLabel={tableLabel}
       caption="Arrow-key through symbols, then press Enter or Space to inspect the selected quote row."
     />
   );
-}
+});
 
-function WorkspaceDetailActions({ workspace }: { workspace: LiveMarketDataWorkspaceViewModel }) {
+function WorkspaceDetailActions({ controls }: { controls: WorkspaceControls }) {
   return (
     <div className="flex flex-wrap gap-2">
       <WorkspaceCommandButton
         id="open-order-book"
-        workspace={workspace}
+        controls={controls}
         icon={<LineChart className="h-3.5 w-3.5" aria-hidden="true" />}
       />
       <WorkspaceCommandButton
         id="open-replay"
-        workspace={workspace}
+        controls={controls}
         icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
       />
       <WorkspaceCommandButton
         id="open-ticket"
-        workspace={workspace}
+        controls={controls}
         icon={<Ticket className="h-3.5 w-3.5" aria-hidden="true" />}
       />
     </div>
@@ -587,10 +733,10 @@ function SessionStatsBanner({ session }: { session: LiveQuotesSessionStatsViewMo
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex items-baseline gap-3">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">{session.periodLabel}</span>
+          <span className={cn("text-xs text-muted-foreground", usesTrackedCaps(session.periodLabel) && "uppercase tracking-wide")}>{session.periodLabel}</span>
           <span className={`font-mono text-base ${tone}`} aria-label={session.changeAriaLabel}>{session.changeLabel}</span>
         </div>
-        <span className="text-[11px] text-muted-foreground">{session.dateLabel}</span>
+        <span className="text-xs text-muted-foreground">{session.dateLabel}</span>
       </div>
       <p id={session.descriptionId} className="sr-only">{session.description}</p>
       <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-xs sm:grid-cols-5">
@@ -611,7 +757,7 @@ const sessionStatsChangeClass = {
 function SessionStatCell({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between sm:flex-col sm:items-start">
-      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className={cn("text-xs text-muted-foreground", usesTrackedCaps(label) && "uppercase tracking-wide")}>{label}</span>
       <span className="text-foreground">{value}</span>
     </div>
   );
@@ -624,7 +770,7 @@ interface BboPanelProps {
 }
 
 function BboPanel({ panel, icon, onSeed }: BboPanelProps) {
-  const toneClass = panel.tone === "positive"
+  const toneClass = !(panel.price > 0) ? "border-border bg-secondary/25 text-muted-foreground" : panel.tone === "positive"
     ? "border-positive/30 bg-positive/5 text-positive"
     : "border-danger/30 bg-danger/5 text-danger";
   const interactive = typeof onSeed === "function" && Number.isFinite(panel.price) && panel.price > 0;
@@ -670,7 +816,7 @@ interface DepthLadderProps {
 
 function DepthLadder({ ladder, onSeedBuy, onSeedSell }: DepthLadderProps) {
   return (
-    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,0.58fr)]">
+    <div id="live-quotes-depth-ladder" tabIndex={-1} className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,0.58fr)]">
       <div className="grid grid-cols-2 gap-2 font-mono text-xs" role="group" aria-label={ladder.tableLabel}>
         <DepthLadderSide
           label="Bid size"
@@ -693,7 +839,7 @@ function DepthLadder({ ladder, onSeedBuy, onSeedSell }: DepthLadderProps) {
           }}
         />
       </div>
-      <div id={ladder.detailPanelId} aria-live="polite">
+      <div id={ladder.detailPanelId} tabIndex={-1} aria-live="polite">
         {ladder.selectedDetail ? (
           <EntitySummary
             eyebrow={ladder.selectedDetail.eyebrow}
@@ -714,7 +860,7 @@ function DepthLadder({ ladder, onSeedBuy, onSeedSell }: DepthLadderProps) {
             className="panel-surface h-full min-h-40 rounded-lg border-border/70 p-4 text-sm text-muted-foreground"
             aria-label={ladder.detailEmptyTitle}
           >
-            <div className="eyebrow-label">{ladder.detailEmptyTitle}</div>
+            <div className={eyebrowClassName(ladder.detailEmptyTitle)}>{ladder.detailEmptyTitle}</div>
             <p className="mt-2">{ladder.detailEmptyText}</p>
           </section>
         )}
@@ -793,8 +939,8 @@ interface QuickTradeCardProps {
   vm: QuickTradeTicketViewModel;
 }
 
-function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
-  const { fields, ticket, reviewAcknowledgement, submitCommand, status } = vm;
+const QuickTradeCard = memo(function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
+  const { fields, ticket, reviewAcknowledgement, submitCommand, status, consequence } = vm;
   const statusToneClass = quickTicketStatusClass[status.tone];
   const sideDisabledReasonId = `${fields.side.id}-disabled-reason`;
   const typeDisabledReasonId = `${fields.type.id}-disabled-reason`;
@@ -809,14 +955,14 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
           Quick trade
         </CardTitle>
         <CardDescription>
-          Submit a paper or live order for {symbol}. Click the bid or ask above to seed the price.
+          Review the price and quantity before submitting a paper or live order for {symbol}.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={vm.submitTicket} className="space-y-3" aria-label={vm.formLabel} aria-describedby={status.id}>
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="flex flex-col gap-1">
-              <label htmlFor={fields.side.id} className="text-xs uppercase tracking-wide text-muted-foreground">{fields.side.label}</label>
+              <label htmlFor={fields.side.id} className={cn("text-xs text-muted-foreground", usesTrackedCaps(fields.side.label) && "uppercase tracking-wide")}>{fields.side.label}</label>
               <Select
                 id={fields.side.id}
                 value={ticket.side}
@@ -835,7 +981,7 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label htmlFor={fields.type.id} className="text-xs uppercase tracking-wide text-muted-foreground">{fields.type.label}</label>
+              <label htmlFor={fields.type.id} className={cn("text-xs text-muted-foreground", usesTrackedCaps(fields.type.label) && "uppercase tracking-wide")}>{fields.type.label}</label>
               <Select
                 id={fields.type.id}
                 value={ticket.type}
@@ -856,7 +1002,7 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
 
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="flex flex-col gap-1">
-              <label htmlFor={fields.quantity.id} className="text-xs uppercase tracking-wide text-muted-foreground">{fields.quantity.label}</label>
+              <label htmlFor={fields.quantity.id} className={cn("text-xs text-muted-foreground", usesTrackedCaps(fields.quantity.label) && "uppercase tracking-wide")}>{fields.quantity.label}</label>
               <Input
                 id={fields.quantity.id}
                 type="number"
@@ -879,7 +1025,7 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label htmlFor={fields.limitPrice.id} className="text-xs uppercase tracking-wide text-muted-foreground">
+              <label htmlFor={fields.limitPrice.id} className={cn("text-xs text-muted-foreground", usesTrackedCaps(fields.limitPrice.label) && "uppercase tracking-wide")}>
                 {fields.limitPrice.label}
               </label>
               <Input
@@ -903,6 +1049,25 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
                 disabledReasonId={limitPriceDisabledReasonId}
               />
             </div>
+          </div>
+
+          <QuickTicketConsequencePanel consequence={consequence} onRerun={vm.rerunChecks} />
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={vm.rationale.id} className="text-xs text-muted-foreground">{vm.rationale.label}</label>
+            <Input
+              id={vm.rationale.id}
+              value={vm.rationale.value}
+              maxLength={vm.rationale.maxLength}
+              onChange={(event) => vm.setRationale(event.target.value)}
+              disabled={vm.rationale.disabled}
+              placeholder="Recorded with the order and shown to any approver"
+              aria-describedby={`${vm.rationale.id}-hint`}
+              autoComplete="off"
+            />
+            <span id={`${vm.rationale.id}-hint`} className="text-xs text-muted-foreground">
+              {vm.rationale.problem ?? "Recorded with the order."}
+            </span>
           </div>
 
           <label
@@ -957,7 +1122,7 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
             <div className="min-w-0">
               <div>{status.message}</div>
               {status.details.length > 0 ? (
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-[11px] leading-5">
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5">
                   {status.details.map((detail) => (
                     <li key={detail}>{detail}</li>
                   ))}
@@ -977,11 +1142,12 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
               ))}
             </div>
           ) : null}
+          {ticket.receipt ? <QuickTicketReceiptPanel receipt={ticket.receipt} /> : null}
         </form>
       </CardContent>
     </Card>
   );
-}
+});
 
 const quickTicketStatusClass = {
   default: "text-muted-foreground",
@@ -1026,7 +1192,7 @@ const tradeColumns: DenseDataTableColumn<LiveQuotesTradeRowViewModel>[] = [
   }
 ];
 
-function TradesTable({ market }: { market: LiveQuotesMarketDataViewModel }) {
+function TradesTable({ market }: { market: LiveQuotesTradesSection }) {
   return (
     <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.58fr)]">
       <DenseDataTable
@@ -1044,7 +1210,7 @@ function TradesTable({ market }: { market: LiveQuotesMarketDataViewModel }) {
         caption={market.tradesTableCaption}
         virtualization={denseTableVirtualization(market.tradeDisplayRows.length)}
       />
-      <div id={market.tradesDetailPanelId} aria-live="polite">
+      <div id={market.tradesDetailPanelId} tabIndex={-1} aria-live="polite">
         {market.selectedTradeDetail ? (
           <EntitySummary
             eyebrow={market.selectedTradeDetail.eyebrow}
@@ -1065,7 +1231,7 @@ function TradesTable({ market }: { market: LiveQuotesMarketDataViewModel }) {
             className="panel-surface h-full min-h-40 rounded-lg border-border/70 p-4 text-sm text-muted-foreground"
             aria-label={market.tradesDetailEmptyTitle}
           >
-            <div className="eyebrow-label">{market.tradesDetailEmptyTitle}</div>
+            <div className={eyebrowClassName(market.tradesDetailEmptyTitle)}>{market.tradesDetailEmptyTitle}</div>
             <p className="mt-2">{market.tradesDetailEmptyText}</p>
           </section>
         )}
@@ -1084,7 +1250,7 @@ interface PriceChartCardProps {
   viewModel: LiveQuotesPriceChartViewModel;
 }
 
-function PriceChartCard({ viewModel }: PriceChartCardProps) {
+const PriceChartCard = memo(function PriceChartCard({ viewModel }: PriceChartCardProps) {
   const toneClass = chartChangeToneClass[viewModel.changeTone];
 
   return (
@@ -1092,7 +1258,7 @@ function PriceChartCard({ viewModel }: PriceChartCardProps) {
       <CardHeader>
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <div className="eyebrow-label">Recent price action</div>
+            <div className="eyebrow-label eyebrow-label--sentence">Recent price action</div>
             <CardTitle className="flex items-center gap-2 text-base">
               <LineChart className="h-4 w-4 text-primary" aria-hidden="true" />
               {viewModel.title}
@@ -1129,7 +1295,7 @@ function PriceChartCard({ viewModel }: PriceChartCardProps) {
       </CardContent>
     </Card>
   );
-}
+});
 
 const chartChangeToneClass = {
   positive: "text-positive",
@@ -1140,7 +1306,7 @@ const chartChangeToneClass = {
 function ChartStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-border/60 bg-secondary/25 px-2.5 py-1.5">
-      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className={cn("text-xs text-muted-foreground", usesTrackedCaps(label) && "uppercase tracking-wide")}>{label}</div>
       <div className="mt-0.5 font-mono text-sm text-foreground">{value}</div>
     </div>
   );
@@ -1148,71 +1314,84 @@ function ChartStat({ label, value }: { label: string; value: string }) {
 
 function PriceSparkline({ sparkline }: { sparkline: LiveQuotesSparklineViewModel }) {
   return (
-    <svg
-      viewBox={sparkline.viewBox}
-      preserveAspectRatio="none"
-      className="block h-44 w-full overflow-visible"
-      role="img"
-      aria-label={sparkline.ariaLabel}
-    >
-      <line
-        x1={sparkline.guideStartX}
-        x2={sparkline.guideEndX}
-        y1={sparkline.highGuideY}
-        y2={sparkline.highGuideY}
-        stroke="currentColor"
-        strokeOpacity="0.15"
-        strokeDasharray="4 4"
-      />
-      <line
-        x1={sparkline.guideStartX}
-        x2={sparkline.guideEndX}
-        y1={sparkline.lowGuideY}
-        y2={sparkline.lowGuideY}
-        stroke="currentColor"
-        strokeOpacity="0.15"
-        strokeDasharray="4 4"
-      />
-      <path d={sparkline.areaPath} fill={sparkline.strokeToken} fillOpacity="0.12" stroke="none" />
-      <polyline
-        fill="none"
-        stroke={sparkline.strokeToken}
-        strokeWidth="1.75"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        points={sparkline.points}
-      />
-      <circle
-        cx={sparkline.lastPoint.x}
-        cy={sparkline.lastPoint.y}
-        r="3.25"
-        fill={sparkline.strokeToken}
-        stroke="currentColor"
-        strokeOpacity="0.4"
-        strokeWidth="1"
-      />
-      <text
-        x={sparkline.labelX}
-        y={sparkline.highLabelY}
-        textAnchor="end"
-        fontFamily="Cascadia Mono, JetBrains Mono, ui-monospace"
-        fontSize="10"
-        fill="currentColor"
-        fillOpacity="0.55"
-      >
-        {sparkline.highLabel}
-      </text>
-      <text
-        x={sparkline.labelX}
-        y={sparkline.lowLabelY}
-        textAnchor="end"
-        fontFamily="Cascadia Mono, JetBrains Mono, ui-monospace"
-        fontSize="10"
-        fill="currentColor"
-        fillOpacity="0.55"
-      >
-        {sparkline.lowLabel}
-      </text>
-    </svg>
+    <ChartEvidenceView label="Recent trade prices" evidence={sparkline.observations} initialIndex={sparkline.latestIndex}>
+      {(inspection) => (
+        <svg
+          viewBox={sparkline.viewBox}
+          preserveAspectRatio="none"
+          className="block h-44 w-full overflow-visible"
+          role="group"
+          aria-label={sparkline.ariaLabel}
+          aria-describedby={inspection.hintId}
+        >
+          <line
+            x1={sparkline.guideStartX}
+            x2={sparkline.guideEndX}
+            y1={sparkline.highGuideY}
+            y2={sparkline.highGuideY}
+            stroke="currentColor"
+            strokeOpacity="0.15"
+            strokeDasharray="4 4"
+          />
+          <line
+            x1={sparkline.guideStartX}
+            x2={sparkline.guideEndX}
+            y1={sparkline.lowGuideY}
+            y2={sparkline.lowGuideY}
+            stroke="currentColor"
+            strokeOpacity="0.15"
+            strokeDasharray="4 4"
+          />
+          <path d={sparkline.areaPath} fill={sparkline.strokeToken} fillOpacity="0.12" stroke="none" />
+          <polyline
+            fill="none"
+            stroke={sparkline.strokeToken}
+            strokeWidth="1.75"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            points={sparkline.points}
+          />
+          <circle
+            cx={sparkline.lastPoint.x}
+            cy={sparkline.lastPoint.y}
+            r="3.25"
+            fill={sparkline.strokeToken}
+            stroke="currentColor"
+            strokeOpacity="0.4"
+            strokeWidth="1"
+          />
+          <text
+            x={sparkline.labelX}
+            y={sparkline.highLabelY}
+            textAnchor="end"
+            fontFamily="var(--font-data, IBM Plex Mono, ui-monospace, Consolas, monospace)"
+            fontSize="10"
+            fill="currentColor"
+            fillOpacity="0.55"
+          >
+            {sparkline.highLabel}
+          </text>
+          <text
+            x={sparkline.labelX}
+            y={sparkline.lowLabelY}
+            textAnchor="end"
+            fontFamily="var(--font-data, IBM Plex Mono, ui-monospace, Consolas, monospace)"
+            fontSize="10"
+            fill="currentColor"
+            fillOpacity="0.55"
+          >
+            {sparkline.lowLabel}
+          </text>
+          {sparkline.observations.map((point, index) => (
+            <ChartEvidenceMark
+              key={point.id}
+              inspection={inspection}
+              index={index}
+              geometry={{ x: Number(point.x), y: Number(point.y) }}
+            />
+          ))}
+        </svg>
+      )}
+    </ChartEvidenceView>
   );
 }

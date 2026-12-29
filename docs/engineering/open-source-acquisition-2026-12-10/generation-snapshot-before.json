@@ -1,0 +1,6 @@
+{
+  "stdout": "Held snapshots 1 peakKiB 309088\nHeld snapshots 2 peakKiB 603892\nHeld snapshots 3 peakKiB 898424\nHeld snapshots 4 peakKiB 1193052\n",
+  "stderr": "",
+  "returncode": 0,
+  "peak_child_rss_kib": 1193052
+}

@@ -4,7 +4,11 @@ using Meridian.Strategies.Promotions;
 
 namespace Meridian.Ui.Shared.Services;
 
-/// <summary>Uses the retained DK1 packet selected by the source run as promotion trust evidence.</summary>
+/// <summary>
+/// Uses the retained DK1 packet selected by the source run as promotion trust evidence. The packet
+/// itself must name that run and its input hash; a packet that names another run, or none, is not
+/// evidence for this one.
+/// </summary>
 public sealed class Dk1PromotionTrustEvidenceProvider : IPromotionTrustEvidenceProvider
 {
     private readonly Dk1TrustGateReadinessService _readiness;
@@ -41,12 +45,14 @@ public sealed class Dk1PromotionTrustEvidenceProvider : IPromotionTrustEvidenceP
             }
 
             var packet = await _readiness.GetRetainedPacketAsync(packetReference, ct).ConfigureAwait(false);
-            if (packet is null || string.IsNullOrWhiteSpace(packet.PacketPath))
+            if (packet is null || string.IsNullOrWhiteSpace(packet.PacketPath) ||
+                !string.Equals(packet.PromotionSubjectRunId, run.RunId, StringComparison.Ordinal) ||
+                !string.Equals(packet.PromotionSubjectInputHashSha256, run.InputHashSha256, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            var evidence = BuildEvidence(run, packet);
+            var evidence = BuildEvidence(run.InputHashSha256, packet);
             if (selected is null || evidence.ObservedAt > selected.ObservedAt)
             {
                 selected = evidence;
@@ -57,7 +63,7 @@ public sealed class Dk1PromotionTrustEvidenceProvider : IPromotionTrustEvidenceP
     }
 
     private PromotionTrustEvidence BuildEvidence(
-        StrategyRunEntry run,
+        string inputHashSha256,
         Meridian.Contracts.Workstation.TradingTrustGateReadinessDto packet)
     {
         var maximumAge = _options.PromotionEvidenceMaximumAge ?? TimeSpan.FromHours(24);
@@ -66,8 +72,8 @@ public sealed class Dk1PromotionTrustEvidenceProvider : IPromotionTrustEvidenceP
             ? observedAt + maximumAge
             : observedAt;
         return new PromotionTrustEvidence(
-            run.RunId,
-            run.InputHashSha256!,
+            packet.PromotionSubjectRunId!,
+            inputHashSha256,
             packet.PacketPath!,
             observedAt,
             validUntil,

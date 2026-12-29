@@ -40,12 +40,12 @@ public sealed class DataFeatureModule : IDesktopFeatureModule
 
     private static readonly IReadOnlyList<ShellPageDescriptor> Pages =
     [
-        ShellPageRegistryBuilder.Page<DataWorkspaceShellPage>("DataShell", "Data Workspace", "Monitor providers, collection jobs, storage, quality, and data products.", "data", "Launchpad", "\uEE94", 0, ShellNavigationVisibilityTier.Primary, ["data", "data operations", "home", "workspace"], ["Provider", "ProviderHealth", "Backfill", "Storage", "DataQuality"], LegacyDataShellAliases),
+        ShellPageRegistryBuilder.Page<DataWorkspaceShellPage>("DataShell", "Data Workspace", "Check that data providers are healthy and that data is arriving.", "data", "Launchpad", "\uEE94", 0, ShellNavigationVisibilityTier.Primary, ["data", "data operations", "home", "workspace"], ["Provider", "ProviderHealth", "Backfill", "Storage", "DataQuality"], LegacyDataShellAliases),
         ShellPageRegistryBuilder.Page<ProviderPage>("Provider", "Providers", "Configure provider integrations and review readiness.", "data", "Operations Queue", "\uEC05", 10, ShellNavigationVisibilityTier.Primary, ["provider", "integrations", "configure"], ["ProviderHealth", "DataSources", "AddProviderWizard"], ["Providers"]),
         ShellPageRegistryBuilder.Page<BackfillPage>("Backfill", "Backfill", "Monitor gap-fill jobs and review blockers.", "data", "Operations Queue", "\uE896", 20, ShellNavigationVisibilityTier.Primary, ["historical", "backfill", "jobs", "monitor"], ["CollectionSessions", "DataQuality", "Storage"]),
         ShellPageRegistryBuilder.Page<SymbolsPage>("Symbols", "Symbols", "Review, add, and curate symbols used across workflows.", "data", "Catalog", "\uE8AB", 30, ShellNavigationVisibilityTier.Primary, ["symbol", "catalog", "search", "review"], ["SymbolMapping", "SymbolStorage", "SecurityMaster"]),
         ShellPageRegistryBuilder.Page<StoragePage>("Storage", "Storage", "Monitor storage health, capacity, and retention.", "data", "Platform", "\uEE94", 40, ShellNavigationVisibilityTier.Primary, ["storage", "archive", "capacity", "monitor"], ["StorageOptimization", "ArchiveHealth"]),
-        ShellPageRegistryBuilder.Page<DataExportPage>("DataExport", "Data export", "Configure export jobs and deliver datasets.", "data", "Packaging", "\uEDE1", 50, ShellNavigationVisibilityTier.Primary, ["export", "package", "configure"], ["ExportPresets", "AnalysisExport"]),
+        ShellPageRegistryBuilder.Page<DataExportPage>("DataExport", "Data export", "Export recorded trades and quotes to files on the host.", "data", "Packaging", "\uEDE1", 50, ShellNavigationVisibilityTier.Primary, ["export", "package", "configure"], ["ExportPresets", "AnalysisExport"]),
         ShellPageRegistryBuilder.Page<DataSourcesPage>("DataSources", "Data sources", "Review source connectivity and feed coverage.", "data", "Operations Queue", "\uEC05", 60, ShellNavigationVisibilityTier.Secondary, ["sources", "connectivity", "review"], ["Provider", "ProviderHealth"]),
         ShellPageRegistryBuilder.Page<ProviderHealthPage>("ProviderHealth", "Provider health", "Inspect provider reachability, degraded states, and recovery guidance.", "data", "Operations Queue", "\uEB51", 65, ShellNavigationVisibilityTier.Secondary, ["provider health", "reachability"], ["Provider", "DataSources", "CollectionSessions", "DataQuality"]),
         ShellPageRegistryBuilder.Page<DataQualityPage>("DataQuality", "Data quality", "Track validation signals, integrity issues, and remediation state.", "data", "Assurance", "\uE73E", 70, ShellNavigationVisibilityTier.Secondary, ["quality", "validation"], ["ProviderHealth", "ArchiveHealth", "Diagnostics"]),
@@ -55,7 +55,7 @@ public sealed class DataFeatureModule : IDesktopFeatureModule
         ShellPageRegistryBuilder.Page<ScheduleManagerPage>("Schedules", "Schedules", "Configure collection and maintenance schedules.", "data", "Platform", "\uE916", 110, ShellNavigationVisibilityTier.Secondary, ["schedule", "jobs", "configure"], ["Backfill", "CollectionSessions"]),
         ShellPageRegistryBuilder.Page<CollectionSessionPage>("CollectionSessions", "Collection sessions", "Monitor ingest sessions and collector state.", "data", "Operations Queue", "\uE8EF", 120, ShellNavigationVisibilityTier.Secondary, ["collector", "sessions", "monitor"], ["Backfill", "ProviderHealth"]),
         ShellPageRegistryBuilder.Page<PackageManagerPage>("PackageManager", "Package manager", "Review datasets, packages, and installed content.", "data", "Packaging", "\uE8B7", 130, ShellNavigationVisibilityTier.Secondary, ["packages", "content", "review"], ["DataExport", "AnalysisExport"]),
-        ShellPageRegistryBuilder.Page<DataBrowserPage>("DataBrowser", "Data browser", "Review stored datasets and sample time-series records.", "data", "Inspectors", "\uE721", 140, ShellNavigationVisibilityTier.Overflow, ["browser", "dataset", "review"], ["DataSampling", "TimeSeriesAlignment"]),
+        ShellPageRegistryBuilder.Page<DataBrowserPage>("DataBrowser", "Data browser", "Review the market-data files stored on the host.", "data", "Inspectors", "\uE721", 140, ShellNavigationVisibilityTier.Overflow, ["browser", "dataset", "review"], ["DataSampling", "TimeSeriesAlignment"]),
         ShellPageRegistryBuilder.Page<DataCalendarPage>("DataCalendar", "Data calendar", "Review date coverage and schedule gaps.", "data", "Inspectors", "\uE787", 150, ShellNavigationVisibilityTier.Overflow, ["calendar", "coverage", "review"], ["TradingHours", "Backfill"]),
         ShellPageRegistryBuilder.Page<DataSamplingPage>("DataSampling", "Data sampling", "Review sample quality before export.", "data", "Inspectors", "\uF1AD", 160, ShellNavigationVisibilityTier.Overflow, ["sampling", "quality", "review"], ["DataBrowser", "DataQuality"]),
         ShellPageRegistryBuilder.Page<TimeSeriesAlignmentPage>("TimeSeriesAlignment", "Time series alignment", "Reconcile timestamps across feeds and intervals.", "data", "Inspectors", "\uE81E", 170, ShellNavigationVisibilityTier.Overflow, ["alignment", "timeseries", "reconcile"], ["DataSampling", "DataQuality"]),
@@ -75,6 +75,7 @@ public sealed class DataFeatureModule : IDesktopFeatureModule
         services.AddWorkspaceScoped<IDataWorkspaceShellPresentationService, DataWorkspaceShellPresentationService>();
         services.AddTransient<DataWorkspaceShellViewModel>();
         services.AddTransient<DataWorkspaceShellPage>();
+        services.AddSingleton<IWorkstationFinancialSyncApiClient, WorkstationFinancialSyncApiClient>();
         services.AddTransient<DataCalendarService>();
         services.TryAddSingleton<ProviderDataReadModelService>();
         services.AddTransient<ProviderDataProjectionViewModel>();
@@ -93,11 +94,20 @@ public sealed class DataFeatureModule : IDesktopFeatureModule
         services.AddSingleton<ActivityFeedService>(_ => ActivityFeedService.Instance);
         services.AddSingleton<CommandPaletteService>(_ => CommandPaletteService.Instance);
         services.AddSingleton<SymbolManagementService>(_ => SymbolManagementService.Instance);
-        services.AddSingleton<BackfillService>(_ => BackfillService.Instance);
+        services.AddSingleton<BackfillService>(sp =>
+        {
+            var session = sp.GetRequiredService<DesktopAuthenticationSession>();
+            return new BackfillService(sp.GetRequiredService<BackfillApiService>(),
+                sp.GetRequiredService<BackfillCheckpointService>(),
+                () => session.TryGetAuthenticatedActor(out var actor)
+                    ? (session.CurrentUser?.CompanyId, actor, session.IsAnonymousDevelopmentSession)
+                    : null);
+        });
         services.AddSingleton<IDataQualityApiClient, DataQualityApiClient>();
         services.AddSingleton<IDataQualityPresentationService, DataQualityPresentationService>();
         services.AddTransient<IDataQualityRefreshService, DataQualityRefreshService>();
         services.AddSingleton<IProviderDiagnosticsApiClient, ProviderDiagnosticsApiClient>();
+        services.AddSingleton<ProviderConfigurationApiClient>();
         services.AddTransient<BackfillViewModel>();
         services.AddTransient<ProviderViewModel>();
         services.AddTransient<DataQualityViewModel>();
@@ -107,7 +117,7 @@ public sealed class DataFeatureModule : IDesktopFeatureModule
             sp.GetService<ICanonicalSymbolRegistry>() is { } registry
                 ? new SymbolMappingService(registry)
                 : SymbolMappingService.Instance);
-        services.AddSingleton<ISymbolMappingClient, SymbolMappingServiceClient>();
+        services.AddTransient<ISymbolMappingClient, SymbolMappingApiClient>();
         services.AddTransient<SymbolMappingViewModel>();
         services.AddTransient<SymbolMappingPage>();
         services.AddTransient<WatchlistViewModel>();

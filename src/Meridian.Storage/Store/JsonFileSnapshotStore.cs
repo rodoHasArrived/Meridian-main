@@ -48,6 +48,9 @@ public abstract class JsonFileSnapshotStore<TSnapshot> where TSnapshot : class
     /// </summary>
     protected virtual TSnapshot HandleCorruptSnapshot(JsonException exception) => throw exception;
 
+    /// <summary>Override when a JSON null in an existing file is different from a missing file.</summary>
+    protected virtual TSnapshot HandleNullSnapshot() => CreateEmptySnapshot();
+
     /// <summary>
     /// Called after a snapshot is successfully deserialized. Stores with versioned snapshots
     /// override this to validate or upgrade the document. Default: return it unchanged.
@@ -183,9 +186,12 @@ public abstract class JsonFileSnapshotStore<TSnapshot> where TSnapshot : class
             // Share write/delete so a concurrent AtomicFileWriter replace from another process
             // (write-temp-then-rename) never causes a sharing violation on Windows; the reader
             // keeps the old file content, which is a consistent snapshot.
-            await using var stream = new FileStream(
+            var stream = new FileStream(
                 SnapshotPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete);
+            // ConfigureAwait on the disposal too: no await on this read path resumes on a
+            // captured context, so a startup caller that must block on it cannot deadlock.
+            await using var streamLease = stream.ConfigureAwait(false);
             snapshot = _typeInfo is not null
                 ? await JsonSerializer.DeserializeAsync(stream, _typeInfo, ct).ConfigureAwait(false)
                 : await JsonSerializer.DeserializeAsync<TSnapshot>(stream, _serializerOptions, ct).ConfigureAwait(false);
@@ -195,7 +201,7 @@ public abstract class JsonFileSnapshotStore<TSnapshot> where TSnapshot : class
             return HandleCorruptSnapshot(ex);
         }
 
-        return snapshot is null ? CreateEmptySnapshot() : OnSnapshotLoaded(snapshot);
+        return snapshot is null ? HandleNullSnapshot() : OnSnapshotLoaded(snapshot);
     }
 
     /// <summary>Serializes and atomically persists the snapshot without taking the gate.</summary>

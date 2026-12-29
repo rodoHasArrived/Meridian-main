@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "base": "origin/main",
+  "mergeBase": "7570ddb87d4b286593cb4a8fc9286053e81e7339",
+  "head": "d233966ed1f247909c7a21f07fd1fee9d1c372d9",
+  "branch": "codex/open-source-financial-verification",
+  "repository": null,
+  "source": "file /workspace/scratch/d4690d718287/validation/open-pulls-for-buildctl-final.json",
+  "githubRequests": null,
+  "pullsInspected": 14,
+  "changedPaths": 61,
+  "uncommittedPaths": 4,
+  "areas": [
+    "src/Meridian.Optimization",
+    "src/Meridian.QuantScript"
+  ],
+  "removed": {
+    "types": [],
+    "packages": []
+  },
+  "overlaps": [
+    {
+      "number": 4396,
+      "title": "[financial-data-lifecycle] Bind desktop cleanup to host policy and preserve research and report evidence",
+      "draft": false,
+      "headRef": "codex/retention-preservation-followup",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4396",
+      "areas": [],
+      "files": [
+        "docs/source/data/source-modules.yml"
+      ]
+    }
+  ],
+  "removalConflicts": [],
+  "skipped": [],
+  "overlapsLine": "- Overlaps: #4396 (docs/source/data/source-modules.yml)",
+  "status": "attention",
+  "policy": "Read-only and advisory. Overlap means another open PR changes the same src/<Project>/ directory or the same non-generated file: build on its branch or name it under Overlaps (rule 11). Removed-name detection is textual; a PR that removes a package, type or pattern must still merge current main and get a green run immediately before merging (rule 13)."
+}

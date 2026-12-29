@@ -1,4 +1,7 @@
+using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -236,6 +239,95 @@ public sealed class ReportPackRestatementCandidateResolverTests
 
         result.Candidates.Should().BeEmpty();
         result.HasNonActionableMatches.Should().BeFalse("a period before the edit is unaffected, so no manual follow-up");
+    }
+
+    [Fact]
+    public async Task ValidTimeWindow_PackEntirelyAfterGovernedUntil_IsNotACandidate()
+    {
+        // ADR-034: a coupon correction effective 2026-03-15 stops governing at the next later
+        // valid-from (2026-06-01); the June pack reports terms the correction never applied to.
+        var resolver = NewResolver(
+            PublishedPack(FundProfileId, "2026-04", SecurityLine("april.line", SecurityId)),
+            PublishedPack(FundProfileId, "2026-06", SecurityLine("june.line", SecurityId)));
+
+        var result = await resolver.ResolveAsync(
+            SecurityId, LedgerBookId, EffectiveDate, governedUntil: new DateOnly(2026, 06, 01),
+            ["EconomicDefinition.Coupon"], FundProfileId);
+
+        result.Candidates.Should().ContainSingle().Which.PeriodLabel.Should().Be("2026-04");
+        result.Candidates[0].Summary.Should().Contain("until 2026-06-01");
+    }
+
+    [Fact]
+    public async Task ValidTimeWindow_PackStraddlingGovernedUntil_IsKept()
+    {
+        var resolver = NewResolver(
+            PublishedPack(FundProfileId, "2026-05", SecurityLine("may.line", SecurityId)));
+
+        var result = await resolver.ResolveAsync(
+            SecurityId, LedgerBookId, EffectiveDate, governedUntil: new DateOnly(2026, 05, 20),
+            ["EconomicDefinition.Coupon"], FundProfileId);
+
+        result.Candidates.Should().ContainSingle("May is partly inside the window the correction governs");
+    }
+
+    [Fact]
+    public async Task ValidTimeWindow_UnparseablePeriod_IsKept()
+    {
+        var resolver = NewResolver(
+            PublishedPack(FundProfileId, "2026-P09", SecurityLine("nav.line", SecurityId)));
+
+        var result = await resolver.ResolveAsync(
+            SecurityId, LedgerBookId, EffectiveDate, governedUntil: new DateOnly(2026, 06, 01),
+            ["EconomicDefinition.Coupon"], FundProfileId);
+
+        result.Candidates.Should().ContainSingle("window narrowing fails open on a label it cannot parse");
+    }
+
+    [Fact]
+    public void ImpactPreview_ListsOnlyBoundVisiblePublishedLinesWithUnambiguousEvidence()
+    {
+        var policy = new ReportAccessPolicyDto(CompanyId: "company");
+        var line = SecurityLine("income", SecurityId);
+        var pack = PublishedPack(FundProfileId, "2026-03", line, line,
+            SecurityLine("other", OtherSecurityId), SecurityLine("missing", SecurityId, ""),
+            line with { LineKey = "conflict", SecurityDefinitionId = OtherSecurityId.ToString() }) with
+        {
+            TenantId = "tenant",
+            CompanyId = "company",
+            AccessPolicy = policy,
+            AccessPolicySnapshotHash = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(policy))
+        };
+        var workflow = new ReportPackWorkflowService(new SeedStore([
+            pack,
+            pack with { ReportId = Guid.NewGuid(), State = ReportPackWorkflowStateDto.Draft },
+            pack with { ReportId = Guid.NewGuid(), TenantId = "foreign" },
+            pack with { ReportId = Guid.NewGuid(), CompanyId = "foreign" },
+            pack with { ReportId = Guid.NewGuid(), FundProfileId = "foreign" },
+            pack with { ReportId = Guid.NewGuid(), AccessPolicySnapshotHash = "invalid" },
+            pack with { ReportId = Guid.NewGuid(), Period = "2026-02" },
+            pack with { ReportId = Guid.NewGuid(), Period = "2026-04" },
+            pack with { ReportId = Guid.NewGuid(), Period = "2026-P03" }
+        ]), new InMemoryReportPackSecurityLineIndex());
+        var access = new ReportAccessQueryContext("analyst", CompanyId: "company", TenantId: "tenant", RequireBoundScope: true);
+        var side = SecurityCashFlowReceiptDiffTests.Synthetic(("2026-04-01", 5m, 0m));
+        var receipt = SecurityCashFlowReceiptDiffTests.Receipt(side, side) with
+        {
+            SecurityId = SecurityId,
+            Scope = new("tenant", "company"),
+            FundProfileId = FundProfileId,
+            ProposedTerms = side.Security with { SecurityId = SecurityId, EffectiveFrom = new DateTimeOffset(2026, 3, 15, 0, 0, 0, TimeSpan.Zero) }
+        };
+
+        var segment = new SecurityTermsValidTimeSegment(SecurityId, 1, pack.CreatedAt, receipt.ProposedTerms.EffectiveFrom,
+            new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero), null!);
+        var result = SecurityImpactReportReferences.Read(receipt, workflow, access, segment);
+        SecurityImpactReportReferences.Read(receipt, workflow, access, null).Lines.Should().BeEmpty();
+
+        result.Lines.Should().ContainSingle().Which.Should().Be(new SecurityImpactReportLine(pack.ReportId, 1, "2026-03", "income", "ev-1"));
+        result.UnknownImpact.Should().Contain(x => x.Contains("conflicting")).And.Contain(x => x.Contains("periods"));
+        SecurityImpactReportReferences.Read(receipt with { FundProfileId = null }, workflow, access, segment).Lines.Should().BeEmpty();
+        SecurityImpactReportReferences.Read(receipt, workflow, access with { TenantId = "foreign" }, segment).Lines.Should().BeEmpty();
     }
 
     // ---- helpers ------------------------------------------------------------------------------

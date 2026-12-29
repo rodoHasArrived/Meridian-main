@@ -3,7 +3,7 @@ namespace Meridian.Storage;
 /// <summary>
 /// Storage configuration options for market data persistence.
 /// </summary>
-public sealed class StorageOptions
+public sealed record StorageOptions
 {
     /// <summary>
     /// Root directory path for all stored data files.
@@ -15,6 +15,14 @@ public sealed class StorageOptions
     /// Whether to compress output files using gzip.
     /// </summary>
     public bool Compress { get; init; } = false;
+
+    /// <summary>
+    /// When <see cref="Compress"/> is set, write each file as plain JSONL while its partition period
+    /// is open and gzip it once the period has closed. Appending to a compressed file replaces the
+    /// whole file, so its cost grows with the file; a plain append does not. Set by the configuration
+    /// mapping. When false, a compressed sink writes compressed files directly.
+    /// </summary>
+    public bool CompressWhenClosed { get; init; }
 
     /// <summary>
     /// Compression codec to use when Compress is true.
@@ -43,12 +51,12 @@ public sealed class StorageOptions
     public string? FilePrefix { get; init; }
 
     /// <summary>
-    /// Optional retention window (in days). Older files are deleted eagerly when new data arrives.
+    /// Optional retention window (in days). The guarded host checks expired files for holds and retained dependencies.
     /// </summary>
     public int? RetentionDays { get; init; }
 
     /// <summary>
-    /// Optional maximum on-disk footprint in bytes. When exceeded, the oldest files are deleted first.
+    /// Best-effort host budget in bytes for market files and sidecars. Only eligible files may be removed.
     /// </summary>
     public long? MaxTotalBytes { get; init; }
 
@@ -106,6 +114,18 @@ public sealed class StorageOptions
     /// Example: <c>["jsonl", "parquet"]</c>
     /// </remarks>
     public IReadOnlyList<string>? ActiveSinks { get; init; }
+
+    /// <summary>
+    /// Days a compressed copy of a committed write-ahead log segment is kept. Zero or less, the
+    /// default, keeps copies regardless of age. Copies that hold damaged records are never deleted.
+    /// </summary>
+    public int WalArchiveRetentionDays { get; init; }
+
+    /// <summary>
+    /// Most bytes of those copies to keep per workload, oldest deleted first. Zero or less, the
+    /// default, sets no limit.
+    /// </summary>
+    public long WalArchiveMaxBytes { get; init; }
 
     /// <summary>
     /// Partition strategy for multi-dimensional partitioning.
@@ -283,25 +303,6 @@ public enum ArchiveReason : byte
     Legal,
     /// <summary>Reference data.</summary>
     Historical
-}
-
-/// <summary>
-/// Conflict resolution strategy for multi-source data.
-/// </summary>
-public enum ConflictStrategy : byte
-{
-    /// <summary>Keep first source's data.</summary>
-    FirstWins,
-    /// <summary>Keep latest source's data.</summary>
-    LastWins,
-    /// <summary>Use priority order.</summary>
-    HighestPriority,
-    /// <summary>Prefer lowest-latency source.</summary>
-    LowestLatency,
-    /// <summary>Source with most fields populated.</summary>
-    MostComplete,
-    /// <summary>Combine and deduplicate.</summary>
-    Merge
 }
 
 /// <summary>

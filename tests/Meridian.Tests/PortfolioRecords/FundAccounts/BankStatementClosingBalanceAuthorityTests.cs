@@ -447,6 +447,67 @@ public sealed class BankStatementClosingBalanceAuthorityTests
         BankStatementClosingBalanceAuthority.SelectClosingBalance([final, oldStatement, earlierValue]).Should().Be(100m);
     }
 
+    [Fact]
+    public void SelectBookedLines_CompetingSpansBlockCoverage_OneBatchCannotReplaceAnotherCurrencysFeed()
+    {
+        var feed = Line(100m) with { IsTransactionFeed = true };
+        var date = feed.TransactionDate;
+        var first = feed with
+        {
+            IsTransactionFeed = false,
+            BatchId = Guid.NewGuid(),
+            StatementAsOfDate = date.AddDays(10),
+            TransactionDate = date.AddDays(-3),
+            ValueDate = date.AddDays(1),
+            StatementRevision = 2
+        };
+        var other = first with { BatchId = Guid.NewGuid(), TransactionDate = date.AddDays(3) };
+        var rows = BankStatementClosingBalanceAuthority.SelectBookedLines([other, feed, first], date, date, out var conflict);
+
+        rows.Should().BeNull("the first statement covers the feed date and the other does not");
+        conflict!.BatchIds.Should().Equal(new[] { first.BatchId, other.BatchId }.Order());
+        conflict.StatementDate.Should().Be(date.AddDays(10));
+        var euros = feed with { Currency = "EUR" };
+        var selected = BankStatementClosingBalanceAuthority.SelectBookedLines([first, euros], date, date, out conflict);
+        selected!.Lines.Should().Equal(euros);
+        selected.ObservedThrough.Should().Be(date.AddDays(10));
+        conflict.Should().BeNull();
+    }
+
+    [Fact]
+    public void SelectBookedLines_DifferentValueDate_PreservesBothDateBasesAndHonoursCancellation()
+    {
+        var wire = Line(100m);
+        var date = wire.TransactionDate;
+        wire = wire with { StatementAsOfDate = date, ValueDate = date.AddDays(1) };
+
+        BankStatementClosingBalanceAuthority.SelectBookedLines([wire], date, date, out _)!.Lines.Should().Equal(wire);
+        BankStatementClosingBalanceAuthority.SelectAuthoritativeLines([wire], "USD", date, date).Should().BeEmpty();
+        Action cancelled = () => BankStatementClosingBalanceAuthority.SelectBookedLines(
+            [wire], date, date, out _, new CancellationToken(canceled: true));
+        cancelled.Should().Throw<OperationCanceledException>();
+    }
+
+    [Fact]
+    public void SelectBookedLines_OldConflictAndLateFeedDelivery_OnlyThePostingDateCounts()
+    {
+        var old = Line(90m);
+        var other = old with { BatchId = Guid.NewGuid() };
+        var date = old.TransactionDate.AddDays(30);
+        var feed = old with
+        {
+            BatchId = Guid.NewGuid(),
+            IsTransactionFeed = true,
+            TransactionDate = date,
+            StatementAsOfDate = date.AddDays(15)
+        };
+        var result = BankStatementClosingBalanceAuthority.SelectBookedLines([old, other, feed], date, date, out var conflict);
+        conflict.Should().BeNull();
+        result!.ObservedThrough.Should().Be(date);
+        result.Lines.Should().Equal(feed);
+        result.ExcludedLineCount.Should().Be(0);
+    }
+
     private static BankStatementLineDto Line(decimal balance) => new(
         Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new(2026, 10, 7), new(2026, 10, 7),
         10m, "USD", "Deposit", "Deposit", null, balance);

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Domain.Events;
 using Meridian.Infrastructure.Resilience;
 using System.Net;
 using System.Net.WebSockets;
@@ -33,6 +34,58 @@ public class WebSocketConnectionManagerTests
         var act = () => manager.StartReceiveLoop(msg => Task.CompletedTask);
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*not connected*");
+    }
+
+    [Fact]
+    public async Task ReceiveLoop_JoinsFramesBeforeDecoding_AndDropsOnlyTheOversizedMessage()
+    {
+        using var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var serving = Task.Run(async () =>
+        {
+            var context = await (await listener.GetContextAsync()).AcceptWebSocketAsync(null);
+            async Task Send(byte[] bytes, bool last) =>
+                await context.WebSocket.SendAsync(bytes, WebSocketMessageType.Text, last, timeout.Token);
+            var euro = "{\"s\":\"€\"}"u8.ToArray();
+            // The euro sign is three bytes; the first frame ends after its first one.
+            await Send(euro[..7], last: false);
+            await Send(euro[7..], last: true);
+            await Send(new byte[70_000].Select(static _ => (byte)'x').ToArray(), last: false);
+            await Send("tail"u8.ToArray(), last: true);
+            await Send("{\"n\":1}"u8.ToArray(), last: true);
+            return context.WebSocket;
+        });
+        await using var manager = new WebSocketConnectionManager("test-provider",
+            new WebSocketConnectionConfig { MaxMessageSizeBytes = 1_000 });
+        var received = System.Threading.Channels.Channel.CreateUnbounded<string>();
+
+        await manager.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), ct: timeout.Token);
+        var lateness = new List<TimeSpan>();
+        manager.StartReceiveLoop(async message =>
+        {
+            var arrived = DateTimeOffset.UtcNow;
+            await Task.Delay(50);
+            lateness.Add(MarketEvent.Heartbeat(arrived, "TEST").StampReceiveTime().ReceivedAtUtc - arrived);
+            await received.Writer.WriteAsync(message);
+        });
+
+        (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"s\":\"€\"}");
+        (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"n\":1}");
+        manager.GetDiagnosticsSnapshot().OversizedMessages.Should().Be(1, "one message of two frames was discarded");
+        using var peer = await serving;
+        lateness.Should().HaveCount(2).And.AllSatisfy(late =>
+            late.Should().BeLessThan(TimeSpan.FromMilliseconds(25), "an event is stamped with its message's arrival, not when it was parsed"));
+        var disconnect = manager.DisconnectAsync(timeout.Token);
+        var close = await peer.ReceiveAsync(new ArraySegment<byte>(new byte[128]), timeout.Token);
+        close.CloseStatus.Should().Be(WebSocketCloseStatus.NormalClosure);
+        await peer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", timeout.Token);
+        await disconnect;
     }
 
     [Fact]
@@ -381,7 +434,7 @@ public class WebSocketConnectionManagerTests
         {
             new System.Text.Json.JsonException("malformed provider response"),
             ProviderFailureKind.MalformedProviderResponse,
-            false
+            true
         };
     }
 

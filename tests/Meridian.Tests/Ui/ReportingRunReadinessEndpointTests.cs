@@ -164,6 +164,28 @@ public sealed class ReportingRunReadinessEndpointTests
     }
 
     [Fact]
+    public async Task PreviewReadiness_ReconciliationOutageCannotAuthorizeDraftOrFinal()
+    {
+        await using var app = await CreatePreviewAppAsync(reconciliationUnavailable: true);
+        using var client = app.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(
+            "/api/fund-structure/reporting/runs/readiness",
+            new ReportingRunRequestDto("investor-monthly-statement", Parameters: Parameters()),
+            JsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var payload = await response.Content.ReadFromJsonAsync<ReportingRunReadinessDto>(JsonOptions);
+        payload!.CanGenerateDraft.Should().BeFalse();
+        payload.CanGenerateFinal.Should().BeFalse();
+        var check = payload.Checks.Single(item => item.CheckId == "exact-reconciliation-evidence");
+        check.Status.Should().Be(ReportingRunReadinessStatusDto.Unavailable);
+        check.BlocksDraft.Should().BeTrue();
+        check.BlocksFinal.Should().BeTrue();
+        payload.BlockingReasons.Should().Contain(check.Summary);
+    }
+
+    [Fact]
     public async Task PreviewReadiness_DeploymentNotReadyReturnsServiceUnavailableBeforeAssessment()
     {
         var dependencyEvaluator = Substitute.For<IReportingRunReadinessDependencyEvaluator>();
@@ -226,7 +248,8 @@ public sealed class ReportingRunReadinessEndpointTests
 
     private static async Task<WebApplication> CreatePreviewAppAsync(
         IReportingDeploymentReadinessService? deploymentReadiness = null,
-        IReportingRunReadinessDependencyEvaluator? dependencyEvaluator = null)
+        IReportingRunReadinessDependencyEvaluator? dependencyEvaluator = null,
+        bool reconciliationUnavailable = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -235,7 +258,8 @@ public sealed class ReportingRunReadinessEndpointTests
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IReportingTemplateCatalog, DefaultReportingTemplateCatalog>();
         builder.Services.AddSingleton<IReportingAuthoritativeSource, EndpointAuthoritativeSource>();
-        builder.Services.AddSingleton<IReportingReconciliationEvidenceStore, EmptyReconciliationStore>();
+        builder.Services.AddSingleton<IReportingReconciliationEvidenceStore>(
+            new EmptyReconciliationStore(reconciliationUnavailable));
         builder.Services.AddSingleton<IReportingReconciliationEvidenceSource, ReportingReconciliationEvidenceSource>();
         builder.Services.AddSingleton(
             deploymentReadiness
@@ -352,7 +376,7 @@ public sealed class ReportingRunReadinessEndpointTests
         }
     }
 
-    private sealed class EmptyReconciliationStore : IReportingReconciliationEvidenceStore
+    private sealed class EmptyReconciliationStore(bool unavailable = false) : IReportingReconciliationEvidenceStore
     {
         public ValueTask<ReportingReconciliationEvidenceReceipt?> GetExactAsync(
             string tenantId,
@@ -366,6 +390,8 @@ public sealed class ReportingRunReadinessEndpointTests
             string sourceCheckpointId,
             string sourceCheckpointHash,
             CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<ReportingReconciliationEvidenceReceipt?>(null);
+            unavailable
+                ? throw new TimeoutException("Reconciliation storage timed out.")
+                : ValueTask.FromResult<ReportingReconciliationEvidenceReceipt?>(null);
     }
 }

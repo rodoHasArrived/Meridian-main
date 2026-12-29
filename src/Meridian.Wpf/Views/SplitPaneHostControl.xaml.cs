@@ -1,9 +1,12 @@
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Navigation;
 using Meridian.Wpf.Models;
+using WpfNavigationService = Meridian.Wpf.Services.NavigationService;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Views;
 
@@ -64,6 +67,9 @@ public partial class SplitPaneHostControl : UserControl
                 NavigationUIVisibility = NavigationUIVisibility.Hidden,
                 Background = new SolidColorBrush(Colors.Transparent)
             };
+            AutomationProperties.SetAutomationId(frame, $"WorkspacePane{i}");
+            frame.Navigated += (_, _) => AutomationProperties.SetItemStatus(
+                frame, WpfNavigationService.GetContentPageTag(frame.Content) ?? string.Empty);
             Grid.SetColumn(frame, ContentGrid.ColumnDefinitions.Count - 1);
             ContentGrid.Children.Add(frame);
             _paneFrames.Add(frame);
@@ -79,7 +85,7 @@ public partial class SplitPaneHostControl : UserControl
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
                     Background = TryFindResource("CommandBarBorderBrush") as Brush
-                        ?? new SolidColorBrush(Color.FromRgb(64, 64, 64)),
+                        ?? BrushRegistry.Border,
                     Cursor = System.Windows.Input.Cursors.SizeWE,
                     ShowsPreview = true
                 };

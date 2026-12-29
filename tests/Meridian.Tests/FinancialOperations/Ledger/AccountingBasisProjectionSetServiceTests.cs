@@ -79,6 +79,34 @@ public sealed class AccountingBasisProjectionSetServiceTests
             request.SourceEventId == sourceEventId);
     }
 
+    [Fact]
+    public async Task BuildProjectionSet_RejectsTheSameBookTargetedTwiceBeforeBuildingCandidates()
+    {
+        var candidateService = new CapturingPostingCandidateService();
+        var service = new AccountingBasisProjectionSetService(candidateService);
+        var bookId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var periodId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+
+        var act = () => service.BuildProjectionSetAsync(new AccountingBasisProjectionSetRequestDto(
+            FundProfileId: "fund-alpha",
+            SourceEventType: "CustodianInterestAccrual",
+            EventAmount: 10m,
+            Currency: "USD",
+            EffectiveDate: new DateOnly(2026, 5, 31),
+            Actor: "controller@meridian.local",
+            SourceEventId: Guid.Parse("aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"),
+            AccountingTimestamp: DateTimeOffset.Parse("2026-05-31T21:00:00Z"),
+            Description: "Duplicate book target",
+            Targets:
+            [
+                new AccountingBasisProjectionTargetDto(AccountingBasisKindDto.Gaap, bookId, periodId),
+                new AccountingBasisProjectionTargetDto(AccountingBasisKindDto.Gaap, bookId, periodId)
+            ]));
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*targeted more than once*");
+        candidateService.Requests.Should().BeEmpty();
+    }
+
     private sealed class CapturingPostingCandidateService : IAccountingPostingCandidateService
     {
         public List<PostingRuleJournalCandidateRequestDto> Requests { get; } = [];

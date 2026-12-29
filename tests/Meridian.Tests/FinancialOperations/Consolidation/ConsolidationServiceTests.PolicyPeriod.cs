@@ -1,7 +1,7 @@
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.Consolidation;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
 
@@ -33,8 +33,8 @@ public sealed partial class ConsolidationServiceTests
     {
         var fixture = await CreateWorkbenchFixture();
         var otherPeriodId = Guid.NewGuid();
-        fixture.Engine.Store.Setup(store => store.GetPeriodAsync(otherPeriodId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerAccountingPeriod(otherPeriodId, Fixture.OverlayBookId, 2026, 7,
+        fixture.Engine.Store.GetPeriodAsync(otherPeriodId, Arg.Any<CancellationToken>())
+            .Returns(new LedgerAccountingPeriod(otherPeriodId, Fixture.OverlayBookId, 2026, 7,
                 "Overlapping adjustment period", new DateOnly(2026, 6, 1), Fixture.Date, "Open", Fixture.Time, null, 0));
         var otherRequest = fixture.Request with { PeriodId = otherPeriodId };
 

@@ -18,6 +18,40 @@ public sealed partial class FundStructureScopePostgresTests
     private static readonly DateTimeOffset EffectiveFrom = AsOf.AddDays(-1);
 
     [FundAccountDatabaseFact]
+    public async Task LegalEntityCommands_AfterDatabaseReload_RetainNormalizedLifecycleEvidence()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var data = await ScopeData.CreateAsync(timeout.Token);
+        var ct = timeout.Token;
+        var entityId = Guid.NewGuid();
+        var eventId = Guid.NewGuid();
+        var service = data.Service("tenant-a");
+        await service.CreateLegalEntityAsync(new CreateLegalEntityRequest(
+            entityId, LegalEntityTypeDto.Vehicle, "ENTITY", "Entity", "US", "USD", EffectiveFrom, "operator",
+            BeneficialOwners: [new("  Sponsor  ", 100m, "  owner-id  ", Notes: "  evidence  ")],
+            LifecycleEvents: [new(eventId, LegalEntityLifecycleEventKindDto.Amendment, AsOf, " reviewer ", " initial ")]), ct);
+
+        await data.Service("tenant-a").UpdateLegalEntityProfileAsync(new UpdateLegalEntityProfileRequest(
+            entityId, "operator", BaseCurrency: " eur ",
+            LifecycleEvent: new(eventId, LegalEntityLifecycleEventKindDto.Amendment, AsOf.AddDays(1),
+                " approver ", " corrected ", " proof ", EffectiveFrom, AsOf.AddDays(2))), ct);
+
+        var retained = Assert.IsType<LegalEntitySummaryDto>(await data.Store.GetLegalEntityAsync(entityId, ct));
+        Assert.Equal("EUR", retained.BaseCurrency);
+        var owner = Assert.Single(retained.BeneficialOwners!);
+        Assert.Equal("Sponsor", owner.OwnerName);
+        Assert.Equal("owner-id", owner.OwnerIdentifier);
+        Assert.Equal("evidence", owner.Notes);
+        var lifecycle = Assert.Single(retained.LifecycleEvents!);
+        Assert.Equal(eventId, lifecycle.EventId);
+        Assert.Equal("approver", lifecycle.RecordedBy);
+        Assert.Equal("corrected", lifecycle.Summary);
+        Assert.Equal("proof", lifecycle.EvidenceReference);
+        Assert.Equal(EffectiveFrom, lifecycle.EffectiveFrom);
+        Assert.Equal(AsOf.AddDays(2), lifecycle.EffectiveTo);
+    }
+
+    [FundAccountDatabaseFact]
     public async Task OrganizationSelection_AfterDatabaseReload_EmptyIntersectionsDoNotRecoverDescendants()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));

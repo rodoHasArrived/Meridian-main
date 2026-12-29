@@ -13,8 +13,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task ShortOpeningAndPartialCover_RetainLiabilityCashResultAndRestartReplay()
     {
-        foreach (var coverPrice in new[] { 80, 100, 120 })
-            await AssertShortOpeningAndCoverAsync(coverPrice);
+        await IndependentLedgerScenarios.RunAsync(new[] { 80, 100, 120 }, AssertShortOpeningAndCoverAsync);
     }
 
     private static async Task AssertShortOpeningAndCoverAsync(int coverPrice)

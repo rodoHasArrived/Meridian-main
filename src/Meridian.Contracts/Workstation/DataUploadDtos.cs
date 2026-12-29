@@ -86,7 +86,11 @@ public sealed record BankStatementImportResultDto(
     int LineCount,
     IReadOnlyList<DataUploadValidationIssueDto> Issues,
     string Status,
-    string NextAction);
+    string NextAction)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Integrations.StatementPublicationRun? StatementPublication { get; init; }
+}
 
 /// <summary>
 /// Per-sheet preview returned for one worksheet of an uploaded onboarding workbook.

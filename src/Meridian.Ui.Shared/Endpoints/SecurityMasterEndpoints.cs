@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using AppSecurityMaster = Meridian.Application.SecurityMaster;
 
 namespace Meridian.Ui.Shared.Endpoints;
@@ -36,6 +38,8 @@ public static partial class SecurityMasterEndpoints
         var group = app.MapGroup(string.Empty).WithTags("SecurityMaster");
         group.AddEndpointFilter(RequireViewSecurityMasterPermission);
         MapContractualCashFlowPreview(group, jsonOptions);
+        MapSecurityMasterExchangeEndpoints(group, jsonOptions);
+        MapSecurityUniverse(group, jsonOptions);
 
         /// <summary>
         /// Retrieves a security detail by its internal UUID. Returns full economic definition including terms, identifiers, and status.
@@ -305,23 +309,60 @@ public static partial class SecurityMasterEndpoints
         .Produces<SecurityDetailDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status404NotFound);
 
+        // One recorded cutoff and one effective instant for the entire research universe.
+        group.MapPost(UiApiRoutes.SecurityMasterResolveRecorded, async (
+            [FromBody] RecordedIdentifierBatchRequest request,
+            [FromServices] ISecurityMasterQueryService queryService, CancellationToken ct) =>
+        {
+            if (queryService is not IRecordedIdentifierBatchReader reader)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            try
+            {
+                var result = await reader.ResolveRecordedIdentifiersAsync(request, ct).ConfigureAwait(false);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (NotSupportedException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .WithName("ResolveRecordedSecurityMasterIdentifiers")
+        .DeclareNonMutating("Resolves a bounded identifier batch from retained events and alias revisions at shared cutoffs. This reader does not write projections or claims.")
+        .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<RecordedIdentifierBatch>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status503ServiceUnavailable);
+
         /// <summary>
         /// Full-text searches for securities by display name, issuer, identifiers, or profile fields.
-        /// Supports active-only filtering, pagination, and profile-backed custom asset filters.
+        /// Supports active-only and asset-class filtering, pagination, and profile-backed custom asset filters.
         /// </summary>
         /// <remarks>
         /// <para>Returns a paginated list of security summaries matching the search criteria.</para>
         /// <para>Search is case-insensitive and includes partial matching.</para>
+        /// <para>A blank query browses every security by display name, up to 500 per page.</para>
         /// </remarks>
         group.MapPost(UiApiRoutes.SecurityMasterSearch, async (
             SecuritySearchRequest request,
             [FromServices] ISecurityMasterQueryService queryService,
             CancellationToken ct) =>
         {
-            if (!HasSecuritySearchCriteria(request))
+            // Without text or a profile filter the request reads the whole table, so bound the page.
+            if (!HasSecuritySearchCriteria(request) && request.Take is < 1 or > SecuritySearchRequest.MaxBrowseTake)
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
-                    ["query"] = ["Query or a custom asset profile filter is required."]
+                    ["take"] = [$"Take must be between 1 and {SecuritySearchRequest.MaxBrowseTake} when browsing without a query."]
+                });
+
+            if (!IsKnownAssetClassFilter(request.AssetClass))
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["assetClass"] = ["Asset class is not a Security Master asset class."]
                 });
 
             if (request.Skip < 0)
@@ -340,7 +381,7 @@ public static partial class SecurityMasterEndpoints
         /// Retrieves the event history (audit trail) for a security, including all amendments and state changes.
         /// </summary>
         /// <remarks>
-        /// <para>Query parameter <c>take</c> limits results (default: 100). Events are returned in ascending order by sequence.</para>
+        /// <para>Query parameter <c>take</c> limits results (default: 100). The newest events are returned, newest first.</para>
         /// <para>Returns 404 if the security has no event history.</para>
         /// <para>Supported event types: SecurityCreated, TermsAmended, SecurityDeactivated, IdentifierAdded, CorporateActionRecorded.</para>
         /// </remarks>
@@ -381,6 +422,9 @@ public static partial class SecurityMasterEndpoints
             if (authorizationResult is not null)
                 return authorizationResult;
 
+            if (RequireGovernedCreationRoute(context) is { } governed)
+                return governed;
+
             var detail = await service
                 .CreateAsync(request with { UpdatedBy = ResolveActor(context) }, ct)
                 .ConfigureAwait(false);
@@ -406,14 +450,14 @@ public static partial class SecurityMasterEndpoints
             AmendSecurityTermsRequest request,
             HttpContext context,
             [FromServices] ISecurityMasterService service,
-            [FromServices] Microsoft.Extensions.Options.IOptionsMonitor<AppSecurityMaster.SecurityMasterWorkbenchOptions> workbenchOptions,
+            [FromServices] AppSecurityMaster.ISecurityMasterGovernanceRequirements governanceRequirements,
             CancellationToken ct) =>
         {
             var authorizationResult = RequireSecurityMasterMutationPermission(context);
             if (authorizationResult is not null)
                 return authorizationResult;
 
-            if (RequireGovernedTermAmendmentRoute(workbenchOptions) is { } governedRefusal)
+            if (RequireGovernedTermAmendmentRoute(governanceRequirements) is { } governedRefusal)
                 return governedRefusal;
 
             var detail = await service
@@ -445,14 +489,14 @@ public static partial class SecurityMasterEndpoints
             HttpContext context,
             [FromServices] ISecurityMasterQueryService queryService,
             [FromServices] ISecurityMasterService service,
-            [FromServices] Microsoft.Extensions.Options.IOptionsMonitor<AppSecurityMaster.SecurityMasterWorkbenchOptions> workbenchOptions,
+            [FromServices] AppSecurityMaster.ISecurityMasterGovernanceRequirements governanceRequirements,
             CancellationToken ct) =>
         {
             var authorizationResult = RequireSecurityMasterMutationPermission(context);
             if (authorizationResult is not null)
                 return authorizationResult;
 
-            if (RequireGovernedTermAmendmentRoute(workbenchOptions) is { } governedRefusal)
+            if (RequireGovernedTermAmendmentRoute(governanceRequirements) is { } governedRefusal)
                 return governedRefusal;
 
             var current = await queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false);
@@ -503,7 +547,7 @@ public static partial class SecurityMasterEndpoints
         /// <remarks>
         /// <para>Returns 204 No Content on success. Deactivation creates an event in the audit trail.</para>
         /// <para>Inactive securities are excluded from active-only searches and queries by default.</para>
-        /// <para>Cannot be undone; create a new security if reactivation is needed.</para>
+        /// <para>Inactive identifiers remain reserved. Future deactivation is unsupported.</para>
         /// </remarks>
         group.MapPost(UiApiRoutes.SecurityMasterDeactivate, async (
             DeactivateSecurityRequest request,
@@ -515,6 +559,10 @@ public static partial class SecurityMasterEndpoints
             if (authorizationResult is not null)
                 return authorizationResult;
 
+            if (context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterGovernanceRequirements>()?.Current.RequireGovernedTermAmendments == true)
+                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: "Stage a lifecycle draft for independent review.");
+            if (request.EffectiveTo > DateTimeOffset.UtcNow)
+                return Results.BadRequest(ErrorResponse.Validation("Future deactivation cannot be scheduled."));
             await service
                 .DeactivateAsync(request with { UpdatedBy = ResolveActor(context) }, ct)
                 .ConfigureAwait(false);
@@ -624,10 +672,10 @@ public static partial class SecurityMasterEndpoints
             HttpContext context,
             [FromServices] ISecurityMasterQueryService queryService,
             [FromServices] ISecurityMasterService service,
-            [FromServices] Microsoft.Extensions.Options.IOptionsMonitor<AppSecurityMaster.SecurityMasterWorkbenchOptions> workbenchOptions,
+            [FromServices] AppSecurityMaster.ISecurityMasterGovernanceRequirements governanceRequirements,
             CancellationToken ct) =>
         {
-            if (RequireGovernedTermAmendmentRoute(workbenchOptions) is { } governedRefusal)
+            if (RequireGovernedTermAmendmentRoute(governanceRequirements) is { } governedRefusal)
                 return governedRefusal;
 
             var currentTerms = await queryService.GetPreferredEquityTermsAsync(securityId, ct).ConfigureAwait(false);
@@ -693,10 +741,10 @@ public static partial class SecurityMasterEndpoints
             HttpContext context,
             [FromServices] ISecurityMasterQueryService queryService,
             [FromServices] ISecurityMasterService service,
-            [FromServices] Microsoft.Extensions.Options.IOptionsMonitor<AppSecurityMaster.SecurityMasterWorkbenchOptions> workbenchOptions,
+            [FromServices] AppSecurityMaster.ISecurityMasterGovernanceRequirements governanceRequirements,
             CancellationToken ct) =>
         {
-            if (RequireGovernedTermAmendmentRoute(workbenchOptions) is { } governedRefusal)
+            if (RequireGovernedTermAmendmentRoute(governanceRequirements) is { } governedRefusal)
                 return governedRefusal;
 
             var currentTerms = await queryService.GetConvertibleEquityTermsAsync(securityId, ct).ConfigureAwait(false);
@@ -786,6 +834,7 @@ public static partial class SecurityMasterEndpoints
         /// </summary>
         group.MapGet(UiApiRoutes.SecurityMasterFactorHistory, async (
             Guid securityId,
+            HttpContext context,
             [FromServices] ISecurityMasterQueryService queryService,
             CancellationToken ct) =>
         {
@@ -795,23 +844,66 @@ public static partial class SecurityMasterEndpoints
                 return Results.NotFound();
             }
 
-            var actions = await queryService.GetCorporateActionsAsync(securityId, ct).ConfigureAwait(false);
-            var termSources = security.AssetSpecificTerms.ValueKind == System.Text.Json.JsonValueKind.Object
-                && SecurityTermReader.TryGetProperty(security.AssetSpecificTerms, "profileFields", out var profileFields)
-                && profileFields.ValueKind == System.Text.Json.JsonValueKind.Object
-                    ? new[] { profileFields, security.AssetSpecificTerms }
-                    : new[] { security.AssetSpecificTerms };
-            var history = SecurityFactorHistoryProjector.Build(
-                securityId,
-                StructuredCashFlowTermsResolver.Resolve(security),
-                SecurityTermReader.ReadDate(termSources, "factorDate", "currentFactorDate"),
-                actions,
-                DateTimeOffset.UtcNow);
+            var history = await SecurityFactorHistoryReader.BuildAsync(
+                security,
+                queryService,
+                context.RequestServices.GetService<ISecurityFactorObservationStore>(),
+                DateTimeOffset.UtcNow,
+                ct).ConfigureAwait(false);
             return Results.Json(history, jsonOptions);
         })
         .WithName("GetSecurityMasterFactorHistory").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
         .Produces<SecurityFactorHistoryDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status404NotFound);
+
+        /// <summary>
+        /// Factor-drift report (review Priority 5, B1): every StructuredCredit security whose declared
+        /// factor schedule disagrees with a paydown, the dated current factor or a recorded observation,
+        /// date by date. Read-only. <c>take</c> caps the securities scanned (default 500, at most 5,000);
+        /// <c>truncated</c> says when more exist.
+        /// </summary>
+        group.MapGet(UiApiRoutes.SecurityMasterFactorDrift, async (
+            [FromQuery] int? take,
+            HttpContext context,
+            [FromServices] ISecurityMasterQueryService queryService,
+            CancellationToken ct) =>
+        {
+            var store = context.RequestServices.GetService<ISecurityMasterStore>();
+            if (store is null)
+            {
+                return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: "Security Master unavailable", detail: "The Security Master store is not configured.");
+            }
+
+            var limit = Math.Clamp(take ?? 500, 1, 5_000);
+            var candidates = (await store.LoadAllAsync(ct).ConfigureAwait(false))
+                .Where(static record => string.Equals(record.AssetClass, SecurityFactorDriftAnalyzer.AssetClass, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(static record => record.SecurityId)
+                .ToArray();
+            var observationStore = context.RequestServices.GetService<ISecurityFactorObservationStore>();
+            var asOf = DateTimeOffset.UtcNow;
+            var rows = new List<SecurityFactorDriftRow>();
+            foreach (var record in candidates.Take(limit))
+            {
+                var security = AppSecurityMaster.SecurityMasterMapping.ToDetail(record);
+                var history = await SecurityFactorHistoryReader.BuildAsync(security, queryService, observationStore, asOf, ct).ConfigureAwait(false);
+                if (SecurityFactorDriftAnalyzer.Analyze(history, security.DisplayName) is { } row)
+                {
+                    rows.Add(row);
+                }
+            }
+
+            return Results.Json(new SecurityFactorDriftReport(
+                asOf,
+                SecurityFactorDriftAnalyzer.AssetClass,
+                Math.Min(limit, candidates.Length),
+                rows.Count,
+                rows.Sum(static row => row.Dates.Count),
+                candidates.Length > limit,
+                rows), jsonOptions);
+        })
+        .WithName("GetSecurityMasterFactorDrift").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<SecurityFactorDriftReport>(StatusCodes.Status200OK);
 
         /// <summary>
         /// The underlying graph around a security: the securities and named references it depends on
@@ -1009,6 +1101,8 @@ public static partial class SecurityMasterEndpoints
             Guid conflictId,
             ResolveConflictRequest request,
             HttpContext context,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry,
             [FromServices] AppSecurityMaster.ISecurityMasterConflictService conflictService,
             [FromServices] AppSecurityMaster.ISecurityMasterWorkbenchCommandService? workbenchService,
             CancellationToken ct) =>
@@ -1042,6 +1136,10 @@ public static partial class SecurityMasterEndpoints
             // instead of rejecting them the legacy route DELEGATES to the governed workbench
             // service at the record's current version — closing a field conflict through this
             // route runs exactly the same policy path as the workbench route.
+            if (existing.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity)
+                return Results.Conflict(ErrorResponse.Validation(
+                    "Merge the duplicate securities or end the overlapping identifier and refresh the queue."));
+
             var isFieldConflict =
                 string.Equals(existing.ConflictKind, SecurityMasterConflictKinds.EconomicTermMismatch, StringComparison.Ordinal)
                 || string.Equals(existing.ConflictKind, SecurityMasterConflictKinds.CommonTermMismatch, StringComparison.Ordinal);
@@ -1052,25 +1150,32 @@ public static partial class SecurityMasterEndpoints
                     return Results.Problem(
                         title: "Governed field conflict",
                         detail:
-                            $"Conflict '{conflictId:D}' is a {existing.ConflictKind} field conflict and the governed " +
+                            $"Conflict '{conflictId:D}' is a field conflict of kind {existing.ConflictKind} and the governed " +
                             "workbench command service is not wired in this host; use the workbench resolve-conflict " +
                             $"route (POST {UiApiRoutes.SecurityMasterWorkbenchResolveConflict}).",
                         statusCode: StatusCodes.Status400BadRequest);
                 }
 
+                if (!string.IsNullOrWhiteSpace(request.FundProfileId)
+                    && await SecurityMasterWorkstationEndpoints.GuardReviewFundAsync(context, request.FundProfileId.Trim(),
+                        fundGuard, fundRegistry) is { } denied)
+                    return denied;
                 var (chosenWinnerSource, reason) = TranslateLegacyConflictAction(request, existing, resolvedBy);
 
+                Guid? pendingRevisionId;
                 try
                 {
-                    await workbenchService.ResolveSourceConflictAtCurrentVersionAsync(
+                    var decision = await workbenchService.ResolveSourceConflictAtCurrentVersionAsync(
                         new ResolveSourceConflictRequest(
                             existing.SecurityId,
                             conflictId,
                             ExpectedVersion: 0,
                             ChosenWinnerSource: chosenWinnerSource,
                             Actor: resolvedBy,
-                            Reason: reason),
+                            Reason: reason)
+                        { DismissAsEquivalent = request.IsDismissal, FundProfileId = request.FundProfileId },
                         ct).ConfigureAwait(false);
+                    pendingRevisionId = decision?.PendingRevisionId;
                 }
                 catch (ArgumentException ex)
                 {
@@ -1085,7 +1190,8 @@ public static partial class SecurityMasterEndpoints
                     return Results.Conflict(ErrorResponse.Validation(
                         "The conflict was resolved concurrently by another operator."));
                 }
-                catch (InvalidOperationException ex)
+                // A terms capability floor refusal is the shared handler's 503, never this route's 409 (ADR-025).
+                catch (InvalidOperationException ex) when (ex is not AppSecurityMaster.SecurityMasterTermsCapabilityRefusedException)
                 {
                     // The transactional persisted-value guard superseded or refreshed the row.
                     return Results.Problem(
@@ -1094,7 +1200,8 @@ public static partial class SecurityMasterEndpoints
                 }
 
                 var closed = await conflictService.GetConflictAsync(conflictId, ct).ConfigureAwait(false);
-                return closed is null ? Results.NotFound() : Results.Json(closed, jsonOptions);
+                return closed is null ? Results.NotFound() : Results.Json(
+                    closed with { PendingRevisionId = pendingRevisionId }, jsonOptions);
             }
 
             var serverRequest = request with { ResolvedBy = resolvedBy };
@@ -1137,6 +1244,11 @@ public static partial class SecurityMasterEndpoints
                 return Results.Unauthorized();
             }
 
+            if (RequireGovernedCreationRoute(context) is { } governed)
+            {
+                return governed;
+            }
+
             var result = await importService.ImportAsync(
                 request.FileContent,
                 request.FileExtension,
@@ -1153,15 +1265,76 @@ public static partial class SecurityMasterEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .AddEndpointFilter(RequireModifySecurityMasterPermission);
 
+        // POST /api/security-master/import/plan — review C4 dry run: classifies every row as
+        // Create / Unchanged / AmendProposal / Ambiguous / Invalid without writing anything.
+        group.MapPost(UiApiRoutes.SecurityMasterImportPlan, async (
+            SecurityMasterImportRequest request,
+            HttpContext context,
+            [FromServices] AppSecurityMaster.SecurityMasterImportPlanner? planner,
+            CancellationToken ct) =>
+        {
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            {
+                return Results.Unauthorized();
+            }
+
+            if (planner is null)
+            {
+                return Results.Problem("Import planning needs the Security Master store.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            // ?stageDrafts=true (review Priority 3) also stages a governed creation draft for every
+            // valid Create row, so the import becomes reviewable drafts instead of direct creates. It goes
+            // through the creation gate the import uses, which finds every draft an earlier plan left.
+            if (!bool.TryParse(context.Request.Query["stageDrafts"], out var stageDrafts) || !stageDrafts)
+            {
+                return Results.Json(
+                    await planner.PlanAsync(request.FileContent, request.FileExtension, actor, ct).ConfigureAwait(false), jsonOptions);
+            }
+
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return Results.Forbid();
+            }
+
+            if (context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterCreationGate>() is not { } gate
+                || context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterWorkbenchCommandService>() is null)
+            {
+                return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, gate.BeginRun(),
+                new AppSecurityMaster.SecurityMasterCreationProposal(actor, $"Import of {request.FileExtension} file"), ct).ConfigureAwait(false);
+            return Results.Json(plan, jsonOptions);
+        })
+        .WithName("PlanSecurityMasterImport").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<AppSecurityMaster.SecurityMasterImportPlan>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status401Unauthorized);
+
         // GET /api/security-master/ingest/status
         group.MapGet(UiApiRoutes.SecurityMasterIngestStatus, async (
             [FromServices] AppSecurityMaster.ISecurityMasterConflictService conflictService,
             [FromServices] AppSecurityMaster.ISecurityMasterIngestStatusService ingestStatusService,
             CancellationToken ct) =>
         {
-            var openConflicts = await conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false);
+            int? openConflicts = null;
+            try
+            {
+                openConflicts = (await conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false)).Count;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException or System.Data.Common.DbException or OperationCanceledException)
+            {
+                // A transport timeout can cancel the lookup while the caller is still connected.
+                app.Logger.LogWarning(ex, "Live conflicts unavailable. Reporting retained Security Master import outcomes.");
+            }
+            ct.ThrowIfCancellationRequested();
             var snapshot = ingestStatusService.GetSnapshot();
-            var response = ToIngestStatusResponse(snapshot, openConflicts.Count);
+            var response = ToIngestStatusResponse(snapshot, openConflicts);
+            response.PendingRebuildConflictChecks = app.Services.GetService<AppSecurityMaster.Rebuild.SecurityMasterRebuildOrchestrator>()?.PendingConflictChecks;
             return Results.Json(response, jsonOptions);
         })
         .WithName("SecurityMasterIngestStatus").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
@@ -1372,13 +1545,13 @@ public static partial class SecurityMasterEndpoints
             HttpContext context,
             [FromServices] ISecurityMasterQueryService queryService,
             [FromServices] ISecurityMasterService service,
-            [FromServices] Microsoft.Extensions.Options.IOptionsMonitor<AppSecurityMaster.SecurityMasterWorkbenchOptions> workbenchOptions,
+            [FromServices] AppSecurityMaster.ISecurityMasterGovernanceRequirements governanceRequirements,
             CancellationToken ct) =>
         {
             // Legacy alias for the canonical preferred-equity-terms PATCH route: it reaches the same
             // AmendPreferredEquityTermsAsync amendment, so it carries the same maker-checker gate.
             // Refuse before the existence probe, matching the canonical route.
-            if (RequireGovernedTermAmendmentRoute(workbenchOptions) is { } governedRefusal)
+            if (RequireGovernedTermAmendmentRoute(governanceRequirements) is { } governedRefusal)
                 return governedRefusal;
 
             var existing = await queryService.GetPreferredEquityTermsAsync(securityId, ct).ConfigureAwait(false);
@@ -1427,13 +1600,39 @@ public static partial class SecurityMasterEndpoints
             is not (null or AppSecurityMaster.NullSecurityMasterDataQualityService))
             MapQualityReportEndpoints(group, jsonOptions);
 
+        if (app.Services.GetService<ISecurityContractNoticeService>() is not null)
+            MapContractNoticeEndpoints(group, jsonOptions);
+
         if (app.Services.GetService<ISecurityMasterStructuredCreditReclassificationService>()
             is not (null or AppSecurityMaster.NullSecurityMasterStructuredCreditReclassificationService))
             MapStructuredCreditReclassificationEndpoints(group, jsonOptions);
 
+        if (app.Services.GetService<ISecurityMasterClassificationDriftReportService>()
+            is not (null or AppSecurityMaster.NullSecurityMasterClassificationDriftReportService))
+            MapClassificationDriftEndpoints(group, jsonOptions);
+
+        if (app.Services.GetService<ISecurityMasterProfilePromotionService>()
+            is not (null or AppSecurityMaster.NullSecurityMasterProfilePromotionService))
+            MapProfilePromotionEndpoints(group, jsonOptions);
+
+        // The generic registry projection read is composed with Security Master storage; a host
+        // without it leaves the route unmapped rather than inferring the service as a body.
+        if (app.Services.GetService<IRegistryProjectionReadService>() is not null)
+            MapRegistryProjectionEndpoints(group, jsonOptions);
+
         MapOtcContractEndpoints(group, jsonOptions);
         MapOtcCollateralEndpoints(app, group, jsonOptions);
         MapCurveAndValuationEndpoints(app, group, jsonOptions);
+        if (app.Services.GetService<Meridian.Contracts.FixedIncome.IBondObservedFixingStore>() is not null)
+            MapObservedBondFixingEndpoints(app, group, jsonOptions);
+        if (app.Services.GetService<AppSecurityMaster.ISecurityMasterHeldAmendmentStore>() is not null)
+            MapHeldAmendmentEndpoints(group, jsonOptions);
+        if (app.Services.GetService<AppSecurityMaster.SecurityMasterMergeService>() is not null)
+            MapMergeEndpoints(group, jsonOptions);
+        if (app.Services.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>() is not null)
+            MapEntityMasterEndpoints(app, jsonOptions);
+        if (app.Services.GetService<AppSecurityMaster.SecurityMasterExceptionCaseSync>() is not null)
+            MapExceptionCaseEndpoints(group, jsonOptions);
 
         if (app.Services.GetService<SecurityMasterExceptionCaseworkService>() is not null)
             MapExceptionAgingEndpoints(group, jsonOptions);
@@ -1473,6 +1672,10 @@ public static partial class SecurityMasterEndpoints
 
     private static bool HasModifySecurityMasterPermission(HttpContext context)
         => EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster);
+
+    /// <summary>A blank filter means every class; a misspelled one must not read as "no securities".</summary>
+    internal static bool IsKnownAssetClassFilter(string? assetClass)
+        => string.IsNullOrWhiteSpace(assetClass) || SecurityAssetClassCatalog.TryGet(assetClass, out _);
 
     private static bool HasSecuritySearchCriteria(SecuritySearchRequest request)
         => !string.IsNullOrWhiteSpace(request.Query)
@@ -1561,10 +1764,11 @@ public static partial class SecurityMasterEndpoints
     }
 
     /// <summary>
-    /// ADR-guarded maker-checker enforcement for DIRECT term amendments: when
-    /// <see cref="AppSecurityMaster.SecurityMasterWorkbenchOptions.RequireGovernedTermAmendments"/>
-    /// is enabled, the generic amend route, the bespoke preferred/convertible equity PATCH routes,
-    /// and the legacy <c>/equities/{securityId}/preferred-terms</c> alias are refused with guidance
+    /// ADR-guarded maker-checker enforcement for DIRECT term amendments: when the effective
+    /// <see cref="AppSecurityMaster.SecurityMasterGovernanceSnapshot.RequireGovernedTermAmendments"/>
+    /// is in force (its setting on, or the Institutional profile), the generic amend route, the
+    /// term-block route, the bespoke preferred/convertible equity PATCH routes, and the legacy
+    /// <c>/equities/{securityId}/preferred-terms</c> alias are refused with guidance
     /// to stage the correction through the governed workbench (Draft → Submitted → Approved →
     /// Published), whose canonical-merge publish handler applies the approved value to the golden
     /// record. Null when direct amendments remain permitted.
@@ -1575,23 +1779,41 @@ public static partial class SecurityMasterEndpoints
     /// specifically to force maker-checker still had a direct write surface.
     /// </remarks>
     private static IResult? RequireGovernedTermAmendmentRoute(
-        Microsoft.Extensions.Options.IOptionsMonitor<AppSecurityMaster.SecurityMasterWorkbenchOptions> workbenchOptions)
-        => workbenchOptions.CurrentValue.RequireGovernedTermAmendments
+        AppSecurityMaster.ISecurityMasterGovernanceRequirements governanceRequirements)
+        => governanceRequirements.Current.RequireGovernedTermAmendments
             ? Results.Problem(
                 statusCode: StatusCodes.Status403Forbidden,
-                title: "Direct term amendments are disabled by governance policy.",
-                detail: "This deployment requires term corrections to pass maker-checker: stage the edit through the "
-                    + "Security Master workbench field-edit route and publish it through the governed "
-                    + "Draft → Submitted → Approved → Published lifecycle instead of amending terms directly.")
+                title: AppSecurityMaster.GovernedTermAmendmentPolicy.RefusalTitle,
+                detail: AppSecurityMaster.GovernedTermAmendmentPolicy.RefusalDetail)
             : null;
+
+    /// <summary>
+    /// Under the Institutional governance profile a new security needs independent approval (review
+    /// Priority 3), so the operator-direct create and import routes refuse and point to the governed
+    /// creation draft. The Standard profile keeps the direct path for urgent onboarding.
+    /// </summary>
+    private static IResult? RequireGovernedCreationRoute(HttpContext context)
+        => context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterGovernanceRequirements>()?.Current.Profile
+            == AppSecurityMaster.SecurityMasterGovernanceProfile.Institutional
+            ? GovernedCreationRequired()
+            : null;
+
+    private static IResult GovernedCreationRequired()
+        => Results.Problem(
+            statusCode: StatusCodes.Status403Forbidden,
+            title: AppSecurityMaster.GovernedCreationRequiredException.Title,
+            detail: "The Institutional governance profile requires independent approval of new securities. "
+                + $"Stage the security with POST {UiApiRoutes.SecurityMasterWorkbenchCreate}, or plan the import with "
+                + $"POST {UiApiRoutes.SecurityMasterImportPlan}?stageDrafts=true, then submit, approve and publish the drafts.");
 
     private static SecurityMasterIngestStatusResponse ToIngestStatusResponse(
         AppSecurityMaster.SecurityMasterIngestStatusSnapshot snapshot,
-        int openConflicts)
+        int? openConflicts)
     {
         return new SecurityMasterIngestStatusResponse
         {
             OpenConflicts = openConflicts,
+            LastInterrupted = snapshot.LastInterrupted,
             IsImportActive = snapshot.ActiveImport is not null,
             ActiveImport = snapshot.ActiveImport is null
                 ? null
@@ -1617,228 +1839,17 @@ public static partial class SecurityMasterEndpoints
                     Skipped = snapshot.LastCompleted.Skipped,
                     Failed = snapshot.LastCompleted.Failed,
                     ConflictsDetected = snapshot.LastCompleted.ConflictsDetected,
+                    ConflictComparisonAvailable = snapshot.LastCompleted.ConflictComparisonAvailable,
+                    UnconfirmedWrites = snapshot.LastCompleted.UnconfirmedWrites,
+                    DraftsStaged = snapshot.LastCompleted.DraftsStaged,
+                    CreationsRefused = snapshot.LastCompleted.CreationsRefused,
                     ErrorCount = snapshot.LastCompleted.ErrorCount,
+                    FileError = snapshot.LastCompleted.FileError,
                     StartedAtUtc = snapshot.LastCompleted.StartedAtUtc,
                     CompletedAtUtc = snapshot.LastCompleted.CompletedAtUtc
                 },
             RetrievedAtUtc = DateTimeOffset.UtcNow
         };
-    }
-
-    // ── Pricing Hierarchy & Golden Copy ──────────────────────────────────────
-
-    private static void MapPricingEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
-    {
-        group.MapGet(UiApiRoutes.SecurityMasterPricingHierarchy, async (
-            Guid securityId,
-            string? accountId,
-            [FromServices] ISecurityMasterPricingService pricingService,
-            CancellationToken ct) =>
-        {
-            var hierarchy = await pricingService
-                .GetPricingHierarchyAsync(securityId, accountId, ct).ConfigureAwait(false);
-            return hierarchy is null ? Results.NotFound() : Results.Json(hierarchy, jsonOptions);
-        })
-        .WithName("GetSecurityMasterPricingHierarchy")
-        .Produces<SecurityPricingHierarchyDto>(StatusCodes.Status200OK)
-        .Produces(StatusCodes.Status404NotFound);
-
-        group.MapPut(UiApiRoutes.SecurityMasterPricingHierarchy, async (
-            Guid securityId,
-            SecurityPricingHierarchyDto? request,
-            HttpContext context,
-            [FromServices] ISecurityMasterPricingService pricingService,
-            CancellationToken ct) =>
-        {
-            if (request is null || request.SecurityId != securityId)
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["securityId"] = ["Request SecurityId must match the route parameter."]
-                });
-
-            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
-                return Results.Unauthorized();
-
-            try
-            {
-                await pricingService
-                    .UpsertPricingHierarchyAsync(request with { UpdatedBy = actor }, ct)
-                    .ConfigureAwait(false);
-                return Results.NoContent();
-            }
-            catch (ArgumentException ex)
-            {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-            catch (InvalidOperationException ex)
-            {
-                return Results.Conflict(new { error = ex.Message });
-            }
-        })
-        .WithName("UpsertSecurityMasterPricingHierarchy")
-        .Accepts<SecurityPricingHierarchyDto>("application/json")
-        .Produces(StatusCodes.Status204NoContent)
-        .Produces(StatusCodes.Status400BadRequest)
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status429TooManyRequests)
-        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
-        .AddEndpointFilter(RequireModifySecurityMasterPermission);
-
-        group.MapPost(UiApiRoutes.SecurityMasterRecordRawPrice, async (
-            Guid securityId,
-            RecordRawPriceRequest? request,
-            HttpContext context,
-            [FromServices] ISecurityMasterPricingService pricingService,
-            CancellationToken ct) =>
-        {
-            if (request is null || request.SecurityId != securityId)
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["securityId"] = ["Request SecurityId must match the route parameter."]
-                });
-
-            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
-                return Results.Unauthorized();
-
-            try
-            {
-                await pricingService
-                    .RecordRawPriceAsync(request with { RecordedBy = actor }, ct)
-                    .ConfigureAwait(false);
-                return Results.NoContent();
-            }
-            catch (ArgumentException ex)
-            {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-            catch (InvalidOperationException ex)
-            {
-                return Results.Conflict(new { error = ex.Message });
-            }
-        })
-        .WithName("RecordSecurityMasterRawPrice")
-        .Accepts<RecordRawPriceRequest>("application/json")
-        .Produces(StatusCodes.Status204NoContent)
-        .Produces(StatusCodes.Status400BadRequest)
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status429TooManyRequests)
-        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
-        .AddEndpointFilter(RequireModifySecurityMasterPermission);
-
-        group.MapGet(UiApiRoutes.SecurityMasterPriceGoldenCopy, async (
-            Guid securityId,
-            string? accountId,
-            DateTimeOffset? asOf,
-            DateTimeOffset? knownAt,
-            Guid? receiptId,
-            [FromServices] ISecurityMasterPricingService pricingService,
-            CancellationToken ct) =>
-        {
-            if (receiptId.HasValue && (asOf.HasValue || knownAt.HasValue))
-                return Results.BadRequest(new { error = "Replay by receiptId uses the retained cutoffs; omit asOf and knownAt." });
-            var golden = receiptId is { } retainedId
-                ? await pricingService.GetGoldenCopySelectionAsync(securityId, accountId, retainedId, ct).ConfigureAwait(false)
-                : await pricingService.GetGoldenCopyPriceAsOfAsync(securityId, accountId, asOf ?? DateTimeOffset.UtcNow, ct, knownAt).ConfigureAwait(false);
-            return golden is null ? Results.NotFound() : Results.Json(golden, jsonOptions);
-        })
-        .WithName("GetSecurityMasterPriceGoldenCopy")
-        .Produces<SecurityPriceGoldenCopyDto>(StatusCodes.Status200OK)
-        .Produces(StatusCodes.Status400BadRequest)
-        .Produces(StatusCodes.Status404NotFound);
-
-        group.MapGet(UiApiRoutes.SecurityMasterPriceComparison, async (
-            Guid securityId,
-            [FromServices] ISecurityMasterPricingService pricingService,
-            CancellationToken ct) =>
-        {
-            var comparison = await pricingService
-                .GetComparisonPricesAsync(securityId, ct).ConfigureAwait(false);
-            return Results.Json(comparison, jsonOptions);
-        })
-        .WithName("GetSecurityMasterPriceComparison")
-        .Produces<IReadOnlyList<SecurityComparisonPriceDto>>(StatusCodes.Status200OK);
-    }
-
-    // ── Data Vendor Entitlements ─────────────────────────────────────────────
-
-    private static void MapEntitlementEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
-    {
-        group.MapGet(UiApiRoutes.DataVendorEntitlements, async (
-            [FromServices] IDataVendorEntitlementService entitlementService,
-            CancellationToken ct) =>
-        {
-            var all = await entitlementService.GetAllAsync(ct).ConfigureAwait(false);
-            return Results.Json(all, jsonOptions);
-        })
-        .WithName("GetDataVendorEntitlements")
-        .Produces<IReadOnlyList<DataVendorEntitlementDto>>(StatusCodes.Status200OK);
-
-        group.MapGet(UiApiRoutes.DataVendorEntitlementsExpiring, async (
-            int withinDays,
-            [FromServices] IDataVendorEntitlementService entitlementService,
-            CancellationToken ct) =>
-        {
-            var expiring = await entitlementService
-                .GetExpiringAsync(withinDays <= 0 ? 30 : withinDays, ct).ConfigureAwait(false);
-            return Results.Json(expiring, jsonOptions);
-        })
-        .WithName("GetExpiringDataVendorEntitlements")
-        .Produces<IReadOnlyList<DataVendorEntitlementDto>>(StatusCodes.Status200OK);
-
-        group.MapPost(UiApiRoutes.DataVendorEntitlements, async (
-            UpsertDataVendorEntitlementRequest? request,
-            HttpContext context,
-            [FromServices] IDataVendorEntitlementService entitlementService,
-            CancellationToken ct) =>
-        {
-            if (request is null)
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["request"] = ["A data vendor entitlement request is required."]
-                });
-
-            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
-                return Results.Unauthorized();
-
-            var result = await entitlementService
-                .UpsertAsync(request with { Actor = actor }, ct).ConfigureAwait(false);
-            return Results.Json(result, jsonOptions);
-        })
-        .WithName("CreateDataVendorEntitlement")
-        .Accepts<UpsertDataVendorEntitlementRequest>("application/json")
-        .Produces<DataVendorEntitlementDto>(StatusCodes.Status200OK)
-        .Produces(StatusCodes.Status400BadRequest)
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status429TooManyRequests)
-        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
-        .AddEndpointFilter(RequireModifySecurityMasterPermission);
-
-        group.MapDelete(UiApiRoutes.DataVendorEntitlementById, async (
-            Guid entitlementId,
-            HttpContext context,
-            [FromServices] IDataVendorEntitlementService entitlementService,
-            CancellationToken ct) =>
-        {
-            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
-                return Results.Unauthorized();
-
-            try
-            {
-                await entitlementService.DeactivateAsync(entitlementId, actor, ct).ConfigureAwait(false);
-                return Results.NoContent();
-            }
-            catch (InvalidOperationException ex)
-            {
-                return Results.NotFound(ex.Message);
-            }
-        })
-        .WithName("DeactivateDataVendorEntitlement")
-        .Produces(StatusCodes.Status204NoContent)
-        .Produces(StatusCodes.Status404NotFound)
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status429TooManyRequests)
-        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
-        .AddEndpointFilter(RequireModifySecurityMasterPermission);
     }
 
     // ── Data Quality Reports ─────────────────────────────────────────────────
@@ -1872,25 +1883,35 @@ public static partial class SecurityMasterEndpoints
         .Produces(StatusCodes.Status404NotFound);
     }
 
-    // ── Structured-credit reclassification report (ADR-022) ─────────────────
+    // ── CustomAsset profile promotion report (ADR-022) ──────────────────────
 
-    private static void MapStructuredCreditReclassificationEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
+    private static void MapProfilePromotionEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
-        // Report only: the scan proposes StructuredCredit terms for legacy securitised Bond and
-        // CustomAsset rows and never writes. Applying a proposal is a governed amendment.
-        group.MapPost(UiApiRoutes.SecurityMasterStructuredCreditReclassificationReport, async (
+        // Report only: the scan dry-runs each CustomAsset record pinned to a reclassifying profile
+        // under the profile's target class and never writes. Promotion is an amendment that
+        // resubmits the pinned envelope.
+        group.MapPost(UiApiRoutes.SecurityMasterProfilePromotionReport, async (
+            string profileId,
             HttpContext context,
-            [FromServices] ISecurityMasterStructuredCreditReclassificationService reclassificationService,
+            [FromServices] ISecurityMasterProfilePromotionService promotionService,
             CancellationToken ct) =>
         {
             if (!EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance))
                 return EndpointHelpers.Forbidden();
 
-            var report = await reclassificationService.BuildReportAsync(ct).ConfigureAwait(false);
+            if (!SecurityAssetPackRegistry.ProfileAssetClasses.ContainsKey(profileId))
+            {
+                return Results.Problem(
+                    detail: $"'{profileId}' is not a reclassifying profile; only a profile a class declares in ReclassifyingProfileIds can be promoted.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var report = await promotionService.BuildReportAsync(profileId, ct).ConfigureAwait(false);
             return Results.Json(report, jsonOptions);
         })
-        .WithName("BuildSecurityMasterStructuredCreditReclassificationReport")
-        .Produces<StructuredCreditReclassificationReportDto>(StatusCodes.Status200OK)
+        .WithName("BuildSecurityMasterProfilePromotionReport")
+        .Produces<SecurityMasterProfilePromotionReportDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status403Forbidden);
     }
 

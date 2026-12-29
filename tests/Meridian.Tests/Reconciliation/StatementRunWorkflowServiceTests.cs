@@ -2,7 +2,7 @@ using Meridian.Storage.Archival;
 using FluentAssertions;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
-using Meridian.Infrastructure.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
 
 namespace Meridian.Tests.Reconciliation;
 
@@ -31,6 +31,36 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
         {
             // Best-effort cleanup of the per-test temp directory.
         }
+    }
+
+    [Fact]
+    public async Task PreviewMatching_RechecksCurrentBookWithoutReplacingRetainedEvidence()
+    {
+        var path = await WriteStatementAsync("preview.csv",
+            "EXT-1,,0,0,2500.25,cash,2026-05-31,,USD,,");
+        var populations = new StubPopulationProvider(new InternalReconciliationPopulations([],
+            [new InternalCashBalance("i-cash", "EXT-1", "USD", 2000.25m, "internal:cash", new DateOnly(2026, 5, 31))], []));
+        var workflow = CreateWorkflow(populations);
+        var original = await workflow.CreateAsync(Request(path));
+        original.Breaks.Should().ContainSingle();
+        File.Delete(path);
+
+        var same = await workflow.PreviewMatchingAsync(original);
+        same!.AgreesWithRetainedRun.Should().BeTrue();
+        populations.Current = new InternalReconciliationPopulations([],
+            [new InternalCashBalance("i-cash", "EXT-1", "USD", 2500.25m, "internal:cash", new DateOnly(2026, 5, 31))], []);
+        var preview = await workflow.PreviewMatchingAsync(original);
+        preview!.AgreesWithRetainedRun.Should().BeFalse();
+        preview.BreakCount.Should().Be(0);
+        preview.MatchCount.Should().Be(1);
+
+        populations.Current = InternalReconciliationPopulations.Empty;
+        (await workflow.PreviewMatchingAsync(original)).Should().BeNull();
+
+        var saved = await workflow.GetAsync(original.Import.ImportId);
+        saved!.MatchArtifactSha256.Should().Be(original.MatchArtifactSha256);
+        saved.Breaks.Should().ContainSingle();
+        (await workflow.PreviewMatchingAsync(original with { MatchArtifactSha256 = "wrong" })).Should().BeNull();
     }
 
     [Fact]
@@ -312,7 +342,7 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
             [new CashToleranceRule("cash-loose-v1", 1.00m, null, TimeSpan.FromDays(5))],
             [new PositionToleranceRule("position-loose-v1", 0.0001m, 0m, 0m)],
             [new TransactionToleranceRule("transaction-loose-v1", 1.00m, TimeSpan.FromDays(5), 0m)]);
-        var workflow = CreateWorkflow(
+        var workflow = CreateRetainedWorkflow(
             Populations(new InternalReconciliationPopulations(
                 [],
                 [new InternalCashBalance("i-cash", "EXT-1", "USD", 1000m, "internal:cash", new DateOnly(2026, 5, 31))],
@@ -325,6 +355,43 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
             CancellationToken.None);
 
         result.Breaks.Should().BeEmpty("the 0.50 delta is within the selected loose profile's 1.00 cash tolerance");
+        var policy = result.ExecutedTolerancePolicy!;
+        var decision = policy.Aggregate!;
+        decision.Inputs!.ComparableAmount.Should().Be(0.50m);
+        decision.Inputs.ProfileId.Should().Be("statement-loose");
+        decision.Scope!.ImportId.Should().Be(result.Import.ImportId);
+
+        // Changing today's configuration must not reclassify a completed comparison.
+        var later = looseProfile with { Version = 2, AbsorbedVarianceCap = 0m };
+        var reopened = await CreateRetainedWorkflow(Populations(new InternalReconciliationPopulations([], [], [])),
+            toleranceProfileProvider: new InMemoryStatementToleranceProfileProvider([later]))
+            .CreateAsync(Request(path, toleranceProfileId: "statement-loose"), CancellationToken.None);
+        reopened.MatchArtifactSha256.Should().Be(result.MatchArtifactSha256);
+        reopened.ExecutedTolerancePolicy.Should().Be(policy);
+        StatementVariancePolicy.Replay(reopened.ExecutedTolerancePolicy, decision.Scope).Should().Be(decision);
+
+        var historical = await CreateRetainedWorkflow(toleranceProfileProvider: new WrongProfile())
+            .GetAsync(result.Import.ImportId, CancellationToken.None);
+        historical!.ExecutedTolerancePolicy.Should().Be(policy, "a historical read must not consult an unrelated current profile");
+        historical.MatchArtifactSha256.Should().Be(result.MatchArtifactSha256);
+    }
+
+    [Fact]
+    public async Task WrongResolvedProfileFailsBeforeImport()
+    {
+        var path = await WriteStatementAsync("foreign-profile.csv", "EXT-1,,0,0,1000.50,cash,2026-05-31,,USD,,");
+        var populations = Populations(new InternalReconciliationPopulations([], [], []));
+        var workflow = CreateWorkflow(populations, toleranceProfileProvider: new WrongProfile());
+        var create = () => workflow.CreateAsync(Request(path), CancellationToken.None);
+        await create.Should().ThrowAsync<InvalidOperationException>().WithMessage("*resolved tolerance profile*");
+        var corrected = await CreateWorkflow(populations).CreateAsync(Request(path), CancellationToken.None);
+        corrected.ExecutedTolerancePolicy!.ProfileId.Should().Be(StatementToleranceProfile.DefaultProfileId);
+    }
+
+    private sealed class WrongProfile : IStatementToleranceProfileProvider
+    {
+        public ValueTask<StatementToleranceProfile> GetProfileAsync(string profileId, CancellationToken ct = default) =>
+            ValueTask.FromResult(StatementToleranceProfile.Default with { ProfileId = "different-profile" });
     }
 
     [Fact]
@@ -403,6 +470,25 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
             toleranceProfileProvider);
     }
 
+    private StatementRunWorkflowService CreateRetainedWorkflow(
+        IInternalReconciliationPopulationProvider? populations = null,
+        IStatementToleranceProfileProvider? toleranceProfileProvider = null)
+    {
+        var importStore = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
+        return new StatementRunWorkflowService(
+            importStore,
+            new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
+            new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()),
+            new CsvBrokerStatementService(importStore),
+            new StatementReconciliationContextAdapter(new StatementReconciliationService()),
+            populations,
+            IdentityReconciliationFxRateProvider.Instance,
+            toleranceProfileProvider,
+            new FileStatementRunRecoveryRepository(_root),
+            new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()),
+            caseworkCommitStore: new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
+    }
+
     private async Task<string> WriteStatementAsync(string fileName, params string[] rows)
     {
         var path = Path.Combine(_root, fileName);
@@ -432,6 +518,7 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
     private sealed class StubPopulationProvider(InternalReconciliationPopulations populations)
         : IInternalReconciliationPopulationProvider
     {
+        public InternalReconciliationPopulations Current { get; set; } = populations;
         public InternalReconciliationPopulationContext? LastContext { get; private set; }
 
         public Task<InternalReconciliationPopulations> GetPopulationsAsync(
@@ -439,7 +526,7 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
             CancellationToken ct = default)
         {
             LastContext = context;
-            return Task.FromResult(populations);
+            return Task.FromResult(Current);
         }
     }
 }

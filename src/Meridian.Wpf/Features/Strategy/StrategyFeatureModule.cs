@@ -14,10 +14,9 @@ using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Instruments.AssetOperations;
 using Meridian.Reporting;
-using Meridian.Storage;
+using Meridian.Storage.Ledger;
 using Meridian.Storage.Operations;
 using Meridian.Storage.SecurityMaster;
-using Meridian.Storage.Services;
 using Meridian.Storage.Store;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Services;
@@ -45,7 +44,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         ArgumentNullException.ThrowIfNull(services);
 
         RegisterStrategyWorkspaceServices(services);
-        services.AddSingleton<AdvancedAnalyticsServiceBase>(_ => new AdvancedAnalyticsServiceBase());
+        services.AddSingleton<AdvancedAnalyticsServiceBase>();
         services.AddSingleton<WpfServices.RunMatService>(_ => WpfServices.RunMatService.Instance);
         services.AddTransient<RunMatViewModel>();
         services.AddTransient(sp => new StrategyRunBrowserViewModel(
@@ -63,30 +62,9 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             sp.GetRequiredService<WpfServices.NavigationService>()));
         services.AddTransient<CashFlowViewModel>();
         services.AddSingleton<WpfServices.BacktestDataAvailabilityService>();
-        services.TryAddSingleton<Func<BacktestRequest, BacktestEngine>>(sp =>
-        {
-            BacktestEngine CreateEngine(BacktestRequest request)
-            {
-                var storageOptions = new StorageOptions { RootPath = request.DataRoot };
-                var catalogService = new StorageCatalogService(request.DataRoot, storageOptions);
-                return new BacktestEngine(
-                    sp.GetRequiredService<ILogger<BacktestEngine>>(),
-                    catalogService,
-                    sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
-                    sp.GetService<Meridian.Backtesting.ICorporateActionAdjustmentService>(),
-                    sp.GetService<IBacktestPreflightService>());
-            }
-
-            return CreateEngine;
-        });
         services.AddTransient<IBatchBacktestService>(sp => new BatchBacktestService(
             sp.GetRequiredService<ILogger<BatchBacktestService>>(),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
-        services.AddTransient<Meridian.Backtesting.WalkForward.IWalkForwardService>(sp =>
-            new Meridian.Backtesting.WalkForward.WalkForwardService(
-                sp.GetRequiredService<ILogger<Meridian.Backtesting.WalkForward.WalkForwardService>>(),
-                sp.GetRequiredService<IBatchBacktestService>(),
-                sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
         services.AddTransient<BacktestViewModel>();
         services.AddTransient<BatchBacktestViewModel>();
         services.AddTransient<ChartingPageViewModel>();
@@ -94,10 +72,10 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddSingleton<Microsoft.Extensions.Options.IOptions<Meridian.QuantScript.QuantScriptOptions>>(sp =>
         {
             var configService = sp.GetRequiredService<WpfServices.ConfigService>();
-            var config = Task.Run(() => configService.LoadConfigAsync()).GetAwaiter().GetResult();
-            var resolvedDataRoot = configService.ResolveDataRoot(config);
+            var resolvedDataRoot = configService.ConfiguredDataRoot;
             return Microsoft.Extensions.Options.Options.Create(new Meridian.QuantScript.QuantScriptOptions
             {
+                TrustedLocalExecution = true,
                 DefaultDataRoot = resolvedDataRoot,
                 ScriptsDirectory = Path.Combine(AppContext.BaseDirectory, "scripts")
             });
@@ -132,8 +110,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
                 Schema = Environment.GetEnvironmentVariable("MERIDIAN_SECURITY_MASTER_SCHEMA") ?? "security_master",
                 SnapshotIntervalVersions = ParseInt("MERIDIAN_SECURITY_MASTER_SNAPSHOT_INTERVAL", 50),
                 ProjectionReplayBatchSize = ParseInt("MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE", 500),
-                PreloadProjectionCache = ParseBool("MERIDIAN_SECURITY_MASTER_PRELOAD_CACHE", true),
-                ResolveInactiveByDefault = ParseBool("MERIDIAN_SECURITY_MASTER_RESOLVE_INACTIVE", true)
+                PreloadProjectionCache = ParseBool("MERIDIAN_SECURITY_MASTER_PRELOAD_CACHE", true)
             });
             services.AddSingleton<ISecurityMasterEventStore, PostgresSecurityMasterEventStore>();
             services.AddSingleton<ISecurityMasterSnapshotStore, PostgresSecurityMasterSnapshotStore>();
@@ -149,6 +126,11 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
                 isAvailable: true,
                 availabilityDescription: "Security Master runtime is configured for workstation workflows."));
             services.AddSingleton<SecurityMasterCsvParser>();
+            // The import classifies each row by the plan's rules, as the web host does.
+            services.AddSingleton<ISecurityMasterCreateValidator>(sp => new SecurityMasterCreateValidator(
+                (SecurityMasterService)sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterService>(),
+                sp.GetService<Meridian.Application.SecurityMaster.Validation.ISecurityValidationService>()));
+            services.AddSingleton<SecurityMasterImportPlanner>();
             services.AddSingleton<ISecurityMasterImportService, SecurityMasterImportService>();
             services.AddSingleton<Meridian.Contracts.SecurityMaster.ISecurityResolver, SecurityResolver>();
             services.AddSingleton(sp => new Meridian.Backtesting.CorporateActionAdjustmentService(
@@ -178,28 +160,27 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
 
         services.AddSecurityMasterContractAdapters();
         services.AddSingleton<ISecurityReferenceLookup, SecurityMasterSecurityReferenceLookup>();
-        services.AddSingleton<IBacktestPreflightService, BacktestPreflightService>();
-        services.AddSingleton(sp =>
-        {
-            var svc = WpfServices.BacktestService.Instance;
-            svc.SecurityMasterQueryService = sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>();
-            svc.CorporateActionAdjustmentService = sp.GetService<Meridian.Backtesting.ICorporateActionAdjustmentService>();
-            svc.BacktestPreflightService = sp.GetService<IBacktestPreflightService>();
-            return svc;
-        });
+        services.AddMeridianBacktesting();
+        services.TryAddSingleton<WpfServices.BacktestService>();
+        services.TryAddSingleton<ILedgerJournalLogFactory>(sp => new FileLedgerJournalLogFactory(
+            FileLedgerJournalLogFactory.DefaultRoot(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot),
+            sp.GetService<Meridian.Ledger.IChartOfAccounts>()));
         services.TryAddSingleton<IOperationalCaseHistoryStore>(sp =>
         {
             var configService = sp.GetRequiredService<WpfServices.ConfigService>();
-            var config = Task.Run(() => configService.LoadConfigAsync()).GetAwaiter().GetResult();
-            return new FileOperationalCaseHistoryStore(configService.ResolveDataRoot(config));
+            return new FileOperationalCaseHistoryStore(configService.ConfiguredDataRoot);
         });
         services.AddSingleton<IStrategyRepository>(sp =>
-            new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>()));
+            new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>(),
+                // Runs completed by any host under this data root point to an archived journal;
+                // without the archive their exact detail cannot be opened here.
+                new JsonlStrategyRunLedgerArchive(
+                    sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot,
+                    new Meridian.Storage.Archival.AtomicFileWriterAdapter())));
         services.AddSingleton<PromotionRecordStoreOptions>(sp =>
         {
             var configService = sp.GetRequiredService<WpfServices.ConfigService>();
-            var config = Task.Run(() => configService.LoadConfigAsync()).GetAwaiter().GetResult();
-            var resolvedDataRoot = configService.ResolveDataRoot(config);
+            var resolvedDataRoot = configService.ConfiguredDataRoot;
             return new PromotionRecordStoreOptions(Path.Combine(resolvedDataRoot, "strategies", "promotions"));
         });
         services.AddSingleton<IPromotionRecordStore, JsonlPromotionRecordStore>();
@@ -209,13 +190,12 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddSingleton<IReconciliationRunRepository>(sp =>
         {
             var configService = sp.GetRequiredService<WpfServices.ConfigService>();
-            var config = Task.Run(() => configService.LoadConfigAsync()).GetAwaiter().GetResult();
-            var resolvedDataRoot = configService.ResolveDataRoot(config);
+            var resolvedDataRoot = configService.ConfiguredDataRoot;
             return new FileReconciliationRunRepository(
                 Path.Combine(resolvedDataRoot, "workstation"),
                 sp.GetRequiredService<ILogger<FileReconciliationRunRepository>>());
         });
-        services.AddSingleton<ReconciliationProjectionService>();
+        services.AddStrategyReconciliationChecks();
         services.AddSingleton<IReconciliationRunService, ReconciliationRunService>();
         services.AddSingleton<CashFlowProjectionService>();
         services.AddSingleton<StrategyRunContinuityService>();
@@ -230,7 +210,40 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddSingleton<WpfServices.IWorkstationOperatorInboxApiClient, WpfServices.WorkstationOperatorInboxApiClient>();
         services.AddSingleton<WpfServices.IStrategyBriefingWorkspaceService, WpfServices.StrategyBriefingWorkspaceService>();
         services.AddSingleton<Meridian.Strategies.Promotions.BacktestToLivePromoter>();
+        // The desktop promotion gate reads retained run reviews from the same store as the host.
+        services.AddSingleton<IStrategyRunReviewStore>(sp =>
+            new JsonlStrategyRunReviewStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
+        services.AddSingleton(sp => new StrategyRunReviewService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunReviewStore>()));
+        services.AddSingleton<IPaperReviewPromotionEvidence>(sp => sp.GetRequiredService<StrategyRunReviewService>());
+        services.AddSingleton(sp => new StrategyRunReviewQueueService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunReviewStore>(),
+            sp.GetRequiredService<StrategyRunReviewService>(),
+            monitoring: sp.GetRequiredService<StrategyRunMonitoringService>()));
+        // Reads the observations the host's trading engine retained. The desktop runs no engine, so
+        // it reports what a run did and not whether it is loaded.
+        services.AddSingleton<IStrategyRunObservationStore>(sp =>
+            new JsonlStrategyRunObservationStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
+        services.AddSingleton(sp => new StrategyRunMonitoringService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunObservationStore>(),
+            sp.GetRequiredService<StrategyDeploymentDraftService>()));
+        // The desktop promotion gate verifies a cited deployment draft against the same store as the host.
+        services.AddSingleton<IStrategyDeploymentDraftStore>(sp =>
+            new JsonlStrategyDeploymentDraftStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
+        services.AddSingleton(sp => new StrategyDeploymentDraftService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyDeploymentDraftStore>(),
+            sp.GetService<IPromotionRecordStore>()));
+        services.AddSingleton<IDeploymentDraftPromotionEvidence>(sp => sp.GetRequiredService<StrategyDeploymentDraftService>());
+        // The desktop promotion gate refuses the strategy versions the host has retired.
+        services.AddSingleton<IInvestmentThesisStore>(sp =>
+            new JsonlInvestmentThesisStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
         services.AddSingleton<PromotionService>();
+        services.AddSingleton<WpfServices.IStrategyPromotionApiClient, WpfServices.StrategyPromotionApiClient>();
+        services.AddTransient<StrategyPromotionReviewViewModel>();
         services.AddSingleton<NavAttributionService>();
         services.AddSingleton<ReportGenerationService>();
         services.AddSingleton<FundOperationsWorkspaceReadService>();

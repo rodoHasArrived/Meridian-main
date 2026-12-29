@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
+import { DEFAULT_NOTIFICATION_PREFERENCES, setNotificationPreferences } from "@/lib/notification-preferences";
 import type { QuotesSnapshotResponse } from "@/types";
 import { quoteAccessDeniedMessage, usePriceAlertsService } from "./service";
 import type { StorageLike } from "./storage";
@@ -55,6 +56,46 @@ function snapshot(quotes: Partial<QuotesSnapshotResponse["quotes"][number]>[]): 
 }
 
 describe("usePriceAlertsService", () => {
+  it.each(["bid", "ask", "mid"] as const)("does not cross a %s alert at a withdrawal", (field) => {
+    const { result } = renderHook(() => usePriceAlertsService({
+      storage: new MemoryStorage(),
+      fetchSnapshot: vi.fn().mockResolvedValue(snapshot([]))
+    }));
+    act(() => {
+      result.current.createAlert({ symbol: "AAPL", field, condition: "below", threshold: 24 });
+    });
+    function observe(price: number, second: number) {
+      act(() => result.current.evaluateSnapshot(snapshot([{
+        timestamp: `2026-12-07T14:30:0${second}Z`, bidPrice: price, askPrice: price, midPrice: price
+      }])));
+    }
+    observe(25, 1);
+    observe(0, 3);
+    observe(22, 2); // A late poll must not revive the withdrawn quote.
+    expect(result.current.state.triggers).toHaveLength(0);
+    expect(result.current.state.alerts[0]?.lastObservedPrice).toBe(25);
+    observe(23, 4);
+    expect(result.current.state.triggers).toHaveLength(1);
+  });
+
+  it("does not alert on a cancelled print in a late HTTP snapshot", () => {
+    const { result } = renderHook(() => usePriceAlertsService({
+      storage: new MemoryStorage(), fetchSnapshot: vi.fn().mockResolvedValue(snapshot([]))
+    }));
+    act(() => { result.current.createAlert({ symbol: "PREF", field: "last", condition: "above", threshold: 24.90 }); });
+    const evaluate = (timestamp: string, lastPrice: number | null) => {
+      const frame = snapshot([{ symbol: "PREF", timestamp: "2026-12-07T14:30:01Z", lastPrice,
+        lastTradeTimestamp: lastPrice === null ? null : "2026-12-07T14:30:00Z" }]);
+      act(() => result.current.evaluateSnapshot({ ...frame, timestamp }));
+    };
+    evaluate("2026-12-07T14:30:03.0000002Z", null);
+    evaluate("2026-12-07T14:30:03.0000001Z", 25);
+    expect(result.current.state.alerts[0]?.lastObservedPrice).toBeNull();
+    expect(result.current.state.triggers).toHaveLength(0);
+    evaluate("2026-12-07T14:30:03.0000003Z", 24.75);
+    expect(result.current.state.alerts[0]?.lastObservedPrice).toBe(24.75);
+  });
+
   it("creates an alert that watches its symbol and persists it", () => {
     const storage = new MemoryStorage();
     const { result } = renderHook(() =>
@@ -135,6 +176,55 @@ describe("usePriceAlertsService", () => {
     expect(result.current.state.alerts[0]?.triggeredAt).not.toBeNull();
     expect(result.current.unacknowledgedCount).toBe(1);
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("records the trigger but holds the pop-up when the operator turned pop-ups off", async () => {
+    setNotificationPreferences({ ...DEFAULT_NOTIFICATION_PREFERENCES, enabled: false }, false);
+    try {
+      const notify = vi.fn();
+      const { result } = renderHook(() =>
+        usePriceAlertsService({ storage: new MemoryStorage(), fetchSnapshot: vi.fn().mockResolvedValue(snapshot([])), notify })
+      );
+      act(() => {
+        result.current.createAlert({ symbol: "AAPL", condition: "above", field: "last", threshold: 200 });
+      });
+      act(() => {
+        result.current.evaluateSnapshot(snapshot([{ symbol: "AAPL", lastPrice: 201 }]));
+      });
+
+      await waitFor(() => expect(result.current.state.triggers).toHaveLength(1));
+      expect(result.current.unacknowledgedCount).toBe(1);
+      expect(notify).not.toHaveBeenCalled();
+    } finally {
+      setNotificationPreferences({ ...DEFAULT_NOTIFICATION_PREFERENCES }, false);
+    }
+  });
+
+  it("holds the pop-up during quiet hours in the display time zone", async () => {
+    // 23:30 UTC sits inside a 22:00-07:00 window read in UTC, the default display zone.
+    setNotificationPreferences({ ...DEFAULT_NOTIFICATION_PREFERENCES, quietHoursEnabled: true }, false);
+    try {
+      const notify = vi.fn();
+      const { result } = renderHook(() =>
+        usePriceAlertsService({
+          storage: new MemoryStorage(),
+          fetchSnapshot: vi.fn().mockResolvedValue(snapshot([])),
+          notify,
+          now: () => new Date("2026-07-05T23:30:00Z")
+        })
+      );
+      act(() => {
+        result.current.createAlert({ symbol: "AAPL", condition: "above", field: "last", threshold: 200 });
+      });
+      act(() => {
+        result.current.evaluateSnapshot(snapshot([{ symbol: "AAPL", lastPrice: 201 }]));
+      });
+
+      await waitFor(() => expect(result.current.state.triggers).toHaveLength(1));
+      expect(notify).not.toHaveBeenCalled();
+    } finally {
+      setNotificationPreferences({ ...DEFAULT_NOTIFICATION_PREFERENCES }, false);
+    }
   });
 
   it("respects snooze and does not fire while snoozed", () => {

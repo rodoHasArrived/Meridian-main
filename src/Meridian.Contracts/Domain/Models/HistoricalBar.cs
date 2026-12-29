@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Events;
 
 namespace Meridian.Contracts.Domain.Models;
@@ -43,6 +44,24 @@ public sealed record HistoricalBar : MarketEventPayload
     public long Volume { get; }
 
     /// <summary>
+    /// Gets the volume the source reported when <see cref="Volume"/> had to drop a fraction of it,
+    /// as adjusted volumes and fractional-share totals can. Null means <see cref="Volume"/> is all
+    /// the evidence there is. It is omitted when null, so whole volumes keep their serialized bytes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume
+    {
+        get;
+        init => field = value is not < 0
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(ExactVolume), "Volume cannot be negative.");
+    }
+
+    /// <summary>Gets the most precise volume available.</summary>
+    [JsonIgnore]
+    public decimal Quantity => ExactVolume ?? Volume;
+
+    /// <summary>
     /// Gets the data source identifier (e.g., "stooq", "alpaca").
     /// </summary>
     public string Source { get; }
@@ -53,12 +72,24 @@ public sealed record HistoricalBar : MarketEventPayload
     public long SequenceNumber { get; }
 
     /// <summary>
-    /// Gets the price-adjustment regime of this bar: <see langword="true"/> when OHLCV values
-    /// are split/dividend adjusted, <see langword="false"/> when they are raw exchange prices,
-    /// and <see langword="null"/> when the regime is unknown (the honest default for sources
-    /// that do not declare it).
+    /// Gets the legacy coarse adjustment flag. New observations derive this from
+    /// <see cref="PriceBasis"/>. A retained legacy flag alone does not establish the precise
+    /// basis and must not be used to admit raw accounting or corporate-action replay inputs.
     /// </summary>
     public bool? IsAdjusted { get; }
+
+    /// <summary>
+    /// Gets the declared basis of the complete OHLC set. Legacy records without this field
+    /// remain unknown, including records previously labeled raw by an ambiguous conversion.
+    /// Unknown is omitted to preserve legacy serialized evidence.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(HistoricalPriceBasisJsonConverter))]
+    public HistoricalPriceBasis PriceBasis { get; }
+
+    /// <summary>Optional provider window evidence. SessionDate remains the daily storage identity.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HistoricalAggregateWindow? AggregateWindow { get; init; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HistoricalBar"/> record.
@@ -73,6 +104,7 @@ public sealed record HistoricalBar : MarketEventPayload
     /// <param name="Source">The data source identifier.</param>
     /// <param name="SequenceNumber">The sequence number for ordering.</param>
     /// <param name="IsAdjusted">The adjustment regime; null when unknown.</param>
+    /// <param name="PriceBasis">The explicitly declared OHLC price basis; unknown for legacy data.</param>
     public HistoricalBar(
         string Symbol,
         DateOnly SessionDate,
@@ -83,7 +115,8 @@ public sealed record HistoricalBar : MarketEventPayload
         long Volume,
         string Source = "stooq",
         long SequenceNumber = 0,
-        bool? IsAdjusted = null)
+        bool? IsAdjusted = null,
+        HistoricalPriceBasis PriceBasis = HistoricalPriceBasis.Unknown)
     {
         if (string.IsNullOrWhiteSpace(Symbol))
             throw new ArgumentException("Symbol is required", nameof(Symbol));
@@ -103,6 +136,18 @@ public sealed record HistoricalBar : MarketEventPayload
         if (Volume < 0)
             throw new ArgumentOutOfRangeException(nameof(Volume), "Volume cannot be negative.");
 
+        if (!Enum.IsDefined(PriceBasis))
+            throw new ArgumentOutOfRangeException(nameof(PriceBasis), "Unsupported historical price basis.");
+
+        bool? declaredAdjustment = PriceBasis switch
+        {
+            HistoricalPriceBasis.Unknown => null,
+            HistoricalPriceBasis.Raw => false,
+            _ => true
+        };
+        if (declaredAdjustment.HasValue && IsAdjusted.HasValue && declaredAdjustment != IsAdjusted)
+            throw new ArgumentException("The legacy adjustment flag contradicts the declared price basis.", nameof(IsAdjusted));
+
         this.Symbol = Symbol;
         this.SessionDate = SessionDate;
         this.Open = Open;
@@ -112,7 +157,8 @@ public sealed record HistoricalBar : MarketEventPayload
         this.Volume = Volume;
         this.Source = Source;
         this.SequenceNumber = SequenceNumber;
-        this.IsAdjusted = IsAdjusted;
+        this.IsAdjusted = declaredAdjustment ?? IsAdjusted;
+        this.PriceBasis = PriceBasis;
     }
 
     /// <summary>
@@ -120,6 +166,15 @@ public sealed record HistoricalBar : MarketEventPayload
     /// </summary>
     public DateTimeOffset ToTimestampUtc()
         => new DateTimeOffset(SessionDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+
+    /// <summary>
+    /// Binds the measurements a legacy bar did not carry into a row identity. It is empty for a
+    /// legacy bar, so hashes already retained for one stay valid.
+    /// </summary>
+    public string MeasurementIdentitySuffix()
+        => AggregateWindow?.MeasurementIdentitySuffix() + (ExactVolume is { } exact
+            ? FormattableString.Invariant($"|exact-volume:v1|{exact:G29}")
+            : string.Empty);
 
     /// <summary>
     /// Gets the trading range (High minus Low) for this bar.
@@ -157,8 +212,8 @@ public sealed record HistoricalBar : MarketEventPayload
     public decimal TypicalPrice => (High + Low + Close) / 3m;
 
     /// <summary>
-    /// Gets the approximate dollar volume (Close price multiplied by Volume).
+    /// Gets the approximate dollar volume (Close price multiplied by the most precise volume).
     /// Useful for liquidity analysis and position sizing.
     /// </summary>
-    public decimal Notional => Close * Volume;
+    public decimal Notional => Close * Quantity;
 }

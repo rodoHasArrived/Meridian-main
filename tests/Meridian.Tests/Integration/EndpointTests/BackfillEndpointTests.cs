@@ -1,13 +1,21 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.Backfill;
 using Meridian.Application.Scheduling;
+using Meridian.Contracts.Backfill;
+using Meridian.Contracts.Configuration;
+using Meridian.Contracts.Integrity;
+using Meridian.Storage.Backfill;
+using Meridian.Contracts.Operations;
 using Meridian.Core.Config;
 using Meridian.Identity.Auth;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Integration.EndpointTests;
@@ -32,6 +40,113 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
 
     public void Dispose() => _client.Dispose();
 
+    [Fact]
+    public async Task ReceiptReadsAndCloneReviewEnforceTenantScope()
+    {
+        const string tenantId = "endpoint-test-tenant";
+        var coordinator = _fixture.Services.GetRequiredService<BackfillCoordinator>();
+        var now = DateTimeOffset.UtcNow;
+        var date = DateOnly.FromDateTime(now.UtcDateTime);
+        var receipt = new ProviderProvenanceReceipt(1, Guid.NewGuid(), "HistoricalBars", "Explicit provider",
+            [new("stooq", null, "Public", "Default historical feed", "Public feed", "Historical bars")], [], false,
+            new("historical-backfill/v1"), new(date, date, ["SPY"], "Daily"), now, now, "Historical bars",
+            "The original execution state was unavailable.");
+        var foreign = receipt with { ReceiptId = Guid.NewGuid() };
+        var store = coordinator.GetReceiptStore();
+        await store.WriteRetainedResultAsync(new(receipt, true, 1, ProviderProvenanceAccess.Public.ForRequestTenant(tenantId)));
+        await store.WriteRetainedResultAsync(new(foreign, true, 1, ProviderProvenanceAccess.Public.ForRequestTenant("other-tenant")));
+
+        var response = await _client.GetAsync($"/api/backfill/receipts/{receipt.ReceiptId}");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var content = await response.Content.ReadAsStringAsync();
+        using var json = JsonDocument.Parse(content);
+        json.RootElement.GetProperty("schemaVersion").GetInt32().Should().Be(1);
+        content.Should().NotContain(tenantId).And.NotContain("runtimeRevisions");
+        (await _client.GetAsync($"/api/backfill/receipts/{foreign.ReceiptId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _client.GetAsync($"/api/backfill/receipts/{foreign.ReceiptId}/clone")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var clone = await _client.GetAsync($"/api/backfill/receipts/{receipt.ReceiptId}/clone");
+        clone.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var plan = JsonDocument.Parse(await clone.Content.ReadAsStringAsync());
+        plan.RootElement.GetProperty("status").GetString().Should().Be("Unavailable");
+    }
+
+    [Fact]
+    public async Task BatchReceipt_ReturnsOnlyTheDatesBoundToTheVisibleExecutionRevision()
+    {
+        var first = new DateOnly(2026, 2, 2);
+        var batch = BackfillBatchRevision.Create("composite", "stooq", "daily", "SPY", "Daily",
+            first, first.AddDays(2), HistoricalSessionEvidence.UsEquities, [first, first.AddDays(1), first.AddDays(2)],
+            [first, first.AddDays(2)], [Sha256Digest.ComputeUtf8("fixture-bar-1"), Sha256Digest.ComputeUtf8("fixture-bar-2")]);
+        var store = _fixture.Services.GetRequiredService<BackfillCoordinator>().GetReceiptStore();
+        var receipt = await store.Batches.PublishAsync(batch);
+        var summary = BackfillBatchReceiptSummary.FromReceipt(receipt);
+        var execution = new BackfillExecutionLog
+        {
+            ScheduledAt = new DateTimeOffset(2026, 2, 5, 12, 0, 0, TimeSpan.Zero),
+            Status = ExecutionStatus.PartialSuccess,
+            BatchReceipts = [summary],
+            WorkstationSubmission = new("endpoint-test-tenant", new("composite", ["SPY"], first, first.AddDays(2)),
+                DateTimeOffset.UnixEpoch, null, null, new(null, null, null, null, null, null, null, null, 0, null, null, false, "Unknown"))
+        };
+        var history = _fixture.Services.GetRequiredService<BackfillExecutionHistory>();
+        history.AddExecution(execution);
+
+        var path = $"/api/backfill/executions/{execution.ExecutionId}/receipts/{receipt.RevisionId}";
+        var response = await _client.GetAsync(path);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var detail = await response.Content.ReadFromJsonAsync<BackfillBatchReceipt>();
+        detail!.Status.Should().Be("Partial");
+        detail.ServingProvider.Should().Be("stooq");
+        detail.Calendar.Should().Be(HistoricalSessionEvidence.UsEquities);
+        detail.ExpectedSessions.Should().Equal(first, first.AddDays(1), first.AddDays(2));
+        detail.ReceivedSessions.Should().Equal(first, first.AddDays(2));
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("rowHashes");
+
+        using var restricted = _fixture.CreatePermittedClient(UserPermission.ViewDiagnostics);
+        (await restricted.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        history.UpdateExecution(execution with { WorkstationSubmission = execution.WorkstationSubmission with { TenantId = "other" } });
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        history.UpdateExecution(execution with { BatchReceipts = [] });
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        history.UpdateExecution(execution with { BatchReceipts = [summary with { RowCount = 99 }] });
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task BatchReceipt_ReportsMissingCorruptAndOversizedEvidenceWithoutReconstructingDates()
+    {
+        // The host-owned execution references a retired or damaged local batch. No provider
+        // should be contacted and a missing calendar must never become an empty session list.
+        var date = new DateOnly(2026, 2, 4);
+        var revision = BackfillBatchRevision.Create("archive", null, "daily", "XYZ", "Daily",
+            date, date, null, null, [date], [Sha256Digest.ComputeUtf8("archive bar")]);
+        var execution = new BackfillExecutionLog
+        {
+            ScheduledAt = DateTimeOffset.UnixEpoch,
+            Status = ExecutionStatus.Completed,
+            BatchReceipts = [BackfillBatchReceiptSummary.FromReceipt(revision.Receipt)]
+        };
+        _fixture.Services.GetRequiredService<BackfillExecutionHistory>().AddExecution(execution);
+        var path = $"/api/backfill/executions/{execution.ExecutionId}/receipts/{revision.Receipt.RevisionId}";
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var store = _fixture.Services.GetRequiredService<BackfillCoordinator>().GetReceiptStore();
+        await store.Batches.PublishAsync(revision);
+        var detail = await _client.GetFromJsonAsync<BackfillBatchReceipt>(path);
+        detail!.ExpectedSessions.Should().BeNull();
+        detail.ReceivedSessions.Should().Equal(date);
+
+        var batchFile = Path.Combine(_fixture.DataRoot, "_status", "backfill-batches", revision.Receipt.RevisionId + ".json");
+        await File.WriteAllTextAsync(batchFile, "{");
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using (var file = File.OpenWrite(batchFile))
+        {
+            file.SetLength(8 * 1024 * 1024 + 1);
+        }
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
     #region GET /api/backfill/providers
 
     [Fact]
@@ -45,6 +160,25 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
         var content = await response.Content.ReadAsStringAsync();
         var doc = JsonDocument.Parse(content);
         doc.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
+    }
+
+    [Fact]
+    public async Task GetProviders_SelectableRoutesIncludeConfiguredFallbackAndRespectReadAccess()
+    {
+        const string adapters = "/api/backfill/providers";
+        const string routes = adapters + "?includeRoutes=true";
+        using var reader = _fixture.CreatePermittedClient(UserPermission.ViewHistoricalData);
+        var individual = await reader.GetFromJsonAsync<Meridian.Contracts.Api.BackfillProviderInfo[]>(adapters);
+        var choices = await reader.GetFromJsonAsync<Meridian.Contracts.Api.BackfillProviderInfo[]>(routes);
+
+        individual.Should().NotBeNullOrEmpty().And.NotContain(provider => provider.Name == "composite");
+        var composite = choices.Should().ContainSingle(provider => provider.Name == "composite").Which;
+        composite.SupportedGranularities.Should().Contain("Daily");
+        choices!.Select(provider => provider.Name).Should().Contain(individual!.Select(provider => provider.Name));
+
+        using var restricted = _fixture.CreatePermittedClient(UserPermission.ViewDiagnostics);
+        using var response = await restricted.GetAsync(routes);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     #endregion
@@ -291,24 +425,134 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
     #region Provider planning configuration
 
     [Fact]
-    public void ProviderPlanning_DefaultAlphaVantageMapping_UsesCoreEnabledDefault()
+    public async Task PreviewBackfill_PreservesSelectedProviderSymbolAndInclusiveRange()
+    {
+        using var preview = await _client.PostAsJsonAsync("/api/backfill/run/preview", new
+        {
+            provider = "stooq",
+            symbols = new[] { "TESTGAP" },
+            from = "2025-07-07",
+            to = "2025-07-09"
+        });
+
+        preview.StatusCode.Should().Be(HttpStatusCode.OK);
+        var plan = await preview.Content.ReadFromJsonAsync<JsonElement>();
+        plan.GetProperty("provider").GetString().Should().Be("stooq");
+        plan.GetProperty("from").GetString().Should().Be("2025-07-07");
+        plan.GetProperty("to").GetString().Should().Be("2025-07-09");
+        var target = plan.GetProperty("symbols").EnumerateArray().Single();
+        target.GetProperty("symbol").GetString().Should().Be("TESTGAP");
+    }
+
+    [Fact]
+    public async Task WorkstationBackfill_PreviewWithoutQuotaCanBeScheduledAndReadBack()
+    {
+        var scheduledAt = DateTimeOffset.UtcNow.AddHours(2);
+        var symbols = new[] { "QUOTATEST" };
+        using var preview = await _client.PostAsJsonAsync("/api/backfill/run/preview", new { provider = "stooq", symbols });
+        preview.StatusCode.Should().Be(HttpStatusCode.OK);
+        var plan = await preview.Content.ReadFromJsonAsync<JsonElement>();
+        plan.GetProperty("quota").GetProperty("requestsPerWindow").ValueKind.Should().Be(JsonValueKind.Null);
+        plan.GetProperty("estimatedDurationSeconds").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var submissionId = Guid.NewGuid();
+        using var submitted = await _client.PostAsJsonAsync("/api/backfill/run", new
+        {
+            provider = "stooq",
+            symbols,
+            executionPolicy = "scheduled",
+            scheduledAt,
+            submissionId
+        });
+        submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var receipt = await submitted.Content.ReadFromJsonAsync<JsonElement>();
+        receipt.GetProperty("executionId").GetString().Should().Be(submissionId.ToString("N"));
+        receipt.GetProperty("status").GetString().Should().Be("Scheduled");
+
+        var history = await _client.GetFromJsonAsync<JsonElement>("/api/backfill/executions");
+        var row = history.GetProperty("executions").EnumerateArray()
+            .Single(item => item.GetProperty("executionId").GetString() == submissionId.ToString("N"));
+        row.GetProperty("status").GetString().Should().Be("Scheduled");
+        row.GetProperty("requestedProvider").GetString().Should().Be("stooq");
+        row.GetProperty("quotaReceipt").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void ProviderPlanning_AbsentAlphaVantageConfig_IsDisabledWithPresetLimits()
     {
         var options = BackfillEndpoints.GetProviderOptionsFromConfig(
             new BackfillProvidersConfig(),
             "alphavantage");
 
-        options.Enabled.Should().BeTrue();
+        options.Enabled.Should().BeFalse("an absent runtime configuration must not opt a credentialed provider in");
         options.Priority.Should().Be(new AlphaVantageConfig().Priority);
         options.RateLimitPerMinute.Should().Be(new AlphaVantageConfig().RateLimitPerMinute);
     }
 
     [Theory]
-    [InlineData("/api/backfill/providers/statuses")]
-    [InlineData("/api/backfill/providers/fallback-chain")]
-    public async Task ProviderPlanningRead_WhenProviderConfigurationIsMissing_ReturnsServiceUnavailable(
-        string route)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ProviderPlanning_ExplicitAlphaVantageOptionsRemainAuthoritative(bool enabled)
     {
-        var response = await _client.GetAsync(route);
+        var configured = new AlphaVantageConfig(Enabled: enabled, Priority: 4, RateLimitPerMinute: 2);
+        var options = BackfillEndpoints.GetProviderOptionsFromConfig(
+            new BackfillProvidersConfig(AlphaVantage: configured), "alphavantage");
+
+        options.Enabled.Should().Be(enabled);
+        options.Priority.Should().Be(configured.Priority);
+        options.RateLimitPerMinute.Should().Be(configured.RateLimitPerMinute);
+    }
+
+    [Fact]
+    public void ProviderPlanning_AlphaVantagePresetDoesNotOptAnAbsentRuntimeProviderIn()
+    {
+        var credentials = Substitute.For<IProviderCredentialResolver>();
+        var config = new AppConfig(Backfill: new BackfillConfig(Providers: new BackfillProvidersConfig(
+            Alpaca: new(Enabled: false), Yahoo: new(Enabled: false), Nasdaq: new(Enabled: false),
+            Stooq: new(Enabled: false), Tiingo: new(Enabled: false), Polygon: new(Enabled: false),
+            Finnhub: new(Enabled: false), TwelveData: new(Enabled: false))));
+        var factory = new ProviderFactory(config, credentials);
+
+        var providers = factory.CreateBackfillProviders();
+
+        providers.Should().BeEmpty();
+        credentials.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ProviderMetadata_WhenProviderConfigurationIsMissing_StillExposesPresets()
+    {
+        var response = await _client.GetAsync("/api/backfill/providers/metadata");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var preset = document.RootElement.EnumerateArray()
+            .Single(provider => provider.GetProperty("providerId").GetString() == "alphavantage");
+        preset.GetProperty("defaultRateLimitPerMinute").GetInt32()
+            .Should().Be(new AlphaVantageConfig().RateLimitPerMinute);
+    }
+
+    [Fact]
+    public async Task ProviderStatuses_WhenRuntimeIsActive_ExposeDefaultsWithoutProviderConfiguration()
+    {
+        (_fixture.Services.GetRequiredService<Meridian.Ui.Shared.Services.ConfigStore>().Load().Backfill?.Providers)
+            .Should().BeNull();
+        _fixture.Services.GetRequiredService<BackfillRoutingRuntime>().Current.Should().NotBeNull();
+
+        using var response = await _client.GetAsync("/api/backfill/providers/statuses");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var statuses = await response.Content.ReadFromJsonAsync<BackfillProviderStatusDto[]>();
+        var alphaVantage = statuses.Should().ContainSingle(status =>
+            status.Metadata.ProviderId == "alphavantage").Which;
+        alphaVantage.EffectiveConfigSource.Should().Be("default");
+        alphaVantage.Options.Enabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ProviderFallbackChain_WhenProviderConfigurationIsMissing_ReturnsServiceUnavailable()
+    {
+        using var response = await _client.GetAsync("/api/backfill/providers/fallback-chain");
 
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
         var problem = await AssertProblemDetailsAsync(
