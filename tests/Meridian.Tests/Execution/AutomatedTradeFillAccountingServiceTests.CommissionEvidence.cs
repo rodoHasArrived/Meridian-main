@@ -107,8 +107,8 @@ public sealed partial class AutomatedTradeFillAccountingServiceTests
         await using (var store = Open())
         {
             await store.AcceptAsync(fills[0]);
-            await fixture.Service.PostAsync(fills[0], context, fixture.SecurityId);
-            await store.MarkPostedAsync(ids[0]);
+            var firstComponents = await fixture.Service.PostAsync(fills[0], context, fixture.SecurityId);
+            await store.MarkPostedWithEvidenceAsync(ids[0], firstComponents.Select(TradeFillConfirmedComponent.From).ToArray());
             await store.AcceptAsync(fills[1]);
             fixture.FeeFailure = true;
             var fail = () => fixture.Service.PostAsync(fills[1], context, fixture.SecurityId);
@@ -124,6 +124,21 @@ public sealed partial class AutomatedTradeFillAccountingServiceTests
             (Amount(first.PostedCommission) + Amount(second.PostedCommission)).Should().Be(2m);
             (Amount(first.ExpectedCommission) + Amount(second.ExpectedCommission)).Should().Be(3.50m);
             first.FullyBookedShares.Should().Be("40");
+            // Preserve financial journal evidence but withhold the positive booking verdict
+            // if the durable acknowledgment is missing or does not name every component.
+            var acknowledgements = snapshot.Acknowledgements;
+            snapshot.Acknowledgements = new Dictionary<Guid, TradeFillAcknowledgement>();
+            var legacy = (await Inspect(snapshot, 0))!;
+            legacy.FullyBookedShares.Should().BeNull();
+            legacy.Handoff.Should().Be("Unknown");
+            legacy.JournalCash.Should().Be("-402");
+            var acknowledged = acknowledgements[ids[0]];
+            snapshot.Acknowledgements = new Dictionary<Guid, TradeFillAcknowledgement>
+            {
+                [ids[0]] = acknowledged with { Components = acknowledged.Components.Take(1).ToArray() }
+            };
+            (await Inspect(snapshot, 0))!.FullyBookedShares.Should().BeNull();
+            snapshot.Acknowledgements = acknowledgements;
             first.JournalCash.Should().Be("-402");
             second.TradeShares.Should().Be("30");
             second.FullyBookedShares.Should().Be("0");
@@ -168,12 +183,12 @@ public sealed partial class AutomatedTradeFillAccountingServiceTests
 
         // Only the synthetic writer advances the fixture through fee commit and ACK.
         fixture.FeeFailure = false;
-        await fixture.Service.PostAsync(fills[1], context, fixture.SecurityId);
+        var secondComponents = await fixture.Service.PostAsync(fills[1], context, fixture.SecurityId);
         var held = (await Inspect((await Read())!, 1))!;
         held.JournalCash.Should().Be("-331.5");
         held.OutstandingCommission.Should().Be("0");
         held.FullyBookedShares.Should().Be("0");
-        await restarted.MarkPostedAsync(ids[1]);
+        await restarted.MarkPostedWithEvidenceAsync(ids[1], secondComponents.Select(TradeFillConfirmedComponent.From).ToArray());
         var completed = (await Read())!;
         restored.SameEvidence(completed).Should().BeFalse();
         (await Inspect(completed, 1))!.FullyBookedShares.Should().Be("30");

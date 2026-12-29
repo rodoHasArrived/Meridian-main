@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -203,6 +204,31 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         Array.Sort(single);
         Array.Sort(bracketed);
         _receiptOutput.WriteLine($"Receipt reads (20 pairs, two batches): single median {(single[9] + single[10]) / 2:F3}ms p95 {single[18]:F3}ms; bracketed median {(bracketed[9] + bracketed[10]) / 2:F3}ms p95 {bracketed[18]:F3}ms");
+
+        // A real correction must not resurrect the original uncorrected receipt even if
+        // the exact cash economics are later restored. Restart and replay each correction.
+        LedgerJournalEntryWrite Reverse(LedgerJournalEntryWrite source)
+        {
+            var reversal = LedgerJournalReversal.Reverse(source.Entry, Guid.NewGuid(),
+                source.Entry.Timestamp.AddDays(1), "Synthetic correction");
+            return new LedgerJournalEntryWrite(reversal, book, period.PeriodId,
+                SourceEventId: Guid.NewGuid(), SourceJournalEntryId: source.Entry.JournalEntryId,
+                PostingKind: LedgerPostingKindDto.Adjustment, LedgerBookId: book);
+        }
+        var inverse = Reverse(secondFee);
+        await database.RestartJournalStore().AppendAsync(inverse);
+        await database.RestartJournalStore().AppendAsync(inverse);
+        (await Cash(Reader())).Should().Be(-732m);
+        var corrected = await Observe(Reader());
+        corrected.Should().ContainSingle().Which.BatchId.Should().Be(first.MutationBatchId);
+        FillJournalReceipt.SameEvidence(completed, corrected).Should().BeFalse();
+
+        var rebook = Reverse(inverse);
+        await database.RestartJournalStore().AppendAsync(rebook);
+        await database.RestartJournalStore().AppendAsync(rebook);
+        (await Cash(Reader())).Should().Be(-733.50m);
+        FillJournalReceipt.SameEvidence(corrected, await Observe(Reader())).Should().BeTrue();
+        (await Observe(Reader("tenant-other"))).Should().BeEmpty();
     }
 
     private sealed class ReceiptTenant(string tenant) : IFundScopeTenantAccessor

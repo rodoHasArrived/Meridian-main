@@ -15,11 +15,65 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Services;
 
-/// <summary>One selected immutable comparison. Never enumerate imports or resolve the reconciliation workflow.</summary>
+/// <summary>Bounded selected immutable comparisons. Never enumerate imports or resolve the reconciliation workflow.</summary>
 internal static class StrategyStatementEvidence
 {
     internal sealed record Trade(Guid Fill, string Order, string Attempt, Guid Journal, Guid CashLine,
         decimal Cash, DateOnly Date, DateTimeOffset Created, Guid Security, string Symbol, string Quantity, string Price, string BrokerActivityId, string ReportHash);
+
+    // Keep the single-id API unchanged. Multiple IDs are explicit, bounded and canonicalized
+    // for cursor binding; never interpret selection as permission to enumerate account imports.
+    internal static bool TrySelectIds(string? single, string? selection, out string[] ids)
+    {
+        ids = [];
+        if (single is not null && selection is not null)
+            return false;
+        if (single is null && selection is null)
+            return true;
+        if (selection is { Length: > 515 })
+            return false;
+        var candidates = single is not null ? new[] { single } : selection!.Split(',');
+        if (candidates.Length is < 1 or > 4
+            || candidates.Any(id => id.Length is < 1 or > 128
+                || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or ':' or '.')))
+            || candidates.Distinct(StringComparer.OrdinalIgnoreCase).Count() != candidates.Length)
+            return false;
+        ids = candidates.Order(StringComparer.Ordinal).ToArray();
+        return true;
+    }
+
+    /// <summary>Verify selected comparisons without summing competing evidence or exposing a partial selection.</summary>
+    internal static async Task<IReadOnlyList<StrategyStatementAllocation>> ReadSelectedAsync(string[] ids,
+        Func<string, CancellationToken, Task<IReadOnlyList<StrategyStatementAllocation>>> read, CancellationToken ct)
+    {
+        if (ids.Length is < 1 or > 4 || !TrySelectIds(null, string.Join(",", ids), out var canonical)
+            || !ids.SequenceEqual(canonical, StringComparer.Ordinal))
+            return [];
+        var before = await Observe().ConfigureAwait(false);
+        if (before.Count == 0 || ids.Length == 1)
+            return before;
+        // A multi-artifact observation is not one database snapshot. Refuse an observed change
+        // in any selected comparison before returning the combined read-only evidence.
+        var after = await Observe().ConfigureAwait(false);
+        return before.SequenceEqual(after) ? before : [];
+
+        async Task<IReadOnlyList<StrategyStatementAllocation>> Observe()
+        {
+            var rows = new List<StrategyStatementAllocation>();
+            var fills = new HashSet<Guid>();
+            var journals = new HashSet<Guid>();
+            foreach (var id in ids)
+            {
+                ct.ThrowIfCancellationRequested();
+                var selected = await read(id, ct).ConfigureAwait(false);
+                if (selected.Count == 0 || selected.Any(row => row.StatementRunId != id
+                        || !fills.Add(row.FillId) || !journals.Add(row.JournalId)))
+                    return [];
+                rows.AddRange(selected.OrderBy(row => row.FillId));
+            }
+            return rows;
+        }
+    }
 
     internal static async Task<IReadOnlyList<StrategyStatementAllocation>> ReadAsync(IServiceProvider services,
         ILedgerJournalStore ledger, StrategyRunReadScope scope, LedgerBookRecord book, string id,

@@ -75,6 +75,62 @@ public sealed class StrategyStatementEvidenceTests
     [InlineData("population")]
     public void IncompleteOrAmbiguousEvidence_NeverClears(string defect) => Read(defect).Should().BeEmpty();
 
+    [Theory]
+    [InlineData("S2,S1", true)]
+    [InlineData("S1,S1", false)]
+    [InlineData("S1,s1", false)]
+    [InlineData("S1,,S2", false)]
+    [InlineData("S1,S2,S3,S4,S5", false)]
+    [InlineData("S1,../S2", false)]
+    public void SelectedIds_AreBoundedUniqueAndCanonical(string selection, bool valid)
+    {
+        StrategyStatementEvidence.TrySelectIds(null, selection, out var ids).Should().Be(valid);
+        if (valid)
+            ids.Should().Equal("S1", "S2");
+        else
+            ids.Should().BeEmpty();
+        StrategyStatementEvidence.TrySelectIds("S1", selection, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("missing")]
+    [InlineData("foreign")]
+    [InlineData("duplicate-fill")]
+    [InlineData("duplicate-journal")]
+    [InlineData("changed")]
+    public async Task SelectedComparisons_RequireCompleteStableNoncompetingEvidence(string defect)
+    {
+        var first = Read().Single();
+        var second = first with { StatementRunId = "S2", FillId = Guid.NewGuid(), JournalId = Guid.NewGuid() };
+        second = defect switch
+        {
+            "foreign" => second with { StatementRunId = "foreign" },
+            "duplicate-fill" => second with { FillId = first.FillId },
+            "duplicate-journal" => second with { JournalId = first.JournalId },
+            _ => second
+        };
+        var calls = new List<string>();
+        Task<IReadOnlyList<StrategyStatementAllocation>> ReadSelected(string id, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            calls.Add(id);
+            if (id == "S1")
+                return Task.FromResult<IReadOnlyList<StrategyStatementAllocation>>([first]);
+            return Task.FromResult<IReadOnlyList<StrategyStatementAllocation>>(defect == "missing" ? []
+                : defect == "changed" && calls.Count == 4 ? [second with { StatementAmount = "-300" }] : [second]);
+        }
+        var result = await StrategyStatementEvidence.ReadSelectedAsync(["S1", "S2"], ReadSelected, default);
+        if (defect == "valid")
+        {
+            result.Should().Equal(first, second);
+            calls.Should().Equal("S1", "S2", "S1", "S2");
+        }
+        else
+            result.Should().BeEmpty();
+        calls.Should().OnlyContain(id => id == "S1" || id == "S2");
+    }
+
     [Fact]
     public async Task RecoveryLookup_DoesNotInitializeMissingStore()
     {

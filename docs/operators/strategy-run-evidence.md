@@ -195,7 +195,12 @@ run, trade, account and ledger checks.
 `GET /api/workstation/runs/{runId}/accounting-evidence` accepts `asOf` with an explicit
 offset, optional `observationId` at that exact cut, `take` (1–100, default 50) and
 the returned `cursor`. For a current selection, optional `statementRunId` selects
-one retained import. The response includes `statementAllocations` with the retained
+one retained import. Alternatively, `statementRunIds` selects up to four comma-separated,
+distinct retained import IDs; do not supply both parameters. Neither selection is compatible
+with historical `asOf`. Each selected import must independently authorize and verify an
+allocation for the current page; missing, competing or changed comparisons leave the
+combined allocation unknown. This is explicit selection, not automatic discovery or
+account-wide statement coverage. The response includes `statementAllocations` with the retained
 rule, group or break references, and decimal cash and tolerance strings. Preserve all other parameters between pages. A 409 requires
 a fresh read. Pages contain at most 500 fills. More than 50 reports per attempt or
 150,000 account events produces an explicit gap. Values are decimal strings. No
@@ -206,7 +211,9 @@ with trade access to the run account. Ledger references require separate book ac
 The `currentCommissions` array is limited to current selections with at most 50
 distinct fills on the page. Narrow the page with `take` when necessary. A null
 attempt or null fully booked quantity means that proof was unavailable. Signed
-cash uses debit minus credit. Amounts remain decimal strings in USD.
+cash uses debit minus credit. Amounts remain decimal strings in USD. A legacy WAL posted
+marker alone does not prove fully booked shares: the positive scoped acknowledgment must
+bind the original event and exact effective journal components.
 
 The optional current handoff field is returned only under the existing authorized
 book and admitted-attempt identity. Opening the panel does not initialize a posting
