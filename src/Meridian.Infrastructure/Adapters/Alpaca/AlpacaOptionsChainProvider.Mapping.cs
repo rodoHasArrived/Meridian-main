@@ -99,15 +99,28 @@ public sealed partial class AlpacaOptionsChainProvider
         if (value.LatestTrade?.Price is < 0 || value.LatestTrade?.Size is < 0 || value.ImpliedVolatility is < 0
             || value.Greeks?.Delta is < -1 or > 1 || value.Greeks?.Gamma is < 0 || value.Greeks?.Vega is < 0)
             throw Failure(0, "invalid-market-observation");
-        var quoteEvidence = Component(quote.Timestamp, _optionsFeed, _optionsFeed == "indicative" ? "INDICATIVE" : "REAL-TIME", item.ReceivedAt);
+        var quoteEvidence = Component(quote.Timestamp, _optionsFeed, _optionsFeed == "indicative" ? "INDICATIVE" : "REAL-TIME", item.ReceivedAt) with
+        {
+            BidExchangeCode = NativeCode(quote.AdditionalFields, "bx"),
+            AskExchangeCode = NativeCode(quote.AdditionalFields, "ax"),
+            ConditionCode = NativeCode(quote.AdditionalFields, "c")
+        };
         if (quoteEvidence.SourceTimestamp is not { } quoteTime)
             throw Failure(0, "quote-time-unavailable");
         var underlyingEvidence = Component(underlying.Value.Trade!.Timestamp, _underlyingFeed,
-            _underlyingFeed == "delayed_sip" ? "DELAYED" : "REAL-TIME", underlying.ReceivedAt);
+            _underlyingFeed == "delayed_sip" ? "DELAYED" : "REAL-TIME", underlying.ReceivedAt) with
+        {
+            ExchangeCode = NativeCode(underlying.Value.Trade.AdditionalFields, "x")
+        };
         if (underlyingEvidence.SourceTimestamp is null)
             throw Failure(0, "underlying-time-unavailable");
         var tradeEvidence = value.LatestTrade is { } trade
-            ? Component(trade.Timestamp, _optionsFeed, _optionsFeed == "indicative" ? "DELAYED" : "REAL-TIME", item.ReceivedAt) : null;
+            ? Component(trade.Timestamp, _optionsFeed, _optionsFeed == "indicative" ? "DELAYED" : "REAL-TIME", item.ReceivedAt) with
+            {
+                ExchangeCode = NativeCode(trade.AdditionalFields, "x"),
+                ConditionCode = NativeCode(trade.AdditionalFields, "c"),
+                TradeSizeContracts = trade.Size
+            } : null;
         var reference = resolved.Reference.Value;
         return new OptionQuote(quoteTime, reference.Symbol!, resolved.Contract, bid, bidSize, ask, askSize,
             underlying.Value.Trade.Price!.Value, LastPrice: value.LatestTrade?.Price,
@@ -131,6 +144,16 @@ public sealed partial class AlpacaOptionsChainProvider
                     deliverable.DelayedSettlement!.Value)).ToArray()
             }
         };
+    }
+
+    private static string? NativeCode(Dictionary<string, JsonElement>? fields, string key)
+    {
+        if (fields is null || !fields.TryGetValue(key, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 and <= 50 } code &&
+            (key == "c" && code == " " || !string.IsNullOrWhiteSpace(code) && !code.Any(char.IsControl) && !code.Contains('|')))
+            return code;
+        throw Failure(0, "invalid-observation-code");
     }
 
     private ProviderProvenanceSource ObservationProvenance()

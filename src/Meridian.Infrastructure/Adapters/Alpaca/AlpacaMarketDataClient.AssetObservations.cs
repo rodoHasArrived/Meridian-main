@@ -38,12 +38,17 @@ public partial class AlpacaMarketDataClient
             }
             : AggressorSide.Unknown;
 
+    // A single space can be a native option condition. Identifiers such as
+    // symbols and venues still require nonblank text.
+    private static string OptionCondition(JsonElement element) =>
+        element.GetProperty("c").GetString() == " " ? " " : RequiredText(element, "c");
+
     private string[]? ReadConditions(JsonElement element)
     {
         if (!element.TryGetProperty("c", out var conditions))
             return null;
         if (AssetClass == MarketDataAssetClass.Options)
-            return [RequiredText(element, "c")];
+            return [OptionCondition(element)];
         return conditions.EnumerateArray().Select(value => value.GetString() ?? throw new JsonException()).ToArray();
     }
 
@@ -73,7 +78,7 @@ public partial class AlpacaMarketDataClient
             BidExchangeCode = element.TryGetProperty("bx", out var bidVenue) ? bidVenue.GetString() : null,
             AskExchangeCode = element.TryGetProperty("ax", out var askVenue) ? askVenue.GetString() : null,
             ConditionCode = AssetClass == MarketDataAssetClass.Options && element.TryGetProperty("c", out _)
-                ? RequiredText(element, "c") : null,
+                ? OptionCondition(element) : null,
             RawConditions = AssetClass == MarketDataAssetClass.Equities ? ReadConditions(element) : null,
             TapeCode = AssetClass == MarketDataAssetClass.Equities && element.TryGetProperty("z", out _)
                 ? RequiredText(element, "z") : null,

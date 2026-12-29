@@ -202,6 +202,10 @@ midnight, including for an accounting mark. If the end is open, Alpaca sets
 its feed cutoff. A daily label alone does not establish the session populations
 behind OHLC, volume or VWAP. Store the feed, trade count and VWAP separately
 when supplied. A change to any of those measurements is material to research.
+An IEX minute containing only odd lots can have trades and quotes without an
+emitted minute bar. [Alpaca's aggregation rules](https://docs.alpaca.markets/us/docs/market-data-faq)
+allow volume to change without a price update. Preserve the daily measurement.
+Summing emitted minutes cannot establish daily volume or trade count.
 
 For option pricing, check the underlying stock trade independently of the options feed.
 [Alpaca identifies IEX by exchange code `V`](https://docs.alpaca.markets/us/docs/market-data-faq).
@@ -214,6 +218,9 @@ For option snapshots with acquisition evidence, the ledger identifies the
 complete quote or chain receipt. Replaying a receipt is idempotent. Another
 read can have different underlying prices, trade evidence or Greeks at the
 same quoted instant. Alpaca's rho is optional and retains the provider's units.
+Preserve both quote venues, the last trade venue and contract count, and
+the native conditions independently. A single ASCII space can be reported
+as an option condition. It must remain distinguishable from an omitted code.
 An unclocked change in a model output cannot advance the source quote clock.
 Receipt-ordered option replay waits for the latest recorded receipt across
 the envelope, contract, underlying, quote, trade and day. This rule also
@@ -527,6 +534,10 @@ Use the provider's daily date convention at receipt, including New York dates
 for Alpaca and the applicable overnight boundary for Massive. An incomplete
 worker request disqualifies that job's refresh for the symbol even if requests
 overlap. Stale or rejected rows cannot authorize an adjusted restatement.
+An omitted start or end date can only establish coverage up to the first or
+last returned session. When a partial adjusted refresh changes an earlier
+price, withhold newly appearing sessions from that scale until the provider
+supplies a complete replacement. Retain the original observations throughout.
 Request a contiguous range including holidays if the provider skips closed days.
 The benchmark uses the strategy's recorded receipt cutoff.
 

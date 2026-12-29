@@ -488,6 +488,26 @@ public sealed partial class StreamingObservationIntegrityTests
     }
 
     [Fact]
+    public async Task OptionStream_PreservesOneSpaceWithoutAdmittingWhitespaceIdentifiersOrDroppingTheNextQuote()
+    {
+        await using var client = new AlpacaOptionsMarketDataClient(_trades, _quotes,
+            new AlpacaOptions("fixture", "fixture", OptionsFeed: "opra"));
+        const string json = """
+            [{"T":"q","S":"SYN261218C00025000","bp":1.20,"bs":15,"bx":"A","ap":1.30,"as":26,"ax":"B","c":" ","t":"2026-12-07T14:30:01Z"},
+             {"T":"q","S":"SYN261218C00025000","bp":1.20,"bs":15,"bx":"A","ap":1.30,"as":26,"ax":"B","c":"  ","t":"2026-12-07T14:30:02Z"},
+             {"T":"q","S":" ","bp":1.20,"bs":15,"bx":"A","ap":1.30,"as":26,"ax":"B","c":" ","t":"2026-12-07T14:30:03Z"},
+             {"T":"q","S":"SYN261218C00025000","bp":1.20,"bs":15,"bx":"A","ap":1.30,"as":26,"ax":"B","c":"C","t":"2026-12-07T14:30:01Z"},
+             {"T":"t","S":"SYN261218C00025000","p":1.25,"s":4,"c":" ","x":"N","t":"2026-12-07T14:30:04Z"}]
+            """;
+        var codec = AlpacaOptionsCodec.Instance;
+        await ReplayAssetFrameAsync(client, codec.Decode(codec.Encode(json)));
+        var observed = _publisher.PublishedEvents.Select(e => e.Payload).OfType<BboQuotePayload>().ToArray();
+        observed.Select(q => q.Origin!.ConditionCode).Should().Equal(" ", "C");
+        observed.Select(q => q.NativeIdentity()).Should().OnlyHaveUniqueItems();
+        _publisher.PublishedEvents.Select(e => e.Payload).OfType<Trade>().Single().RawConditions.Should().Equal(" ");
+    }
+
+    [Fact]
     public async Task Opra_UsesTheFeedEndpointAndRetainsExchangeConditionAndContractUnits()
     {
         await using var client = new AlpacaOptionsMarketDataClient(_trades, _quotes,
