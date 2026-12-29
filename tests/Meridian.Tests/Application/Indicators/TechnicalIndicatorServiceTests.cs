@@ -15,6 +15,24 @@ namespace Meridian.Tests.Indicators;
 public class TechnicalIndicatorServiceTests
 {
     [Fact]
+    public void HistoricalVwapUsesEffectiveQuantityIncludingSubunitTrades()
+    {
+        using var service = new TechnicalIndicatorService(new IndicatorConfiguration
+        {
+            EnabledIndicators = new HashSet<IndicatorType> { IndicatorType.VWAP }
+        });
+        static HistoricalBar Bar(int day, decimal price, decimal quantity) =>
+            new("ABC", new DateOnly(2024, 1, day), price, price, price, price, (long)quantity, "ibkr")
+            { ExactVolume = quantity };
+
+        var bars = new[] { Bar(2, 100m, 0.5m), Bar(3, 110m, 1.25m), Bar(4, 120m, 2.75m) };
+        var result = service.CalculateHistorical("ABC", bars);
+
+        Assert.Equal(517.5m, bars.Sum(bar => bar.Notional));
+        Assert.Equal(115m, result.DataPoints.Last(point => point.IndicatorName == "VWAP").Value);
+    }
+
+    [Fact]
     public void ProcessTrade_WithSingleTrade_ShouldNotProduceSnapshot()
     {
         // Arrange

@@ -795,7 +795,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var aggregate = ((IHistoricalAggregateBarProvider)provider);
         aggregate.SupportedGranularities.Returns([DataGranularity.Minute1]);
         aggregate.GetAggregateBarsAsync("spy.us", DataGranularity.Minute1, date, date, Arg.Any<CancellationToken>())
-            .Returns([new AggregateBar("SPY.US", start, start.AddMinutes(1), 100, 101, 99, 100, 100, Source: "")]);
+            .Returns([new AggregateBar("SPY.US", start, start.AddMinutes(1), 100, 101, 99, 100, 100, Source: "")
+            { ExactVolume = 100.75m, AccumulatedVolume = 320, ExactAccumulatedVolume = 320.25m, IsPartial = true }]);
         var resolver = Substitute.For<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
         resolver.MapSymbolAsync("SPY", "input", "serving", Arg.Any<CancellationToken>())
             .Returns("spy.us");
@@ -809,6 +810,11 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             "rebinding a provider alias must preserve the precise financial meaning of the returned prices");
         daily.Single().ExactVolume.Should().Be(100.5m);
         intraday.Should().ContainSingle(bar => bar.Symbol == "SPY" && bar.Source == "serving");
+        var rebound = intraday.Single();
+        rebound.ExactVolume.Should().Be(100.75m);
+        rebound.AccumulatedVolume.Should().Be(320);
+        rebound.ExactAccumulatedVolume.Should().Be(320.25m);
+        rebound.IsPartial.Should().BeTrue();
     }
 
     [Fact]

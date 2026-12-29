@@ -9,7 +9,7 @@ namespace Meridian.Backtesting.Engine;
 /// </summary>
 internal sealed class BarParticipationTally
 {
-    private readonly Dictionary<(string Symbol, DateTimeOffset Timestamp), (long Filled, long Volume)> _bars = new();
+    private readonly Dictionary<(string Symbol, DateTimeOffset Timestamp), (long Filled, decimal Volume)> _bars = new();
 
     public void Record(HistoricalBar bar, DateTimeOffset timestamp, long filledQuantity)
     {
@@ -19,7 +19,7 @@ internal sealed class BarParticipationTally
 
         var key = (bar.Symbol.ToUpperInvariant(), timestamp);
         var filled = _bars.TryGetValue(key, out var existing) ? existing.Filled : 0L;
-        _bars[key] = (filled + Math.Abs(filledQuantity), Math.Max(bar.Volume, 0L));
+        _bars[key] = (filled + Math.Abs(filledQuantity), bar.Quantity);
     }
 
     public BarParticipationSummary Summarize(decimal threshold)
@@ -28,6 +28,7 @@ internal sealed class BarParticipationTally
         var barsAboveThreshold = 0;
         var zeroVolumeBars = 0;
         decimal? largest = null;
+        var exceedsRange = false;
         string? largestSymbol = null;
         DateTimeOffset? largestAt = null;
 
@@ -43,6 +44,14 @@ internal sealed class BarParticipationTally
                 continue;
             }
 
+            // An uncapped fill against a tiny trade can exceed decimal range.
+            // Still count the violation and disclose that no maximum fits.
+            if (volume < 1m && filled > decimal.MaxValue * volume)
+            {
+                barsAboveThreshold++;
+                exceedsRange = true;
+                continue;
+            }
             var participation = (decimal)filled / volume;
             if (participation > threshold)
                 barsAboveThreshold++;
@@ -54,7 +63,9 @@ internal sealed class BarParticipationTally
             }
         }
 
-        return new BarParticipationSummary(barsTraded, barsAboveThreshold, zeroVolumeBars, largest, largestSymbol, largestAt);
+        return exceedsRange
+            ? new BarParticipationSummary(barsTraded, barsAboveThreshold, zeroVolumeBars, null, null, null) { ExceedsRange = true }
+            : new BarParticipationSummary(barsTraded, barsAboveThreshold, zeroVolumeBars, largest, largestSymbol, largestAt);
     }
 }
 
@@ -71,4 +82,7 @@ internal sealed record BarParticipationSummary(
     int ZeroVolumeBars,
     decimal? LargestParticipation,
     string? LargestSymbol,
-    DateTimeOffset? LargestAt);
+    DateTimeOffset? LargestAt)
+{
+    public bool ExceedsRange { get; init; }
+}

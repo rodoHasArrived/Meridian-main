@@ -212,11 +212,11 @@ internal sealed class BacktestInputEvidence(
     }
 
     private sealed record BarIdentity(string Symbol, string Source, DateOnly Session, decimal Open, decimal High,
-        decimal Low, decimal Close, long Volume, HistoricalPriceBasis Basis, bool? IsAdjusted);
+        decimal Low, decimal Close, decimal Quantity, HistoricalPriceBasis Basis, bool? IsAdjusted);
 
     private static BarIdentity? BarContent(MarketEvent item) => item.Payload is HistoricalBar bar
         ? new(item.EffectiveSymbol.ToUpperInvariant(), SourceLabel(item.Source), bar.SessionDate, bar.Open, bar.High,
-            bar.Low, bar.Close, bar.Volume, bar.PriceBasis, bar.IsAdjusted)
+            bar.Low, bar.Close, bar.Quantity, bar.PriceBasis, bar.IsAdjusted)
         : null;
 
     public void InvalidatePrice(string symbol)

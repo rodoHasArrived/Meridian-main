@@ -90,7 +90,7 @@ public sealed class TechnicalIndicatorService : IDisposable
             High = b.High,
             Low = b.Low,
             Close = b.Close,
-            Volume = b.Volume
+            Volume = b.Quantity
         }).OrderBy(q => q.Date).ToList();
 
         if (quotes.Count < 2)

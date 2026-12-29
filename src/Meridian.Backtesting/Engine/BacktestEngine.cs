@@ -1466,8 +1466,11 @@ public sealed partial class BacktestEngine(
 
         var figures = participation is not { BarsTraded: > 0 } summary
             ? " No order filled against bar volume."
-            : string.Create(CultureInfo.InvariantCulture,
-                $" {summary.BarsAboveThreshold} of {summary.BarsTraded} traded bar(s) had more than {threshold:P0} of their volume filled; the largest share was {summary.LargestParticipation.GetValueOrDefault():P1} ({summary.LargestSymbol} at {summary.LargestAt?.UtcDateTime:yyyy-MM-dd HH:mm}Z).")
+            : (summary.ExceedsRange
+                ? string.Create(CultureInfo.InvariantCulture,
+                    $" {summary.BarsAboveThreshold} of {summary.BarsTraded} traded bar(s) had more than {threshold:P0} of their volume filled. The largest share exceeded the reporting range.")
+                : string.Create(CultureInfo.InvariantCulture,
+                    $" {summary.BarsAboveThreshold} of {summary.BarsTraded} traded bar(s) had more than {threshold:P0} of their volume filled; the largest share was {summary.LargestParticipation.GetValueOrDefault():P1} ({summary.LargestSymbol} at {summary.LargestAt?.UtcDateTime:yyyy-MM-dd HH:mm}Z)."))
                 + (summary.ZeroVolumeBars > 0
                     ? string.Create(CultureInfo.InvariantCulture, $" {summary.ZeroVolumeBars} bar(s) with no recorded volume were filled.")
                     : string.Empty);

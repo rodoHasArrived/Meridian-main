@@ -28,6 +28,19 @@ public sealed class StrategyBuilderDiscoveryMetricsTests
     }
 
     [Fact]
+    public void FractionalTradesCountTowardTradedDaysAndDollarVolume()
+    {
+        var bars = Bars([100, 110, 120], [0, 1, 2]);
+        bars[0] = bars[0] with { ExactVolume = 0.5m };
+        bars[1] = bars[1] with { ExactVolume = 1.25m };
+        bars[2] = bars[2] with { ExactVolume = 2.75m };
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.MedianDollarVolume, bars, 3)
+            .Value.Should().Be(137.5);
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.TradedDayShare, bars, 3)
+            .Value.Should().Be(1);
+    }
+
+    [Fact]
     public void TotalReturn_ComparesTheLastCloseWithTheCloseWindowBarsEarlier()
     {
         var bars = Bars([10, 11, 12, 13, 15]);

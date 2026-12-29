@@ -203,10 +203,15 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
         CancellationToken ct = default)
     {
         var bars = await GetDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);
+        return ProjectPrimaryBars(bars);
+    }
+
+    internal static IReadOnlyList<AdjustedHistoricalBar> ProjectPrimaryBars(IReadOnlyList<HistoricalBar> bars)
+    {
         return bars.Select(b => new AdjustedHistoricalBar(
             b.Symbol, b.SessionDate, b.Open, b.High, b.Low, b.Close, b.Volume, b.Source, b.SequenceNumber,
-            PriceBasis: b.PriceBasis
-        )).ToList();
+            PriceBasis: b.PriceBasis)
+        { ExactVolume = b.ExactVolume, AggregateWindow = b.AggregateWindow }).ToList();
     }
 
 

@@ -66,6 +66,43 @@ public sealed class TwelveDataHistoricalDataProviderTests
         """;
 
     [Fact]
+    public async Task AdjustedWrapperPreservesPrimaryQuantityWithoutInventingAnAdjustedSet()
+    {
+        var body = TimeSeriesResponse.Replace("1930000", "0.375", StringComparison.Ordinal);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(body));
+        using var client = new HttpClient(handler);
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: TwelveDataTestBudget.Create());
+        var date = new DateOnly(2024, 1, 2);
+        var bar = Assert.Single(await provider.GetAdjustedDailyBarsAsync("MSFT", date, date));
+        Assert.Equal(0.375m, bar.ExactVolume);
+        Assert.Null(bar.ExactAdjustedVolume);
+        Assert.Equal(0.375m, bar.ToHistoricalBar(HistoricalPriceBasis.SplitAdjusted).Quantity);
+    }
+
+    [Theory]
+    [InlineData("0.5", 0L)]
+    [InlineData("1.2500", 1L)]
+    [InlineData("1234567890123.1234567890123456", 1234567890123L)]
+    [InlineData("0.0000000000000000000000000001", 0L)]
+    [InlineData("0", 0L)]
+    [InlineData("2.000", 2L)]
+    [InlineData("9223372036854775807", long.MaxValue)]
+    public async Task DailyVolumePreservesDecimalWithCompatibleWholeProjection(string input, long whole)
+    {
+        var body = TimeSeriesResponse.Replace("1930000", input, StringComparison.Ordinal);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(body));
+        using var client = new HttpClient(handler);
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: TwelveDataTestBudget.Create());
+        var date = new DateOnly(2024, 1, 2);
+        var bar = Assert.Single(await provider.GetDailyBarsAsync("MSFT", date, date));
+        var quantity = decimal.Parse(input, CultureInfo.InvariantCulture);
+        Assert.Equal(whole, bar.Volume);
+        Assert.Equal(quantity, bar.Quantity);
+        Assert.Equal(quantity == whole ? (decimal?)null : quantity, bar.ExactVolume);
+        Assert.Equal(369.6m * quantity, bar.Notional);
+    }
+
+    [Fact]
     public async Task GetDailyBarsAsync_TimeSeriesPayload_MapsFiltersAndRequestShape()
     {
         HttpRequestMessage? observedRequest = null;
@@ -200,6 +237,11 @@ public sealed class TwelveDataHistoricalDataProviderTests
     [InlineData("2024-01-03", "bad-price", "1")]
     [InlineData("2024-01-03", "0", "1")]
     [InlineData("2024-01-03", "1", "bad-volume")]
+    [InlineData("2024-01-03", "1", "-0.25")]
+    [InlineData("2024-01-03", "1", "1,25")]
+    [InlineData("2024-01-03", "1", "9223372036854775808")]
+    [InlineData("2024-01-03", "1", "0.00000000000000000000000000001")]
+    [InlineData("2024-01-03", "1", "9223372036854775806.123456789123")]
     public async Task GetDailyBarsAsync_MixedValidAndMalformedRows_RefusesPartialCoverage(string date, string open, string volume)
     {
         var body = "{\"meta\":{\"symbol\":\"MSFT\",\"interval\":\"1day\",\"currency\":\"USD\"},\"status\":\"ok\",\"values\":[" +

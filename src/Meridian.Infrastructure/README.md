@@ -83,6 +83,14 @@ basis. Polygon rejects contradictory response adjustment flags, while Nasdaq sel
 sets atomically. Synthetic fixtures cover these declarations; live provider compatibility remains
 live-untested. See the [basis contract and provider table](../../docs/development/provider-implementation.md#historical-price-bases).
 
+IBKR daily and intraday trade bars and Twelve Data daily bars retain fractional quantities in
+`ExactVolume`. IBKR also supplies `ExactAdjustedVolume` for its adjusted daily projection.
+Read `Quantity` for calculations. The legacy `Volume` field drops the fractional part and
+whole observations omit the optional fields. Twelve Data accepts invariant decimal strings
+and rejects values that would round during parsing. Missing Twelve Data volume retains the
+legacy zero fallback, so zero alone cannot establish an inactive session. Simulated participation
+limits apply to the effective quantity before rounding down to executable whole shares.
+
 Host backfill routing retains throttle and rotation counts by provider and UTC date beneath
 `DataRoot/_meta`. It writes the last seven UTC dates atomically and keeps recent individual
 observations in memory. Durable history records route observations independently of the shared

@@ -251,14 +251,20 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
         {
             ct.ThrowIfCancellationRequested();
             var date = DateOnly.FromDateTime(time.UtcDateTime);
+            var (whole, exact) = ConvertVolume(bar.Volume);
             result.Add(new AdjustedHistoricalBar(
                 cfg.Symbol, date, (decimal)bar.Open, (decimal)bar.High, (decimal)bar.Low,
-                (decimal)bar.Close, ConvertVolume(bar.Volume), Name, date.DayNumber,
+                (decimal)bar.Close, whole, Name, date.DayNumber,
                 AdjustedOpen: (decimal)bar.Open, AdjustedHigh: (decimal)bar.High,
                 AdjustedLow: (decimal)bar.Low, AdjustedClose: (decimal)bar.Close,
-                AdjustedVolume: ConvertVolume(bar.Volume),
+                AdjustedVolume: whole,
                 PriceBasis: HistoricalPriceBasis.FullyAdjusted,
-                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted));
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            {
+                // ADJUSTED_LAST supplies one observation for both price sets.
+                ExactVolume = exact,
+                ExactAdjustedVolume = exact
+            });
         }
         ct.ThrowIfCancellationRequested();
         return (result, duplicates);
@@ -455,8 +461,10 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
         foreach (var (time, bar) in rows)
         {
             ct.ThrowIfCancellationRequested();
+            var (whole, exact) = ConvertVolume(bar.Volume);
             result.Add(new IntradayBar(cfg.Symbol, time, (decimal)bar.Open, (decimal)bar.High,
-                (decimal)bar.Low, (decimal)bar.Close, ConvertVolume(bar.Volume), bar.WAP, bar.Count, Name));
+                (decimal)bar.Low, (decimal)bar.Close, whole, bar.WAP, bar.Count, Name)
+            { ExactVolume = exact });
         }
         ct.ThrowIfCancellationRequested();
         return result;
@@ -539,8 +547,14 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
         }
     }
 
-    private static long ConvertVolume(decimal volume)
-        => volume <= 0 ? 0L : decimal.ToInt64(decimal.Truncate(volume));
+    private static (long Whole, decimal? Exact) ConvertVolume(decimal volume)
+    {
+        if (volume is < 0m or > long.MaxValue)
+            throw new InvalidDataException("Invalid IBKR historical trade volume.");
+
+        var whole = decimal.ToInt64(volume);
+        return (whole, volume == whole ? null : volume);
+    }
 
     public void Dispose()
     {
@@ -568,6 +582,12 @@ public sealed record IntradayBar(
 )
 {
     public HistoricalPriceBasis PriceBasis => HistoricalPriceBasis.SplitAdjusted;
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal Quantity => ExactVolume ?? Volume;
 }
 #else
 

@@ -251,7 +251,7 @@ public sealed class Bar
     public double High { get; set; }
     public double Low { get; set; }
     public double Close { get; set; }
-    public long Volume { get; set; }
+    public decimal Volume { get; set; }
     public int Count { get; set; }
     public decimal WAP { get; set; }
     public decimal Wap { get => WAP; set => WAP = value; }
