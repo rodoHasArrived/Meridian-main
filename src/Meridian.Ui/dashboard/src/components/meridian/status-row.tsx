@@ -89,7 +89,7 @@ export function StatusRow({
               {facts.map(fact => (
                 <span key={fact.id} data-trust-fact={fact.id} data-trust-tone={fact.tone} className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="block text-muted-foreground">{fact.label}</span>
-                  <span className={cn("font-medium", fact.tone !== "ready" && ["rounded-[2px] border px-1", toneClasses[fact.tone]])}>
+                  <span className={cn("font-medium", fact.tone !== "ready" && "rounded-[2px] border px-1", fact.tone !== "ready" && toneClasses[fact.tone])}>
                     {fact.value}
                   </span>
                   {fact.tone !== "ready" && fact.id !== "blocker" && (
