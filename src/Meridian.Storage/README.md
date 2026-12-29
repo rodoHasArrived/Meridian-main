@@ -2380,7 +2380,10 @@ store.
 
 Migration 079 indexes `security_aliases (security_id)` and changes no data. `LoadAllAsync`,
 `LoadActiveAsync` and `FindIdentifierCandidatesAsync` read complete projections in batches of 500 ids
-within one repeatable-read snapshot.
+within one repeatable-read snapshot. So do the two `ISecurityProjectionBatchReader` reads:
+`GetProjectionsAsync` for a rebuild's readback, and `LoadPossibleIdentifierClaimantsAsync` for the
+conflict queue, which finds the securities that may share a claim in one query and reads only those.
+A projection write inserts all of a security's identifiers in one statement.
 
 `EntityMaster/EntityMasterStores.cs` holds the entity-master stores. Its migration set
 (`EntityMaster/Migrations/001_entity_master.sql`, schema `entity_master`) is applied on first use and

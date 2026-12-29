@@ -168,11 +168,28 @@ public sealed class SecurityMasterAggregateRebuilder
         CancellationToken ct = default)
     {
         var rebuilt = await RebuildEconomicDefinitionAsync(securityId, projectionWithAliases, ct).ConfigureAwait(false);
-        if (rebuilt is null)
-        {
-            return null;
-        }
+        return rebuilt is null ? null : ToPersistableProjection(rebuilt, projectionWithAliases);
+    }
 
+    /// <summary>
+    /// <see cref="RebuildAsync"/> for many projections, in their order, reading history in groups
+    /// where the stores can. <paramref name="seeds"/> must hold each security once.
+    /// </summary>
+    internal async Task<IReadOnlyList<SecurityProjectionRecord>> RebuildManyAsync(
+        IReadOnlyList<SecurityProjectionRecord> seeds, CancellationToken ct)
+    {
+        var results = new List<SecurityProjectionRecord>(seeds.Count);
+        await foreach (var (seed, definition) in RebuildEconomicDefinitionsAsync(seeds, ct).ConfigureAwait(false))
+        {
+            if (definition is not null)
+                results.Add(ToPersistableProjection(definition, seed));
+        }
+        return results;
+    }
+
+    private static SecurityProjectionRecord ToPersistableProjection(
+        SecurityEconomicDefinitionRecord rebuilt, SecurityProjectionRecord? projectionWithAliases)
+    {
         // The rebuild path's last in-memory step before the orchestrator persists the row (ADR-024
         // amendment 2026-11-13). Replayed events already decode with tagged retained terms
         // (SecurityMasterMapping.FromEconomicPayload); this also covers a profile envelope recovered
