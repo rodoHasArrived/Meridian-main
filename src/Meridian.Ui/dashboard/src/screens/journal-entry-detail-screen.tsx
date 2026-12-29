@@ -1,7 +1,7 @@
 import { JournalExecutionLineage } from "@/components/meridian/journal-execution-lineage";
 import { DetailFieldItem } from "@/components/meridian/detail-pane";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { formatUtcDate } from "@/lib/format";
 import { LedgerTable, type LedgerRow } from "@/components/accounting/LedgerTable";
 import { Badge } from "@/components/ui/badge";
@@ -67,7 +67,19 @@ function ScopedJournalEntryDetail({ searchParams }: { searchParams: URLSearchPar
   const fundProfileId = searchParams.get("fundProfileId");
   const ledgerBookId = searchParams.get("ledgerBookId");
   const comparisonReturn = readPostedExplanationReturn(searchParams.get(POSTED_EXPLANATION_RETURN_PARAM), ledgerBookId);
-  const comparisonReturnNotice = comparisonReturn ? <StatusBanner tone="info" title="Posted change investigation"
+  const location = useLocation();
+  const navigate = useNavigate();
+  const comparisonReturnNotice = searchParams.get("returnTo") === WORKSTATION_ROUTE_CATALOG.tradingOrders ?
+    <Button asChild variant="outline" size="sm">
+      <Link to={workstationRouteWithQuery("tradingOrders", {
+        orderId: searchParams.get("orderId"), attemptId: searchParams.get("attemptId")
+      })} onClick={event => {
+        if (location.state?.fromTradeJournal && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          navigate(-1);
+        }
+      }}>Return to trade journal</Link>
+    </Button> : comparisonReturn ? <StatusBanner tone="info" title="Posted change investigation"
     detail={<>This comparison is pinned to {formatDateTimeLabel(comparisonReturn.asOf)}. Journal proof evaluates currently retained evidence separately; it does not certify historical evidence at that cutoff. <Button asChild variant="outline" size="sm"><Link to={comparisonReturn.href}>Return to posted change</Link></Button></>} /> : null;
 
   const [draft, setDraft] = useState<ManualJournalEntryDraft | null>(null);

@@ -13,9 +13,42 @@ import { TableWorkbench } from "@/components/meridian/table-workbench";
 
 const money = (value: number | null | undefined) =>
   formatCurrencyAmount(value, "USD", { decimals: Math.max(2, parseExactDecimal(value)?.scale ?? 0) });
-type OrderSelection = { orderId: string; attemptId?: string; fromLink?: boolean };
+type JournalReturn = {
+  accountId: string;
+  symbol: string; strategy: string; tag: string; from: string; to: string; status: string;
+  selected: OrderSelection;
+  bookId: string;
+  entryId: string;
+  scroll: number[];
+};
+
+function scrollParents(link: HTMLElement) {
+  const parents = [];
+  for (let node = link.parentElement; node; node = node.parentElement) {
+    if (node === document.scrollingElement || /auto|scroll/.test(getComputedStyle(node).overflowY)) parents.push(node);
+  }
+  return parents;
+}
+
+function OrderIdentity({ order }: { order: JournalOrder }) {
+  const fields = [
+    ["Account", order.accountId], ["Environment", order.scope], ["Order ID", order.orderId],
+    ["Attempt ID", order.attemptId ?? VALUE_STATE_LABELS.unavailable], ["Symbol", order.symbol],
+    ["Side", order.side], ["Requested quantity", order.quantity], ["Filled quantity", order.filledQuantity]
+  ];
+  return <header className="sticky top-0 z-10 border-b border-border bg-background py-2">
+    <h4 className="text-sm font-semibold">Order evidence · {order.status}</h4>
+    <dl className="mt-1 grid grid-cols-2 gap-2 text-xs tabular-nums md:grid-cols-4">
+      {fields.map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt>
+        <dd className="break-all font-medium">{value}</dd></div>)}
+    </dl>
+  </header>;
+}
+
+type OrderSelection = { scope?: string; orderId: string; attemptId?: string; fromLink?: boolean };
 const matchesSelection = (order: JournalOrder, selected: OrderSelection) =>
-  order.orderId === selected.orderId && (selected.attemptId === undefined || order.attemptId === selected.attemptId);
+  order.orderId === selected.orderId && (!selected.scope || order.scope === selected.scope)
+    && (selected.fromLink && !selected.attemptId || order.attemptId === selected.attemptId);
 
 function PaperInterruption({ order }: { order: JournalOrder }) {
   if (order.status !== "Interrupted") return null;
@@ -71,46 +104,71 @@ function describeDecision({ strategyDecision: decision }: JournalOrder) {
 }
 
 export function ExecutionJournalPanel({ accountId }: { accountId?: string | null }) {
+  return <AccountJournal key={accountId} accountId={accountId} />;
+}
+
+function AccountJournal({ accountId }: { accountId?: string | null }) {
+  const [saved] = useState<JournalReturn | undefined>(() => {
+    const snapshot = window.history.state?.tradeJournal;
+    return accountId && snapshot?.accountId === accountId ? snapshot : undefined;
+  });
+  const restored = useRef(false);
   const [orders, setOrders] = useState<JournalOrder[]>([]);
+  const [listFailed, setListFailed] = useState(false);
   const [summary, setSummary] = useState<JournalSummary | null>(null);
   const [linked] = useState(() => new URLSearchParams(window.location.search));
   const [loadedAccount, setLoadedAccount] = useState<string | null>(null);
-  const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const [status, setStatus] = useState("");
+  const [from, setFrom] = useState(saved?.from ?? ""); const [to, setTo] = useState(saved?.to ?? ""); const [status, setStatus] = useState(saved?.status ?? "");
   const [linkedOrder, setLinkedOrder] = useState<JournalOrder | null>(null);
-  const [symbol, setSymbol] = useState(""); const [strategy, setStrategy] = useState(linked.get("runId") ?? ""); const [tag, setTag] = useState("");
+  const [symbol, setSymbol] = useState(saved?.symbol ?? ""); const [strategy, setStrategy] = useState(saved?.strategy ?? linked.get("runId") ?? ""); const [tag, setTag] = useState(saved?.tag ?? "");
   const [selected, setSelected] = useState<OrderSelection | null>(null);
   const [error, setError] = useState<string | null>(null); const [loading, setLoading] = useState(false);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  const initialFilters = saved && from === saved.from && to === saved.to && status === saved.status
+    && symbol === saved.symbol && strategy === saved.strategy && tag === saved.tag;
   const loadedRevision = useRef(0);
   useEffect(() => {
     const linkedOrderId = linked.get("orderId");
     // A reload of the same scope keeps the rows and the inspected order until fresh evidence arrives.
     const reloadOnly = loadedRevision.current !== revision; loadedRevision.current = revision; setError(null);
-    if (!reloadOnly) { setOrders([]); setSummary(null); setLinkedOrder(null); setLoadedAccount(null); }
-    if (!reloadOnly) setSelected(linkedOrderId ? { orderId: linkedOrderId, attemptId: linked.get("attemptId") ?? undefined, fromLink: true } : null);
+    if (!reloadOnly) { setOrders([]); setListFailed(false); setSummary(null); setLinkedOrder(null); setLoadedAccount(null); }
+    if (!reloadOnly) setSelected(initialFilters ? saved.selected : linkedOrderId ? { orderId: linkedOrderId, attemptId: linked.get("attemptId") ?? undefined, fromLink: true } : null);
     if (!accountId) { setLoading(false); return; }
     const controller = new AbortController(); setLoading(true);
     const timer = window.setTimeout(() => {
       const range = { from: from ? new Date(`${from}T00:00:00Z`).toISOString() : undefined, to: to ? new Date(`${to}T00:00:00Z`).toISOString() : undefined };
-      void Promise.all([getJournal(accountId, { symbol, strategy, tag, status, ...range }, { signal: controller.signal }), getJournalSummary(accountId, { signal: controller.signal }, range)])
-        .then(([next, totals]) => { if (!controller.signal.aborted) { setOrders(next); setSummary(totals); setLoadedAccount(accountId); } })
-        .catch((reason: unknown) => { if (!controller.signal.aborted) { setOrders([]); setSummary(null); setError(reason instanceof Error ? reason.message : "Journal evidence is unavailable."); } })
+      void Promise.allSettled([getJournal(accountId, { symbol, strategy, tag, status, ...range }, { signal: controller.signal }), getJournalSummary(accountId, { signal: controller.signal }, range)])
+        .then(([next, totals]) => {
+          if (controller.signal.aborted) return;
+          setLoadedAccount(accountId);
+          setListFailed(next.status === "rejected");
+          setOrders(next.status === "fulfilled" ? next.value : []);
+          setSummary(totals.status === "fulfilled" ? totals.value : null);
+          const failures = [next, totals].flatMap(result => result.status === "rejected"
+            ? [result.reason instanceof Error ? result.reason.message : "Journal evidence is unavailable."] : []);
+          setError(failures.join(" ") || null);
+        })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 200);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [accountId, symbol, strategy, tag, from, to, status, revision, linked]);
+  }, [accountId, symbol, strategy, tag, from, to, status, revision, linked, initialFilters, saved]);
   const visibleOrders = orders.filter((order) => order.accountId.toLowerCase() === accountId?.toLowerCase());
   const selectedInList = selected && (!selected.fromLink || selected.attemptId)
     ? visibleOrders.find((order) => matchesSelection(order, selected)) : undefined;
+  const [detailError, setDetailError] = useState(false);
   useEffect(() => {
-    if (!accountId || !selected || selectedInList) return;
+    setDetailError(false);
+    setLinkedOrder(null);
+    if (!accountId || !selected || selectedInList || loading || !loadedAccount) return;
     const controller = new AbortController();
     void getJournalOrder(accountId, selected.orderId, { signal: controller.signal }, selected.attemptId).then((order) => {
-      if (!controller.signal.aborted) setLinkedOrder(order);
-    }).catch(() => { /* List errors remain visible; a missing deep link grants no authority. */ });
+      if (controller.signal.aborted) return;
+      if (order && matchesSelection(order, selected) && order.accountId.toLowerCase() === accountId.toLowerCase()) setLinkedOrder(order);
+      else setDetailError(true);
+    }).catch(() => { if (!controller.signal.aborted) setDetailError(true); });
     return () => controller.abort();
-  }, [accountId, selected, selectedInList]);
+  }, [accountId, selected, selectedInList, loading, loadedAccount]);
   if (!accountId) {
     return <section aria-label="Operational trade journal" aria-busy="false" className="border-y border-border px-4 py-2 text-sm text-muted-foreground">Select an account to see its journal</section>;
   }
@@ -118,13 +176,14 @@ export function ExecutionJournalPanel({ accountId }: { accountId?: string | null
   const detail = selectedInList ?? (selected && linkedOrder?.accountId.toLowerCase() === accountId?.toLowerCase()
     && linkedOrder && matchesSelection(linkedOrder, selected) ? linkedOrder : null);
   return <section aria-label="Operational trade journal" aria-busy={loading} className="panel-surface space-y-3 rounded-lg border border-border p-4">
-    <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">Trade journal</h3><p className="text-xs text-muted-foreground">Retained execution evidence and FIFO operational attribution. Accounting posting remains separate.</p></div><PanelReload reload={refresh} failed={error !== null} busy={loading} what="the trade journal" /></div>
+    <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">Trade journal</h3><p className="text-xs text-muted-foreground">Retained execution evidence and FIFO operational attribution. Accounting posting remains separate.</p></div><PanelReload reload={refresh} failed={error !== null || detailError} busy={loading} what="the trade journal" /></div>
       <div className="grid gap-2 md:grid-cols-3"><label className="text-xs">Symbol<Input value={symbol} onChange={(event) => setSymbol(event.target.value)} /></label><label className="text-xs">Strategy or run<Input value={strategy} onChange={(event) => setStrategy(event.target.value)} /></label><label className="text-xs">Tag<Input value={tag} onChange={(event) => setTag(event.target.value)} /></label></div>
       <div className="grid gap-2 md:grid-cols-3">
         <label className="text-xs">From date (UTC)<Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
         <label className="text-xs">Before date (UTC)<Input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
         <label className="text-xs">Status<Select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{["PendingNew", "Accepted", "PartiallyFilled", "Filled", "PendingCancel", "Cancelled", "Rejected", "Expired", "Interrupted"].map((value) => <option key={value}>{value}</option>)}</Select></label>
       </div>
+      {detailError && <p role="alert">Selected attempt unavailable.</p>}
       {error ? <p role="alert">{error}</p> : null}
       {totals ? <JournalAmounts summary={totals} /> : null}
       {totals?.attributions?.length ? <div className="text-xs"><h4 className="font-semibold">FIFO attribution to opening strategy and tag</h4><ul>{totals.attributions.map((row, index) => <li key={index}>{row.strategyId ?? "Unattributed"} · {row.runId ?? "No run"} · {row.tag ?? "No tag"}: gross {money(row.grossRealizedPnl)}; net {money(row.netRealizedPnl)}</li>)}</ul></div> : null}
@@ -136,9 +195,9 @@ export function ExecutionJournalPanel({ accountId }: { accountId?: string | null
         rows={visibleOrders}
         getRowId={(order) => JSON.stringify([order.scope, order.orderId, order.attemptId])}
         ariaLabel="Retained orders for the selected account"
-        emptyText={loading ? "Loading retained orders…" : "No retained orders match these filters. This does not establish complete historical coverage."}
+        emptyText={loading ? "Loading retained orders…" : listFailed ? "Retained orders unavailable." : "No retained orders match these filters. This does not establish complete historical coverage."}
         columns={[
-          { id: "order", label: "Order", render: (order) => <Button type="button" size="sm" variant="ghost" className="px-1" onClick={() => setSelected({ orderId: order.orderId, attemptId: order.attemptId })} aria-expanded={detail?.orderId === order.orderId && detail?.attemptId === order.attemptId}>{order.orderId}</Button>, exportValue: (order) => order.orderId },
+          { id: "order", label: "Order", render: (order) => <Button type="button" size="sm" variant="ghost" className="px-1" onClick={() => setSelected({ scope: order.scope, orderId: order.orderId, attemptId: order.attemptId })} aria-expanded={detail?.scope === order.scope && detail?.orderId === order.orderId && detail?.attemptId === order.attemptId}>{order.orderId}</Button>, exportValue: (order) => order.orderId },
           { id: "symbol", label: "Symbol", render: (order) => order.symbol, exportValue: (order) => order.symbol },
           { id: "side", label: "Side", render: (order) => order.side, exportValue: (order) => order.side },
           { id: "status", label: "Status", render: (order) => order.status === "Interrupted" ? "Interrupted · Paper" : order.status, exportValue: (order) => order.status },
@@ -148,8 +207,27 @@ export function ExecutionJournalPanel({ accountId }: { accountId?: string | null
         ]}
       />
       {!loading && !error && visibleOrders.length === 0 ? <p className="text-xs">No retained orders match these filters. This does not establish complete historical coverage.</p> : null}
-      {detail ? <section aria-label={`Order ${detail.orderId} history`} className="border-t border-border pt-3"><h4 className="text-sm font-semibold">Order evidence: {detail.orderId}</h4>
+      {detail ? <section aria-label={`Order ${detail.orderId} history`} className="border-t border-border pt-3"><OrderIdentity order={detail} />
         <PaperInterruption order={detail} />
-        <p className="break-all text-xs">Scope: {detail.scope} · Run: {detail.runId ?? "Unattributed"}</p><p className="break-all text-xs">Strategy decision: {describeDecision(detail)}</p><ol className="mt-2 space-y-2 text-xs">{detail.events.map((event) => <li key={event.eventId}><strong>{event.kind === "PaperOrderInterrupted" ? "Interruption recorded" : event.kind}</strong> · {formatTimestamp(new Date(event.recordedAt))}{event.report ? <p>Broker identity {event.report.gatewayOrderId ?? "unknown"}; predecessor {event.report.replacesOrderId ?? "none"}; cumulative fill {event.report.filledQuantity}; price {event.report.fillPrice ?? "unknown"}; commission {money(event.report.commission)}; fees {money(event.report.fees)}</p> : null}{event.activityFill ? <p>Provider fill {event.activityFill.fillId}: {event.activityFill.quantity} at {event.activityFill.price}; commission {money(event.activityFill.commission)}</p> : null}{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol><OrderLedgerPostings order={detail} /></section> : null}
+        <p className="break-all text-xs">Scope: {detail.scope} · Run: {detail.runId ?? "Unattributed"}</p><p className="break-all text-xs">Strategy decision: {describeDecision(detail)}</p><ol className="mt-2 space-y-2 text-xs">{detail.events.map((event) => <li key={event.eventId}><strong>{event.kind === "PaperOrderInterrupted" ? "Interruption recorded" : event.kind}</strong> · {formatTimestamp(new Date(event.recordedAt))}{event.report ? <p>Broker identity {event.report.gatewayOrderId ?? "unknown"}; predecessor {event.report.replacesOrderId ?? "none"}; cumulative fill {event.report.filledQuantity}; price {event.report.fillPrice ?? "unknown"}; commission {money(event.report.commission)}; fees {money(event.report.fees)}</p> : null}{event.activityFill ? <p>Provider fill {event.activityFill.fillId}: {event.activityFill.quantity} at {event.activityFill.price}; commission {money(event.activityFill.commission)}</p> : null}{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol><OrderLedgerPostings order={detail}
+          initialBookId={saved?.bookId}
+          onInspect={(link, bookId, entryId) => {
+            const snapshot: JournalReturn = {
+              accountId, symbol, strategy, tag, status, from, to, bookId, entryId,
+              selected: { scope: detail.scope, orderId: detail.orderId, attemptId: detail.attemptId },
+              scroll: scrollParents(link).map(node => node.scrollTop)
+            };
+            window.history.replaceState({ ...window.history.state, tradeJournal: snapshot }, "");
+          }}
+          onReady={section => {
+            if (!saved || restored.current || loading || !matchesSelection(detail, saved.selected)) return;
+            const target = Array.from(section.querySelectorAll<HTMLElement>("[data-journal-entry]"))
+              .find(link => link.dataset.journalEntry === saved.entryId)
+              ?? section.querySelector<HTMLElement>("button, select") ?? section;
+            restored.current = true;
+            target.focus({ preventScroll: true });
+            scrollParents(target).forEach((node, index) => { node.scrollTop = saved.scroll[index] ?? 0; });
+          }}
+        /></section> : null}
   </section>;
 }

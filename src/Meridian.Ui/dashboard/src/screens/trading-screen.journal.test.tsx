@@ -1,8 +1,17 @@
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { getExecutionJournalEntries, getLedgerBooks, getLedgerPeriodJournalEntries } from "@/lib/ledger-reports-api";
+import type { LedgerBook } from "@/types";
+import { JournalEntryDetailScreen } from "./journal-entry-detail-screen";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getJournal, getJournalOrder, getJournalSummary, type JournalOrder } from "@/lib/api/execution-workflows.api";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { ExecutionJournalPanel } from "./trading-screen.journal";
+
+vi.mock("@/lib/ledger-reports-api", async load => ({
+  ...await load<typeof import("@/lib/ledger-reports-api")>(),
+  getExecutionJournalEntries: vi.fn(), getLedgerBooks: vi.fn(), getLedgerPeriodJournalEntries: vi.fn()
+}));
 
 vi.mock("@/lib/api/execution-workflows.api", () => ({
   getJournal: vi.fn(),
@@ -25,6 +34,7 @@ const refusal: JournalOrder = {
 describe("ExecutionJournalPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getLedgerBooks).mockResolvedValue([]);
     window.history.replaceState(null, "", "/");
     vi.mocked(getJournal).mockResolvedValue([fill, refusal]);
     vi.mocked(getJournalSummary).mockResolvedValue({ orders: 2, fills: 1, coverage: "incomplete", method: "FIFO" });
@@ -145,6 +155,44 @@ describe("ExecutionJournalPanel", () => {
     expect(screen.getByText("Filled SPY attempt")).toBeVisible();
     expect(screen.queryByText("Refused AAPL attempt")).not.toBeInTheDocument();
     expect(getJournalOrder).not.toHaveBeenCalled();
+  });
+
+  it("keeps order-only evidence unconfirmed on a refused attempt and restores the inspection context", async () => {
+    window.history.replaceState(null, "", "/trading/orders");
+    const fillId = "6f8b2c1e-0000-4000-8000-000000000001";
+    const routed = { ...fill, events: [{ ...fill.events[0]!, activityFill: { fillId, quantity: 1, price: 50, filledAt: recordedAt } }] };
+    vi.mocked(getJournal).mockResolvedValue([routed, refusal]);
+    vi.mocked(getLedgerBooks).mockResolvedValue([{ ledgerBookId: "b1", baseCurrency: "USD", displayName: "Desk",
+      fundStructureNodeKind: "Account", fundStructureNodeId: accountId } as LedgerBook]);
+    const posting = { ledgerBookId: "b1", journalEntryId: "je1", periodId: "p1", timestamp: recordedAt,
+      totalCredits: 50, totalDebits: 50, isBalanced: true, description: "Posting", lines: [] };
+    vi.mocked(getExecutionJournalEntries).mockImplementation(async (_, source) => "orderId" in source
+      ? [posting, { ...posting, journalEntryId: "je2", execution: { orderId: "reused", fillId, strategyRunId: null } }]
+      : [posting]);
+    vi.mocked(getLedgerPeriodJournalEntries).mockRejectedValue(new Error("Unavailable"));
+    render(<BrowserRouter><Routes>
+      <Route path="/trading/orders" element={<main style={{ overflowY: "auto" }}>
+        <ExecutionJournalPanel accountId={accountId} />
+      </main>} />
+      <Route path="/accounting/journal-entries/detail" element={<JournalEntryDetailScreen />} />
+    </Routes></BrowserRouter>);
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "desk" } });
+    fireEvent.click(within(await screen.findByRole("row", { name: /reused SPY/i })).getByRole("button"));
+    expect(await screen.findByText("Matched by recorded fill ID")).toBeVisible();
+    fireEvent.click(within(screen.getByRole("row", { name: /reused AAPL/i })).getByRole("button"));
+    const only = await screen.findByRole("list", { name: "Associated by order ID only" });
+    expect(screen.queryByText("Matched by recorded fill ID")).toBeNull();
+    expect(screen.getByText(/cannot be attributed to the selected attempt/)).toBeVisible();
+    expect(screen.getByRole("list", { name: "Cannot be attributed to this attempt" })).toHaveTextContent("je2");
+    const link = within(only).getByRole("link", { name: "je1" });
+    expect(link).toHaveAttribute("href", expect.stringContaining("ledgerBookId=b1&orderId=reused&attemptId=refused"));
+    screen.getByRole("main").scrollTop = 315;
+    fireEvent.click(link);
+    fireEvent.click(await screen.findByRole("link", { name: "Return to trade journal" }));
+    expect(await screen.findByText("Refused AAPL attempt")).toBeVisible();
+    expect(screen.getByLabelText("Tag")).toHaveValue("desk");
+    await waitFor(() => expect(screen.getByRole("link", { name: "je1" })).toHaveFocus());
+    expect(screen.getByRole("main").scrollTop).toBe(315);
   });
 
   it("shows the strategy decision behind an order and says when there is none", async () => {
