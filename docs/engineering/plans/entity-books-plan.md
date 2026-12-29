@@ -1,6 +1,6 @@
 # Entity Books and Tax Records Delivery Plan
 
-**Status:** active; slice 1 implemented, three owner decisions open
+**Status:** active; slices 1 and 2 implemented, owner decisions accepted
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-29
 **Audience:** implementers of the ledger, statement accounting, period close and the browser Accounting workspace
@@ -18,7 +18,7 @@ four breaks stop one person from taking a statement to a closed month and a tax 
 | Break | What the source does today | Closed by |
 | --- | --- | --- |
 | Trades stop at the statement | `StatementAccountingService` prepares journals for interest, commissions, withheld tax, dividends, transfers and borrow fees. It leaves purchases and sales to their originating workflow, which is order fills | Slice 3 |
-| Opening lots live in a settings file | `BrokerFillLotOptions` declares opening lots for broker fills. It posts no opening journal, and a restart is needed to change it | Slice 2 |
+| Opening lots lived in a settings file | `BrokerFillLotOptions` declared opening lots for broker fills, posted no opening journal and needed a restart to change | Closed by slice 2 |
 | One person cannot approve | Statement rules, exclusions, journals and close approvals each refuse the person who prepared them. The labeled exception covers only US dollar dividends (`W14-ATTEST-001`) | Slice 4 |
 | Tax results are read one journal at a time | `LedgerDisposalTaxReadService` answers for a single journal | Slice 1 |
 
@@ -26,8 +26,8 @@ four breaks stop one person from taking a statement to a closed month and a tax 
 
 | Exit criterion | Exists | Missing |
 | --- | --- | --- |
-| Three monthly closes from statements to a tied trial balance | Period close, close snapshots, trial balance, fiscal-year close, statement reconciliation | Trades and opening balances from statements; an approval path for one person |
-| Self-approved steps are labeled | Preparer attestation for dividends, carried into reports | The label on every other step |
+| Three monthly closes from statements to a tied trial balance | Period close, close snapshots, trial balance, fiscal-year close, statement reconciliation | Trades from statements; an approval path for one person |
+| Self-approved steps are labeled | Preparer attestation for dividends and account openings, carried into reports | The label on every other step |
 | Year-to-date package | Year-to-date record on screen (slice 1) | The exported package |
 | Totals agree with the ledger and the broker's tax statement | Check against the ledger (slice 1) | Reading a broker tax statement and comparing it |
 | States that it is not tax advice | On the record and in its data (slice 1) | The exported package |
@@ -57,10 +57,27 @@ counts in the totals and is flagged, because the ledger has already recognized i
 
 ### 3.2 Opening the books
 
-A reviewed opening entry for one account and date, prepared from an accepted statement and the broker's lot
-list. It posts the opening balances and creates the lots together. The lot quantities must match the
-statement's positions, and the lot costs must match the opening balance. Broker fill posting then reads the
-same lots instead of a settings file.
+`GET` and `POST /api/ledger/books/{ledgerBookId}/account-opening` review and post the opening of one account.
+The browser shows it under **Accounting → Close → Opening balances**. The figures come from an accepted
+statement and a lot file already uploaded for the same date; the books start the next day.
+
+- **All or nothing.** One database transaction posts the cash journal and one journal per lot, each against the
+  account's capital. A refused lot leaves nothing behind.
+- **It must agree first.** Every share quantity in the lots must equal the statement's, with a purchase date and
+  cost on every lot. Each difference is named and stops the posting.
+- **What was reviewed is what posts.** The request carries a token for the statement, lot file, period and
+  security versions. If any changed, the opening must be reviewed again.
+- **Once.** An account opens once in a book. Repeating the request returns what is posted.
+- **Exact cost.** The ledger keeps a cost per share. Three shares for 100.00 have none that multiplies back, so
+  such a lot is kept as two or three lots with the same dates, the same total quantity and the same total cost.
+- **Labeled.** When the poster also accepted the statement or uploaded the lot file, the journals carry
+  "self-attested, not independently reviewed" and the tax record shows it.
+- **Fills use it.** With the PostgreSQL ledger, broker fill posting reads the same lots. Settings still win when
+  they declare the account.
+
+It refuses options, bonds, short positions, margin loans, other currencies, lots with no cost and activity
+already posted up to the statement date. Unsettled trades at the statement date are not detected, so the review
+compares holdings and cash as the statement states them.
 
 ### 3.3 Statement trades
 
@@ -80,9 +97,9 @@ export. Existing separation rules stay in force unless the book is explicitly se
 | Slice | Delivers | State |
 | --- | --- | --- |
 | 1 | Year-to-date tax record on screen, checked against the ledger | Implemented |
-| 2 | Opening balances and lots for one account, reviewed and posted together | Next |
-| 3 | Purchases and sales from accepted statements into the ledger and lots | Planned |
-| 4 | Labeled approval by one person for statement journals and the monthly close | Planned; needs D1 |
+| 2 | Opening balances and lots for one account, reviewed and posted together | Implemented |
+| 3 | Purchases and sales from accepted statements into the ledger and lots | Next |
+| 4 | Labeled approval by one person for statement journals and the monthly close | Planned |
 | 5 | Monthly close for one entity: what is missing, what is unmatched, tied trial balance | Planned |
 | 6 | Exported tax package with documents list, labels, open items and a content hash | Planned |
 | 7 | Comparison with the broker's year-end tax statement | Planned |
@@ -98,14 +115,14 @@ later slices still have to supply.
 | The record is read as a tax return | Purpose statement and limits are part of the data, so every client must carry them |
 | Wash sales in another account are missed | Named as a limit until slice 8 |
 | A trade is posted from both a fill and a statement | Slice 3 matches before it proposes, and an unmatched near-duplicate blocks |
-| Opening cost is wrong for old lots | Slice 2 keeps the broker's lot list as evidence and shows differences |
+| Opening cost is wrong for old lots | The opening keeps the broker's lot file as evidence and shows quantity differences. A statement rarely states cost, so check costs against the broker before posting |
 | Self-approval hides a mistake | Labels cannot be removed, and the reconciliation checks do not depend on approval |
 
 ## 6. Owner decisions
 
-Open. Slices 1 and 2 can proceed without them.
+Accepted by the owner on 2026-12-29.
 
-| Decision | Recommendation | Needed for |
+| Decision | Answer | Needed for |
 | --- | --- | --- |
 | D1. May one person prepare and approve statement journals and monthly closes? | Yes, labeled self-attested. Reopening a closed period also requires a written reason | Slice 4 |
 | D2. From what date do the books start? | The first day of a tax year, opened from the prior year-end statement. No earlier history is rebuilt | Slice 2 use |

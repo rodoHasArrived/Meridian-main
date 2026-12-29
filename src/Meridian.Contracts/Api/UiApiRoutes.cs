@@ -1394,6 +1394,7 @@ public static class UiApiRoutes
     public const string LedgerBookFxSettlementSet = "/api/ledger/book-fx-settlement-sets/{setId:guid}";
     public const string LedgerBookFxSettlementCapture = "/api/ledger/book-fx-settlement-sets/{setId:guid}/capture";
     public const string LedgerFiscalYearClosePlan = "/api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-plan";
+    public const string LedgerAccountOpening = "/api/ledger/books/{ledgerBookId:guid}/account-opening";
     public const string LedgerYearTaxRecord = "/api/ledger/books/{ledgerBookId:guid}/tax-record/{year:int}";
     public const string LedgerFiscalYearCloseReceipts = "/api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-receipts";
     public const string LedgerAccountCashReconciliationRuns = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-reconciliation/runs";

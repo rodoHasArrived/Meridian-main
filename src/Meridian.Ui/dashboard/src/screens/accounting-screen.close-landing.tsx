@@ -6,6 +6,7 @@ import { CloseChecklistProgressChart } from "@/components/meridian/workstation-e
 import { CloseChecklistHistoryChart } from "@/components/meridian/close-checklist-history-chart";
 import { PrepareNextPeriodPanel } from "./accounting-screen.prepare-next-period";
 import { FiscalYearClosePanel } from "./accounting-screen.fiscal-year-close";
+import { AccountOpeningPanel } from "./accounting-screen.account-opening";
 import { TaxRecordPanel } from "./accounting-screen.tax-record";
 import { BookFxSettlementPanel } from "./accounting-screen.book-fx-settlement";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export function AccountingPeriodPreparation({ closeWorkflow, ledgerBookId, close
     {closeBoard ? <CloseBoard board={closeBoard} /> : null}
     <PrepareNextPeriodPanel initialWorkflowId={closeWorkflow?.workflowId} />
     <FiscalYearClosePanel initialBookId={ledgerBookId} />
+    <AccountOpeningPanel initialBookId={ledgerBookId} />
     <TaxRecordPanel initialBookId={ledgerBookId} />
     <BookFxSettlementPanel />
     {closeWorkflow ? <CloseChecklistHistoryChart workflowId={closeWorkflow.workflowId} workflowVersion={closeWorkflow.version} /> : null}

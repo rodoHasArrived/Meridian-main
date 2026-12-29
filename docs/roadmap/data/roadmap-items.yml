@@ -5165,7 +5165,7 @@ items:
     health: green
     priority: high
     evidence_posture: planned_evidence
-    status_note: "Slice 1 of 8, the year-to-date tax record, is implemented and not yet used on a real book. Statement trades, opening lots and labeled one-person approval are not built, so no month can close from statements yet. Three owner decisions are open."
+    status_note: "Slices 1 and 2 of 8, the year-to-date tax record and account opening balances, are implemented and not yet used on a real book. Statement trades and labeled one-person approval of the close are not built, so no month can close from statements yet."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5189,6 +5189,10 @@ items:
         path: src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs
       - type: test
         path: tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs
+      - type: source
+        path: src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs
+      - type: test
+        path: tests/Meridian.Tests/Storage/AccountOpeningTests.cs
       - type: source
         path: src/Meridian.FinancialOperations/README.md
       - type: source

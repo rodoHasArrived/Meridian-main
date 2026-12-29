@@ -19,8 +19,9 @@ public sealed class BrokerFillLedgerPostingHostTests
     [InlineData("alpaca", true, true)]
     [InlineData("alpaca", true, true, "Postgres")]
     [InlineData("alpaca", false, false)]
+    [InlineData("alpaca", false, true, "Postgres")]
     [InlineData("paper", true, false)]
-    public async Task UiServer_ComposesTheLotBookOnlyForABrokerWithDeclaredLots(string gateway, bool declared, bool composed, string store = "File")
+    public async Task UiServer_ComposesTheLotBookForABrokerWhoseLotsHaveASource(string gateway, bool declared, bool composed, string store = "File")
     {
         var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "broker-fill-host", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -84,7 +85,12 @@ public sealed class BrokerFillLedgerPostingHostTests
             // Reconciliation reads the same lots, for the ledger book they post to.
             var holdings = app.Services.GetRequiredService<IBrokerLotHoldingsSource>();
             holdings.Should().BeSameAs(source);
-            holdings.DeclaredAsOf(Guid.Parse("33333333-3333-3333-3333-333333333333"), Account).Should().NotBeNull();
+            // A ledger with books can also supply an account's opening lots; the file ledger cannot.
+            source.Should().BeOfType<BrokerFillLotBook>().Which.LedgerOpeningSource.Should().Match(
+                opening => (opening != null) == (store == "Postgres"));
+            if (!declared)
+                return;
+            (await holdings.DeclaredAsOfAsync(Guid.Parse("33333333-3333-3333-3333-333333333333"), Account)).Should().NotBeNull();
 
             // The Postgres ledger refuses broker fills that carry no fund, entity and currency.
             source.Should().BeOfType<BrokerFillLotBook>().Which.LedgerScopeSource.Should().Match(

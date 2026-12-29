@@ -758,6 +758,54 @@
       "typescript_interface": "LedgerDisposalTaxParcel"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpening"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningAccountDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningAccount"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningLotFileDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningLotFile"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningReviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningReview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningPositionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningPosition"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningLotDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningLot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningPostedDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningPosted"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "PostLedgerAccountOpeningRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "PostLedgerAccountOpeningRequest"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
       "csharp_record": "LedgerYearTaxRecordDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",

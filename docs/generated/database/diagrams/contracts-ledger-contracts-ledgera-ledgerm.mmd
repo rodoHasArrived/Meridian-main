@@ -1,5 +1,70 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerAccountOpeningAccountDto["LedgerAccountOpeningAccountDto"] {
+        +Guid AccountId
+        +string DisplayName
+        +string? Institution
+    }
+    class Meridian_Contracts_Ledger_LedgerAccountOpeningDto["LedgerAccountOpeningDto"] {
+        +Guid? AccountId
+        +IReadOnlyList~LedgerAccountOpeningAccountDto~ Accounts
+        +string BookName
+        +bool CanPost
+        +string Currency
+        +Guid LedgerBookId
+        +string? LotFileId
+        +IReadOnlyList~LedgerAccountOpeningLotFileDto~ LotFiles
+        +LedgerAccountOpeningReviewDto? Review
+        +DateOnly? StatementDate
+        +IReadOnlyList~DateOnly~ StatementDates
+    }
+    class Meridian_Contracts_Ledger_LedgerAccountOpeningLotDto["LedgerAccountOpeningLotDto"] {
+        +DateOnly AcquiredDate
+        +string Cost
+        +DateOnly HoldingPeriodStart
+        +string LotId
+        +string Quantity
+        +string Symbol
+    }
+    class Meridian_Contracts_Ledger_LedgerAccountOpeningLotFileDto["LedgerAccountOpeningLotFileDto"] {
+        +string? ExternalAccount
+        +string FileName
+        +string LotFileId
+        +DateTimeOffset StagedAtUtc
+        +string StagedBy
+    }
+    class Meridian_Contracts_Ledger_LedgerAccountOpeningPositionDto["LedgerAccountOpeningPositionDto"] {
+        +string? Cost
+        +string? LotQuantity
+        +int Lots
+        +bool Matches
+        +string? Name
+        +string? StatementQuantity
+        +string Symbol
+    }
+    class Meridian_Contracts_Ledger_LedgerAccountOpeningPostedDto["LedgerAccountOpeningPostedDto"] {
+        +Guid JournalEntryId
+        +int Journals
+        +Guid PeriodId
+        +DateTimeOffset PostedAtUtc
+        +string? PostedBy
+    }
+    class Meridian_Contracts_Ledger_LedgerAccountOpeningReviewDto["LedgerAccountOpeningReviewDto"] {
+        +string Attestation
+        +IReadOnlyList~string~ Blockers
+        +string? Cash
+        +IReadOnlyList~LedgerAccountOpeningLotDto~ Lots
+        +IReadOnlyList~string~ Notes
+        +DateOnly OpeningDate
+        +IReadOnlyList~LedgerAccountOpeningPositionDto~ Positions
+        +LedgerAccountOpeningPostedDto? Posted
+        +string? ReviewToken
+        +string SecuritiesCost
+        +bool SelfAttested
+        +LedgerAccountOpeningStatus Status
+    }
+    class Meridian_Contracts_Ledger_LedgerAccountOpeningStatus["LedgerAccountOpeningStatus"] {
+    }
     class Meridian_Contracts_Ledger_LedgerAccountRunningBalanceDto["LedgerAccountRunningBalanceDto"] {
         +string AccountName
         +string? AccountType
@@ -520,6 +585,13 @@ classDiagram
         +string Message
         +Guid PeriodId
     }
+    Meridian_Contracts_Ledger_LedgerAccountOpeningDto --> Meridian_Contracts_Ledger_LedgerAccountOpeningAccountDto
+    Meridian_Contracts_Ledger_LedgerAccountOpeningDto --> Meridian_Contracts_Ledger_LedgerAccountOpeningLotFileDto
+    Meridian_Contracts_Ledger_LedgerAccountOpeningDto --> Meridian_Contracts_Ledger_LedgerAccountOpeningReviewDto
+    Meridian_Contracts_Ledger_LedgerAccountOpeningReviewDto --> Meridian_Contracts_Ledger_LedgerAccountOpeningLotDto
+    Meridian_Contracts_Ledger_LedgerAccountOpeningReviewDto --> Meridian_Contracts_Ledger_LedgerAccountOpeningPositionDto
+    Meridian_Contracts_Ledger_LedgerAccountOpeningReviewDto --> Meridian_Contracts_Ledger_LedgerAccountOpeningPostedDto
+    Meridian_Contracts_Ledger_LedgerAccountOpeningReviewDto --> Meridian_Contracts_Ledger_LedgerAccountOpeningStatus
     Meridian_Contracts_Ledger_LedgerAccountRunningBalanceDto --> Meridian_Contracts_Ledger_LedgerAccountRunningBalancePointDto
     Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto --> Meridian_Contracts_Ledger_LedgerAdjustmentApprovalStatusDto
     Meridian_Contracts_Ledger_LedgerAuditCheckProgress --> Meridian_Contracts_Ledger_LedgerAuditCheckResult

@@ -908,9 +908,41 @@ public sealed class BrokerFillLotBookTests
         await using var host = new BrokerFillLedgerHarness(Declare());
         await using var book = host.OpenBook();
 
-        book.DeclaredAsOf(host.LedgerBookId, Account).Should().Be(host.Options.Accounts.Single().AsOf);
-        book.DeclaredAsOf(Guid.NewGuid(), Account).Should().BeNull();
-        book.DeclaredAsOf(host.LedgerBookId, "other").Should().BeNull();
+        (await book.DeclaredAsOfAsync(host.LedgerBookId, Account)).Should().Be(host.Options.Accounts.Single().AsOf);
+        (await book.DeclaredAsOfAsync(Guid.NewGuid(), Account)).Should().BeNull();
+        (await book.DeclaredAsOfAsync(host.LedgerBookId, "other")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PostedOpening_SuppliesLotsForAnAccountThatSettingsDoNotDeclare()
+    {
+        await using var host = new BrokerFillLedgerHarness(new BrokerFillLotOptions());
+        var asOf = Start.AddDays(-1);
+        BrokerAccountOpeningLots? opening = null;
+        var reads = 0;
+        host.LedgerOpeningSource = (_, _) =>
+        {
+            reads++;
+            return Task.FromResult(opening);
+        };
+        await using var book = host.OpenBook();
+        var sale = Fill(OrderSide.Sell, 4m, 110m, 1);
+
+        // Without an opening the fill waits. It resolves once the opening posts, without a restart.
+        await book.Invoking(value => value.ResolveAsync(sale, host.SecurityId)).Should().ThrowAsync<InvalidDataException>().WithMessage("*no opening lots*");
+        opening = new BrokerAccountOpeningLots
+        {
+            FinancialAccountId = Account,
+            AsOf = asOf,
+            // The security decides, so a ticker that has changed since still finds its lots.
+            Lots = [new() { Symbol = "RENAMED", SecurityId = host.SecurityId, AcquiredAt = asOf.AddYears(-1), Quantity = 10m, CostBasis = 1_000m }]
+        };
+        var resolved = await book.ResolveAsync(sale, host.SecurityId);
+
+        resolved.AccountingEvidence!.Closing!.CostBasis.Should().Be(400m);
+        (await book.DeclaredAsOfAsync(host.LedgerBookId, Account)).Should().Be(asOf);
+        (await book.ReadHoldingsAsync(Account, Start.AddHours(2))).Holdings.Should().Equal(new BrokerLotHolding(host.SecurityId, 6m, 600m));
+        reads.Should().Be(2, "a posted opening never changes");
     }
 
     private static TradeExecutedEvent Fill(OrderSide side, decimal quantity, decimal price, int hours, decimal commission = 0m, string symbol = "AAPL")
@@ -985,7 +1017,10 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
 
     public BrokerFillLotBook OpenBook()
         => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities, redirects: _redirects)
-        { LedgerBookId = _context.LedgerBookId, LedgerScopeSource = LedgerScopeSource };
+        { LedgerBookId = _context.LedgerBookId, LedgerScopeSource = LedgerScopeSource, LedgerOpeningSource = LedgerOpeningSource };
+
+    /// <summary>Null behaves as a ledger that keeps no account openings.</summary>
+    public Func<string, CancellationToken, Task<BrokerAccountOpeningLots?>>? LedgerOpeningSource { get; set; }
 
     /// <summary>Null behaves as the version before broker fills recorded fund, entity and currency.</summary>
     public Func<string, CancellationToken, Task<BrokerFillLedgerScope>>? LedgerScopeSource { get; set; }

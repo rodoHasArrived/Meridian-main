@@ -414,6 +414,9 @@ after the shared ledger audit-head lock. Prior account activity at or before the
 blocks the opening; once an opening posts, backdated originating activity at or before that
 cutoff requires a governed adjustment. Later activity and independently scoped accounts remain
 eligible. This protects the approval interval and concurrent postings as well as draft preparation.
+`ILedgerAccountOpeningStore` posts an account's opening cash and all its lots in one serializable
+transaction. Such an opening names its closing statement date, and activity on the next day, when the
+books start, is allowed.
 Declared line functional currencies must match the retained ledger book's base currency.
 Mixed-security prior-period adjustments require the retained hard-closed root, exact same-book
 predecessor, approved typed correction and complete native inverse. Rebook replacements balance

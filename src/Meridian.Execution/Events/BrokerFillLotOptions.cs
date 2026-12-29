@@ -2,7 +2,7 @@ namespace Meridian.Execution.Events;
 
 /// <summary>
 /// What each broker account held before Meridian started keeping its lots. Broker fills post to the
-/// ledger only for accounts declared here, because a sale's cost basis cannot be known otherwise.
+/// ledger only for accounts declared here or opened in the ledger, because a sale's cost basis cannot be known otherwise.
 /// </summary>
 public sealed class BrokerFillLotOptions
 {
@@ -20,7 +20,7 @@ public sealed class BrokerFillLotOptions
                 throw new InvalidOperationException($"Broker lot declaration for account '{id}' requires AsOf.");
             foreach (var lot in account.Lots)
             {
-                if (string.IsNullOrWhiteSpace(lot.Symbol) || lot.Quantity <= 0m || lot.CostBasis < 0m
+                if (lot.SecurityId == Guid.Empty || string.IsNullOrWhiteSpace(lot.Symbol) || lot.Quantity <= 0m || lot.CostBasis < 0m
                     || decimal.Round(lot.CostBasis, BrokerFillLotBook.LedgerScale) != lot.CostBasis
                     || lot.AcquiredAt == default || lot.AcquiredAt > account.AsOf)
                 {
@@ -56,6 +56,9 @@ public sealed class BrokerAccountOpeningLots
 public sealed class BrokerOpeningLot
 {
     public string Symbol { get; set; } = string.Empty;
+
+    /// <summary>The security itself, when it is known. The ticker is then only a label.</summary>
+    public Guid? SecurityId { get; set; }
 
     public DateTimeOffset AcquiredAt { get; set; }
 

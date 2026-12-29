@@ -1412,6 +1412,9 @@ summaries, including broker execution reconciliation and portfolio recovery. Eve
 acceptance gate contributes a live-operation blocker independently of aggregate status, so new
 gate IDs cannot disappear from the shared browser and desktop readiness contract.
 
+`LedgerEndpoints.AccountOpening.cs` reviews and posts an account's opening balances. `BrokerFillLedgerScopeReader` gives
+broker fill posting the lots of a posted opening. See the [operator guide](../../docs/operators/account-opening.md).
+
 `LedgerYearTaxRecordBuilder` (`src/Meridian.Reporting.ReadModels`) builds the `W15-BOOKS-001` year-to-date tax record from one ledger
 snapshot, reusing the per-journal disposal results below. See the [plan](../../docs/engineering/plans/entity-books-plan.md).
 

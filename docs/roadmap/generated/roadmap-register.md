@@ -4416,7 +4416,7 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 sl
 
 ### Current Summary
 
-W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slice 1 of 8, the year-to-date tax record, is implemented and not yet used on a real book. Statement trades, opening lots and labeled one-person approval are not built, so no month can close from statements yet. Three owner decisions are open.
+W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slices 1 and 2 of 8, the year-to-date tax record and account opening balances, are implemented and not yet used on a real book. Statement trades and labeled one-person approval of the close are not built, so no month can close from statements yet.
 
 ### Status References
 
@@ -4425,6 +4425,8 @@ W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slice 1 of 
 - Evidence: [docs/engineering/plans/entity-books-plan.md](../../engineering/plans/entity-books-plan.md)
 - Evidence: [src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs](../../../src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs)
 - Evidence: [tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs](../../../tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs)
+- Evidence: [src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs](../../../src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs)
+- Evidence: [tests/Meridian.Tests/Storage/AccountOpeningTests.cs](../../../tests/Meridian.Tests/Storage/AccountOpeningTests.cs)
 - Evidence: [src/Meridian.FinancialOperations/README.md](../../../src/Meridian.FinancialOperations/README.md)
 - Evidence: [src/Meridian.Reporting/README.md](../../../src/Meridian.Reporting/README.md)
 

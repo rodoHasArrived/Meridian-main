@@ -1848,6 +1848,10 @@ Core workstation host. Do not introduce a second listener or independent monitor
 
 ## Important workflows
 
+`Accounting/AccountOpening/AccountOpeningService` starts one account's books (`W15-BOOKS-001`). It compares an
+accepted statement with a retained lot file, names every difference, and posts exactly the reviewed cash and lots
+through `ILedgerAccountOpeningStore`. `PostedAccountOpeningReader` reads a posted opening back from its journals.
+
 `HistoricalBackfillService.ReconcilePolygonMinutesAsync` compares a bounded equity session to
 unadjusted provider acquisition evidence and retains a digest-addressed report. It never promotes
 a disagreement to approved financial data. The monitoring path uses effective decimal volume and

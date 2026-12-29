@@ -687,6 +687,8 @@ the old request wire shape; historical spine snapshots and approval subjects are
 Completion does not grant posting authority without the original draft, independent approval,
 current period/position checks and atomic journal/lot commit.
 
+`Ledger/LedgerAccountOpeningDtos.cs` defines the review and posting of one account's opening balances and lots.
+
 `Ledger/LedgerYearTaxRecordDtos.cs` defines one book's tax record for a calendar year. Amounts are plain decimal text.
 
 `Ledger/LedgerDisposalTaxDtos.cs` defines shared, server-derived disposal and parcel tax results for
