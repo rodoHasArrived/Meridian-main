@@ -53,7 +53,8 @@ public sealed class ExternalGlReviewGroupTests
         await transfer.Should().ThrowAsync<InvalidOperationException>().WithMessage("*groups*");
         var revised = await f.CertifyAsync(draft with
         {
-            SupersedesId = policy.PolicyId, Groups = [new("200", "New purpose")],
+            SupersedesId = policy.PolicyId,
+            Groups = [new("200", "New purpose")],
             Accounts = [.. draft.Accounts, new("Rent", "200")]
         });
         revised.PolicyId.Should().NotBe(policy.PolicyId);
