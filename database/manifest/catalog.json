@@ -1213,6 +1213,90 @@
       "target_schema": "fund_accounts"
     },
     {
+      "fingerprint": "2ed5743ac7ae7f73c92a62f70e6ab92f97b9ad9574ce2925bd88bd948fbf3cc7",
+      "kind": "normal",
+      "source": "fund_accounts.ck_account_definition_account_type_code on fund_accounts.account_definition",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition.account_type",
+      "target_kind": "table column",
+      "target_name": "account_definition",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "c4d96b5a2673575d010ebd2ea2f7a9703f0981ed91e149ba2bbfa85445b7d2a0",
+      "kind": "normal",
+      "source": "fund_accounts.ck_account_definition_operational_status_code on fund_accounts.account_definition",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition.operational_status",
+      "target_kind": "table column",
+      "target_name": "account_definition",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "a0f6f7d39316ada472d3c00f2c874eaa03f8b14c0a1d871e1fa1d3329f1776a8",
+      "kind": "normal",
+      "source": "fund_accounts.ck_account_margin_snapshot_margin_call_status_code on fund_accounts.account_margin_snapshot",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_margin_snapshot.margin_call_status",
+      "target_kind": "table column",
+      "target_name": "account_margin_snapshot",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "5627463b36e3657bac37d51626778548f4b4805ad669999bccb03d96fd72340f",
+      "kind": "normal",
+      "source": "fund_accounts.ck_account_margin_snapshot_margin_type_code on fund_accounts.account_margin_snapshot",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_margin_snapshot.margin_type",
+      "target_kind": "table column",
+      "target_name": "account_margin_snapshot",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "709679a5f0ccb88a1ed2286509f8764a16f9ad406b7748debad096b87b06383a",
+      "kind": "normal",
+      "source": "fund_accounts.ck_account_sync_history_failure_kind_code on fund_accounts.account_sync_history",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_sync_history.failure_kind",
+      "target_kind": "table column",
+      "target_name": "account_sync_history",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "5ace165ade186aad3afc6a1d62d97202144f6c4da7ff11287ff9109474f21238",
+      "kind": "normal",
+      "source": "fund_accounts.ck_account_sync_history_provider_link_status_code on fund_accounts.account_sync_history",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_sync_history.provider_link_status",
+      "target_kind": "table column",
+      "target_name": "account_sync_history",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "b730db936812738bacc73a5bfe9ca4b1a6d5ec242497350fbc051d5448777ae1",
+      "kind": "normal",
+      "source": "fund_accounts.ck_account_sync_history_status_code on fund_accounts.account_sync_history",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_sync_history.status",
+      "target_kind": "table column",
+      "target_name": "account_sync_history",
+      "target_schema": "fund_accounts"
+    },
+    {
       "fingerprint": "10d7fd81a9a1f7b09bdd29caa735704be3f4b3e73914a5a9c62f47248109e91c",
       "kind": "normal",
       "source": "fund_accounts.ck_fund_account_legacy_import_receipt_source_hash on fund_accounts.fund_account_legacy_import_receipt",
@@ -33166,12 +33250,28 @@
       "object": "constraint:fund_accounts.account_definition.account_definition_pkey"
     },
     {
+      "fingerprint": "af7047f978a791dc47c3fd5291d269a3df3dfbfc1e25c9815fb6c8d07f63e1e4",
+      "object": "constraint:fund_accounts.account_definition.ck_account_definition_account_type_code"
+    },
+    {
+      "fingerprint": "d0ad7bb9dd5480d291bc71c8e805e184a6f5c4a35e7e27d76b5be16b65d60995",
+      "object": "constraint:fund_accounts.account_definition.ck_account_definition_operational_status_code"
+    },
+    {
       "fingerprint": "a98e208a48c9660217d835641b4fa663ad74593ad77e7d8d8fb1387f254aad78",
       "object": "constraint:fund_accounts.account_margin_snapshot.account_margin_snapshot_account_id_fkey"
     },
     {
       "fingerprint": "249a473cef2090c85a936901f2ccfc39bd0670314647f5efdbaf6c154dca5524",
       "object": "constraint:fund_accounts.account_margin_snapshot.account_margin_snapshot_pkey"
+    },
+    {
+      "fingerprint": "ff47f12e75e83595ef18d90ee3d4b0e8757391c71c37e239e311332112afa465",
+      "object": "constraint:fund_accounts.account_margin_snapshot.ck_account_margin_snapshot_margin_call_status_code"
+    },
+    {
+      "fingerprint": "31099438950ab29bf9cfbc91cd5ad7c88424cb23fd22f3e0620d14ba6b62ff41",
+      "object": "constraint:fund_accounts.account_margin_snapshot.ck_account_margin_snapshot_margin_type_code"
     },
     {
       "fingerprint": "5174f0e468efdcf4a37ca14987edf8df9d423e49b26dcfc70b25e49e12eed624",
@@ -33204,6 +33304,18 @@
     {
       "fingerprint": "2a866aa9322b0adf470a0daf140c1e205f5e40051837d0beea3eebcc37fd02a0",
       "object": "constraint:fund_accounts.account_sync_history.account_sync_history_superseded_by_sync_history_id_fkey"
+    },
+    {
+      "fingerprint": "b06b03f00fe6d9085160916530cf52bd78be19e9e35c3dccc190de16fd792a91",
+      "object": "constraint:fund_accounts.account_sync_history.ck_account_sync_history_failure_kind_code"
+    },
+    {
+      "fingerprint": "63fed2c9f650bc36229f468ad8dfb144b799dd01a18a26b57b8c2f4dfc4bd7e2",
+      "object": "constraint:fund_accounts.account_sync_history.ck_account_sync_history_provider_link_status_code"
+    },
+    {
+      "fingerprint": "5a5adfa260675e998490f6c3aa10e805dbc9420c909a4a1bf278c789d11e292d",
+      "object": "constraint:fund_accounts.account_sync_history.ck_account_sync_history_status_code"
     },
     {
       "fingerprint": "9cd8d50f381bad5539a1b519b67ee0d8024e23e477902180dd659111a97a0046",
@@ -38440,6 +38552,34 @@
     {
       "fingerprint": "1d143b8dc8ea2d577e5371350459d9ad9ab3ed7326a558b3102a94c6f23e12a6",
       "object": "dependency:fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication->fund_accounts.bank_statement_publication.statement_revision:normal"
+    },
+    {
+      "fingerprint": "2ed5743ac7ae7f73c92a62f70e6ab92f97b9ad9574ce2925bd88bd948fbf3cc7",
+      "object": "dependency:fund_accounts.ck_account_definition_account_type_code on fund_accounts.account_definition->fund_accounts.account_definition.account_type:normal"
+    },
+    {
+      "fingerprint": "c4d96b5a2673575d010ebd2ea2f7a9703f0981ed91e149ba2bbfa85445b7d2a0",
+      "object": "dependency:fund_accounts.ck_account_definition_operational_status_code on fund_accounts.account_definition->fund_accounts.account_definition.operational_status:normal"
+    },
+    {
+      "fingerprint": "a0f6f7d39316ada472d3c00f2c874eaa03f8b14c0a1d871e1fa1d3329f1776a8",
+      "object": "dependency:fund_accounts.ck_account_margin_snapshot_margin_call_status_code on fund_accounts.account_margin_snapshot->fund_accounts.account_margin_snapshot.margin_call_status:normal"
+    },
+    {
+      "fingerprint": "5627463b36e3657bac37d51626778548f4b4805ad669999bccb03d96fd72340f",
+      "object": "dependency:fund_accounts.ck_account_margin_snapshot_margin_type_code on fund_accounts.account_margin_snapshot->fund_accounts.account_margin_snapshot.margin_type:normal"
+    },
+    {
+      "fingerprint": "709679a5f0ccb88a1ed2286509f8764a16f9ad406b7748debad096b87b06383a",
+      "object": "dependency:fund_accounts.ck_account_sync_history_failure_kind_code on fund_accounts.account_sync_history->fund_accounts.account_sync_history.failure_kind:normal"
+    },
+    {
+      "fingerprint": "5ace165ade186aad3afc6a1d62d97202144f6c4da7ff11287ff9109474f21238",
+      "object": "dependency:fund_accounts.ck_account_sync_history_provider_link_status_code on fund_accounts.account_sync_history->fund_accounts.account_sync_history.provider_link_status:normal"
+    },
+    {
+      "fingerprint": "b730db936812738bacc73a5bfe9ca4b1a6d5ec242497350fbc051d5448777ae1",
+      "object": "dependency:fund_accounts.ck_account_sync_history_status_code on fund_accounts.account_sync_history->fund_accounts.account_sync_history.status:normal"
     },
     {
       "fingerprint": "10d7fd81a9a1f7b09bdd29caa735704be3f4b3e73914a5a9c62f47248109e91c",
@@ -49394,11 +49534,11 @@
       "object": "table:fund_accounts.account_balance_snapshot"
     },
     {
-      "fingerprint": "1aa9e095432a066e6ff7f7e6287c1a04a009db885f4f250b4081cc8878ae1cae",
+      "fingerprint": "8c48d3670cf5558f6c549d72c47d9e153f5fa3eeb1a4987ba060a6484c8fb5bb",
       "object": "table:fund_accounts.account_definition"
     },
     {
-      "fingerprint": "804070e037a738f9e93f43bd3e6a6dae4f4d705c2057c8f99a0af45a626553f7",
+      "fingerprint": "50b97ad6ae70ca0c13d3cb5bc5a77c9e60eb131c4bfc0d100aafdb79eb394003",
       "object": "table:fund_accounts.account_margin_snapshot"
     },
     {
@@ -49410,7 +49550,7 @@
       "object": "table:fund_accounts.account_reconciliation_run"
     },
     {
-      "fingerprint": "120037433f1c6c70fe29035592e86b50a7370d1f215745fa41bf47d1a7960c03",
+      "fingerprint": "20a02d7b86d2b2514592e270f9b80fe5c03f45b4a0d86ee4b3e8333f0a3cb108",
       "object": "table:fund_accounts.account_sync_history"
     },
     {
@@ -70452,6 +70592,90 @@
           "target_schema": "fund_accounts"
         },
         {
+          "fingerprint": "2ed5743ac7ae7f73c92a62f70e6ab92f97b9ad9574ce2925bd88bd948fbf3cc7",
+          "kind": "normal",
+          "source": "fund_accounts.ck_account_definition_account_type_code on fund_accounts.account_definition",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_definition.account_type",
+          "target_kind": "table column",
+          "target_name": "account_definition",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "c4d96b5a2673575d010ebd2ea2f7a9703f0981ed91e149ba2bbfa85445b7d2a0",
+          "kind": "normal",
+          "source": "fund_accounts.ck_account_definition_operational_status_code on fund_accounts.account_definition",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_definition.operational_status",
+          "target_kind": "table column",
+          "target_name": "account_definition",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "a0f6f7d39316ada472d3c00f2c874eaa03f8b14c0a1d871e1fa1d3329f1776a8",
+          "kind": "normal",
+          "source": "fund_accounts.ck_account_margin_snapshot_margin_call_status_code on fund_accounts.account_margin_snapshot",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_margin_snapshot.margin_call_status",
+          "target_kind": "table column",
+          "target_name": "account_margin_snapshot",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "5627463b36e3657bac37d51626778548f4b4805ad669999bccb03d96fd72340f",
+          "kind": "normal",
+          "source": "fund_accounts.ck_account_margin_snapshot_margin_type_code on fund_accounts.account_margin_snapshot",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_margin_snapshot.margin_type",
+          "target_kind": "table column",
+          "target_name": "account_margin_snapshot",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "709679a5f0ccb88a1ed2286509f8764a16f9ad406b7748debad096b87b06383a",
+          "kind": "normal",
+          "source": "fund_accounts.ck_account_sync_history_failure_kind_code on fund_accounts.account_sync_history",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_sync_history.failure_kind",
+          "target_kind": "table column",
+          "target_name": "account_sync_history",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "5ace165ade186aad3afc6a1d62d97202144f6c4da7ff11287ff9109474f21238",
+          "kind": "normal",
+          "source": "fund_accounts.ck_account_sync_history_provider_link_status_code on fund_accounts.account_sync_history",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_sync_history.provider_link_status",
+          "target_kind": "table column",
+          "target_name": "account_sync_history",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "b730db936812738bacc73a5bfe9ca4b1a6d5ec242497350fbc051d5448777ae1",
+          "kind": "normal",
+          "source": "fund_accounts.ck_account_sync_history_status_code on fund_accounts.account_sync_history",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_sync_history.status",
+          "target_kind": "table column",
+          "target_name": "account_sync_history",
+          "target_schema": "fund_accounts"
+        },
+        {
           "fingerprint": "10d7fd81a9a1f7b09bdd29caa735704be3f4b3e73914a5a9c62f47248109e91c",
           "kind": "normal",
           "source": "fund_accounts.ck_fund_account_legacy_import_receipt_source_hash on fund_accounts.fund_account_legacy_import_receipt",
@@ -72562,6 +72786,46 @@
           "constraints": [
             {
               "columns": [
+                "account_type"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((account_type COLLATE \"C\") = ANY ('{Brokerage,Custody,Bank,Margin,PrimeBroker,LedgerControl,Other}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "af7047f978a791dc47c3fd5291d269a3df3dfbfc1e25c9815fb6c8d07f63e1e4",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_definition_account_type_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "operational_status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((operational_status COLLATE \"C\") = ANY ('{Active,Suspended,Closed}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "d0ad7bb9dd5480d291bc71c8e805e184a6f5c4a35e7e27d76b5be16b65d60995",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_definition_operational_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "account_id"
               ],
               "comment": null,
@@ -72583,7 +72847,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "1aa9e095432a066e6ff7f7e6287c1a04a009db885f4f250b4081cc8878ae1cae",
+          "fingerprint": "8c48d3670cf5558f6c549d72c47d9e153f5fa3eeb1a4987ba060a6484c8fb5bb",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -73299,6 +73563,46 @@
           "constraints": [
             {
               "columns": [
+                "margin_call_status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((margin_call_status COLLATE \"C\") = ANY ('{None,Potential,Active,Satisfied,Waived}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "ff47f12e75e83595ef18d90ee3d4b0e8757391c71c37e239e311332112afa465",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_margin_snapshot_margin_call_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "margin_type"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((margin_type COLLATE \"C\") = ANY ('{None,Cash,RegT,PortfolioMargin,House,Unsupported}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "31099438950ab29bf9cfbc91cd5ad7c88424cb23fd22f3e0620d14ba6b62ff41",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_margin_snapshot_margin_type_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "account_id"
               ],
               "comment": null,
@@ -73342,7 +73646,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "804070e037a738f9e93f43bd3e6a6dae4f4d705c2057c8f99a0af45a626553f7",
+          "fingerprint": "50b97ad6ae70ca0c13d3cb5bc5a77c9e60eb131c4bfc0d100aafdb79eb394003",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -74530,6 +74834,66 @@
           "constraints": [
             {
               "columns": [
+                "failure_kind"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((failure_kind COLLATE \"C\") = ANY ('{None,CredentialMissing,Unauthorized,ProviderUnavailable,RateLimited,Timeout,Cancelled,ValidationFailed,Unsupported,Duplicate,Unknown}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "b06b03f00fe6d9085160916530cf52bd78be19e9e35c3dccc190de16fd792a91",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_sync_history_failure_kind_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "provider_link_status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((provider_link_status COLLATE \"C\") = ANY ('{NotLinked,Linked,Verified,Degraded,Revoked,Expired,Unauthorized,Unsupported,SyncPending,SyncFailed}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "63fed2c9f650bc36229f468ad8dfb144b799dd01a18a26b57b8c2f4dfc4bd7e2",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_sync_history_provider_link_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((status COLLATE \"C\") = ANY ('{Pending,Succeeded,Degraded,Failed,Cancelled}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "5a5adfa260675e998490f6c3aa10e805dbc9420c909a4a1bf278c789d11e292d",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_sync_history_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "account_id"
               ],
               "comment": null,
@@ -74595,7 +74959,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "120037433f1c6c70fe29035592e86b50a7370d1f215745fa41bf47d1a7960c03",
+          "fingerprint": "20a02d7b86d2b2514592e270f9b80fe5c03f45b4a0d86ee4b3e8333f0a3cb108",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -86375,6 +86739,46 @@
           "constraints": [
             {
               "columns": [
+                "account_type"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((account_type COLLATE \"C\") = ANY ('{Brokerage,Custody,Bank,Margin,PrimeBroker,LedgerControl,Other}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "af7047f978a791dc47c3fd5291d269a3df3dfbfc1e25c9815fb6c8d07f63e1e4",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_definition_account_type_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "operational_status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((operational_status COLLATE \"C\") = ANY ('{Active,Suspended,Closed}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "d0ad7bb9dd5480d291bc71c8e805e184a6f5c4a35e7e27d76b5be16b65d60995",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_definition_operational_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "account_id"
               ],
               "comment": null,
@@ -86396,7 +86800,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "1aa9e095432a066e6ff7f7e6287c1a04a009db885f4f250b4081cc8878ae1cae",
+          "fingerprint": "8c48d3670cf5558f6c549d72c47d9e153f5fa3eeb1a4987ba060a6484c8fb5bb",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -87112,6 +87516,46 @@
           "constraints": [
             {
               "columns": [
+                "margin_call_status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((margin_call_status COLLATE \"C\") = ANY ('{None,Potential,Active,Satisfied,Waived}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "ff47f12e75e83595ef18d90ee3d4b0e8757391c71c37e239e311332112afa465",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_margin_snapshot_margin_call_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "margin_type"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((margin_type COLLATE \"C\") = ANY ('{None,Cash,RegT,PortfolioMargin,House,Unsupported}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "31099438950ab29bf9cfbc91cd5ad7c88424cb23fd22f3e0620d14ba6b62ff41",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_margin_snapshot_margin_type_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "account_id"
               ],
               "comment": null,
@@ -87155,7 +87599,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "804070e037a738f9e93f43bd3e6a6dae4f4d705c2057c8f99a0af45a626553f7",
+          "fingerprint": "50b97ad6ae70ca0c13d3cb5bc5a77c9e60eb131c4bfc0d100aafdb79eb394003",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -88343,6 +88787,66 @@
           "constraints": [
             {
               "columns": [
+                "failure_kind"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((failure_kind COLLATE \"C\") = ANY ('{None,CredentialMissing,Unauthorized,ProviderUnavailable,RateLimited,Timeout,Cancelled,ValidationFailed,Unsupported,Duplicate,Unknown}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "b06b03f00fe6d9085160916530cf52bd78be19e9e35c3dccc190de16fd792a91",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_sync_history_failure_kind_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "provider_link_status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((provider_link_status COLLATE \"C\") = ANY ('{NotLinked,Linked,Verified,Degraded,Revoked,Expired,Unauthorized,Unsupported,SyncPending,SyncFailed}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "63fed2c9f650bc36229f468ad8dfb144b799dd01a18a26b57b8c2f4dfc4bd7e2",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_sync_history_provider_link_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((status COLLATE \"C\") = ANY ('{Pending,Succeeded,Degraded,Failed,Cancelled}'::text[])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "5a5adfa260675e998490f6c3aa10e805dbc9420c909a4a1bf278c789d11e292d",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_account_sync_history_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "account_id"
               ],
               "comment": null,
@@ -88408,7 +88912,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "120037433f1c6c70fe29035592e86b50a7370d1f215745fa41bf47d1a7960c03",
+          "fingerprint": "20a02d7b86d2b2514592e270f9b80fe5c03f45b4a0d86ee4b3e8333f0a3cb108",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [

@@ -84196,6 +84196,48 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:fund_accounts.ck_account_definition_account_type_code on fund_accounts.account_definition",
+      "target": "database:fund_accounts.account_definition.account_type"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.ck_account_definition_operational_status_code on fund_accounts.account_definition",
+      "target": "database:fund_accounts.account_definition.operational_status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.ck_account_margin_snapshot_margin_call_status_code on fund_accounts.account_margin_snapshot",
+      "target": "database:fund_accounts.account_margin_snapshot.margin_call_status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.ck_account_margin_snapshot_margin_type_code on fund_accounts.account_margin_snapshot",
+      "target": "database:fund_accounts.account_margin_snapshot.margin_type"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.ck_account_sync_history_failure_kind_code on fund_accounts.account_sync_history",
+      "target": "database:fund_accounts.account_sync_history.failure_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.ck_account_sync_history_provider_link_status_code on fund_accounts.account_sync_history",
+      "target": "database:fund_accounts.account_sync_history.provider_link_status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.ck_account_sync_history_status_code on fund_accounts.account_sync_history",
+      "target": "database:fund_accounts.account_sync_history.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:fund_accounts.ck_fund_account_legacy_import_receipt_source_hash on fund_accounts.fund_account_legacy_import_receipt",
       "target": "database:fund_accounts.fund_account_legacy_import_receipt.source_hash"
     },
@@ -131456,6 +131498,16 @@
       "label": "fund_accounts.account_definition.account_id"
     },
     {
+      "id": "database:fund_accounts.account_definition.account_type",
+      "kind": "database-object",
+      "label": "fund_accounts.account_definition.account_type"
+    },
+    {
+      "id": "database:fund_accounts.account_definition.operational_status",
+      "kind": "database-object",
+      "label": "fund_accounts.account_definition.operational_status"
+    },
+    {
       "id": "database:fund_accounts.account_definition_pkey",
       "kind": "database-object",
       "label": "fund_accounts.account_definition_pkey"
@@ -131465,6 +131517,16 @@
       "kind": "database-table",
       "label": "fund_accounts.account_margin_snapshot",
       "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.account_margin_snapshot.margin_call_status",
+      "kind": "database-object",
+      "label": "fund_accounts.account_margin_snapshot.margin_call_status"
+    },
+    {
+      "id": "database:fund_accounts.account_margin_snapshot.margin_type",
+      "kind": "database-object",
+      "label": "fund_accounts.account_margin_snapshot.margin_type"
     },
     {
       "id": "database:fund_accounts.account_margin_snapshot_account_id_fkey on fund_accounts.account_margin_snapshot",
@@ -131523,6 +131585,21 @@
       "kind": "database-table",
       "label": "fund_accounts.account_sync_history",
       "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.account_sync_history.failure_kind",
+      "kind": "database-object",
+      "label": "fund_accounts.account_sync_history.failure_kind"
+    },
+    {
+      "id": "database:fund_accounts.account_sync_history.provider_link_status",
+      "kind": "database-object",
+      "label": "fund_accounts.account_sync_history.provider_link_status"
+    },
+    {
+      "id": "database:fund_accounts.account_sync_history.status",
+      "kind": "database-object",
+      "label": "fund_accounts.account_sync_history.status"
     },
     {
       "id": "database:fund_accounts.account_sync_history.sync_history_id",
@@ -131708,6 +131785,41 @@
       "id": "database:fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication",
       "kind": "database-object",
       "label": "fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication"
+    },
+    {
+      "id": "database:fund_accounts.ck_account_definition_account_type_code on fund_accounts.account_definition",
+      "kind": "database-object",
+      "label": "fund_accounts.ck_account_definition_account_type_code on fund_accounts.account_definition"
+    },
+    {
+      "id": "database:fund_accounts.ck_account_definition_operational_status_code on fund_accounts.account_definition",
+      "kind": "database-object",
+      "label": "fund_accounts.ck_account_definition_operational_status_code on fund_accounts.account_definition"
+    },
+    {
+      "id": "database:fund_accounts.ck_account_margin_snapshot_margin_call_status_code on fund_accounts.account_margin_snapshot",
+      "kind": "database-object",
+      "label": "fund_accounts.ck_account_margin_snapshot_margin_call_status_code on fund_accounts.account_margin_snapshot"
+    },
+    {
+      "id": "database:fund_accounts.ck_account_margin_snapshot_margin_type_code on fund_accounts.account_margin_snapshot",
+      "kind": "database-object",
+      "label": "fund_accounts.ck_account_margin_snapshot_margin_type_code on fund_accounts.account_margin_snapshot"
+    },
+    {
+      "id": "database:fund_accounts.ck_account_sync_history_failure_kind_code on fund_accounts.account_sync_history",
+      "kind": "database-object",
+      "label": "fund_accounts.ck_account_sync_history_failure_kind_code on fund_accounts.account_sync_history"
+    },
+    {
+      "id": "database:fund_accounts.ck_account_sync_history_provider_link_status_code on fund_accounts.account_sync_history",
+      "kind": "database-object",
+      "label": "fund_accounts.ck_account_sync_history_provider_link_status_code on fund_accounts.account_sync_history"
+    },
+    {
+      "id": "database:fund_accounts.ck_account_sync_history_status_code on fund_accounts.account_sync_history",
+      "kind": "database-object",
+      "label": "fund_accounts.ck_account_sync_history_status_code on fund_accounts.account_sync_history"
     },
     {
       "id": "database:fund_accounts.ck_fund_account_legacy_import_receipt_source_hash on fund_accounts.fund_account_legacy_import_receipt",
