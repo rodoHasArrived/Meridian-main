@@ -34,6 +34,21 @@ public sealed partial class AlpacaHistoricalAdmissionTests
     private const string Measured = """{"t":"2026-11-05T05:00:00Z","o":25,"h":26,"l":24,"c":25.1,"v":1500,"n":18,"vw":25.02217}""";
 
     [Theory]
+    [InlineData("2026-11-05T00:00:00Z")]
+    [InlineData("2026-11-05T04:59:59.9999999Z")]
+    [InlineData("2026-11-05T05:00:01Z")]
+    [InlineData("2026-11-06T05:00:00Z")]
+    public async Task DailyBars_NeitherHistoryNorAccountingCanUseAnotherStartInstant(string instant)
+    {
+        var bar = Measured.Replace("2026-11-05T05:00:00Z", instant, StringComparison.Ordinal);
+        using var sut = CreateSut(new Handler(_ => Ok(Bars(null, bar))));
+        var history = () => sut.GetDailyBarsAsync("AAPL", Session, Session);
+        var accounting = () => sut.GetRawAccountingCloseAsync("AAPL", Session, Session);
+        await history.Should().ThrowAsync<AlpacaHistoricalAdmissionException>();
+        await accounting.Should().ThrowAsync<AlpacaHistoricalAdmissionException>();
+    }
+
+    [Theory]
     [InlineData("iex", "raw")]
     [InlineData("sip", "all")]
     public async Task DailyBars_MeasurementsSurviveBothPriceProjections(string feed, string adjustment)
@@ -79,7 +94,6 @@ public sealed partial class AlpacaHistoricalAdmissionTests
     [Theory]
     [InlineData("18", "19")]
     [InlineData("25.02217", "25.02218")]
-    [InlineData("05:00:00Z", "05:00:01Z")]
     [InlineData(",\"n\":18", "")]
     public async Task DailyBars_ChangesBeyondOhlcvConflictAcrossPages(string before, string after)
     {

@@ -713,7 +713,8 @@ public sealed partial class StrategyBuilderDiscoveryService(
                 .Select(bar => bar.PriceBasis);
         }
         var bases = selectedBases.Distinct().Order().ToArray();
-        var bars = chosen.Select(bar => new StrategyBuilderDiscoveryBar(bar.SessionDate, (double)bar.Close, bar.Volume)).ToArray();
+        var bars = chosen.Select(bar => new StrategyBuilderDiscoveryBar(bar.SessionDate, (double)bar.Close, bar.Volume)
+        { ExactVolume = bar.ExactVolume }).ToArray();
 
         var findings = new List<string>();
         if (excluded is not null)

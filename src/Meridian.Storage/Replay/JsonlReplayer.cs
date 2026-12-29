@@ -218,6 +218,8 @@ public sealed partial class JsonlReplayer
                     if (_symbolOrder is not null && !_symbolOrder.ContainsKey(record.Event.EffectiveSymbol))
                         continue;
                     var item = record.Event;
+                    if ((OrderByReceipt || KnownBy.HasValue) && item.Payload is OptionQuote or OptionChainSnapshot)
+                        item = WithOptionReceipt(item);
                     if (KnownBy is { } cutoff && (item.ReceivedAtUtc == default || item.ReceivedAtUtc > cutoff))
                         continue;
                     // A same-session correction can be stored on the next UTC date.
@@ -242,6 +244,7 @@ public sealed partial class JsonlReplayer
                     if (OrderByReceipt && item.ReceivedAtUtc > item.Timestamp &&
                         (item.Payload is Trade { Origin: not null } or BboQuotePayload { Origin: not null } or TradeAmendment or
                             HistoricalTrade { Origin: not null } or HistoricalQuote { Feed: not null } or
+                            OptionQuote or OptionChainSnapshot or
                             OrderFlowStatistics { CauseId: not null } ||
                             AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload { Feed: not null }))
                         item = item with { Timestamp = item.ReceivedAtUtc };
@@ -620,11 +623,45 @@ public sealed partial class JsonlReplayer
                 : (0L, 0L, OrderByReceipt && evt.ReceivedAtUtc != default ? evt.ReceivedAtMonotonic : 0L),
             fileIndex, lineNumber);
 
+    // Some archives predate envelope receipts for option collections. An
+    // unchanged BBO cannot backdate independent valuation or reference data.
+    private static MarketEvent WithOptionReceipt(MarketEvent item)
+    {
+        var received = item.ReceivedAtUtc;
+        void Include(DateTimeOffset? time)
+        {
+            if (time is { } known && known > received)
+                received = known;
+        }
+        void IncludeQuote(OptionQuote quote)
+        {
+            if (quote.Observation is not { } observation)
+                return;
+            Include(observation.ReceiptTimestamp);
+            Include(observation.ContractReceiptTimestamp);
+            Include(observation.Underlying.ReceiptTimestamp);
+            Include(observation.Quote.ReceiptTimestamp);
+            Include(observation.Trade?.ReceiptTimestamp);
+            Include(observation.Day?.ReceiptTimestamp);
+        }
+        if (item.Payload is OptionQuote quote)
+            IncludeQuote(quote);
+        else if (item.Payload is OptionChainSnapshot chain)
+        {
+            Include(chain.Observation?.ReceiptTimestamp);
+            Include(chain.Observation?.Underlying?.ReceiptTimestamp);
+            foreach (var member in chain.Calls.Concat(chain.Puts))
+                IncludeQuote(member);
+        }
+        return received > item.ReceivedAtUtc
+            ? item with { ReceivedAtUtc = received.ToUniversalTime(), ReceivedAtMonotonic = 0 }
+            : item;
+    }
+
     private static byte SourceRemainder(MarketEvent evt) => evt.Payload switch
     {
         HistoricalTrade trade when trade.Timestamp == evt.Timestamp => trade.SourceNanosecondRemainder,
         HistoricalQuote quote when quote.Timestamp == evt.Timestamp => quote.NanosecondRemainder,
-        BboQuotePayload quote when quote.Timestamp == evt.Timestamp => quote.Origin?.NanosecondRemainder ?? 0,
         _ => 0
     };
 

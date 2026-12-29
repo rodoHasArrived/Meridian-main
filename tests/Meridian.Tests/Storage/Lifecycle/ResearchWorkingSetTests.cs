@@ -110,7 +110,12 @@ public sealed class ResearchWorkingSetTests : IDisposable
         (await Chosen(after, Now.AddHours(-3))).Should().Be(a);
         (await HistoricalBarVersions.SelectAsync([a, b], new SeriesDownloads(_root))).Single().Should().Be(a);
         var legacy = before with { DailyDownloads = null };
-        (await HistoricalBarVersions.SelectAsync([a], legacy.OpenSeriesDownloads(_root, Now))).Single().Should().Be(a);
+        // Even a single stored value could have been omitted by a whole-series refresh.
+        var single = () => HistoricalBarVersions.SelectAsync([a], legacy.OpenSeriesDownloads(_root, Now));
+        await single.Should().ThrowAsync<InvalidDataException>().WithMessage("*legacy working set*");
+        var raw = new HistoricalBar("SPY", Jan2, 100m, 100m, 100m, 100m, 100, "alpaca", PriceBasis: HistoricalPriceBasis.Raw);
+        var asTraded = MarketEvent.HistoricalBar(raw.ToTimestampUtc(), raw.Symbol, raw, raw.Source);
+        (await HistoricalBarVersions.SelectAsync([asTraded], legacy.OpenSeriesDownloads(_root, Now))).Single().Should().Be(asTraded);
         var choose = () => HistoricalBarVersions.SelectAsync([a, b], legacy.OpenSeriesDownloads(_root, Now));
         await choose.Should().ThrowAsync<InvalidDataException>().WithMessage("*legacy working set*");
     }

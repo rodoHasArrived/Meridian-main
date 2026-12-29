@@ -65,6 +65,16 @@ let ``Decimal extremes either align exactly or return a reason without wrapping`
         FillPricing.Paper(true, PriceConstraint.Market, 100.03m, 0.05m, Nullable 100m, Nullable 100.04m))
 
 [<Fact>]
+let ``Fractional volume affects participation and impact before whole share conversion`` () =
+    Assert.Equal(1L, FillLiquidity.BarQuantityForVolume(3L, 1.75m, 3L, 0.6m, true))
+    Assert.Equal(0L, FillLiquidity.BarQuantityForVolume(3L, 1.75m, 3L, 0.6m, false))
+    Assert.Equal(0L, FillLiquidity.BarQuantityForVolume(1L, 0.75m, 1L, 0m, true))
+    Assert.Equal(Int64.MaxValue, FillLiquidity.BarCapacity(Decimal.MaxValue, 1m))
+    let plan = FillLiquidity.PlanImpactForVolume(1L, 6.25m, 0.1m, 10)
+    Assert.Equal(0.04m, plan.Fraction)
+    Assert.Equal(2, plan.Slices)
+
+[<Fact>]
 let ``Participation and sliced impact conserve available quantity and worsen monotonically`` () =
     let property (requested: int) (liquidity: int) (available: int) (slices: int) =
         let requested, volume = int64 (positive requested), int64 (positive liquidity)

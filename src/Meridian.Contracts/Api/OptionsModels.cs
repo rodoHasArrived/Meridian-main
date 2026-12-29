@@ -85,6 +85,10 @@ public sealed record OptionQuoteDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ushort? Multiplier { get; init; }
 
+    /// <summary>Rate sensitivity as reported by the provider.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Rho { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Currency { get; init; }
 

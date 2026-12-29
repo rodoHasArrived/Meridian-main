@@ -116,6 +116,7 @@ public sealed partial class AlpacaOptionsChainProvider
             // The documented option snapshot has no session volume. Last trade size is not volume.
             Volume: null, Source: ProviderId)
         {
+            Rho = value.Greeks?.Rho,
             Observation = new(item.ReceivedAt, ObservationProvenance(), quoteEvidence, underlyingEvidence, tradeEvidence)
             {
                 ResponseStatus = "OK",

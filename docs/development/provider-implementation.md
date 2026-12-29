@@ -176,6 +176,8 @@ Effective replay, time-series alignment and Lean exports collapse matching nativ
 trades. They reject conflicting economics, mixed feeds in a session and ambiguous
 overlaps. Separate feeds before running those projections. Changing the display
 time zone or crossing a UTC file boundary does not reset a native trading date.
+If trades at an interval's first or last nanosecond give different prices, the
+alignment service cannot establish the open or close from Alpaca's local row numbers.
 
 The [Alpaca historical trade schema](https://docs.alpaca.markets/us/reference/stocktrades-1)
 defines an optional `f` field from December 14, 2026. Preserve this SIP reporting
@@ -192,12 +194,31 @@ Alpaca's [latest bars](https://docs.alpaca.markets/us/reference/stocklatestbars-
 the observation's age. [Select a separate historical feed](../reference/appsettings-schema.md)
 before testing reconciliation. Access to older SIP data cannot certify real-time SIP.
 
+The stock daily endpoint labels bars at New York midnight. For each bounded
+request Meridian resolves both calendar boundaries in that zone and sends
+UTC instants through the last 100 ns tick of the final day. The interval may
+cross a daylight-saving change. A daily response must start at the corresponding
+midnight, including for an accounting mark. If the end is open, Alpaca sets
+its feed cutoff. A daily label alone does not establish the session populations
+behind OHLC, volume or VWAP. Store the feed, trade count and VWAP separately
+when supplied. A change to any of those measurements is material to research.
+
 For option pricing, check the underlying stock trade independently of the options feed.
 [Alpaca identifies IEX by exchange code `V`](https://docs.alpaca.markets/us/docs/market-data-faq).
 When a latest-trade response to an IEX request supplies a different or invalid `x`, Meridian
 reports `underlying-exchange-mismatch` before selecting strikes or returning an option quote.
 SIP can include multiple venues. Older responses that omit `x` remain readable but provide
 no independent venue confirmation. The original sale timestamp still determines age.
+
+For option snapshots with acquisition evidence, the ledger identifies the
+complete quote or chain receipt. Replaying a receipt is idempotent. Another
+read can have different underlying prices, trade evidence or Greeks at the
+same quoted instant. Alpaca's rho is optional and retains the provider's units.
+An unclocked change in a model output cannot advance the source quote clock.
+Receipt-ordered option replay waits for the latest recorded receipt across
+the envelope, contract, underlying, quote, trade and day. This rule also
+applies to each constituent of a chain, including older records with only
+component receipt times. A cutoff excludes an observation with no receipt.
 
 Alpaca's [stock quote REST schema](https://docs.alpaca.markets/us/reference/stockquotes-1)
 reports sizes in shares from November 3, 2025, and round lots before that Eastern date.
@@ -497,6 +518,31 @@ Test authentication failure, throttling, malformed rows, incomplete pages, and c
 from a verified empty response. Repository pacing values are not a guarantee of commercial quotas.
 
 ### Historical price bases
+
+Readers select one version per provider, feed, price basis and session. They
+retain corrections to raw bars and require a complete download to replace an
+adjusted history. A download split across providers or feeds, or one with
+unrequested weekdays through its receipt date, cannot establish that coverage.
+Use the provider's daily date convention at receipt, including New York dates
+for Alpaca and the applicable overnight boundary for Massive. An incomplete
+worker request disqualifies that job's refresh for the symbol even if requests
+overlap. Stale or rejected rows cannot authorize an adjusted restatement.
+Request a contiguous range including holidays if the provider skips closed days.
+The benchmark uses the strategy's recorded receipt cutoff.
+
+New research working sets include the download records used for this selection.
+An empty list pins the absence of coverage. Older working sets with no such
+field keep their original identity. They cannot establish which adjusted or
+undeclared daily rows were eligible, even if only one version survives. Seal a
+separate set with the required evidence to replay those rows. Raw daily history
+does not depend on download records.
+
+Use `HistoricalBar.Quantity` or `PriceBar.Quantity` for volume calculations.
+The integer field stays available to older consumers. Missing `ExactVolume`
+never certifies whole-share precision. Screens and indicators use the best
+available quantity, and the whole-share simulator applies its participation
+rate before rounding capacity down. A bar below one share cannot support a
+whole-share fill. Participation and market impact use the reported quantity.
 
 `HistoricalBar.PriceBasis` describes the whole OHLC price set: `Raw`, `SplitAdjusted`,
 `DividendAdjusted`, `FullyAdjusted`, or `Unknown`. It does not prove source authenticity, volume

@@ -584,7 +584,10 @@ public sealed partial class BacktestEngine(
             benchmarkOnly ?? resolvedAssetEvents,
             canonicalActions, universe, storedActionSource, canonicalQueries,
             replayIdentityAsOf, new KnownOn(startedUtc));
-        if (await ComputeBenchmarkRelativeAsync(request, allSnapshots, benchmarkBasis, inputEvidence.ReplayFrom, ct).ConfigureAwait(false) is { } benchmarkRelative)
+        // A refresh can finish during the strategy. The benchmark must use the
+        // same receipt cutoff that this run reports for a repeatable replay.
+        if (await ComputeBenchmarkRelativeAsync(request with { DataReceivedThroughUtc = inputEvidence.ReceivedThrough() },
+            allSnapshots, benchmarkBasis, inputEvidence.ReplayFrom, ct).ConfigureAwait(false) is { } benchmarkRelative)
             metrics = metrics with { BenchmarkRelative = benchmarkRelative };
         sw.Stop();
 

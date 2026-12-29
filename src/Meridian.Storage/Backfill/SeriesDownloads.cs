@@ -26,6 +26,10 @@ public sealed record SeriesDownloadPart(
     /// <summary>The response combined populations, so this part establishes no whole-series coverage.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Mixed { get; init; }
+
+    /// <summary>A rejected or stale part rules out coverage by overlapping requests of the same job.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Incomplete { get; init; }
 }
 
 /// <summary>
@@ -40,8 +44,6 @@ public sealed record SeriesDownloadPart(
 /// </param>
 public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThrough = null)
 {
-    // A download run after a long weekend can end this long before the day it ran.
-    private const int MaxDaysBeforeReceipt = 5;
     private const int HashPrefixLength = 16;
 
     private readonly string _directory = Path.Combine(Path.GetFullPath(dataRoot), "_status", "series-downloads");
@@ -87,27 +89,37 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
             }
             var part = new SeriesDownloadPart(downloadId, series.Key.Symbol, series.Key.Source, series.Key.Basis, series.Key.IsAdjusted, from, to, receivedAtUtc, rows)
             { Feed = series.Key.Feed, Mixed = populations[series.Key.Symbol] > 1 };
-            await AtomicFileWriter.WriteAsync(
-                Path.Combine(DirectoryFor(series.Key.Symbol), $"{receivedAtUtc.UtcDateTime:yyyyMMdd'T'HHmmssfff}-{Guid.NewGuid():N}.json"),
-                JsonSerializer.Serialize(part, BackfillStatusStoreJsonContext.Default.SeriesDownloadPart), ct).ConfigureAwait(false);
+            await StorePartAsync(part, ct).ConfigureAwait(false);
         }
     }
+
+    internal Task RecordIncompleteAsync(
+        string downloadId, string symbol, DateOnly from, DateOnly to, DateTimeOffset receivedAtUtc, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(downloadId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        var part = new SeriesDownloadPart(downloadId, symbol.Trim().ToUpperInvariant(), MarketDataSources.Unknown,
+            HistoricalPriceBasis.Unknown, null, from, to, receivedAtUtc, new Dictionary<string, string>())
+        { Incomplete = true };
+        return StorePartAsync(part, ct);
+    }
+
+    private Task StorePartAsync(SeriesDownloadPart part, CancellationToken ct) =>
+        AtomicFileWriter.WriteAsync(
+            Path.Combine(DirectoryFor(part.Symbol), $"{part.ReceivedAtUtc.UtcDateTime:yyyyMMdd'T'HHmmssfff}-{Guid.NewGuid():N}.json"),
+            JsonSerializer.Serialize(part, BackfillStatusStoreJsonContext.Default.SeriesDownloadPart), ct);
 
     /// <summary>Reads the records of every symbol among <paramref name="events"/> that has adjusted bars.</summary>
     internal async Task LoadAsync(IEnumerable<MarketEvent> events, CancellationToken ct)
     {
-        Dictionary<(HistoricalSeriesKey, DateOnly), string>? legacyValues = _legacySeal ? [] : null;
         foreach (var item in events)
         {
             if (HistoricalSeriesKey.Of(item) is not { Basis: not HistoricalPriceBasis.Raw, Intraday: null } key)
                 continue;
-            if (legacyValues is not null)
-            {
-                var day = (key, ((HistoricalBar)item.Payload).SessionDate);
-                var hash = BackfillBatchRevision.HashRow(item);
-                if (!legacyValues.TryAdd(day, hash) && legacyValues[day] != hash)
-                    throw new InvalidDataException("This legacy working set did not seal the download evidence needed to choose adjusted bar versions. Seal a new set.");
-            }
+            // Even a single row can have been excluded by a later complete
+            // download. Its presence in a file cannot establish eligibility.
+            if (_legacySeal)
+                throw new InvalidDataException("This legacy working set did not seal the download evidence needed to choose adjusted bar versions. Seal a new set.");
             if (_parts.ContainsKey(key.Symbol))
                 continue;
             _parts[key.Symbol] = _sealed is null
@@ -174,7 +186,7 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
                      .GroupBy(static part => part.DownloadId, StringComparer.Ordinal)
                      .OrderByDescending(static group => group.Max(static part => part.ReceivedAtUtc)))
         {
-            if (download.Any(part => part.Mixed || part.Source != key.Series.Source || part.Feed != key.Series.Feed
+            if (download.Any(part => part.Incomplete || part.Mixed || part.Source != key.Series.Source || part.Feed != key.Series.Feed
                 || part.PriceBasis != key.Series.Basis || part.IsAdjusted != key.Series.IsAdjusted))
                 continue;
             var parts = download.OrderBy(static part => part.From).ToArray();
@@ -186,14 +198,24 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
             var through = parts[0].To;
             foreach (var part in parts.Skip(1))
             {
-                if (UnrequestedWeekday(through, part.From))
+                if (UnrequestedWeekday(through, part.From.DayNumber - 1))
                     break;
                 if (part.To > through)
                     through = part.To;
             }
 
+            // Use the date that labels the provider's daily bars. A delivery
+            // at 00:30 UTC need not cover the following New York trading day.
+            var receiptDate = key.Series.Source switch
+            {
+                MarketDataSources.Alpaca => UsEquityTradeDate.CalendarDate(received),
+                MarketDataSources.Polygon => UsEquityTradeDate.Resolve(received),
+                _ => DateOnly.FromDateTime(received.UtcDateTime)
+            };
+            // A recent partial pull cannot establish that the source dropped
+            // sessions beyond its end. Check the trailing span as well as gaps.
             if (through < parts.Max(static part => part.To)
-                || DateOnly.FromDateTime(received.UtcDateTime).DayNumber - through.DayNumber > MaxDaysBeforeReceipt)
+                || UnrequestedWeekday(through, receiptDate.DayNumber))
                 continue;
             var rows = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var batch in parts.GroupBy(static part => part.ReceivedAtUtc).OrderByDescending(static batch => batch.Key))
@@ -208,10 +230,10 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
                     rows[day.Key] = first;
                 }
             }
-            if (newest is not null && (newest.Rows.Count != rows.Count ||
+            if (newest is not null && (newest.Through != through || newest.Rows.Count != rows.Count ||
                 rows.Any(row => !newest.Rows.TryGetValue(row.Key, out var value) || value != row.Value)))
                 throw new InvalidDataException("Conflicting adjusted series have the same download time.");
-            newest = new SeriesDownload(received, rows);
+            newest = new SeriesDownload(received, through, rows);
         }
 
         return newest;
@@ -219,9 +241,9 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
 
     // Requests commonly skip the weekend. Without calendar evidence a weekday
     // gap might have been served by a different feed or never retrieved.
-    private static bool UnrequestedWeekday(DateOnly through, DateOnly next)
+    private static bool UnrequestedWeekday(DateOnly through, int lastDay)
     {
-        for (var day = through.DayNumber + 1; day < next.DayNumber; day++)
+        for (var day = through.DayNumber + 1; day <= lastDay; day++)
             if (DateOnly.FromDayNumber(day).DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
                 return true;
         return false;
@@ -235,7 +257,7 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
 }
 
 /// <summary>One download's values for a whole series.</summary>
-internal sealed record SeriesDownload(DateTimeOffset ReceivedAtUtc, IReadOnlyDictionary<string, string> Rows);
+internal sealed record SeriesDownload(DateTimeOffset ReceivedAtUtc, DateOnly Through, IReadOnlyDictionary<string, string> Rows);
 
 /// <summary>
 /// One source, feed, symbol and price basis. A daily series spans session dates.

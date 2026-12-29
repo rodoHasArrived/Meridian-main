@@ -329,6 +329,61 @@ public sealed class JsonlBackfillBarWriterTests
     }
 
     [Fact]
+    public async Task SeriesDownloads_EasternSessionCanFinishAfterUtcMidnightWithoutMixingAdjustedScales()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_EasternSessionCanFinishAfterUtcMidnightWithoutMixingAdjustedScales));
+        var monday = new DateOnly(2026, 12, 21);
+        var received = new DateTimeOffset(2026, 12, 24, 0, 30, 0, TimeSpan.Zero);
+        MarketEvent Day(int offset, decimal price, int daysAgo)
+        {
+            var bar = new HistoricalBar("SPY", monday.AddDays(offset), price, price, price, price, 100, "alpaca",
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+            return Event(null, bar) with { ReceivedAtUtc = received.AddDays(-daysAgo) };
+        }
+        MarketEvent[] original = [Day(0, 100m, 1), Day(1, 104m, 1)];
+        MarketEvent[] refreshed = [Day(0, 50m, 0), Day(1, 52m, 0), Day(2, 53m, 0)];
+        var downloads = new SeriesDownloads(artifacts.RootPath);
+        await downloads.RecordAsync("refresh", monday, monday.AddDays(2), received, refreshed);
+        var chosen = await HistoricalBarVersions.SelectAsync([.. original, .. refreshed], downloads);
+        Assert.Equal([50m, 52m, 53m], chosen.Select(Close).ToArray());
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_IncompletePartBlocksOnlyItsOwnJobEvenWhenTheNextPartOverlaps()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_IncompletePartBlocksOnlyItsOwnJobEvenWhenTheNextPartOverlaps));
+        var first = new DateOnly(2024, 1, 2);
+        var end = DateOnly.FromDateTime(Downloaded.UtcDateTime);
+        var original = Event(1, Bar("AAPL", 100m, HistoricalPriceBasis.SplitAdjusted));
+        var restated = Event(2, Bar("AAPL", 50m, HistoricalPriceBasis.SplitAdjusted));
+        var writer = new JsonlBackfillBarWriter(artifacts.RootPath, new FixedClock(Downloaded.AddMinutes(90)));
+        await writer.RecordIncompleteDownloadAsync("failed", "aapl", first, first.AddDays(1));
+        var downloads = new SeriesDownloads(artifacts.RootPath);
+        await downloads.RecordAsync("failed", first, end, Downloaded.AddHours(2), [restated]);
+        Assert.Equal([original], await HistoricalBarVersions.SelectAsync([original, restated], downloads));
+
+        await downloads.RecordAsync("independent", first, end, Downloaded.AddHours(3), [restated]);
+        Assert.Equal([restated], await HistoricalBarVersions.SelectAsync([original, restated], new SeriesDownloads(artifacts.RootPath)));
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_AnEarlyEndingRefreshCannotDropUnrequestedLaterWeekdays()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_AnEarlyEndingRefreshCannotDropUnrequestedLaterWeekdays));
+        var monday = new DateOnly(2026, 6, 29);
+        MarketEvent Day(int offset, decimal close, int hour) => Event(hour, new HistoricalBar("AAPL",
+            monday.AddDays(offset), close, close, close, close, 100, "alpaca", PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+        var original = new[] { Day(0, 100m, 1), Day(1, 101m, 1), Day(2, 102m, 1) };
+        var half = Day(0, 50m, 2);
+        var downloads = new SeriesDownloads(artifacts.RootPath);
+        await downloads.RecordAsync("incomplete", monday, monday, Downloaded.AddHours(3), [half]);
+        Assert.Equal(original, await HistoricalBarVersions.SelectAsync([.. original, half], downloads));
+        // Replay makes its choice one window at a time, before seeing Tuesday.
+        Assert.Equal([original[0]], await HistoricalBarVersions.SelectAsync([original[0], half], downloads, monday, null));
+        Assert.Equal([original[1]], await HistoricalBarVersions.SelectAsync([original[1]], downloads, monday, null));
+    }
+
+    [Fact]
     public async Task SeriesDownloads_TiedRefreshesMustAgree()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_TiedRefreshesMustAgree));

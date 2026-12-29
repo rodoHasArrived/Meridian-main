@@ -264,6 +264,27 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
     }
 
     [Fact]
+    public async Task DailyBars_DiscoveryUsesFractionalLiquidityAndShowsTheQuantityThatChanged()
+    {
+        var root = Root("fractional-discovery");
+        var bar = new HistoricalBar("SPY", First, 25m, 25m, 25m, 25m, 0, "test", PriceBasis: HistoricalPriceBasis.Raw);
+        var writer = new JsonlBackfillBarWriter(root);
+        foreach (var quantity in new[] { 0.5m, 0.75m })
+            await writer.WriteAsync(DataGranularity.Daily, [bar with { ExactVolume = quantity }], "test");
+
+        var history = await new StrategyBuilderDiscoveryService(root).LoadAsync(
+            "SPY", First, StrategyBuilderDiscoveryPriceBasis.AsTraded, null, 365, CancellationToken.None);
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.MedianDollarVolume, history.Bars, 1)
+            .Value.Should().Be(18.75d);
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.TradedDayShare, history.Bars, 1)
+            .Value.Should().Be(1d);
+        var changes = await new StrategyBuilderBarVersionService(root).ListAsync(["SPY"], First, First, null);
+        var versions = changes.Bars.Should().ContainSingle().Which.Versions;
+        versions.Select(row => row.Used).Should().Equal(false, true);
+        versions.Select(row => row.ExactVolume).Should().Equal(0.5m, 0.75m);
+    }
+
+    [Fact]
     public async Task DailyBars_VersionReviewShowsMeasurementChangesWithinTheRightFeed()
     {
         var root = Root("feed-versions");

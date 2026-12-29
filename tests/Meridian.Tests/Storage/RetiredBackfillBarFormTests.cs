@@ -136,6 +136,33 @@ public sealed class RetiredBackfillBarFormTests : IDisposable
     }
 
     [Fact]
+    public async Task DailyBars_QuantScriptCalculatesBreadthUsingReportedShareQuantities()
+    {
+        var data = new QuantDataContext(new JsonlMarketDataStore(Root), NullLogger<QuantDataContext>.Instance);
+        var writer = new JsonlBackfillBarWriter(Root);
+        async Task<PriceSeries> Prices(string symbol, decimal last, decimal quantity)
+        {
+            HistoricalBar Day(DateOnly day, decimal price, decimal? exact) => new HistoricalBar(
+                symbol, day, price, price, price, price, (long)(exact ?? 100), "test", PriceBasis: HistoricalPriceBasis.Raw)
+            { ExactVolume = exact };
+            await writer.WriteAsync(DataGranularity.Daily,
+                [Day(Bar.SessionDate, 25m, null), Day(Next.SessionDate, last, quantity)], "test");
+            return await data.PricesAsync(symbol, Bar.SessionDate, Next.SessionDate);
+        }
+        var up = await Prices("UP", 26m, 0.75m);
+        var down = await Prices("DOWN", 24m, 1.25m);
+        up.Bars[0].ExactVolume.Should().BeNull();
+        up.Bars[1].Volume.Should().Be(0);
+        up.Bars[1].Quantity.Should().Be(0.75m);
+        up.Obv().Last().Obv.Should().Be(0.75d);
+        up.Vwap().Last().Vwap.Should().BeApproximately((2500d + 26d * 0.75d) / 100.75d, 1e-10);
+        var breadth = MarketBreadth.Observe(new[] { up, down });
+        breadth.Last().AdvancingQuantity.Should().Be(0.75m);
+        breadth.Last().DecliningQuantity.Should().Be(1.25m);
+        MarketBreadth.AdvanceDeclineVolumeRatio(breadth).Last().Ratio.Should().BeApproximately(0.6, 1e-12);
+    }
+
+    [Fact]
     public async Task QuantScriptPrices_ReturnAnIdenticalSessionOnce_AndKeepADifferentSource()
     {
         await StoreRetiredAsync(Bar);

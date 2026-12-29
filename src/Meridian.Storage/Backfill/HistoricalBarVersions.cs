@@ -136,7 +136,7 @@ public static class HistoricalBarVersions
     /// <summary>The values to use, or null when every version stays.</summary>
     private static (HashSet<string>? Chosen, BarVersionSetAside Reason) Choose(BarKey key, List<MarketEvent> versions, SeriesDownload? download)
     {
-        if (download is not null)
+        if (download is not null && key.Session <= download.Through)
         {
             if (download.Rows.TryGetValue(SeriesDownloads.Day(key.Session), out var hash))
             {

@@ -1,4 +1,6 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Domain;
+using Meridian.Contracts.Domain.Enums;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -35,6 +37,13 @@ internal sealed partial class TimeSeriesAlignmentEngine
                 .ThenBy(item => item.Record.NanosecondRemainder)
                 .ThenBy(item => item.Record.Sequence).ThenBy(item => item.Record.Receipt)
                 .ThenBy(item => item.Record.SourceId, StringComparer.Ordinal).ToArray();
+            // Alpaca history has no source sequence. A second download can
+            // renumber even a proven duplicate. Only endpoint ties affect OHLC.
+            if (ordered.Length > 1 && ordered[0].Record.EventType == MarketEventType.HistoricalTrade
+                && key.Provider.Equals(MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase)
+                && ordered.Any(item => ConflictingEdge(item.Record, ordered[0].Record)
+                    || ConflictingEdge(item.Record, ordered[^1].Record)))
+                throw new InvalidDataException("Alpaca historical trades at the same instant disagree on the opening or closing price.");
             if (plan.InputKind == DatasetKind.AggregateBars)
             {
                 for (var i = 1; i < ordered.Length; i++)
@@ -56,6 +65,9 @@ internal sealed partial class TimeSeriesAlignmentEngine
         return new(new(key.Provider, key.Symbol, priceBasis.ToString(), input.Count, observedIntervals,
             values.Length - observedIntervals, gapsFilled, input.Count - observations.Count), values);
     }
+
+    private static bool ConflictingEdge(Observation item, Observation edge) =>
+        item.Timestamp == edge.Timestamp && item.NanosecondRemainder == edge.NanosecondRemainder && item.Close != edge.Close;
 
     private static int FillGaps(AlignmentPlan plan, AlignedValue?[] values, CancellationToken ct)
     {

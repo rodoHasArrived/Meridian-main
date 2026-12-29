@@ -73,6 +73,7 @@ public sealed partial class AlpacaOptionsChainProviderTests
         quote.LastPrice.Should().Be(4.95m);
         quote.OpenInterest.Should().Be(237);
         quote.Delta.Should().Be(0.55m);
+        quote.Rho.Should().Be(0.01m);
         quote.ImpliedVolatility.Should().Be(0.25m);
         quote.Volume.Should().BeNull("last trade size is not daily option volume");
         var evidence = quote.Observation!;
@@ -128,6 +129,7 @@ public sealed partial class AlpacaOptionsChainProviderTests
         quote.Gamma.Should().BeNull();
         quote.Theta.Should().BeNull();
         quote.Vega.Should().BeNull();
+        quote.Rho.Should().BeNull();
         quote.ImpliedVolatility.Should().BeNull();
         quote.Observation!.OpenInterestSourceDate.Should().BeNull();
         quote.Observation.Trade.Should().BeNull();
@@ -357,6 +359,7 @@ public sealed partial class AlpacaOptionsChainProviderTests
         var json = JsonSerializer.Serialize(chain, MarketDataJsonContext.Default.OptionChainSnapshot);
         var restored = JsonSerializer.Deserialize(json, MarketDataJsonContext.Default.OptionChainSnapshot)!;
 
+        restored.Calls.Single().Rho.Should().Be(0.01m);
         var evidence = restored.Calls.Single().Observation!;
         evidence.Quote.SourceTimestampText.Should().Be(QuoteTime);
         evidence.Quote.TimestampNanoseconds.Should().Be(QuoteNanoseconds);

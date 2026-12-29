@@ -215,9 +215,11 @@ public sealed partial class AlpacaHistoricalDataProvider
         if (count > int.MaxValue || vwap < 0)
             throw Reject(AlpacaHistoricalRejection.InvalidObservation, dataset, symbol, "a daily measurement is out of range");
 
-        var sessionDate = DateOnly.FromDateTime(timestamp.UtcDateTime);
-        if ((from.HasValue && sessionDate < from.Value) || (to.HasValue && sessionDate > to.Value))
+        var sessionDate = UsEquityTradeDate.CalendarDate(timestamp);
+        if (sessionDate < (from ?? DefaultFirstSession) || (to.HasValue && sessionDate > to.Value))
             throw Reject(AlpacaHistoricalRejection.OutsideRequestedWindow, dataset, symbol, "a bar's session is outside the requested window");
+        if (timestamp != UsEquityTradeDate.CalendarStartUtc(sessionDate))
+            throw Reject(AlpacaHistoricalRejection.InvalidObservation, dataset, symbol, "a daily bar does not begin at New York midnight");
 
         return new AdmittedDailyBar(sessionDate, timestamp.ToUniversalTime(), open, high, low, close, volume, (int?)count, vwap);
     }

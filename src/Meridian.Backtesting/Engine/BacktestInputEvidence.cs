@@ -94,7 +94,7 @@ internal sealed class BacktestInputEvidence(
     }
 
     /// <summary>What the run's data reached. Bars downloaded while it was reading may fall on either side.</summary>
-    private DateTimeOffset ReceivedThrough()
+    internal DateTimeOffset ReceivedThrough()
     {
         if (receivedThrough is { } cutoff)
             return cutoff.ToUniversalTime();

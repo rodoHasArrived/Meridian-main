@@ -18,6 +18,10 @@ public sealed record StrategyBuilderBarVersion(
     /// <summary>Retains the feed, VWAP and count when those are what changed.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HistoricalAggregateWindow? AggregateWindow { get; init; }
+
+    /// <summary>A revision can change only the fractional part of the volume.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
 }
 
 /// <summary>A session one source reported more than once with different values.</summary>
@@ -100,7 +104,7 @@ public sealed class StrategyBuilderBarVersionService(string dataRoot)
                 [.. group.OrderBy(static item => item.ReceivedAtUtc)
                     .Select(item => new StrategyBuilderBarVersion(Bar(item).Open, Bar(item).High, Bar(item).Low, Bar(item).Close, Bar(item).Volume,
                         item.ReceivedAtUtc == default ? null : item.ReceivedAtUtc, used.Contains(item), !Known(item))
-                    { AggregateWindow = Bar(item).AggregateWindow })
+                    { AggregateWindow = Bar(item).AggregateWindow, ExactVolume = Bar(item).ExactVolume })
                     .Distinct()]));
     }
 

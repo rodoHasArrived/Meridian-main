@@ -15,6 +15,9 @@ using Meridian.Infrastructure.Contracts;
 using Meridian.Storage.Archival;
 using Microsoft.Extensions.DependencyInjection;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
+using Acquisition = Meridian.ProviderSdk.HistoricalDailyBarAcquisition;
+using Attestation = Meridian.ProviderSdk.HistoricalAcquisitionAttestation;
+using Completeness = Meridian.ProviderSdk.HistoricalAcquisitionCompleteness;
 
 namespace Meridian.Tests.Application.Backfill;
 
@@ -297,12 +300,21 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         runtime.Admission!.GetStatus(restricted.Name)!.RequestsInWindow.Should().Be(0);
     }
 
-    [Fact]
-    public async Task QueuedJobKeepsItsCapturedRouteAndRetainsTheCanonicalSymbol()
+    [Theory]
+    [InlineData("ordinary")]
+    [InlineData("partial")]
+    [InlineData("future")]
+    [InlineData("stale")]
+    public async Task QueuedJobKeepsItsCapturedRouteAndRetainsTheCanonicalSymbol(string quality)
     {
-        var provider = new RecordingProvider("first", symbol => [new HistoricalBar(symbol, Date, 100, 101, 99, 100, 1_000, "first",
-            PriceBasis: HistoricalPriceBasis.FullyAdjusted)]);
-        var other = new RecordingProvider("other", _ => throw new InvalidOperationException("Unexpected provider."));
+        HistoricalBar Bar(string symbol, DateOnly day) => new(symbol, day, 100, 101, 99, 100, 1_000, "first",
+            PriceBasis: HistoricalPriceBasis.FullyAdjusted);
+        var provider = quality == "partial"
+            ? new PartialProvider("first", symbol => [Bar(symbol, Date)])
+            : new RecordingProvider("first", symbol => quality == "future"
+                ? [Bar(symbol, Date), Bar(symbol, Date.AddYears(100))]
+                : [Bar(symbol, Date)]);
+        var other = new RecordingProvider("other", _ => quality == "stale" ? [] : throw new InvalidOperationException("Unexpected provider."));
         var config = new BackfillConfig(Jobs: new BackfillJobsConfig(MaxConcurrentRequests: 1));
         using var admission = new BackfillRoutingAdmission([provider, other], perProvider: 1);
         var current = new BackfillRoutingSnapshot([new(provider, 12), new(other, 1)], config, admission, DateTimeOffset.UtcNow);
@@ -317,7 +329,8 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
             if (job.IsComplete)
                 complete.TrySetResult(job);
         };
-        var scheduled = await services.JobManager.CreateJobAsync("alias", ["SPY"], Date, Date.AddDays(1),
+        var end = Date.AddDays(quality == "stale" ? 15 : 1);
+        var scheduled = await services.JobManager.CreateJobAsync("alias", ["SPY"], Date, end,
             options: new BackfillJobOptions { SkipExistingData = false, FillGapsOnly = false }, preferredProviders: ["first"]);
         await services.JobManager.StartJobAsync(scheduled.JobId);
         current = new BackfillRoutingSnapshot([new(other, 0)], config, admission, DateTimeOffset.UtcNow);
@@ -328,15 +341,25 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         writer.Bars.Should().ContainSingle(bar => bar.Symbol == "SPY" && bar.Source == "first");
         writer.Bars.Single().PriceBasis.Should().Be(HistoricalPriceBasis.FullyAdjusted,
             "queued backfill canonicalization must preserve the serving provider's price basis");
-        writer.Downloads.Should().ContainSingle("the job fetches stored sessions again")
-            .Which.Should().Match<(string Id, DateOnly From, DateOnly To, int Bars)>(row => row.Id == scheduled.JobId && row.From == Date && row.Bars == 1);
+        if (quality == "ordinary")
+        {
+            writer.Incomplete.Should().BeEmpty();
+            writer.Downloads.Should().ContainSingle("the job fetches stored sessions again")
+                .Which.Should().Match<(string Id, DateOnly From, DateOnly To, int Bars)>(row => row.Id == scheduled.JobId && row.From == Date && row.Bars == 1);
+        }
+        else
+        {
+            writer.Downloads.Should().BeEmpty("retaining a valid bar cannot certify a failed refresh");
+            writer.Incomplete.Should().ContainSingle().Which.Should().Be((scheduled.JobId, "SPY", Date, end));
+        }
         result.SymbolProgress["SPY"].ServedBy["first"].Should().Be(1L);
         result.SymbolProgress["SPY"].FilledDates.Should().ContainSingle().Which.Should().Be(Date);
         result.ProviderProvenance!.FallbackChain.Should().Equal(ProviderProvenanceLabels.ProviderId(provider.Name),
             ProviderProvenanceLabels.ProviderId(other.Name));
         result.ProviderProvenance.Providers[0].Priority.Should().Be(12);
         result.ProviderProvenance.Providers[0].Requests.Should().Be(1);
-        admission.GetStatus("other")!.RequestsInWindow.Should().Be(0);
+        if (quality != "stale")
+            admission.GetStatus("other")!.RequestsInWindow.Should().Be(0);
     }
 
     private async Task<ServiceProvider> CreateHostAsync(AppConfig config, params IHistoricalDataProvider[] providers)
@@ -366,7 +389,22 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
             Directory.Delete(_directory, recursive: true);
     }
 
-    private sealed class RecordingProvider(string id, Func<string, IReadOnlyList<HistoricalBar>> read, bool isSimulated = false)
+    private sealed class PartialProvider(string id, Func<string, IReadOnlyList<HistoricalBar>> read)
+        : RecordingProvider(id, read), IHistoricalAcquisitionEvidenceProvider
+    {
+        public async Task<Acquisition> AcquireDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+        {
+            var bars = await GetDailyBarsAsync(symbol, from, to, ct);
+            return new Acquisition(bars, Attestation.Unattested(Name, bars.Count) with
+            {
+                Completeness = Completeness.Partial,
+                RowsReceived = bars.Count + 1,
+                RowsRejected = 1
+            });
+        }
+    }
+
+    private class RecordingProvider(string id, Func<string, IReadOnlyList<HistoricalBar>> read, bool isSimulated = false)
         : IHistoricalDataProvider
     {
         public string Name => id;
@@ -417,6 +455,13 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
     {
         public List<HistoricalBar> Bars { get; } = [];
         public List<(string Id, DateOnly From, DateOnly To, int Bars)> Downloads { get; } = [];
+        public List<(string Id, string Symbol, DateOnly From, DateOnly To)> Incomplete { get; } = [];
+
+        public Task RecordIncompleteDownloadAsync(string downloadId, string symbol, DateOnly from, DateOnly to, CancellationToken ct = default)
+        {
+            Incomplete.Add((downloadId, symbol, from, to));
+            return Task.CompletedTask;
+        }
 
         public Task<string> WriteAsync(DataGranularity granularity, IReadOnlyList<HistoricalBar> bars, string fallbackSource,
             CancellationToken ct = default)

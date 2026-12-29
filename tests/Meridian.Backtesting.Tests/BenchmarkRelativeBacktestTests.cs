@@ -107,6 +107,56 @@ public sealed class BenchmarkRelativeBacktestTests : IDisposable
     [Fact]
     public async Task DailyBars_SealedBenchmarkIgnoresAWholeSeriesRefreshThatAddsNoNewPartitionBytes()
     {
+        var refresh = await StoreBenchmarkVersionsAsync();
+        var last = refresh.Length - 1;
+        var store = new FileResearchWorkingSetStore(new StorageOptions { RootPath = _dataRoot });
+        var request = new ResearchWorkingSetRequest("Daily", ["SPY"], _sessions[0], _sessions[last]);
+        var before = await store.SealAsync(request, "researcher");
+        await new SeriesDownloads(_dataRoot).RecordAsync("refresh", _sessions[0], _sessions[last],
+            SessionStart(last).AddHours(3), refresh);
+        var after = await store.SealAsync(request, "researcher");
+        before.Entries.Should().Equal(after.Entries);
+        before.DatasetIdentity.Should().NotBe(after.DatasetIdentity);
+
+        foreach (var (set, expected) in new[] { (before, .39), (after, .395), (before, .39) })
+        {
+            var result = await Engine().RunAsync(Request() with
+            { ResearchWorkingSetId = set.WorkingSetId, BenchmarkSymbol = "SPY", AdjustForCorporateActions = false }, new IdleStrategy());
+            var metrics = result.Metrics.BenchmarkRelative!;
+            metrics.Status.Should().Be(BenchmarkMetricsStatuses.Available, metrics.UnavailableReason);
+            metrics.BenchmarkTotalReturn.Should().BeApproximately(expected, 1e-10);
+        }
+    }
+
+    [Fact]
+    public async Task DailyBars_UnsealedBenchmarkUsesTheStrategyCutoffWhenCoverageChangesDuringReplay()
+    {
+        var refresh = await StoreBenchmarkVersionsAsync();
+        var directory = Directory.CreateDirectory(Path.Combine(_dataRoot, "_status", "series-downloads", "sym-SPY"));
+        void FinishDownload()
+        {
+            // No partition changes. Only the evidence for which versions form a complete series arrives.
+            var receipt = DateTimeOffset.UtcNow;
+            var rows = refresh.ToDictionary(item => item.Timestamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                item => BackfillBatchRevision.HashRow(item)[..16]);
+            var download = new SeriesDownloadPart("refresh", "SPY", "ALPACA", HistoricalPriceBasis.SplitAdjusted,
+                true, _sessions[0], DateOnly.FromDateTime(receipt.UtcDateTime), receipt, rows)
+            { Feed = "iex" };
+            File.WriteAllText(Path.Combine(directory.FullName, "refresh.json"), JsonSerializer.Serialize(download, JsonSerializerOptions.Web));
+        }
+        var request = Request() with { BenchmarkSymbol = "SPY", AdjustForCorporateActions = false };
+        var first = await Engine().RunAsync(request, new IdleStrategy(FinishDownload));
+        var cutoff = first.EngineMetadata!.InputCoverage!.DataReceivedThroughUtc;
+        cutoff.Should().NotBeNull();
+        var rerun = await Engine().RunAsync(request with { DataReceivedThroughUtc = cutoff }, new IdleStrategy());
+        var latest = await Engine().RunAsync(request, new IdleStrategy());
+        first.Metrics.BenchmarkRelative!.BenchmarkTotalReturn.Should().BeApproximately(.39, 1e-10);
+        rerun.Metrics.BenchmarkRelative!.BenchmarkTotalReturn.Should().BeApproximately(.39, 1e-10);
+        latest.Metrics.BenchmarkRelative!.BenchmarkTotalReturn.Should().BeApproximately(.395, 1e-10);
+    }
+
+    private async Task<MarketEvent[]> StoreBenchmarkVersionsAsync()
+    {
         var directory = Directory.CreateDirectory(Path.Combine(_dataRoot, "SPY", "HistoricalBar"));
         var last = _sessions.Count - 1;
         MarketEvent Version(int i, decimal price, int receiptHour)
@@ -129,24 +179,8 @@ public sealed class BenchmarkRelativeBacktestTests : IDisposable
             var rows = i == last ? new[] { refresh[i], change } : [refresh[i]];
             await File.WriteAllLinesAsync(file, rows.Select(e => JsonSerializer.Serialize(e, MarketDataJsonContext.HighPerformanceOptions)));
         }
-        var store = new FileResearchWorkingSetStore(new StorageOptions { RootPath = _dataRoot });
-        var request = new ResearchWorkingSetRequest("Daily", ["SPY"], _sessions[0], _sessions[last]);
-        var before = await store.SealAsync(request, "researcher");
         refresh[last] = change;
-        await new SeriesDownloads(_dataRoot).RecordAsync("refresh", _sessions[0], _sessions[last],
-            SessionStart(last).AddHours(3), refresh);
-        var after = await store.SealAsync(request, "researcher");
-        before.Entries.Should().Equal(after.Entries);
-        before.DatasetIdentity.Should().NotBe(after.DatasetIdentity);
-
-        foreach (var (set, expected) in new[] { (before, .39), (after, .395), (before, .39) })
-        {
-            var result = await Engine().RunAsync(Request() with
-            { ResearchWorkingSetId = set.WorkingSetId, BenchmarkSymbol = "SPY", AdjustForCorporateActions = false }, new IdleStrategy());
-            var metrics = result.Metrics.BenchmarkRelative!;
-            metrics.Status.Should().Be(BenchmarkMetricsStatuses.Available, metrics.UnavailableReason);
-            metrics.BenchmarkTotalReturn.Should().BeApproximately(expected, 1e-10);
-        }
+        return refresh;
     }
 
     [Fact]
@@ -412,7 +446,7 @@ file sealed class BuyOnceStrategy(string symbol, long quantity) : IBacktestStrat
     public void OnFinished(IBacktestContext ctx) { }
 }
 
-file sealed class IdleStrategy : IBacktestStrategy
+file sealed class IdleStrategy(Action? finished = null) : IBacktestStrategy
 {
     public string Name => "Idle";
     public void Initialize(IBacktestContext ctx) { }
@@ -422,5 +456,5 @@ file sealed class IdleStrategy : IBacktestStrategy
     public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
     public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
     public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
-    public void OnFinished(IBacktestContext ctx) { }
+    public void OnFinished(IBacktestContext ctx) => finished?.Invoke();
 }

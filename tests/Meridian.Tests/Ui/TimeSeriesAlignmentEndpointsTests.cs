@@ -260,6 +260,33 @@ public sealed class TimeSeriesAlignmentEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task HistoricalTicks_EqualTimePricesCannotBeOrderedByLocalRowNumbers()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        MarketEvent Tick(string id, decimal price, long row)
+        {
+            var trade = new HistoricalTrade("AAPL", at, "V", price, 10, id, ["@"], "A", "ALPACA", row,
+                HistoricalTradeIdSource.ProviderNative)
+            { Origin = new("iex", day, id, "A"), NanosecondRemainder = 42 };
+            return new(at, "AAPL", MarketEventType.HistoricalTrade, trade, row, "ALPACA");
+        }
+        await WriteAsync(Tick("7", 25m, 100));
+        await WriteAsync(Tick("8", 26m, 101));
+        var comparison = new HistoricalTrade("AAPL", at, "N", 25, 2, "7", Source: "POLYGON");
+        await WriteAsync(new MarketEvent(at, "AAPL", MarketEventType.HistoricalTrade, comparison, Source: "POLYGON"));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day, day,
+            Interval: "Minute5", Timezone: "America/New_York", InputKind: "HistoricalTrades");
+        using var first = await client.PostAsJsonAsync(UiApiRoutes.AlignmentPreview, request);
+        first.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        await WriteAsync(Tick("8", 26m, 0));
+        using var repeated = await client.PostAsJsonAsync(UiApiRoutes.AlignmentPreview, request);
+        repeated.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
     public async Task HistoricalTrades_FullyCanceledPopulationCannotSupplyAComparisonProvider()
     {
         var day = new DateOnly(2026, 12, 7);

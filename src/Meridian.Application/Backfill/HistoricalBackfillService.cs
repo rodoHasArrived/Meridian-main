@@ -374,6 +374,7 @@ public sealed class HistoricalBackfillService : IDisposable
                 var partialAcquisitions = new ConcurrentQueue<PartialAcquisition>();
                 // Daily bars by source, to record that this run fetched a whole adjusted series again.
                 var fetchedDaily = new ConcurrentQueue<MarketEvent>();
+                var incompleteRefresh = false;
 
                 foreach (var (rangeFrom, rangeTo) in fetchRanges)
                 {
@@ -433,15 +434,6 @@ public sealed class HistoricalBackfillService : IDisposable
                         ExpectedSessions(schedule, rangeFrom, rangeTo)));
                 }
 
-                // A resumed run fetched only what was missing, and a partial answer is not the series.
-                if (_checkpointStore is not null && request.Granularity == DataGranularity.Daily && !request.ResumeFromCheckpoint
-                    && partialAcquisitions.IsEmpty && !fetchedDaily.IsEmpty)
-                {
-                    await _checkpointStore.SeriesDownloads.RecordAsync(Guid.NewGuid().ToString("N"),
-                        effectiveFrom ?? DateOnly.MinValue, effectiveTo ?? DateOnly.FromDateTime(DateTime.UtcNow),
-                        DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
-                }
-
                 // Emit validation signal. Recency comes first: a provider whose dataset is
                 // frozen (e.g. Nasdaq WIKI ended March 2018) can return plenty of bars that
                 // still end years before the requested range end, and an open-ended request
@@ -466,6 +458,16 @@ public sealed class HistoricalBackfillService : IDisposable
                     : !isIntraday && symbolBars > 0 && firstBarDate.HasValue &&
                       (effectiveFrom is null || firstBarDate.Value <= effectiveFrom.Value) &&
                       (!effectiveTo.HasValue || (lastBarDate.HasValue && lastBarDate.Value >= effectiveTo.Value));
+
+                // Reuse the same coverage decision as financial admission. A
+                // resumed or incomplete pull cannot replace an adjusted history.
+                if (_checkpointStore is not null && request.Granularity == DataGranularity.Daily && !request.ResumeFromCheckpoint
+                    && coversRequestedRange && !isStale && !incompleteRefresh && partialAcquisitions.IsEmpty && !fetchedDaily.IsEmpty)
+                {
+                    await _checkpointStore.SeriesDownloads.RecordAsync(Guid.NewGuid().ToString("N"),
+                        effectiveFrom ?? DateOnly.MinValue, effectiveTo ?? utcToday,
+                        DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
+                }
 
                 if (isStale)
                 {
@@ -589,6 +591,7 @@ public sealed class HistoricalBackfillService : IDisposable
                     bars = BackfillBarValidation.RemoveFutureDatedBars(bars, out var futureDropped);
                     if (futureDropped > 0)
                     {
+                        incompleteRefresh = true;
                         _log.Warning(
                             "Dropped {FutureDropped} future-dated daily bars for {Symbol} from {Provider}",
                             futureDropped, symbol, provider.Name);

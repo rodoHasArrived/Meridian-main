@@ -26,16 +26,20 @@ type ImpactPlan =
         with :? OverflowException -> FillPriceDecision.Rejected PricingIssue.Unrepresentable
 
 module FillLiquidity =
-    /// A zero rate removes the volume cap but still needs a bar that traded:
-    /// a bar with no volume fills nothing, capped or not (backtesting-009).
-    /// The shared volume budget still applies.
-    let BarQuantity (remaining: int64, volume: int64, available: int64, rate, allowPartial) =
-        let capacity =
-            if volume <= 0L then 0L
-            elif rate <= 0m then remaining
-            else int64 (decimal volume * min 1m rate)
+    /// The simulator books whole shares. Apply participation to the reported
+    /// quantity before flooring. Even uncapped orders need a whole share to trade.
+    let BarCapacity (volume: decimal, rate) =
+        if volume < 1m then 0L
+        elif rate <= 0m then Int64.MaxValue
+        else int64 (min (decimal Int64.MaxValue) (volume * min 1m rate))
+
+    let BarQuantityForVolume (remaining: int64, volume: decimal, available: int64, rate, allowPartial) =
+        let capacity = BarCapacity(volume, rate)
         let proposed = min remaining (min capacity available)
         if proposed <= 0L || (proposed < remaining && not allowPartial) then 0L else proposed
+
+    let BarQuantity (remaining: int64, volume: int64, available: int64, rate, allowPartial) =
+        BarQuantityForVolume(remaining, decimal volume, available, rate, allowPartial)
 
     let VisibleQuantity (size: decimal, queueAhead) =
         let whole = Decimal.Truncate(size)
@@ -47,11 +51,11 @@ module FillLiquidity =
     /// Bounded square-root impact keeps even thin-bar sells above zero before rounding.
     let MaxImpactFraction = 0.5m
 
-    let PlanImpact (quantity: int64, volume: int64, coefficient, maxSlices: int) =
-        if volume <= 0L || quantity <= 0L then
+    let PlanImpactForVolume (quantity: int64, volume: decimal, coefficient, maxSlices: int) =
+        if volume < 1m || quantity <= 0L then
             { Quantity = 0L; Slices = 0; Fraction = 0m }
         else
-            let participation = decimal quantity / decimal volume
+            let participation = decimal quantity / volume
             let root = decimal (sqrt (float participation))
             let fraction =
                 if coefficient <= 0m then 0m
@@ -61,3 +65,6 @@ module FillLiquidity =
                 if participation <= 0.05m then 1
                 else int (min (decimal (max 1 maxSlices)) (Decimal.Ceiling(participation * 10m)))
             { Quantity = quantity; Slices = count; Fraction = fraction }
+
+    let PlanImpact (quantity: int64, volume: int64, coefficient, maxSlices: int) =
+        PlanImpactForVolume(quantity, decimal volume, coefficient, maxSlices)

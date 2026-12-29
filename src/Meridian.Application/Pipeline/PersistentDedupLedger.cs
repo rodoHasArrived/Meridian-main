@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Meridian.Core.Logging;
+using Meridian.Core.Serialization;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Integrity;
 using Meridian.Domain.Events;
@@ -679,6 +680,16 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             Contracts.Domain.Models.Trade trade => CreateTradeKey(resolvedPrefix, trade),
 
             Contracts.Domain.Models.BboQuotePayload quote => CreateQuoteKey(resolvedPrefix, quote),
+
+            // Option snapshots carry independent quote, trade and underlying
+            // clocks. The quote can stay fixed across different valuations or
+            // chain expirations. Replay of a receipt preserves the full payload.
+            Contracts.Domain.Models.OptionQuote { Observation: not null } option =>
+                resolvedPrefix + "option-observation:v1:" + Sha256Digest.Compute(
+                    JsonSerializer.SerializeToUtf8Bytes(option, MarketDataJsonContext.Default.OptionQuote)),
+            Contracts.Domain.Models.OptionChainSnapshot { Observation: not null } chain =>
+                resolvedPrefix + "option-chain:v1:" + Sha256Digest.Compute(
+                    JsonSerializer.SerializeToUtf8Bytes(chain, MarketDataJsonContext.Default.OptionChainSnapshot)),
 
             Contracts.Domain.Models.LOBSnapshot snap => CreateBookKey(resolvedPrefix, snap),
 

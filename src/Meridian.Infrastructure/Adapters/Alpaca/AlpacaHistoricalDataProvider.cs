@@ -638,12 +638,14 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             throw new InvalidOperationException("Alpaca API credentials are required. Set ALPACA_KEY_ID and ALPACA_SECRET_KEY environment variables or provide them in configuration.");
     }
 
+    private static readonly DateOnly DefaultFirstSession = new(2000, 1, 1);
+
     private string BuildUrl(string symbol, DateOnly? from, DateOnly? to, string? pageToken, string? adjustment = null)
     {
         // Both limits are inclusive. Resolve each midnight independently for
         // DST and stop before the following bar. With no end, Alpaca applies
         // the requesting feed's own cutoff.
-        var start = UsEquityTradeDate.CalendarStartUtc(from ?? new DateOnly(2000, 1, 1));
+        var start = UsEquityTradeDate.CalendarStartUtc(from ?? DefaultFirstSession);
         var url = $"{BaseUrl}/{symbol}/bars?timeframe=1Day&start={FormatUtcInstant(start)}";
         if (to is { } last && last < DateOnly.MaxValue)
             url += $"&end={FormatUtcInstant(UsEquityTradeDate.CalendarStartUtc(last.AddDays(1)).AddTicks(-1))}";
