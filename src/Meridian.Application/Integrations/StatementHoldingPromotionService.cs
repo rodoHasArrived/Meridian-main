@@ -69,7 +69,7 @@ public sealed class StatementHoldingPromotionService(
                         accountId, asOf, position.Symbol, "Symbol", position.Quantity, position.MarketValue,
                         view.Currency, null, null, position.Quantity < 0m))],
                     actor,
-                    Authority: new(review.Prior is { } prior ? prior.Revision + 1 : 1, $"statement-import:{import.ImportId}",
+                    Authority: new(review.Prior is { } prior ? prior.Revision + 1 : 1, StatementBalanceSource.EvidenceFor(import.ImportId),
                         import.SourceFileHash, SupersedesBatchId: review.Prior?.BatchId)), ct).ConfigureAwait(false);
             }
 

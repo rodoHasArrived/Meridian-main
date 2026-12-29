@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
 import { EmptyState } from "@/components/data/empty-state";
 import { OperationalTrustSummary } from "@/components/meridian/operational-trust-summary";
 import { FamilyOfficeAccountCoverage } from "@/screens/family-office-account-coverage";
+import { FamilyOfficeHoldings } from "@/screens/family-office-holdings";
 import { FamilyOwnershipGraph } from "@/screens/family-ownership-graph";
 import { FamilyOfficeRelationshipTable } from "@/screens/family-office-ownership-graph";
 import { PrivateCapitalLifecyclePanel } from "@/features/private-capital-lifecycle/private-capital-lifecycle-panel";
@@ -269,6 +270,10 @@ export function FamilyOfficeScreen({ entityStructure }: { entityStructure?: Fami
 
       {resolvedStructure?.accountCoverage ? (
         <FamilyOfficeAccountCoverage coverage={resolvedStructure.accountCoverage} scopeKey={resolvedStructure.familyOfficeId} />
+      ) : null}
+
+      {resolvedStructure?.holdings ? (
+        <FamilyOfficeHoldings holdings={resolvedStructure.holdings} accounts={resolvedStructure.accountCoverage ?? []} scopeKey={resolvedStructure.familyOfficeId} />
       ) : null}
 
       {!vm.notConnected ? (

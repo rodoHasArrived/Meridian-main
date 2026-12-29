@@ -148,6 +148,27 @@ it("lists every account with its inclusion state and next step", async () => {
   expect(unlinked).toHaveTextContent("No owner recorded");
 });
 
+it("lists holdings, their account and any value the positions do not explain", async () => {
+  const overview = buildFamilyOfficeOverviewFixture();
+  const [base] = overview.publicAssets;
+  overview.publicAssets = [
+    { ...base, assetId: "h1", accountId: "account-trust", displayName: "Example Fund", symbol: "EXMP", quantity: 12.5, marketValue: 1_250, unrealizedGainLoss: null, percentOfNetWorth: 40 },
+    { ...base, assetId: "h2", accountId: "account-trust", displayName: "Unpriced Fund", symbol: "NOPX", quantity: 3, marketValue: null, unrealizedGainLoss: null, percentOfNetWorth: null },
+    { ...base, assetId: "h3", accountId: "account-trust", displayName: "Unexplained part", assetClass: "UnmatchedValue", symbol: null, quantity: 1, marketValue: -20 }
+  ];
+  getFamilyOfficeOverview.mockResolvedValue(overview);
+  renderWithRouter(<FamilyOfficeScreen />, { initialEntries: ["/portfolio/family-office"] });
+  const table = await screen.findByRole("table", { name: "Household holdings" });
+  const row = (name: string) => within(table).getByText(name).closest("tr")!;
+  expect(row("Example Fund")).toHaveTextContent("12.5");
+  expect(row("Example Fund")).toHaveTextContent("1,250.00 USD");
+  expect(row("Unpriced Fund")).toHaveTextContent("Not counted");
+  expect(row("Unpriced Fund")).not.toHaveTextContent("0.00 USD");
+  expect(row("Unexplained part")).toHaveTextContent("Not matched to a position");
+  expect(row("Unexplained part")).toHaveTextContent("-20.00 USD");
+  expect(screen.getByRole("region", { name: "Holdings" })).toHaveTextContent("the difference has its own line");
+});
+
 it("does not report complete source confidence when the host qualifies retained balances", async () => {
   const overview = buildFamilyOfficeOverviewFixture();
   overview.readiness.blockers = ["Private-capital source is unavailable; balances are excluded."];

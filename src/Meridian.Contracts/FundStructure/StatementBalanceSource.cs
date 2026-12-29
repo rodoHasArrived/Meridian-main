@@ -10,6 +10,9 @@ public static class StatementBalanceSource
 
     public static string For(string connectorId) => Prefix + connectorId;
 
+    /// <summary>Links accepted position lines to the import that also supplied the balance.</summary>
+    public static string EvidenceFor(string? importId) => "statement-import:" + importId;
+
     public static bool IsStatement(string? source)
         => source?.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) == true;
 }

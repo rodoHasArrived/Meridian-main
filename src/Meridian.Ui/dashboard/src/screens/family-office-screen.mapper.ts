@@ -16,6 +16,7 @@ import type {
   FamilyOfficeCommitmentSummary,
   FamilyOfficeEntityNode,
   FamilyOfficeEntityStructure,
+  FamilyOfficeHoldingNode,
   FamilyOfficePrivateAssetSummary
 } from "@/screens/family-office-screen.view-model";
 import type { FamilyOfficeOverview, PrivateAssetSummary } from "@/types/family-office.types";
@@ -91,7 +92,8 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     baseCurrency: overview.baseCurrency,
     asOfDate: overview.asOfDate,
     ownershipGraph: overview.ownershipGraph,
-    publicAssets: overview.publicAssets,
+    publicAssets: groupHoldingsByAccount(overview),
+    holdings: overview.publicAssets,
     warnings: overview.readiness.blockers,
     ownershipSource: { graph: overview.ownershipGraph, publicAssets: overview.publicAssets, privateAssets: overview.privateAssets },
     capitalLifecycle: { commitments: overview.capitalCommitments, activities: overview.recentCapitalActivity, asOfDate: overview.asOfDate },
@@ -163,12 +165,41 @@ function buildSyntheticRoot(
   );
 }
 
+/**
+ * One ownership-map entry per account that holds several positions; a node for every position would
+ * bury the structure. The account's own reported value is used, never a re-added one.
+ */
+function groupHoldingsByAccount(overview: FamilyOfficeOverview): FamilyOfficeHoldingNode[] {
+  const counts = groupCount(overview.publicAssets, (asset) => asset.accountId ?? "");
+  const accounts = new Map(overview.accounts.map((account) => [account.accountId, account]));
+  const grouped = new Set<string>();
+  return overview.publicAssets.flatMap<FamilyOfficeHoldingNode>((asset) => {
+    const account = asset.accountId ? accounts.get(asset.accountId) : undefined;
+    const count = counts.get(asset.accountId ?? "") ?? 0;
+    if (!account || count < 2) {
+      return [asset];
+    }
+    if (grouped.has(account.accountId)) {
+      return [];
+    }
+    grouped.add(account.accountId);
+    return [{
+      assetId: `account-holdings:${account.accountId}`,
+      entityId: asset.entityId,
+      displayName: `${account.displayName}: ${count} holdings`,
+      currency: account.currency,
+      marketValue: account.marketValue,
+      evidenceCompleteness: account.evidenceCompleteness
+    }];
+  });
+}
+
 /** Asset-class exposure in the base currency, rolled up from the public asset register. */
 function buildAssetClassExposures(overview: FamilyOfficeOverview, excludedAccountIds: ReadonlySet<string>): FamilyOfficeAssetClassExposure[] {
   const totals = new Map<string, number>();
   for (const asset of overview.publicAssets.filter((entry) =>
     isBaseCurrency(entry.currency, overview) && !(entry.accountId && excludedAccountIds.has(entry.accountId)))) {
-    totals.set(asset.assetClass, (totals.get(asset.assetClass) ?? 0) + asset.marketValue);
+    totals.set(asset.assetClass, (totals.get(asset.assetClass) ?? 0) + (asset.marketValue ?? 0));
   }
 
   return [...totals.entries()]

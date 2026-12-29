@@ -1163,11 +1163,10 @@ public static partial class WorkstationServiceCollectionExtensions
             {
                 var tenant = sp.GetService<IWorkstationTenantContextAccessor>() is { } accessor
                     && accessor.TryGetCurrent(out var current) ? current : null;
-                var household = await sp.GetRequiredService<BrokeragePortfolioSyncService>().GetHouseholdAsync(
+                return await sp.GetRequiredService<BrokeragePortfolioSyncService>().GetHouseholdAsync(
                     providerId: null,
                     (candidates, _) => Task.FromResult<IReadOnlySet<Guid>>(candidates.Where(accountIds.Contains).ToHashSet()),
                     ct, tenant?.TenantId, tenant?.CompanyId).ConfigureAwait(false);
-                return household.Accounts;
             }));
         services.TryAddSingleton<IOperationsStatusDerivationService, OperationsStatusDerivationService>();
         services.TryAddSingleton<IOperationsContinuityRepository>(sp =>

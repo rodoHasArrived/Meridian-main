@@ -125,6 +125,27 @@ describe("mapFamilyOfficeOverview", () => {
     expect(structure?.assetClassExposures).toEqual([{ assetClass: "Public equity", value: 28_000_000 }]);
   });
 
+  it("lists every holding but gives an account with several one ownership-map entry", () => {
+    const overview = buildFamilyOfficeOverviewFixture();
+    const [first, second, third] = overview.publicAssets;
+    const structure = mapFamilyOfficeOverview({
+      ...overview,
+      publicAssets: [
+        { ...first, accountId: "account-llc", entityId: FAMILY_OFFICE_FIXTURE_IDS.llc },
+        { ...second, accountId: "account-llc", marketValue: null },
+        { ...third, accountId: "account-trust" }
+      ]
+    });
+
+    expect(structure?.holdings).toHaveLength(3);
+    expect(structure?.publicAssets?.map((asset) => [asset.assetId, asset.displayName, asset.marketValue])).toEqual([
+      ["account-holdings:account-llc", "account-llc custody: 2 holdings", 17_000_000],
+      ["asset-equity-llc", third.displayName, 2_000_000]
+    ]);
+    // An unknown value adds nothing to its asset class.
+    expect(structure?.assetClassExposures).toContainEqual({ assetClass: "Fixed income", value: 0 });
+  });
+
   it("synthesizes a consolidated root when the graph exposes no family-office entity", () => {
     const overview = buildFamilyOfficeOverviewFixture();
     const structure = mapFamilyOfficeOverview({

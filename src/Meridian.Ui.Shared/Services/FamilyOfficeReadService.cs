@@ -104,7 +104,7 @@ public sealed partial class FamilyOfficeReadService
             warnings.Add("One or more ownership relationships reach a node outside the available family-office structure; the legal path is incomplete.");
         var evidenceLinks = BuildStructureEvidenceLinks(relevant, asOfDate);
         var brokerage = await ReadBrokerageAccountsAsync(relevant.Accounts, warnings, ct).ConfigureAwait(false);
-        var accountContexts = (await BuildAccountContextsAsync(relevant.Accounts, generatedAt, ct).ConfigureAwait(false))
+        var accountContexts = (await BuildAccountContextsAsync(relevant.Accounts, brokerage, generatedAt, ct).ConfigureAwait(false))
             .Select(context => context with
             {
                 HasDuplicateLink = brokerage.Duplicates.Contains(context.Account.AccountId),
@@ -410,7 +410,8 @@ public sealed partial class FamilyOfficeReadService
         }
     }
 
-    private async Task<IReadOnlyList<AccountContext>> BuildAccountContextsAsync(IReadOnlyList<AccountSummaryDto> accounts, DateTimeOffset generatedAt, CancellationToken ct)
+    private async Task<IReadOnlyList<AccountContext>> BuildAccountContextsAsync(
+        IReadOnlyList<AccountSummaryDto> accounts, BrokerageCoverage brokerage, DateTimeOffset generatedAt, CancellationToken ct)
     {
         var contexts = new List<AccountContext>(accounts.Count);
         if (_fundAccountService is null)
@@ -437,7 +438,10 @@ public sealed partial class FamilyOfficeReadService
                     runDetail = null;
             }
 
-            contexts.Add(BuildAccountContext(account, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail, generatedAt));
+            contexts.Add(BuildAccountContext(account, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail, generatedAt) with
+            {
+                Holdings = await ReadHeldPositionsAsync(account, snapshot, brokerage, ct).ConfigureAwait(false)
+            });
         }
 
         return contexts;
@@ -526,10 +530,17 @@ public sealed partial class FamilyOfficeReadService
             decimal? Share(decimal marketValue, string currency)
                 => account.IsLeftOut ? null : ShareOfNetWorth(marketValue, currency);
 
+            // What the institution reported beside the balance describes it better than a strategy run does.
+            if (account.Holdings.Count > 0)
+            {
+                assets.AddRange(BuildHeldAssets(account, Share));
+                continue;
+            }
+
             var portfolio = account.RunDetail?.Portfolio;
             if (portfolio is null)
             {
-                if (account.Summary.MarketValue > 0m)
+                if (account.Summary.MarketValue != 0m)
                 {
                     assets.Add(new FamilyAssetSummaryDto(
                         AssetId: $"account-securities:{account.Account.AccountId:D}",
@@ -597,6 +608,11 @@ public sealed partial class FamilyOfficeReadService
         {
             warnings.Add("Account market values exist but no portfolio position read model is available for asset-level drilldown.");
         }
+
+        var paper = accounts.Where(static account => account.IsPaper).Select(static account => account.Summary.AccountId).ToHashSet(StringComparer.Ordinal);
+        var unexplained = assets.Count(asset => asset.AssetClass == UnmatchedValueClass && !paper.Contains(asset.AccountId!));
+        if (unexplained > 0)
+            warnings.Add($"{unexplained} account(s) hold a securities value that their listed positions do not add up to; each difference is listed as its own line.");
 
         return assets.OrderByDescending(static asset => asset.MarketValue).ToArray();
     }
@@ -958,5 +974,8 @@ public sealed partial class FamilyOfficeReadService
         bool IsPaper = false)
     {
         public bool IsLeftOut => HasDuplicateLink || IsPaper;
+
+        /// <summary>Positions reported with the snapshot itself; empty when none can be tied to it.</summary>
+        public IReadOnlyList<HeldPosition> Holdings { get; init; } = [];
     }
 }

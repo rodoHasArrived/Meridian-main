@@ -5102,7 +5102,7 @@ items:
     health: green
     priority: critical
     evidence_posture: planned_evidence
-    status_note: "Slices 1 and 2 of 8 are implemented: every account shows whether it counts in the total, paper accounts and possible duplicate links are left out, and a complete single-currency statement can be reviewed and accepted as the account balance. Position detail for synced and imported accounts is next."
+    status_note: "Slices 1 to 3 of 8 are implemented: every account shows whether it counts in the total, a complete statement can be accepted as the account balance, and synced and imported accounts list their positions with any unexplained value on its own line. Statement tie-out is next."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5132,6 +5132,8 @@ items:
         path: src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs
       - type: test
         path: tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs
     last_reviewed: 2026-12-29
   - id: W15-BOOKS-001
     title: Monthly entity close and accountant-ready tax package
