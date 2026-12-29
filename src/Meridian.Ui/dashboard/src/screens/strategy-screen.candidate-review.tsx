@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { runMoney } from "@/lib/strategy-performance";
@@ -26,7 +27,7 @@ export function CandidateControls({ vm, packets, id }: Props & { id: string }) {
   const version = versionFor({ vm, packets }, id);
   return <>
     <span className="font-mono text-muted-foreground" title={id}>· {id.slice(-8)} {version}</span>
-    {vm.unavailable.includes(id) ? <strong className="text-warning">Unavailable</strong> : <>
+    {vm.unavailable.includes(id) ? <strong className="text-warning">{VALUE_STATE_LABELS.unavailable}</strong> : <>
       {vm.focus === id ? <strong className="text-primary">Focus</strong> :
         <Button size="sm" className="h-6 px-1" variant="ghost" aria-label={`Focus ${label}`} onClick={() => vm.focusRun(id)}>Set focus</Button>}
       {vm.baseline === id ? <span>Baseline</span> :
@@ -45,7 +46,7 @@ export function ComparableBasis({ vm, packets }: Props) {
     const curve = vm.comparisonCurves?.find(item => item.runId === id);
     const dates = curve?.points?.map(point => point.date).sort();
     const terms = detail?.executionAssumptions;
-    const missing = packet === undefined ? "Loading…" : "Unavailable";
+    const missing = packet === undefined ? "Loading…" : VALUE_STATE_LABELS.unavailable;
     const currency = curve?.initialEquityValue?.currency ?? detail?.summary.netPnlValue?.currency ?? run?.netPnlValue?.currency ?? packet?.continuity?.cashFlow?.currency;
     const assumptions = terms ?? detail?.biasDisclosure ?? run?.biasDisclosure;
     return {
@@ -92,7 +93,7 @@ export function CandidateDecision({ vm, packets, fund, onSelect }: Props & { fun
   return <section className="space-y-2 border-t pt-3 text-xs">
     <h3 className="text-sm font-semibold">Candidate decision</h3>
     <strong>Focus · {candidateName({ vm, packets }, id)}</strong>
-    <p className="break-all">Evidence · {detail?.evidenceLoop?.retainedEvidenceReferences.join(", ") || detail?.summary.auditReference || "Unavailable"}</p>
+    <p className="break-all">Evidence · {detail?.evidenceLoop?.retainedEvidenceReferences.join(", ") || detail?.summary.auditReference || VALUE_STATE_LABELS.unavailable}</p>
     <p>Review rationale · {eligible ? "Completed backtest. Check the retained evidence and record your rationale during governed paper review." : "This candidate cannot enter paper review."}</p>
     {detail?.evidenceLoop?.operatorAcceptanceCriteria.length ? <p>Acceptance criteria · {detail.evidenceLoop.operatorAcceptanceCriteria.join(" · ")}</p> : null}
     <div className="flex flex-wrap items-center gap-2">

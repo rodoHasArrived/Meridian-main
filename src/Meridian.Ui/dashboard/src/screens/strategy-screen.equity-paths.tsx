@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -101,12 +102,13 @@ function ChartTransfer({ onCompare, blocked }: { onCompare: (ids: string[]) => v
     {choose && !picks ? <Button size="sm" onClick={() => setPicks([])}>Choose comparison candidates</Button> : <>
       {choose && <fieldset className="grid gap-2 sm:grid-cols-2">
         <legend className="mb-1">Choose two to four runs · {selected.length} selected{selected.length === 4 && " · Remove one to choose another"}</legend>
-        {items.map(item => <label className="flex items-center gap-2" key={item.id}>
-          <input type="checkbox" checked={selected.includes(item.id)}
-            disabled={selected.length === 4 && !selected.includes(item.id)}
-            onChange={event => setPicks(event.target.checked ? [...selected, item.id] : selected.filter(id => id !== item.id))} />
-          {item.title} · {item.id.slice(-8)}
-        </label>)}
+        {items.map(item => <Checkbox
+          key={item.id}
+          label={`${item.title} · ${item.id.slice(-8)}`}
+          checked={selected.includes(item.id)}
+          disabled={selected.length === 4 && !selected.includes(item.id)}
+          onCheckedChange={checked => setPicks(checked ? [...selected, item.id] : selected.filter(id => id !== item.id))}
+        />)}
       </fieldset>}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={!!reason} disabledReason={reason} onClick={() => {

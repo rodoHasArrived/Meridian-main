@@ -138,7 +138,7 @@ describe("StrategyScreen equity paths on one scale", () => {
     first.unmount();
     renderScreen({ ...sevenRuns, runs: sevenRuns.runs.slice(1) });
     const candidates = within(screen.getByRole("region", { name: "Runs selected for comparison" }));
-    expect(candidates.getByText("Unavailable")).toBeInTheDocument();
+    expect(candidates.getByText("Not available")).toBeInTheDocument();
     expect(candidates.getByText("Strategy 5").closest("li")).toHaveTextContent("Baseline");
     expect(candidates.getByText("Strategy 3").closest("li")).toHaveTextContent("Focus");
     await user.click(candidates.getByRole("button", { name: /Remove run-1/ }));
