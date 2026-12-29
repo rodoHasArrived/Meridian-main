@@ -179,14 +179,22 @@ public sealed class HouseholdReturnsTests
         var date = July1.AddDays(10);
         _history.Flows.Add(new(_one.Id, "out", date, -500, true)
         {
-            Counterparty = third.Id, TransferJournal = journal, EconomicId = "a", Revision = "1",
-            OtherEconomicId = "b", OtherRevision = "1"
+            Counterparty = third.Id,
+            TransferJournal = journal,
+            EconomicId = "a",
+            Revision = "1",
+            OtherEconomicId = "b",
+            OtherRevision = "1"
         });
         _history.Flows.Add(new(_two.Id, "deposit", date, 500, false));
         _history.Flows.Add(new(third.Id, "in", date, 500, true)
         {
-            Counterparty = _one.Id, TransferJournal = journal, EconomicId = "b", Revision = "1",
-            OtherEconomicId = "a", OtherRevision = "1"
+            Counterparty = _one.Id,
+            TransferJournal = journal,
+            EconomicId = "b",
+            Revision = "1",
+            OtherEconomicId = "a",
+            OtherRevision = "1"
         });
         var group = new HouseholdReturns(_history, [_one, _two, third], "USD", July1, July31);
         var owner = await group.MeasureAsync("Entity", "owner", "Owner", [_one, _two], CancellationToken.None);

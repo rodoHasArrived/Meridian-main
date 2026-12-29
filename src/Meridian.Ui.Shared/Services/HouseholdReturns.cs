@@ -131,7 +131,7 @@ internal sealed class HouseholdReturns(
         var notes = new List<string>();
         if (closing < common.Length - 1)
             notes.AddRange(atEnd);
-            notes.Add($"Ends {Iso(common[closing])}, because deposits and withdrawals are not confirmed for the later balances yet.");
+        notes.Add($"Ends {Iso(common[closing])}, because deposits and withdrawals are not confirmed for the later balances yet.");
 
         int blocked = -1, measurable = closing - 1;
         while (measurable - blocked > 1)

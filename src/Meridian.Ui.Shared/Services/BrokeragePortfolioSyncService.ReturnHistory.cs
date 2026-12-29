@@ -79,7 +79,8 @@ public sealed partial class BrokeragePortfolioSyncService : IAccountReturnHistor
         return new(
             [.. performance.Points.Select(static point => new AccountValuation(point.Date, point.Equity))],
             CapitalFlows(fundAccountId, entries), blockers,
-            [.. performance.Warnings.Where(warning => warning != holdingsTransferred)]) { Currency = timeline[0].Currency };
+            [.. performance.Warnings.Where(warning => warning != holdingsTransferred)])
+        { Currency = timeline[0].Currency };
     }
 
     public async Task<IReadOnlyList<AccountCapitalFlow>> ReadCapitalFlowsAsync(

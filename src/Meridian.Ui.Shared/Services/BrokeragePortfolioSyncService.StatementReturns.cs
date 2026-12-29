@@ -197,8 +197,11 @@ public sealed partial class BrokeragePortfolioSyncService
 
         // An exclusion settles ledger scope, not cash direction. Use only explicit canonical types
         // after independent approval. Never infer a deposit from the sign or the description.
-        if (decision is not { Status: ClassificationStatus.Excluded,
-            Review: { Review: { Action: ClassificationReviewAction.ApproveExclusion } review } change }
+        if (decision is not
+            {
+                Status: ClassificationStatus.Excluded,
+                Review: { Review: { Action: ClassificationReviewAction.ApproveExclusion } review } change
+            }
             || string.IsNullOrWhiteSpace(change.EvidenceId))
             return null;
         if (review.CounterpartyEconomicId is not null)

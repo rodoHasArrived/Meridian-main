@@ -133,10 +133,13 @@ public sealed class StatementReturnHistoryTests
     {
         var kept = Reviewed("Deposit", 50);
         var copy = Reviewed("Deposit", 50, "copy");
-        copy = copy with { Review = copy.Review! with
+        copy = copy with
         {
-            Review = copy.Review!.Review! with { CounterpartyEconomicId = kept.Source.EconomicId, CounterpartyRevisionId = "v1" }
-        } };
+            Review = copy.Review! with
+            {
+                Review = copy.Review!.Review! with { CounterpartyEconomicId = kept.Source.EconomicId, CounterpartyRevisionId = "v1" }
+            }
+        };
         var history = Project(150, [kept, copy]);
         history.Blockers.Should().BeEmpty();
         history.Flows.Should().ContainSingle();
@@ -162,8 +165,12 @@ public sealed class StatementReturnHistoryTests
         var approval = approved.Review!;
         var period = new LedgerAccountingPeriod(approval.Review!.PeriodId, book.LedgerBookId,
             2026, 1, "January", Start, End, "Open", default, null, 0);
-        var request = approval with { Actor = "preparer", CommandId = Guid.NewGuid(),
-            Review = approval.Review with { Action = ClassificationReviewAction.RequestExclusion } };
+        var request = approval with
+        {
+            Actor = "preparer",
+            CommandId = Guid.NewGuid(),
+            Review = approval.Review with { Action = ClassificationReviewAction.RequestExclusion }
+        };
 
         AccountReturnHistory Read(string actor, string revision)
         {

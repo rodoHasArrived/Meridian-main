@@ -74,9 +74,12 @@ public sealed class StatementReturnEvidenceReader(
                 if (decision is { Status: ClassificationStatus.Posted, Treatment: StatementTreatment.InternalTransfer })
                 {
                     var change = reviews[transaction.EconomicId].LastOrDefault();
-                    if (change?.Review is { Action: ClassificationReviewAction.Adjudicate,
-                        Treatment: StatementTreatment.InternalTransfer, CounterpartyAccountId: not null,
-                        CounterpartyEconomicId: not null, CounterpartyRevisionId: not null } review &&
+                    if (change?.Review is
+                        {
+                            Action: ClassificationReviewAction.Adjudicate,
+                            Treatment: StatementTreatment.InternalTransfer, CounterpartyAccountId: not null,
+                            CounterpartyEconomicId: not null, CounterpartyRevisionId: not null
+                        } review &&
                         TransactionClassifier.SameRevision(review.Source, transaction) &&
                         review.PolicyId == population.Book.AccountingPolicyId)
                         decision = decision with { Review = change };
