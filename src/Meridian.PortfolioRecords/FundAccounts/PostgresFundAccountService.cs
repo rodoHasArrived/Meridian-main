@@ -523,8 +523,27 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
             : new AccountStructureQuery();
         var accounts = await _store.QueryAccountsAsync(query, ct).ConfigureAwait(false);
 
-        var activeResults = await _store.GetReconciliationResultsForAccountsAsync(
-            accounts.Select(account => account.AccountId).ToArray(), openOnly: true, ct).ConfigureAwait(false);
+        var ids = accounts.Select(static account => account.AccountId).ToArray();
+        if (_store is PostgresFundAccountStore postgres &&
+            !(AppContext.TryGetSwitch("Meridian.PortfolioRecords.UseLegacyOpenBreakLookup", out var legacy) && legacy))
+        {
+            var rows = await postgres.ReadOpenBreaksAsync(ids, ct).ConfigureAwait(false);
+            var byAccount = rows.ToLookup(static row => row.AccountId, static row => row.Result);
+            var open = new List<AccountOpenBreakView>(rows.Count);
+            foreach (var account in accounts)
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var result in byAccount[account.AccountId])
+                {
+                    if (result.IsOpenBreak)
+                        open.Add(ToBreakView(account.AccountId, result));
+                }
+            }
+            return OrderOpenBreaks(open);
+        }
+
+        var activeResults = await _store.GetReconciliationResultsForAccountsAsync(ids, openOnly: true, ct)
+            .ConfigureAwait(false);
         var resultsByRun = activeResults.ToLookup(result => result.ReconciliationRunId);
         var runsToPlace = resultsByRun.Count;
         var views = new List<AccountOpenBreakView>();
@@ -541,17 +560,21 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
                     runsToPlace--;
                 views.AddRange(results
                     .Where(static r => r.IsOpenBreak)
-                    .Select(r => new AccountOpenBreakView(
-                        account.AccountId, r.ReconciliationRunId, r.ResultId,
-                        r.CheckLabel, r.Category, r.Variance, r.Reason)));
+                    .Select(r => ToBreakView(account.AccountId, r)));
             }
         }
 
-        return views
-            .OrderByDescending(static r => r.Variance ?? 0m)
+        return OrderOpenBreaks(views);
+    }
+
+    private static AccountOpenBreakView ToBreakView(Guid accountId, AccountReconciliationResultDto result) =>
+        new(accountId, result.ReconciliationRunId, result.ResultId,
+            result.CheckLabel, result.Category, result.Variance, result.Reason);
+
+    private static List<AccountOpenBreakView> OrderOpenBreaks(List<AccountOpenBreakView> views) =>
+        views.OrderByDescending(static r => r.Variance ?? 0m)
             .ThenBy(static r => r.CheckLabel, StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
