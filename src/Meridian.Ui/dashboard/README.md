@@ -1787,8 +1787,10 @@ case disposition and sign-off have separate labels.
 Waive, supersede, sign-off and reopen bind the reviewed case version. After a conflict, reload the case and
 review a new preview. The browser tab retains unconfirmed command IDs for audit lookup. Statement
 decisions also require the paired handoff event. After checking the outcome, the operator can resume
-the exact reviewed request while it is available in workbench memory. The bulk bar shows a sample of
-eligible cases, blocked cases and per-case queue receipts. It reports any outstanding statement handoff
+the exact reviewed request while it is available in workbench memory. Filters leave checked breaks selected. **Review selected** shows each visible
+and hidden break. Remove individual breaks, remove all hidden breaks, or clear the selection.
+The toolbar and palette check the same selection. Confirmation lists every eligible and excluded
+case and checks again before submission. The bulk bar retains per-case queue receipts. It reports any outstanding statement handoff
 alongside the retained batch result. Match allocations, full run-diff classifications and atomic binding
 to the bulk preview versions depend on further service contracts.
 
