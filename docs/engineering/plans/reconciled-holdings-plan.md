@@ -1,6 +1,6 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** active; slices 1 to 6 implemented, slices 7 and 8 not started
+**Status:** active; slices 1 to 7 implemented, slice 8 not started
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
@@ -139,6 +139,23 @@ standing approval: the next sync is again only a comparison until someone accept
 - **Returns.** A read-only connection reports no deposits, so an account that relies on it is not measurable
   and the household total is withheld, as with statement-only accounts.
 
+### 3.3d Private asset valuations
+
+`PrivateAssetValuationService` keeps a dated value, its method and its document for one private asset.
+The asset itself is a fund-structure assignment of type `PrivateAssetMark` under a client, entity or portfolio.
+
+- **Record.** Rows are only added, in the tenant and company partition the private capital records already use, on
+  files or PostgreSQL. The document goes to the evidence vault first, so no stored value lacks one.
+- **Current value.** The latest valuation date counts, not the latest entry. A date has one value; replacing it is
+  a correction that says what was wrong, and the replaced row stays listed.
+- **Age.** It runs from the valuation date. After 100 days the value is flagged and stays in the total.
+- **Document proof.** Each read checks the current document against its recorded hash. If it is missing or
+  changed, the value is not counted, and the asset is named as needing its document.
+- **Not counted:** an asset with no valuation, which is unknown rather than zero, and a value in another currency.
+- **Kept apart.** The reported net asset value of a private fund commitment is not added to the total, so an
+  asset recorded in both places is not counted twice. Returns still leave private assets out.
+- **Ownership share.** Structure percentages are not applied. The value entered is the owner's own share.
+
 ### 3.3a Position detail
 
 The holdings list shows an account's positions only when they came with the balance that is being counted:
@@ -218,7 +235,7 @@ Each slice is one pull request with synthetic fixtures. Slices 1 to 4 make the f
 | **4. Statement tie-out** | A declared statement date per account; differences are open breaks | `StatementTieOutService`, coverage row, statement check panel | Matching, differing and missing statement cases |
 | **5. Returns** | Entity and total returns | `HouseholdReturns`, returns panel | Worked examples: transfers between accounts, one-sided transfer, missing history |
 | **6. Read-only promotion** | Reviewed promotion of a comparison observation | `BrokeragePortfolioSyncService.ObservedBalance`, comparison panel | Unpromoted stays excluded; stale observation refused |
-| **7. Private valuations** | Value, date, method and document per asset; age flag | New store and contract | No value without a document; an aged value is flagged |
+| **7. Private valuations** | Value, date, method and document per asset; age flag | `PrivateAssetValuationService`, private assets panel | No value without a document; an aged value is flagged |
 | **8. Options, then bonds** | Contract multiplier, short positions, accrued interest, percent-of-par | Promotion and position detail | Separate acceptance per asset type |
 
 Slice 5 needs balances over time, so it is useful only after slices 1 to 4 have been running. Promoting older
@@ -245,7 +262,7 @@ Accepted by the owner on 2026-12-28.
 | Decision | Outcome | Applies from |
 | --- | --- | --- |
 | D1. Who may promote a statement when one person runs the office? | The same person, labeled self-attested and not independently reviewed (`W14-ATTEST-001`) | Slice 2 |
-| D2. How old may a balance be before it is flagged? | 2 days for synced accounts, 35 days for statement accounts, 100 days for private assets | 2 and 35 days apply since slice 2; 100 days arrives with private valuations |
+| D2. How old may a balance be before it is flagged? | 2 days for synced accounts, 35 days for statement accounts, 100 days for private assets | 2 and 35 days since slice 2; 100 days since slice 7 |
 | D3. Should a stale balance stay in the total? | Yes, flagged. Removing it would make net worth jump for no real reason | Slice 1 |
 
 ## 7. Not in this plan

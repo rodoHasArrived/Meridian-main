@@ -1681,6 +1681,9 @@ public static class UiApiRoutes
     public const string WorkstationFamilyOfficeOverview = "/api/workstation/family-office/overview";
     public const string WorkstationFamilyOfficeBalanceSheet = "/api/workstation/family-office/balance-sheet";
     public const string WorkstationFamilyOfficeEntities = "/api/workstation/family-office/entities";
+    public const string WorkstationFamilyOfficePrivateAssets = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets";
+    public const string WorkstationFamilyOfficePrivateAssetValuations = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets/{privateAssetId:guid}/valuations";
+    public const string WorkstationFamilyOfficePrivateAssetDocument = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets/{privateAssetId:guid}/valuations/{valuationId:guid}/document";
     public const string WorkstationFamilyOfficeReturns = "/api/workstation/family-office/returns";
     public const string WorkstationFamilyOfficeOwnershipGraph = "/api/workstation/family-office/ownership-graph";
     public const string ReconciliationCalibrationSummary = "/api/workstation/reconciliation/calibration-summary";

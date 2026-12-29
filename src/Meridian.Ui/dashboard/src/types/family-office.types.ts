@@ -174,6 +174,10 @@ export interface FamilyAssetSummary {
 
 /** Asset carried at a valuation mark rather than an exchange price. */
 export interface PrivateAssetSummary {
+  /** Current, Stale, NoValuation or DocumentUnavailable. `currentValue` is a value only for the first two. */
+  valuationState?: string | null;
+  isInTotal?: boolean;
+  valuationAgeDays?: number | null;
   privateAssetId: string;
   entityId: string;
   displayName: string;

@@ -141,6 +141,33 @@ its date, and asks for a new check when a balance or statement for that date arr
 GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTrades` and account-scoped
 `ManageDirectLending`, or administrative authority. Recording also needs a named session.
 
+### Value a private asset
+
+Use this for something no institution reports on, such as property or a share in a private company.
+
+1. Open **Portfolio**, then **Family Office**, and find **Private assets**.
+2. If the asset is not listed, enter its name, choose its owner and select **Add asset**.
+3. Select the button in the asset's **Valuations** column.
+4. Enter the valuation date, value, currency and method, and attach the document. Select **Record valuation**.
+
+Enter the value of the owner's own share. For a 40% share of a building worth 1,000,000, enter 400,000: Meridian
+does not apply ownership percentages. The document can be a PDF, PNG, JPEG, Word, Excel, text or CSV file up to 10 MB.
+Meridian refuses a value without one.
+
+| In total | Meaning | What to do |
+| --- | --- | --- |
+| Included | Documented and at most 100 days old | Nothing |
+| Included, out of date | More than 100 days since the valuation date; still counted | Record a newer value |
+| No valuation | The value is unknown and adds nothing | Record the first value |
+| Other currency, not counted | The value is not in the household's currency | Nothing; amounts are not converted |
+| Document unavailable, not counted | The kept document is missing or has changed | Restore it from a backup, or correct the valuation and attach it again |
+
+To fix a mistake, open the valuations, select **Correct**, attach the document and say what was wrong. The replaced value
+stays listed. Recording needs permission to manage private capital records and access to the asset's owner; adding an
+asset also needs permission to manage the fund structure.
+
+A private asset that is also a private fund commitment is counted only from this list.
+
 ### Measure household returns
 
 1. Open **Portfolio → Family office → Returns**. Leave the dates empty for the longest measurable period, or
@@ -158,6 +185,13 @@ GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTra
 
 `GET /api/workstation/family-office/returns` takes optional `familyOfficeId`, `from` and `to`. It needs a
 family-office read permission plus `ViewTrades` and account access for every investment account in the household.
+
+### Private asset API
+
+Under `/api/workstation/family-office/{familyOfficeId}/private-assets`: `GET` lists assets and valuations, `POST` adds an
+asset, `POST {privateAssetId}/valuations` records a value with its document, and
+`GET {privateAssetId}/valuations/{valuationId}/document` returns the document after checking it is unchanged.
+Repeating a request with the same `valuationId` records once.
 
 ### Statement holdings API
 

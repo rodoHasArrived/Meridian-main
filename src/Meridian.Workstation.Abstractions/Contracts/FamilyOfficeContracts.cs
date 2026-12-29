@@ -255,6 +255,10 @@ public sealed record FamilyAssetSummaryDto(
 /// <summary>
 /// Summary for assets that require valuation evidence instead of exchange-traded marks.
 /// </summary>
+/// <summary>
+/// An asset no institution reports on. <paramref name="CurrentValue"/> is only a value when
+/// <paramref name="ValuationState"/> is Current or Stale; otherwise it is unknown, not zero.
+/// </summary>
 public sealed record PrivateAssetSummaryDto(
     string PrivateAssetId,
     string EntityId,
@@ -273,7 +277,10 @@ public sealed record PrivateAssetSummaryDto(
     string EvidenceCompleteness,
     string ReconciliationStatus,
     string? LastReviewedBy,
-    DateTimeOffset? LastReviewedAtUtc);
+    DateTimeOffset? LastReviewedAtUtc,
+    string? ValuationState = null,
+    bool IsInTotal = false,
+    int? ValuationAgeDays = null);
 
 public sealed record CapitalCommitmentDto(
     string CommitmentId,

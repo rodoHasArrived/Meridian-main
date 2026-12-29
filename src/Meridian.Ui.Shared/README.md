@@ -121,6 +121,11 @@ records it as the account balance. A later sync is again only a comparison. The 
 read, which is verified before its positions are shown. See the
 [operator procedure](../../docs/operators/brokerage-account-sync.md#accept-a-read-only-balance).
 
+The family-office private asset routes list, add and value assets no institution reports on.
+`PrivateAssetValuationDocuments` keeps each document in the evidence vault, and `FamilyOfficeReadService.PrivateAssets`
+counts a value only while its document still verifies. See the
+[operator procedure](../../docs/operators/reconciliation-operations.md#value-a-private-asset).
+
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
 apply before retrieving fills. The response separates quote coverage from complete cost

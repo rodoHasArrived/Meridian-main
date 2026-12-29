@@ -59,6 +59,7 @@ balance: an amount the statement does not establish is null, never zero, and ref
 `FundStructure/ObservedBalanceSource.cs` those accepted from a read-only connection.
 `FundStructure/StatementTieOut.cs` names the retained checks of a statement comparison, whose outcome always
 comes from the two values; `Reconciliation/StatementTieOutDtos.cs` is its exact-decimal view.
+`PrivateCapital/PrivateAssetValuationDtos.cs` holds private asset valuations and the declared age of 100 days.
 
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent

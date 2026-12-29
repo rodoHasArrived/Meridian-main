@@ -4362,7 +4362,7 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 
 ### Current Summary
 
-W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 6 of 8 are implemented: account coverage, statement promotion, position detail, statement checks, returns, and accepting single read-only observations. Accounts known only from statements or read-only connections are not measurable for returns yet. Private valuations are next.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 7 of 8 are implemented: coverage, statement promotion, position detail, statement checks, returns, read-only acceptance and private valuations. Accounts known only from statements or read-only connections are not measurable for returns yet. Options, then bonds, are next.
 
 ### Status References
 
@@ -4378,6 +4378,8 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1
 - Evidence: [src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs](../../../src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs](../../../tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs)
+- Evidence: [src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs](../../../src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs)
+- Evidence: [tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs](../../../tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs)
 
 
 ### Exit Criteria
