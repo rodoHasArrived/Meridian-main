@@ -2440,6 +2440,15 @@
       "sha256": "58c0dcf87ba23c702f97f102778f3f8ff09b0e5c910a4e892f46157e43f2ce37"
     },
     {
+      "filename": "002_assignment_service_boundary.sql",
+      "immutable": true,
+      "migration_set_id": "identity-access",
+      "ordinal": null,
+      "path": "src/Meridian.Identity/Migrations/002_assignment_service_boundary.sql",
+      "schema": "identity_access",
+      "sha256": "a284808b32e7aa6ecb842e8892e9d6e9d78451702038103d224c7886378333fd"
+    },
+    {
       "filename": "001_operator_triage.sql",
       "immutable": true,
       "migration_set_id": "operator-triage",
