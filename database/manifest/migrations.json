@@ -2431,6 +2431,15 @@
       "sha256": "debad08ccd3f4a5f3b7ad2bad7f61c3d12873ffd82176cf873ac07158cb52dd0"
     },
     {
+      "filename": "017_reporting_reader_isolation.sql",
+      "immutable": true,
+      "migration_set_id": "reporting",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reporting/Migrations/017_reporting_reader_isolation.sql",
+      "schema": "reporting",
+      "sha256": "8e4b21a68ec1951079866866baef80a7e0d8e5a796f859c30ebc4d2bb8ce77d7"
+    },
+    {
       "filename": "001_user_access_assignment.sql",
       "immutable": true,
       "migration_set_id": "identity-access",

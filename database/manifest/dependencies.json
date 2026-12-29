@@ -90990,6 +90990,12 @@
       "target": "database:reporting.reporting_artifact_packages"
     },
     {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals",
+      "target": "database:reporting.reporting_database_principals.access_kind"
+    },
+    {
       "constraint": "fk_reporting_delivery_receipt_job",
       "kind": "foreign-key",
       "label": "job_id, tenant_id",
@@ -91099,6 +91105,18 @@
       "label": "",
       "source": "database:reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions",
       "target": "database:reporting.reporting_financial_impact_revisions.version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "target": "database:reporting.reporting_database_principals.access_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "target": "database:reporting.reporting_database_principals.tenant_id"
     },
     {
       "constraint": "fk_reporting_restatement_predecessor",
@@ -95864,6 +95882,12 @@
       "label": "",
       "source": "schema:reporting",
       "target": "database:reporting.reporting_artifact_packages"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reporting",
+      "target": "database:reporting.reporting_database_principals"
     },
     {
       "kind": "contains",
@@ -138317,6 +138341,27 @@
       "label": "reporting.reporting_artifact_packages_pkey"
     },
     {
+      "id": "database:reporting.reporting_database_principals",
+      "kind": "database-table",
+      "label": "reporting.reporting_database_principals",
+      "schema": "reporting"
+    },
+    {
+      "id": "database:reporting.reporting_database_principals.access_kind",
+      "kind": "database-object",
+      "label": "reporting.reporting_database_principals.access_kind"
+    },
+    {
+      "id": "database:reporting.reporting_database_principals.tenant_id",
+      "kind": "database-object",
+      "label": "reporting.reporting_database_principals.tenant_id"
+    },
+    {
+      "id": "database:reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals",
+      "kind": "database-object",
+      "label": "reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals"
+    },
+    {
       "id": "database:reporting.reporting_delivery_jobs",
       "kind": "database-table",
       "label": "reporting.reporting_delivery_jobs",
@@ -138657,6 +138702,11 @@
       "id": "database:reporting.reporting_governed_runs_pkey",
       "kind": "database-object",
       "label": "reporting.reporting_governed_runs_pkey"
+    },
+    {
+      "id": "database:reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "kind": "database-object",
+      "label": "reporting.reporting_principal_scope on reporting.reporting_database_principals"
     },
     {
       "id": "database:reporting.reporting_reconciliation_evidence",
