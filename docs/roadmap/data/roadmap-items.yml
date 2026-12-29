@@ -5161,11 +5161,11 @@ items:
       - Accounting
       - Reporting
     owner_lane: Accounting and Ledger
-    status: planned
+    status: in_progress
     health: green
     priority: high
     evidence_posture: planned_evidence
-    status_note: "Registered 2026-12-28. Ledger, lots, reconciliation, close and report packs exist. Depends on lot convergence (W10-LOT-002), the tax surface (W10-TAX-001) and labeled self-approval (W14-ATTEST-001)."
+    status_note: "Slice 1 of 8, the year-to-date tax record, is implemented and not yet used on a real book. Statement trades, opening lots and labeled one-person approval are not built, so no month can close from statements yet. Three owner decisions are open."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5183,11 +5183,17 @@ items:
       - SRC-UI-DASHBOARD
       - SRC-CONTRACTS
     evidence:
+      - type: reference
+        path: docs/engineering/plans/entity-books-plan.md
+      - type: source
+        path: src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs
       - type: source
         path: src/Meridian.FinancialOperations/README.md
       - type: source
         path: src/Meridian.Reporting/README.md
-    last_reviewed: 2026-12-28
+    last_reviewed: 2026-12-29
   - id: W15-DECIDE-001
     title: Decision record for every meaningful position
     wave: W15

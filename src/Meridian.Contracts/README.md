@@ -687,6 +687,8 @@ the old request wire shape; historical spine snapshots and approval subjects are
 Completion does not grant posting authority without the original draft, independent approval,
 current period/position checks and atomic journal/lot commit.
 
+`Ledger/LedgerYearTaxRecordDtos.cs` defines one book's tax record for a calendar year. Amounts are plain decimal text.
+
 `Ledger/LedgerDisposalTaxDtos.cs` defines shared, server-derived disposal and parcel tax results for
 the journal tax-results read route. It separates economic/recognized gain and deferred loss, exposes
 effective holding starts and exact retained policy revisions, and distinguishes settled, provisional,

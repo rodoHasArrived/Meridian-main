@@ -547,6 +547,17 @@ or plan hash. Requires a ledger read permission (`ViewLedgerReports`, `ManageLed
 atomic period-close store returns `503`. Readiness rules, plan sections and remaining scope are in
 [Fiscal-year close](../domain/fiscal-year-close.md).
 
+### Year-to-date tax record
+
+`GET /api/ledger/books/{ledgerBookId:guid}/tax-record/{year:int}` returns a read-only
+`LedgerYearTaxRecordDto` (`W15-BOOKS-001`): gains by holding period, closed and open lots, income and
+expenses by type with their postings, a check against the realized gain and loss accounts, open items
+and limits. Amounts and quantities are plain decimal text. Optional `through=yyyy-MM-dd` ends the
+range earlier than today or year end. It supports preparation by a tax professional and is not tax
+advice. Requires a ledger read permission and access to the book. A year or date outside the range
+returns `400`, an inaccessible book `404`, evidence that cannot be read consistently `409`, and a
+host without a consistent ledger snapshot `501`.
+
 ### Ledger account oversight (`/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/*`)
 
 These bounded shared routes require an authenticated workstation session with tenant and company

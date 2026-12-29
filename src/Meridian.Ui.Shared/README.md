@@ -1412,6 +1412,9 @@ summaries, including broker execution reconciliation and portfolio recovery. Eve
 acceptance gate contributes a live-operation blocker independently of aggregate status, so new
 gate IDs cannot disappear from the shared browser and desktop readiness contract.
 
+`LedgerYearTaxRecordBuilder` (`src/Meridian.Reporting.ReadModels`) builds the `W15-BOOKS-001` year-to-date tax record from one ledger
+snapshot, reusing the per-journal disposal results below. See the [plan](../../docs/engineering/plans/entity-books-plan.md).
+
 `LedgerDisposalTaxReadService` serves the bounded W10-TAX-001 retained-disposal slice through
 `GET /api/ledger/periods/{periodId}/journal-entries/{journalEntryId}/tax-results`. The existing
 journal-detail browser surface consumes the same shared contract available to other clients. The

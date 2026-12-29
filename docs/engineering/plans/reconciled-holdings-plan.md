@@ -292,5 +292,5 @@ Accepted by the owner on 2026-12-28.
 
 ## 7. Not in this plan
 
-Tax lots and entity closes (`W15-BOOKS-001`), decision records (`W15-DECIDE-001`), any order routing, new
+Tax lots and entity closes ([`W15-BOOKS-001`](entity-books-plan.md)), decision records (`W15-DECIDE-001`), any order routing, new
 broker connections, currency conversion, WPF screens and consolidation accounting.

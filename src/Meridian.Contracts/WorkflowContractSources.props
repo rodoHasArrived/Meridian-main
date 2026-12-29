@@ -107,6 +107,7 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerBookIdentityRevisionDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerDimensionTags.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerDisposalTaxDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerYearTaxRecordDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerEconomicEventCoverageDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LegacyIntercompanyAttributionDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/PostedBalanceExplanationDtos.cs" />

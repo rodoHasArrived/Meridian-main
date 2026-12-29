@@ -4407,21 +4407,24 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 sl
 | Field | Value |
 | --- | --- |
 | Wave | W15 |
-| Status | planned |
+| Status | in_progress |
 | Health | green |
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-12-28 |
+| Last reviewed | 2026-12-29 |
 
 ### Current Summary
 
-W15-BOOKS-001: planned; health green; evidence planned_evidence. Registered 2026-12-28. Ledger, lots, reconciliation, close and report packs exist. Depends on lot convergence (W10-LOT-002), the tax surface (W10-TAX-001) and labeled self-approval (W14-ATTEST-001).
+W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slice 1 of 8, the year-to-date tax record, is implemented and not yet used on a real book. Statement trades, opening lots and labeled one-person approval are not built, so no month can close from statements yet. Three owner decisions are open.
 
 ### Status References
 
 - Decisions: DEC-PRINCIPAL-OFFICE-001
 - PR references (not inferred acceptance): none recorded
+- Evidence: [docs/engineering/plans/entity-books-plan.md](../../engineering/plans/entity-books-plan.md)
+- Evidence: [src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs](../../../src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs)
+- Evidence: [tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs](../../../tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs)
 - Evidence: [src/Meridian.FinancialOperations/README.md](../../../src/Meridian.FinancialOperations/README.md)
 - Evidence: [src/Meridian.Reporting/README.md](../../../src/Meridian.Reporting/README.md)
 

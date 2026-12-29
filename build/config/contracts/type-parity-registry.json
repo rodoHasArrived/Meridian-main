@@ -758,6 +758,66 @@
       "typescript_interface": "LedgerDisposalTaxParcel"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxRecordDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxRecord"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxGainDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxGain"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxTieOutDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxTieOut"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxDifferenceDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxDifference"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxSaleDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxSale"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxAmountDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxAmount"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxPostingDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxPosting"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxDocumentDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxDocument"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxOpenLotDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxOpenLot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxGapDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxGap"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Api/ProviderSetupApiModels.cs",
       "csharp_record": "ProviderSetupResult",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",
