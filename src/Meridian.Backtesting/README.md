@@ -221,6 +221,7 @@ disclosure.
 
 - `Meridian.Backtesting.csproj` - backtesting runtime project boundary.
 - [Contractual income research](../../docs/examples/contractual-income/README.md) ranks verified security and loan projections and stresses the selected portfolio through `ContractualIncome/IncomeStrategy.cs`.
+- [Embedded-option research](../../docs/examples/embedded-options/README.md) values call, put and prepayment rights and simulates who exercises them on each rate path through `EmbeddedOptions/EmbeddedOptionStrategy.cs`.
 - `BacktestStudioContracts.cs` - Backtest Studio request, handle, status, and engine contracts.
 - `BacktestStudioRunOrchestrator.cs` - validates and records accepted, terminal, cancelled, and
   failed Studio runs when invoked directly; it is not registered in the workstation host and is

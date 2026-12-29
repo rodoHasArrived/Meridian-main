@@ -64,6 +64,15 @@
       "review_by": "2027-03-01"
     },
     {
+      "path": "tests/Meridian.Tests/Integration/FinancialConnectionLiveTests.cs",
+      "test": "FinancialConnectionLiveFactAttribute",
+      "reason": "Live financial reads require MERIDIAN_RUN_FINANCIAL_READ_CHECK=1 and one explicit target.",
+      "owner": "Execution",
+      "category": "environment-gated",
+      "tracking": "docs/operators/verify-financial-connections.md",
+      "review_by": "2027-03-01"
+    },
+    {
       "path": "tests/Meridian.Tests/AssetOperations/AssetOperationsMigrationRunnerTests.cs",
       "test": "AssetOperationsDatabaseFactAttribute",
       "reason": "$\"Asset Operations PostgreSQL tests are skipped because {DisableDockerVariable}=true.\"",

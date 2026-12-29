@@ -6790,6 +6790,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ActivateLoanRequest"
     },
     {
@@ -8165,6 +8171,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteSelection"
     },
     {
       "kind": "contract-set-member",
@@ -22048,6 +22060,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityBondCalculationSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCanonicalAssetHomes"
     },
     {
@@ -24779,6 +24797,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageContractDifferenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageContractReviewDto"
     },
     {
       "kind": "contract-set-member",
@@ -30490,6 +30520,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReviewSecurityMasterRestatementRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest"
     },
     {
@@ -31912,6 +31948,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence"
     },
     {
@@ -32081,6 +32123,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyExecutionEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyFaceChange"
     },
     {
       "kind": "contract-set-member",
@@ -32705,6 +32753,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "kind": "contract-set-member",
@@ -35195,6 +35249,12 @@
       "label": "",
       "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.AccountingPeriodLockDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals"
     },
     {
       "kind": "contract-set-member",
@@ -45742,6 +45802,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityBondCalculationSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCanonicalAssetHomes"
     },
     {
@@ -49979,6 +50045,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderReadinessRowDto",
       "target": "contract:Meridian.Contracts.Api.ProviderRecoveryActionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderReadinessRowDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderStreamStatusResponse"
     },
     {
       "kind": "contract-reference",
@@ -54657,6 +54729,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals",
+      "target": "contract:Meridian.Contracts.DirectLending.CurrencyCode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals",
+      "target": "contract:Meridian.Contracts.DirectLending.DayCountBasis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.AddCollateralRequest",
       "target": "contract:Meridian.Contracts.DirectLending.CollateralType"
     },
@@ -54725,6 +54809,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.CreateServicerReportBatchRequest",
       "target": "contract:Meridian.Contracts.DirectLending.ServicerTransactionReportLineImportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.DailyAccrualEntryDto",
+      "target": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals"
     },
     {
       "kind": "contract-reference",
@@ -55853,6 +55943,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
       "target": "contract:Meridian.Contracts.Domain.Models.QuoteSizeUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.QuoteSelection",
+      "target": "contract:Meridian.Contracts.Domain.Models.BboQuotePayload"
     },
     {
       "kind": "contract-reference",
@@ -71967,6 +72063,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageContractReviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageContractDifferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageHouseholdAccountDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto"
     },
@@ -80710,6 +80812,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyEvidenceCoverage"
     },
     {
@@ -80717,6 +80825,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyJournalReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "kind": "contract-reference",
@@ -81011,6 +81125,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionOrderDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyPositionAccountingEvidence",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyFaceChange"
     },
     {
       "kind": "contract-reference",
@@ -96151,6 +96271,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:security_master",
+      "target": "database:security_master.security_master_import_batches"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
       "target": "database:security_master.security_master_quality_reports"
     },
     {
@@ -103228,6 +103354,12 @@
       "label": "Meridian.Contracts.DirectLending.AccountingPeriodLockDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.AccrualPeriodTotals"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.DirectLending.ActivateLoanRequest",
       "kind": "contract-type",
@@ -104606,6 +104738,12 @@
       "id": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Domain.Models.QuoteSelection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.QuoteSelection"
     },
     {
       "classification": "enum",
@@ -118487,6 +118625,12 @@
     },
     {
       "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityBondCalculationSupport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityBondCalculationSupport"
+    },
+    {
+      "classification": "class",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCanonicalAssetHomes",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityCanonicalAssetHomes"
@@ -121220,6 +121364,18 @@
       "id": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokerageConnectionStatusDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageContractDifferenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageContractDifferenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageContractReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageContractReviewDto"
     },
     {
       "classification": "enum",
@@ -126929,6 +127085,12 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ReviewSecurityMasterRestatementRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReviewSecurityMasterRestatementRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest"
@@ -128351,6 +128513,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence"
@@ -128522,6 +128690,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyExecutionEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyExecutionEvidence"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyFaceChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyFaceChange"
     },
     {
       "classification": "dto",
@@ -129146,6 +129320,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategySavedComparisonMode"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "classification": "record",
@@ -141155,6 +141335,12 @@
       "id": "database:security_master.security_master_held_amendments.status",
       "kind": "database-object",
       "label": "security_master.security_master_held_amendments.status"
+    },
+    {
+      "id": "database:security_master.security_master_import_batches",
+      "kind": "database-table",
+      "label": "security_master.security_master_import_batches",
+      "schema": "security_master"
     },
     {
       "id": "database:security_master.security_master_quality_reports",

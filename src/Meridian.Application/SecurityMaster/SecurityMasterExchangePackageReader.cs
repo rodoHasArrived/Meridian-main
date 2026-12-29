@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Core.Serialization;
 
 namespace Meridian.Application.SecurityMaster;
 
@@ -156,29 +155,6 @@ public static class SecurityMasterExchangePackageReader
         {
             return Refuse($"The package is not valid JSON for schema version {SecurityMasterExchangeSchema.CurrentVersion}: {ex.Message}");
         }
-    }
-
-    /// <summary>
-    /// The create requests in a JSON import file: a verified package's securities, or the legacy bare
-    /// array. Returns false with the refusal reasons when a package does not verify.
-    /// </summary>
-    internal static bool TryReadImportRequests(
-        string content,
-        out List<CreateSecurityRequest> requests,
-        out IReadOnlyList<string> errors)
-    {
-        if (IsPackageDocument(content))
-        {
-            var read = Read(content);
-            requests = read.Package?.Securities.ToList() ?? [];
-            errors = read.Errors;
-            return read.IsValid;
-        }
-
-        requests = JsonSerializer.Deserialize(content, SecurityMasterJsonContext.Default.ListCreateSecurityRequest)
-            ?? throw new JsonException("A Security Master JSON import must contain an array or exchange package.");
-        errors = [];
-        return true;
     }
 
     /// <summary>Serializes a package with the contract's own JSON metadata.</summary>

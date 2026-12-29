@@ -28,6 +28,164 @@ public sealed class IdentifierChangeGovernanceTests
     private const string Reviewer = "ops.reviewer";
 
     [Fact]
+    public async Task LifecycleProposalRequiresIndependentReviewAndDirectRetirementIsBlocked()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var request = new SecurityLifecycleProposal(TheSecurityId, harness.CurrentVersion, "Retire", "Delisted", Actor: Proposer);
+        var staged = await harness.Workbench.ProposeLifecycleAsync(request);
+        var submit = () => harness.SubmitAsync(staged.RevisionId, "other", Proposer);
+        await submit.Should().ThrowAsync<ArgumentException>().WithMessage("*independent*");
+        var retire = () => harness.Canonical.Service.DeactivateAsync(
+            new(TheSecurityId, harness.CurrentVersion, DateTimeOffset.UtcNow, "direct", Proposer, null, "Delisted"));
+        await retire.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*Independent review*");
+        harness.Current.Status.Should().Be(SecurityStatusDto.Active);
+    }
+
+    [Theory]
+    [InlineData(SecurityIdentifierKind.Isin, "US0378331004", "US0378331005")]
+    [InlineData(SecurityIdentifierKind.Cusip, "037833101", "037833100")]
+    public void ReplacementRequiresAValidCheckDigitButCanRepairAnInvalidCurrentValue(
+        SecurityIdentifierKind kind, string invalid, string valid)
+    {
+        SecurityMasterIdentifierChange.Validate(kind, valid, invalid, null, "filing", null, "correction")
+            .Should().Contain("check digit");
+        SecurityMasterIdentifierChange.Validate(kind, invalid, valid, null, "filing", null, "correction")
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public async Task IdentifierChangeCannotTransferAmbiguityToAnExistingOrFutureTicker()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var renamedAt = harness.Current.EffectiveFrom.AddMinutes(5);
+        var command = AbcToXyz(harness.CurrentVersion, renamedAt);
+        var proposed = await harness.Workbench.ProposeIdentifierChangeAsync(command);
+        await harness.SubmitAsync(proposed.RevisionId, submitter: Proposer, reviewer: Reviewer);
+        await harness.ApproveAsync(proposed.RevisionId, approver: Reviewer);
+
+        harness.ReserveReplacement(renamedAt);
+        await FluentActions.Invoking(() => harness.PublishAsync(proposed.RevisionId))
+            .Should().ThrowAsync<SecurityMasterPublishFailedException>();
+        harness.Current.Identifiers.Should().ContainSingle(id => id.Value == "ABC" && id.ValidTo == null);
+        await FluentActions.Invoking(() => harness.Workbench.ProposeIdentifierChangeAsync(command))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*already claims*");
+
+        harness.BindDecision(Reviewer);
+        var withdrawal = new DiscardSecurityMasterRevisionRequest(TheSecurityId, proposed.RevisionId, Reviewer, "Exchange re-used XYZ");
+        await FluentActions.Invoking(() => harness.Workbench.DiscardRevisionAsync(withdrawal with { Actor = Proposer }))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        (await harness.Workbench.DiscardRevisionAsync(withdrawal)).State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
+        (await harness.Revisions.GetAsync(proposed.RevisionId))!.IdentifierWithdrawalReason.Should().Be(withdrawal.Reason);
+        await FluentActions.Invoking(() => harness.PublishAsync(proposed.RevisionId))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+    }
+
+    [Fact]
+    public async Task AnInactiveSourceCannotStageOrApproveARename()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var command = AbcToXyz(harness.CurrentVersion, harness.Current.EffectiveFrom.AddMinutes(5));
+        var draft = await harness.Workbench.ProposeIdentifierChangeAsync(command);
+        await harness.SubmitAsync(draft.RevisionId, Proposer, Reviewer);
+        harness.RetireProjection();
+        await FluentActions.Invoking(() => harness.ApproveAsync(draft.RevisionId, Reviewer))
+            .Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Invoking(() => harness.Workbench.ProposeIdentifierChangeAsync(command))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*active security*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedGateDecisionCanOnlyBeWithdrawnByItsReviewerWhenBlocked(bool retired)
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var renamedAt = harness.Current.EffectiveFrom.AddMinutes(5);
+        var draft = await harness.Workbench.ProposeIdentifierChangeAsync(AbcToXyz(harness.CurrentVersion, renamedAt));
+        await harness.SubmitAsync(draft.RevisionId, Proposer, Reviewer);
+        // Approval committed in the workflow, but the revision store still has Submitted.
+        harness.BindDecision(Reviewer);
+        var withdrawal = new DiscardSecurityMasterRevisionRequest(TheSecurityId, draft.RevisionId, Reviewer,
+            retired ? "Source retired" : "Replacement now claimed");
+        await FluentActions.Invoking(() => harness.Workbench.DiscardRevisionAsync(withdrawal))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        if (retired)
+            harness.RetireProjection();
+        else
+            harness.ReserveReplacement(renamedAt);
+        foreach (var invalid in new[] { withdrawal with { Actor = "other" }, withdrawal with { Reason = " " } })
+            await FluentActions.Invoking(() => harness.Workbench.DiscardRevisionAsync(invalid))
+                .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        (await harness.Revisions.GetAsync(draft.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
+
+        await harness.Workbench.DiscardRevisionAsync(withdrawal);
+        var decision = await harness.Revisions.GetAsync(draft.RevisionId);
+        decision!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
+        decision.Actor.Should().Be(Reviewer);
+        decision.IdentifierWithdrawalReason.Should().Be(withdrawal.Reason);
+        await FluentActions.Invoking(() => harness.PublishAsync(draft.RevisionId))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+    }
+
+    [Fact]
+    public async Task WithdrawalUsesBoundWorkflowReviewerAfterALegacyHalfApprovalRetry()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var command = AbcToXyz(harness.CurrentVersion, harness.Current.EffectiveFrom.AddMinutes(5));
+        var draft = await harness.Workbench.ProposeIdentifierChangeAsync(command);
+        await harness.SubmitAsync(draft.RevisionId, Proposer, Reviewer);
+        await harness.Revisions.TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Submitted,
+            SecurityMasterRevisionStateDto.Approved, "retry.operator");
+        harness.BindDecision(Reviewer);
+        harness.RetireProjection();
+        var withdrawal = new DiscardSecurityMasterRevisionRequest(TheSecurityId, draft.RevisionId, "retry.operator", "Retired");
+        await FluentActions.Invoking(() => harness.Workbench.DiscardRevisionAsync(withdrawal))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        await harness.Workbench.DiscardRevisionAsync(withdrawal with { Actor = Reviewer });
+        var decision = await harness.Revisions.GetAsync(draft.RevisionId);
+        decision!.Actor.Should().Be(Reviewer);
+        decision.IdentifierWithdrawalReason.Should().Be("Retired");
+    }
+
+    [Fact]
+    public async Task ClaimArrivingBeforeApprovalLeavesTheAssignmentSubmittedAndReviewable()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var renamedAt = harness.Current.EffectiveFrom.AddMinutes(5);
+        var draft = await harness.Workbench.ProposeIdentifierChangeAsync(AbcToXyz(harness.CurrentVersion, renamedAt));
+        await harness.SubmitAsync(draft.RevisionId, Proposer, Reviewer);
+        harness.ReserveReplacement(renamedAt);
+        await FluentActions.Invoking(() => harness.ApproveAsync(draft.RevisionId, Reviewer))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*already claims*");
+        (await harness.Revisions.GetAsync(draft.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
+    }
+
+    [Fact]
+    public async Task CannotWithdrawAnIdentifierChangeAlreadyAppliedByTheFirstPublicationAttempt()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var renamedAt = harness.Current.EffectiveFrom.AddMinutes(5);
+        var draft = await harness.Workbench.ProposeIdentifierChangeAsync(AbcToXyz(harness.CurrentVersion, renamedAt));
+        await harness.SubmitAsync(draft.RevisionId, Proposer, Reviewer);
+        await harness.ApproveAsync(draft.RevisionId, Reviewer);
+        await harness.ChangeHandler.HandleAsync(PublishedEvent(draft.RevisionId));
+        harness.ReserveReplacement(renamedAt);
+        harness.BindDecision(Reviewer);
+        await FluentActions.Invoking(() => harness.Workbench.DiscardRevisionAsync(
+            new(TheSecurityId, draft.RevisionId, Reviewer, "Late conflict")))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        await harness.PublishAsync(draft.RevisionId);
+        harness.Current.Identifiers.Should().ContainSingle(i => i.Value == "XYZ");
+    }
+
+    [Fact]
     public async Task ApprovedIdentifierChange_RotatesThePrimaryTicker_AndKeepsTheSecurityId()
     {
         var harness = new Harness();
@@ -381,7 +539,7 @@ public sealed class IdentifierChangeGovernanceTests
     private sealed class Harness
     {
         private readonly ISecurityMasterStore _store = Substitute.For<ISecurityMasterStore>();
-        private readonly IOperationsContinuityWorkflowService _workflow = Substitute.For<IOperationsContinuityWorkflowService>();
+        private readonly IOperationsContinuityWorkflowService _workflow = SecurityMasterTestReviewGate.Create();
         private readonly Guid _workflowId = Guid.NewGuid();
 
         public Harness()
@@ -477,6 +635,28 @@ public sealed class IdentifierChangeGovernanceTests
         public SecurityProjectionRecord Current => Canonical.Upserted.Last(p => p.SecurityId == TheSecurityId);
 
         public long CurrentVersion => Current.Version;
+
+        public void RetireProjection() => _store.GetProjectionAsync(TheSecurityId, Arg.Any<CancellationToken>())
+            .Returns(Current with { Status = SecurityStatusDto.Inactive });
+
+        public void BindDecision(string reviewer)
+        {
+            var now = DateTimeOffset.UtcNow;
+            _workflow.GetAsync(_workflowId, Arg.Any<CancellationToken>()).Returns(new OperationsContinuityWorkflowDto(
+                _workflowId, Guid.NewGuid(), "2026-12", null, "custodian", now, now, 2,
+                OperationsWorkflowStatusDto.ApprovalPending, OperationsBrokerIntakeStateDto.Complete,
+                OperationsSecurityMasterStateDto.Complete, OperationsLedgerPostingStateDto.Complete,
+                OperationsReconciliationStateDto.Complete, OperationsApprovalStateDto.Approved, [], [], [], null,
+                [new OperationsApprovalDto("decision", OperationsApprovalStateDto.Approved, Proposer,
+                    reviewer, "Exchange confirms", now, now, [])],
+                new OperationsReportPackReadinessDto(true, "rp", null, []), [], [], [], []));
+        }
+
+        public void ReserveReplacement(DateTimeOffset from)
+        {
+            _store.FindTickerOwnersAsync("XYZ", from, DateTimeOffset.MaxValue, Arg.Any<CancellationToken>())
+                .Returns((IReadOnlyList<SecurityIdentityClaim>)[new(Guid.NewGuid(), true)]);
+        }
 
         public List<SecurityMasterEventEnvelope> Appended => Canonical.Appended;
 

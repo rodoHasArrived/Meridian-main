@@ -149,6 +149,10 @@ public sealed class AssetOperationsReadService : IAssetOperationsQueryService
             return await _obligationProjectionService.ProjectFromSecurityMasterAsync(security, context, projection, ct).ConfigureAwait(false);
         }
 
+        // The legacy reference path only projects a single fixed rate or a zero coupon.
+        if (SecurityBondCalculationSupport.LegacyObligationBlocker(security) is not null)
+            return await _obligationProjectionService.ProjectFromSecurityMasterAsync(security, context, ct: ct).ConfigureAwait(false);
+
         var bond = _bondReferenceService is null
             ? null
             : await _bondReferenceService.GetReferenceAsync(security.SecurityId, ct).ConfigureAwait(false);

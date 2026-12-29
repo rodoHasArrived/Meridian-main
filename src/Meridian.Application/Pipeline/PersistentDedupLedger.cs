@@ -767,16 +767,8 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
     private static string CreateQuoteKey(string prefix, Contracts.Domain.Models.BboQuotePayload quote)
     {
-        if (quote.Origin is { } origin)
-        {
-            var indicators = origin.Indicators is { } codes ? string.Join(',', codes) : null;
-            // Keep the v3 bytes unchanged for retained stock observations.
-            var extension = origin.ExactBidSize.HasValue || origin.ExactAskSize.HasValue || origin.ConditionCode is not null
-                ? FormattableString.Invariant($"|quantity:{origin.ExactBidSize:G29}:{origin.ExactAskSize:G29}|condition:{origin.ConditionCode?.Length}:{origin.ConditionCode}")
-                : null;
-            return prefix + "native:" + Sha256Digest.ComputeUtf8(FormattableString.Invariant(
-                $"v3|{origin.Feed}|{quote.Timestamp.UtcTicks}|{(quote.IsProviderSequence ? quote.SequenceNumber : 0)}|{quote.BidPrice:G29}|{quote.BidSize}|{quote.AskPrice:G29}|{quote.AskSize}|{origin.BidExchange?.Id}|{origin.AskExchange?.Id}|{origin.ParticipantTime?.UtcTicks}|{origin.Condition}|{indicators}|{origin.Tape}|{origin.SizeUnit}|{origin.BidExchangeCode?.Length}:{origin.BidExchangeCode}|{origin.AskExchangeCode?.Length}:{origin.AskExchangeCode}{extension}"));
-        }
+        if (quote.NativeIdentity() is { } identity)
+            return prefix + "native:" + identity;
         Span<byte> hashBuf = stackalloc byte[32];
         HashQuoteIdentityCore(quote, hashBuf);
         return CreateHashedKey(prefix, hashBuf[..16]);

@@ -141,7 +141,8 @@ public sealed class BondCouponGovernedEditPostgresTests(SecurityMasterDatabaseFi
         private readonly SecurityMasterAggregateRebuilder _rebuilder;
         private readonly SecurityMasterService _canonical;
         private readonly SecurityMasterWorkbenchCommandService _workbench;
-        private readonly Guid _workflowId = Guid.NewGuid();
+        private readonly Guid _closeId = Guid.NewGuid();
+        private readonly IOperationsContinuityWorkflowService _workflow = Substitute.For<IOperationsContinuityWorkflowService>();
         private int _bonds;
 
         public Desk(SecurityMasterOptions options)
@@ -154,11 +155,6 @@ public sealed class BondCouponGovernedEditPostgresTests(SecurityMasterDatabaseFi
             _canonical = new(_events, snapshots, _store, _rebuilder, options, NullLogger<SecurityMasterService>.Instance,
                 canonicalWriteScope: new PostgresSecurityMasterCanonicalWriteScope(options), revisionStore: _revisions);
 
-            var workflow = Substitute.For<IOperationsContinuityWorkflowService>();
-            workflow.SubmitForApprovalAsync(_workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
-                .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
-            workflow.ApproveWorkflowAsync(_workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
-                .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 2));
             var restatement = Substitute.For<IPeriodAwareRestatementResolver>();
             restatement.ResolveAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
                 .Returns(new SecurityMasterRestatementDecision(false, []));
@@ -171,7 +167,7 @@ public sealed class BondCouponGovernedEditPostgresTests(SecurityMasterDatabaseFi
                     Usage: null!, TrustPosture: null!, RetrievedAtUtc: DateTimeOffset.UtcNow));
             _workbench = new(_events, new PostgresOperatorOverridesStore(options),
                 Substitute.For<ISecurityMasterConflictAuthorityPolicy>(), Substitute.For<ISecurityMasterConflictService>(),
-                passports, workflow, _revisions, restatement, Substitute.For<IAffectedLedgerBookResolver>(),
+                passports, _workflow, _revisions, restatement, Substitute.For<IAffectedLedgerBookResolver>(),
                 [new ApprovedFieldEditCanonicalMergeHandler(_revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, _store, _canonical)],
                 NullLogger<SecurityMasterWorkbenchCommandService>.Instance, projectionStore: _store);
         }
@@ -224,9 +220,18 @@ public sealed class BondCouponGovernedEditPostgresTests(SecurityMasterDatabaseFi
         public async Task<SecurityMasterCanonicalMergeOutcomeDto> PublishAsync(Guid id, string path, string value)
         {
             var revision = await StageAsync(id, path, value);
-            await _workbench.SubmitForApprovalAsync(new(id, revision, Maker, "Review the coupon", WorkflowId: _workflowId,
+            // The close supplies scope. The coupon review has its own workflow for this revision.
+            _workflow.StartDraftReviewAsync(_closeId, 0, revision, Maker, Arg.Any<CancellationToken>())
+                .Returns(new SecurityMasterDraftReviewBinding(revision, 0));
+            _workflow.VerifyDraftReviewAsync(revision, revision, Arg.Any<CancellationToken>()).Returns(true);
+            _workflow.SubmitForApprovalAsync(revision, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
+            _workflow.ApproveWorkflowAsync(revision, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 2));
+            var submitted = await _workbench.SubmitForApprovalAsync(new(id, revision, Maker, "Review the coupon", WorkflowId: _closeId,
                 ExpectedWorkflowVersion: 0, Reviewer: Reviewer));
-            await _workbench.ApproveRevisionAsync(new(id, revision, _workflowId, 1, Reviewer, Reviewer, "Matches the offering document", "rp-sm"));
+            submitted.WorkflowId.Should().Be(revision);
+            await _workbench.ApproveRevisionAsync(new(id, revision, revision, 1, Reviewer, Reviewer, "Matches the offering document", "rp-sm"));
             return (await _workbench.PublishRevisionAsync(new(id, revision, "synthetic.publisher", Reviewer))).CanonicalMerge!;
         }
 

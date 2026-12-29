@@ -109,6 +109,7 @@ public sealed class SecurityMasterCreationRun
 {
     private readonly IServiceScopeFactory? _scopes;
     private readonly ISecurityMasterRevisionStore? _revisions;
+    private readonly OpenCreationChecks _checks = new();
     private Dictionary<(SecurityIdentifierKind Kind, string Value, string Scope), List<ProposedDraft>>? _open;
     private Dictionary<(SecurityIdentifierKind Kind, string Value, string Scope), List<ProposedDraft>>? _rejected;
 
@@ -169,9 +170,10 @@ public sealed class SecurityMasterCreationRun
 
         try
         {
-            var staged = await workbench.ProposeSecurityCreationAsync(
-                new ProposeSecurityCreationRequest(request, proposal.EvidenceReference, proposal.Justification, proposal.Actor), ct)
-                .ConfigureAwait(false);
+            var draft = new ProposeSecurityCreationRequest(request, proposal.EvidenceReference, proposal.Justification, proposal.Actor);
+            var staged = workbench is SecurityMasterWorkbenchCommandService service
+                ? await service.ProposeCreationCoreAsync(draft, null, ct, _checks).ConfigureAwait(false)
+                : await workbench.ProposeSecurityCreationAsync(draft, ct).ConfigureAwait(false);
             Remember(staged.RevisionId, request with { SecurityId = staged.SecurityId });
             return new(SecurityMasterCreationOutcome.DraftStaged,
                 $"Draft {staged.RevisionId:D} was staged for approval. The security does not exist until a second person approves it and it is published.")
@@ -206,6 +208,8 @@ public sealed class SecurityMasterCreationRun
             .ToArray();
         if (matches.Length == 0)
             return null;
+        if (matches.Any(static draft => draft.Scoped))
+            return new(SecurityMasterCreationOutcome.Refused, "An identifier matches a pending listing. Review existing claims first.");
         if (matches.Length > 1)
         {
             return new(SecurityMasterCreationOutcome.Refused,
@@ -240,6 +244,8 @@ public sealed class SecurityMasterCreationRun
         var match = Keys(request)
             .SelectMany(key => _rejected.TryGetValue(key, out var drafts) ? drafts : [])
             .FirstOrDefault(draft => SecurityMasterSecurityCreation.ProposesTheSame(draft.Security, request));
+        if (match is { Scoped: true })
+            return new(SecurityMasterCreationOutcome.Refused, "An earlier listing needs individual review.");
         return match is null
             ? null
             : new(SecurityMasterCreationOutcome.DraftRejected,
@@ -257,7 +263,8 @@ public sealed class SecurityMasterCreationRun
         foreach (var revision in revisions.Where(SecurityMasterSecurityCreation.IsCreationRevision))
         {
             if (SecurityMasterSecurityCreation.TryRead(revision) is { } security)
-                Add(index, new(revision.RevisionId, security with { SecurityId = revision.SecurityId }));
+                Add(index, new(revision.RevisionId, security with { SecurityId = revision.SecurityId },
+                    revision.FundProfileId is not null || revision.ImportMember is not null));
         }
 
         return index;
@@ -283,5 +290,5 @@ public sealed class SecurityMasterCreationRun
     private static IEnumerable<(SecurityIdentifierKind Kind, string Value, string Scope)> Keys(CreateSecurityRequest request)
         => SecurityMasterSecurityCreation.IdentityKeys(request);
 
-    private sealed record ProposedDraft(Guid RevisionId, CreateSecurityRequest Security);
+    private sealed record ProposedDraft(Guid RevisionId, CreateSecurityRequest Security, bool Scoped = false);
 }

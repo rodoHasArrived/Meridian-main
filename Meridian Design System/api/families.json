@@ -1252,7 +1252,7 @@
       "layer": "analytics",
       "lifecycle": "supported",
       "supportedStates": [],
-      "productionStatus": "implemented",
+      "productionStatus": "unmapped",
       "contract": {
         "purpose": "Show open, high, low and close observations.",
         "capabilities": [
@@ -1261,10 +1261,8 @@
         ],
         "implementation": {
           "browser": {
-            "availability": "available",
-            "paths": [
-              "src/Meridian.Ui/dashboard/src/components/charts/CandleChart.tsx"
-            ]
+            "availability": "unmapped",
+            "paths": []
           },
           "wpf": {
             "availability": "unmapped",
@@ -1273,7 +1271,7 @@
         },
         "accessibility": "Provide a readout of the focused bar as text.",
         "financialSemantics": "Observations carry provider, session and adjustment basis from the caller.",
-        "limitations": "Browser adapter only."
+        "limitations": "Available in the design system package only."
       }
     },
     {
@@ -3191,7 +3189,7 @@
       "layer": "analytics",
       "lifecycle": "supported",
       "supportedStates": [],
-      "productionStatus": "implemented",
+      "productionStatus": "unmapped",
       "contract": {
         "purpose": "Show declines from prior peaks over time.",
         "capabilities": [
@@ -3199,10 +3197,8 @@
         ],
         "implementation": {
           "browser": {
-            "availability": "available",
-            "paths": [
-              "src/Meridian.Ui/dashboard/src/components/charts/DrawdownChart.tsx"
-            ]
+            "availability": "unmapped",
+            "paths": []
           },
           "wpf": {
             "availability": "unmapped",
@@ -3211,7 +3207,7 @@
         },
         "accessibility": "Name the chart and provide the maximum drawdown as text.",
         "financialSemantics": "State the peak-definition and period used by the caller.",
-        "limitations": "Browser adapter only."
+        "limitations": "Available in the design system package only."
       }
     },
     {

@@ -56,6 +56,33 @@ describe("TableWorkbench export as shown", () => {
     expect(await screen.findByText("Exported 2 rows as shown with totals (XLSX).")).toBeInTheDocument();
   });
 
+  it("prepares spreadsheet formats once per XLSX request using the current population", async () => {
+    const user = userEvent.setup();
+    const formats = vi.fn(() => ({ amount: "#,##0.0000" }));
+    const props = {
+      workbenchId: "precision", columns: shownColumns, getRowId: (row: Row) => row.id,
+      completePopulation: true, sourceDescription: "All postings", emptyText: "None", ariaLabel: "Records"
+    };
+    const { rerender } = render(<TableWorkbench {...props} rows={rows} getXlsxNumberFormats={formats} />);
+    await user.click(screen.getByRole("button", { name: "Export as shown · CSV" }));
+    expect(formats).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Export as shown · XLSX" }));
+    await waitFor(() => expect(xlsxToFile).toHaveBeenCalledTimes(1));
+    expect(formats).toHaveBeenCalledTimes(1);
+    const sheet = () => (writeXlsxFile.mock.calls.at(-1)![0] as Array<{ data: unknown[][] }>)[0]!;
+    expect(sheet().data[2]![1]).toMatchObject({ value: 2.5, format: "#,##0.0000" });
+
+    const next = vi.fn(() => ({ amount: "#,##0.00" }));
+    rerender(<TableWorkbench {...props} rows={rows.slice(0, 1)} getXlsxNumberFormats={next} />);
+    expect(next).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Export as shown · XLSX" }));
+    await waitFor(() => expect(xlsxToFile).toHaveBeenCalledTimes(2));
+    expect(formats).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(sheet().data).toHaveLength(2);
+    expect(sheet().data[1]![1]).toMatchObject({ value: 1, format: "#,##0.00" });
+  });
+
   it("is unavailable for a table the server pages", async () => {
     render(<TableWorkbench workbenchId="paged" columns={shownColumns} rows={rows} getRowId={row => row.id}
       onExportAll={vi.fn(async () => undefined)} sourceDescription="Server page" emptyText="None" ariaLabel="Records" />);

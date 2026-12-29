@@ -1,5 +1,8 @@
-import { formatCount as formatCountValue, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
+import { VALUE_STATE_LABELS } from "@/lib/format";
+import { formatMarketPrice, formatMarketSize, formatPriceSize, quoteSideSize } from "@/lib/quote-publication";
 import type { QuotesResponse } from "@/types/market-data";
+
+export { formatMarketPrice, formatMarketSize, formatPriceSize };
 
 export const LIVE_QUOTES_EMPTY_VALUE = VALUE_STATE_LABELS.unavailable;
 
@@ -22,43 +25,24 @@ export interface LiveQuotesBboPanelViewModel {
 
 type LiveBbo = NonNullable<QuotesResponse["quote"]>;
 
+function sideVenue(quote: LiveBbo, side: "bid" | "ask"): string | null {
+  const origin = quote.origin;
+  const exchange = side === "bid" ? origin?.bidExchange : origin?.askExchange;
+  const code = side === "bid" ? origin?.bidExchangeCode : origin?.askExchangeCode;
+  return exchange?.mic ?? code ?? (exchange ? `ID ${exchange.id}` : null);
+}
+
 export function quoteVenue(quote: LiveBbo): string | null {
   const origin = quote.origin;
   if (quote.bidPrice <= 0 && quote.askPrice <= 0) return null;
   if (!origin) return quote.venue;
-  const bid = quote.bidPrice > 0 ? origin.bidExchange?.mic ?? origin.bidExchangeCode : null;
-  const ask = quote.askPrice > 0 ? origin.askExchange?.mic ?? origin.askExchangeCode : null;
+  const bid = quote.bidPrice > 0 ? sideVenue(quote, "bid") : null;
+  const ask = quote.askPrice > 0 ? sideVenue(quote, "ask") : null;
   if (!bid && !ask) return quote.venue;
   if (bid === ask) return bid ?? null;
   if (!bid) return `Ask ${ask}`;
   if (!ask) return `Bid ${bid}`;
   return `${bid} / ${ask}`;
-}
-
-export function formatMarketPrice(value: number | null | undefined, fractionDigits = 4): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return LIVE_QUOTES_EMPTY_VALUE;
-  }
-  return formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: fractionDigits, fallback: LIVE_QUOTES_EMPTY_VALUE });
-}
-
-export function formatMarketSize(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return LIVE_QUOTES_EMPTY_VALUE;
-  }
-  return Number.isInteger(value) ? formatCountValue(value)
-    : formatNumber(value, { maximumFractionDigits: 6, fallback: LIVE_QUOTES_EMPTY_VALUE });
-}
-
-export function formatPriceSize(price: number | null | undefined, size: number | null | undefined): string {
-  if (!price || price <= 0) return LIVE_QUOTES_EMPTY_VALUE;
-  const priceLabel = formatMarketPrice(price);
-  const sizeLabel = formatMarketSize(size);
-  if (priceLabel === LIVE_QUOTES_EMPTY_VALUE || sizeLabel === LIVE_QUOTES_EMPTY_VALUE) {
-    return LIVE_QUOTES_EMPTY_VALUE;
-  }
-
-  return `${priceLabel} x ${sizeLabel}`;
 }
 
 export function buildBboPanels(symbol: string, quoteRow: QuotesResponse["quote"] | null): LiveQuotesBboPanelViewModel[] {
@@ -68,28 +52,35 @@ export function buildBboPanels(symbol: string, quoteRow: QuotesResponse["quote"]
 
   const origin = quoteRow.origin;
   const unit = origin?.sizeUnit;
-  const units = unit === 1 || unit === "RoundLots" ? "round lots" : unit === 2 || unit === "Shares" ? "shares" : "reported units";
-  const sizeLabel = (size: number, venue: string | null | undefined) =>
-    `${formatMarketSize(size)} ${units}${venue ? " · " + venue : ""}`;
+  const units = unit === 1 || unit === "RoundLots" ? "round lots"
+    : unit === 2 || unit === "Shares" ? "shares"
+    : unit === 3 || unit === "BaseAsset" ? symbol.split("/")[0] || "base units"
+    : unit === 4 || unit === "Contracts" ? "contracts" : "reported units";
+  const sizeLabel = (side: "bid" | "ask") => {
+    const size = quoteSideSize(quoteRow, side);
+    const venue = sideVenue(quoteRow, side);
+    const amount = size === null ? LIVE_QUOTES_EMPTY_VALUE : `${formatMarketSize(size)} ${units}`;
+    return venue ? `${amount} · ${venue}` : amount;
+  };
   return [
     {
       id: "bid",
       label: "Bid",
       price: quoteRow.bidPrice,
-      priceLabel: quoteRow.bidPrice > 0 ? formatMarketPrice(quoteRow.bidPrice) : "No bid",
-      sizeLabel: quoteRow.bidPrice > 0 ? sizeLabel(quoteRow.bidSize, origin?.bidExchange?.mic ?? origin?.bidExchangeCode) : LIVE_QUOTES_EMPTY_VALUE,
+      priceLabel: quoteRow.bidPrice > 0 ? formatMarketPrice(quoteRow.bidPrice, quoteRow.symbol) : "No bid",
+      sizeLabel: quoteRow.bidPrice > 0 ? sizeLabel("bid") : LIVE_QUOTES_EMPTY_VALUE,
       seedSide: "Sell",
-      seedLabel: `Sell ${symbol} at bid ${formatMarketPrice(quoteRow.bidPrice)}`,
+      seedLabel: `Sell ${symbol} at bid ${formatMarketPrice(quoteRow.bidPrice, quoteRow.symbol)}`,
       tone: "positive"
     },
     {
       id: "ask",
       label: "Ask",
       price: quoteRow.askPrice,
-      priceLabel: quoteRow.askPrice > 0 ? formatMarketPrice(quoteRow.askPrice) : "No ask",
-      sizeLabel: quoteRow.askPrice > 0 ? sizeLabel(quoteRow.askSize, origin?.askExchange?.mic ?? origin?.askExchangeCode) : LIVE_QUOTES_EMPTY_VALUE,
+      priceLabel: quoteRow.askPrice > 0 ? formatMarketPrice(quoteRow.askPrice, quoteRow.symbol) : "No ask",
+      sizeLabel: quoteRow.askPrice > 0 ? sizeLabel("ask") : LIVE_QUOTES_EMPTY_VALUE,
       seedSide: "Buy",
-      seedLabel: `Buy ${symbol} at ask ${formatMarketPrice(quoteRow.askPrice)}`,
+      seedLabel: `Buy ${symbol} at ask ${formatMarketPrice(quoteRow.askPrice, quoteRow.symbol)}`,
       tone: "negative"
     }
   ];
@@ -102,8 +93,8 @@ export function buildQuoteMetrics(quoteRow: QuotesResponse["quote"] | null): Liv
 
   const twoSided = quoteRow.bidPrice > 0 && quoteRow.askPrice > 0;
   return [
-    { id: "mid", label: "Mid", value: formatMarketPrice(twoSided ? quoteRow.midPrice : null) },
-    { id: "spread", label: "Spread", value: formatMarketPrice(twoSided ? quoteRow.spread : null) },
+    { id: "mid", label: "Mid", value: formatMarketPrice(twoSided ? quoteRow.midPrice : null, quoteRow.symbol) },
+    { id: "spread", label: "Spread", value: formatMarketPrice(twoSided ? quoteRow.spread : null, quoteRow.symbol) },
     { id: "sequence", label: "Sequence", value: formatMarketSize(quoteRow.sequenceNumber) },
     { id: "stream", label: "Stream", value: quoteRow.streamId ?? LIVE_QUOTES_EMPTY_VALUE }
   ];

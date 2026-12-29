@@ -363,6 +363,13 @@ export function securityMasterCorporateActionCaseConflictEndpoint(
     .replace("{conflictId:guid}", encodeURIComponent(conflictId));
 }
 
+export function securityMasterCorporateActionSourceProposalRejectEndpoint(proposalId: string): string {
+  return UI_API_ROUTES.SecurityMasterCorporateActionSourceProposalReject.replace(
+    "{proposalId:guid}",
+    encodeURIComponent(proposalId)
+  );
+}
+
 export function securityMasterCorporateActionSourceProposalAcceptEndpoint(proposalId: string): string {
   return UI_API_ROUTES.SecurityMasterCorporateActionSourceProposalAccept.replace(
     "{proposalId:guid}",
@@ -2064,4 +2071,12 @@ export function portfolioImportRunEndpoint(runId: string): string {
 
 export function workstationRunPortfolioDrillInEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.RunsPortfolioDrillIn, "runId", runId);
+}
+
+export function securityLifecycleEndpoint(securityId: string): string {
+  return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchLifecycle, "securityId", securityId);
+}
+
+export function securityIdentifierChangeEndpoint(securityId: string): string {
+  return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchIdentifierChange, "securityId", securityId);
 }

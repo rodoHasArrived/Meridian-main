@@ -123,6 +123,20 @@ Neither job is a required check. Administrators may add `package-integrity` as a
 check for design-system paths after human governance review, and `release-governance` once
 it has stayed green on `main`. Rollback is deleting the workflow file.
 
+### Complete CodeQL comparisons
+
+The daily baseline includes both `/language:csharp` and `/language:javascript-typescript`.
+For a pull request that can affect shipped code, `build/scripts/ci/detect-codeql-languages.py`
+requests both reports even when only one language changed. The two jobs can skip together for
+recognized documentation and the excluded `tests/` tree. Unknown paths and empty diffs run both.
+
+Wait for both **Perform CodeQL analysis** steps and GitHub's **CodeQL** comparison to complete
+on the final commit before merging a code change. A green matrix job can have skipped its
+upload. A neutral comparison with a missing configuration is incomplete. Check which report
+was processed and the head SHA. If the pull request is already closed, a manual CodeQL run on
+the same commit can supply both reports for comparison with the scheduled baseline. Preserve
+the links to that run and the original result separately.
+
 ## Local verification execution
 
 The local aggregate `scripts/ci.sh` schedules .NET and browser verification with at most two
@@ -1785,6 +1799,8 @@ merges (three gitleaks passes folded into one SARIF file; cicd-optimization-005)
 evidence is mandatory; unsupported events and empty webhook arrays cannot produce a false pass.
 
 ## Runner-queue findings and docs-only CodeQL skip (2026-11-25)
+
+[Complete CodeQL comparisons](#complete-codeql-comparisons) supersede the per-language skip described below.
 
 **Evidence.** The 60 most recent completed Meridian CI runs at the time of review were 52
 cancelled, 6 successful and 2 failed. The "has job failures" percentage in the Actions usage

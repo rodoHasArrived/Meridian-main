@@ -4620,39 +4620,26 @@ describe("AccountingScreen", () => {
 
   it("selects Security Master results and adds source evidence on the manual journal entry workbench", async () => {
     const user = userEvent.setup();
-    let retainedVersion = manualJournalDraft.version;
-    let versionAtAttachment = retainedVersion;
-    // Security selection starts the real autosave timer. Its mock must retain the draft even
-    // when slower CI interactions allow that save to finish before evidence is attached.
+    let retained: ManualJournalEntryDraft = {
+      ...manualJournalDraft,
+      lines: manualJournalDraft.lines.map((line) => line.lineId === "line-debit" ? { ...line, securityId: null, securityDisplayName: null } : line),
+      evidenceLinks: [],
+      evidenceAttachments: []
+    };
     await vi.mocked(api.saveManualJournalEntryDraft).withImplementation(async ({ draft }) => {
-      const saved = { ...draft, version: draft.version + 1 };
-      retainedVersion = saved.version;
-      return saved;
+      retained = { ...draft, version: draft.version + 1 };
+      return retained;
     }, async () => {
-      vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce({
-        ...manualJournalWorkbench,
-        drafts: [{
-          ...manualJournalDraft,
-          lines: manualJournalDraft.lines.map((line) => line.lineId === "line-debit" ? { ...line, securityId: null, securityDisplayName: null } : line),
-          evidenceLinks: [],
-          evidenceAttachments: []
-        }]
-      });
-      vi.mocked(api.attachManualJournalEntryEvidence).mockImplementationOnce((request) => {
-        versionAtAttachment = retainedVersion;
-        const attached = {
-          ...manualJournalDraft,
+      vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce({ ...manualJournalWorkbench, drafts: [retained] });
+      vi.mocked(api.attachManualJournalEntryEvidence).mockImplementationOnce(async (request) => {
+        if (request.version !== retained.version) throw new Error("Stale journal version");
+        retained = {
+          ...retained,
           version: request.version + 1,
-          lines: manualJournalDraft.lines.map((line) => line.lineId === "line-debit" ? {
-            ...line,
-            securityId: "22222222-2222-2222-2222-222222222222",
-            securityDisplayName: "Apple Inc."
-          } : line),
           evidenceLinks: request.evidenceLinks ?? [],
           evidenceAttachments: [request.attachment]
         };
-        retainedVersion = attached.version;
-        return Promise.resolve(attached);
+        return retained;
       });
       vi.mocked(api.validateManualJournalEntryDraft).mockImplementationOnce((request) => Promise.resolve(request.draft));
 
@@ -4674,7 +4661,7 @@ describe("AccountingScreen", () => {
       expect(api.attachManualJournalEntryEvidence).toHaveBeenCalledWith(expect.objectContaining({
         journalEntryId: "manual-je-1",
         fundProfileId: "fund-alpha",
-        version: versionAtAttachment,
+        version: manualJournalDraft.version + 1,
         evidenceLinks: ["/api/workstation/evidence/subjects/accounting-record/trade-blotter"],
         attachment: expect.objectContaining({
           displayName: "Trade blotter",

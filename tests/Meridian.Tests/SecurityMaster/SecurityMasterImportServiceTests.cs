@@ -96,8 +96,15 @@ public sealed class SecurityMasterImportServiceTests
         await paused.Task.WaitAsync(ct);
         try
         {
+            // The repair must leave the original ISIN unambiguous across all owners.
+            // Meanwhile, three claims on a separate ISIN open three unrelated pairs.
+            const string concurrentIsin = "US0231351067";
+            var retired = Guid.Parse(original.ValueB);
+            persisted[retired] = persisted[retired] with { Status = SecurityStatusDto.Inactive, EffectiveTo = DateTimeOffset.UtcNow };
             await Task.WhenAll(
-                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "CCC", unrelatedIsin, "other"), ct),
+                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "CCC", concurrentIsin, "other"), ct),
+                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "DDD", concurrentIsin, "other"), ct),
+                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "EEE", concurrentIsin, "other"), ct),
                 conflictService.ResolveAsync(new ResolveConflictRequest(original.ConflictId, "AcceptA", "other"), ct));
         }
         finally
@@ -108,8 +115,8 @@ public sealed class SecurityMasterImportServiceTests
         var result = await import;
         await store.Received(3).LoadAllAsync(Arg.Any<CancellationToken>()); // Initial snapshot and both refreshes.
         var after = await conflictService.GetOpenConflictsAsync(ct);
-        // Two unrelated opens and one resolution bias the old global delta by +1.
-        (after.Count - before.Count).Should().Be(expectedCount + 1);
+        // Three unrelated opens and one repair bias the old global delta by +2.
+        (after.Count - before.Count).Should().Be(expectedCount + 2);
         var expected = after.Where(c => c.ValueA == secondSecurityId.ToString() || c.ValueB == secondSecurityId.ToString())
             .Select(c => c.ConflictId).ToArray();
         expected.Should().HaveCount(expectedCount);

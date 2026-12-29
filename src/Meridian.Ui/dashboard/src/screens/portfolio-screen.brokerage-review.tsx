@@ -3,7 +3,7 @@ import { DetailFields } from "@/components/meridian/detail-pane";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useRequestLifecycle } from "@/hooks/use-request-lifecycle";
-import { discoverBrokerAccess, explainBrokerageValueChange, reviewBrokerageAccount, type BrokerageDiscovery } from "@/lib/api/brokerage-review.api";
+import { discoverBrokerAccess, explainBrokerageValueChange, reviewBrokerageAccount, reviewBrokerageContracts, type BrokerageDiscovery } from "@/lib/api/brokerage-review.api";
 import { brokerageAmount } from "@/lib/brokerage-household-totals";
 import { formatTimestamp, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { BrokerAccountReport } from "@/components/meridian/broker-account-report";
@@ -149,6 +149,30 @@ function AccountReviewPeriod({ account }: { account: BrokerageHouseholdAccount }
   const reversed = !!from && !!to && from > to;
   return (
     <>
+      <Review action="Check contract multipliers" summary="Compare reported market values with option and futures terms."
+        load={signal => reviewBrokerageContracts(account, signal)}>
+        {review => (
+          <div className="space-y-2">
+            <p role="status">
+              {formatTimestamp(review.retrievedAt)} · {review.positionsScanned} positions scanned · {review.contractsCompared} contracts compared · {review.contractsSkipped} skipped
+            </p>
+            {review.differences.length ? (
+              <p className="text-warning">Check whether the broker reports full notional or variation margin before acting. Terms are unchanged.</p>
+            ) : <p>{review.contractsCompared ? "No differences in the contracts compared." : "No contracts had enough comparable evidence."}</p>}
+            {review.differences.map((row, index) => (
+              <DetailFields key={row.securityId + index} columns="auto" label={row.symbol + " · " + row.assetClass + " · version " + row.securityVersion} fields={[
+                { label: "Stored multiplier", value: row.storedMultiplier },
+                { label: "Implied multiplier", value: row.impliedMultiplier },
+                { label: "Contracts", value: row.quantity },
+                { label: "Mark", value: row.marketPrice + " " + row.currency },
+                { label: "Broker value", value: row.marketValue + " " + row.currency },
+                { label: "Security ID", value: row.securityId }
+              ]} />
+            ))}
+            <p className="text-muted-foreground">Implied multiplier equals broker value divided by quantity and mark. Comparison allows rounding of both the mark and the total to the currency’s minor unit. Missing terms, uncertain identities and unsupported marks are skipped.</p>
+          </div>
+        )}
+      </Review>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Cash flow and performance dates (UTC, inclusive)</legend>
         <div className="flex flex-wrap items-end gap-3">

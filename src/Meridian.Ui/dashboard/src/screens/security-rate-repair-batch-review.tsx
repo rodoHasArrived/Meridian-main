@@ -89,7 +89,7 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
       <Button size="sm" variant="ghost" onClick={() => setReceiptId(null)}>Close impact evidence</Button>
       <SecurityImpactPreview key={readAttempt} receiptId={receiptId} expectedAsOf={batch.effectiveFrom}
         expectedFundProfileId={batch.scope.fundProfileId} expectedSecurityId={selectedItem?.securityId}
-        expectedRevisionId={selectedItem?.revisionId ?? undefined} expectedCanonicalVersion={selectedItem?.baseVersion}
+        expectedRevisionId={selectedItem?.revisionId ?? undefined} expectedCanonicalVersion={selectedItem?.baseVersion} boundReceiptId={selectedItem?.impactReceiptId}
         onInspected={receipt => {
           if (!selectedItem || receipt.contentSha256 !== receiptId || receipt.securityId.toLowerCase() !== selectedItem.securityId.toLowerCase()
             || receipt.revisionId !== selectedItem.revisionId || receipt.canonicalVersion !== selectedItem.baseVersion) {

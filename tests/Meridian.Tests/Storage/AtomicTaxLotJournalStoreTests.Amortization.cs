@@ -911,6 +911,17 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         public AccountingBasisKindDto AccountingBasis { get; }
         public Guid? OrganizationId { get; }
         public SecurityProjectionRecord Security { get; private set; } = null!;
+
+        public async Task RetireSourceAsync()
+        {
+            await Securities.UpsertProjectionAsync(Security with
+            {
+                Version = Security.Version + 1,
+                Status = SecurityStatusDto.Inactive,
+                EffectiveTo = new DateTimeOffset(AmortAsOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
+            });
+            Security = (await Securities.GetProjectionAsync(Security.SecurityId))!;
+        }
         public Guid BookId { get; } = Guid.NewGuid();
         public Guid PositionId { get; } = Guid.NewGuid();
         public LedgerAccountingPeriod Period { get; private set; } = null!;

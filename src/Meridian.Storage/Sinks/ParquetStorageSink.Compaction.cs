@@ -141,9 +141,9 @@ public sealed partial class ParquetStorageSink
 
             if (parts.Count > 0 && !parts[0].Schema.Equals(part.Value.Schema))
             {
-                _log.Warning("Parquet part file {PartPath} does not match the schema of the other parts for {DayPath}; quarantining it", partPath, dayPath);
-                QuarantineExistingFile(partPath);
-                continue;
+                // Leave all readable parts discoverable until a compatible writer
+                // can merge them. The outer retry loop retains the entire group.
+                throw new InvalidDataException($"Parquet part '{partPath}' has a different schema from the other parts for '{dayPath}'.");
             }
 
             parts.Add((partPath, Path.GetFileName(partPath), part.Value.Schema, part.Value.Columns, part.Value.Sequences));

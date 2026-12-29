@@ -220,6 +220,88 @@ public sealed class ForwardCurveCashFlowTests
         await store.Received(1).GetLatestVersionAsOfAsync(sofr.CurveId, Arg.Any<DateOnly>(), null, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task EqualRatesWithQuarterlyAndSemiannualLegs_NetToZeroAcrossMidPeriodStep()
+    {
+        var (security, _) = SteppedSwap();
+        var result = await Project(security, new InMemorySecurityForwardCurveProvider());
+        result.BlockedReason.Should().BeNull();
+        result.Schedule.Should().HaveCount(4);
+        result.Schedule[0].InterestAmount.Should().Be(-1_000_000m);
+        result.Schedule.Take(2).Sum(row => row.InterestAmount).Should().Be(0m);
+    }
+
+    [Theory]
+    [InlineData("bond-cash-flow-context-v5", true)]
+    [InlineData("bond-cash-flow-context-v7", true)]
+    [InlineData("bond-cash-flow-context-v99", false)]
+    public async Task SteppedSwapReplay_UsesOnlyTheSchedulePolicyForTheRetainedVersion(string version, bool supported)
+    {
+        var (security, start) = SteppedSwap();
+        var asOf = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var store = Substitute.For<ISecurityCashFlowReceiptStore>();
+        var service = new SecurityMasterCashFlowService(Substitute.For<ISecurityMasterCashFlowStore>(),
+            [], Substitute.For<SecurityMasterQueryContract>(), NullLogger<SecurityMasterCashFlowService>.Instance,
+            receiptStore: store);
+        var current = await service.EvaluateProjectionAsync(security,
+            new(security.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet, asOf, false, null, null),
+            StructuredCashFlowScenario.Base, new(asOf));
+        current.ModelVersion.Should().Be("bond-cash-flow-context-v8");
+        var projection = current.Projection;
+        projection.BlockedReason.Should().BeNull();
+        projection.Schedule.Take(2).Sum(row => row.InterestAmount).Should().Be(0m);
+
+        // A pre-split receipt earned 4% on the entire 100m for six months. Its pay leg
+        // already used the lower balance in quarter two, leaving a 200k net receipt.
+        var legacy = current with
+        {
+            ModelVersion = version,
+            Projection = projection with
+            {
+                LegSchedules = projection.LegSchedules!.Select(leg => leg.LegId == "receive-fixed"
+                    ? leg with { Schedule = [leg.Schedule[0] with { InterestAmount = 2_000_000.000m }, .. leg.Schedule.Skip(1)] }
+                    : leg).ToArray(),
+                Schedule = [projection.Schedule[0], projection.Schedule[1] with { InterestAmount = 1_200_000.0000m },
+                    .. projection.Schedule.Skip(2)],
+                InputManifest = projection.InputManifest!.Select(input => input.Kind == "CalculationModel"
+                    ? input with { Key = version } : input).ToArray()
+            }
+        };
+        legacy = legacy with { ContentSha256 = SecurityMasterCashFlowService.ReceiptHash(legacy) };
+        store.GetAsync(legacy.ContentSha256, Arg.Any<CancellationToken>()).Returns(legacy);
+
+        var replay = (await service.ReplayProjectionAsync(legacy.ContentSha256))!;
+        if (supported)
+        {
+            replay.BlockedReason.Should().BeNull();
+            replay.Schedule.Take(2).Sum(row => row.InterestAmount).Should().Be(200_000m);
+        }
+        else
+        {
+            replay.BlockedReason.Should().Contain("unsupported model");
+            replay.Schedule.Should().BeEmpty();
+        }
+    }
+
+    private static (SecurityDetailDto Security, DateOnly Start) SteppedSwap()
+    {
+        static void Configure(Dictionary<string, object?> leg, DateOnly start)
+        {
+            leg["legType"] = "Floating";
+            leg.Remove("fixedRate");
+            leg["index"] = "SOFR";
+            leg["currentIndexRate"] = 0.04m;
+            leg["spreadBps"] = 0m;
+            leg["notional"] = 100_000_000m;
+            leg["notionalSchedule"] = new[] { new { effectiveDate = start.AddMonths(3), notional = 80_000_000m } };
+        }
+        var (security, start) = FloatingSwap(0.04m, configureFixed: Configure, configureFloating: Configure);
+        var terms = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(security.AssetSpecificTerms)!;
+        terms["assetClassTermsVersion"] = JsonSerializer.SerializeToElement(4);
+        terms["rateUnit"] = JsonSerializer.SerializeToElement("Fraction");
+        return (security with { AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) }, start);
+    }
+
     private static void ShouldBeBlockedOnTheUndeclaredFixedLeg(StructuredCashFlowProjectionDto projection)
     {
         projection.BlockedReason.Should().Be(UndeclaredFixedLegReason);

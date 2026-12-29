@@ -59,6 +59,7 @@ public sealed partial class PaperTradingGateway
         public bool Triggered { get; set; }
         public decimal Filled { get; private set; }
         private decimal _notional;
+        public decimal FilledPriceQuantity => _notional;
         private decimal _commission;
         private decimal _fees;
         private decimal _slippage;

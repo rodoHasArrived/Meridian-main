@@ -2,7 +2,7 @@
 
 # `security_master` schema
 
-- Relations: 152
+- Relations: 153
 - Functions/procedures: 22
 - Triggers: 52
 - Row-level security policies: 0
@@ -34,6 +34,7 @@ erDiagram
         timestamp_with_time_zone recorded_at
         numeric_24_8_ pik_interest_amount
         boolean pik_capitalization_deferred
+        jsonb period_totals
     }
     security_master_bond_accrual_convention_projection {
         uuid security_id PK,FK
@@ -867,6 +868,8 @@ erDiagram
         numeric_18_8_ prepayment_penalty_rate
         jsonb pik_capitalization_json
         jsonb rate_reset_schedule_json
+        integer projection_version
+        integer accrual_formula_version
     }
     security_master_money_market_fund_projection {
         uuid security_id PK
@@ -1552,6 +1555,13 @@ erDiagram
         text closed_by
         timestamp_with_time_zone closed_at
     }
+    security_master_security_master_import_batches {
+        uuid batch_id PK
+        text tenant_id
+        text company_id
+        timestamp_with_time_zone created_at
+        jsonb manifest
+    }
     security_master_security_master_quality_reports {
         bigint id PK
         timestamp_with_time_zone run_at
@@ -1591,6 +1601,9 @@ erDiagram
         text repair_evidence_sha256
         text reviewed_impact_receipt_id
         bigint reviewed_canonical_version
+        jsonb candidate_decision
+        jsonb import_member
+        text identifier_withdrawal_reason
     }
     security_master_security_master_terms_capability_floor {
         boolean singleton PK
@@ -2110,7 +2123,7 @@ erDiagram
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
 | `accounting_period_lock` | table | 10 | `ledger_basis`, `period_start_date`, `period_end_date` | 0 | 1 | - |
-| `accrual_entry_projection` | table | 10 | `accrual_entry_id` | 0 | 2 | - |
+| `accrual_entry_projection` | table | 11 | `accrual_entry_id` | 0 | 2 | - |
 | `bond_accrual_convention_projection` | table | 9 | `security_id` | 1 | 1 | - |
 | `bond_issuer_projection` | table | 8 | `security_id` | 1 | 2 | - |
 | `bond_lifecycle_projection` | table | 13 | `security_id` | 1 | 1 | - |
@@ -2171,7 +2184,7 @@ erDiagram
 | `loan_servicing_projection` | table | 20 | `loan_id` | 0 | 1 | - |
 | `loan_snapshot` | table | 5 | `loan_id`, `aggregate_version` | 0 | 2 | - |
 | `loan_state` | table | 6 | `loan_id` | 0 | 1 | - |
-| `loan_terms_version` | table | 30 | `loan_id`, `terms_version` | 0 | 2 | - |
+| `loan_terms_version` | table | 32 | `loan_id`, `terms_version` | 0 | 2 | - |
 | `money_market_fund_projection` | table | 9 | `security_id` | 0 | 3 | - |
 | `ndf_projection` | table | 13 | `security_id` | 0 | 3 | Relational projection of NonDeliverableForward asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `operations_workflow_audit` | table | 28 | `audit_id` | 0 | 5 | - |
@@ -2202,9 +2215,9 @@ erDiagram
 | `reconciliation_run` | table | 7 | `reconciliation_run_id` | 2 | 1 | - |
 | `repo_projection` | table | 11 | `security_id` | 0 | 3 | Relational projection of Repo asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `schema_migrations` | table | 4 | `filename` | 0 | 1 | - |
-| `securities` | table | 23 | `security_id` | 0 | 6 | - |
+| `securities` | table | 23 | `security_id` | 0 | 7 | - |
 | `security_alias_revisions` | table | 17 | `alias_id`, `revision` | 1 | 2 | Append-only Security Master alias revisions. Recorded-as-of reads select the latest available revision at or before the cutoff. Pre-migration current-row baselines retain their creation metadata but are available only from history_available_from; earlier alias history is unknown. |
-| `security_aliases` | table | 14 | `alias_id` | 1 | 4 | - |
+| `security_aliases` | table | 14 | `alias_id` | 1 | 5 | - |
 | `security_cashflow_source_assignments` | table | 7 | `security_id` | 1 | 2 | - |
 | `security_cashflow_source_history` | table | 9 | `history_id` | 0 | 2 | Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083. |
 | `security_cashflow_source_history_history_id_seq` | sequence | 0 | - | 0 | 0 | - |
@@ -2224,10 +2237,11 @@ erDiagram
 | `security_master_conflicts` | table | 17 | `conflict_id` | 0 | 3 | - |
 | `security_master_exception_cases` | table | 15 | `case_id` | 0 | 3 | Review D2: deployment-global Security Master exception cases, one open case per rule and subject. |
 | `security_master_held_amendments` | table | 11 | `held_amendment_id` | 0 | 2 | - |
+| `security_master_import_batches` | table | 5 | `batch_id` | 0 | 1 | - |
 | `security_master_quality_reports` | table | 3 | `id` | 0 | 2 | - |
 | `security_master_quality_reports_id_seq` | sequence | 0 | - | 0 | 0 | - |
 | `security_master_redirects` | table | 5 | `retired_security_id` | 0 | 2 | - |
-| `security_master_revisions` | table | 23 | `revision_id` | 0 | 2 | - |
+| `security_master_revisions` | table | 26 | `revision_id` | 0 | 3 | - |
 | `security_master_terms_capability_floor` | table | 6 | `singleton` | 0 | 1 | One reviewed minimum declared-mapping/kernel capability floor for configured Security Master writers. Empty during 5b-1; activated only after the fleet inventory and data gates, before 5b-2. Server and WPF writer startup refuse unknown/newer active floors. Does not enable declared terms or authorize deployment. |
 | `security_operator_overrides` | table | 9 | `security_id` | 1 | 1 | - |
 | `security_price_selection_receipts` | table | 6 | `receipt_id` | 1 | 2 | Immutable golden-copy evaluation result, exact hierarchy snapshot, and quote comparisons; scoped receipt replay is the reproducibility authority. |

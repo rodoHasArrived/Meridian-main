@@ -869,7 +869,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 return;
             }
 
-            var conditions = TradeConditions(el);
+            var conditions = ReadConditions(el);
             var origin = TradeProvenance(el, dto, tradeId);
             var update = new MarketTradeUpdate(
                 Timestamp: dto,

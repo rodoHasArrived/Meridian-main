@@ -134,6 +134,9 @@ public sealed record SecurityMasterAccountingPosition(
     /// </summary>
     public decimal? OriginalFaceAmount { get; init; }
 
+    /// <summary>Current open face by acquisition date, or retained journal movements in face units.</summary>
+    public IReadOnlyList<StrategyFaceChange>? FaceChanges { get; init; }
+
     /// <summary>
     /// True when the source position is a SHORT exposure. <see cref="ParAmount"/> always carries
     /// the absolute magnitude, so without this flag a short would be indistinguishable from a
@@ -650,6 +653,14 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         var start = Max(request.PeriodStart, terms.AccrualStartDate ?? terms.DatedDate ?? terms.IssueDate ?? request.PeriodStart);
         var end = terms.MaturityDate is DateOnly maturity ? Min(request.PeriodEnd, maturity) : request.PeriodEnd;
         var context = new DayCountPeriodContext([], terms.PaymentFrequencyPerYear, TerminationDate: terms.MaturityDate);
+        if (position.FaceChanges is { } changes && !RequiresFactorSchedule(security))
+        {
+            GenerateHeldAccruals(request, security, position, events, accruals, previews, issues, changes,
+                start, end, context, annualRate);
+            // The coupon entitlement belongs to the position, not to each accrual interval.
+            GenerateCouponCash(request, security, position, annualRate, events, previews, issues);
+            return;
+        }
         string? reason = null;
         if (!DayCountConventions.TryParseTerm(terms.DayCountConvention, out var convention)
             || !DayCountConventions.TryFraction(convention, start, end, context, out var fraction, out reason))

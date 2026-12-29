@@ -63,7 +63,7 @@ module HoldingScenarios =
         { moved with Volatility = max kept lowest }
 
     let private premium terms steps =
-        if steps = 0 then (BlackScholes.european terms).Price else BinomialTree.price terms steps
+        OptionPricing.price terms steps
 
     /// Volatility an option is repriced at after the move; zero for a share.
     let VolatilityUnder (exposure, move: HoldingMove) =
@@ -98,8 +98,9 @@ module HoldingScenarios =
     let Delta (exposure) =
         match exposure with
         | UnitExposure.Share _ -> 1m
-        | UnitExposure.Option (terms, 0) -> decimal (BlackScholes.european terms).Delta
-        | UnitExposure.Option (terms, steps) -> decimal (BinomialTree.american terms steps).Delta
+        | UnitExposure.Option (terms, steps) ->
+            let struct (_, delta) = OptionPricing.mark terms steps
+            decimal delta
 
     let Effects (exposure, now: decimal, delta: decimal, move: HoldingMove) =
         let still: HoldingMove = { PriceReturn = 0m; VolatilityChange = 0.0; RateBps = 0m; YearsLater = 0.0 }

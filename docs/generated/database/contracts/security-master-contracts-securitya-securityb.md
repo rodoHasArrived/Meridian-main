@@ -351,6 +351,8 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityAssetTermsSchema["SecurityAssetTermsSchema"] {
         +IReadOnlyCollection~string~ AssetClasses
     }
+    class Meridian_Contracts_SecurityMaster_SecurityBondCalculationSupport["SecurityBondCalculationSupport"] {
+    }
     Meridian_Contracts_SecurityMaster_SecurityAliasDto --> Meridian_Contracts_SecurityMaster_SecurityAliasScope
     Meridian_Contracts_SecurityMaster_SecurityAppliedTerms --> Meridian_Contracts_SecurityMaster_SecurityAppliedTermsBasis
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor

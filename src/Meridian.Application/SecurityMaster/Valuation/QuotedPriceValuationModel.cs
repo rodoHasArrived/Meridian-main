@@ -17,7 +17,8 @@ namespace Meridian.Application.SecurityMaster.Valuation;
 public sealed class QuotedPriceValuationModel : ISecurityValuationModel
 {
     public const string Key = "quoted-price";
-    public const string Version = "v3";
+    // V4 combines dated pool factors with V3's contract units and quote currency rules.
+    public const string Version = "v4";
 
     private readonly ISecurityMasterPricingService _pricing;
 
@@ -83,7 +84,8 @@ public sealed class QuotedPriceValuationModel : ISecurityValuationModel
         };
         decimal? factor = null;
         if (request.Quantity.HasValue && selection.Unit == SecurityPriceUnit.PercentOfPar
-            && string.Equals(security.AssetClass, SecurityAssetClassNames.Bond, StringComparison.OrdinalIgnoreCase))
+            && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass) is
+        { CarriesBondCouponStructure: true } or { CashFlowBehavior: SecurityCashFlowBehavior.FactorAmortizing })
         {
             SecurityValuationResult Refuse(string reason) => SecurityValuationResult.Blocked(request, security,
                 Kind, Key, Version, selection.KnowledgeAsOf ?? knowledgeAsOf,

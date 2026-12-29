@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
@@ -546,7 +547,7 @@ public static partial class SecurityMasterEndpoints
         /// <remarks>
         /// <para>Returns 204 No Content on success. Deactivation creates an event in the audit trail.</para>
         /// <para>Inactive securities are excluded from active-only searches and queries by default.</para>
-        /// <para>Cannot be undone; create a new security if reactivation is needed.</para>
+        /// <para>Inactive identifiers remain reserved. Future deactivation is unsupported.</para>
         /// </remarks>
         group.MapPost(UiApiRoutes.SecurityMasterDeactivate, async (
             DeactivateSecurityRequest request,
@@ -558,6 +559,10 @@ public static partial class SecurityMasterEndpoints
             if (authorizationResult is not null)
                 return authorizationResult;
 
+            if (context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterGovernanceRequirements>()?.Current.RequireGovernedTermAmendments == true)
+                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: "Stage a lifecycle draft for independent review.");
+            if (request.EffectiveTo > DateTimeOffset.UtcNow)
+                return Results.BadRequest(ErrorResponse.Validation("Future deactivation cannot be scheduled."));
             await service
                 .DeactivateAsync(request with { UpdatedBy = ResolveActor(context) }, ct)
                 .ConfigureAwait(false);
@@ -1096,6 +1101,8 @@ public static partial class SecurityMasterEndpoints
             Guid conflictId,
             ResolveConflictRequest request,
             HttpContext context,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry,
             [FromServices] AppSecurityMaster.ISecurityMasterConflictService conflictService,
             [FromServices] AppSecurityMaster.ISecurityMasterWorkbenchCommandService? workbenchService,
             CancellationToken ct) =>
@@ -1129,6 +1136,10 @@ public static partial class SecurityMasterEndpoints
             // instead of rejecting them the legacy route DELEGATES to the governed workbench
             // service at the record's current version — closing a field conflict through this
             // route runs exactly the same policy path as the workbench route.
+            if (existing.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity)
+                return Results.Conflict(ErrorResponse.Validation(
+                    "Merge the duplicate securities or end the overlapping identifier and refresh the queue."));
+
             var isFieldConflict =
                 string.Equals(existing.ConflictKind, SecurityMasterConflictKinds.EconomicTermMismatch, StringComparison.Ordinal)
                 || string.Equals(existing.ConflictKind, SecurityMasterConflictKinds.CommonTermMismatch, StringComparison.Ordinal);
@@ -1145,19 +1156,26 @@ public static partial class SecurityMasterEndpoints
                         statusCode: StatusCodes.Status400BadRequest);
                 }
 
+                if (!string.IsNullOrWhiteSpace(request.FundProfileId)
+                    && await SecurityMasterWorkstationEndpoints.GuardReviewFundAsync(context, request.FundProfileId.Trim(),
+                        fundGuard, fundRegistry) is { } denied)
+                    return denied;
                 var (chosenWinnerSource, reason) = TranslateLegacyConflictAction(request, existing, resolvedBy);
 
+                Guid? pendingRevisionId;
                 try
                 {
-                    await workbenchService.ResolveSourceConflictAtCurrentVersionAsync(
+                    var decision = await workbenchService.ResolveSourceConflictAtCurrentVersionAsync(
                         new ResolveSourceConflictRequest(
                             existing.SecurityId,
                             conflictId,
                             ExpectedVersion: 0,
                             ChosenWinnerSource: chosenWinnerSource,
                             Actor: resolvedBy,
-                            Reason: reason),
+                            Reason: reason)
+                        { DismissAsEquivalent = request.IsDismissal, FundProfileId = request.FundProfileId },
                         ct).ConfigureAwait(false);
+                    pendingRevisionId = decision?.PendingRevisionId;
                 }
                 catch (ArgumentException ex)
                 {
@@ -1182,7 +1200,8 @@ public static partial class SecurityMasterEndpoints
                 }
 
                 var closed = await conflictService.GetConflictAsync(conflictId, ct).ConfigureAwait(false);
-                return closed is null ? Results.NotFound() : Results.Json(closed, jsonOptions);
+                return closed is null ? Results.NotFound() : Results.Json(
+                    closed with { PendingRevisionId = pendingRevisionId }, jsonOptions);
             }
 
             var serverRequest = request with { ResolvedBy = resolvedBy };

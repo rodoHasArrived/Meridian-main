@@ -24,6 +24,18 @@ groups retain their independent `/api/security-master` prefix and tenant filter.
 service parameters. For optional dependencies, check permissions and scope before returning
 the feature’s documented 501 or 503 response. A missing case or security remains a 404.
 
+The instrument terms view verifies the security, version, currency and effective dates
+before showing source evidence. When the economic class is broader than the instrument,
+the recorded type and the taxonomy must agree. A bond and a pool can both be fixed income.
+A shared class alone cannot establish that their source evidence belongs together.
+
+The Security Master review routes validate fund scope and revision evidence before a file
+batch or an individual draft can advance. Apply the tenant and company check before limiting
+the review queue. Individual submission returns the new review workflow ID and its version.
+Use these values for approval. The selected accounting close stays separate. Identity,
+lifecycle and corporate action commands use the authenticated operator. The money market fund rebuild route reports a missing fund as 404 when the
+canonical projection cannot be recovered. See [operator recovery steps](../../docs/operators/security-master-repairs-and-evidence.md).
+
 [WorkstationFeatureRouteContractTests](../../tests/Meridian.Tests/Ui/WorkstationFeatureRouteContractTests.cs)
 compares the mapped application with the [121 route signatures](../../tests/fixtures/http/workstation-feature-routes.txt)
 captured at `b7b3cf0ff7`. Each row contains HTTP methods, path, name, scope, permissions,
@@ -3065,7 +3077,10 @@ that the period exists, remains open, and belongs to the selected ledger book be
 lifecycle promotion can proceed. It also normalizes
 `LedgerDimensionSetDto` on manual journal headers and lines, carrying fund/entity scope and
 external GL dimensions from the header while enriching line dimensions from entity, instrument,
-tax-lot, and cost-center fields. `ManualJournalEntryWorkbenchService` now loads retained manual JE
+tax-lot, and cost-center fields. When a line supplies both a Security Master ID and an instrument
+dimension, the two must agree. A mismatch raises the critical
+`manual-je.security-dimension-mismatch` issue and blocks submission and posting. A dimension
+alone remains valid. `ManualJournalEntryWorkbenchService` now loads retained manual JE
 drafts and, when registered, `ILedgerJournalStore` posted journals plus `ReportPackWorkflowService`
 workflow records, then delegates private-capital activity projection semantics to Financial
 Operations. Posted ledger-backed fund events win over same-id drafts, and the projection keeps

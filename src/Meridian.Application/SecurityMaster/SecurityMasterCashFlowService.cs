@@ -318,7 +318,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         StructuredCashFlowTerms? resolvedTerms = null)
         => BuildCalculatedProjectionCore(security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
             asOf, calendars, forwardCurves, resolvedTerms, unifiedEconomics: false, rejectNegativeInterest: false,
-            factorAwareEconomics: false, requireStatedConventions: false, stripEconomics: false, holdResetFixings: false);
+            factorAwareEconomics: false, requireStatedConventions: false, stripEconomics: false, currentSchedules: false, holdResetFixings: false);
 
     // Historical receipts call their pinned kernel directly. A new registration cannot change replay.
     internal static StructuredCashFlowProjectionDto ProjectCurrentSchedule(InstrumentProjectionInput input)
@@ -337,8 +337,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves = null,
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true,
-        bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true,
-        bool holdResetFixings = true)
+        bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true, bool currentSchedules = true, bool holdResetFixings = true)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -355,6 +354,9 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         if (Meridian.Contracts.CashFlows.SecurityContractualCashFlowTerms.IsDeclared(security.AssetClass, security.AssetSpecificTerms))
             return Empty("This record declares a versioned cashFlowContract; use the contractual cash-flow preview. The legacy projection cannot represent these economics.");
 
+        if (currentSchedules && SecurityBondCalculationSupport.UnsupportedStructure(security) is { } unsupportedBond)
+            return Empty(unsupportedBond.Reason) with { Blocker = unsupportedBond };
+
         if (!SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).SupportsCashflowScheduleByDefault)
             return Empty($"Calculated cash flows are unsupported for {security.AssetClass}; provide an authoritative schedule.");
 
@@ -369,7 +371,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 principalOnly ? StructuredCashFlowScenario.Base : scenario, staleness, sourceLastUpdatedUtc, asOf,
                 calendars, forwardCurves, principalOnly ? terms with { CouponRate = 0m } : terms, unifiedEconomics,
                 rejectNegativeInterest, factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs,
-                retainLegIntervals, requireStatedConventions, stripEconomics: false, holdResetFixings: holdResetFixings);
+                retainLegIntervals, requireStatedConventions, stripEconomics: false, currentSchedules: currentSchedules, holdResetFixings: holdResetFixings);
             return pool with
             {
                 Scenario = scenario,
@@ -414,6 +416,12 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             return Empty(declared.Refusal!.Message);
         }
 
+        // The declared walk has no way to retain intra-schedule paydowns. Do not turn a
+        // dated factor path into a bullet or silently discard an observed revision.
+        if (currentSchedules && declared.IsDeclared && factorSchedule.Count > 0
+            && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CashFlowBehavior == SecurityCashFlowBehavior.FactorAmortizing)
+            return Empty("Declared schedule conventions cannot yet project dated factor changes and paydowns.");
+
         var issueDate = terms.IssueDate ?? DateOnly.FromDateTime(security.EffectiveFrom.UtcDateTime.Date);
         var asOfDate = DateOnly.FromDateTime(asOf.UtcDateTime.Date);
         if (issueDate > maturity)
@@ -432,7 +440,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                     terms, declared, asOf, asOfDate, forwardCurves, unifiedEconomics, rejectNegativeInterest);
             return BuildLegBasedProjection(
                 security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
-                terms, factorSchedule, issueDate, maturity, asOf, asOfDate, forwardCurves, rejectNegativeInterest, retainLegIntervals, holdResetFixings);
+                terms, factorSchedule, issueDate, maturity, asOf, asOfDate, forwardCurves, rejectNegativeInterest, retainLegIntervals, currentSchedules, holdResetFixings);
         }
 
         if (terms.HasStepCouponSchedule || terms.InflationIndex is not null)
@@ -698,7 +706,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         DateTimeOffset asOf,
         DateOnly asOfDate,
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves, bool rejectNegativeInterest,
-        bool retainLegIntervals, bool holdResetFixings)
+        bool retainLegIntervals, bool currentSchedules, bool holdResetFixings)
     {
         var legs = terms.Legs!;
         var missingLegRate = legs.Any(leg => IsLegRateMissing(leg, ResolveCurve(leg, forwardCurves)));
@@ -710,7 +718,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 var curve = ResolveCurve(leg, forwardCurves);
                 legSchedules.Add(new StructuredCashFlowLegSchedule(
                     leg.LegId, leg.RateKind, leg.Direction,
-                    BuildLegSchedule(security.AssetClass, leg, terms, scenario, issueDate, maturity, asOfDate, curve, rejectNegativeInterest, retainLegIntervals, holdResetFixings),
+                    BuildLegSchedule(security.AssetClass, leg, terms, scenario, issueDate, maturity, asOfDate, curve, rejectNegativeInterest, retainLegIntervals, currentSchedules, holdResetFixings),
                     DescribeRateSource(leg, curve)));
             }
         }
@@ -788,7 +796,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         DateOnly issueDate,
         DateOnly maturity,
         DateOnly asOfDate,
-        SecurityForwardCurve? curve, bool rejectNegativeInterest, bool retainLegIntervals, bool holdResetFixings)
+        SecurityForwardCurve? curve, bool rejectNegativeInterest, bool retainLegIntervals, bool currentSchedules, bool holdResetFixings)
     {
         if (IsLegRateMissing(leg, curve))
             return [];
@@ -813,12 +821,24 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         for (var i = 0; i < periods.Length; i++)
         {
             var (accrualStart, date) = periods[i];
-            // An amortizing or accreting leg accrues on the notional in effect at the period start;
-            // without a schedule this is the leg notional for every period, as before.
+            // A step changes principal, not the fixing or payment date. Round once per coupon.
             var periodNotional = leg.NotionalOn(accrualStart, notional);
             var annualRate = ResolveLegAnnualRate(assetClass, leg, scenario, curve, accrualStart, asOfDate, rejectNegativeInterest, terms.RecordRateUnit, holdResetFixings);
+            var cursor = accrualStart;
+            var balance = periodNotional;
+            var accrued = 0m;
+            if (currentSchedules && annualRate > 0m && leg.NotionalSchedule is { Count: > 0 } steps)
+            {
+                foreach (var step in steps.Where(s => s.EffectiveDate > accrualStart && s.EffectiveDate < date)
+                    .OrderBy(s => s.EffectiveDate))
+                {
+                    accrued += balance * annualRate * DayCountConventions.Fraction(dayCount, cursor, step.EffectiveDate);
+                    cursor = step.EffectiveDate;
+                    balance = step.Notional;
+                }
+            }
             var interest = annualRate > 0m
-                ? RoundCash(periodNotional * annualRate * DayCountConventions.Fraction(dayCount, accrualStart, date))
+                ? RoundCash(accrued + balance * annualRate * DayCountConventions.Fraction(dayCount, cursor, date))
                 : 0m;
             var isLast = i == periods.Length - 1;
             // With principal exchange, a notional step-down between periods pays the reduction at
