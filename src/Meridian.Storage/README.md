@@ -1668,6 +1668,25 @@ lookup paths, and evidence trails those layers rely on.
   process cache only after durable append succeeds; evaluation or retention failures return a
   validated Failed/Blocked receipt and retain the fallback receipt under `quality/outcomes/`.
 
+### Streaming journal reads
+
+Code holding an `ILedgerJournalStore` can test for `ILedgerJournalStreamReader`
+and use `await foreach (var entry in reader.StreamAsync(query, ct))`. PostgreSQL
+applies the same filters and ordering as `QueryAsync`, including every leg of a
+matching journal. For replay checks use `StreamByAggregateAsync` with the
+source event. It preserves `GetByAggregateAsync` visibility even for older
+tenantless journals without an accounting period. Set the AppContext switch
+`Meridian.FinancialOperations.UseLegacyPostingLookup` to true to restore the
+original list lookup. A single enumeration holds a connection and a statement
+snapshot. Keep the tenant scope stable and dispose the enumerator on early
+exit. Avoid nesting another read on the same single-connection pool. A second
+enumeration takes a new snapshot and can include backdated postings.
+
+The reader builds one complete journal at a time. Callers accumulating results,
+and the existing list methods, still consume memory proportional to their result
+set. The stream does not limit a single unusually large journal or database sort
+space. Use an explicit date or book scope on large exports.
+
 ## Accounting exports and portable evidence
 
 Ledger-aware export projections, lot schedules and typed portable-journal validation belong to
