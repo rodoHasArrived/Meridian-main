@@ -23,6 +23,9 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
     private readonly EReaderSignal _signal;
     private readonly EClientSocket _clientSocket;
+#if !IBAPI_VENDOR
+    internal EClientSocket SmokeSocket => _clientSocket;
+#endif
     private EReader? _reader;
 
     private CancellationTokenSource? _cts;
@@ -718,19 +721,9 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         _historicalDataRequests[id] = tcs;
         _historicalDataBuffers[id] = new List<IBApi.Bar>();
 
-        // Register cancellation
-        await using var registration = ct.Register(() =>
-        {
-            if (_historicalDataRequests.TryRemove(id, out var t))
-            {
-                _historicalDataBuffers.TryRemove(id, out _);
-                t.TrySetCanceled(ct);
-                _clientSocket.cancelHistoricalData(id);
-            }
-        });
-
         try
         {
+            ct.ThrowIfCancellationRequested();
             _clientSocket.reqHistoricalData(
                 id,
                 contract,
@@ -746,7 +739,21 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
                 false, // keepUpToDate
                 null); // chartOptions
 
-            return await tcs.Task.ConfigureAwait(false);
+            // Register after dispatch so cancellation cannot reach the socket
+            // before its request. Register invokes immediately if already cancelled.
+            await using var registration = ct.Register(() =>
+            {
+                if (_historicalDataRequests.TryRemove(id, out var t))
+                {
+                    _historicalDataBuffers.TryRemove(id, out _);
+                    t.TrySetCanceled(ct);
+                    _clientSocket.cancelHistoricalData(id);
+                }
+            });
+
+            var response = await tcs.Task.ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return response;
         }
         catch
         {
@@ -1274,8 +1281,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
             _historicalDataBuffers.TryRemove(id, out _);
 
             // For pacing violations, throw specific exception
-            if (IsPacingViolation(errorCode, errorMsg) ||
-                errorCode == IBApiLimits.ErrorHistoricalDataService)
+            if (IsPacingViolation(errorCode, errorMsg))
             {
                 tcs.TrySetException(new IBPacingViolationException(errorCode, errorMsg));
             }
@@ -1353,7 +1359,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     }
 
     private static bool IsPacingViolation(int errorCode, string message)
-        => errorCode is IBApiLimits.ErrorPacingViolation or IBApiLimits.ErrorMaxMessageRateExceeded
+        => errorCode == IBApiLimits.ErrorMaxMessageRateExceeded
             || message.Contains("pacing", StringComparison.OrdinalIgnoreCase)
             || message.Contains("max rate", StringComparison.OrdinalIgnoreCase)
             || message.Contains("maximum rate", StringComparison.OrdinalIgnoreCase);

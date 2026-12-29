@@ -102,6 +102,11 @@ public sealed class EClientSocket
 
     public void reqMktDepthExchanges() { }
 
+    public sealed record HistoryRequest(int Id, Contract Contract, string End, string Duration,
+        string Size, string Measurement, int RegularHours, int Format, bool Streaming);
+
+    public Action<HistoryRequest>? OnHistoryRequest { get; set; }
+
     public void reqHistoricalData(
         int reqId,
         Contract contract,
@@ -113,7 +118,8 @@ public sealed class EClientSocket
         int formatDate,
         bool keepUpToDate,
         IList<TagValue>? chartOptions)
-    { }
+        => OnHistoryRequest?.Invoke(new(reqId, contract, endDateTime, durationStr,
+            barSizeSetting, whatToShow, useRth, formatDate, keepUpToDate));
 
     public void cancelHistoricalData(int reqId) { }
 

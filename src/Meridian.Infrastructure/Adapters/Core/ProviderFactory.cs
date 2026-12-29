@@ -324,7 +324,13 @@ public sealed partial class ProviderFactory
         var effectiveOptions = cfg ?? new IBOptions();
         var connectionManager = CreateIbConnectionManager(effectiveOptions, effectiveOptions.ResolveClientIds().Backfill);
 
-        return new IBHistoricalDataProvider(connectionManager, priority: 10, log: _log);
+        return new IBHistoricalDataProvider(connectionManager, priority: 10, log: _log)
+        {
+#if IBAPI
+            Calendar = _services?.GetService(typeof(Meridian.Contracts.Services.IOperationalTradingCalendar))
+                as Meridian.Contracts.Services.IOperationalTradingCalendar
+#endif
+        };
     }
 
     /// <summary>Creates the connection behind on-demand IB reads (contract details, scanners, news).</summary>

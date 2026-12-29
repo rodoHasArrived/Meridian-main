@@ -249,3 +249,32 @@ through the workstation; keep this evidence separate from compile/smoke output.
 ## Source and archive
 
 - Legacy source archived at [archive/docs/providers/interactive-brokers-setup.md](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/providers/interactive-brokers-setup.md)
+
+## Historical stock requests
+
+The historical adapter builds SMART/USD stock contracts. Daily requests use
+regular-hours `ADJUSTED_LAST` with an empty end time. IBKR anchors that request
+at the present, so even a single past session requires data through today.
+Both date bounds are inclusive. The adapter supports the trailing calendar
+year ending today (UTC). Older or future dates fail before dispatch. The
+adjustment vintage is the time of acquisition. Replaying an earlier vintage
+requires the retained response.
+
+Intraday requests use `TRADES` including extended hours. Stock prices reflect
+splits only. The adapter plans UTC windows by [TWS step size](https://interactivebrokers.github.io/tws-api/historical_limitations.html).
+Bars of 30 seconds or less have a six-month lookback. Identical boundary
+observations collapse into one row. Conflicts and invalid OHLC fail the read.
+
+Check the IBKR history log for each window, attempt, received count, additions
+and duplicates. An empty window requires closure evidence. The host trading
+calendar also checks prior daily sessions for omissions. Without that calendar,
+only weekends can establish closure. A nonempty intraday response does not
+establish a trade in every interval. Preserve the error or cancellation when
+a request fails and retry the requested range after investigating coverage.
+
+Run the synthetic socket checks with
+`dotnet test tests/Meridian.Tests -p:EnableIbApiSmoke=true --filter FullyQualifiedName~IBHistorical`.
+For a controlled Gateway check, use an entitled test connection and compare a
+past trading day against the same session in TWS. Verify the empty end time,
+regular hours and adjusted OHLC, then cancel a multi-window intraday read
+and confirm that the caller publishes no partial result.

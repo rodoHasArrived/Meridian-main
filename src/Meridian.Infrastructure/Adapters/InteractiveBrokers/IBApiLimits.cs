@@ -458,7 +458,7 @@ public sealed record IBApiError(
 )
 {
     public bool IsPacingViolation =>
-        ErrorCode == IBApiLimits.ErrorPacingViolation ||
+        // Code 162 also covers non-pacing historical service errors.
         ErrorCode == IBApiLimits.ErrorMaxMessageRateExceeded ||
         ErrorMessage.Contains("pacing", StringComparison.OrdinalIgnoreCase) ||
         ErrorMessage.Contains("max rate", StringComparison.OrdinalIgnoreCase) ||
