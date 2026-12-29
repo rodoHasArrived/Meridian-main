@@ -1006,6 +1006,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlContributionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlDestination"
     },
     {
@@ -1019,6 +1025,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlErrorCode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupResultDto"
     },
     {
       "kind": "contract-set-member",
@@ -1145,6 +1163,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReceiptObservation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReconciliationGroupDto"
     },
     {
       "kind": "contract-set-member",
@@ -38878,6 +38902,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlContributionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlDestination"
     },
     {
@@ -38891,6 +38921,18 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlErrorCode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupResultDto"
     },
     {
       "kind": "contract-set-member",
@@ -39017,6 +39059,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReceiptObservation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReconciliationGroupDto"
     },
     {
       "kind": "contract-set-member",
@@ -49041,8 +49089,20 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlAccountVarianceDto",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupResultDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlBookPolicy",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlDestination"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlContributionDto",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlBalanceBridgeDto"
     },
     {
       "kind": "contract-reference",
@@ -49055,6 +49115,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlDocumentProgress",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReceiptObservation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupResultDto",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlContributionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupResultDto",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReconciliationGroupDto"
     },
     {
       "kind": "contract-reference",
@@ -49113,6 +49185,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlPeriodReviewDto",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReviewRevisionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlPolicyDraftDto",
       "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlAccountRuleDto"
     },
@@ -49120,7 +49198,19 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlPolicyDraftDto",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupRequestDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlPolicyDraftDto",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AccountingSystem.ExternalGlPolicyDto",
+      "target": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReconciliationGroupDto"
     },
     {
       "kind": "contract-reference",
@@ -97840,6 +97930,12 @@
       "label": "Meridian.Contracts.AccountingSystem.ExternalGlBookPolicy"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AccountingSystem.ExternalGlContributionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AccountingSystem.ExternalGlContributionDto"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.AccountingSystem.ExternalGlDestination",
       "kind": "contract-type",
@@ -97856,6 +97952,18 @@
       "id": "contract:Meridian.Contracts.AccountingSystem.ExternalGlErrorCode",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AccountingSystem.ExternalGlErrorCode"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AccountingSystem.ExternalGlGroupRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AccountingSystem.ExternalGlGroupResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AccountingSystem.ExternalGlGroupResultDto"
     },
     {
       "classification": "dto",
@@ -97982,6 +98090,12 @@
       "id": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReceiptObservation",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AccountingSystem.ExternalGlReceiptObservation"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AccountingSystem.ExternalGlReconciliationGroupDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AccountingSystem.ExternalGlReconciliationGroupDto"
     },
     {
       "classification": "dto",
