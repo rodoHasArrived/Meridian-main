@@ -1,3 +1,4 @@
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { runMoney } from "@/lib/strategy-performance";
 import type { useStrategyRunLibraryViewModel } from "./strategy-screen.view-model";
@@ -36,38 +37,49 @@ export function CandidateControls({ vm, packets, id }: Props & { id: string }) {
 }
 
 export function ComparableBasis({ vm, packets }: Props) {
+  const rows = vm.selectedIds.map(id => {
+    const run = vm.runs.find(item => item.id === id);
+    const packet = packets.get(id);
+    const detail = packet?.run;
+    const source = detail?.replayProvenance?.sourceMix ?? [];
+    const curve = vm.comparisonCurves?.find(item => item.runId === id);
+    const dates = curve?.points?.map(point => point.date).sort();
+    const terms = detail?.executionAssumptions;
+    const missing = packet === undefined ? "Loading…" : "Unavailable";
+    const currency = curve?.initialEquityValue?.currency ?? detail?.summary.netPnlValue?.currency ?? run?.netPnlValue?.currency ?? packet?.continuity?.cashFlow?.currency;
+    const assumptions = terms ?? detail?.biasDisclosure ?? run?.biasDisclosure;
+    return {
+      id,
+      name: candidateName({ vm, packets }, id),
+      dates: dates?.length ? `${dates[0]} – ${dates.at(-1)}` : run?.window ?? missing,
+      instruments: [...new Set(source.map(item => item.symbol))].join(", ") || detail?.parameters?.symbols || missing,
+      capital: curve?.initialEquityValue ? runMoney(curve.initialEquityValue, "InitialEquity").text : detail?.parameters?.initialCapital ?? (vm.comparisonCurvesLoading ? "Loading…" : missing),
+      currency: currency ?? missing,
+      coverage: source.map(item => `${item.symbol} · ${item.source} · ${item.bars} bars`).join(", ") || run?.dataset || missing,
+      commission: terms ? [terms.commissionKind, terms.commissionScheduleId, terms.commissionScheduleVersion,
+        `rate ${terms.commissionRate}, min ${terms.commissionMinimum}, max ${terms.commissionMaximum ?? "uncapped"}`].filter(Boolean).join(" · ") : missing,
+      fills: assumptions ? [terms?.origin, terms?.executionModel, assumptions.fillTiming, assumptions.fillConservatism,
+        terms && `${terms.slippageBasisPoints} bps slippage`].filter(Boolean).join(" · ") : missing
+    };
+  });
   return <section className="space-y-2">
     <h3 className="text-sm font-semibold">Comparable basis</h3>
-    <div className="overflow-x-auto">
-      <table aria-label="Retained assumptions by candidate" className="w-full text-left text-xs [&_th]:p-2 [&_td]:p-2 [&_tr]:border-b">
-        <thead><tr>{["Run", "Dates", "Instruments", "Initial capital", "Currency", "Source coverage", "Commission", "Fill assumptions"].map(name =>
-          <th key={name}>{name}</th>)}</tr></thead>
-        <tbody>{vm.selectedIds.map(id => {
-          const run = vm.runs.find(item => item.id === id);
-          const packet = packets.get(id);
-          const detail = packet?.run;
-          const source = detail?.replayProvenance?.sourceMix ?? [];
-          const curve = vm.comparisonCurves?.find(item => item.runId === id);
-          const dates = curve?.points?.map(point => point.date).sort();
-          const terms = detail?.executionAssumptions;
-          const missing = packet === undefined ? "Loading…" : "Unavailable";
-          const currency = curve?.initialEquityValue?.currency ?? detail?.summary.netPnlValue?.currency ?? run?.netPnlValue?.currency ?? packet?.continuity?.cashFlow?.currency;
-          const assumptions = terms ?? detail?.biasDisclosure ?? run?.biasDisclosure;
-          return <tr key={id}>
-            <th scope="row">{candidateName({ vm, packets }, id)}</th>
-            <td>{dates?.length ? `${dates[0]} – ${dates.at(-1)}` : run?.window ?? missing}</td>
-            <td>{[...new Set(source.map(item => item.symbol))].join(", ") || detail?.parameters?.symbols || missing}</td>
-            <td>{curve?.initialEquityValue ? runMoney(curve.initialEquityValue, "InitialEquity").text : detail?.parameters?.initialCapital ?? (vm.comparisonCurvesLoading ? "Loading…" : missing)}</td>
-            <td>{currency ?? missing}</td>
-            <td>{source.map(item => `${item.symbol} · ${item.source} · ${item.bars} bars`).join(", ") || run?.dataset || missing}</td>
-            <td>{terms ? [terms.commissionKind, terms.commissionScheduleId, terms.commissionScheduleVersion,
-              `rate ${terms.commissionRate}, min ${terms.commissionMinimum}, max ${terms.commissionMaximum ?? "uncapped"}`].filter(Boolean).join(" · ") : missing}</td>
-            <td>{assumptions ? [terms?.origin, terms?.executionModel, assumptions.fillTiming, assumptions.fillConservatism,
-              terms && `${terms.slippageBasisPoints} bps slippage`].filter(Boolean).join(" · ") : missing}</td>
-          </tr>;
-        })}</tbody>
-      </table>
-    </div>
+    <DenseDataTable
+      rows={rows}
+      getRowId={row => row.id}
+      ariaLabel="Retained assumptions by candidate"
+      emptyText="No comparison candidates selected."
+      columns={[
+        { id: "name", label: "Run", render: row => row.name },
+        { id: "dates", label: "Dates", render: row => row.dates },
+        { id: "instruments", label: "Instruments", render: row => row.instruments },
+        { id: "capital", label: "Initial capital", align: "right", render: row => row.capital },
+        { id: "currency", label: "Currency", render: row => row.currency },
+        { id: "coverage", label: "Source coverage", render: row => row.coverage },
+        { id: "commission", label: "Commission", render: row => row.commission },
+        { id: "fills", label: "Fill assumptions", render: row => row.fills }
+      ]}
+    />
   </section>;
 }
 

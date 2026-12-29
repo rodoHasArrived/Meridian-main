@@ -126,6 +126,7 @@ describe("StrategyScreen equity paths on one scale", () => {
     expect(api.compareRuns).toHaveBeenCalledWith(["run-1", "run-3", "run-5"]);
     expect(tray()).toHaveTextContent("6 of 6");
     const cursor = await screen.findByRole("slider", { name: "Inspect all comparison dates" });
+    expect(screen.getByRole("table", { name: "Retained assumptions by candidate" })).toHaveTextContent("Strategy 3");
     fireEvent.change(cursor, { target: { value: "6" } });
     expect(cursor).toHaveAttribute("aria-valuetext", "2026-05-07");
     await user.click(screen.getByRole("button", { name: /Use as baseline Strategy 5/ }));
