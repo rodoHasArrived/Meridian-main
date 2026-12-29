@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { compareFundingStress, fullFundingDate, fundingPeaks } from "./alm-funding-stress";
+import { compareFundingStress, fullFundingDate, fundingPeaks, initialFunding } from "./alm-funding-stress";
+
+describe("initial retained funding", () => {
+  const display = (value?: string | number | null) =>
+    initialFunding(value, "45.01", "2027-01-01", "2026-01-01", "2028-01-01");
+
+  it.each([undefined, null, "-1", 0, "45.011", 40.01, 2 ** 53])("withholds absent or inconsistent evidence %s", value => {
+    expect(display(value)).toBeNull();
+  });
+
+  it("preserves native precision and distinguishes retained zero from missing evidence", () => {
+    expect(display("40.001")).toBe("40.001");
+    expect(initialFunding("0", "0", null, "2026-01-01", "2028-01-01")).toBe("0");
+    expect(initialFunding(undefined, "0", null, "2026-01-01", "2028-01-01")).toBeNull();
+  });
+});
 
 describe("full funding dates", () => {
   const display = (date?: string, breach: string | null = "2028-02-29") =>
