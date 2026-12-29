@@ -28,5 +28,6 @@ public interface IBackfillBarWriter
 
     /// <summary>Disqualifies a partial request from establishing a whole adjusted series for this symbol and job.</summary>
     Task RecordIncompleteDownloadAsync(
-        string downloadId, string symbol, DateOnly from, DateOnly to, CancellationToken ct = default) => Task.CompletedTask;
+        string downloadId, string symbol, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
+        IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default) => Task.CompletedTask;
 }

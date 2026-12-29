@@ -27,9 +27,9 @@ public sealed record SeriesDownloadPart(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Mixed { get; init; }
 
-    /// <summary>A rejected or stale part rules out coverage by overlapping requests of the same job.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool Incomplete { get; init; }
+    /// <summary>Start of an incomplete refresh. Earlier copies of the same values predate this job.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? IncompleteSinceUtc { get; init; }
 }
 
 /// <summary>
@@ -49,6 +49,7 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
     private readonly string _directory = Path.Combine(Path.GetFullPath(dataRoot), "_status", "series-downloads");
     private readonly ConcurrentDictionary<string, IReadOnlyList<SeriesDownloadPart>> _parts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(HistoricalSeriesKey Series, DateOnly From), SeriesDownload?> _chosen = new();
+    private readonly ConcurrentDictionary<string, ILookup<(HistoricalSeriesKey Series, string Day), UnconfirmedRow>> _unconfirmed = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<DateOnly, ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset>> _pending = new();
 
     // A chronological replay verifies one window at a time. Keep unresolved
@@ -70,8 +71,24 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
     /// Records one request's bars, once they are stored. As-traded bars are left out: their latest
     /// version is always used.
     /// </summary>
-    public async Task RecordAsync(
+    public Task RecordAsync(
         string downloadId, DateOnly from, DateOnly to, DateTimeOffset receivedAtUtc, IEnumerable<MarketEvent> bars, CancellationToken ct = default)
+        => RecordPartAsync(downloadId, from, to, receivedAtUtc, bars, null, null, ct);
+
+    /// <summary>Retains the affected adjusted values even for a reader that never sees the conflicting session.</summary>
+    public Task RecordIncompleteAsync(
+        string downloadId, string symbol, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
+        DateTimeOffset receivedAtUtc, IEnumerable<MarketEvent> bars, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (startedAtUtc == default || startedAtUtc > receivedAtUtc)
+            throw new ArgumentOutOfRangeException(nameof(startedAtUtc));
+        return RecordPartAsync(downloadId, from, to, receivedAtUtc, bars, symbol.Trim().ToUpperInvariant(), startedAtUtc, ct);
+    }
+
+    private async Task RecordPartAsync(
+        string downloadId, DateOnly from, DateOnly to, DateTimeOffset receivedAtUtc,
+        IEnumerable<MarketEvent> bars, string? incompleteSymbol, DateTimeOffset? incompleteSince, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(downloadId);
         ArgumentNullException.ThrowIfNull(bars);
@@ -81,6 +98,7 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
             .Where(static row => row.Key.HasValue)
             .GroupBy(static row => row.Key!.Value, static row => row.Item).ToArray();
         var populations = groups.CountBy(static group => group.Key.Symbol, StringComparer.Ordinal).ToDictionary();
+        var marked = false;
         foreach (var series in groups)
         {
             if (series.Key.Basis == HistoricalPriceBasis.Raw || series.Key.Intraday is not null)
@@ -94,20 +112,64 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
                     throw new InvalidDataException("An adjusted download has incompatible values for a single session.");
             }
             var part = new SeriesDownloadPart(downloadId, series.Key.Symbol, series.Key.Source, series.Key.Basis, series.Key.IsAdjusted, from, to, receivedAtUtc, rows)
-            { Feed = series.Key.Feed, Mixed = populations[series.Key.Symbol] > 1 };
+            {
+                Feed = series.Key.Feed,
+                Mixed = populations[series.Key.Symbol] > 1,
+                IncompleteSinceUtc = incompleteSince
+            };
             await StorePartAsync(part, ct).ConfigureAwait(false);
+            marked |= series.Key.Symbol == incompleteSymbol;
+        }
+        if (incompleteSymbol is not null && !marked)
+        {
+            // Even a refused request with no rows disqualifies the other
+            // partitions of this refresh for the same symbol.
+            var marker = new SeriesDownloadPart(downloadId, incompleteSymbol, MarketDataSources.Unknown,
+                HistoricalPriceBasis.Unknown, null, from, to, receivedAtUtc, new Dictionary<string, string>())
+            { IncompleteSinceUtc = incompleteSince };
+            await StorePartAsync(marker, ct).ConfigureAwait(false);
         }
     }
 
-    internal Task RecordIncompleteAsync(
-        string downloadId, string symbol, DateOnly from, DateOnly to, DateTimeOffset receivedAtUtc, CancellationToken ct)
+    private sealed record UnconfirmedRow(HistoricalSeriesKey Series, string Day, string Hash, DateTimeOffset Since, DateTimeOffset Through);
+
+    // Build once per symbol from the same (possibly sealed) evidence as
+    // Find. A different worker may have written Wednesday before a partial
+    // Monday response disqualified their job. Row order cannot resolve this.
+    private IEnumerable<UnconfirmedRow> UnconfirmedRows(string symbol)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(downloadId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        var part = new SeriesDownloadPart(downloadId, symbol.Trim().ToUpperInvariant(), MarketDataSources.Unknown,
-            HistoricalPriceBasis.Unknown, null, from, to, receivedAtUtc, new Dictionary<string, string>())
-        { Incomplete = true };
-        return StorePartAsync(part, ct);
+        foreach (var job in _parts.GetValueOrDefault(symbol, []).GroupBy(static part => part.DownloadId, StringComparer.Ordinal))
+        {
+            if (job.Min(static part => part.IncompleteSinceUtc) is not { } since)
+                continue;
+            foreach (var part in job)
+            {
+                var series = new HistoricalSeriesKey(symbol, part.Source, part.PriceBasis, part.IsAdjusted, part.Feed, null);
+                foreach (var row in part.Rows)
+                    yield return new UnconfirmedRow(series, row.Key, row.Value, since, part.ReceivedAtUtc);
+            }
+        }
+    }
+
+    internal bool OnlyInIncompleteRefresh(HistoricalSeriesKey series, DateOnly session, MarketEvent item, SeriesDownload? accepted)
+    {
+        if (item.ReceivedAtUtc == default)
+            return false;
+        var rows = _unconfirmed.GetOrAdd(series.Symbol,
+            symbol => UnconfirmedRows(symbol).ToLookup(static row => (row.Series, row.Day)));
+        if (rows.Count == 0)
+            return false;
+        var day = Day(session);
+        foreach (var row in rows[(series, day)])
+        {
+            if (item.ReceivedAtUtc < row.Since || item.ReceivedAtUtc > row.Through || ShortHash(item) != row.Hash)
+                continue;
+            // An independent whole download can confirm a previously retained
+            // value without producing another copy of the identical bar.
+            return accepted is null || session > accepted.Through ||
+                !accepted.Rows.TryGetValue(day, out var verified) || verified != row.Hash;
+        }
+        return false;
     }
 
     private Task StorePartAsync(SeriesDownloadPart part, CancellationToken ct) =>
@@ -192,7 +254,7 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
                      .GroupBy(static part => part.DownloadId, StringComparer.Ordinal)
                      .OrderByDescending(static group => group.Max(static part => part.ReceivedAtUtc)))
         {
-            if (download.Any(part => part.Incomplete || part.Mixed || part.Source != key.Series.Source || part.Feed != key.Series.Feed
+            if (download.Any(part => part.IncompleteSinceUtc.HasValue || part.Mixed || part.Source != key.Series.Source || part.Feed != key.Series.Feed
                 || part.PriceBasis != key.Series.Basis || part.IsAdjusted != key.Series.IsAdjusted))
                 continue;
             var parts = download.OrderBy(static part => part.From).ToArray();

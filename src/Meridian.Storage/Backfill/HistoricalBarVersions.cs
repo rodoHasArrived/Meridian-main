@@ -78,7 +78,7 @@ public static class HistoricalBarVersions
                 first[key] = bar.SessionDate;
         }
 
-        return Select(events, null, series => downloads.Find(series, first[series]));
+        return Select(events, null, series => downloads.Find(series, first[series]), downloads);
     }
 
     /// <summary>
@@ -92,7 +92,7 @@ public static class HistoricalBarVersions
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(downloads);
         await downloads.LoadAsync(events, ct).ConfigureAwait(false);
-        return Select(events, onSetAside, series => downloads.Find(series, from), downloads.PendingRestatements(from));
+        return Select(events, onSetAside, series => downloads.Find(series, from), downloads, downloads.PendingRestatements(from));
     }
 
     /// <summary>The bars to use when no download is known to have replaced an adjusted series.</summary>
@@ -105,7 +105,7 @@ public static class HistoricalBarVersions
 
     private static IReadOnlyList<MarketEvent> Select(
         IReadOnlyList<MarketEvent> events, Action<MarketEvent, BarVersionSetAside>? onSetAside, Func<HistoricalSeriesKey, SeriesDownload?> downloadOf,
-        ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset>? pending = null)
+        SeriesDownloads? downloads = null, ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset>? pending = null)
     {
         Dictionary<BarKey, List<MarketEvent>>? groups = null;
         foreach (var item in events)
@@ -122,6 +122,20 @@ public static class HistoricalBarVersions
         foreach (var (key, versions) in groups ?? [])
         {
             var download = key.Series.Basis == HistoricalPriceBasis.Raw || key.Series.Intraday is not null ? null : downloadOf(key.Series);
+            if (downloads is not null && key.Series is { Basis: not HistoricalPriceBasis.Raw, Intraday: null })
+            {
+                for (var i = versions.Count - 1; i >= 0; i--)
+                {
+                    var row = versions[i];
+                    if (!downloads.OnlyInIncompleteRefresh(key.Series, key.Session, row, download))
+                        continue;
+                    (setAside ??= new(ReferenceEqualityComparer.Instance)).Add(row);
+                    onSetAside?.Invoke(row, BarVersionSetAside.PartialRestatement);
+                    versions.RemoveAt(i);
+                }
+                if (versions.Count == 0)
+                    continue;
+            }
             var (chosen, reason) = Choose(key, versions, download);
             if (chosen is null)
                 continue;

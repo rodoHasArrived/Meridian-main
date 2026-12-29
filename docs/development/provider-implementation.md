@@ -534,10 +534,12 @@ Use the provider's daily date convention at receipt, including New York dates
 for Alpaca and the applicable overnight boundary for Massive. An incomplete
 worker request disqualifies that job's refresh for the symbol even if requests
 overlap. Stale or rejected rows cannot authorize an adjusted restatement.
-An omitted start or end date can only establish coverage up to the first or
-last returned session. When a partial adjusted refresh changes an earlier
-price, withhold newly appearing sessions from that scale until the provider
-supplies a complete replacement. Retain the original observations throughout.
+An omitted start or end date limits coverage to the first or last returned
+session on that side. A known incomplete refresh records its start time,
+series and row hashes. A bounded replay can then set aside newly introduced
+adjusted rows even when an earlier conflicting session lies outside the
+requested range. The original observations remain available. An independent
+whole download can confirm an identical row without storing another copy.
 Request a contiguous range including holidays if the provider skips closed days.
 The benchmark uses the strategy's recorded receipt cutoff.
 

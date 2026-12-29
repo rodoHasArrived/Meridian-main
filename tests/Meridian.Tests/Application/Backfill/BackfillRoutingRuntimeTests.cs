@@ -330,15 +330,12 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         var result = await service.RunAsync(new BackfillRequest("alpaca", ["SPY"], null, null), pipeline);
         result.BatchReceipts.Should().ContainSingle("the accepted rows remain available as evidence");
         var recorded = await store.SeriesDownloads.SnapshotAsync(["SPY"], DateOnly.MinValue, DateOnly.MaxValue, default);
-        if (quality == "ordinary")
-        {
-            var part = recorded.Should().ContainSingle().Which;
-            part.From.Should().Be(first);
-            part.To.Should().Be(last);
-            part.Rows.Should().HaveCount(2);
-        }
-        else
-            recorded.Should().BeEmpty("no incomplete refresh should authorize the removal of another session");
+        var part = recorded.Should().ContainSingle().Which;
+        part.From.Should().Be(first);
+        part.To.Should().Be(last);
+        part.Rows.Should().HaveCount(2);
+        part.IncompleteSinceUtc.HasValue.Should().Be(quality != "ordinary",
+            "an incomplete refresh must identify its affected rows without authorizing a replacement");
     }
 
     [Theory]
@@ -498,8 +495,10 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         public List<(string Id, DateOnly From, DateOnly To, int Bars)> Downloads { get; } = [];
         public List<(string Id, string Symbol, DateOnly From, DateOnly To)> Incomplete { get; } = [];
 
-        public Task RecordIncompleteDownloadAsync(string downloadId, string symbol, DateOnly from, DateOnly to, CancellationToken ct = default)
+        public Task RecordIncompleteDownloadAsync(string downloadId, string symbol, DateOnly from, DateOnly to,
+            DateTimeOffset startedAtUtc, IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default)
         {
+            bars.Should().ContainSingle(bar => bar.Symbol == symbol);
             Incomplete.Add((downloadId, symbol, from, to));
             return Task.CompletedTask;
         }

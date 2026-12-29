@@ -357,7 +357,8 @@ public sealed class JsonlBackfillBarWriterTests
         var original = Event(1, Bar("AAPL", 100m, HistoricalPriceBasis.SplitAdjusted));
         var restated = Event(2, Bar("AAPL", 50m, HistoricalPriceBasis.SplitAdjusted));
         var writer = new JsonlBackfillBarWriter(artifacts.RootPath, new FixedClock(Downloaded.AddMinutes(90)));
-        await writer.RecordIncompleteDownloadAsync("failed", "aapl", first, first.AddDays(1));
+        await writer.RecordIncompleteDownloadAsync("failed", "aapl", first, first.AddDays(1),
+            Downloaded.AddMinutes(75), [], "stooq");
         var downloads = new SeriesDownloads(artifacts.RootPath);
         await downloads.RecordAsync("failed", first, end, Downloaded.AddHours(2), [restated]);
         Assert.Equal([original], await HistoricalBarVersions.SelectAsync([original, restated], downloads));
@@ -381,9 +382,17 @@ public sealed class JsonlBackfillBarWriterTests
         MarketEvent[] input = [added, .. original, changed, other];
         var downloads = new SeriesDownloads(artifacts.RootPath);
         await new JsonlBackfillBarWriter(artifacts.RootPath, new FixedClock(Downloaded.AddHours(2)))
-            .RecordIncompleteDownloadAsync("partial", "AAPL", first, first.AddDays(2));
+            .RecordIncompleteDownloadAsync("partial", "AAPL", first, first.AddDays(2), Downloaded.AddMinutes(90),
+                [(HistoricalBar)changed.Payload, (HistoricalBar)added.Payload], "stooq");
         Assert.Equal([.. original, other], await HistoricalBarVersions.SelectAsync(input, downloads));
         Assert.Equal([.. original, other], HistoricalBarVersions.Select(input));
+
+        // Starting on Tuesday excludes the earlier session with conflicting prices.
+        var shorter = new SeriesDownloads(artifacts.RootPath);
+        Assert.Equal([original[1]], await HistoricalBarVersions.SelectAsync([original[1], added], shorter));
+        var snapshot = await shorter.SnapshotAsync(["AAPL"], first.AddDays(1), first.AddDays(2), default);
+        var sealedReader = new SeriesDownloads(artifacts.RootPath, Downloaded.AddHours(2), snapshot);
+        Assert.Equal([original[1]], await HistoricalBarVersions.SelectAsync([added, original[1]], sealedReader));
 
         // Backtests consume independent chronological windows with one shared receipt cutoff.
         Assert.Equal([original[0]], await HistoricalBarVersions.SelectAsync([original[0], changed], downloads, first, null));
@@ -397,6 +406,33 @@ public sealed class JsonlBackfillBarWriterTests
         Assert.Equal([50m, 51m, 52m], projected.Select(Close).ToArray());
         var earlier = new SeriesDownloads(artifacts.RootPath, Downloaded.AddHours(2));
         Assert.Equal([.. original, other], await HistoricalBarVersions.SelectAsync(input, earlier));
+        Assert.Equal([original[1]], await HistoricalBarVersions.SelectAsync([original[1], added], sealedReader));
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_EarlierWorkerCannotSupplyAnUnverifiedPriceToANarrowReplay()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_EarlierWorkerCannotSupplyAnUnverifiedPriceToANarrowReplay));
+        var root = artifacts.RootPath;
+        var monday = new DateOnly(2026, 6, 29);
+        var tuesday = monday.AddDays(1);
+        var wednesday = monday.AddDays(2);
+        MarketEvent Day(DateOnly date, decimal price, int hour) => Event(hour,
+            new HistoricalBar("AAPL", date, price, price, price, price, 100, "alpaca", PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+        var previous = Day(tuesday, 102, 1);
+        var next = Day(wednesday, 52, 2);
+        var downloads = new SeriesDownloads(root);
+        await downloads.RecordAsync("job", tuesday, wednesday, Downloaded.AddHours(2), [previous, next]);
+        await downloads.RecordIncompleteAsync("job", "AAPL", monday, monday,
+            Downloaded.AddMinutes(90), Downloaded.AddHours(3), [Day(monday, 50, 3)]);
+
+        // The earlier observation of the same Tuesday values predates the job.
+        var parts = await downloads.SnapshotAsync(["AAPL"], tuesday, wednesday, default);
+        Assert.Equal([previous], await HistoricalBarVersions.SelectAsync([previous, next], new SeriesDownloads(root)));
+        Assert.Equal([previous], await HistoricalBarVersions.SelectAsync([previous, next],
+            new SeriesDownloads(root, Downloaded.AddHours(3), parts)));
+        var beforeRefusal = new SeriesDownloads(root, Downloaded.AddHours(2));
+        Assert.Equal([previous, next], await HistoricalBarVersions.SelectAsync([previous, next], beforeRefusal));
     }
 
     [Fact]

@@ -465,11 +465,20 @@ public sealed class HistoricalBackfillService : IDisposable
                 // today's session. Only the returned extent is established.
                 if (_checkpointStore is not null && request.Granularity == DataGranularity.Daily && !request.ResumeFromCheckpoint
                     && (effectiveFrom ?? firstBarDate) is { } downloadFrom && (effectiveTo ?? lastBarDate) is { } downloadTo
-                    && coversRequestedRange && !isStale && !incompleteRefresh && partialAcquisitions.IsEmpty && !fetchedDaily.IsEmpty)
+                    && !fetchedDaily.IsEmpty)
                 {
-                    await _checkpointStore.SeriesDownloads.RecordAsync(Guid.NewGuid().ToString("N"),
-                        downloadFrom, downloadTo,
-                        DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
+                    var downloadId = Guid.NewGuid().ToString("N");
+                    var downloads = _checkpointStore.SeriesDownloads;
+                    if (isStale || incompleteRefresh || !partialAcquisitions.IsEmpty)
+                    {
+                        await downloads.RecordIncompleteAsync(downloadId, symbol, downloadFrom, downloadTo,
+                            started, DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
+                    }
+                    else if (coversRequestedRange)
+                    {
+                        await downloads.RecordAsync(downloadId, downloadFrom, downloadTo,
+                            DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
+                    }
                 }
 
                 if (isStale)

@@ -127,6 +127,16 @@ public partial class AlpacaMarketDataClient
                         throw new JsonException();
                     if (kind == "q" && (element.GetProperty("bp").GetDecimal() < 0 || element.GetProperty("ap").GetDecimal() < 0))
                         throw new JsonException();
+                    if (ProviderId == "alpaca-options-stream")
+                    {
+                        if (kind == "t")
+                            ValidateOptionalVenue(element, "x");
+                        else
+                        {
+                            ValidateOptionalVenue(element, "bx");
+                            ValidateOptionalVenue(element, "ax");
+                        }
+                    }
                 }
                 if (ProviderId == "alpaca" && kind is "t" or "q" or "c" or "x" or "b" or "u" or "d")
                 {
@@ -166,6 +176,12 @@ public partial class AlpacaMarketDataClient
             Log.Warning("Rejected Alpaca {Kind} element ({Reason}). Coverage uncertain", safeKind, error.GetType().Name);
             _tradeCollector.RejectObservation(MarketDataSources.Alpaca, safeKind, symbol);
         }
+    }
+
+    private static void ValidateOptionalVenue(JsonElement message, string key)
+    {
+        if (message.TryGetProperty(key, out var code) && code.ValueKind != JsonValueKind.Null)
+            _ = RequiredText(message, key);
     }
 
     private static string RequiredText(JsonElement message, string key)

@@ -75,8 +75,10 @@ public sealed class JsonlBackfillBarWriter(string dataRoot, TimeProvider? timePr
 
     /// <inheritdoc />
     public Task RecordIncompleteDownloadAsync(
-        string downloadId, string symbol, DateOnly from, DateOnly to, CancellationToken ct = default) =>
-        new SeriesDownloads(dataRoot).RecordIncompleteAsync(downloadId, symbol, from, to, _clock.GetUtcNow(), ct);
+        string downloadId, string symbol, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
+        IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default) =>
+        new SeriesDownloads(dataRoot).RecordIncompleteAsync(downloadId, symbol, from, to, startedAtUtc,
+            _clock.GetUtcNow(), bars.Select(bar => ToEvent(bar, fallbackSource)), ct);
 
     private static MarketEvent ToEvent(HistoricalBar bar, string fallbackSource) => MarketEvent.HistoricalBar(
         bar.ToTimestampUtc(), bar.Symbol, bar,
