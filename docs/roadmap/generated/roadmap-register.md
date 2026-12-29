@@ -4362,7 +4362,7 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 
 ### Current Summary
 
-W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 7 of 8 are implemented: coverage, statement promotion, position detail, statement checks, returns, read-only acceptance and private valuations. Accounts known only from statements or read-only connections are not measurable for returns yet. Options, then bonds, are next.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 slices are implemented, the last being options and bonds; none is accepted against a real statement yet. Accounts known only from statements or read-only connections are not measurable for returns, and accounts in several currencies are refused.
 
 ### Status References
 
@@ -4380,6 +4380,8 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1
 - Evidence: [tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs](../../../tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs)
 - Evidence: [src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs](../../../src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs)
 - Evidence: [tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs](../../../tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs)
+- Evidence: [src/Meridian.Application/Integrations/StatementHoldingValuation.cs](../../../src/Meridian.Application/Integrations/StatementHoldingValuation.cs)
+- Evidence: [tests/Meridian.Tests/Ui/StatementHoldingInstrumentTests.cs](../../../tests/Meridian.Tests/Ui/StatementHoldingInstrumentTests.cs)
 
 
 ### Exit Criteria

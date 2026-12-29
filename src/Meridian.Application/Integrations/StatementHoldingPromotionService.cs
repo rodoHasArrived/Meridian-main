@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Reconciliation;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.PortfolioRecords.Accounts;
@@ -66,8 +67,9 @@ public sealed class StatementHoldingPromotionService(
                     import.SourceInstitution, SourceFormat, null,
                     [.. view.Positions.Select((position, index) => new CustodianPositionLineDto(
                         Identity(import.ImportId, accountId, FormattableString.Invariant($"line/{index}")), review.BatchId,
-                        accountId, asOf, position.Symbol, "Symbol", position.Quantity, position.MarketValue,
-                        view.Currency, null, null, position.Quantity < 0m))],
+                        accountId, asOf, position.Symbol, review.IdentifierTypes[index], position.Quantity, position.MarketValue,
+                        view.Currency, position.Name, position.AssetClass, position.Quantity < 0m,
+                        ContractMultiplier: position.ContractMultiplier, AccruedInterest: position.AccruedInterest))],
                     actor,
                     Authority: new(review.Prior is { } prior ? prior.Revision + 1 : 1, StatementBalanceSource.EvidenceFor(import.ImportId),
                         import.SourceFileHash, SupersedesBatchId: review.Prior?.BatchId)), ct).ConfigureAwait(false);
@@ -75,7 +77,7 @@ public sealed class StatementHoldingPromotionService(
 
             await management.RecordBalanceSnapshotAsync(new(accountId, asOf, view.Currency, view.Cash!.Value,
                 StatementBalanceSource.For(review.Evidence.Artifact.ConnectorId), actor,
-                SecuritiesMarketValue: view.Securities, ExternalReference: import.ImportId), ct).ConfigureAwait(false);
+                SecuritiesMarketValue: view.Securities, AccruedInterest: view.AccruedInterest, ExternalReference: import.ImportId), ct).ConfigureAwait(false);
             return (await ReviewAsync(runId, accountId, actor, ct).ConfigureAwait(false))?.View;
         }
         finally
@@ -118,7 +120,7 @@ public sealed class StatementHoldingPromotionService(
             : StatementHoldingPromotionStatus.Ready;
         var current = latest is null ? null : new StatementHoldingCurrentBalanceDto(latest.AsOfDate, latest.Source, latest.Currency,
             latest.CashBalance + (latest.SecuritiesMarketValue ?? 0m) + (latest.AccruedInterest ?? 0m) + (latest.PendingSettlement ?? 0m));
-        var total = statement.Cash + statement.Securities;
+        var total = statement.Cash + statement.Securities + (statement.Accrued ?? 0m);
         var becomesCurrent = status is StatementHoldingPromotionStatus.Ready or StatementHoldingPromotionStatus.Unfinished
             && (latest is null || statement.AsOf >= latest.AsOfDate);
         var cautions = new List<string>(statement.Cautions);
@@ -152,11 +154,15 @@ public sealed class StatementHoldingPromotionService(
                     statement.AsOf,
                     statement.Cash,
                     statement.Positions,
+                    statement.Accrued,
                     Current = latest?.SnapshotId,
                     Prior = prior?.BatchId ?? ownBatch?.Authority?.SupersedesBatchId
                 })) : null,
-            status == StatementHoldingPromotionStatus.Accepted ? acceptedBy : null, ownBalance?.RecordedAt);
-        return new Review(view, read, batchId, prior);
+            status == StatementHoldingPromotionStatus.Accepted ? acceptedBy : null, ownBalance?.RecordedAt)
+        {
+            AccruedInterest = statement.Accrued
+        };
+        return new Review(view, read, batchId, prior, statement.IdentifierTypes);
     }
 
     private static StatementReading Read(StatementHoldingEvidence read, AccountSummaryDto account, DateOnly today)
@@ -169,9 +175,9 @@ public sealed class StatementHoldingPromotionService(
         if (account.AccountType == AccountTypeDto.Bank)
             refusals.Add("Bank statements have their own import; this step is for accounts that hold securities.");
 
-        var positions = read.Artifact.Records.Where(static row => row.Kind == StatementRecordKind.Position).ToArray();
+        var positions = read.Records.Where(static row => row.Kind == StatementRecordKind.Position).ToArray();
         // A zero in another currency adds nothing, and some reports list one for every currency ever held.
-        var cash = read.Artifact.Records.Where(row => row.Kind == StatementRecordKind.CashBalance
+        var cash = read.Records.Where(row => row.Kind == StatementRecordKind.CashBalance
             && (row.CashAmount != 0m || SameCurrency(row.Currency, account.BaseCurrency))).ToArray();
         var rows = positions.Concat(cash).ToArray();
 
@@ -191,7 +197,9 @@ public sealed class StatementHoldingPromotionService(
         else if (asOf < import.StatementPeriodStart || asOf > import.StatementPeriodEnd || asOf > today)
             refusals.Add($"The balances are dated {asOf:yyyy-MM-dd}, which is outside the statement period or in the future.");
 
-        if (positions.GroupBy(static row => row.Symbol.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(static group => group.Count() > 1) is { } repeated)
+        var holdings = positions.Select(row => StatementHoldingValuation.Read(row, asOf))
+            .OrderBy(static holding => holding.Identifier, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (holdings.GroupBy(static holding => holding.Identifier, StringComparer.OrdinalIgnoreCase).FirstOrDefault(static group => group.Count() > 1) is { } repeated)
             refusals.Add($"{repeated.Key} is listed more than once, so it may be counted twice. Export positions as a summary, without tax lots.");
         if (positions.FirstOrDefault(static row => Math.Sign(row.Quantity) * Math.Sign(row.CashAmount) < 0
             || row.Quantity == 0m && row.CashAmount != 0m) is { } contradictory)
@@ -202,12 +210,33 @@ public sealed class StatementHoldingPromotionService(
             .Where(snapshot => Same(snapshot.AccountId, import.ExternalAccountId) && snapshot.Equity != 0m
                 && SameCurrency(snapshot.Currency, account.BaseCurrency))
             .Select(static snapshot => (decimal?)snapshot.Equity).FirstOrDefault();
-        var securities = positions.Sum(static row => row.CashAmount);
+        var securities = holdings.Sum(static holding => holding.Value);
+        decimal? accrued = holdings.Any(static holding => holding.AccruedInterest is not null)
+            ? holdings.Sum(static holding => holding.AccruedInterest ?? 0m) : null;
         // Each row can be rounded by up to a cent.
-        var adds = equity is { } stated && cash.Length == 1
-            && Math.Abs(cash[0].CashAmount + securities - stated) <= 0.01m * rows.Length;
+        bool AddsUp(decimal interest) => equity is { } stated && cash.Length == 1
+            && Math.Abs(cash[0].CashAmount + securities + interest - stated)
+                <= 0.01m * (rows.Length + holdings.Count(static holding => holding.AccruedInterest is not null));
+        var adds = AddsUp(accrued ?? 0m);
+        if (!adds && accrued is not null && AddsUp(0m))
+        {
+            adds = true;
+            cautions.Add($"The account value on the statement does not add {accrued:#,##0.00} {account.BaseCurrency} of accrued interest separately, so it is not counted here either.");
+            accrued = null;
+            holdings = [.. holdings.Select(static holding => holding with { AccruedInterest = null })];
+        }
         if (equity is not null && cash.Length == 1 && !adds)
             refusals.Add("The cash and positions do not add up to the account value the statement gives. It may include accrued income or holdings that were not exported.");
+        foreach (var holding in holdings)
+        {
+            // Parts that add up to the stated account value settle a value that its price does not explain.
+            if (holding.Problem is { } problem)
+                (adds && !Unsupported(holding) ? cautions : refusals).Add(problem);
+            else if (!adds && holding.AccruedBasisUnknown)
+                refusals.Add($"{holding.Name ?? holding.Identifier}: the statement does not show whether its value includes the accrued interest, so it could be counted twice.");
+            if (holding.Caution is { } caution)
+                cautions.Add(caution);
+        }
         if (!adds)
         {
             if (positions.FirstOrDefault(static row => row.Quantity != 0m && row.CashAmount == 0m) is { } unvalued)
@@ -219,11 +248,14 @@ public sealed class StatementHoldingPromotionService(
             cautions.Add("The statement gives no account value, so the total could not be checked against one.");
 
         return new StatementReading(asOf, cash.Length == 1 ? cash[0].CashAmount : null,
-            positions.Length > 0 || adds ? securities : null, equity,
-            [.. positions.OrderBy(static row => row.Symbol, StringComparer.OrdinalIgnoreCase)
-                .Select(static row => new StatementHoldingPositionDto(row.Symbol.Trim(), row.Quantity, row.CashAmount))],
-            refusals, cautions);
+            positions.Length > 0 || adds ? securities : null, accrued, equity,
+            [.. holdings.Select(static holding => new StatementHoldingPositionDto(holding.Identifier, holding.Quantity, holding.Value,
+                holding.Name, holding.AssetClass, holding.ContractMultiplier, holding.AccruedInterest))],
+            [.. holdings.Select(static holding => holding.IdentifierType)], refusals, cautions);
     }
+
+    private static bool Unsupported(StatementHolding holding)
+        => holding.AssetClass is SecurityAssetClassNames.Future or SecurityAssetClassNames.Cfd;
 
     private static string Attest(string? reviewer, string importedBy)
         => reviewer is null ? "The reviewer of this statement is not shown because a newer statement replaced its positions."
@@ -240,9 +272,10 @@ public sealed class StatementHoldingPromotionService(
 
     private sealed record PriorStatement(Guid BatchId, int Revision);
 
-    private sealed record Review(StatementHoldingPromotionDto View, StatementHoldingEvidence Evidence, Guid BatchId, PriorStatement? Prior);
+    private sealed record Review(StatementHoldingPromotionDto View, StatementHoldingEvidence Evidence, Guid BatchId, PriorStatement? Prior,
+        IReadOnlyList<string> IdentifierTypes);
 
     private sealed record StatementReading(
-        DateOnly? AsOf, decimal? Cash, decimal? Securities, decimal? Equity,
-        IReadOnlyList<StatementHoldingPositionDto> Positions, IReadOnlyList<string> Refusals, IReadOnlyList<string> Cautions);
+        DateOnly? AsOf, decimal? Cash, decimal? Securities, decimal? Accrued, decimal? Equity,
+        IReadOnlyList<StatementHoldingPositionDto> Positions, IReadOnlyList<string> IdentifierTypes, IReadOnlyList<string> Refusals, IReadOnlyList<string> Cautions);
 }

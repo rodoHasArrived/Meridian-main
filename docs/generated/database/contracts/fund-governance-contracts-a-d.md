@@ -514,17 +514,17 @@ classDiagram
     }
     class Meridian_Contracts_FundStructure_CustodianPositionLineDto["CustodianPositionLineDto"] {
         +Guid AccountId
+        +decimal? AccruedInterest
         +DateOnly AsOfDate
         +string? AssetClass
         +Guid BatchId
         +BondHoldingEconomicsDto? Bond
+        +decimal? ContractMultiplier
         +decimal? CostBasis
         +string Currency
         +string Identifier
         +string IdentifierType
         +bool IsShort
-        +Guid LineId
-        +decimal MarketValue
     }
     class Meridian_Contracts_FundStructure_CustodianStatementAuthorityDto["CustodianStatementAuthorityDto"] {
         +bool IsAccepted

@@ -5102,7 +5102,7 @@ items:
     health: green
     priority: critical
     evidence_posture: planned_evidence
-    status_note: "Slices 1 to 7 of 8 are implemented: coverage, statement promotion, position detail, statement checks, returns, read-only acceptance and private valuations. Accounts known only from statements or read-only connections are not measurable for returns yet. Options, then bonds, are next."
+    status_note: "All 8 slices are implemented, the last being options and bonds; none is accepted against a real statement yet. Accounts known only from statements or read-only connections are not measurable for returns, and accounts in several currencies are refused."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5146,6 +5146,10 @@ items:
         path: src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs
       - type: test
         path: tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs
+      - type: source
+        path: src/Meridian.Application/Integrations/StatementHoldingValuation.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementHoldingInstrumentTests.cs
     last_reviewed: 2026-12-29
   - id: W15-BOOKS-001
     title: Monthly entity close and accountant-ready tax package

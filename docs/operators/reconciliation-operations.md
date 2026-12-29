@@ -105,8 +105,10 @@ Meridian refuses the statement and says why when:
 - an amount other than zero is in a currency other than the account's,
 - the amounts are dated on different days or outside the statement period,
 - rows were excluded in review, or the original file no longer reads to the same rows,
-- the parts do not add up to the account value the statement gives, for example because it includes
-  accrued income,
+- the parts do not add up to the account value the statement gives,
+- the value of an option or bond contradicts its quantity and price, or nothing shows whether a bond's value
+  already includes accrued interest,
+- it holds a future or a contract for difference, whose stated value is exposure and not wealth,
 - the account is a bank account, which has its own import.
 
 A statement without an account value can be accepted, with a note that the total could not be checked.
@@ -121,6 +123,16 @@ account, value and share of net worth. Synced accounts list theirs too. If the p
 the account's securities value, the difference has its own line. Check it against the statement; accrued
 interest and holdings the institution could not price are common causes. An account whose positions cannot
 be tied to its current balance shows one summary line instead.
+
+### Options and bonds
+
+- **Options:** the panel shows the contract size. Value is contracts × size × price, and a position you sold is
+  negative. If the size is not stated, a standard contract is taken as 100 and an adjusted one is marked as unchecked.
+- **Bonds:** quantity is the face amount, and the price is a percentage of it. Accrued interest has its own line and
+  counts in the total, never in the bond's value. If the statement gives none, none is counted.
+- When you export an Interactive Brokers Flex query, include asset class, multiplier, expiry, description, CUSIP, ISIN,
+  accrued interest and principal adjust factor for open positions. Statements imported earlier use whatever
+  their original file contains; you do not need to import them again.
 
 Paper brokerage accounts and simulated strategy runs are listed in account coverage and never counted.
 

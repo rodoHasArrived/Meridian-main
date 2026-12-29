@@ -170,6 +170,8 @@ export interface FamilyAssetSummary {
   reconciliationStatus: string;
   lastReviewedBy?: string | null;
   lastReviewedAtUtc?: string | null;
+  /** Interest earned but not yet paid. Part of net worth and not of the market value. */
+  accruedInterest?: number | null;
 }
 
 /** Asset carried at a valuation mark rather than an exchange price. */

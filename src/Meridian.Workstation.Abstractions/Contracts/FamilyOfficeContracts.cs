@@ -250,7 +250,9 @@ public sealed record FamilyAssetSummaryDto(
     string EvidenceCompleteness,
     string ReconciliationStatus,
     string? LastReviewedBy,
-    DateTimeOffset? LastReviewedAtUtc);
+    DateTimeOffset? LastReviewedAtUtc,
+    /// <summary>Interest earned but not yet paid. It is part of net worth and not of the market value.</summary>
+    decimal? AccruedInterest = null);
 
 /// <summary>
 /// Summary for assets that require valuation evidence instead of exchange-traded marks.

@@ -22,7 +22,11 @@ public enum StatementHoldingPromotionStatus
 public sealed record StatementHoldingPositionDto(
     string Symbol,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Quantity,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal MarketValue);
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal MarketValue,
+    string? Name = null,
+    string? AssetClass = null,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? ContractMultiplier = null,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? AccruedInterest = null);
 
 /// <summary>The balance the account shows now.</summary>
 public sealed record StatementHoldingCurrentBalanceDto(
@@ -57,6 +61,10 @@ public sealed record StatementHoldingPromotionDto(
     string? AcceptedBy = null,
     DateTimeOffset? AcceptedAtUtc = null)
 {
+    /// <summary>Interest earned but not yet paid, part of the total and not of <see cref="Securities"/>. Null when not stated.</summary>
+    [JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
+    public decimal? AccruedInterest { get; init; }
+
     /// <summary>Whether this caller may accept. Set by the host after authorization.</summary>
     public bool CanAccept { get; init; }
 }

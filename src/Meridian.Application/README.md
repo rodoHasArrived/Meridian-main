@@ -386,7 +386,8 @@ See [bond import and account workflows](../../docs/operators/bond-workflows.md).
 
 `StatementHoldingPromotionService` turns one complete, reviewed statement import into custodian position
 lines and one balance snapshot. Both identities derive from the import, so a retry finishes an
-interrupted accept. It changes no lot, journal or period.
+interrupted accept. It changes no lot, journal or period. `StatementHoldingValuation` checks options by contract
+size and bonds as a percentage of face, and keeps accrued interest apart from the value.
 
 `StatementTieOutService` compares an account with its accepted statement for a declared date, using a balance recorded
 separately for that date. Reviewing records nothing; recording keeps each difference as an open break.
