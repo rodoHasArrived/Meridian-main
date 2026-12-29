@@ -5098,11 +5098,11 @@ items:
       - Portfolio
       - Data
     owner_lane: Accounting and Ledger
-    status: planned
+    status: in_progress
     health: green
     priority: critical
     evidence_posture: planned_evidence
-    status_note: "Registered 2026-12-28. The household balance sheet, ownership graph, brokerage sync and statement import exist. Read-only brokerage comparisons stay outside household totals, so an account can be connected and still missing from the total."
+    status_note: "Slice 1 of 8 is implemented: every account shows whether it counts in the total, and possible duplicate links are left out. Imported brokerage statements still do not reach the total; reviewed statement promotion is next."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5122,6 +5122,8 @@ items:
       - SRC-DESIGN-FINANCIAL-OPERATIONS
       - SRC-CONTRACTS
     evidence:
+      - type: reference
+        path: docs/engineering/plans/reconciled-holdings-plan.md
       - type: source
         path: src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs
       - type: source

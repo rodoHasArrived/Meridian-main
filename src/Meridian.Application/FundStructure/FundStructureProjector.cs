@@ -52,7 +52,14 @@ internal static class FundStructureProjector
             nodes,
             links,
             assignments,
-            sharedDataAccess);
+            sharedDataAccess)
+        {
+            // Visible accounts are already tenant-checked. A scoped read cannot call the rest unlinked.
+            UnlinkedAccounts = query is { OrganizationId: null, BusinessId: null, NodeId: null, NodeKind: null }
+                ? visibleAccounts.ExceptBy(filtered.Accounts.Select(static account => account.AccountId),
+                    static account => account.AccountId).ToList()
+                : []
+        };
     }
 
     internal static FundStructureGraphDto ProjectFundStructureGraph(

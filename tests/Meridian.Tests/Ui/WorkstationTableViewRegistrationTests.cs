@@ -113,10 +113,12 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions[tableId].Should().BeEquivalentTo(
             [UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster]);
 
-    [Fact]
-    public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
+    [Theory]
+    [InlineData("family-office-account-coverage")]
+    [InlineData("family-office-relationship-evidence")]
+    public void FamilyOfficeSavedViews_UseTheOverviewReadPermissions(string workbenchId)
     {
-        WorkstationEndpoints.WorkstationTablePermissions["family-office-relationship-evidence"]
+        WorkstationEndpoints.WorkstationTablePermissions[workbenchId]
             .Should().BeEquivalentTo(new[]
             {
                 UserPermission.ViewDirectLending,

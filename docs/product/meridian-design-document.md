@@ -1130,7 +1130,7 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W13 · unranked | `W13-CONNECT-001` | `in_progress` | — | Truthful broker, bank and reference-rate connectivity |
 | W13 · unranked | `W13-INTEROP-001` | `in_progress` | — | External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader) |
 | W14 · unranked | `W14-ATTEST-001` | `in_progress` | `DEC-SINGLE-PRINCIPAL-001`, `DEC-PRINCIPAL-OFFICE-001` | Single-principal attestation for governed approvals in the single-operator envelope |
-| W15 · 1 | `W15-HOLDINGS-001` | `planned` | `DEC-PRINCIPAL-OFFICE-001` | One reconciled view of every account and entity with true returns |
+| W15 · 1 | `W15-HOLDINGS-001` | `in_progress` | `DEC-PRINCIPAL-OFFICE-001` | One reconciled view of every account and entity with true returns |
 | W15 · 2 | `W15-BOOKS-001` | `planned` | `DEC-PRINCIPAL-OFFICE-001` | Monthly entity close and accountant-ready tax package |
 | W15 · 3 | `W15-DECIDE-001` | `planned` | `DEC-PRINCIPAL-OFFICE-001` | Decision record for every meaningful position |
 | W15 · 4 | `W15-LIVE-001` | `planned` | `DEC-PRINCIPAL-OFFICE-001` | First bounded live strategy that reconciles to the books |

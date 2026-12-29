@@ -1,0 +1,184 @@
+using FluentAssertions;
+using Meridian.Application.FundStructure;
+using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Workstation;
+using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Ui.Shared.Contracts;
+using Meridian.Ui.Shared.Services;
+
+namespace Meridian.Tests.Ui;
+
+/// <summary>
+/// A household total is only as good as the list of accounts behind it. These scenarios pin that every
+/// account is listed once with its inclusion state, and that nothing drops out or counts twice silently.
+/// </summary>
+public sealed class FamilyOfficeAccountCoverageTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateOnly Today = new(2026, 12, 28);
+
+    [Fact]
+    public async Task EveryAccount_IsListedOnceWithItsState()
+    {
+        var household = await Household.CreateAsync();
+        var current = await household.AddAsync("Current", 100m, 400m);
+        var boundary = await household.AddAsync("Boundary", 10m, 0m, Today.AddDays(-2));
+        var stale = await household.AddAsync("Stale", 20m, 0m, Today.AddDays(-3));
+        var cashOnly = await household.AddAsync("Cash only", 5m, null, Today.AddDays(-3));
+        var euro = await household.AddAsync("Euro", 50m, 0m, currency: "EUR");
+        var missing = await household.AddAsync("Missing");
+        var comparison = await household.AddAsync("Comparison");
+        var unassigned = await household.AddAsync("Unassigned", 1_000m, 0m, linked: false);
+
+        var overview = await household.ReadAsync(Brokerage(comparison, compared: true));
+
+        var coverage = overview.AccountCoverage!;
+        coverage.Should().HaveCount(8);
+        State(coverage, current).Should().Be((FamilyAccountCoverageStates.Included, true, false));
+        State(coverage, boundary).Should().Be((FamilyAccountCoverageStates.Included, true, false));
+        State(coverage, stale).Should().Be((FamilyAccountCoverageStates.Stale, true, true));
+        State(coverage, cashOnly).Should().Be((FamilyAccountCoverageStates.CashOnly, true, true));
+        State(coverage, euro).Should().Be((FamilyAccountCoverageStates.OtherCurrency, false, false));
+        State(coverage, missing).Should().Be((FamilyAccountCoverageStates.Missing, false, false));
+        State(coverage, comparison).Should().Be((FamilyAccountCoverageStates.ComparisonOnly, false, false));
+        State(coverage, unassigned).Should().Be((FamilyAccountCoverageStates.Unassigned, false, false));
+
+        coverage.Select(row => row.AccountId).Should().OnlyHaveUniqueItems();
+
+        // 100 + 400 + 10 + 20 + 5: old balances stay in the total, flagged.
+        overview.BalanceSheet.NetWorth.Should().Be(535m);
+        var missingRow = Row(coverage, missing);
+        missingRow.AsOfDate.Should().BeNull("today's date would claim a balance nobody recorded");
+        missingRow.SourceSystem.Should().BeNull();
+        missingRow.NextAction.Should().NotBeNullOrWhiteSpace();
+        Row(coverage, current).Reason.Should().BeNull();
+        overview.Readiness.Blockers.Should().Contain(text => text.StartsWith("1 account(s) are not linked to any client"));
+    }
+
+    [Fact]
+    public async Task PossibleDuplicateLinks_LeaveTheTotalUntilResolved()
+    {
+        var household = await Household.CreateAsync();
+        var kept = await household.AddAsync("Kept", 100m, 300m);
+        var first = await household.AddAsync("First", 50m, 950m);
+        var second = await household.AddAsync("Second", 50m, 950m);
+
+        var overview = await household.ReadAsync(Brokerage(first, duplicate: true), Brokerage(second, duplicate: true));
+
+        overview.BalanceSheet.NetWorth.Should().Be(400m, "one holding seen through two links must not become 2,000");
+        overview.BalanceSheet.EvidenceCompleteness.Should().Be("Partial");
+        overview.AccountCoverage!.Where(row => row.State == FamilyAccountCoverageStates.DuplicateLink)
+            .Select(row => row.AccountId).Should().BeEquivalentTo(first.ToString("D"), second.ToString("D"));
+        overview.AccountCoverage!.Count(row => row.IsInTotal).Should().Be(1);
+        overview.PublicAssets.Single(asset => asset.AccountId == kept.ToString("D")).PercentOfNetWorth.Should().Be(75m);
+        overview.PublicAssets.Single(asset => asset.AccountId == first.ToString("D")).PercentOfNetWorth
+            .Should().BeNull("a value outside the total has no share of it");
+        overview.Readiness.Blockers.Should().Contain(text => text.StartsWith("2 account(s) may be linked to the same"));
+
+        // Correcting the link restores the account without any new balance.
+        (await household.ReadAsync(Brokerage(first), Brokerage(second))).BalanceSheet.NetWorth.Should().Be(2_400m);
+    }
+
+    [Fact]
+    public async Task UnreadableBrokerageLinks_KeepTheTotalButSayDuplicatesWereNotChecked()
+    {
+        var household = await Household.CreateAsync();
+        await household.AddAsync("Current", 100m, 0m);
+
+        var overview = await household.ReadAsync((_, _) => throw new InvalidDataException("bad link"));
+
+        overview.BalanceSheet.NetWorth.Should().Be(100m);
+        overview.BalanceSheet.EvidenceCompleteness.Should().Be("Partial");
+        overview.Readiness.Blockers.Should().Contain(text => text.Contains("duplicate accounts were not checked"));
+    }
+
+    [Fact]
+    public async Task BrokerageRead_IsLimitedToHouseholdAccounts()
+    {
+        var household = await Household.CreateAsync();
+        var linked = await household.AddAsync("Linked", 100m, 0m);
+        await household.AddAsync("Unassigned", 100m, 0m, linked: false);
+        IReadOnlySet<Guid>? asked = null;
+
+        await household.ReadAsync((ids, _) =>
+        {
+            asked = ids;
+            return Task.FromResult<IReadOnlyList<BrokerageHouseholdAccountDto>>([]);
+        });
+
+        asked.Should().BeEquivalentTo([linked]);
+    }
+
+    [Fact]
+    public async Task IndividualInvestor_HasAHouseholdView_AndAnotherClientsAccountsAreNotDisclosed()
+    {
+        var household = await Household.CreateAsync(ClientSegmentKind.IndividualInvestor);
+        var own = await household.AddAsync("Own", 100m, 0m);
+        (await household.ReadAsync()).AccountCoverage!.Should().ContainSingle().Which.AccountId.Should().Be(own.ToString("D"));
+
+        // A sole family office remains the default beside an individual client.
+        var office = await household.AddClientAsync("Office", ClientSegmentKind.FamilyOffice);
+        var defaulted = await household.ReadAsync();
+        defaulted.FamilyOfficeId.Should().Be(office.ToString("D"));
+        defaulted.AvailableClients.Should().HaveCount(2);
+        defaulted.AccountCoverage.Should().BeEmpty("the account belongs to the other client, so it is neither missing nor unassigned here");
+        defaulted.Readiness.Blockers.Should().NotContain(text => text.Contains("not linked to any client"));
+    }
+
+    private static (string, bool, bool) State(IReadOnlyList<FamilyAccountCoverageDto> rows, Guid id)
+        => (Row(rows, id).State, Row(rows, id).IsInTotal, Row(rows, id).IsStale);
+
+    private static FamilyAccountCoverageDto Row(IReadOnlyList<FamilyAccountCoverageDto> rows, Guid id)
+        => rows.Single(row => row.AccountId == id.ToString("D"));
+
+    private static BrokerageHouseholdAccountDto Brokerage(Guid id, bool duplicate = false, bool compared = false)
+        => new(id, "synthetic", "EXT", "Synthetic", BrokerageAccountKindDto.Unknown, WorkstationBrokerageSyncHealth.Healthy,
+            0m, 0m, 0m, "USD", Now, 0, 0, [])
+        { HasDuplicateLink = duplicate, ComparisonAsOf = compared ? Now : null };
+
+    private sealed class Household(InMemoryFundStructureService structure, InMemoryFundAccountService accounts, Guid business, Guid portfolio)
+    {
+        public static async Task<Household> CreateAsync(ClientSegmentKind segment = ClientSegmentKind.FamilyOffice)
+        {
+            var accounts = new InMemoryFundAccountService();
+            var structure = new InMemoryFundStructureService(accounts);
+            var (organization, business, client, portfolio) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var start = Now.AddYears(-1);
+            await structure.CreateOrganizationAsync(new(organization, "ORG", "Office", "USD", start, "test"));
+            await structure.CreateBusinessAsync(new(business, organization, BusinessKindDto.Hybrid, "BUS", "Office", "USD", start, "test"));
+            await structure.CreateClientAsync(new(client, business, "CLI", "Household", "USD", start, "test", ClientSegmentKind: segment));
+            await structure.CreateInvestmentPortfolioAsync(new(portfolio, business, "PORT", "Portfolio", "USD", start, "test", ClientId: client));
+            return new Household(structure, accounts, business, portfolio);
+        }
+
+        public async Task<Guid> AddClientAsync(string name, ClientSegmentKind segment)
+        {
+            var id = Guid.NewGuid();
+            await structure.CreateClientAsync(new(id, business, name, name, "USD", Now.AddYears(-1), "test", ClientSegmentKind: segment));
+            return id;
+        }
+
+        public async Task<Guid> AddAsync(string name, decimal? cash = null, decimal? securities = null, DateOnly? asOf = null,
+            string currency = "USD", bool linked = true)
+        {
+            var id = Guid.NewGuid();
+            await accounts.CreateAccountAsync(new(id, AccountTypeDto.Custody, id.ToString("N")[..8], name, currency,
+                Now.AddYears(-1), "test", PortfolioId: linked ? portfolio.ToString("D") : null));
+            if (cash is { } amount)
+                await accounts.RecordBalanceSnapshotAsync(new(id, asOf ?? Today, currency, amount, "custodian",
+                    SecuritiesMarketValue: securities, ExternalReference: $"statement-{name}"));
+            return id;
+        }
+
+        public Task<FamilyOfficeOverviewDto> ReadAsync(params BrokerageHouseholdAccountDto[] brokerage)
+            => ReadAsync((_, _) => Task.FromResult<IReadOnlyList<BrokerageHouseholdAccountDto>>(brokerage));
+
+        public Task<FamilyOfficeOverviewDto> ReadAsync(HouseholdBrokerageAccountReader reader)
+            => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), brokerageAccounts: reader).GetOverviewAsync();
+    }
+
+    private sealed class FixedTime : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

@@ -1,4 +1,4 @@
-import type { FamilyCurrencyBalance, FamilyOwnershipGraph, FamilyAssetSummary, PrivateAssetSummary, CapitalCommitment, CapitalActivity } from "@/types/family-office.types";
+import type { FamilyAccountCoverage, FamilyCurrencyBalance, FamilyOwnershipGraph, FamilyAssetSummary, PrivateAssetSummary, CapitalCommitment, CapitalActivity } from "@/types/family-office.types";
 import { formatCurrencyAmount, formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 
@@ -87,6 +87,8 @@ export interface FamilyOfficeEntityStructure {
   sourceWarnings?: string[];
   /** The retained household balance and its own denomination, never a child roll-up. */
   consolidatedNetWorth?: { amount: number; currency: string };
+  /** One row per visible account; absent when the host does not report coverage. */
+  accountCoverage?: FamilyAccountCoverage[];
   /** Balances the household totals leave out because they are held in another currency. */
   otherCurrencyBalances?: FamilyCurrencyBalance[];
 }
@@ -397,6 +399,9 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
     formatOtherCurrency(balance.cashAndEquivalents + balance.marketableSecurities + balance.accruedIncome - balance.liabilities, balance));
   const otherCashNote = describeOtherCurrencies(entityStructure, (balance) =>
     `${formatOtherCurrency(balance.cashAndEquivalents, balance)} cash and ${formatOtherCurrency(balance.liabilities, balance)} liabilities`);
+  const coverage = entityStructure.accountCoverage;
+  const coverageNote = coverage ? ` ${describeAccountCoverage(coverage)}` : "";
+  const coverageNeedsReview = coverage?.some((row) => row.state !== "Included") ?? false;
   const entityKinds = uniqueCount(entityStructure.entities.map((entity) => entity.entityType));
 
   const panels: Omit<FamilyOfficePanelViewModel, "ariaLabel">[] = [
@@ -404,8 +409,8 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
       id: "total-family-net-worth",
       label: "Total family net worth",
       value: formatCurrencyAmount(totalNetWorth, entityStructure.baseCurrency, { compact: true }),
-      detail: `Consolidated ${entityStructure.displayName} NAV after liabilities and unfunded commitments as of ${entityStructure.asOfDate}.${otherCurrencyNote}`,
-      tone: otherCurrencyNote ? "warning" : "success",
+      detail: `Consolidated ${entityStructure.displayName} NAV after liabilities and unfunded commitments as of ${entityStructure.asOfDate}.${coverageNote}${otherCurrencyNote}`,
+      tone: otherCurrencyNote || coverageNeedsReview ? "warning" : "success",
       emptyState: "No household NAV feed has been connected."
     },
     {
@@ -524,6 +529,22 @@ function buildOwnershipEdges(entityStructure: FamilyOfficeEntityStructure): Fami
     label: `${asset.displayName} is associated with ${entityDisplayName(entityStructure, asset.entityId)}; legal title unconfirmed`
   }));
   return [...retained, ...associations];
+}
+
+/** "7 of 9 accounts included in the total", with the partial and out-of-date ones called out. */
+export function describeAccountCoverage(coverage: readonly FamilyAccountCoverage[]): string {
+  if (coverage.length === 0) {
+    return "No accounts are linked yet.";
+  }
+
+  const included = coverage.filter((row) => row.isInTotal);
+  const cashOnly = included.filter((row) => row.state === "CashOnly").length;
+  const stale = included.filter((row) => row.isStale).length;
+  const notes = [
+    cashOnly > 0 ? `${cashOnly} with cash only` : "",
+    stale > 0 ? `${stale} out of date` : ""
+  ].filter(Boolean);
+  return `${included.length} of ${pluralizeCount(coverage.length, "account")} included in the total${notes.length > 0 ? ` (${notes.join(", ")})` : ""}.`;
 }
 
 /** Names balances the base-currency totals leave out, in their own currency; empty when there are none. */

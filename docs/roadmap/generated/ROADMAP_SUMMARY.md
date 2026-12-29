@@ -113,7 +113,7 @@ Snapshot date: 2026-12-28
 | W13-OMS-001 | Governed order management and broker execution workbench | in_progress | green | medium | Execution and Fund Accounts |
 | W13-STRAT-001 | Governed strategy formulation and execution lifecycle | in_progress | green | medium | Strategy Analytics |
 | W14-ATTEST-001 | Single-principal attestation for governed approvals in the single-operator envelope | in_progress | yellow | medium | Platform Security and Governance |
-| W15-HOLDINGS-001 | One reconciled view of every account and entity with true returns | planned | green | critical | Accounting and Ledger |
+| W15-HOLDINGS-001 | One reconciled view of every account and entity with true returns | in_progress | green | critical | Accounting and Ledger |
 | W15-BOOKS-001 | Monthly entity close and accountant-ready tax package | planned | green | high | Accounting and Ledger |
 | W15-DECIDE-001 | Decision record for every meaningful position | planned | green | high | Strategy Analytics |
 | W15-LIVE-001 | First bounded live strategy that reconciles to the books | planned | green | medium | Execution and Fund Accounts |

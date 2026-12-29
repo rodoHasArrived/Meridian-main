@@ -1157,7 +1157,17 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetService<IFundStructureService>(),
             sp.GetService<Meridian.PortfolioRecords.FundAccounts.IFundAccountService>(),
             sp.GetService<StrategyRunReadService>(),
-            privateCapitalSource: sp.GetService<IPrivateCapitalLifecycleSource>()));
+            privateCapitalSource: sp.GetService<IPrivateCapitalLifecycleSource>(),
+            brokerageAccounts: async (accountIds, ct) =>
+            {
+                var tenant = sp.GetService<IWorkstationTenantContextAccessor>() is { } accessor
+                    && accessor.TryGetCurrent(out var current) ? current : null;
+                var household = await sp.GetRequiredService<BrokeragePortfolioSyncService>().GetHouseholdAsync(
+                    providerId: null,
+                    (candidates, _) => Task.FromResult<IReadOnlySet<Guid>>(candidates.Where(accountIds.Contains).ToHashSet()),
+                    ct, tenant?.TenantId, tenant?.CompanyId).ConfigureAwait(false);
+                return household.Accounts;
+            }));
         services.TryAddSingleton<IOperationsStatusDerivationService, OperationsStatusDerivationService>();
         services.TryAddSingleton<IOperationsContinuityRepository>(sp =>
         {

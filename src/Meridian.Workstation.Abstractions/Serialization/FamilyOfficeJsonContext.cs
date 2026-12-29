@@ -26,6 +26,8 @@ namespace Meridian.Ui.Shared.Serialization;
 [JsonSerializable(typeof(IReadOnlyList<FamilyOwnershipNodeDto>))]
 [JsonSerializable(typeof(FamilyOwnershipEdgeDto))]
 [JsonSerializable(typeof(IReadOnlyList<FamilyOwnershipEdgeDto>))]
+[JsonSerializable(typeof(FamilyAccountCoverageDto))]
+[JsonSerializable(typeof(IReadOnlyList<FamilyAccountCoverageDto>))]
 [JsonSerializable(typeof(FamilyAccountSummaryDto))]
 [JsonSerializable(typeof(IReadOnlyList<FamilyAccountSummaryDto>))]
 [JsonSerializable(typeof(FamilyAssetSummaryDto))]

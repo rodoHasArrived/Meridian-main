@@ -37,6 +37,9 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
   }
 
   const descendants = buildDescendantIndex(overview);
+  // The server withholds possible duplicate links from its totals, so roll-ups leave them out too.
+  const duplicateIds = new Set((overview.accountCoverage ?? [])
+    .filter((row) => row.state === "DuplicateLink").map((row) => row.accountId));
   const privateAssets = overview.privateAssets.map(toPrivateAssetSummary);
   const staleAssetsByEntity = groupCount(
     privateAssets.filter((asset) => asset.valuationStatus !== "current"),
@@ -51,7 +54,8 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     const scope = descendants.get(entity.entityId) ?? new Set([entity.entityId]);
     const accounts = overview.accounts.filter((account) => scope.has(account.entityId));
     // Entity figures are shown in the family's base currency, so other currencies are not added in.
-    const baseAccounts = accounts.filter((account) => isBaseCurrency(account.currency, overview));
+    const baseAccounts = accounts.filter((account) =>
+      isBaseCurrency(account.currency, overview) && !duplicateIds.has(account.accountId));
     const isRoot = entity.entityId === overview.familyOfficeId;
 
     const node: FamilyOfficeEntityNode = {
@@ -93,8 +97,9 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     entities: hasRoot(entities, overview.familyOfficeId)
       ? entities
       : [buildSyntheticRoot(overview, entities, privateAssets), ...entities],
-    assetClassExposures: buildAssetClassExposures(overview),
+    assetClassExposures: buildAssetClassExposures(overview, duplicateIds),
     privateAssets,
+    accountCoverage: overview.accountCoverage ?? undefined,
     otherCurrencyBalances: overview.balanceSheet.otherCurrencyBalances ?? [],
     consolidatedNetWorth: { amount: overview.balanceSheet.netWorth, currency: overview.balanceSheet.baseCurrency },
     commitments: overview.capitalCommitments.map<FamilyOfficeCommitmentSummary>((commitment) => ({
@@ -157,9 +162,10 @@ function buildSyntheticRoot(
 }
 
 /** Asset-class exposure in the base currency, rolled up from the public asset register. */
-function buildAssetClassExposures(overview: FamilyOfficeOverview): FamilyOfficeAssetClassExposure[] {
+function buildAssetClassExposures(overview: FamilyOfficeOverview, excludedAccountIds: ReadonlySet<string>): FamilyOfficeAssetClassExposure[] {
   const totals = new Map<string, number>();
-  for (const asset of overview.publicAssets.filter((entry) => isBaseCurrency(entry.currency, overview))) {
+  for (const asset of overview.publicAssets.filter((entry) =>
+    isBaseCurrency(entry.currency, overview) && !(entry.accountId && excludedAccountIds.has(entry.accountId)))) {
     totals.set(asset.assetClass, (totals.get(asset.assetClass) ?? 0) + asset.marketValue);
   }
 

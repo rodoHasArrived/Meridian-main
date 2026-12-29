@@ -18,7 +18,44 @@ public sealed record FamilyOfficeOverviewDto(
     IReadOnlyList<CapitalActivityDto> RecentCapitalActivity,
     FamilyOfficeReadinessDto Readiness,
     IReadOnlyList<FamilyOfficeEvidenceLinkDto> EvidenceLinks,
-    IReadOnlyList<FamilyOfficeClientOptionDto>? AvailableClients = null);
+    IReadOnlyList<FamilyOfficeClientOptionDto>? AvailableClients = null,
+    IReadOnlyList<FamilyAccountCoverageDto>? AccountCoverage = null);
+
+/// <summary>
+/// Whether one visible account counts in the household totals, and why. Every account linked to the
+/// selected client has exactly one row; an account linked to no client is listed as unassigned.
+/// <paramref name="State"/> is one of <see cref="FamilyAccountCoverageStates"/>.
+/// <paramref name="AsOfDate"/> is <see langword="null"/> when no balance is retained.
+/// </summary>
+public sealed record FamilyAccountCoverageDto(
+    string AccountId,
+    string DisplayName,
+    string? OwnerEntityId,
+    string? OwnerName,
+    string? Custodian,
+    string? Currency,
+    string State,
+    bool IsInTotal,
+    bool IsStale,
+    string? SourceSystem,
+    DateOnly? AsOfDate,
+    string ReconciliationStatus,
+    string? Reason,
+    string? NextAction);
+
+/// <summary>Coverage states for <see cref="FamilyAccountCoverageDto"/>.</summary>
+public static class FamilyAccountCoverageStates
+{
+    public const string Included = "Included";
+    public const string Stale = "Stale";
+    public const string CashOnly = "CashOnly";
+    public const string Missing = "Missing";
+    public const string ComparisonOnly = "ComparisonOnly";
+    public const string OtherCurrency = "OtherCurrency";
+    public const string CurrencyUnknown = "CurrencyUnknown";
+    public const string DuplicateLink = "DuplicateLink";
+    public const string Unassigned = "Unassigned";
+}
 
 public sealed record FamilyOfficeClientOptionDto(string ClientId, string DisplayName);
 

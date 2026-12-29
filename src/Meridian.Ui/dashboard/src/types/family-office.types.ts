@@ -122,6 +122,25 @@ export interface FamilyAccountSummary {
   lastReviewedAtUtc?: string | null;
 }
 
+/** Whether one visible account counts in the household totals, and why. */
+export interface FamilyAccountCoverage {
+  accountId: string;
+  displayName: string;
+  ownerEntityId?: string | null;
+  ownerName?: string | null;
+  custodian?: string | null;
+  currency?: string | null;
+  /** Included, Stale, CashOnly, Missing, ComparisonOnly, OtherCurrency, CurrencyUnknown, DuplicateLink, or Unassigned. */
+  state: string;
+  isInTotal: boolean;
+  isStale: boolean;
+  sourceSystem?: string | null;
+  asOfDate?: string | null;
+  reconciliationStatus: string;
+  reason?: string | null;
+  nextAction?: string | null;
+}
+
 export interface FamilyAssetSummary {
   assetId: string;
   entityId: string;
@@ -241,6 +260,7 @@ export interface FamilyOfficeReadiness {
 }
 
 export interface FamilyOfficeOverview {
+  accountCoverage?: FamilyAccountCoverage[] | null;
   availableClients?: Array<{ clientId: string; displayName: string }>;
   familyOfficeId: string;
   displayName: string;

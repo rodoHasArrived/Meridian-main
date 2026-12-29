@@ -365,8 +365,8 @@ Registry snapshot 2026-12-28: 94 roadmap items.
 pie showData title Roadmap items by status
     "Done" : 17
     "Accepted" : 20
-    "In progress" : 33
-    "Planned" : 15
+    "In progress" : 34
+    "Planned" : 14
     "Paused" : 9
 ```
 
@@ -387,7 +387,7 @@ pie showData title Roadmap items by status
 | W12 | 22 | 10 | 5 | 1 | 6 | `W12-BOOK-001`, `W12-CAPITAL-001`, `W12-CREDIT-001`, … |
 | W13 | 4 | 0 | 4 | 0 | 0 | `W13-CONNECT-001`, `W13-INTEROP-001`, `W13-OMS-001`, … |
 | W14 | 1 | 0 | 1 | 0 | 0 | `W14-ATTEST-001` |
-| W15 | 4 | 0 | 0 | 4 | 0 | `W15-HOLDINGS-001`, `W15-BOOKS-001`, `W15-DECIDE-001`, … |
+| W15 | 4 | 0 | 1 | 3 | 0 | `W15-HOLDINGS-001`, `W15-BOOKS-001`, `W15-DECIDE-001`, … |
 
 <!-- END AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 
