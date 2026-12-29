@@ -567,8 +567,16 @@ Use `HistoricalBar.Quantity` or `PriceBar.Quantity` for volume calculations.
 The integer field stays available to older consumers. Missing `ExactVolume`
 never certifies whole-share precision. Screens and indicators use the best
 available quantity, and the whole-share simulator applies its participation
-rate before rounding capacity down. A bar below one share cannot support a
-whole-share fill. Participation and market impact use the reported quantity.
+rate before rounding capacity down. Near an integer boundary, use the decimal
+coefficients to avoid rounding a partial share up. A bar below one share cannot
+support a whole-share fill. Participation and market impact use the reported
+quantity. Strategy Builder's revised bars table shows the feed, trade count,
+VWAP and measurement sessions when available. The review API sends exact
+volume and the VWAP display value as decimal strings so the browser can
+distinguish revisions beyond floating-point precision. This presentation
+does not change stored observations or prior receipt hashes. A revision selected
+within one series is not marked as used if the backtest would reject conflicting
+feeds or measurements for that provider and session at the chosen cutoff.
 
 `HistoricalBar.PriceBasis` describes the whole OHLC price set: `Raw`, `SplitAdjusted`,
 `DividendAdjusted`, `FullyAdjusted`, or `Unknown`. It does not prove source authenticity, volume

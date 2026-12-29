@@ -749,6 +749,56 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         return MemoryMarshal.Read<UInt128>(digest);
     }
 
+    /// <summary>
+    /// The ledger already scopes keys by source, symbol and event type. A row number
+    /// assigned during a historical request has no meaning in a different request.
+    /// </summary>
+    private static class HistoricalTickIdentity
+    {
+        public static bool IsAlpaca(string source) =>
+            string.Equals(source, Contracts.Domain.MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase);
+
+        public static string Trade(Contracts.Domain.Models.HistoricalTrade print)
+        {
+            // Preserve the stored key for feeds with a provider sequence (Polygon).
+            if (print.Origin is { } native && !IsAlpaca(print.Source))
+                return Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+                    $"tick:v1|{native.Feed}|{native.TradingDate:yyyyMMdd}|{native.Exchange?.Id}|{native.ReportingFacilityId}|{print.TradeId.Length}:{print.TradeId}|{native.SipNanoseconds}|{print.SequenceNumber}|{print.Price:G29}|{print.Size}|{print.ExactSize:G29}"));
+
+            // Unstamped historical payloads stay in a separate namespace. Their
+            // local placeholders describe retained content, never provider IDs.
+            var id = print.TradeId;
+            var feed = print.Origin?.Feed;
+            var facility = print.Origin?.ReportingFacilityCode;
+            var key = new StringBuilder();
+            key.Append(System.Globalization.CultureInfo.InvariantCulture, $"tick:v2|{feed?.Length}:{feed}|{print.Origin?.TradingDate:yyyyMMdd}|{print.Timestamp.UtcTicks}|{print.NanosecondRemainder}");
+            key.Append(System.Globalization.CultureInfo.InvariantCulture, $"|{print.TradeIdSource}|{id.Length}:{id}|{print.Exchange?.Length}:{print.Exchange}|{print.Tape?.Length}:{print.Tape}");
+            key.Append(System.Globalization.CultureInfo.InvariantCulture, $"|{print.ArrivalId?.Length}:{print.ArrivalId}|{facility?.Length}:{facility}|{print.ProviderUpdate?.Length}:{print.ProviderUpdate}");
+            key.Append(System.Globalization.CultureInfo.InvariantCulture, $"|{print.Price:G29}|{print.Size}|{print.ExactSize:G29}|{print.Conditions?.Length}");
+            if (print.Conditions is { } codes)
+            {
+                foreach (var code in codes)
+                    key.Append(System.Globalization.CultureInfo.InvariantCulture, $":{code?.Length}:{code}");
+            }
+            return Sha256Digest.ComputeUtf8(key.ToString());
+        }
+
+        // Use the same clock, venue, condition and size rules as the streaming book.
+        public static string Quote(Contracts.Domain.Models.HistoricalQuote quote) =>
+            new Contracts.Domain.Models.BboQuotePayload(quote.Timestamp, quote.Symbol, quote.BidPrice, quote.BidSize,
+                quote.AskPrice, quote.AskSize, MidPrice: null, Spread: null, SequenceNumber: 0)
+            {
+                Origin = new Contracts.Domain.Models.QuoteOrigin(quote.Feed ?? "", quote.SizeUnit, null, null, null, null, null, null)
+                {
+                    BidExchangeCode = quote.BidExchange,
+                    AskExchangeCode = quote.AskExchange,
+                    RawConditions = quote.Conditions,
+                    TapeCode = quote.Tape,
+                    NanosecondRemainder = quote.NanosecondRemainder
+                }
+            }.NativeIdentity()!;
+    }
+
     private static string CreateTradeKey(string prefix, Contracts.Domain.Models.Trade trade)
     {
         if (trade.Origin is not null || trade.ExactSize.HasValue || trade.ArrivalId is not null)

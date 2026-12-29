@@ -285,22 +285,59 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
     }
 
     [Fact]
+    public void DailyBarVersions_WireFormatRetainsExactMeasurementsAndOmitsUnreportedFields()
+    {
+        var legacy = new StrategyBuilderBarVersion(25m, 26m, 25m, 25m, 0, null, false, false);
+        var revised = legacy with
+        {
+            Used = true,
+            ExactVolume = 0.5000000000000000000000000001m,
+            AggregateWindow = new HistoricalAggregateWindow(new DateTimeOffset(2026, 1, 5, 5, 0, 0, TimeSpan.Zero),
+                "1Day", TimeSpan.FromDays(1), "daily", false)
+            { Feed = "iex", Vwap = 25.000000000000000000000000001m, TradeCount = 3 }
+        };
+        var response = new StrategyBuilderBarVersionsResponse(1,
+            [new StrategyBuilderChangedBar("SPY", First, "ALPACA", HistoricalPriceBasis.Raw, [legacy, revised])]);
+        var context = StrategyBuilderJsonContext.Default.StrategyBuilderBarVersionsResponse;
+        var json = JsonSerializer.SerializeToElement(response, context);
+        var rows = json.GetProperty("bars")[0].GetProperty("versions");
+        rows[0].TryGetProperty("exactVolume", out _).Should().BeFalse();
+        rows[0].TryGetProperty("vwapText", out _).Should().BeFalse();
+        rows[1].GetProperty("volume").GetInt64().Should().Be(0);
+        rows[1].GetProperty("exactVolume").GetString().Should().Be("0.5000000000000000000000000001");
+        rows[1].GetProperty("vwapText").GetString().Should().Be("25.000000000000000000000000001");
+        rows[1].GetProperty("aggregateWindow").GetProperty("feed").GetString().Should().Be("iex");
+        json.Deserialize(context)!.Bars[0].Versions[1].Should().Be(revised);
+    }
+
+    [Fact]
     public async Task DailyBars_VersionReviewShowsMeasurementChangesWithinTheRightFeed()
     {
         var root = Root("feed-versions");
         var bar = new HistoricalBar("SPY", First, 100m, 101m, 99m, 100m, 1000, "alpaca", PriceBasis: HistoricalPriceBasis.Raw);
         var window = new HistoricalAggregateWindow(bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false)
         { Feed = "iex", TradeCount = 20, Vwap = 100m };
-        var writer = new JsonlBackfillBarWriter(root);
-        foreach (var observation in new[] { window, window with { Feed = "sip" }, window with { TradeCount = 21 } })
-            await writer.WriteAsync(DataGranularity.Daily, [bar with { AggregateWindow = observation }], "alpaca");
+        var receipt = new DateTimeOffset(2026, 4, 8, 12, 0, 0, TimeSpan.Zero);
+        var observations = new[] { window, window with { TradeCount = 21 }, window with { Feed = "sip" } };
+        for (var i = 0; i < observations.Length; i++)
+        {
+            var writer = new JsonlBackfillBarWriter(root, new ReceiptClock(receipt.AddMinutes(i)));
+            await writer.WriteAsync(DataGranularity.Daily, [bar with { AggregateWindow = observations[i] }], "alpaca");
+        }
 
-        var result = await new StrategyBuilderBarVersionService(root).ListAsync(["SPY"], First, First, null);
+        var service = new StrategyBuilderBarVersionService(root);
+        var result = await service.ListAsync(["SPY"], First, First, receipt.AddMinutes(1));
         result.Error.Should().BeNull();
         var versions = result.Bars.Should().ContainSingle().Which.Versions;
         versions.Select(row => row.AggregateWindow!.TradeCount).Should().Equal(20, 21);
         versions.Select(row => row.AggregateWindow!.Feed).Should().OnlyContain(feed => feed == "iex");
         versions.Select(row => row.Used).Should().Equal(false, true);
+        result.Bars[0].ProjectionProblem.Should().BeNull();
+
+        var mixed = (await service.ListAsync(["SPY"], First, First, null)).Bars.Should().ContainSingle().Which;
+        mixed.ProjectionProblem.Should().Contain("Different or unknown feeds");
+        mixed.Versions.Select(row => row.SelectedWithinSeries).Should().Equal(false, true);
+        mixed.Versions.Should().NotContain(row => row.Used);
     }
 
     [Fact]

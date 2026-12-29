@@ -58,7 +58,7 @@ internal sealed class BarMidpointFillModel(
         if (FillPricing.Replay(isBuy, bound, raw, tick).ExecutablePrice is not { } fillPrice)
             return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        var fillableAbsolute = FillLiquidity.BarQuantityForVolume(order.RemainingQuantity, bar.Quantity,
+        var fillableAbsolute = FillLiquidity.BarQuantityExact(order.RemainingQuantity, bar.Quantity,
             availableVolume, maxParticipationRate, BarTimeInForce.AllowsPartialFill(order));
         if (fillableAbsolute == 0)
             return BarTimeInForce.NoFillThisBar(order, trigger);
