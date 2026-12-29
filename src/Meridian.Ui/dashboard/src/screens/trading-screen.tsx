@@ -783,7 +783,15 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
       {showPositions || showOverview ? (
       <section id={showOverview ? "trading-positions" : "trading-actions"} className="workspace-section-band" aria-label="Position book and selected detail">
       <WorkspaceWorkbenchShell label="Trading positions workbench" switchInspector
-        switchHeading={compact ? <CardTitle className="flex items-center gap-2 text-base"><Wallet className="h-4 w-4 text-primary" />Positions ({blotterVm.positionsAvailable ? blotterVm.positionRows.length : VALUE_STATE_LABELS.unavailable})</CardTitle> : undefined}
+        switchHeading={compact ? (
+          <div className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Wallet className="h-4 w-4 text-primary" />
+              Positions
+            </CardTitle>
+            <CockpitChip label="Rows" value={blotterVm.positionsAvailable ? String(blotterVm.positionRows.length) : VALUE_STATE_LABELS.unavailable} />
+          </div>
+        ) : undefined}
         selectedPanelId={blotterVm.positionDetailId}
         inspectorRole="region" inspectorLabel={showOverview ? "Selected position inspector" : undefined} inspector={(
 <div className="min-w-0">
