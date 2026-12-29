@@ -112,6 +112,10 @@ brokerage access. The host stores immutable comparisons and investigation claims
 `reconciliation/broker-statement-cash`. An operator can open one ordinary reconciliation case from a
 finding; the case queue owns it from then on, and no journal is created. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
+The statement-run holdings routes preview a statement as an account balance and accept it through
+`StatementHoldingPromotionService`. Household totals exclude paper accounts and simulated runs. See the
+[operator procedure](../../docs/operators/reconciliation-operations.md#use-a-statement-for-the-account-balance).
+
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
 apply before retrieving fills. The response separates quote coverage from complete cost

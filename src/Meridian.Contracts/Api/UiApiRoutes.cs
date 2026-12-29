@@ -1245,6 +1245,7 @@ public static class UiApiRoutes
     public const string ReconciliationStatementRunBrokerCash = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash";
     public const string ReconciliationStatementRunBrokerCashInvestigate = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/investigate";
     public const string ReconciliationStatementRunBrokerCashCases = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/cases";
+    public const string ReconciliationStatementRunHoldings = "/api/workstation/reconciliation/statement-runs/{runId}/holdings";
     public const string ReconciliationStatementRunBreaks = "/api/workstation/reconciliation/statement-runs/{runId}/breaks";
     public const string ReconciliationStatementRunManualMatch = "/api/workstation/reconciliation/statement-runs/{runId}/manual-match";
     public const string ReconciliationStatementRunReconcile = "/api/workstation/reconciliation/statement-runs/{runId}/reconcile";

@@ -104,17 +104,19 @@ describe("mapFamilyOfficeOverview", () => {
     expect(netWorth?.tone).toBe("warning");
     expect(describeAccountCoverage([])).toBe("No accounts are linked yet.");
     expect(describeAccountCoverage([coverage("a", null, "Included", true)])).toBe("1 of 1 account included in the total.");
+    expect(describeAccountCoverage([coverage("a", null, "Included", true), coverage("b", null, "Paper", false)]))
+      .toBe("1 of 1 account included in the total. 1 paper account not counted.");
 
     // A host without coverage makes no claim about it.
     const older = mapFamilyOfficeOverview(buildFamilyOfficeOverviewFixture({ accountCoverage: undefined }));
     expect(buildFamilyOfficeScreenViewModel(null, older).panels[0].detail).not.toContain("accounts included");
   });
 
-  it("leaves possible duplicate accounts out of entity roll-ups and exposures", () => {
+  it.each(["DuplicateLink", "Paper"])("leaves %s accounts out of entity roll-ups and exposures", (state) => {
     const overview = buildFamilyOfficeOverviewFixture();
     const structure = mapFamilyOfficeOverview({
       ...overview,
-      accountCoverage: [coverage("account-llc", FAMILY_OFFICE_FIXTURE_IDS.llc, "DuplicateLink", false)],
+      accountCoverage: [coverage("account-llc", FAMILY_OFFICE_FIXTURE_IDS.llc, state, false)],
       publicAssets: overview.publicAssets.map((asset) =>
         asset.entityId === FAMILY_OFFICE_FIXTURE_IDS.llc ? { ...asset, accountId: "account-llc" } : asset)
     });

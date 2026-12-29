@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrokerStatementCash } from "@/screens/broker-statement-cash";
+import { StatementHoldings } from "@/screens/statement-holdings";
 import { RefreshCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -250,6 +251,10 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled, 
               ? activeTab === "cash" && <BrokerStatementCash key={runId} runId={runId}
                   validationReady={validationView.loaded && !validationView.blocked && !loading} />
               : renderTabBody(tab, validationView, breaksView, loading)}
+            {tab.id === "positions" && activeTab === "positions" && runId && !tab.disabled
+              ? <StatementHoldings key={runId} runId={runId}
+                  validationReady={validationView.loaded && !validationView.blocked && !loading} />
+              : null}
           </TabPanel>
         ))}
       </Tabs>

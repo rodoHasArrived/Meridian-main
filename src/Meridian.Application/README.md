@@ -384,6 +384,10 @@ Unknown account attribution and unreviewed accepted rows block; an other-account
 exact authenticated identity. A rejected-row replay does not supply a complete corrected statement.
 See [bond import and account workflows](../../docs/operators/bond-workflows.md).
 
+`StatementHoldingPromotionService` turns one complete, reviewed statement import into custodian position
+lines and one balance snapshot. Both identities derive from the import, so a retry finishes an
+interrupted accept. It changes no lot, journal or period.
+
 Corporate-action inbox projections read actual election cutoffs only from the retained, versioned `electionCalendar` companion. Staged proposals and durable cases preserve source offsets and evidence; absent or malformed companions remain unavailable and never inherit operational SLA or ex-date deadlines.
 
 Intercompany accounting profiles link to the canonical legal registry through exact approved

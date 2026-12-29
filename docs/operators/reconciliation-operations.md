@@ -81,6 +81,48 @@ Keep the host-local `reconciliation/broker-statement-cash` directory with the re
 statement and brokerage evidence in protected backups. Restore the complete partition
 if an index or comparison fails integrity verification. Never delete an index to retry.
 
+## Use a statement for the account balance
+
+Accepting a brokerage or custody statement records its closing cash and positions as the account's
+balance, so the account counts in the household total. It changes no tax lot, journal or period.
+
+1. Import the complete statement and check its validation. When you export it, include the cash report,
+   and open positions as a summary without tax lots.
+2. Open **Accounting → Reconciliation → Statement runs and import evidence**, select the run and open
+   **Positions**. Meridian shows the balance date, closing cash, positions, total, the balance now and
+   the change. Nothing is saved yet.
+3. Compare the figures with the statement, then choose **Accept statement holdings**. If the account or
+   the statement changed since the figures were loaded, reload and check them again.
+4. If accepting stops half way, the run says so. Choose **Finish accepting**. Accepting twice never
+   counts a statement twice.
+
+Meridian refuses the statement and says why when:
+
+- closing cash is missing, or more than one cash balance is given,
+- a position has no market value, or no positions are listed, and the statement gives no account value
+  that settles it,
+- one symbol is listed more than once,
+- an amount other than zero is in a currency other than the account's,
+- the amounts are dated on different days or outside the statement period,
+- rows were excluded in review, or the original file no longer reads to the same rows,
+- the parts do not add up to the account value the statement gives, for example because it includes
+  accrued income,
+- the account is a bank account, which has its own import.
+
+A statement without an account value can be accepted, with a note that the total could not be checked.
+A statement older than the current balance adds history and leaves the total alone. A second statement
+for the same date replaces the first one's positions, and the first is kept.
+A statement balance is marked out of date after 35 days; a synced balance after 2 days.
+Accepting a statement you imported yourself is labeled self-attested and not independently reviewed.
+An accepted statement never counts as Meridian's own books when they are compared with the institution.
+
+Paper brokerage accounts and simulated strategy runs are listed in account coverage and never counted.
+
+The workstation exposes GET and POST on
+`/api/workstation/reconciliation/statement-runs/{runId}/holdings`. Reading needs reconciliation
+visibility and `ViewTrades` on the account. Accepting also needs a named session and account-scoped
+`ManageDirectLending` or administrative authority.
+
 ## Reconciliation Triage Sequence
 
 For the new three-source workflow, see [Ledger, OMS and broker comparison](#ledger-oms-and-broker-comparison).

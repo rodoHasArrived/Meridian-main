@@ -13,7 +13,8 @@ const STATE_LABELS: Record<string, string> = {
   OtherCurrency: "Other currency",
   CurrencyUnknown: "Currency unknown",
   DuplicateLink: "Possible duplicate",
-  Unassigned: "Not linked to a client"
+  Unassigned: "Not linked to a client",
+  Paper: "Paper, not counted"
 };
 
 const RECONCILIATION_LABELS: Record<string, string> = {
@@ -28,7 +29,7 @@ const reconciliationLabel = (row: FamilyAccountCoverage) => RECONCILIATION_LABEL
 
 function stateVariant(row: FamilyAccountCoverage): "success" | "warning" | "outline" {
   if (row.state === "Included") return "success";
-  return row.state === "OtherCurrency" ? "outline" : "warning";
+  return row.state === "OtherCurrency" || row.state === "Paper" ? "outline" : "warning";
 }
 
 const COLUMNS: TableWorkbenchColumn<FamilyAccountCoverage>[] = [

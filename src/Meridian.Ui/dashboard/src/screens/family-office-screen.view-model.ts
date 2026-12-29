@@ -401,7 +401,7 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
     `${formatOtherCurrency(balance.cashAndEquivalents, balance)} cash and ${formatOtherCurrency(balance.liabilities, balance)} liabilities`);
   const coverage = entityStructure.accountCoverage;
   const coverageNote = coverage ? ` ${describeAccountCoverage(coverage)}` : "";
-  const coverageNeedsReview = coverage?.some((row) => row.state !== "Included") ?? false;
+  const coverageNeedsReview = coverage?.some((row) => row.state !== "Included" && row.state !== "Paper") ?? false;
   const entityKinds = uniqueCount(entityStructure.entities.map((entity) => entity.entityType));
 
   const panels: Omit<FamilyOfficePanelViewModel, "ariaLabel">[] = [
@@ -537,6 +537,9 @@ export function describeAccountCoverage(coverage: readonly FamilyAccountCoverage
     return "No accounts are linked yet.";
   }
 
+  // Paper money is not part of the household, so it is not counted as a gap in the total.
+  const real = coverage.filter((row) => row.state !== "Paper");
+  const paper = coverage.length - real.length;
   const included = coverage.filter((row) => row.isInTotal);
   const cashOnly = included.filter((row) => row.state === "CashOnly").length;
   const stale = included.filter((row) => row.isStale).length;
@@ -544,7 +547,7 @@ export function describeAccountCoverage(coverage: readonly FamilyAccountCoverage
     cashOnly > 0 ? `${cashOnly} with cash only` : "",
     stale > 0 ? `${stale} out of date` : ""
   ].filter(Boolean);
-  return `${included.length} of ${pluralizeCount(coverage.length, "account")} included in the total${notes.length > 0 ? ` (${notes.join(", ")})` : ""}.`;
+  return `${included.length} of ${pluralizeCount(real.length, "account")} included in the total${notes.length > 0 ? ` (${notes.join(", ")})` : ""}.${paper > 0 ? ` ${pluralizeCount(paper, "paper account")} not counted.` : ""}`;
 }
 
 /** Names balances the base-currency totals leave out, in their own currency; empty when there are none. */
