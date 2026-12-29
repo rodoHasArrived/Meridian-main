@@ -1,3 +1,4 @@
+import { formatTimestamp } from "@/lib/format";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,10 @@ import { current, evidence, planningId, validateDraft, type Snapshot, type Evide
 import { CollectionView, Comparison } from "./bond-collection-view";
 import { EvidenceEditor } from "./bond-evidence-editor";
 import { RetentionReview } from "./bond-retention-review";
+
+function recordedTime(snapshot: Snapshot) {
+    return formatTimestamp(snapshot.inputs.recordedAtUtc, { precision: "millisecond" });
+}
 
 interface Props {
     account: string;
@@ -125,7 +130,7 @@ export function BondCollections({
             select(s.snapshotId);
             setCompare("");
             close();
-            setMessage("Retained snapshot " + s.snapshotId + " · recorded " + s.inputs.recordedAtUtc);
+            setMessage("Retained snapshot " + s.snapshotId + " · recorded " + recordedTime(s));
         }
         async function recover() {
             const rows = await read();
@@ -199,7 +204,7 @@ export function BondCollections({
     }
     const option = (s: Snapshot) => (
         <option key={s.snapshotId} value={s.snapshotId}>
-            {s.inputs.recordedAtUtc} · {s.snapshotId} · Plan {planningId(s.inputs)} ·{" "}
+            {recordedTime(s)} · {s.snapshotId} · Plan {planningId(s.inputs)} ·{" "}
             {s.inputs.correctionRationale || "Initial capture"}
         </option>
     );
@@ -231,7 +236,7 @@ export function BondCollections({
                         </label>
                     </div>
                     <p className="break-all text-xs text-muted-foreground">
-                        {snapshot === latest ? "Current" : "Historical"} · {snapshot.inputs.recordedAtUtc} · Snapshot{" "}
+                        {snapshot === latest ? "Current" : "Historical"} · {recordedTime(snapshot)} · Snapshot{" "}
                         {snapshot.snapshotId} · Planning run {planningId(snapshot.inputs)} ·{" "}
                         {snapshot.inputs.correctionRationale || "Initial capture"} · {snapshot.engineVersion}
                     </p>
@@ -285,7 +290,7 @@ export function BondCollections({
                     {conflict && (
                         <>
                             <p>
-                                Current snapshot {conflict.snapshotId} · {conflict.inputs.recordedAtUtc} ·{" "}
+                                Current snapshot {conflict.snapshotId} · {recordedTime(conflict)} ·{" "}
                                 {conflict.inputs.correctionRationale}
                             </p>
                             {parent && (

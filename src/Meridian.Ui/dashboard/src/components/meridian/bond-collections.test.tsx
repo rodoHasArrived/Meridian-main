@@ -1,3 +1,4 @@
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { AccountBondPlanningPanel } from "./account-bond-planning-panel";
@@ -128,7 +129,8 @@ describe("Bond collection evidence", () => {
         expect(screen.queryByText("Confirm retention")).toBeNull();
         offline = false;
         fireEvent.click(retry);
-        expect(await screen.findByText(/Retained snapshot saved · recorded 2026-10-15/)).toBeInTheDocument();
+        const recorded = formatTimestamp("2026-10-15T12:34:00Z", { precision: "millisecond" });
+        expect(await screen.findByText("Retained snapshot saved · recorded " + recorded)).toBeInTheDocument();
         expect(history).toHaveBeenLastCalledWith(
             "book",
             "account",
@@ -141,7 +143,7 @@ describe("Bond collection evidence", () => {
         Object.assign(first.collections[0], { netCollected: null, fees: "0" });
         await open(async () => [first], vi.fn());
         expect(screen.getByLabelText("Collection explanation")).toHaveTextContent(
-            "fees USD 0 · net received Unavailable"
+            "fees USD 0 · net received " + VALUE_STATE_LABELS.unavailable
         );
         fireEvent.click(screen.getByText("Correct payment and watch evidence"));
         fireEvent.change(screen.getByLabelText(/Evidence JSON with complete selected/), {

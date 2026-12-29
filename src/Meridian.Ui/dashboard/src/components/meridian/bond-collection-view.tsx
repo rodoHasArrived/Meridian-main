@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { DenseRowDetailPanel } from "./dense-row-detail-accessibility";
 import { useId, useState } from "react";
 import { DenseDataTable } from "./ui-kit-primitives";
@@ -72,9 +73,9 @@ function Inspector({ snapshot, row }: { snapshot: Snapshot; row: Collection }) {
                   ))
                 : row.paymentVersionIds
                   ? "None recorded"
-                  : "Unavailable"}
+                  : VALUE_STATE_LABELS.unavailable}
             <p>
-                Contract sources {obligation?.inputs?.map((i) => i.key).join(", ") || "Unavailable"} · Revision source{" "}
+                Contract sources {obligation?.inputs?.map((i) => i.key).join(", ") || VALUE_STATE_LABELS.unavailable} · Revision source{" "}
                 {reference(revision?.evidence)}
             </p>
         </div>
@@ -105,7 +106,7 @@ export function CollectionView({ snapshot }: { snapshot: Snapshot }) {
                         label: "Instrument",
                         rowHeader: true,
                         render: (r) => (
-                            <span className="block max-w-44 break-all">{r.securityId || "Unavailable"}</span>
+                            <span className="block max-w-44 break-all">{r.securityId || VALUE_STATE_LABELS.unavailable}</span>
                         )
                     },
                     { id: "type", label: "Flow type", render: (r) => r.flowType },
@@ -115,7 +116,7 @@ export function CollectionView({ snapshot }: { snapshot: Snapshot }) {
                             id: key,
                             label: ["Expected", "Gross received", "Net received", "Outstanding"][i],
                             className: "font-mono text-right",
-                            render: (r: Collection) => bondDecimalText(r[key])
+                            render: (r: Collection) => bondDecimalText(r[key], VALUE_STATE_LABELS.unavailable)
                         })
                     ),
                     {
@@ -164,10 +165,10 @@ export function Comparison({ left, right }: { left: Snapshot; right: Snapshot })
                         <br />
                         {explanation(row)}
                         <br />
-                        Versions {row.paymentVersionIds?.join(", ") || "—"}
+                        Versions {row.paymentVersionIds?.join(", ") || VALUE_STATE_LABELS.unavailable}
                     </>
                 ) : (
-                    "Not recorded"
+                    VALUE_STATE_LABELS.unavailable
                 );
             }
         };
@@ -209,7 +210,7 @@ export function Comparison({ left, right }: { left: Snapshot; right: Snapshot })
                                     {linked.map((c) => c.obligationId).join(", ") || "No current allocation"}
                                 </>
                             ) : (
-                                "Not recorded"
+                                VALUE_STATE_LABELS.unavailable
                             );
                         }
                     }))

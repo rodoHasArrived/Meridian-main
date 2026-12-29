@@ -1,3 +1,4 @@
+import { isUnavailableLabel, VALUE_STATE_LABELS } from "@/lib/format";
 import { parseExactDecimal } from "@/lib/exact-decimal";
 import type { AccountCashFlow, AccountCashProvenance } from "@/types/account-oversight";
 import type { BondMonitoringCaptureRequest, BondMonitoringSnapshot } from "@/types/bond-workflow.types";
@@ -48,8 +49,8 @@ export function obligations(inputs: BondMonitoringCaptureRequest) {
 }
 
 export function money(currency: string, amount?: BondDecimal | null) {
-    const value = bondDecimalText(amount);
-    return value === "Unavailable" ? value : [currency, value].filter(Boolean).join(" ");
+    const value = bondDecimalText(amount, VALUE_STATE_LABELS.unavailable);
+    return isUnavailableLabel(value) ? VALUE_STATE_LABELS.unavailable : [currency, value].filter(Boolean).join(" ");
 }
 
 export function reference(source?: Source | null) {
@@ -63,7 +64,7 @@ export function reference(source?: Source | null) {
             ])
         ]
             .filter(Boolean)
-            .join(" · ") || "Unavailable"
+            .join(" · ") || VALUE_STATE_LABELS.unavailable
     );
 }
 
