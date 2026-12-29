@@ -43,6 +43,7 @@ using Meridian.FinancialOperations.Onboarding.OpeningBalances;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Identity;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
@@ -1631,6 +1632,13 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new FileBrokerStatementCashStore(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton<IBrokerStatementCashSource>(sp => sp.GetRequiredService<BrokeragePortfolioSyncService>());
         services.TryAddSingleton<BrokerStatementCashService>();
+        // A host without account records has nowhere to keep an accepted balance; the route answers 501.
+        services.TryAddSingleton<StatementHoldingPromotionService>(sp =>
+            sp.GetService<StatementHoldingEvidenceReader>() is { } evidence
+            && sp.GetService<IAccountQueryService>() is { } accounts
+            && sp.GetService<IAccountManagementService>() is { } management
+                ? new StatementHoldingPromotionService(evidence, accounts, management, sp.GetService<TimeProvider>())
+                : null!);
         services.TryAddSingleton<IStatementReconciliationIntakeAuthority>(sp =>
             new StatementReconciliationIntakeAuthority(
                 sp.GetService<IAccountQueryService>(),

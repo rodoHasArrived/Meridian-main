@@ -130,7 +130,7 @@ export interface FamilyAccountCoverage {
   ownerName?: string | null;
   custodian?: string | null;
   currency?: string | null;
-  /** Included, Stale, CashOnly, Missing, ComparisonOnly, OtherCurrency, CurrencyUnknown, DuplicateLink, or Unassigned. */
+  /** Included, Stale, CashOnly, Missing, ComparisonOnly, OtherCurrency, CurrencyUnknown, DuplicateLink, Unassigned, or Paper. */
   state: string;
   isInTotal: boolean;
   isStale: boolean;

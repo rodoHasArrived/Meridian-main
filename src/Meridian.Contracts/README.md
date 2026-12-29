@@ -52,6 +52,10 @@ The broker cash review in `Reconciliation/BrokerStatementCashDtos.cs` keeps sign
 amounts as strings on the wire. Each row retains nullable statement and broker legs, independent
 dates and a nullable broker-minus-statement difference. Claiming a row preserves its classification.
 
+`Reconciliation/StatementHoldingPromotionDtos.cs` does the same for a statement offered as an account
+balance: an amount the statement does not establish is null, never zero, and refusals say why.
+`FundStructure/StatementBalanceSource.cs` names balances taken from an accepted statement.
+
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent
 amounts indicate no observation on that basis. Summary-only JSON omits `Evidence`.

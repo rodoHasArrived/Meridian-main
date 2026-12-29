@@ -4358,11 +4358,11 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 | Priority | critical |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-12-28 |
+| Last reviewed | 2026-12-29 |
 
 ### Current Summary
 
-W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slice 1 of 8 is implemented: every account shows whether it counts in the total, and possible duplicate links are left out. Imported brokerage statements still do not reach the total; reviewed statement promotion is next.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 and 2 of 8 are implemented: every account shows whether it counts in the total, paper accounts and possible duplicate links are left out, and a complete single-currency statement can be reviewed and accepted as the account balance. Position detail for synced and imported accounts is next.
 
 ### Status References
 
@@ -4371,6 +4371,8 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slice 1 
 - Evidence: [docs/engineering/plans/reconciled-holdings-plan.md](../../engineering/plans/reconciled-holdings-plan.md)
 - Evidence: [src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs](../../../src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx](../../../src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx)
+- Evidence: [src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs](../../../src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs)
+- Evidence: [tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs](../../../tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs)
 
 
 ### Exit Criteria

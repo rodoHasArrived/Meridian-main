@@ -55,6 +55,9 @@ public static class FamilyAccountCoverageStates
     public const string CurrencyUnknown = "CurrencyUnknown";
     public const string DuplicateLink = "DuplicateLink";
     public const string Unassigned = "Unassigned";
+
+    /// <summary>A paper account or simulated run. Its money is not real, so it is never in the total.</summary>
+    public const string Paper = "Paper";
 }
 
 public sealed record FamilyOfficeClientOptionDto(string ClientId, string DisplayName);

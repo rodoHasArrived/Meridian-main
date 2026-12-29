@@ -14,9 +14,14 @@ public delegate Task<IReadOnlyList<BrokerageHouseholdAccountDto>> HouseholdBroke
 
 public sealed partial class FamilyOfficeReadService
 {
-    private const int StaleAfterDays = 2;
+    // A statement arrives monthly; a synced balance should be a day old at most.
+    private static int StaleAfterDays(string? source) => StatementBalanceSource.IsStatement(source) ? 35 : 2;
 
-    private static bool IsStale(DateOnly asOfDate, DateOnly today) => asOfDate < today.AddDays(-StaleAfterDays);
+    private static bool IsStale(FamilyAccountSummaryDto summary, DateOnly today)
+        => summary.AsOfDate < today.AddDays(-StaleAfterDays(summary.SourceSystem));
+
+    private static bool IsPaperEnvironment(string? environment)
+        => string.Equals(environment?.Trim(), "paper", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// A sole family office stays the default when individual clients exist beside it.
@@ -43,11 +48,13 @@ public sealed partial class FamilyOfficeReadService
             if (duplicates.Count > 0)
                 warnings.Add($"{duplicates.Count} account(s) may be linked to the same brokerage account; they are left out of household totals until the links are corrected.");
             return new BrokerageCoverage(duplicates,
-                rows.Where(static row => row.ComparisonAsOf.HasValue).Select(static row => row.FundAccountId).ToHashSet(), IsChecked: true);
+                rows.Where(static row => row.ComparisonAsOf.HasValue).Select(static row => row.FundAccountId).ToHashSet(),
+                rows.Where(static row => IsPaperEnvironment(row.Environment)).Select(static row => row.FundAccountId).ToHashSet(),
+                IsChecked: true);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
-            warnings.Add("Brokerage links could not be read, so duplicate accounts were not checked and may be counted twice.");
+            warnings.Add("Brokerage links could not be read, so duplicate accounts were not checked and may be counted twice, and paper accounts may be included.");
             return BrokerageCoverage.Empty with { IsChecked = false };
         }
     }
@@ -90,6 +97,19 @@ public sealed partial class FamilyOfficeReadService
     {
         var account = context.Account;
         var summary = context.Summary;
+        if (context.IsPaper)
+        {
+            var paper = CoverageRow(graph, account, FamilyAccountCoverageStates.Paper,
+                "Paper trading or simulated money, which is never part of the total.", null);
+            return context.LacksBalance ? paper : paper with
+            {
+                Currency = summary.Currency,
+                SourceSystem = summary.SourceSystem,
+                AsOfDate = summary.AsOfDate,
+                ReconciliationStatus = summary.ReconciliationStatus
+            };
+        }
+
         if (context.LacksBalance)
         {
             if (context.HasDuplicateLink)
@@ -98,12 +118,12 @@ public sealed partial class FamilyOfficeReadService
             return brokerage.Comparisons.Contains(account.AccountId)
                 ? CoverageRow(graph, account, FamilyAccountCoverageStates.ComparisonOnly,
                     "Only a read-only comparison is available, and comparisons do not enter totals.",
-                    "Record a balance from the account statement.")
+                    "Import the account statement and accept its holdings.")
                 : CoverageRow(graph, account, FamilyAccountCoverageStates.Missing,
-                    "No balance has been recorded.", "Sync the account or record a balance.");
+                    "No balance has been recorded.", "Sync the account, or import a statement and accept its holdings.");
         }
 
-        var stale = IsStale(summary.AsOfDate, today);
+        var stale = IsStale(summary, today);
         var currency = TreasuryCashBasis.NormalizeCurrency(summary.Currency);
         var (state, inTotal, reason, action) = context switch
         {
@@ -115,7 +135,8 @@ public sealed partial class FamilyOfficeReadService
             { LacksSecuritiesValue: true } => (FamilyAccountCoverageStates.CashOnly, true,
                 "Only cash was reported; the value of any securities is unknown.", "Record a balance that includes securities."),
             _ when stale => (FamilyAccountCoverageStates.Stale, true,
-                $"The balance is more than {StaleAfterDays} days old.", "Sync the account or record a newer balance."),
+                $"The balance is more than {StaleAfterDays(summary.SourceSystem)} days old.", StatementBalanceSource.IsStatement(summary.SourceSystem)
+                    ? "Import and accept a newer statement." : "Sync the account or record a newer balance."),
             _ => (FamilyAccountCoverageStates.Included, true, (string?)null, (string?)null)
         };
 
@@ -157,8 +178,8 @@ public sealed partial class FamilyOfficeReadService
             NextAction: action);
     }
 
-    private sealed record BrokerageCoverage(IReadOnlySet<Guid> Duplicates, IReadOnlySet<Guid> Comparisons, bool IsChecked)
+    private sealed record BrokerageCoverage(IReadOnlySet<Guid> Duplicates, IReadOnlySet<Guid> Comparisons, IReadOnlySet<Guid> Paper, bool IsChecked)
     {
-        public static BrokerageCoverage Empty { get; } = new(new HashSet<Guid>(), new HashSet<Guid>(), IsChecked: true);
+        public static BrokerageCoverage Empty { get; } = new(new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>(), IsChecked: true);
     }
 }

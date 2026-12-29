@@ -37,16 +37,18 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
   }
 
   const descendants = buildDescendantIndex(overview);
-  // The server withholds possible duplicate links from its totals, so roll-ups leave them out too.
-  const duplicateIds = new Set((overview.accountCoverage ?? [])
-    .filter((row) => row.state === "DuplicateLink").map((row) => row.accountId));
+  // The server withholds possible duplicate links and paper accounts from its totals, so roll-ups do too.
+  const accountsIn = (...states: string[]) => new Set((overview.accountCoverage ?? [])
+    .filter((row) => states.includes(row.state)).map((row) => row.accountId));
+  const leftOutIds = accountsIn("DuplicateLink", "Paper");
+  const paperIds = accountsIn("Paper");
   const privateAssets = overview.privateAssets.map(toPrivateAssetSummary);
   const staleAssetsByEntity = groupCount(
     privateAssets.filter((asset) => asset.valuationStatus !== "current"),
     (asset) => asset.entityId
   );
   const brokenAccountsByEntity = groupCount(
-    overview.accounts.filter((account) => account.reconciliationStatus !== RECONCILED_STATUS),
+    overview.accounts.filter((account) => account.reconciliationStatus !== RECONCILED_STATUS && !paperIds.has(account.accountId)),
     (account) => account.entityId
   );
 
@@ -55,7 +57,7 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     const accounts = overview.accounts.filter((account) => scope.has(account.entityId));
     // Entity figures are shown in the family's base currency, so other currencies are not added in.
     const baseAccounts = accounts.filter((account) =>
-      isBaseCurrency(account.currency, overview) && !duplicateIds.has(account.accountId));
+      isBaseCurrency(account.currency, overview) && !leftOutIds.has(account.accountId));
     const isRoot = entity.entityId === overview.familyOfficeId;
 
     const node: FamilyOfficeEntityNode = {
@@ -97,7 +99,7 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     entities: hasRoot(entities, overview.familyOfficeId)
       ? entities
       : [buildSyntheticRoot(overview, entities, privateAssets), ...entities],
-    assetClassExposures: buildAssetClassExposures(overview, duplicateIds),
+    assetClassExposures: buildAssetClassExposures(overview, leftOutIds),
     privateAssets,
     accountCoverage: overview.accountCoverage ?? undefined,
     otherCurrencyBalances: overview.balanceSheet.otherCurrencyBalances ?? [],

@@ -1,6 +1,6 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** active; slice 1 implemented, slices 2 to 8 not started
+**Status:** active; slices 1 and 2 implemented, slices 3 to 8 not started
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
@@ -10,6 +10,8 @@ with true returns. The [roadmap registry](../../roadmap/README.md) owns status a
 Connector facts below come from source. They say what the code can do, not which institutions anyone uses.
 
 ## 1. The main finding
+
+This section describes the source before slice 2, which closed the gap.
 
 Most of the parts exist, but they do not meet. **A brokerage statement can be imported, checked and
 reconciled today and still never reach the total.**
@@ -74,6 +76,7 @@ The overview has an additive `AccountCoverage` list with one row per account:
 | `DuplicateLink` | Shares an external account with another row | Neither, until resolved |
 | `CurrencyUnknown` | The balance declares no currency | No |
 | `Unassigned` | Linked to no client | No |
+| `Paper` | A paper brokerage account or a simulated strategy run | Never |
 
 Each row carries the owner entity, source, as-of date, reconciliation state and the next action. The
 screen states "7 of 9 accounts included" beside the total.
@@ -86,10 +89,11 @@ so two links that have never synced are not yet compared.
 
 ### 3.3 Statement promotion
 
-A new `StatementHoldingPromotionService` in `src/Meridian.Application/Integrations/` turns one committed
+`StatementHoldingPromotionService` in `src/Meridian.Application/Integrations/` turns one committed
 statement import into account state. Preview first, then accept.
 
-1. **Preview** reads the import through `StatementCanonicalEvidenceReader`. It shows closing cash, each
+1. **Preview** reads the import through `StatementHoldingEvidenceReader`. Excluded rows are not recorded in the
+   retained evidence, so it reads the original file again and requires the same rows. Preview shows closing cash, each
    position, the securities total, the change from the current snapshot, and every refusal.
 2. **Accept** binds to the preview hash, the import's source hash and the current snapshot. If any of
    them changed, the operator previews again.
@@ -101,10 +105,15 @@ statement import into account state. Preview first, then accept.
 It refuses, and names the reason, when:
 
 - the statement account does not match the fund account,
-- closing cash or a position value is absent (never treated as zero),
+- closing cash is absent or given twice, or a position value is absent (never treated as zero),
+- one symbol is listed twice, the rows carry different dates, or a quantity and value contradict each other,
+- it lists no positions and states no account value that proves there are none,
 - a position or cash row uses a currency other than the account's (first release),
 - rows were excluded or quarantined, so the statement is not complete,
 - the report states an ending equity and the parts do not add up to it.
+
+A connector reports a missing equity as zero, so zero is read as not stated and shown as a caution. When
+the report states an equity, each row may be rounded by up to one cent.
 
 A statement never replaces a newer balance: the store already orders by as-of date. On the same date the
 later record wins, so preview shows what it would replace. Promotion changes no lot, journal or period.
@@ -149,12 +158,12 @@ with a tagged counterparty.
 | Risk | Handling |
 | --- | --- |
 | Changing totals people already rely on | Slice 1 changes a total only for duplicate links; the change is listed in the pull request |
-| Two writes in slice 2 are not one transaction | Import-derived identities make a retry safe; coverage shows a half-finished promotion |
+| Two writes in slice 2 are not one transaction | Import-derived identities make a retry safe; the statement run shows a half-finished promotion and offers to finish it |
 | Multi-currency accounts | Refused by name in slice 2; per-currency balances need their own design |
 | Real statements reaching the public repository | Synthetic fixtures only (`RISK-PRIVATE-DATA-001`); the data root stays outside the checkout |
 | Read-only connection behavior is unproven against live accounts | Slice 6 comes after statements, which can check it |
-| Paper and live brokerage accounts in one household are summed | The connection view already refuses this; the consolidated view must do the same before real accounts are linked (slice 2) |
-| Overlap with open work on statement files (#5027) | It changes the evidence reader and close checks; rebase slice 2 on it |
+| Paper and live brokerage accounts in one household are summed | Slice 2 lists paper accounts and simulated runs and never counts them. If brokerage links cannot be read, the view says paper accounts may be included |
+| Overlap with open work on statement files (#5027) | Merged before slice 2, which builds on it |
 
 ## 6. Owner decisions
 
@@ -163,7 +172,7 @@ Accepted by the owner on 2026-12-28.
 | Decision | Outcome | Applies from |
 | --- | --- | --- |
 | D1. Who may promote a statement when one person runs the office? | The same person, labeled self-attested and not independently reviewed (`W14-ATTEST-001`) | Slice 2 |
-| D2. How old may a balance be before it is flagged? | 2 days for synced accounts, 35 days for statement accounts, 100 days for private assets | Slice 1 uses 2 days for every account; the rest arrive with their sources |
+| D2. How old may a balance be before it is flagged? | 2 days for synced accounts, 35 days for statement accounts, 100 days for private assets | 2 and 35 days apply since slice 2; 100 days arrives with private valuations |
 | D3. Should a stale balance stay in the total? | Yes, flagged. Removing it would make net worth jump for no real reason | Slice 1 |
 
 ## 7. Not in this plan

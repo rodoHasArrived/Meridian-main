@@ -125,6 +125,39 @@ public sealed class FamilyOfficeAccountCoverageTests
         defaulted.Readiness.Blockers.Should().NotContain(text => text.Contains("not linked to any client"));
     }
 
+    [Fact]
+    public async Task PaperAccounts_AreListedButNeverCounted()
+    {
+        var household = await Household.CreateAsync();
+        var real = await household.AddAsync("Real", 100m, 300m);
+        var paper = await household.AddAsync("Paper", 90_000m, 10_000m, asOf: Today.AddDays(-30));
+        await household.AddAsync("Paper without a balance");
+
+        var overview = await household.ReadAsync(Brokerage(real) with { Environment = "live" }, Brokerage(paper) with { Environment = " Paper " });
+
+        overview.BalanceSheet.NetWorth.Should().Be(400m);
+        overview.BalanceSheet.AsOfDate.Should().Be(Today);
+        State(overview.AccountCoverage!, paper).Should().Be((FamilyAccountCoverageStates.Paper, false, false));
+        Row(overview.AccountCoverage!, paper).NextAction.Should().BeNull();
+        overview.Readiness.Blockers.Should().NotContain(text => text.Contains("stale"));
+    }
+
+    [Theory]
+    [InlineData("statement:ib-flex-statement", 35, false)]
+    [InlineData("statement:ib-flex-statement", 36, true)]
+    [InlineData("brokerage-sync:synthetic", 2, false)]
+    [InlineData("brokerage-sync:synthetic", 3, true)]
+    public async Task StatementBalances_StayCurrentForTheirMonth(string source, int age, bool stale)
+    {
+        var household = await Household.CreateAsync();
+        var id = await household.AddAsync("Account", 100m, 300m, asOf: Today.AddDays(-age), source: source);
+
+        var overview = await household.ReadAsync();
+
+        Row(overview.AccountCoverage!, id).IsStale.Should().Be(stale);
+        overview.BalanceSheet.NetWorth.Should().Be(400m, "a stale balance is flagged, not dropped");
+    }
+
     private static (string, bool, bool) State(IReadOnlyList<FamilyAccountCoverageDto> rows, Guid id)
         => (Row(rows, id).State, Row(rows, id).IsInTotal, Row(rows, id).IsStale);
 
@@ -159,13 +192,13 @@ public sealed class FamilyOfficeAccountCoverageTests
         }
 
         public async Task<Guid> AddAsync(string name, decimal? cash = null, decimal? securities = null, DateOnly? asOf = null,
-            string currency = "USD", bool linked = true)
+            string currency = "USD", bool linked = true, string source = "custodian")
         {
             var id = Guid.NewGuid();
             await accounts.CreateAccountAsync(new(id, AccountTypeDto.Custody, id.ToString("N")[..8], name, currency,
                 Now.AddYears(-1), "test", PortfolioId: linked ? portfolio.ToString("D") : null));
             if (cash is { } amount)
-                await accounts.RecordBalanceSnapshotAsync(new(id, asOf ?? Today, currency, amount, "custodian",
+                await accounts.RecordBalanceSnapshotAsync(new(id, asOf ?? Today, currency, amount, source,
                     SecuritiesMarketValue: securities, ExternalReference: $"statement-{name}"));
             return id;
         }
