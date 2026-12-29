@@ -2792,7 +2792,7 @@
       ],
       "directory": "src/Meridian.Storage/EntityMaster/Migrations",
       "display_name": "Entity Master",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "entity-master",
       "immutable": true,

@@ -2388,7 +2388,11 @@ A projection write inserts all of a security's identifiers in one statement.
 `EntityMaster/EntityMasterStores.cs` holds the entity-master stores. Its migration set
 (`EntityMaster/Migrations/001_entity_master.sql`, schema `entity_master`) is applied on first use and
 is registered in `database/schema-control.json`
-([ADR-033](../../docs/adr/033-entity-master-bounded-context.md)).
+([ADR-033](../../docs/adr/033-entity-master-bounded-context.md)). Startup refuses a changed script
+when its checksum is recorded. Before deploying, verify any pre-checksum installations against a
+trusted backup. The runner records missing checksums without replay. A mismatch rolls back the
+migration transaction under the existing advisory lock. Recover with the reviewed build matching
+the receipt and use a new migration for the intended change. This policy adds no database DDL.
 
 ## TODO checklist
 
