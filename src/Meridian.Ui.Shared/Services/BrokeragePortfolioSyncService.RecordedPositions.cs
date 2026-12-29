@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
+using Meridian.Execution.Sdk;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -11,11 +12,23 @@ public sealed partial class BrokeragePortfolioSyncService
     /// <summary>
     /// The positions a sync read together with <paramref name="balance"/>, from the snapshot retained on that
     /// UTC day, or null when none is retained. A snapshot with other cash or equity describes a different
-    /// moment and is not used. No broker is contacted.
+    /// moment and is not used. An accepted read-only balance names its own read. No broker is contacted.
     /// </summary>
     internal async Task<RecordedPositions?> ReadRecordedPositionsAsync(
         Guid fundAccountId, AccountBalanceSnapshotDto balance, CancellationToken ct = default)
     {
+        if (balance.AccountId == fundAccountId && ObservedBalanceSource.IsObserved(balance.Source))
+        {
+            return await ReadObservationAsync(fundAccountId, balance.ExternalReference, ct).ConfigureAwait(false) is { Portfolio: { } read } observed
+                && ObservedBalanceSource.For(observed.ProviderId) == balance.Source
+                && SameUnit(read.Balance.ReportedCurrency, balance.Currency)
+                && read.Balance.ReportedCash == balance.CashBalance
+                && read.Balance.ReportedEquity == balance.CashBalance + balance.SecuritiesMarketValue
+                    // These readers fail rather than list only some positions; their completeness notes concern amounts.
+                    ? new RecordedPositions([.. read.Positions.Select(position => Recorded(position, observed.ProviderId))], IsComplete: true, read.RetrievedAt)
+                    : null;
+        }
+
         if (balance.AccountId != fundAccountId || balance.ExternalReference is not { } externalAccountId
             || balance.Source?.StartsWith(BrokerageBalanceSourcePrefix, StringComparison.OrdinalIgnoreCase) != true)
             return null;
@@ -36,12 +49,23 @@ public sealed partial class BrokeragePortfolioSyncService
                 continue;
 
             return new RecordedPositions(
-                [.. portfolio.Positions.Select(static position => new RecordedPosition(position.Symbol, position.Quantity))],
+                [.. portfolio.Positions.Select(position => Recorded(position, providerId))],
                 portfolio.IsComplete, raw.CapturedAt);
         }
 
         return null;
     }
+
+    private static RecordedPosition Recorded(BrokeragePositionSnapshotDto position, string providerId)
+        => new(position.Symbol, position.Quantity)
+        {
+            PositionId = position.PositionId,
+            Name = position.Description,
+            AssetClass = CatalogAssetClass(providerId, position.AssetClass),
+            Currency = position.Currency,
+            MarketValue = position.ReportedMarketValue,
+            UnrealizedGain = position.ReportedUnrealizedPnl
+        };
 
     // Newest first, so the snapshot nearest the end of the day is tried first.
     private IEnumerable<(string Path, string? Digest)> RetainedSnapshots(

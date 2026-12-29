@@ -1,5 +1,6 @@
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Application.FundStructure;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
@@ -25,6 +26,7 @@ public sealed partial class FamilyOfficeReadService
     private readonly IPrivateCapitalLifecycleSource? _privateCapitalSource;
     private readonly HouseholdBrokerageAccountReader? _brokerageAccounts;
     private readonly IAccountReturnHistorySource? _returnHistory;
+    private readonly RecordedPositionReader? _observedPositions;
 
     public FamilyOfficeReadService(
         IFundStructureService? fundStructureService,
@@ -33,7 +35,8 @@ public sealed partial class FamilyOfficeReadService
         TimeProvider? timeProvider = null,
         IPrivateCapitalLifecycleSource? privateCapitalSource = null,
         HouseholdBrokerageAccountReader? brokerageAccounts = null,
-        IAccountReturnHistorySource? returnHistory = null)
+        IAccountReturnHistorySource? returnHistory = null,
+        RecordedPositionReader? observedPositions = null)
     {
         _fundStructureService = fundStructureService;
         _fundAccountService = fundAccountService;
@@ -42,6 +45,7 @@ public sealed partial class FamilyOfficeReadService
         _privateCapitalSource = privateCapitalSource;
         _brokerageAccounts = brokerageAccounts;
         _returnHistory = returnHistory;
+        _observedPositions = observedPositions;
     }
 
     public async Task<FamilyOfficeOverviewDto> GetOverviewAsync(CancellationToken ct = default, Guid? familyOfficeId = null,

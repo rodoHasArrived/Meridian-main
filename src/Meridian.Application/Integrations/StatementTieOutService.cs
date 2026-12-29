@@ -5,12 +5,22 @@ using Meridian.PortfolioRecords.FundAccounts;
 
 namespace Meridian.Application.Integrations;
 
-public sealed record RecordedPosition(string Symbol, decimal Quantity);
+public sealed record RecordedPosition(string Symbol, decimal Quantity)
+{
+    public string? PositionId { get; init; }
+    public string? Name { get; init; }
+    public string? AssetClass { get; init; }
+    public string? Currency { get; init; }
+
+    /// <summary>Null when the broker gave no value.</summary>
+    public decimal? MarketValue { get; init; }
+    public decimal? UnrealizedGain { get; init; }
+}
 
 /// <param name="IsComplete">False when the broker did not certify that the list holds every position.</param>
 public sealed record RecordedPositions(IReadOnlyList<RecordedPosition> Positions, bool IsComplete, DateTimeOffset ReadAt);
 
-/// <summary>Reads the positions retained together with one synced balance, or null when none are.</summary>
+/// <summary>Reads the positions retained together with one synced or read-only balance, or null when none are.</summary>
 public delegate Task<RecordedPositions?> RecordedPositionReader(Guid accountId, AccountBalanceSnapshotDto balance, CancellationToken ct);
 
 /// <summary>
@@ -71,7 +81,8 @@ public sealed class StatementTieOutService(IFundAccountService accounts, Recorde
                 ? "No statement has been accepted for this account. Import one and accept its holdings."
                 : $"No statement has been accepted for {IsoDate(date.Value)}. Import it and accept its holdings, or choose another date."));
         }
-        else if ((onDate.FirstOrDefault(static row => IsSynced(row)) ?? onDate.FirstOrDefault(static row => !StatementBalanceSource.IsStatement(row.Source)))
+        else if ((onDate.FirstOrDefault(static row => IsSynced(row)) ?? onDate.FirstOrDefault(static row => ObservedBalanceSource.IsObserved(row.Source))
+                ?? onDate.FirstOrDefault(static row => !StatementBalanceSource.IsStatement(row.Source)))
             is not { } separate)
         {
             checks.Add(new(StatementTieOut.OnlyRecord, CashCategory, null, statement.CashBalance,
@@ -109,7 +120,7 @@ public sealed class StatementTieOutService(IFundAccountService accounts, Recorde
             $"Recorded cash compared with the statement's closing cash for {date}."));
 
         var stated = await ReadStatedPositionsAsync(accountId, statement, ct).ConfigureAwait(false);
-        var recorded = IsSynced(separate) ? await positions(accountId, separate, ct).ConfigureAwait(false) : null;
+        var recorded = IsSynced(separate) || ObservedBalanceSource.IsObserved(separate.Source) ? await positions(accountId, separate, ct).ConfigureAwait(false) : null;
         // Interest a broker reports apart from its positions is part of what a statement values them at.
         var recordedValue = separate.SecuritiesMarketValue + (separate.AccruedInterest ?? 0m);
         var statedValue = statement.SecuritiesMarketValue + (statement.AccruedInterest ?? 0m);

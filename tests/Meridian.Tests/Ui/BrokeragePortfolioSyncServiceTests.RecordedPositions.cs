@@ -57,7 +57,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             var balance = (await accounts.GetBalanceHistoryAsync(id, date, date)).Single(row => row.CashBalance == 400m);
             var recorded = await service.ReadRecordedPositionsAsync(id, balance);
 
-            recorded!.Positions.Should().Equal(new RecordedPosition("EXAMPLE", 11m));
+            recorded!.Positions.Select(row => (row.Symbol, row.Quantity)).Should().Equal(("EXAMPLE", 11m));
             recorded.IsComplete.Should().BeTrue();
             recorded.ReadAt.Should().Be(monthEnd);
             (await service.ReadRecordedPositionsAsync(id, balance with { CashBalance = 401m })).Should().BeNull("it describes another moment");

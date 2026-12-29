@@ -12376,6 +12376,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ObservedBalanceSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.OrganizationStructureGraphDto"
     },
     {
@@ -18688,6 +18694,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.AcceptObservedBalanceRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.AcceptStatementHoldingsRequest"
     },
     {
@@ -18827,6 +18839,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.IReconciliationApiService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedPositionDto"
     },
     {
       "kind": "contract-set-member",
@@ -37733,6 +37763,12 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.MarginSnapshotDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ObservedBalanceSource"
     },
     {
       "kind": "contract-set-member",
@@ -67571,6 +67607,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.ExecutedStatementTolerancePolicy",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceDecision"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingCurrentBalanceDto"
     },
     {
       "kind": "contract-reference",
@@ -109156,6 +109210,12 @@
       "label": "Meridian.Contracts.FundStructure.MarginSnapshotDto"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FundStructure.ObservedBalanceSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ObservedBalanceSource"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.FundStructure.OrganizationStructureGraphDto",
       "kind": "contract-type",
@@ -115469,6 +115529,12 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.AcceptObservedBalanceRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.AcceptObservedBalanceRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Reconciliation.AcceptStatementHoldingsRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.AcceptStatementHoldingsRequest"
@@ -115610,6 +115676,24 @@
       "id": "contract:Meridian.Contracts.Reconciliation.IReconciliationApiService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.IReconciliationApiService"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.ObservedBalanceReviewStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.ObservedPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.ObservedPositionDto"
     },
     {
       "classification": "request",

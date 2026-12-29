@@ -116,6 +116,11 @@ The statement-run holdings routes preview a statement as an account balance and 
 `StatementHoldingPromotionService`. Household totals exclude paper accounts and simulated runs. See the
 [operator procedure](../../docs/operators/reconciliation-operations.md#use-a-statement-for-the-account-balance).
 
+`BrokeragePortfolioSyncService.ObservedBalance` reviews one read-only observation and, when an operator accepts it,
+records it as the account balance. A later sync is again only a comparison. The balance names the checksum of its retained
+read, which is verified before its positions are shown. See the
+[operator procedure](../../docs/operators/brokerage-account-sync.md#accept-a-read-only-balance).
+
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
 apply before retrieving fills. The response separates quote coverage from complete cost

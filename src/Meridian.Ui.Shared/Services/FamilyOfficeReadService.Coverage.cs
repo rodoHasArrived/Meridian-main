@@ -124,8 +124,8 @@ public sealed partial class FamilyOfficeReadService
 
             return brokerage.Comparisons.Contains(account.AccountId)
                 ? CoverageRow(graph, account, FamilyAccountCoverageStates.ComparisonOnly,
-                    "Only a read-only comparison is available, and comparisons do not enter totals.",
-                    "Import the account statement and accept its holdings.")
+                    "Only a read-only balance is available, and nobody has accepted it.",
+                    "Review and accept the read-only balance in Portfolio, or import a statement and accept its holdings.")
                 : CoverageRow(graph, account, FamilyAccountCoverageStates.Missing,
                     "No balance has been recorded.", "Sync the account, or import a statement and accept its holdings.");
         }
@@ -143,7 +143,9 @@ public sealed partial class FamilyOfficeReadService
                 "Only cash was reported; the value of any securities is unknown.", "Record a balance that includes securities."),
             _ when stale => (FamilyAccountCoverageStates.Stale, true,
                 $"The balance is more than {StaleAfterDays(summary.SourceSystem)} days old.", StatementBalanceSource.IsStatement(summary.SourceSystem)
-                    ? "Import and accept a newer statement." : "Sync the account or record a newer balance."),
+                    ? "Import and accept a newer statement."
+                    : ObservedBalanceSource.IsObserved(summary.SourceSystem) ? "Sync the account, then review and accept the new read-only balance."
+                    : "Sync the account or record a newer balance."),
             _ => (FamilyAccountCoverageStates.Included, true, (string?)null, (string?)null)
         };
 

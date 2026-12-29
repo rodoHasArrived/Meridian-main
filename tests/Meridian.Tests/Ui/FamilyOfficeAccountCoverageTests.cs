@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Application.FundStructure;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -364,9 +365,35 @@ public sealed partial class FamilyOfficeAccountCoverageTests
         public Task<FamilyOfficeOverviewDto> ReadAsync(HouseholdBrokerageAccountReader reader)
             => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), brokerageAccounts: reader).GetOverviewAsync();
 
+        public Task<FamilyOfficeOverviewDto> ReadObservedAsync(RecordedPositionReader positions, params BrokerageHouseholdAccountDto[] brokerage)
+            => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(),
+                brokerageAccounts: (_, _) => Task.FromResult(Synced(brokerage)), observedPositions: positions).GetOverviewAsync();
+
         public Task<FamilyReturnsDto?> ReturnsAsync(IAccountReturnHistorySource? history, Func<Guid, bool>? canRead = null)
             => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), returnHistory: history)
                 .GetReturnsAsync(id => Task.FromResult(canRead?.Invoke(id) ?? true));
+    }
+
+    [Fact]
+    public async Task AcceptedReadOnlyBalance_CountsWithItsOwnPositions_AndGoesStaleLikeASync()
+    {
+        var household = await Household.CreateAsync();
+        var fresh = await household.AddAsync("Fresh", 40m, 60m, source: ObservedBalanceSource.For("synthetic"));
+        var old = await household.AddAsync("Old", 5m, 0m, Today.AddDays(-3), source: ObservedBalanceSource.For("synthetic"));
+
+        // A later, unaccepted read of the same account is on file and must not supply the detail.
+        var overview = await household.ReadObservedAsync(
+            (id, _, _) => Task.FromResult<RecordedPositions?>(id == fresh
+                ? new([new("ABC", 2m) { Currency = "USD", MarketValue = 50m }, new("XYZ", 1m) { Currency = "USD" }], true, Now) : null),
+            Brokerage(fresh, compared: true), Brokerage(old, compared: true));
+
+        overview.BalanceSheet.NetWorth.Should().Be(105m);
+        var coverage = overview.AccountCoverage!;
+        State(coverage, fresh).Should().Be((FamilyAccountCoverageStates.Included, true, false));
+        State(coverage, old).Should().Be((FamilyAccountCoverageStates.Stale, true, true));
+        Row(coverage, old).NextAction.Should().Contain("accept the new read-only balance");
+        var held = overview.PublicAssets.Where(asset => asset.AccountId == fresh.ToString("D")).ToArray();
+        held.Select(asset => asset.MarketValue).Should().BeEquivalentTo(new decimal?[] { 50m, null, 10m });
     }
 
     private sealed class FixedTime : TimeProvider

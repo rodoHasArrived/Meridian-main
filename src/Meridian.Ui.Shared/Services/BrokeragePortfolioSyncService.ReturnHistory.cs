@@ -15,9 +15,14 @@ public sealed partial class BrokeragePortfolioSyncService : IAccountReturnHistor
     {
         var (performance, entries, timeline, holdingsTransferred) = await ReadPerformanceAsync(
             fundAccountId, from, to, ct, closingBalances: true).ConfigureAwait(false);
-        if (performance.LinkId is null && performance.ProviderId is null
-            && timeline.Count > 0 && timeline.All(static row => StatementBalanceSource.IsStatement(row.Source)))
-            return new([], [], ["Its balances come from statements. Deposits and withdrawals on statements are not read for returns yet, so they cannot be told apart from gains."], []);
+        if (performance.LinkId is null && performance.ProviderId is null && timeline.Count > 0)
+        {
+            if (timeline.All(static row => StatementBalanceSource.IsStatement(row.Source)))
+                return new([], [], ["Its balances come from statements. Deposits and withdrawals on statements are not read for returns yet, so they cannot be told apart from gains."], []);
+            if (timeline.Any(static row => ObservedBalanceSource.IsObserved(row.Source)))
+                return new([], [], ["Some of its balances come from a read-only connection, which reports no deposits or withdrawals, so they cannot be told apart from gains."], []);
+        }
+
         if (!performance.HasSufficientHistory)
             return new([], [], performance.Warnings, []);
 

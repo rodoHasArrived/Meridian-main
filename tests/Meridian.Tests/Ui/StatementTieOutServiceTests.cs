@@ -130,6 +130,21 @@ public sealed class StatementTieOutServiceTests
         (await account.Service.ReviewAsync(Guid.NewGuid(), MonthEnd)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task AcceptedReadOnlyBalance_IsCheckedAgainstTheStatement_WithItsPositions()
+    {
+        var account = await Account.CreateAsync();
+        await account.StatementAsync(100m, ("ABC", 10m, 500m));
+        await account.BalanceAsync(1m, 1m, "manual", "typed");
+        // Accepted last, so it is the current balance; the statement for the date is still found.
+        await account.ObserveAsync(100m, 500m, ("ABC", 9m));
+
+        var review = (await account.Service.ReviewAsync(account.Id, null))!;
+
+        review.Status.Should().Be(StatementTieOutStatus.Differences);
+        review.Rows.Select(row => (row.Name, row.Difference)).Should().Equal(("Cash", 0m), ("ABC", -1m));
+    }
+
     private sealed class Account
     {
         private readonly bool _complete;
@@ -163,6 +178,13 @@ public sealed class StatementTieOutServiceTests
             _synced = new([.. positions.Select(row => new RecordedPosition(row.Symbol, row.Quantity))], _complete,
                 new DateTimeOffset(MonthEnd, new TimeOnly(21, 30), TimeSpan.Zero));
             return BalanceAsync(cash, securities, Sync, "EXT");
+        }
+
+        public async Task ObserveAsync(decimal cash, decimal securities, params (string Symbol, decimal Quantity)[] positions)
+        {
+            _synced = new([.. positions.Select(row => new RecordedPosition(row.Symbol, row.Quantity))], _complete,
+                new DateTimeOffset(MonthEnd, new TimeOnly(21, 30), TimeSpan.Zero));
+            await BalanceAsync(cash, securities, ObservedBalanceSource.For("synthetic"), new string('a', 64));
         }
 
         public async Task StatementAsync(decimal cash, params (string Symbol, decimal Quantity, decimal Value)[] lines)

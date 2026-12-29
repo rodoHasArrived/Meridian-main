@@ -1,6 +1,6 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** active; slices 1 to 5 implemented, slices 6 to 8 not started
+**Status:** active; slices 1 to 6 implemented, slices 7 and 8 not started
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
@@ -72,7 +72,7 @@ The overview has an additive `AccountCoverage` list with one row per account:
 | `Stale` | Balance is older than the declared age | Yes, flagged |
 | `Missing` | No retained balance | No |
 | `OtherCurrency` | Listed in its own currency | No |
-| `ComparisonOnly` | A read-only observation exists and is not promoted | No |
+| `ComparisonOnly` | A read-only observation exists and nobody has accepted it | No |
 | `DuplicateLink` | Shares an external account with another row | Neither, until resolved |
 | `CurrencyUnknown` | The balance declares no currency | No |
 | `Unassigned` | Linked to no client | No |
@@ -118,8 +118,26 @@ the report states an equity, each row may be rounded by up to one cent.
 A statement never replaces a newer balance: the store already orders by as-of date. On the same date the
 later record wins, so preview shows what it would replace. Promotion changes no lot, journal or period.
 
-The same service later accepts a read-only comparison observation in place of a statement. Each
-observation is promoted separately; there is no standing approval in this plan.
+### 3.3c Read-only promotion
+
+A comparison observation can be accepted as the account's balance, one observation at a time. There is no
+standing approval: the next sync is again only a comparison until someone accepts it.
+
+- **Where.** A partial of `BrokeragePortfolioSyncService`, which owns the observation, its tenant scope and
+  the retained read. It is not in `StatementHoldingPromotionService`, because no statement evidence exists.
+- **What is written.** The reviewer's name beside the evidence, then one balance snapshot. Its source is
+  `read-only:<provider>` and its external reference is the checksum of the retained read. If the second write
+  fails nothing is counted, and accepting again completes it. Positions are not copied into statement
+  lines, because that would replace a real statement's lines for the same date; they are read back from the
+  retained read, after its checksum is verified.
+- **Review token.** It binds the read, the figures and the current balance. A newer sync or balance needs a new review.
+- **Refused:** a read that describes a day more than 2 days ago, however recently it was synced; missing
+  cash, total or currency; a currency other than the account's; a bank or paper account; a retained read
+  that no longer verifies. A position without a value is a caution, because the provider's total stands on its own.
+- **Afterwards.** The balance goes stale after 2 days like a synced one. It can serve as the separate balance
+  in a statement check. It never counts as Meridian's own books, and the manual balance form cannot use its source name.
+- **Returns.** A read-only connection reports no deposits, so an account that relies on it is not measurable
+  and the household total is withheld, as with statement-only accounts.
 
 ### 3.3a Position detail
 
@@ -127,6 +145,7 @@ The holdings list shows an account's positions only when they came with the bala
 
 - **Statement balance:** the accepted lines must name the same import and date as the balance.
 - **Synced balance:** the retained sync must have the same external account, currency, cash and equity.
+- **Accepted read-only balance:** the retained read with the balance's checksum must verify and give the same cash and total.
 
 Otherwise the account keeps one summary line, as before. Position detail never changes a total. The
 lines add up to the account's securities value: whatever the positions do not explain is its own line,
@@ -140,7 +159,7 @@ difference. A statement line has no cost, so its gain is unknown.
 Reading the comparison records nothing. Recording it keeps a reconciliation run under the operator's name.
 
 - The statement is compared with a balance recorded separately for the same date: a synced one first, then
-  any other that is not a statement. A statement is never compared with itself.
+  an accepted read-only one, then any other that is not a statement. A statement is never compared with itself.
 - Cash and the quantity of every position must agree exactly. The positions come from the snapshot
   retained by that day's sync, matched to the balance by cash and equity.
 - If quantities were compared, a difference in value alone is a note, because prices were read at different times. If no
@@ -198,7 +217,7 @@ Each slice is one pull request with synthetic fixtures. Slices 1 to 4 make the f
 | **3. Position detail** | Real positions for synced and imported accounts | `FamilyOfficeReadService.BuildPublicAssets` | Positions plus cash equal the account total, or the difference is shown as its own line |
 | **4. Statement tie-out** | A declared statement date per account; differences are open breaks | `StatementTieOutService`, coverage row, statement check panel | Matching, differing and missing statement cases |
 | **5. Returns** | Entity and total returns | `HouseholdReturns`, returns panel | Worked examples: transfers between accounts, one-sided transfer, missing history |
-| **6. Read-only promotion** | Reviewed promotion of a comparison observation | Promotion service, comparison screen | Unpromoted stays excluded; stale observation refused |
+| **6. Read-only promotion** | Reviewed promotion of a comparison observation | `BrokeragePortfolioSyncService.ObservedBalance`, comparison panel | Unpromoted stays excluded; stale observation refused |
 | **7. Private valuations** | Value, date, method and document per asset; age flag | New store and contract | No value without a document; an aged value is flagged |
 | **8. Options, then bonds** | Contract multiplier, short positions, accrued interest, percent-of-par | Promotion and position detail | Separate acceptance per asset type |
 

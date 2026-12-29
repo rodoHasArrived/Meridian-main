@@ -117,7 +117,8 @@ internal static class AccountReconciliationChecks
         IReadOnlyList<AccountBalanceSnapshotDto> snapshots)
     {
         var runDerived = snapshots
-            .Where(static snapshot => !IsBrokerageSync(snapshot) && !StatementBalanceSource.IsStatement(snapshot.Source))
+            .Where(static snapshot => !IsBrokerageSync(snapshot) && !StatementBalanceSource.IsStatement(snapshot.Source)
+                && !ObservedBalanceSource.IsObserved(snapshot.Source))
             .OrderByDescending(static snapshot => snapshot.RecordedAt)
             .FirstOrDefault();
         var syncedSnapshots = snapshots.Where(IsBrokerageSync).ToArray();

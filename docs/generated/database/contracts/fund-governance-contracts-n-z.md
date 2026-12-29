@@ -7,6 +7,8 @@ Contracts whose names start with these letters. References to other pages remain
 ```mermaid
 classDiagram
     %% fund-governance-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_FundStructure_ObservedBalanceSource["ObservedBalanceSource"] {
+    }
     class Meridian_Contracts_FundStructure_OrganizationStructureGraphDto["OrganizationStructureGraphDto"] {
         +IReadOnlyList~AccountSummaryDto~ Accounts
         +IReadOnlyList~FundStructureAssignmentDto~ Assignments

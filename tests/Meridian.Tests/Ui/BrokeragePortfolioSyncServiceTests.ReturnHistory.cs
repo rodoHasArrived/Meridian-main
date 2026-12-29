@@ -46,8 +46,10 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         => WithCashHistoryAsync([], async (service, id, _, ct) =>
             (await service.ReadValuationDatesAsync(id, null, null, ct)).Should().Equal(HistoryClose));
 
-    [Fact]
-    public Task ReturnHistory_StatementOnlyAccount_SaysDepositsAreUnknown()
+    [Theory]
+    [InlineData(false, "Its balances come from statements.")]
+    [InlineData(true, "Some of its balances come from a read-only connection")]
+    public Task ReturnHistory_WithoutCashActivity_SaysDepositsAreUnknown(bool observed, string expected)
         => WithCashHistoryAsync([], async (service, _, activity, ct) =>
         {
             var accounts = activity.Services.GetRequiredService<IFundAccountService>();
@@ -56,9 +58,10 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
                 "SYNTH-STATEMENT", "Synthetic statements", "USD", CashClose.AddDays(-30), "tests"), ct);
             foreach (var date in new[] { HistoryOpen, HistoryClose })
                 await accounts.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
-                    id, date, "USD", 100m, StatementBalanceSource.For("synthetic"), SecuritiesMarketValue: 100m), ct);
+                    id, date, "USD", 100m, observed && date == HistoryClose
+                        ? ObservedBalanceSource.For("synthetic") : StatementBalanceSource.For("synthetic"), SecuritiesMarketValue: 100m), ct);
 
             (await service.ReadReturnHistoryAsync(id, HistoryOpen, HistoryClose, ct)).Blockers
-                .Should().ContainSingle().Which.Should().StartWith("Its balances come from statements.");
+                .Should().ContainSingle().Which.Should().StartWith(expected);
         });
 }

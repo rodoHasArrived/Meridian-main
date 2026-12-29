@@ -1587,6 +1587,33 @@ public sealed partial class FundAccountEndpointAuthorizationTests
             .Should().Be("fund-ops-user");
     }
 
+    [Fact]
+    public async Task ObservedBalance_IsScopedToTheAccount_AndItsSourceCannotBeTypedByHand()
+    {
+        var account = BrokerLink("first", "OBS-01");
+        var hidden = BrokerLink("first", "OBS-02");
+        await using var app = await CreateAppAsync([account, hidden], [(AccessScopeKindDto.Account, account.AccountId)],
+            UserPermission.ManageDirectLending | UserPermission.ViewTrades, true, services =>
+            {
+                RegisterDiscovery(services);
+                services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
+                    _ => System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("test")));
+            });
+        using var client = app.GetTestClient();
+        static string Route(Guid id) => $"/api/fund-accounts/{id:D}/brokerage-sync/observed-balance";
+        var accept = new AcceptObservedBalanceRequest("token");
+
+        (await client.GetAsync(Route(hidden.AccountId))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PostAsJsonAsync(Route(hidden.AccountId), accept)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetAsync(Route(account.AccountId))).StatusCode.Should().Be(HttpStatusCode.NotFound, "nothing was observed for this account");
+        (await client.PostAsJsonAsync(Route(account.AccountId), accept)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var typed = await client.PostAsJsonAsync($"/api/fund-accounts/{account.AccountId:D}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(account.AccountId, new DateOnly(2026, 11, 30), "USD", 1m, " Read-Only:schwab"));
+        typed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await typed.Content.ReadAsStringAsync()).Should().Contain("reserved for a reviewed read-only balance");
+    }
+
     private static void RegisterDiscovery(IServiceCollection services, params IBrokerageAccountCatalog[] catalogs)
     {
         services.AddSingleton(new BrokeragePortfolioSyncOptions(

@@ -134,7 +134,7 @@ Paper brokerage accounts and simulated strategy runs are listed in account cover
 4. Choose **Record this check**. Each difference becomes an open break. It closes only when a later check
    of the same date agrees. If a same-day trade explains the difference, choose another date instead of recording.
 
-A match needs a separate record for the same date, normally a completed sync. For an account that is only
+A match needs a separate record for the same date, normally a completed sync or an [accepted read-only balance](brokerage-account-sync.md#accept-a-read-only-balance). For an account that is only
 imported, the check says there is nothing separate to compare. Account coverage shows the last recorded check and
 its date, and asks for a new check when a balance or statement for that date arrives later.
 
@@ -153,6 +153,7 @@ GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTra
 | Cash activity is not confirmed for a period | Sync the account, then measure again. |
 | A transfer has no other side | Sync the other account, or choose dates that leave the transfer out. |
 | Balances come from statements | Nothing yet. Statement deposits are not read for returns, so the total stays withheld while this account is counted. |
+| Balances come from a read-only connection | Nothing yet. The connection reports no deposits, so the total stays withheld while this account is counted. |
 | Fewer than two dates are shared | Wait for more synced days, or accept statements for the missing dates. |
 
 `GET /api/workstation/family-office/returns` takes optional `familyOfficeId`, `from` and `to`. It needs a

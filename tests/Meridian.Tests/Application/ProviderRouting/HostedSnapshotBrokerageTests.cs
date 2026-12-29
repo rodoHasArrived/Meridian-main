@@ -26,7 +26,7 @@ namespace Meridian.Tests.Application.ProviderRouting;
 
 /// <summary>Exercise the operator workflow against a real scoped vault with a synthetic HTTP boundary.</summary>
 [Collection(AlpacaCredentialEnvironmentCollection.Name)]
-public sealed class HostedSnapshotBrokerageTests : IDisposable
+public sealed partial class HostedSnapshotBrokerageTests : IDisposable
 {
     private const string Tenant = "reader-owner";
     private const string Company = "owner-company";
