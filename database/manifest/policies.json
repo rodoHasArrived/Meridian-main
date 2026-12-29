@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 329,
-    "warning": 329
+    "total": 328,
+    "warning": 328
   },
   "failed": false,
   "findings": [
@@ -3403,18 +3403,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Identity/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "identity-access",
-        "schema": "identity_access"
-      },
-      "message": "Migration set identity-access uses legacy reapply-on-drift behavior.",
-      "object": "identity-access",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "schema": "identity_access",
         "table": "identity_access_schema_migrations"
       },
@@ -3624,5 +3612,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "f6d7d9c9b61214e1ebc5761619fc692c53443b3ee1abece7c061861f926bf487"
+  "fingerprint": "7faf9139416f336fdd168aef9630a782ebf5f8fd6b45c2d525401b0d179b3c27"
 }
