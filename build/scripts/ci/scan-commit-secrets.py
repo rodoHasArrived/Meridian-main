@@ -24,6 +24,14 @@ Without a range (merge groups, tags, release evidence and the nightly), every co
 ``-m`` on every merge (diffing against every parent) re-scans each branch's whole delta against
 the other parent and did not finish within the job's timeout on Meridian's history
 (cicd-optimization-005).
+
+The third pass shows every line a merge brings in, so each "merge main into a branch" re-shows
+lines that ``.gitleaksignore`` already clears under the commit that wrote them, under a new
+merge fingerprint. A third-pass finding whose path, rule and exact line text equal those of a
+fingerprint in ``.gitleaksignore`` is the same finding: Gitleaks decides on the line and the path
+alone, so it is set aside, kept in the SARIF run's ``meridianReshownClearedFindings`` with the
+fingerprint that clears it, and listed in the step summary. Every other finding still fails the
+scan (cicd-optimization-030).
 """
 from __future__ import annotations
 
@@ -50,6 +58,11 @@ PASSES = (
 # a .gitattributes `-diff` entry would reduce to "Binary files differ", which gitleaks cannot read.
 RANGE_PASS = 'ordinary-commits-in-range'
 RANGE_LOG_OPTS = '--full-history --no-merges --no-renames --text'
+
+# The pass whose findings may re-show a line .gitleaksignore already clears (see the module docstring).
+RESHOWING_PASS = 'merges-against-first-parent-without-renames'
+IGNORE_FILE = Path('.gitleaksignore')
+FINGERPRINT = re.compile(r'(?P<commit>[0-9a-f]{40}):(?P<path>.+):(?P<rule>[^:]+):(?P<line>[1-9][0-9]*)')
 
 
 def _git_environment() -> dict[str, str]:
@@ -85,6 +98,52 @@ def _load_evidence(report: Path) -> dict:
     return evidence
 
 
+def _cleared_fingerprints(ignore_file: Path) -> dict[tuple[str, str], list[tuple[str, int]]]:
+    """Map (path, rule) to the (commit, line) of every commit-bound fingerprint in .gitleaksignore."""
+    cleared: dict[tuple[str, str], list[tuple[str, int]]] = {}
+    if not ignore_file.exists():
+        return cleared
+    for entry in ignore_file.read_text(encoding='utf-8').splitlines():
+        if match := FINGERPRINT.fullmatch(entry.strip()):
+            cleared.setdefault((match['path'], match['rule']), []).append((match['commit'], int(match['line'])))
+    return cleared
+
+
+def _line_at(commit: str, path: str, line: int, cache: dict[tuple[str, str], list[bytes] | None]) -> bytes | None:
+    """Return one line of a file as recorded in a commit, or None when git cannot show it."""
+    if (commit, path) not in cache:
+        shown = subprocess.run(['git', 'cat-file', 'blob', f'{commit}:{path}'], check=False,
+                               capture_output=True, env=_git_environment())
+        cache[commit, path] = shown.stdout.splitlines() if shown.returncode == 0 else None
+    lines = cache[commit, path]
+    return lines[line - 1] if lines is not None and 0 < line <= len(lines) else None
+
+
+def _set_aside_reshown_cleared(run: dict, ignore_file: Path = IGNORE_FILE) -> list[dict]:
+    """Move findings that re-show a cleared line out of a third-pass run's results; return them.
+
+    A finding is set aside only when a .gitleaksignore fingerprint names the same path and rule and
+    its commit holds byte-identical text at its line. A finding git cannot show stays a finding.
+    """
+    cleared = _cleared_fingerprints(ignore_file)
+    cache: dict[tuple[str, str], list[bytes] | None] = {}
+    kept, reshown = [], []
+    for result in run.get('results') or []:
+        place = result['locations'][0]['physicalLocation']
+        commit = result.get('partialFingerprints', {}).get('commitSha', '')
+        path, rule, line = place['artifactLocation']['uri'], result['ruleId'], int(place['region']['startLine'])
+        text = _line_at(commit, path, line, cache) if re.fullmatch(r'[0-9a-f]{40}', commit) else None
+        cleared_by = next((f'{other}:{path}:{rule}:{other_line}'
+                           for other, other_line in cleared.get((path, rule), [])
+                           if text and other != commit and _line_at(other, path, other_line, cache) == text), None)
+        if cleared_by:
+            reshown.append({'fingerprint': f'{commit}:{path}:{rule}:{line}', 'clearedBy': cleared_by})
+        else:
+            kept.append(result)
+    run['results'] = kept
+    return reshown
+
+
 def scan(binary: str, commit: str, report: Path) -> int:
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('A full coordinator commit SHA is required.')
@@ -99,10 +158,19 @@ def scan(binary: str, commit: str, report: Path) -> int:
     # when git writes to stderr (for example a Git too old for --diff-merges=remerge), so an
     # unsupported option fails the scan instead of producing a partial pass.
     # Every pass always runs, so a failing night's evidence lists every pass's findings.
-    runs, failure, schema = [], 0, None
+    runs, failure, schema, reshown = [], 0, None, []
     for name, log_opts in PASSES:
         part = report.with_name(f'{report.stem}.{name}{report.suffix}')
         code = _scan_pass(binary, commit, log_opts, part)
+        if code == 2 and name == RESHOWING_PASS and part.exists():
+            evidence = json.loads(part.read_text(encoding='utf-8'))
+            for run in evidence.get('runs', []):
+                run.setdefault('properties', {})['meridianReshownClearedFindings'] = found = _set_aside_reshown_cleared(run)
+                reshown.extend(found)
+            # Exit code 2 means findings only; with none left, the pass found nothing new.
+            if evidence.get('runs') and not any(run['results'] for run in evidence['runs']):
+                code = 0
+            part.write_text(json.dumps(evidence, indent=1), encoding='utf-8')
         if code:
             failure = failure or code
             evidence = json.loads(part.read_text(encoding='utf-8')) if part.exists() else {'runs': []}
@@ -118,12 +186,24 @@ def scan(binary: str, commit: str, report: Path) -> int:
     if runs:
         report.write_text(json.dumps({'version': '2.1.0', '$schema': schema, 'runs': runs}, indent=1),
                           encoding='utf-8')
+    # The path is untrusted: keep each on one line so it cannot start a workflow command.
+    listed = [f"- `{json.dumps(item['fingerprint'])[1:-1].replace('`', chr(39))}` re-shows "
+              f"`{json.dumps(item['clearedBy'])[1:-1].replace('`', chr(39))}`\n" for item in reshown]
+    for line in listed:
+        print(f'Merge re-shows a cleared line: {line[2:].strip()}')
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary and listed:
+        with open(summary, 'a', encoding='utf-8') as output:
+            output.write(f'### Secret Scan\n\n{len(listed)} merge finding(s) re-show a line `.gitleaksignore` '
+                         'already clears at the same path and rule; they do not fail the scan:\n\n')
+            output.writelines(listed)
+            output.write('\n')
     if failure:
         return failure
-    if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
+    if summary:
         with open(summary, 'a', encoding='utf-8') as output:
             output.write(f'### Secret Scan\n\nScanned commit `{commit}` and its complete reachable history, '
-                         'including merge resolutions, octopus merges and merges against their first parent. No findings.\n')
+                         'including merge resolutions, octopus merges and merges against their first parent. No new findings.\n')
     return 0
 
 
