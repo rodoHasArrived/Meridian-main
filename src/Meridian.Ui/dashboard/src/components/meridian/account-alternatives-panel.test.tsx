@@ -161,7 +161,7 @@ describe("Retained stress comparisons", () => {
     const evaluate = vi.fn();
     const load = vi.fn(async () => ({ request: { baseRunId: "base-1", alternatives: [] },
       result: { ...evaluated, methodologyVersion: "alm-alternatives-v3", alternatives: [{ ...evaluated.alternatives[0],
-        fundingStressComparisons: [{ ...pair, baseRequiredFunding: "100", alternativeRequiredFunding: "70" },
+        fundingStressComparisons: [{ ...pair, baseRequiredFunding: "100", alternativeRequiredFunding: "70", baseFullFundingDate: "2028-03-10", alternativeFullFundingDate: "2028-04-01" },
           { ...pair, definition: { name: "Delay", assetReceiptDelayDays: 5 }, baseRequiredFunding: "80", alternativeRequiredFunding: "90" },
           { ...pair, currency: "USD", baseClosing: "20", alternativeClosing: "18", alternativeFirstShortfall: "2028-03-02" }]
       }] } }));
@@ -177,6 +177,9 @@ describe("Retained stress comparisons", () => {
     expect(peak.getByText("-10")).toBeTruthy();
     expect(summary.getByText("USD").closest("tr")?.textContent).toContain("Check funding evidence");
     const eur = within(table.getAllByText("EUR")[0].closest("tr")!);
+    expect(eur.getByText("Base 2028-03-10")).toBeTruthy();
+    expect(eur.getByText("Alternative 2028-04-01")).toBeTruthy();
+    expect(table.getByText("Base Date unavailable")).toBeTruthy();
     expect(eur.getByText("2 days earlier")).toBeTruthy();
     expect(eur.getByText("0.01")).toBeTruthy();
     const usd = within(table.getByText("USD").closest("tr")!);

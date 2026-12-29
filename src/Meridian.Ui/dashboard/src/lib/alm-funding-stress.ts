@@ -50,6 +50,13 @@ export function fundingChange(pair: StressPair) {
   return reported == null || (validAmount(reported) && equalExactDecimals(change, reported)) ? change : null;
 }
 
+// Called only for validated funding pairs. Earlier snapshots retain amounts without dates.
+export function fullFundingDate(date: string | null | undefined, breach: string | null, start: string, end: string) {
+  if (breach === null) return "No top-up";
+  return date && isIsoDate(date) && isIsoDate(breach) && isIsoDate(start) && isIsoDate(end)
+    && start <= breach && breach <= date && date <= end ? date : "Date unavailable";
+}
+
 type Peak = { amount: string; stresses: string[] };
 
 function includeStress(peak: Peak | undefined, amount: string, name: string): Peak {
