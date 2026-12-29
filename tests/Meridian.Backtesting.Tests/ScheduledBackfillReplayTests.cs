@@ -304,6 +304,59 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
     }
 
     [Fact]
+    public async Task EarlierGapFill_RepricingCheckUsesTheSameStudyCapture() =>
+        await CheckEarlierGapFillAsync(StudyReplayInputs.DefaultMaxBars);
+
+    [Fact]
+    public async Task EarlierGapFill_RepricingCheckUsesTheSameSortedSpool() =>
+        await CheckEarlierGapFillAsync(1);
+
+    private async Task CheckEarlierGapFillAsync(int maxBars)
+    {
+        var root = Root("earlier-gap-fill");
+        var original = Bars().Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 1m)).ToArray();
+        var start = new DateTimeOffset(2026, 4, 8, 12, 0, 0, TimeSpan.Zero);
+        JsonlBackfillBarWriter At(int minutes) => new(root, new ReceiptClock(start.AddMinutes(minutes)));
+        var initial = At(-1);
+        foreach (var bar in original.Skip(1))
+            await initial.WriteAsync(DataGranularity.Daily, [bar], "stooq");
+        var before = await RunAsync(root);
+        before.Summary!.TradingDays.Should().Be(Sessions - 1);
+
+        // The new Monday sorts before the Tuesday observation that proves
+        // this partial download used a different scale.
+        var partial = original.Take(2).Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 0.5m)).ToArray();
+        await At(1).WriteAsync(DataGranularity.Daily, [partial[0]], "stooq");
+        await At(2).WriteAsync(DataGranularity.Daily, [partial[1]], "stooq");
+        await At(3).RecordDownloadAsync(
+            "partial", First, First.AddDays(1), start, partial, "stooq");
+
+        var inputs = new StudyReplayInputs(First.AddYears(-1), First.AddDays(60), maxBars);
+        var service = new StrategyBuilderBacktestService(
+            _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(root, new StorageOptions())), root);
+        StrategyBuilderBacktestRequest Request(DateTimeOffset? cutoff) => new(
+            StrategyDefinitionExamples.MeanReversionDip(), First, First.AddDays(60),
+            CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly)
+        { DataReceivedThroughUtc = cutoff };
+        var rerun = await service.RunAsync(Request(start), inputs, CancellationToken.None);
+        rerun.Summary.Should().Be(before.Summary);
+        rerun.Warnings.Should().ContainSingle(warning => warning.StartsWith("2 stored records for SPY were left out", StringComparison.Ordinal));
+        var after = await service.RunAsync(Request(null), inputs, CancellationToken.None);
+        inputs.CaptureAttempts.Should().Be(1);
+
+        after.Error.Should().BeNull();
+        after.Summary!.TradingDays.Should().Be(Sessions - 1);
+        after.Summary.Should().Be(before.Summary);
+        after.Equity.Should().Equal(before.Equity);
+        after.Warnings.Should().ContainSingle(warning => warning.StartsWith("2 later versions of stored bars for SPY", StringComparison.Ordinal));
+    }
+
+    private sealed class ReceiptClock(DateTimeOffset receipt) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => receipt;
+    }
+
+    [Fact]
     public async Task BarVersions_AfterAWholeSeriesIsReplaced_MarkTheNewValues()
     {
         var root = Root("bar-versions-series");

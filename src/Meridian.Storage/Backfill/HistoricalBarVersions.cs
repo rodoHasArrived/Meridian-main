@@ -37,6 +37,10 @@ public enum BarVersionSetAside
 /// </remarks>
 public static class HistoricalBarVersions
 {
+    /// <summary>Adjusted and undeclared daily observations require a consistent price scale across sessions.</summary>
+    public static bool RequiresSeriesEvidence(MarketEvent item) =>
+        item.Payload is HistoricalBar { PriceBasis: not HistoricalPriceBasis.Raw, AggregateWindow: null or { Session: "daily" } };
+
     /// <summary>
     /// A reader with one daily value per provider cannot silently merge IEX with SIP
     /// or assign an unknown legacy feed to either. Run after version selection and
@@ -121,6 +125,7 @@ public static class HistoricalBarVersions
         foreach (var (key, versions) in groups ?? [])
         {
             var download = key.Series.Basis == HistoricalPriceBasis.Raw || key.Series.Intraday is not null ? null : downloadOf(key.Series);
+            List<MarketEvent>? unconfirmed = null;
             if (downloads is not null && key.Series is { Basis: not HistoricalPriceBasis.Raw, Intraday: null })
             {
                 for (var i = versions.Count - 1; i >= 0; i--)
@@ -130,25 +135,38 @@ public static class HistoricalBarVersions
                         continue;
                     (setAside ??= new(ReferenceEqualityComparer.Instance)).Add(row);
                     onSetAside?.Invoke(row, BarVersionSetAside.PartialRestatement);
+                    (unconfirmed ??= []).Add(row);
                     versions.RemoveAt(i);
                 }
                 if (versions.Count == 0)
                     continue;
             }
             var (chosen, reason) = Choose(key, versions, download);
+            MarketEvent? basis = null;
+            // A withheld row can be the only stored copy of a price reported
+            // again in a later refresh. Its hash still identifies that job.
+            if (unconfirmed is not null)
+                foreach (var item in unconfirmed)
+                    CheckRepricing(item);
             if (chosen is null)
                 continue;
-            MarketEvent? basis = null;
             foreach (var item in versions.Where(item => !chosen.Contains(ContentOf(item))))
             {
                 (setAside ??= new(ReferenceEqualityComparer.Instance)).Add(item);
                 onSetAside?.Invoke(item, reason);
-                if (chosen.Count == 0 || key.Series.Basis == HistoricalPriceBasis.Raw || key.Series.Intraday is not null ||
-                    item.ReceivedAtUtc <= (download?.ReceivedAtUtc ?? default))
-                    continue;
-                basis ??= versions.Where(row => chosen.Contains(ContentOf(row))).MinBy(static row => row.ReceivedAtUtc);
-                if (basis is not null && item.ReceivedAtUtc > basis.ReceivedAtUtc && PricesDiffer(basis, item))
-                    (pending ??= new(downloads)).Record(key.Series, key.Session, item);
+                CheckRepricing(item);
+            }
+
+            void CheckRepricing(MarketEvent item)
+            {
+                if (chosen is { Count: 0 } || key.Series.Basis == HistoricalPriceBasis.Raw || key.Series.Intraday is not null)
+                    return;
+                basis ??= versions.Where(row => chosen is null || chosen.Contains(ContentOf(row))).MinBy(static row => row.ReceivedAtUtc);
+                if (basis is null || !PricesDiffer(basis, item))
+                    return;
+                var baseline = download is not null && download.ReceivedAtUtc > basis.ReceivedAtUtc
+                    ? download.ReceivedAtUtc : basis.ReceivedAtUtc;
+                (pending ??= new(downloads)).Record(key.Series, key.Session, item, baseline);
             }
         }
 
@@ -162,6 +180,12 @@ public static class HistoricalBarVersions
             {
                 if (versions.MinBy(static row => row.ReceivedAtUtc) is not { } first ||
                     !pending.Contains(key.Series, key.Session, first))
+                    continue;
+                // A slower partial job can finish after an independent whole
+                // download confirmed this session. Choose has already restricted
+                // the surviving versions to that download's row hash.
+                if (downloadOf(key.Series) is { } confirmed && key.Session <= confirmed.Through &&
+                    confirmed.Rows.ContainsKey(SeriesDownloads.Day(key.Session)))
                     continue;
                 foreach (var item in versions)
                 {

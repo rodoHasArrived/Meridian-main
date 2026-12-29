@@ -128,6 +128,37 @@ internal sealed class BacktestInputEvidence(
         }
     }
 
+    // Only completed downloads can name values that this run could have captured.
+    private SeriesDownloads Downloads => _downloads ??= workingSet?.OpenSeriesDownloads(dataRoot, receivedThrough ?? ReadAt)
+        ?? new SeriesDownloads(dataRoot, receivedThrough ?? ReadAt);
+
+    // A new Monday can belong to the job that repriced Tuesday. Discover
+    // conflicts in the pinned observations before the strategy sees Monday.
+    // The normal pass records the exclusions and receipt counters exactly once.
+    internal async Task InspectAdjustedVersionsAsync(IAsyncEnumerable<MarketEvent> rows, CancellationToken ct)
+    {
+        var window = new List<MarketEvent>();
+        await foreach (var item in rows.WithCancellation(ct).ConfigureAwait(false))
+        {
+            if (!HistoricalBarVersions.RequiresSeriesEvidence(item)
+                || receivedThrough is { } cutoff && item.ReceivedAtUtc > cutoff)
+                continue;
+            if (window.Count > 0 && window[0].Timestamp != item.Timestamp)
+            {
+                await InspectWindowAsync().ConfigureAwait(false);
+                window.Clear();
+            }
+            window.Add(item);
+        }
+        await InspectWindowAsync().ConfigureAwait(false);
+
+        async Task InspectWindowAsync()
+        {
+            if (window.Count > 1)
+                await HistoricalBarVersions.SelectAsync(window, Downloads, ReplayFrom ?? DateOnly.MinValue, null, ct).ConfigureAwait(false);
+        }
+    }
+
     public async IAsyncEnumerable<MarketEvent> VerifyAsync(
         IAsyncEnumerable<MarketEvent> events, [EnumeratorCancellation] CancellationToken ct)
     {
@@ -154,11 +185,8 @@ internal sealed class BacktestInputEvidence(
     private async IAsyncEnumerable<MarketEvent> VerifyWindowAsync(IReadOnlyList<MarketEvent> window,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        // A download that finished after the bars were read names values this run does not have.
-        _downloads ??= workingSet?.OpenSeriesDownloads(dataRoot, receivedThrough ?? ReadAt)
-            ?? new SeriesDownloads(dataRoot, receivedThrough ?? ReadAt);
         // Without a start date nothing shows that a download covers the whole replay.
-        window = await HistoricalBarVersions.SelectAsync(window, _downloads, ReplayFrom ?? DateOnly.MinValue, (item, reason) =>
+        window = await HistoricalBarVersions.SelectAsync(window, Downloads, ReplayFrom ?? DateOnly.MinValue, (item, reason) =>
         {
             if (reason == BarVersionSetAside.PartialRestatement && item.Payload is HistoricalBar { PriceBasis: HistoricalPriceBasis.Unknown })
                 HasUnresolvedPriceBasis = true;

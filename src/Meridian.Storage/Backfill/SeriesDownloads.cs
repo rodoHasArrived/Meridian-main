@@ -192,16 +192,21 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
         private readonly ConcurrentDictionary<(HistoricalSeriesKey Series, string Job), DateTimeOffset> _jobs = new();
         private readonly ConcurrentDictionary<HistoricalSeriesKey, ILookup<string, SeriesDownloadPart>> _byDay = new();
 
-        internal bool IsEmpty => _receipts.IsEmpty;
+        internal bool IsEmpty => _receipts.IsEmpty && _jobs.IsEmpty;
 
-        internal void Record(HistoricalSeriesKey series, DateOnly session, MarketEvent item)
+        internal void Record(HistoricalSeriesKey series, DateOnly session, MarketEvent item, DateTimeOffset baseline)
         {
-            _receipts.TryAdd((series, item.ReceivedAtUtc), 0);
+            if (item.ReceivedAtUtc > baseline)
+                _receipts.TryAdd((series, item.ReceivedAtUtc), 0);
             foreach (var part in MatchingParts(series, session, item))
             {
+                // A subsequent job can report the same rejected value without
+                // writing a second copy. Its own new rows are still affected.
+                if (part.ReceivedAtUtc <= baseline)
+                    continue;
                 // Legacy manifests name the rows but have no start clock.
                 // Keep observations that predate the first known repricing.
-                var since = part.StartedAtUtc ?? item.ReceivedAtUtc;
+                var since = part.StartedAtUtc ?? (item.ReceivedAtUtc > baseline ? item.ReceivedAtUtc : baseline);
                 _jobs.AddOrUpdate((series, part.DownloadId), since, (_, prior) => prior < since ? prior : since);
             }
         }
@@ -229,7 +234,7 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
             string? hash = null;
             foreach (var part in byDay[date])
             {
-                if (part.ReceivedAtUtc < item.ReceivedAtUtc || part.StartedAtUtc > item.ReceivedAtUtc)
+                if (part.ReceivedAtUtc < item.ReceivedAtUtc)
                     continue;
                 if (part.Rows[date] == (hash ??= ShortHash(item)))
                     yield return part;

@@ -547,7 +547,12 @@ When only part of a series was repriced, use the matching receipt or recorded
 download to identify affected new sessions. The worker records the job start
 because it can write sessions out of order. Older manifests without that time
 cannot identify earlier arrivals as members of a later repricing. An unrelated
-new session remains eligible.
+new session remains eligible. If a later request repeats a rejected price, its
+recorded row hashes identify the affected job even when the writer suppresses
+the duplicate. Before returning the earliest session, a backtest checks the
+captured bars or sorted replay file for conflicting prices. This lets a Tuesday
+conflict disqualify a new Monday from the same refresh. Both passes use the
+same symbol, source, date and receipt limits. Only the replay counts exclusions.
 Request a contiguous range including holidays if the provider skips closed days.
 The benchmark uses the strategy's recorded receipt cutoff.
 

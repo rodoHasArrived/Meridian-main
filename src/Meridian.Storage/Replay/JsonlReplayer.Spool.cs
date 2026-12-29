@@ -385,9 +385,18 @@ public sealed partial class JsonlReplayer
     /// </summary>
     private sealed class SpoolPageReader(SpoolFile spool, int bufferSize, bool retainBuffers) : IDisposable
     {
-        private readonly SegmentMerge _merge = new(spool.Path, spool.Segments, bufferSize);
+        private SegmentMerge _merge = new(spool.Path, spool.Segments, bufferSize);
         private bool _started;
         private bool _disposed;
+
+        // The same bounded reader and reservation are reused after the
+        // adjusted-series check. The source files are never opened twice.
+        public void Rewind()
+        {
+            _merge.Dispose();
+            _merge = new SegmentMerge(spool.Path, spool.Segments, bufferSize);
+            _started = false;
+        }
 
         public async Task<IReadOnlyList<MarketEvent>> ReadPageAsync(CancellationToken ct)
         {

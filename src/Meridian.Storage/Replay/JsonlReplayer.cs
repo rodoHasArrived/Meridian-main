@@ -153,6 +153,13 @@ public sealed partial class JsonlReplayer
     /// The payload retains the original source timestamp. Legacy events use their event clock.</summary>
     public bool OrderByReceipt { get; init; }
 
+    /// <summary>
+    /// Checks possible repricings in the captured daily bars before the first
+    /// event is returned. The callback consumes a bounded ordered stream. Reading the
+    /// original spool keeps this check and subsequent replay on the same bytes.
+    /// </summary>
+    public Func<IAsyncEnumerable<MarketEvent>, CancellationToken, Task>? InspectAdjustedVersionsAsync { get; init; }
+
     /// <summary>A sealed read uses only the exact scope checked before strategy initialization.</summary>
     public IReadOnlyList<ResearchWorkingSetEntry>? VerifiedPartitions { get; init; }
 
@@ -186,6 +193,7 @@ public sealed partial class JsonlReplayer
         var originals = EffectiveObservations || OrderByReceipt
             ? new NativeTradeIndex(verifyDuplicateContent: TradePartitions is not null) : null;
         var replayCompleted = false;
+        var hasAdjustedBars = false;
         var excluded = new Dictionary<(string Symbol, DataGranularity Granularity), long>();
         NonDailyBarsExcluded = [];
 
@@ -256,6 +264,7 @@ public sealed partial class JsonlReplayer
                         excluded[key] = excluded.GetValueOrDefault(key) + 1;
                         continue;
                     }
+                    hasAdjustedBars |= InspectAdjustedVersionsAsync is not null && HistoricalBarVersions.RequiresSeriesEvidence(item);
                     var next = new ReplayRecord(SortKey(item, fileIndex, record.LineNumber), item);
                     if (chunk.Count >= minBoundaryChunk && chunk.StartsNewFileOutOfOrder(next.Key))
                         await FlushChunkAsync(chunk, spoolWriter, ct).ConfigureAwait(false);
@@ -282,6 +291,12 @@ public sealed partial class JsonlReplayer
             // release admission before yielding. Do not duplicate the spool into page files.
             ReplayIoAdmissions.Release();
             admissionHeld = false;
+
+            if (hasAdjustedBars && InspectAdjustedVersionsAsync is { } inspect)
+            {
+                await inspect(ReadAdjustedAsync(pages, ct), ct).ConfigureAwait(false);
+                pages.Rewind();
+            }
 
             // The existing external sort puts all publications with the same economic
             // timestamp together, including those straddling a page boundary.
@@ -597,6 +612,66 @@ public sealed partial class JsonlReplayer
         finally
         {
             gate.Release();
+        }
+    }
+
+    private static async IAsyncEnumerable<MarketEvent> ReadAdjustedAsync(SpoolPageReader pages,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        while (true)
+        {
+            var page = await pages.ReadPageAsync(ct).ConfigureAwait(false);
+            if (page.Count == 0)
+                yield break;
+            foreach (var item in page)
+                if (HistoricalBarVersions.RequiresSeriesEvidence(item))
+                    yield return item;
+        }
+    }
+
+    /// <summary>
+    /// Event-time ordering puts every copy of an execution together, including
+    /// invalidations across files and pages. Raw replay bypasses this selection.
+    /// </summary>
+    private sealed class HistoricalReplay
+    {
+        private readonly Dictionary<(string Source, string Symbol), HistoricalTradeIndex> _series = [];
+        private readonly List<(MarketEvent Item, HistoricalTradeIndex Index, int Group)> _candidates = [];
+        private readonly HashSet<HistoricalTradeIndex> _changed = [];
+        private DateOnly _utcDate;
+
+        public void Select(List<MarketEvent> window, HashSet<MarketEvent> selected, CancellationToken ct)
+        {
+            var day = DateOnly.FromDateTime(window[0].Timestamp.UtcDateTime);
+            if (_utcDate != day)
+            {
+                foreach (var series in _series.Values)
+                    series.AdvanceToUtcDate(day);
+                _utcDate = day;
+            }
+
+            foreach (var item in window)
+            {
+                if (item.Payload is not HistoricalTrade trade)
+                    continue;
+                if (trade.Timestamp != item.Timestamp)
+                    throw new InvalidDataException("Historical trade timestamps disagree.");
+                var key = (item.Source.ToUpperInvariant(), item.EffectiveSymbol.ToUpperInvariant());
+                if (!_series.TryGetValue(key, out var index))
+                    _series.Add(key, index = new());
+                if (index.Add(item.Source, trade, out var group))
+                {
+                    _candidates.Add((item, index, group));
+                    _changed.Add(index);
+                }
+            }
+            foreach (var index in _changed)
+                index.Verify(ct);
+            foreach (var (item, index, group) in _candidates)
+                if (index.IsActive(group))
+                    selected.Add(item);
+            _changed.Clear();
+            _candidates.Clear();
         }
     }
 

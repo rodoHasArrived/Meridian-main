@@ -490,6 +490,82 @@ public sealed class JsonlBackfillBarWriterTests
     }
 
     [Fact]
+    public async Task RepeatedAdjustedPrice_OrdinaryPartialRefreshCannotSupplyANewScale() =>
+        await CheckRepeatedRepricingAsync(false);
+
+    [Fact]
+    public async Task RepeatedAdjustedPrice_ExplicitlyIncompleteRefreshCannotSupplyANewScale() =>
+        await CheckRepeatedRepricingAsync(true);
+
+    private static async Task CheckRepeatedRepricingAsync(bool incomplete)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(CheckRepeatedRepricingAsync));
+        var root = artifacts.RootPath;
+        var monday = new DateOnly(2026, 6, 22);
+        HistoricalBar Day(int offset, decimal close) => new("AAPL", monday.AddDays(offset), close, close, close, close,
+            100, "stooq", PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+        var tuesday = monday.AddDays(1);
+        var wednesday = monday.AddDays(2);
+        var changed = Day(1, 51m);
+        var added = Day(2, 52m);
+        await WriteAsync(root, 1, Day(0, 100m));
+        await WriteAsync(root, 1, Day(1, 102m));
+        await WriteAsync(root, 2, changed);
+        var first = new JsonlBackfillBarWriter(root, new FixedClock(Downloaded.AddHours(2)));
+        if (incomplete)
+            await first.RecordIncompleteDownloadAsync("first", "AAPL", tuesday, tuesday, Downloaded.AddMinutes(90), [changed], "stooq");
+        else
+            await first.RecordDownloadAsync("first", tuesday, tuesday, Downloaded.AddMinutes(90), [changed], "stooq");
+
+        // The second download does not write Tuesday's identical value again.
+        await WriteAsync(root, 4, changed);
+        await WriteAsync(root, 4, added);
+        await new JsonlBackfillBarWriter(root, new FixedClock(Downloaded.AddHours(5)))
+            .RecordDownloadAsync("second", tuesday, wednesday, Downloaded.AddHours(3), [changed, added], "stooq");
+        await WriteAsync(root, 6, Day(3, 103m));
+        var rows = await ReadAsync(root);
+        Assert.Equal(5, rows.Count);
+        var downloads = new SeriesDownloads(root);
+        var current = await HistoricalBarVersions.SelectAsync(rows, downloads);
+        Assert.Equal([100m, 102m, 103m], current.Select(Close));
+        var parts = await downloads.SnapshotAsync(["AAPL"], monday, monday.AddDays(3), default);
+        var reader = new SeriesDownloads(root, Downloaded.AddHours(7), parts);
+        var replay = new List<MarketEvent>();
+        foreach (var window in rows.GroupBy(row => row.Timestamp))
+            replay.AddRange(await HistoricalBarVersions.SelectAsync(window.ToArray(), reader, monday, null));
+        Assert.Equal(current, replay);
+    }
+
+    [Fact]
+    public async Task OverlappingPartialDownload_CannotRemoveASessionConfirmedByAWholeDownload()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(OverlappingPartialDownload_CannotRemoveASessionConfirmedByAWholeDownload));
+        var root = artifacts.RootPath;
+        var tuesday = new DateOnly(2026, 6, 30);
+        MarketEvent Day(int offset, decimal price, int receipt) => Event(receipt, new HistoricalBar("AAPL",
+            tuesday.AddDays(offset), price, price, price, price, 100, "stooq", PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+        var original = Day(0, 102m, 1);
+        var repriced = Day(0, 101m, 2);
+        var wednesday = Day(1, 103m, 4);
+        MarketEvent[] rows = [original, repriced, wednesday];
+        var downloads = new SeriesDownloads(root);
+        await downloads.RecordAsync("whole", tuesday, tuesday.AddDays(2), Downloaded.AddHours(5), [original, wednesday]);
+        // A partial request started earlier but completed last. Its Tuesday
+        // price is unconfirmed. Wednesday is independently established.
+        await downloads.RecordAsync("slow", tuesday, tuesday.AddDays(1), Downloaded.AddHours(3), Downloaded.AddHours(6),
+            [repriced, wednesday]);
+        var current = await HistoricalBarVersions.SelectAsync(rows, downloads);
+        Assert.Equal([original, wednesday], current);
+
+        var snapshot = await downloads.SnapshotAsync(["AAPL"], tuesday, tuesday.AddDays(2), default);
+        var reader = new SeriesDownloads(root, Downloaded.AddHours(7), snapshot);
+        var replay = new List<MarketEvent>();
+        foreach (var window in rows.GroupBy(row => row.Timestamp))
+            replay.AddRange(await HistoricalBarVersions.SelectAsync(window.ToArray(), reader, tuesday, null));
+        Assert.Equal(current, replay);
+    }
+
+    [Fact]
     public async Task SeriesDownloads_AnEarlyEndingRefreshCannotDropUnrequestedLaterWeekdays()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_AnEarlyEndingRefreshCannotDropUnrequestedLaterWeekdays));

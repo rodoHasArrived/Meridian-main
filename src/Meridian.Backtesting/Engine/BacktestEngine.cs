@@ -723,8 +723,9 @@ public sealed partial class BacktestEngine(
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
         // date filter below stays, with the same UTC-date rule, for injected sources.
+        var allowedSources = NormalizeBarSources(request.BarSources);
         sourceFactory ??= (root, symbols, token) =>
-            ReadStoredEventsAsync(root, symbols, request.From, request.To, verifiedPartitions, inputEvidence, studyInputs, token);
+            ReadStoredEventsAsync(root, symbols, request.From, request.To, verifiedPartitions, inputEvidence, studyInputs, allowedSources, token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)
@@ -740,7 +741,6 @@ public sealed partial class BacktestEngine(
             symbols.TryAdd(symbol, rank);
         }
 
-        var allowedSources = NormalizeBarSources(request.BarSources);
         var streams = new List<IAsyncEnumerable<MarketEvent>>();
         foreach (var (sourceRoot, symbols) in sourceSymbols)
         {
