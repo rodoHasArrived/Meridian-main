@@ -98,7 +98,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAccountOpeningSt
         foreach (var lot in lots.OrderBy(static lot => lot.MutationBatchId))
         {
             await AcquireAtomicTaxLotIdentityLocksAsync(connection, transaction, lot, ct).ConfigureAwait(false);
-            if ((await LoadAtomicTaxLotBatchCollisionsAsync(connection, transaction, lot, ct).ConfigureAwait(false)).Count > 0)
+            if ((await _lotReader.LockCollisionsAsync(connection, transaction, lot, ct).ConfigureAwait(false)).Count > 0)
                 throw new LedgerValidationException("This account opening, or part of it, is already posted.");
         }
 

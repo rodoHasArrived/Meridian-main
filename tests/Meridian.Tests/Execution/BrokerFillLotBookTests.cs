@@ -756,7 +756,7 @@ public sealed class BrokerFillLotBookTests
     }
 
     [Theory]
-    [InlineData("undeclared-account", "no broker lot declaration")]
+    [InlineData("undeclared-account", "no opening lots")]
     [InlineData("before-declaration", "at or before the account's lot declaration")]
     [InlineData("option", "long equity fills only")]
     [InlineData("crypto", "USD equities only")]
@@ -939,7 +939,7 @@ public sealed class BrokerFillLotBookTests
         };
         var resolved = await book.ResolveAsync(sale, host.SecurityId);
 
-        resolved.AccountingEvidence!.Closing!.CostBasis.Should().Be(400m);
+        resolved.AccountingEvidence!.Closing!.CarryingValue.Should().Be(400m);
         (await book.DeclaredAsOfAsync(host.LedgerBookId, Account)).Should().Be(asOf);
         (await book.ReadHoldingsAsync(Account, Start.AddHours(2))).Holdings.Should().Equal(new BrokerLotHolding(host.SecurityId, 6m, 600m));
         reads.Should().Be(2, "a posted opening never changes");
