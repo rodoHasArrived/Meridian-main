@@ -583,7 +583,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
             highs[idx] = bar.High;
             lows[idx] = bar.Low;
             closes[idx] = bar.Close;
-            // The column has always been decimal, so an exact volume needs no new file version.
+            // RetainEnvelope already checked the scale and range of every bar in this buffer.
             volumes[idx] = bar.Quantity;
             sequences[idx] = bar.SequenceNumber;
             sources[idx] = evt.Source;
@@ -634,7 +634,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
             timestamps[i] = e.Timestamp.UtcDateTime;
             symbols[i] = e.EffectiveSymbol;
             types[i] = e.Type.ToString();
-            payloads[i] = JsonSerializer.Serialize(e, MarketDataJsonContext.Default.MarketEvent);
+            payloads[i] = StoredMarketEventWriter.Serialize(e);
             sequences[i] = e.Sequence;
             sources[i] = e.Source;
         }
@@ -845,7 +845,15 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     // complete envelope, including decimal evidence, native clocks and venue rows.
     private static bool RetainEnvelope(MarketEvent evt) =>
         evt.Payload is Trade { Origin: not null } or Trade { ExactSize: not null } or BboQuotePayload { Origin: not null } ||
-        evt.Payload is HistoricalBar { AggregateWindow: { } window } && window.MeasurementIdentitySuffix().Length > 0;
+        evt.Payload is HistoricalBar bar &&
+            (bar.AggregateWindow is { } window && window.MeasurementIdentitySuffix().Length > 0 ||
+             !FitsBarColumn(bar.Open) || !FitsBarColumn(bar.High) || !FitsBarColumn(bar.Low) ||
+             !FitsBarColumn(bar.Close) || !FitsBarColumn(bar.Quantity));
+
+    // Parquet.Net writes the v2 bar amounts as DECIMAL(38,18). Choose the
+    // existing envelope file before buffering so mixed batches stay lossless.
+    private static bool FitsBarColumn(decimal value) =>
+        value is > -1e20m and < 1e20m && (value.Scale <= 18 || decimal.Round(value, 18) == value);
 
     private string GetFilePath(MarketEvent evt)
     {

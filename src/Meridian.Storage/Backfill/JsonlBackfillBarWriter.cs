@@ -59,7 +59,7 @@ public sealed class JsonlBackfillBarWriter(string dataRoot, TimeProvider? timePr
         if (events.Length == 0)
             return PublishedPath(path);
 
-        var lines = events.Select(evt => JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions)).ToArray();
+        var lines = events.Select(evt => StoredMarketEventWriter.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions)).ToArray();
         if (!await PublishedJsonlArchive.TryAppendAsync(path, stream => WriteLinesAsync(stream, lines), logger: null, checksumFault: null, ct).ConfigureAwait(false))
             await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
         return PublishedPath(path);
