@@ -560,6 +560,11 @@ erDiagram
         jsonb chart_account
         uuid account_security_id
     }
+    ledger_journal_reader_logins {
+        oid login_oid PK
+        name login_name
+        text tenant_id
+    }
     ledger_ledger_audit_checks {
         bigint check_id PK
         text trigger_kind
@@ -981,6 +986,12 @@ erDiagram
         jsonb basis_adjustment
         numeric_38_12_ current_factor
         uuid account_security_id
+    }
+    ledger_tenant_journal_headers {
+        uuid ledger_book_id
+        uuid period_id
+        uuid journal_entry_id
+        timestamp_with_time_zone occurred_at
     }
     ledger_wash_sale_deferrals {
         uuid deferral_id PK
