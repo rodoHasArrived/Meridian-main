@@ -791,7 +791,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var provider = CreateMockProvider("serving", priority: 1, aggregate: true);
         provider.GetDailyBarsAsync("spy.us", date, date, Arg.Any<CancellationToken>())
             .Returns([new HistoricalBar("SPY.US", date, 100, 101, 99, 100, 1_000, "composite",
-                PriceBasis: HistoricalPriceBasis.SplitAdjusted)]);
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted) { ExactVolume = 100.5m }]);
         var aggregate = ((IHistoricalAggregateBarProvider)provider);
         aggregate.SupportedGranularities.Returns([DataGranularity.Minute1]);
         aggregate.GetAggregateBarsAsync("spy.us", DataGranularity.Minute1, date, date, Arg.Any<CancellationToken>())
@@ -807,6 +807,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         daily.Should().ContainSingle(bar => bar.Symbol == "SPY" && bar.Source == "serving");
         daily.Single().PriceBasis.Should().Be(HistoricalPriceBasis.SplitAdjusted,
             "rebinding a provider alias must preserve the precise financial meaning of the returned prices");
+        daily.Single().ExactVolume.Should().Be(100.5m);
         intraday.Should().ContainSingle(bar => bar.Symbol == "SPY" && bar.Source == "serving");
     }
 

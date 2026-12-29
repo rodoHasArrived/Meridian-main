@@ -114,6 +114,33 @@ public sealed class JsonlBackfillBarWriterTests
         Assert.All(HistoricalBarVersions.Select(stored), item => Assert.Equal(185m, Close(item)));
     }
 
+    [Theory]
+    [InlineData(HistoricalPriceBasis.Raw, true)]
+    [InlineData(HistoricalPriceBasis.FullyAdjusted, false)]
+    public async Task ExactVolume_IsANewVersionOfABarStoredWithoutIt(HistoricalPriceBasis basis, bool chosen)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExactVolume_IsANewVersionOfABarStoredWithoutIt));
+        var root = artifacts.RootPath;
+        var exact = Bar("NVDA", 100m, basis, "tiingo") with { ExactVolume = 100.5m };
+        await WriteAsync(root, 1, Bar("NVDA", 100m, basis, "tiingo"));
+        await WriteAsync(root, 2, exact);
+        await WriteAsync(root, 3, exact);
+
+        var stored = await ReadAsync(root);
+
+        Assert.Equal([null, 100.5m], stored.Select(item => ((HistoricalBar)item.Payload).ExactVolume));
+        // As for any restated value: an adjusted bar is replaced only by a download of its whole series.
+        var selected = (HistoricalBar)Assert.Single(HistoricalBarVersions.Select(stored)).Payload;
+        Assert.Equal(chosen ? 100.5m : 100m, selected.Quantity);
+
+        if (basis != HistoricalPriceBasis.Raw)
+        {
+            await new SeriesDownloads(root).RecordAsync("job", exact.SessionDate, new DateOnly(2026, 7, 2), Downloaded.AddHours(4), [Event(4, exact)]);
+            var replaced = await HistoricalBarVersions.SelectAsync(stored, new SeriesDownloads(root));
+            Assert.Equal(100.5m, ((HistoricalBar)Assert.Single(replaced).Payload).Quantity);
+        }
+    }
+
     [Fact]
     public async Task WriteAsync_IntradayBarsOfOneSessionAreNotVersions()
     {

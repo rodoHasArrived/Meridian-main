@@ -88,7 +88,7 @@ As of `main` `eb3176e2b`, 2026-12-27.
 | DL-36, DL-37, DL-44 | **Partly merged** in #4788, #4852, #4893 (inserts in batches) and #4894 (repeated reads). Unlimited journal reads and cash-transfer tracing remain |
 | DL-38 | **Merged** in #4887 |
 | DL-46, DL-47 | **Merged** in #4873 and #4880 |
-| DL-23 | Needs a decision: exact volume changes a public contract |
+| DL-23 | **In review** on `claude/exact-adjusted-volume`: `ExactVolume` beside the whole-share field. The Parquet `Volume` column was already decimal, so its layout did not change. Interactive Brokers daily bars still drop fractions |
 | DL-14, DL-16, DL-19, DL-25, DL-35, DL-39, DL-41 | Not started here |
 
 ## Findings
