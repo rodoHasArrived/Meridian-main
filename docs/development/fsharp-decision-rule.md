@@ -177,14 +177,14 @@ Why second:
 
 ### 3) Promotion/governance policy matrix
 
-Current state:
+`PromotionPolicy.fs` evaluates run metrics, walk-forward evidence and live controls.
+`PromotionEligibility.fs` checks trust and override scope, assesses selection bias and combines
+the typed policy outcome with brokerage findings and retained reviews. Eligibility, approval
+requirements and ordered diagnostics are separate outputs. A diagnostic alone need not block a run.
 
-- Promotion already has an F# seam (`PromotionService` via `Interop.PromotionInterop.EvaluatePromotionPolicy`).
-
-Next boundary:
-
-- Consolidate eligibility and governance decision trees (manual overrides, live-gate policy, approval predicates) into F# decision kernels.
-- Keep `PromotionService` and surrounding workflow orchestration in C#.
+`PromotionService` gathers evidence in C# for evaluation, approval preview and approval. Snapshot
+eligibility never authorizes live execution. Approval still validates the requested override against
+current execution controls and enforces the existing authorization, checklist and audit requirements.
 
 ### 4) Export preflight rule engine
 
