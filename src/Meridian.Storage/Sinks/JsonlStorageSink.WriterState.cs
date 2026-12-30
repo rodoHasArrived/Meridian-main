@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Text.Json;
 using Meridian.Core.Serialization;
@@ -572,7 +573,8 @@ public sealed partial class JsonlStorageSink
                 return;
             }
 
-            await WriteEventsToTargetStreamAsync(stream, events, ct).ConfigureAwait(false);
+            await WriteEventsToTargetStreamAsync(stream, events, ct,
+                bufferRecord: !_copyOnWrite && stream is FileStream).ConfigureAwait(false);
         }
 
         private static async Task WriteEventToTargetStreamAsync(Stream stream, MarketEvent evt, CancellationToken ct)
@@ -583,16 +585,33 @@ public sealed partial class JsonlStorageSink
             await stream.WriteAsync(NewlineBytes, ct).ConfigureAwait(false);
         }
 
-        private static async Task WriteEventsToTargetStreamAsync(Stream stream, IReadOnlyList<MarketEvent> events, CancellationToken ct)
+        private static async Task WriteEventsToTargetStreamAsync(
+            Stream stream, IReadOnlyList<MarketEvent> events, CancellationToken ct, bool bufferRecord = false)
         {
-            using var writer = new Utf8JsonWriter(stream, JsonWriterOptions);
+            // Flushing a stream-backed JSON writer also drains the FileStream. For a plain
+            // append, stage one complete line at a time and let WriteAppendStreamAsync
+            // flush the batch under the lease before reading the pending range.
+            var line = bufferRecord ? new ArrayBufferWriter<byte>(512) : null;
+            using var writer = line is null
+                ? new Utf8JsonWriter(stream, JsonWriterOptions)
+                : new Utf8JsonWriter(line, JsonWriterOptions);
 
             for (var i = 0; i < events.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 HighPerformanceJson.WriteTo(writer, events[i]);
-                await writer.FlushAsync(ct).ConfigureAwait(false);
-                await stream.WriteAsync(NewlineBytes, ct).ConfigureAwait(false);
+                if (line is null)
+                {
+                    await writer.FlushAsync(ct).ConfigureAwait(false);
+                    await stream.WriteAsync(NewlineBytes, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    writer.Flush();
+                    line.Write(NewlineBytes.Span);
+                    await stream.WriteAsync(line.WrittenMemory, ct).ConfigureAwait(false);
+                    line.Clear();
+                }
                 writer.Reset();
             }
         }
