@@ -240,6 +240,25 @@ let ``Complete days respect partial UTC boundaries and dates at either calendar 
         [| { First = DateOnly.MaxValue; Last = DateOnly.MaxValue } |]).Length |> should equal 0
 
 [<Fact>]
+let ``Cash movement roles enforce direction without treating a security as a contribution`` () =
+    let read category amount =
+        let row = { TransactionId = "movement"; Date = d 2026 7 10; Amount = amount
+                    Currency = "USD"; Category = category; Statement = true }
+        (StatementReturns.classify "USD" [||] [||] [| row |])[0]
+    for category, sign in [ "Deposit", 1m; "Withdrawal", -1m ] do
+        StatementReturns.isCapital category |> should equal true
+        read category sign |> should equal CashTreatment.Include
+        read category (-sign) |> should equal CashTreatment.Invalid
+        read category 0m |> should equal CashTreatment.Invalid
+    for sign in [ -1m; 1m ] do
+        read "Transfer" sign |> should equal CashTreatment.Include
+    read "Transfer" 0m |> should equal CashTreatment.Invalid
+    for name in [ null; " "; "Other"; "Transfer of Holdings" ] do
+        read name 1m |> should equal CashTreatment.Invalid
+    StatementReturns.isCapital "Purchase" |> should equal false
+    read "Purchase" -1m |> should equal CashTreatment.Include
+
+[<Fact>]
 let ``Statement and broker order cannot change the surviving cash identity`` () =
     let statement = { TransactionId = "deposit"; Date = d 2026 7 10; Amount = 100m
                       Currency = "USD"; Category = "Deposit"; Statement = true }

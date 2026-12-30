@@ -47,11 +47,31 @@ type ReturnBridge =
 /// ownership, statement revisions, posted journals and independently approved exclusions.
 [<RequireQualifiedAccess>]
 module StatementReturns =
+    // These are cash movements. An account deposit and a security in the
+    // deposit asset class have different economic roles.
+    type private CashRole = Contribution | Distribution | AccountTransfer | Investment | Unresolved
+
+    let private role = function
+        | "Deposit" -> Contribution
+        | "Withdrawal" -> Distribution
+        | "Transfer" -> AccountTransfer
+        | "Other" | "Transfer of Holdings" -> Unresolved
+        | category when String.IsNullOrWhiteSpace category -> Unresolved
+        | _ -> Investment
+
     [<CompiledName("IsCapital")>]
     let isCapital category =
-        match category with
-        | "Deposit" | "Withdrawal" | "Transfer" -> true
-        | _ -> false
+        match role category with
+        | Contribution | Distribution | AccountTransfer -> true
+        | Investment | Unresolved -> false
+
+    let private validMovement (row: ReturnCashObservation) =
+        match role row.Category with
+        | Contribution -> row.Amount > 0m
+        | Distribution -> row.Amount < 0m
+        | AccountTransfer -> row.Amount <> 0m
+        | Investment -> true
+        | Unresolved -> false
 
     /// An exclusion resolves accounting scope only. Never infer economic purpose
     /// from an amount, a security name or a free-text description.
@@ -169,9 +189,7 @@ module StatementReturns =
             let chosen = defaultArg fromStatement indices[0]
             let row = rows[chosen]
             if String.IsNullOrWhiteSpace id || String.IsNullOrWhiteSpace currency || row.Currency <> currency
-               || String.IsNullOrWhiteSpace row.Category || row.Category = "Other" || row.Category = "Transfer of Holdings"
-               || (row.Category = "Deposit" && row.Amount <= 0m) || (row.Category = "Withdrawal" && row.Amount >= 0m)
-               || (row.Category = "Transfer" && row.Amount = 0m) then
+               || not (validMovement row) then
                 for i in indices do result[i] <- CashTreatment.Invalid
             elif not (indices |> Array.forall (fun i -> consistent row rows[i]))
                  || (indices.Length > 1 && fromStatement.IsNone) then
