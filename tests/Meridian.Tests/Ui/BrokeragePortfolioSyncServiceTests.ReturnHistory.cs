@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
+using Meridian.Execution.Sdk;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +37,26 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
                 .BeEquivalentTo([("move", -500m, true), ("in", 40m, false)], "a dividend is earned, not paid in");
             (await service.ReadCapitalFlowsAsync(id, HistoryOpen, HistoryClose, ct)).Should().BeEquivalentTo(history.Flows);
         }, openingSecurities: 0m);
+
+    [Fact]
+    public Task ReturnHistory_RetainsTypedFinancingEvidenceWithoutChangingCashReporting()
+        => WithCashHistoryAsync([
+            new("borrow", "INT", -5m, "USD", BridgeDay),
+            new("debit", "INT", -6m, "USD", BridgeDay),
+            new("credit", "INT", 3m, "USD", BridgeDay),
+            new("other", "FEE", -5m, "USD", BridgeDay)
+        ], async (service, id, _, ct) =>
+        {
+            var rows = (await service.GetCashFlowAsync(id, null, null, ct)).Entries.ToDictionary(e => e.TransactionId);
+            rows["borrow"].Category.Should().Be("Fee");
+            rows["debit"].Category.Should().Be("Interest");
+            rows.Values.Where(e => e.IsFinancingCharge).Select(e => e.TransactionId).Should().BeEquivalentTo(["borrow", "debit"]);
+        }, arrange: a => a.Events = [
+            new("borrow", "INT", BrokerageActivityCategory.Borrow, BrokerageActivitySubtype.BorrowFee, BridgeDay, "USD", -5m),
+            new("debit", "INT", BrokerageActivityCategory.Interest, BrokerageActivitySubtype.MarginInterest, BridgeDay, "USD", -6m),
+            new("credit", "INT", BrokerageActivityCategory.Interest, BrokerageActivitySubtype.CreditInterest, BridgeDay, "USD", 3m),
+            new("other", "FEE", BrokerageActivityCategory.Fee, BrokerageActivitySubtype.Fee, BridgeDay, "USD", -5m)
+        ]);
 
     [Fact]
     public Task ReturnHistory_FreeTextAloneCannotIdentifyATransfer()

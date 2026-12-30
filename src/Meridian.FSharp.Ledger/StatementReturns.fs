@@ -67,7 +67,7 @@ module StatementReturns =
         | "INTEREST" | "CREDITINTEREST" | "INT" -> Some("Interest", 1)
         | "FEE" | "COMMISSION" -> Some("Fee", -1)
         | "TAX" | "WITHHOLDING" | "WITHHOLDINGTAX" | "TAXWITHHOLDING" | "DIVIDENDWITHHOLDING" -> Some("Withholding Tax", -1)
-        | "MARGININTEREST" | "BORROWFEE" | "PAYMENTINLIEU" | "FINANCING" -> Some("Financing", -1)
+        | "HTB" | "MARGININTEREST" | "BORROWFEE" | "PAYMENTINLIEU" | "FINANCING" -> Some("Financing", -1)
         | _ -> Some("", 0)
 
     /// Generic transaction/trade labels occur on serialized cash rows. Preserve
@@ -87,6 +87,15 @@ module StatementReturns =
                                      && not (isCapital category && security) -> category
         | _ -> null
 
+    /// The broker summary groups borrow fees with fees and margin interest with
+    /// interest. Only a verified typed debit can confirm a financing charge.
+    [<CompiledName("BrokerCategory")>]
+    let brokerCategory (category: string) (financing: bool) amount =
+        match category with
+        | _ when not financing -> category
+        | "Fee" | "Interest" when amount < 0m -> "Financing"
+        | _ -> "Other"
+
     /// The provider's "FILL" code carries no side. Require signed units,
     /// symbol and price as well as an independently approved cash disposition.
     [<CompiledName("ReviewedCategory")>]
@@ -94,6 +103,9 @@ module StatementReturns =
         let isCode text (expected: string) = String.Equals(text, expected, StringComparison.OrdinalIgnoreCase)
         let hasSymbol = not (String.IsNullOrWhiteSpace symbol)
         let security = quantity <> 0m || price <> 0m || hasSecurity || hasSymbol
+        let provider =
+            if isCode provider "INT" && (isCode subtype "BorrowFee" || isCode subtype "MarginInterest") then ""
+            else provider
         let category =
             if isCode subtype "TradeFill" then
                 if quantity = 0m || price <= 0m || not hasSymbol then null

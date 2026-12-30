@@ -75,6 +75,21 @@ public sealed partial class BrokeragePortfolioSyncService
         { LinkId = projection?.Link.LinkId, Coverage = coverage };
     }
 
+    private static BrokerageCashFlowEntryDto ToCashFlowEntry(FundAccountBrokerageCashTransactionDto transaction)
+        => new(
+            TransactionId: transaction.TransactionId,
+            TransactionType: transaction.TransactionType,
+            Category: transaction.CanonicalCategory ?? CategorizeCashTransaction(transaction.TransactionType, transaction.Description),
+            Amount: transaction.Amount,
+            Currency: transaction.Currency,
+            PostedAt: transaction.PostedAt,
+            Symbol: transaction.Symbol,
+            Description: transaction.Description)
+        {
+            CategoryInferredFromText = transaction.CanonicalCategory is null,
+            IsFinancingCharge = transaction.IsFinancingCharge
+        };
+
     // The provider can report one transaction in both its cash list and its typed activity list.
     // Enrich the cash row once. Never append a second flow or infer capital from a conflicting row.
     private static FundAccountBrokerageCashTransactionDto[] MapCashTransactions(BrokerageActivitySnapshotDto? activity)
@@ -86,15 +101,18 @@ public sealed partial class BrokeragePortfolioSyncService
         return activity.CashTransactions.Select(cash => new FundAccountBrokerageCashTransactionDto(
             cash.TransactionId, cash.TransactionType, cash.Amount, cash.Currency, cash.PostedAt, cash.Symbol, cash.Description)
         {
-            CanonicalCategory = TypedCashCategory(activity.AccountId, cash, events[cash.TransactionId])
+            CanonicalCategory = TypedCashCategory(activity.AccountId, cash, events[cash.TransactionId], out var financing),
+            IsFinancingCharge = financing
         }).ToArray();
     }
 
     private static string? TypedCashCategory(
         string accountId,
         BrokerageCashTransactionDto cash,
-        IEnumerable<BrokerageActivityEventDto> events)
+        IEnumerable<BrokerageActivityEventDto> events,
+        out bool financing)
     {
+        financing = false;
         var matches = events.Take(2).ToArray();
         if (matches.Length == 0)
             return null;
@@ -107,6 +125,7 @@ public sealed partial class BrokeragePortfolioSyncService
             || !string.Equals(activity.ProviderCode?.Trim(), cash.TransactionType?.Trim(), StringComparison.OrdinalIgnoreCase))
             return PerformanceReturnFigures.UnclassifiedCategory;
 
+        financing = cash.Amount < 0m && activity.Subtype is BrokerageActivitySubtype.BorrowFee or BrokerageActivitySubtype.MarginInterest;
         return activity.Subtype switch
         {
             // Settlement of a purchase or sale is an exchange, not capital, income or a cost.

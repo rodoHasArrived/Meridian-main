@@ -299,6 +299,24 @@ public sealed class StatementReturnHistoryTests
     }
 
     [Theory]
+    [InlineData("BorrowFee", "Fee")]
+    [InlineData("MarginInterest", "Interest")]
+    public void FinancingOverlap_RequiresAVerifiedDebitAndConsistentStatementSubtype(string subtype, string category)
+    {
+        var initial = Reviewed("trade", -5);
+        var source = initial.Source with { Record = initial.Source.Record with { ProviderActivityCode = "INT", ActivitySubtype = subtype } };
+        var decision = initial with { Source = source, Review = initial.Review! with { Review = initial.Review!.Review! with { Source = source } } };
+        var broker = Broker(category, -5) with { IsFinancingCharge = true };
+        var history = Project(95, [decision], [broker]);
+        history.Blockers.Should().BeEmpty();
+        history.Movements.Should().ContainSingle().Which.Category.Should().Be("Financing");
+        history.Flows.Should().BeEmpty();
+        Project(95, [decision], [broker with { IsFinancingCharge = false }]).Blockers.Should().NotBeEmpty();
+        Project(95, [decision], [broker with { Amount = 5m }]).Blockers.Should().NotBeEmpty();
+        Project(95, [decision], [broker with { Category = "Withdrawal" }]).Blockers.Should().NotBeEmpty();
+    }
+
+    [Theory]
     [InlineData("dividend-receipt", 20, "Dividend")]
     [InlineData("payment-in-lieu", -20, "Financing")]
     public void ReviewedIncomeAndFinancingKeepTheirEconomicSigns(string code, int amount, string category)

@@ -178,8 +178,9 @@ public sealed partial class BrokeragePortfolioSyncService
                 continue;
             var identity = !string.IsNullOrWhiteSpace(entry.TransactionId) && transactions.TryGetValue(entry.TransactionId, out var retained)
                 ? retained.TransactionId : entry.TransactionId;
+            var category = StatementReturns.BrokerCategory(entry.Category, entry.IsFinancingCharge, entry.Amount);
             candidates.Add(new ReturnMovement(date, entry.Amount, CashCurrency(entry.Currency) ?? string.Empty,
-                entry.Category, identity, null, null, null, "Synchronized", null, entry.TransactionId)
+                category, identity, null, null, null, "Synchronized", null, entry.TransactionId)
             { TransferUnconfirmed = UnconfirmedTransfer(entry, coverage) });
         }
 
