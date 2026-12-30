@@ -9,6 +9,13 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
 
 public partial class AlpacaMarketDataClient
 {
+    /// <inheritdoc/>
+    public bool CanServeSubscription(SymbolConfig symbol) => IsSubscriptionAvailable &&
+        ((symbol.SubscribeTrades && SupportsSubscription(symbol, "trades")) ||
+         (symbol.SubscribeDepth && Options.SubscribeQuotes && SupportsSubscription(symbol, "quotes")));
+
+    protected virtual bool SupportsSymbol(SymbolConfig symbol) => StreamCapabilityProfiles.MatchesAsset(symbol, AssetClass);
+
     private bool SupportsSubscription(SymbolConfig cfg, string kind)
     {
         // STK + Equity is also the legacy untyped subscription. An explicit asset
@@ -17,7 +24,7 @@ public partial class AlpacaMarketDataClient
             return kind == "news";
         if (AssetClass == MarketDataAssetClass.Options && kind == "quotes" && cfg.Symbol == "*")
             return false;
-        return StreamCapabilityProfiles.MatchesAsset(cfg, AssetClass);
+        return SupportsSymbol(cfg);
     }
 
     private string AssetStreamId => AssetClass == MarketDataAssetClass.Equities ? "ALPACA" :
