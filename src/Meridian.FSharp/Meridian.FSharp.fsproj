@@ -68,6 +68,7 @@
     <Compile Include="Risk/RiskEvaluation.fs" />
     <Compile Include="Promotion/PromotionTypes.fs" />
     <Compile Include="Promotion/PromotionPolicy.fs" />
+    <Compile Include="Promotion/PromotionEligibility.fs" />
 
     <!-- Operations and readiness kernels consumed by C# services -->
     <Compile Include="Operations/OperationsContinuityRules.fs" />
