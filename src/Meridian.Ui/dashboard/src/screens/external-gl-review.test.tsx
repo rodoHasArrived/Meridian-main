@@ -24,7 +24,7 @@ const transfer = { packageId: "package-a", periodId: "period-a", currency: "USD"
   preparedBy: "maker", status: "PendingApproval", debits: "12.25", credits: "12.25", evidenceLinks: ["evidence-1"],
   documents: [{ journalId: "ledger-1", reference: "MRD-demo", accountingDate: period.startDate, lines: [] }] };
 
-function mockWorkspace(options: { admin?: boolean; failed?: boolean; approved?: boolean; verified?: boolean } = {}) {
+function mockWorkspace(options: { result?: unknown; admin?: boolean; failed?: boolean; approved?: boolean; verified?: boolean } = {}) {
   const requests: { url: URL; method: string; body: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, "https://example.test");
@@ -41,7 +41,7 @@ function mockWorkspace(options: { admin?: boolean; failed?: boolean; approved?: 
       ], journalEntries: [], trialBalance: [] } });
       case routes.ExternalGlReviewRun:
       case routes.ExternalGlReviewStart:
-      case routes.ExternalGlReviewResume: return Response.json(run);
+      case routes.ExternalGlReviewResume: return Response.json(options.result ?? run);
       case routes.ExternalGlReviewDraftPolicy:
       case routes.ExternalGlReviewApproveTransfer: return Response.json({});
       default: throw new Error("Unexpected endpoint " + url.pathname);
@@ -73,6 +73,33 @@ describe("External ledger period review", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume unfinished periods" }));
     await waitFor(() => expect(requests.find(r => r.url.pathname === routes.ExternalGlReviewResume)?.url.searchParams.get("runId")).toBe("run-a"));
     expect(requests.filter(r => r.url.pathname === routes.ExternalGlReviewStart)).toHaveLength(1);
+  });
+
+  it("shows aggregate-only agreement, exports the retained receipt and keeps exact component decimals", async () => {
+    const group = { definition: { reportingPurpose: "Liquidity", members: ["Cash", "Bank"] },
+      contributions: [{ meridianAccount: "Cash", balance: bridge }, { meridianAccount: "Bank", balance: { ...bridge, debit: "0", closing: "0" } }] };
+    const account = { ...run.periods[0].comparison!.accounts[0], group, provider: bridge, isMatched: true, issues: [] };
+    const result = { ...run, status: "Completed", periods: [{ ...run.periods[0], sourceReceipt: revision, policyId: "revision-1",
+      comparison: { ...run.periods[0].comparison, isReconciled: true, accounts: [account] } }] };
+    mockWorkspace({ result });
+    renderWithRouter(<ExternalGlReviewPanel providers={providers} initial={initial}/>);
+    await screen.findByText("Source history");
+    choose("Current period source", revision.revisionId);
+    fireEvent.click(screen.getByRole("button", { name: "Add period" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare 1 selected period" }));
+    fireEvent.click(await screen.findByText(/Aggregate agreement only/));
+    expect(screen.getByText("Contribution · Cash")).toBeInTheDocument();
+    expect(screen.getByText(/Offsetting differences between individual accounts/)).toBeInTheDocument();
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:review");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Download reconciliation evidence (JSON)" }));
+      const blob = create.mock.calls[0][0] as Blob;
+      expect(JSON.parse(await blob.text())).toEqual(result);
+    } finally {
+      create.mockRestore();
+      click.mockRestore();
+    }
   });
 
   it.each(["trial-balance-file", "quickbooks-fixture", "xero-fixture", "netsuite-fixture", "quickbooks"])(
@@ -114,9 +141,12 @@ describe("External ledger period review", () => {
     choose("Provider account 2", "100");
     expect(screen.getByRole("button", { name: "Save mapping draft" })).toBeDisabled();
     choose("Meridian account 2", "Bank");
+    expect(screen.getByRole("button", { name: "Save mapping draft" })).toBeDisabled();
+    choose("Reporting purpose for 100", "Cash reporting");
     fireEvent.click(screen.getByRole("button", { name: "Save mapping draft" }));
     await waitFor(() => expect(requests.find(r => r.url.pathname === routes.ExternalGlReviewDraftPolicy)?.body)
-      .toMatchObject({ chartRevisionId: revision.revisionId, accounts: [
+      .toMatchObject({ chartRevisionId: revision.revisionId,
+        groups: [{ externalAccountId: "100", reportingPurpose: "Cash reporting" }], accounts: [
         { meridianAccount: "Cash", externalAccountId: "100" }, { meridianAccount: "Bank", externalAccountId: "100" }
       ] }));
   });
