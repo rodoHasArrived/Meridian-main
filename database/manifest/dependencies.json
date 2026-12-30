@@ -4984,6 +4984,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDebtServiceCoverage"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDelayedDrawTerms"
     },
     {
@@ -53692,7 +53698,7 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementServicePeriod",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCoverage"
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDebtServiceCoverage"
     },
     {
       "kind": "contract-reference",
@@ -102694,6 +102700,12 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCurveReference",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementCurveReference"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDebtServiceCoverage",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementDebtServiceCoverage"
     },
     {
       "classification": "record",

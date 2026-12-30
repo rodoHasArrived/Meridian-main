@@ -11,14 +11,14 @@ public sealed record ArrangementSculptingRequest(
     int PaymentMonths, decimal Principal, decimal AnnualRatePercent, decimal FeePerPayment,
     decimal TargetCoverage, IReadOnlyList<ArrangementServiceForecast> Forecast);
 
-public sealed record ArrangementCoverage(decimal? Multiple, decimal TargetHeadroom, decimal CashShortfall)
+public sealed record ArrangementDebtServiceCoverage(decimal? Multiple, decimal TargetHeadroom, decimal CashShortfall)
 {
     public bool MeetsTarget => TargetHeadroom >= 0;
 }
 
 public sealed record ArrangementServicePeriod(
     DateOnly PaymentDate, decimal OpeningBalance, decimal Interest, decimal Fee, decimal Principal,
-    decimal ClosingBalance, ArrangementCoverage Base, ArrangementCoverage Downside)
+    decimal ClosingBalance, ArrangementDebtServiceCoverage Base, ArrangementDebtServiceCoverage Downside)
 {
     public decimal DebtService => Interest + Fee + Principal;
 }
@@ -116,7 +116,7 @@ public static class FinancialArrangementSculpting
                 return Fail("EarlyPayoff", $"forecast[{i}]", $"Capacity retires the loan on {date:yyyy-MM-dd}. Shorten the term or revise the target.");
 
             var service = interest + fee + principal;
-            ArrangementCoverage Coverage(decimal available) => new(service == 0 ? null : available / service,
+            ArrangementDebtServiceCoverage Coverage(decimal available) => new(service == 0 ? null : available / service,
                 available - r.TargetCoverage * service, Math.Max(0, service - available));
             periods.Add(new(date, balance, interest, fee, principal, balance - principal,
                 Coverage(cash.Available), Coverage(cash.DownsideAvailable)));
