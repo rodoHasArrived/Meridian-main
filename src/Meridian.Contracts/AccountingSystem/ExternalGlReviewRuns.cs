@@ -16,7 +16,9 @@ public sealed record ExternalGlPeriodReviewDto(
     ExternalGlReviewPeriodRequestDto Selection, string Label, DateOnly PeriodStart, DateOnly PeriodEnd,
     string Status, int Attempts = 0, string? PolicyId = null, string? ImportRevisionId = null,
     string? OpeningImportRevisionId = null, string? LedgerRevision = null, string? ComparisonHash = null,
-    ExternalGlPeriodComparisonDto? Comparison = null, string? Recovery = null, string? ReviewedBy = null);
+    ExternalGlPeriodComparisonDto? Comparison = null, string? Recovery = null, string? ReviewedBy = null,
+    ExternalGlReviewRevisionDto? SourceReceipt = null, ExternalGlReviewRevisionDto? OpeningReceipt = null,
+    string? AccountingBasis = null);
 
 public sealed record ExternalGlPeriodComparisonDto(string Currency, string BalanceBasis, IReadOnlyList<string> Issues,
     IReadOnlyList<ExternalGlAccountVarianceDto> Accounts, IReadOnlyList<ExternalGlReviewLineDto> LedgerActivity)
@@ -31,10 +33,19 @@ public sealed record ExternalGlBalanceBridgeDto(decimal? Opening, decimal Debit,
     public decimal? Unexplained => Closing - (Opening + Debit - Credit);
 }
 
+public sealed record ExternalGlContributionDto(string MeridianAccount, ExternalGlBalanceBridgeDto? Balance);
+
+public sealed record ExternalGlGroupResultDto(ExternalGlReconciliationGroupDto Definition,
+    IReadOnlyList<ExternalGlContributionDto> Contributions)
+{
+    public string ComparisonScope => "AggregateOnly";
+}
+
 public sealed record ExternalGlAccountVarianceDto(string ExternalAccountId, string ExternalAccountName,
     IReadOnlyList<string> MeridianAccounts, ExternalGlBalanceBridgeDto Meridian, ExternalGlBalanceBridgeDto Provider,
     IReadOnlyList<string> ExternalJournalIds, IReadOnlyList<Guid> MeridianJournalIds, IReadOnlyList<string> Issues,
-    DateOnly? FirstObserved = null)
+    DateOnly? FirstObserved = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExternalGlGroupResultDto? Group = null)
 {
     public bool IsMatched => Issues.Count == 0 && Meridian.Opening.HasValue && Provider.Opening.HasValue
         && Meridian == Provider && Provider.Unexplained == 0m && Meridian.Unexplained == 0m;

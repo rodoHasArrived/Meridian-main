@@ -135,6 +135,9 @@ public sealed class HoldingsLossStudyPresentationTests
         view.DistributionRows[1].Should().Be(new HoldingsLossMeasureRow("Standard deviation", "1.73 USD", "0.00 USD", "-1.73 USD"));
         view.DistributionRows[2].Should().Be(new HoldingsLossMeasureRow("Skewness", "1.155", "Zero variance", "Zero variance"));
         view.DistributionRows[3].Now.Should().Be("-0.667");
+        var stale = d with { Change = d.Change! with { Skewness = new(42, null) } };
+        HoldingsLossStudyPresentation.Build(study with { Distribution = stale }, null)
+            .DistributionRows[2].Change.Should().Be("Zero variance");
         foreach (var invalid in new[] { d with { Currency = "EUR" }, d with { Sessions = 249 }, d with { Method = "other" }, d with { Convention = "sample" } })
             HoldingsLossStudyPresentation.Build(study with { Distribution = invalid }, null).DistributionRows.Should().BeEmpty();
     }
