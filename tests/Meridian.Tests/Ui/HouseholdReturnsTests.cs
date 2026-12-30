@@ -168,6 +168,67 @@ public sealed class HouseholdReturnsTests
         blocked.MissingHistory.Should().Equal("Two, 2026-07-01 to 2026-07-31: Cash activity is not confirmed.");
     }
 
+    [Fact]
+    public async Task PostedTransfer_RequiresReciprocalRevisionsAndKeepsExternalCash()
+    {
+        var third = new HouseholdReturns.Account(Guid.NewGuid(), "Other owner");
+        Values(_one, (July1, 1000), (July31, 500));
+        Values(_two, (July1, 1000), (July31, 1500));
+        Values(third, (July1, 1000), (July31, 1500));
+        var journal = Guid.NewGuid();
+        var date = July1.AddDays(10);
+        _history.Flows.Add(new(_one.Id, "out", date, -500, true)
+        {
+            Counterparty = third.Id,
+            TransferJournal = journal,
+            EconomicId = "a",
+            Revision = "1",
+            OtherEconomicId = "b",
+            OtherRevision = "1"
+        });
+        _history.Flows.Add(new(_two.Id, "deposit", date, 500, false));
+        _history.Flows.Add(new(third.Id, "in", date, 500, true)
+        {
+            Counterparty = _one.Id,
+            TransferJournal = journal,
+            EconomicId = "b",
+            Revision = "1",
+            OtherEconomicId = "a",
+            OtherRevision = "1"
+        });
+        var group = new HouseholdReturns(_history, [_one, _two, third], "USD", July1, July31);
+        var owner = await group.MeasureAsync("Entity", "owner", "Owner", [_one, _two], CancellationToken.None);
+        owner.NetPaidIn.Should().Be(0);
+        TimeWeighted(owner).Status.Should().Be("Reported");
+        var total = await MeasureAsync(_one, _two, third);
+        total.NetPaidIn.Should().Be(500);
+        TimeWeighted(total).Value.Should().Be(0);
+        _history.Flows[2] = _history.Flows[2] with { Revision = "2" };
+        (await MeasureAsync(_one, _two, third)).Figures.Should().OnlyContain(f => f.Status == "ReviewRequired" && f.Value == null);
+    }
+
+    [Fact]
+    public async Task ExplicitWindow_DoesNotSubstituteAShorterPeriod()
+    {
+        Values(_one, (July1, 1000), (July1.AddDays(10), 1100), (July31, 1200));
+        _history.ConfirmedFrom[_one.Id] = July1.AddDays(10);
+        var group = new HouseholdReturns(_history, [_one], "USD", July1, July31);
+        var result = await group.MeasureAsync("Account", "one", "One", [_one], CancellationToken.None);
+        result.Figures.Should().BeEmpty();
+        result.MissingHistory.Should().ContainSingle().Which.Should().Contain("2026-07-01");
+    }
+
+    [Fact]
+    public async Task MissingExplicitEndpointNamesDateAndFullWindowHasNoTruncationWarning()
+    {
+        Values(_one, (July1, 1000));
+        var group = new HouseholdReturns(_history, [_one], "USD", July1, July31);
+        var result = await group.MeasureAsync("Account", "one", "One", [_one], CancellationToken.None);
+        result.MissingHistory.Should().ContainSingle().Which.Should().Contain("2026-07-31");
+        Values(_one, (July1, 1000), (July31, 1100));
+        (await MeasureAsync(_one)).Notes.Should().NotContain(n => n.StartsWith("Ends "));
+    }
+
     private void Values(HouseholdReturns.Account account, params (DateOnly, decimal)[] values)
         => _history.Valuations[account.Id] = [.. values.Select(static row => new AccountValuation(row.Item1, row.Item2))];
 

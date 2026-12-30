@@ -16,7 +16,7 @@ public sealed partial class BrokeragePortfolioSyncService
         DateOnly? to,
         CancellationToken ct = default)
     {
-        var (performance, entries, timeline, holdingsTransferred) = await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false);
+        var (performance, entries, timeline, holdingsTransferred, _) = await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false);
         var reasons = new List<string>();
         if (holdingsTransferred is not null)
             reasons.Add(holdingsTransferred);

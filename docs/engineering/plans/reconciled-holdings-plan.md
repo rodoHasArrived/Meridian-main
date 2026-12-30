@@ -232,15 +232,24 @@ are left out, and the answer names any investment account that is not counted.
   statement only when nothing else exists.
 - **Period.** Without chosen dates, a figure ends at the latest confirmed shared date and starts at the earliest date
   from which every account's cash activity is confirmed. What prevents an earlier start is named with its account and dates.
-- **Transfers.** Two opposite, equal amounts in different accounts within five days are one transfer. Inside
+- **Transfers.** Only broker transfers can match by opposite amount in different accounts within five days.
+  Posted pairs require a shared journal and reciprocal account, event and revision references. Inside
   the group it is not money paid in, even while it is in transit on a balance date. If the other side is in a household
   account outside the group, it is money paid in or taken out.
 - **One side only.** A row the broker calls a transfer, with no other side in any household account, makes the group's
   figures review-required and is named. A row it calls a deposit or withdrawal needs no other side.
 - **Gaps.** If one account cannot be measured, the group has no figure. It is never measured without that account.
 
-An account whose balances come only from statements is not measurable yet. Statement deposits are not read
-for returns, so they could not be told apart from gains, and the total is withheld while such an account is counted.
+For incomplete sync histories, use accepted cash-controlled batches or complete enrolled statement activity
+linked to accepted holdings. Recheck the active selection, classification and posted journals on each request.
+An independently approved accounting exclusion can supply an explicit activity type. An approved duplicate
+contributes no cash and must reference the retained revision. Unknown movements, conflicting identities,
+unsupported currencies and gaps withhold the affected period. A holdings snapshot alone cannot establish cash coverage.
+
+Reconcile cash between each pair of closing balances after merging broker and statement transactions by
+account and transaction identity. The value bridge adds external capital, investment cash and the change in
+securities and accruals to opening equity. Trading cash offsets changes in holdings. Explain unresolved cash
+by amount, currency and date. Explicit endpoints require matching valuations and confirmed intervening activity.
 
 ### 3.5 Balances between entities
 

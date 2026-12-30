@@ -37,6 +37,10 @@ public static partial class WorkstationServiceCollectionExtensions
             ? new(source, sp.GetRequiredService<ClassificationProjectionService>(), sp.GetRequiredService<TimeProvider>()) : null!);
         services.TryAddSingleton<IStatementClassificationDraftGuard>(sp => sp.GetService<ClassificationDraftGuard>()!);
         services.TryAddSingleton<IStatementDraftIntake, StatementDraftIntake>();
+        services.TryAddSingleton<StatementReturnEvidenceReader>(sp =>
+            sp.GetService<IClassificationPopulationSource>() is not null && sp.GetService<FinancialImportReader>() is not null
+                && sp.GetService<Meridian.FinancialOperations.Reconciliation.Connectors.StatementHoldingEvidenceReader>() is not null
+                ? ActivatorUtilities.CreateInstance<StatementReturnEvidenceReader>(sp) : null!);
         services.TryAddSingleton<StatementAccountingService>(sp => sp.GetService<IClassificationPopulationSource>() is not null
             ? ActivatorUtilities.CreateInstance<StatementAccountingService>(sp) : null!);
         // Posting trades needs a durable ledger and the Security Master; without them the route answers 501.

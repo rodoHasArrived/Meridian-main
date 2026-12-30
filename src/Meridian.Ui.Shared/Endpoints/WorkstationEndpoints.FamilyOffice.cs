@@ -47,6 +47,8 @@ public static partial class WorkstationEndpoints
             if (!FundAccountEndpoints.TryReadCashWindow(context.Request.Query, out var from, out var to))
                 return Results.Problem("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.", statusCode: 400);
 
+            // Account history is memoized only within this request. Re-read revisions and pairings on refresh.
+            context.Response.Headers.CacheControl = "private, no-store";
             // Balances and deposits over time need the same access as each account's own performance read.
             var returns = await service.GetReturnsAsync(
                 accountId => FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(accountId, context),
