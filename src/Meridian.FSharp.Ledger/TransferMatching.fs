@@ -19,6 +19,17 @@ type TransferLeg =
       Currency: string
       Evidence: TransferEvidence }
 
+/// A posted transfer binds both current event revisions to one journal.
+/// The empty struct denotes a broker observation with no journal.
+[<Struct>]
+type TransferLink =
+    { Journal: Guid
+      Counterparty: Guid
+      EconomicId: string
+      Revision: string
+      OtherEconomicId: string
+      OtherRevision: string }
+
 type FlowTreatment =
     | OutsideScope = 0
     | External = 1
@@ -29,6 +40,7 @@ type FlowTreatment =
     | DuplicateIdentity = 6
     | InvalidEvidence = 7
     | SearchLimit = 8
+    | DisputedJournal = 9
 
 /// Counterparty indexes the original array. -1 means that no pairing is asserted.
 [<Struct>]
@@ -147,11 +159,35 @@ module TransferMatching =
                 if valid j then decisions[j] <- unresolved FlowTreatment.Ambiguous
         | _ -> pairGroup legs indices decisions
 
+    let private postedPairs (legs: TransferLeg array) (links: TransferLink array) (decisions: TransferDecision array) =
+        let reciprocal i j =
+            let a, b = links[i], links[j]
+            decisions[i].Treatment = FlowTreatment.External
+            && legs[i].Evidence = TransferEvidence.Declared
+            && legs[i].AccountId <> legs[j].AccountId && a.Counterparty = legs[j].AccountId
+            && legs[i].Amount = -legs[j].Amount && legs[i].Date = legs[j].Date
+            && not (String.IsNullOrWhiteSpace a.EconomicId || String.IsNullOrWhiteSpace a.Revision)
+            && a.EconomicId = b.OtherEconomicId && a.Revision = b.OtherRevision
+        [| for i = 0 to links.Length - 1 do
+               if links[i].Journal <> Guid.Empty then yield i |]
+        |> Array.groupBy (fun i -> links[i].Journal)
+        |> Array.iter (fun (_, group) ->
+            match group with
+            | [| i; j |] when reciprocal i j && reciprocal j i ->
+                decisions[i] <- { Treatment = FlowTreatment.Internal; Counterparty = j }
+                decisions[j] <- { Treatment = FlowTreatment.Internal; Counterparty = i }
+            | _ ->
+                for i in group do
+                    if decisions[i].Treatment = FlowTreatment.External then
+                        decisions[i] <- unresolved FlowTreatment.DisputedJournal)
+
     /// Supply all retained household observations. The five-day bound applies to
     /// each edge, not to the whole chain of possible competing matches.
     /// Only dates in (opening, closing] on selected accounts can affect this return.
-    [<CompiledName("Classify")>]
-    let classify (currency: string) (accounts: Guid array) (period: DateOnly array) (legs: TransferLeg array) =
+    [<CompiledName("ClassifyLinked")>]
+    let classifyLinked (currency: string) (accounts: Guid array) (period: DateOnly array)
+                       (legs: TransferLeg array) (links: TransferLink array) =
+        if links.Length <> 0 && links.Length <> legs.Length then invalidArg "links" "Supply a link slot for each observation."
         if String.IsNullOrWhiteSpace currency then invalidArg "currency" "A reporting currency is required."
         if period.Length < 2 then invalidArg "period" "At least two valuation dates are required."
         for i = 1 to period.Length - 1 do
@@ -176,11 +212,13 @@ module TransferMatching =
         // Every movement is external to an individual account. Only a group
         // needs proof of which other account received the money.
         if scope.Count > 1 then
+            if links.Length > 0 then postedPairs legs links decisions
             [| for i = 0 to legs.Length - 1 do
                    // A repeated or unverified alternative must not turn an ambiguous
                    // component into a unique pair by disappearing from the graph.
                    let leg = legs[i]
                    if leg.Evidence <> TransferEvidence.OtherCapital && leg.Amount <> 0m
+                      && (links.Length = 0 || links[i].Journal = Guid.Empty)
                       && (String.IsNullOrWhiteSpace leg.Currency || leg.Currency = currency) then yield i |]
             |> Array.groupBy (fun i -> abs legs[i].Amount)
             |> Array.iter (fun (_, indices) -> pairAmount legs indices decisions)
@@ -198,3 +236,7 @@ module TransferMatching =
                     else FlowTreatment.InTransit
                 decisions[i] <- { Treatment = treatment; Counterparty = j }
         decisions
+
+    /// Broker-only observations carry no journal links.
+    [<CompiledName("Classify")>]
+    let classify currency accounts period legs = classifyLinked currency accounts period legs [||]

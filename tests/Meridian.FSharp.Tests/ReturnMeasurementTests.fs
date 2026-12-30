@@ -206,3 +206,47 @@ let ``A ten year doubling rounds the period independently of the annual figure``
     let start = d 2025 1 1
     let result = ReturnMeasurement.moneyWeighted "USD" [ point start 100m; point (start.AddDays 3650) 200m ] []
     result.Value.Value |> should equal 1m
+
+[<Fact>]
+let ``Coverage union agrees with a calendar day oracle for overlapping partial statements`` () =
+    let start = DateOnly(2024, 2, 25)
+    let finish = start.AddDays(10)
+    let windows =
+        [| for i = -2 to 12 do
+               for j = i to 12 do
+                   yield { First = start.AddDays(i); Last = start.AddDays(j) } |]
+    for a in windows do
+        for b in windows do
+            let covered day interval = interval.First <= day && day <= interval.Last
+            let expected =
+                [| for i = 1 to 10 do
+                       let day = start.AddDays(i)
+                       if not (covered day a || covered day b) then yield day |]
+            let missing =
+                StatementReturns.gaps start finish [| b; a; a |]
+                |> Array.collect (fun gap ->
+                    [| for day = gap.First.DayNumber to gap.Last.DayNumber do yield DateOnly.FromDayNumber day |])
+            Assert.Equal<DateOnly>(expected, missing)
+
+[<Fact>]
+let ``Complete days respect partial UTC boundaries and dates at either calendar limit`` () =
+    let start = DateTimeOffset(2026, 3, 8, 23, 0, 0, TimeSpan.FromHours(-4.0))
+    let endExclusive = DateTimeOffset(2026, 3, 11, 0, 0, 0, TimeSpan.Zero)
+    let whole = StatementReturns.completeDays start endExclusive
+    whole.Value |> should equal { First = d 2026 3 10; Last = d 2026 3 10 }
+    (StatementReturns.completeDays start (endExclusive.AddTicks(-1L))).HasValue |> should equal false
+    (StatementReturns.completeDays DateTimeOffset.MinValue DateTimeOffset.MinValue).HasValue |> should equal false
+    (StatementReturns.gaps (DateOnly.MaxValue.AddDays(-1)) DateOnly.MaxValue
+        [| { First = DateOnly.MaxValue; Last = DateOnly.MaxValue } |]).Length |> should equal 0
+
+[<Fact>]
+let ``Statement and broker order cannot change the surviving cash identity`` () =
+    let statement = { TransactionId = "deposit"; Date = d 2026 7 10; Amount = 100m
+                      Currency = "USD"; Category = "Deposit"; Statement = true }
+    let broker = { statement with Statement = false }
+    for order in [ [| statement; broker |]; [| broker; statement |] ] do
+        let result = StatementReturns.classify "USD" [||] [||] order
+        order[Array.findIndex ((=) CashTreatment.Include) result] |> should equal statement
+        result |> Array.filter ((=) CashTreatment.ConfirmingCopy) |> Array.length |> should equal 1
+    StatementReturns.classify "USD" [||] [||] [| statement; { broker with Amount = 101m } |]
+    |> Array.forall ((=) CashTreatment.ConflictingIdentity) |> should equal true

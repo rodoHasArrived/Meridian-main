@@ -5102,7 +5102,7 @@ items:
     health: green
     priority: critical
     evidence_posture: planned_evidence
-    status_note: "All 8 slices are implemented, the last being options and bonds; none is accepted against a real statement yet. Accounts known only from statements or read-only connections are not measurable for returns, and accounts in several currencies are refused."
+    status_note: "All eight slices are implemented. Synthetic cases cover consolidated transfers and returns backed by complete reviewed statement activity. Balances alone remain insufficient and multi-currency returns remain out of scope. Real statement acceptance is pending."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5115,6 +5115,7 @@ items:
       - "Privately held assets carry a dated valuation, its method and a retained document, and a valuation past its declared age is flagged."
       - "Listed equities, funds and cash are accepted first; options and bonds are accepted as separate slices."
     source_modules:
+      - SRC-FSHARP-LEDGER
       - SRC-UI-SHARED
       - SRC-UI-DASHBOARD
       - SRC-INFRASTRUCTURE
@@ -5137,6 +5138,14 @@ items:
       - type: test
         path: tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs
       - type: source
+        path: src/Meridian.FSharp.Ledger/StatementReturns.fs
+      - type: source
+        path: src/Meridian.FSharp.Ledger/TransferMatching.fs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementReturnHistoryTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementReturnAdapterTests.cs
+      - type: source
         path: src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs
       - type: test
         path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs
@@ -5150,7 +5159,7 @@ items:
         path: src/Meridian.Application/Integrations/StatementHoldingValuation.cs
       - type: test
         path: tests/Meridian.Tests/Ui/StatementHoldingInstrumentTests.cs
-    last_reviewed: 2026-12-29
+    last_reviewed: 2026-12-30
   - id: W15-BOOKS-001
     title: Monthly entity close and accountant-ready tax package
     wave: W15

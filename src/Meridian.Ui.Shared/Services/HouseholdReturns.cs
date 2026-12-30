@@ -16,6 +16,12 @@ public sealed record AccountCapitalFlow(Guid AccountId, string TransactionId, Da
 
     /// <summary>A transfer suggested only by free text cannot be used as matching evidence.</summary>
     public bool TransferUnconfirmed { get; init; }
+    public Guid? TransferJournal { get; init; }
+    public Guid? Counterparty { get; init; }
+    public string? EconomicId { get; init; }
+    public string? Revision { get; init; }
+    public string? OtherEconomicId { get; init; }
+    public string? OtherRevision { get; init; }
 }
 
 /// <summary>
@@ -29,6 +35,7 @@ public sealed record AccountReturnHistory(
     IReadOnlyList<string> Notes)
 {
     public string? Currency { get; init; }
+    public IReadOnlyList<ReturnMovement> Movements { get; init; } = [];
 }
 
 /// <summary>Reads retained balances and confirmed cash activity for accounts the caller may already read.</summary>
@@ -86,6 +93,12 @@ internal sealed class HouseholdReturns(
             return Withheld([.. accounts.Select(account =>
                 $"{account.Name}: balances from {Iso(dates[account.Id][0])} to {Iso(dates[account.Id][^1])}, but fewer than two dates are shared by every account.")]);
 
+        foreach (var requested in new[] { from, to }.OfType<DateOnly>())
+        {
+            if (!common.Contains(requested))
+                return Withheld([.. accounts.Where(a => !dates[a.Id].Contains(requested))
+                    .Select(a => $"{a.Name}: supply a balance including securities for {Iso(requested)}.")]);
+        }
         var (opening, closing, notes) = await FindPeriodAsync(accounts, common, ct).ConfigureAwait(false);
         if (opening < 0)
             return Withheld(notes);
@@ -107,9 +120,14 @@ internal sealed class HouseholdReturns(
         IReadOnlyList<Account> accounts, DateOnly[] common, CancellationToken ct)
     {
         var closing = common.Length - 1;
+        if (from.HasValue && to.HasValue)
+        {
+            var missing = await BlockersAsync(accounts, common[0], common[closing], ct).ConfigureAwait(false);
+            return (missing.Count == 0 ? 0 : -1, closing, missing);
+        }
         var atEnd = await BlockersAsync(accounts, common[closing - 1], common[closing], ct).ConfigureAwait(false);
         var blockers = atEnd;
-        for (var tried = 1; blockers.Count > 0 && tried < ClosingDatesTried && closing > 1; tried++)
+        for (var tried = 1; !to.HasValue && blockers.Count > 0 && tried < ClosingDatesTried && closing > 1; tried++)
         {
             closing--;
             blockers = await BlockersAsync(accounts, common[closing - 1], common[closing], ct).ConfigureAwait(false);
@@ -120,7 +138,10 @@ internal sealed class HouseholdReturns(
 
         var notes = new List<string>();
         if (closing < common.Length - 1)
+        {
             notes.Add($"Ends {Iso(common[closing])}, because deposits and withdrawals are not confirmed for the later balances yet.");
+            notes.AddRange(atEnd);
+        }
 
         int blocked = -1, measurable = closing - 1;
         while (measurable - blocked > 1)
@@ -132,6 +153,8 @@ internal sealed class HouseholdReturns(
                 blocked = middle;
         }
 
+        if (from.HasValue && measurable > 0)
+            return (-1, -1, await BlockersAsync(accounts, common[0], common[closing], ct).ConfigureAwait(false));
         if (blocked >= 0)
         {
             notes.Add($"Starts {Iso(common[measurable])}. Before that:");
@@ -172,10 +195,14 @@ internal sealed class HouseholdReturns(
         {
             var history = await ReadAsync(account.Id, period[0], period[^1], ct).ConfigureAwait(false);
             var byDate = new Dictionary<DateOnly, decimal>();
-            if (history.Valuations.Any(point => !byDate.TryAdd(point.Date, point.Value)) || period.Any(date => !byDate.ContainsKey(date)))
+            if (history.Valuations.Any(point => !byDate.TryAdd(point.Date, point.Value)))
                 return scope with { MissingHistory = [$"{account.Name}: the balance history changed or has conflicting daily balances."] };
             foreach (var date in period)
-                values[date] += byDate[date];
+            {
+                if (!byDate.TryGetValue(date, out var value))
+                    return scope with { MissingHistory = [$"{account.Name}: refresh the missing balance for {Iso(date)}."] };
+                values[date] += value;
+            }
             // A flow on the opening date is already in the opening value.
             flows.AddRange(history.Flows.Where(flow => flow.Date > period[0] && flow.Date <= period[^1]));
             notes.AddRange(history.Notes.Select(note => $"{account.Name}: {note}"));
@@ -188,7 +215,11 @@ internal sealed class HouseholdReturns(
         var legs = observations.Select(flow => new TransferLeg(flow.AccountId, flow.TransactionId,
             flow.Date, flow.Amount, flow.Currency ?? currency, flow.TransferUnconfirmed ? TransferEvidence.Unconfirmed
                 : flow.IsTransfer ? TransferEvidence.Declared : TransferEvidence.OtherCapital)).ToArray();
-        var decisions = TransferMatching.Classify(currency, [.. accounts.Select(account => account.Id)], period, legs);
+        TransferLink[] links = observations.Any(flow => flow.TransferJournal.HasValue)
+            ? [.. observations.Select(flow => new TransferLink(flow.TransferJournal ?? Guid.Empty,
+                flow.Counterparty ?? Guid.Empty, flow.EconomicId, flow.Revision, flow.OtherEconomicId, flow.OtherRevision))]
+            : [];
+        var decisions = TransferMatching.ClassifyLinked(currency, [.. accounts.Select(account => account.Id)], period, legs, links);
         var review = new List<string>();
         var retained = new List<AccountCapitalFlow>();
         var internalLegs = 0;
@@ -281,6 +312,7 @@ internal sealed class HouseholdReturns(
             FlowTreatment.MissingCounterparty => string.Create(CultureInfo.InvariantCulture,
                 $"{name} moved {Math.Abs(flow.Amount):0.00######} {currency} {(flow.Amount < 0m ? "out" : "in")} by transfer on {Iso(flow.Date)}, and no other account shows a matching transfer. Check the other account and currency."),
             FlowTreatment.Ambiguous => $"{row}: the transfer records do not establish a unique complete pairing.",
+            FlowTreatment.DisputedJournal => $"{row}: verify the matching posted journal and both account and event revisions.",
             FlowTreatment.DuplicateIdentity => $"{row}: the same cash transaction identity appears more than once.",
             FlowTreatment.SearchLimit => $"{row}: too many candidate transfers to verify a unique pairing.",
             _ when flow.TransferUnconfirmed => $"{row}: a transfer requires confirmed activity and a declared category. The description alone cannot identify a transfer.",

@@ -26,6 +26,7 @@
     <!-- Time-weighted, Modified Dietz, and money-weighted return kernels (W10-PERF-001) — pure math -->
     <Compile Include="ReturnMeasurement.fs" />
     <Compile Include="TransferMatching.fs" />
+    <Compile Include="StatementReturns.fs" />
     <!-- Break and run metadata types — no dependencies on Reconciliation.fs -->
     <Compile Include="ReconciliationTypes.fs" />
     <Compile Include="Reconciliation.fs" />
