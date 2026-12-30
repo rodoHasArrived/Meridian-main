@@ -1,3 +1,5 @@
+using Meridian.Core.Config;
+
 namespace Meridian.Application.Wizard.Metadata;
 
 /// <summary>
@@ -7,6 +9,13 @@ namespace Meridian.Application.Wizard.Metadata;
 /// </summary>
 public static class ProviderRegistry
 {
+    // The provider checks its environment aliases before the host's MDC_ config fallback.
+    internal static readonly string[] AlpacaKeyNames =
+        [AlpacaCredentialEnvironment.KeyIdName, .. AlpacaCredentialEnvironment.KeyIdAliases, "MDC_ALPACA_KEY_ID"];
+    internal static readonly string[] AlpacaSecretNames =
+        [AlpacaCredentialEnvironment.SecretKeyName, .. AlpacaCredentialEnvironment.SecretKeyAliases, "MDC_ALPACA_SECRET_KEY"];
+    internal static readonly string[] PolygonKeyNames = ["POLYGON_API_KEY", "POLYGON__APIKEY", "MDC_POLYGON_API_KEY"];
+
     /// <summary>All provider descriptors, ordered by ascending priority.</summary>
     public static IReadOnlyList<ProviderDescriptor> All { get; } = BuildRegistry();
 
@@ -50,7 +59,7 @@ public static class ProviderRegistry
                 Name: "Alpaca",
                 DisplayName: "Alpaca Markets",
                 RequiredEnvVars: new[] { "ALPACA_KEY_ID", "ALPACA_SECRET_KEY" },
-                AlternativeEnvVars: new[] { "MDC_ALPACA_KEY_ID", "MDC_ALPACA_SECRET_KEY" },
+                AlternativeEnvVars: [.. AlpacaKeyNames.Skip(1), .. AlpacaSecretNames.Skip(1)],
                 Capabilities: new[] { "RealTime", "Historical", "Trades", "Quotes" },
                 Priority: 5,
                 SignupUrl: "https://app.alpaca.markets/signup",
@@ -61,7 +70,7 @@ public static class ProviderRegistry
                 Name: "Polygon",
                 DisplayName: "Polygon.io",
                 RequiredEnvVars: new[] { "POLYGON_API_KEY" },
-                AlternativeEnvVars: new[] { "MDC_POLYGON_API_KEY" },
+                AlternativeEnvVars: PolygonKeyNames[1..],
                 Capabilities: new[] { "RealTime", "Historical", "Trades", "Quotes", "Aggregates" },
                 Priority: 10,
                 SignupUrl: "https://polygon.io/dashboard/signup",

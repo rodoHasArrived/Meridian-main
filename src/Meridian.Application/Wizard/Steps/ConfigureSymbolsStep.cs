@@ -1,5 +1,7 @@
 using Meridian.Core.Config;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Application.Services;
+using Meridian.Application.Subscriptions;
 using Meridian.Application.Wizard.Core;
 
 namespace Meridian.Application.Wizard.Steps;
@@ -23,6 +25,22 @@ public sealed class ConfigureSymbolsStep : IWizardStep
 
     public async Task<WizardStepResult> ExecuteAsync(WizardContext context, CancellationToken ct)
     {
+        try
+        {
+            return await ConfigureAsync(context, ct);
+        }
+        catch (EndOfStreamException)
+        {
+            return WizardStepResult.Failed("Input ended before symbol setup was complete.");
+        }
+        catch (Meridian.Core.Exceptions.ConfigurationException)
+        {
+            return WizardStepResult.Failed("Check the configured market-data feed and channel settings.");
+        }
+    }
+
+    private async Task<WizardStepResult> ConfigureAsync(WizardContext context, CancellationToken ct)
+    {
         _output.WriteLine();
         _output.WriteLine("Step 6: Configure Symbols");
         _output.WriteLine("----------------------------------------");
@@ -34,11 +52,28 @@ public sealed class ConfigureSymbolsStep : IWizardStep
         _output.WriteLine("  5. Custom symbols");
 
         var choice = await PromptChoiceAsync("Select preset", 1, 5, 1, ct);
+        var crypto = choice == 4;
+        var useCase = context.SelectedUseCase ?? UseCase.Development;
+        var source = context.DataSource;
+        var bestQuotes = useCase != UseCase.BackfillOnly &&
+            source?.DataSource is DataSourceKind.Alpaca or DataSourceKind.Polygon;
 
         SymbolConfig[] symbols;
         if (choice == 5)
         {
-            symbols = await ConfigureCustomSymbolsAsync(ct);
+            symbols = await ConfigureCustomSymbolsAsync(bestQuotes, ct);
+            if (symbols.Length == 0)
+                return WizardStepResult.Failed("Enter at least one symbol.");
+            if (bestQuotes && symbols.Any(s => s.Symbol.Contains('/')))
+            {
+                if (!symbols.All(s => SecurityIdentifierNormalizer.IsMarketPair(s.Symbol) &&
+                        (source!.DataSource != DataSourceKind.Polygon || s.Symbol.Length <= 20)))
+                    return WizardStepResult.Failed("Enter only stocks or only crypto pairs such as BTC/USD.");
+                crypto = await PromptYesNoAsync("Use the crypto stream for these pairs", defaultValue: false, ct: ct);
+                if (!crypto)
+                    return WizardStepResult.Failed("The stock stream cannot subscribe to these pairs.");
+                symbols = StreamingSymbolDefaults.Crypto(symbols.Select(s => s.Symbol).ToArray());
+            }
         }
         else
         {
@@ -58,8 +93,39 @@ public sealed class ConfigureSymbolsStep : IWizardStep
                 _output.WriteLine($"  ... and {symbols.Length - 10} more");
         }
 
-        var useCase = context.SelectedUseCase ?? UseCase.Development;
-        if (useCase != UseCase.BackfillOnly)
+        if (bestQuotes && source is not null)
+        {
+            bool trades, quotes;
+            if (source.DataSource == DataSourceKind.Polygon)
+            {
+                var options = source.Polygon ?? new PolygonOptions();
+                trades = options.SubscribeTrades;
+                quotes = options.SubscribeQuotes;
+            }
+            else
+            {
+                var options = source.Alpaca ?? AutoConfigurationService.ApplyAlpacaSettings(new AlpacaOptions());
+                trades = choice != 5 || await PromptYesNoAsync("Subscribe to trades", defaultValue: true, ct: ct);
+                quotes = await PromptYesNoAsync("Subscribe to best bid and ask quotes", options.SubscribeQuotes, ct);
+                if (AutoConfigurationService.GetFlag("MDC_ALPACA_QUOTES") is bool required && quotes != required)
+                {
+                    _output.WriteLine("  Change or clear MDC_ALPACA_QUOTES before selecting a different quote setting.");
+                    return WizardStepResult.Failed("The quote selection conflicts with the host override.");
+                }
+            }
+            if (!trades && !quotes)
+                return WizardStepResult.Failed("Select at least one trade or quote channel.");
+            if (source.DataSource == DataSourceKind.Polygon)
+                source.Polygon = (source.Polygon ?? new PolygonOptions()) with { Feed = crypto ? "crypto" : "stocks" };
+            else
+            {
+                var alpaca = source.Alpaca ?? AutoConfigurationService.ApplyAlpacaSettings(new AlpacaOptions());
+                source.Alpaca = alpaca with { SubscribeQuotes = quotes };
+            }
+            symbols = symbols.Select(s => s with
+            { SubscribeTrades = trades, SubscribeDepth = quotes, DepthLevels = 1 }).ToArray();
+        }
+        else if (useCase != UseCase.BackfillOnly && choice != 5)
         {
             var subscribeDepth = await PromptYesNoAsync(
                 "\nSubscribe to market depth for these symbols", defaultValue: false, ct: ct);
@@ -119,24 +185,22 @@ public sealed class ConfigureSymbolsStep : IWizardStep
             new SymbolConfig("LLY", SubscribeTrades: true, SubscribeDepth: false),
             new SymbolConfig("PEP", SubscribeTrades: true, SubscribeDepth: false)
         },
-        SymbolPreset.Crypto => new[]
-        {
-            new SymbolConfig("BTC/USD", SubscribeTrades: true, SubscribeDepth: false),
-            new SymbolConfig("ETH/USD", SubscribeTrades: true, SubscribeDepth: false),
-            new SymbolConfig("SOL/USD", SubscribeTrades: true, SubscribeDepth: false)
-        },
+        SymbolPreset.Crypto => StreamingSymbolDefaults.Crypto("BTC/USD", "ETH/USD", "SOL/USD")
+            .Select(s => s with { SubscribeDepth = false }).ToArray(),
         _ => new[] { new SymbolConfig("SPY", SubscribeTrades: true, SubscribeDepth: false) }
     };
 
     // ── Custom symbols path ──────────────────────────────────────────────────
 
-    private async Task<SymbolConfig[]> ConfigureCustomSymbolsAsync(CancellationToken ct)
+    private async Task<SymbolConfig[]> ConfigureCustomSymbolsAsync(bool bestQuotes, CancellationToken ct)
     {
         _output.WriteLine("\n  Enter symbols separated by commas (e.g., SPY,AAPL,MSFT):");
         var input = await PromptStringAsync("Symbols", required: true, ct: ct);
 
-        var symbolNames = input?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            ?? new[] { "SPY" };
+        var symbolNames = input?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+
+        if (bestQuotes)
+            return symbolNames.Select(s => new SymbolConfig(s.ToUpperInvariant())).ToArray();
 
         var subscribeTrades = await PromptYesNoAsync("Subscribe to trades", defaultValue: true, ct: ct);
         var subscribeDepth = await PromptYesNoAsync("Subscribe to market depth", defaultValue: false, ct: ct);
@@ -164,7 +228,7 @@ public sealed class ConfigureSymbolsStep : IWizardStep
         {
             ct.ThrowIfCancellationRequested();
             _output.Write($"\n{prompt} [{min}-{max}] (default: {defaultValue}): ");
-            var input = await Task.Run(() => _input.ReadLine(), ct);
+            var input = await Task.Run(() => _input.ReadLine(), ct) ?? throw new EndOfStreamException();
             if (string.IsNullOrWhiteSpace(input))
                 return defaultValue;
             if (int.TryParse(input, out var value) && value >= min && value <= max)
@@ -180,7 +244,7 @@ public sealed class ConfigureSymbolsStep : IWizardStep
         {
             ct.ThrowIfCancellationRequested();
             _output.Write($"{prompt} [{defaultText}]: ");
-            var input = await Task.Run(() => _input.ReadLine(), ct);
+            var input = await Task.Run(() => _input.ReadLine(), ct) ?? throw new EndOfStreamException();
             if (string.IsNullOrWhiteSpace(input))
                 return defaultValue;
             if (input.Equals("y", StringComparison.OrdinalIgnoreCase) || input.Equals("yes", StringComparison.OrdinalIgnoreCase))
@@ -198,7 +262,7 @@ public sealed class ConfigureSymbolsStep : IWizardStep
         {
             ct.ThrowIfCancellationRequested();
             _output.Write($"{prompt}{defaultText}: ");
-            var input = await Task.Run(() => _input.ReadLine(), ct);
+            var input = await Task.Run(() => _input.ReadLine(), ct) ?? throw new EndOfStreamException();
             if (string.IsNullOrWhiteSpace(input))
             {
                 if (defaultValue != null)

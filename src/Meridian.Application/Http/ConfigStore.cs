@@ -47,6 +47,8 @@ public sealed class ConfigStore
     /// </summary>
     public string ConfigPath { get; }
 
+    internal ProviderCredentialOwnershipPolicy OwnershipPolicy => _ownershipPolicy;
+
     /// <summary>
     /// Creates a new ConfigStore with the default configuration path resolution.
     /// </summary>
@@ -57,6 +59,7 @@ public sealed class ConfigStore
     /// Creates a new ConfigStore with a custom configuration path.
     /// </summary>
     /// <param name="configPath">Full or relative path to the configuration file.</param>
+    /// <param name="ownershipPolicy">Credential ownership requirements of the current host.</param>
     public ConfigStore(string? configPath, ProviderCredentialOwnershipPolicy? ownershipPolicy = null)
     {
         ConfigPath = ResolvePath(configPath);
@@ -289,6 +292,9 @@ public sealed class ConfigStore
     public async Task<IDisposable> AcquireWriteLeaseAsync(CancellationToken ct = default)
         => await AcquireWriteLockAsync(ct).ConfigureAwait(false);
 
+    internal IDisposable AcquireWriteLease()
+        => ExclusiveFileLock.Acquire(ConfigPath + ".lock", WriteLockTimeout);
+
     private async Task<FileStream> AcquireWriteLockAsync(CancellationToken ct)
     {
         try
@@ -311,14 +317,70 @@ public sealed class ConfigStore
     public async Task SaveAsync(AppConfig cfg, CancellationToken ct = default)
     {
         var snapshot = ProviderConfigurationCredentialGuard.Prepare(cfg, _ownershipPolicy);
-        using var lease = await AcquireWriteLockAsync(ct).ConfigureAwait(false);
-        await WriteAndApplyAsync(LoadForUpdate(), snapshot, ct).ConfigureAwait(false);
+        await ReplaceSnapshotAsync(snapshot, setup: false, alternate: false, ct).ConfigureAwait(false);
     }
 
-    private async Task WriteAndApplyAsync(AppConfig current, AppConfig next, CancellationToken ct)
+    // Two saves can land in the same clock tick. Never reuse a backup or alternate file name.
+    internal static string NewSaveId() => $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}";
+
+    internal static async Task<string?> BackUpForSetupAsync(string path, ProviderCredentialOwnershipPolicy policy, CancellationToken ct)
+    {
+        if (!File.Exists(path))
+            return null;
+
+        var retained = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+        ProviderConfigurationCredentialGuard.ValidateJson(retained, policy);
+        var backup = $"{path}.backup-{NewSaveId()}";
+        // A development file can still contain manually entered credentials.
+        await AtomicFileWriter.WriteRestrictedTextAsync(backup, retained, ct).ConfigureAwait(false);
+        return backup;
+    }
+
+    /// <summary>Read, back up and apply a preset to the same file under one configuration lock.</summary>
+    internal async Task<(AppConfig Config, string? Backup)> ApplyPresetAsync(Func<AppConfig, AppConfig> apply, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var lease = await AcquireWriteLockAsync(ct).ConfigureAwait(false);
+        var current = LoadForUpdate();
+        var next = ProviderConfigurationCredentialGuard.Prepare(apply(current), _ownershipPolicy);
+        var backup = await BackUpForSetupAsync(ConfigPath, _ownershipPolicy, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        await WriteAndApplyAsync(current, next, ct, setup: true).ConfigureAwait(false);
+        return (next, backup);
+    }
+
+    /// <summary>Omit environment credentials and restrict the file when it contains manual keys.</summary>
+    internal Task SaveWizardAsync(AppConfig cfg, DataSourceKind? environmentSource, bool alternate, CancellationToken ct)
+    {
+        // Check the unmodified input first. Removing a value must never bypass ownership policy.
+        var snapshot = ProviderConfigurationCredentialGuard.Prepare(cfg, _ownershipPolicy);
+        var copy = environmentSource switch
+        {
+            DataSourceKind.Alpaca when snapshot.Alpaca is { } a =>
+                snapshot with { Alpaca = a with { KeyId = "", SecretKey = "" } },
+            DataSourceKind.Polygon when snapshot.Polygon is { } p =>
+                snapshot with { Polygon = p with { ApiKey = null } },
+            _ => snapshot
+        };
+        return ReplaceSnapshotAsync(copy, setup: true, alternate, ct);
+    }
+
+    private async Task ReplaceSnapshotAsync(AppConfig snapshot, bool setup, bool alternate, CancellationToken ct)
+    {
+        using var lease = await AcquireWriteLockAsync(ct).ConfigureAwait(false);
+        await WriteAndApplyAsync(LoadForUpdate(), snapshot, ct, setup, alternate).ConfigureAwait(false);
+    }
+
+    // A side file for an existing installation is not a new installation. Do not
+    // add the first-run paper trading default or copy a different file's execution
+    // credentials into it. An existing destination still keeps its own policy.
+    internal static AppConfig SetupDocument(AppConfig next, string path, bool alternate)
+        => alternate && !File.Exists(path) ? next : NewInstallationDefaults.ForWrite(next, path);
+
+    private async Task WriteAndApplyAsync(AppConfig current, AppConfig next, CancellationToken ct, bool setup = false, bool alternate = false)
     {
         // A whole-document save, such as the setup wizard's, can create or replace the file without loading it.
-        var document = NewInstallationDefaults.ForWrite(next, ConfigPath);
+        var document = SetupDocument(next, ConfigPath, alternate);
         var validated = ProviderConfigurationCredentialGuard.Prepare(document, _ownershipPolicy);
         var json = JsonSerializer.Serialize(validated, AppConfigJsonOptions.Write);
         // Apply the same bytes used for the revision hash, including for in-process callers
@@ -327,7 +389,7 @@ public sealed class ConfigStore
         var changes = ConfigurationChangeTracker.Changes(current, snapshot);
         var collectorChanges = ConfigurationChangeTracker.CollectorChanges(current, snapshot);
         var staged = await _revisions.PrepareAsync(json, collectorChanges, ct).ConfigureAwait(false);
-        await SaveCoreAsync(json, ct).ConfigureAwait(false);
+        await SaveCoreAsync(json, setup, ct).ConfigureAwait(false);
         var committed = await _revisions.ConfirmSaveAsync(staged).ConfigureAwait(false);
         var applied = await ApplyToRuntimeAsync(current, snapshot, changes, committed, ct).ConfigureAwait(false);
         ConfigurationChangeTracker.ForPath(ConfigPath).Record(current, snapshot, applied, committed?.Revision);
@@ -391,11 +453,23 @@ public sealed class ConfigStore
         return entries.Count == 0 ? null : entries;
     }
 
-    private async Task SaveCoreAsync(string json, CancellationToken ct)
+    // Inspect the exact file content. A preset can preserve keys in backfill or another nested section.
+    internal static Task WriteSetupFileAsync(string path, string json, CancellationToken ct)
+    {
+        using var document = JsonDocument.Parse(json);
+        return ProviderConfigurationCredentialGuard.ContainsCredentials(document.RootElement)
+            ? AtomicFileWriter.WriteRestrictedTextAsync(path, json, ct)
+            : AtomicFileWriter.WriteAsync(path, json, ct);
+    }
+
+    private async Task SaveCoreAsync(string json, bool setup, CancellationToken ct)
     {
         try
         {
-            await AtomicFileWriter.WriteAsync(ConfigPath, json, ct).ConfigureAwait(false);
+            if (setup)
+                await WriteSetupFileAsync(ConfigPath, json, ct).ConfigureAwait(false);
+            else
+                await AtomicFileWriter.WriteAsync(ConfigPath, json, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

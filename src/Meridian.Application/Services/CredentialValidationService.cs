@@ -19,9 +19,11 @@ public sealed class CredentialValidationService : IAsyncDisposable
     private bool _disposed;
 
     public CredentialValidationService()
+        : this(HttpClientFactoryProvider.CreateClient(HttpClientNames.CredentialValidation)) { }
+
+    internal CredentialValidationService(HttpClient httpClient)
     {
-        // TD-10: Use HttpClientFactory instead of creating new HttpClient instances
-        _httpClient = HttpClientFactoryProvider.CreateClient(HttpClientNames.CredentialValidation);
+        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
     /// <summary>
@@ -47,7 +49,14 @@ public sealed class CredentialValidationService : IAsyncDisposable
     /// <summary>
     /// Validates all configured credentials.
     /// </summary>
-    public async Task<ValidationSummary> ValidateAllAsync(AppConfig config, CancellationToken ct = default)
+    public Task<ValidationSummary> ValidateAllAsync(AppConfig config, CancellationToken ct = default) =>
+        ValidateConfiguredAsync(config, marketDataOnly: false, ct);
+
+    /// <summary>Check data endpoints for setup without sending keys to the brokerage API.</summary>
+    internal Task<ValidationSummary> ValidateMarketDataAsync(AppConfig config, CancellationToken ct) =>
+        ValidateConfiguredAsync(config, marketDataOnly: true, ct);
+
+    private async Task<ValidationSummary> ValidateConfiguredAsync(AppConfig config, bool marketDataOnly, CancellationToken ct)
     {
         var results = new List<ValidationResult>();
         var warnings = new List<string>();
@@ -55,7 +64,7 @@ public sealed class CredentialValidationService : IAsyncDisposable
         var tasks = new List<Task<ValidationResult>>();
 
         // Validate based on data source
-        if (config.DataSource == DataSourceKind.Alpaca || config.Alpaca != null)
+        if (!marketDataOnly && (config.DataSource == DataSourceKind.Alpaca || config.Alpaca != null))
         {
             if (config.Alpaca != null &&
                 !string.IsNullOrEmpty(config.Alpaca.KeyId) &&
@@ -97,7 +106,10 @@ public sealed class CredentialValidationService : IAsyncDisposable
                 tasks.Add(ValidateFinnhubAsync(providers.Finnhub, ct));
             }
 
-            if (providers.Polygon?.Enabled == true && !string.IsNullOrEmpty(providers.Polygon.ApiKey))
+            // Both Polygon checks call the same ticker endpoint. A single setup
+            // request covers that endpoint when the credentials are identical.
+            if (providers.Polygon?.Enabled == true && !string.IsNullOrEmpty(providers.Polygon.ApiKey)
+                && (!marketDataOnly || providers.Polygon.ApiKey != config.Polygon?.ApiKey))
             {
                 tasks.Add(ValidatePolygonBackfillAsync(providers.Polygon, ct));
             }
@@ -117,7 +129,16 @@ public sealed class CredentialValidationService : IAsyncDisposable
         if (tasks.Count > 0)
         {
             var completed = await Task.WhenAll(tasks);
-            results.AddRange(completed);
+            // Request errors may include private response text or URLs. Setup needs
+            // just the result of each request, including in diagnostic logs.
+            foreach (var result in completed)
+            {
+                results.Add(!marketDataOnly ? result : result with
+                {
+                    Message = result.IsValid ? "Endpoint accepted the request" : "Could not verify access",
+                    AccountInfo = null
+                });
+            }
         }
 
         // Log results

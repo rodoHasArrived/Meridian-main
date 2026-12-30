@@ -157,16 +157,17 @@ public sealed class ConfigTemplateGenerator
             },
             Symbols = new[]
             {
-                new { Symbol = "SPY", SubscribeTrades = true, SubscribeDepth = false },
-                new { Symbol = "QQQ", SubscribeTrades = true, SubscribeDepth = false },
-                new { Symbol = "AAPL", SubscribeTrades = true, SubscribeDepth = false }
+                // The shared symbol switch requests the best quote on the Alpaca stream.
+                new { Symbol = "SPY", SubscribeTrades = true, SubscribeDepth = true, DepthLevels = 1 },
+                new { Symbol = "QQQ", SubscribeTrades = true, SubscribeDepth = true, DepthLevels = 1 },
+                new { Symbol = "AAPL", SubscribeTrades = true, SubscribeDepth = true, DepthLevels = 1 }
             }
         };
 
         return new ConfigTemplate
         {
             Name = "Alpaca",
-            Description = "Configuration for Alpaca Markets data streaming",
+            Description = "Alpaca IEX trades and best quotes. Verify access to both channels.",
             Json = SerializeTemplate(config),
             Category = ConfigTemplateCategory.Provider,
             EnvironmentVariables = new Dictionary<string, string>
@@ -266,8 +267,8 @@ public sealed class ConfigTemplateGenerator
             },
             Symbols = new[]
             {
-                new { Symbol = "SPY", SubscribeTrades = true, SubscribeDepth = true, DepthLevels = 10 },
-                new { Symbol = "QQQ", SubscribeTrades = true, SubscribeDepth = true, DepthLevels = 10 }
+                new { Symbol = "SPY", SubscribeTrades = true, SubscribeDepth = true, DepthLevels = 1 },
+                new { Symbol = "QQQ", SubscribeTrades = true, SubscribeDepth = true, DepthLevels = 1 }
             },
             Serilog = new
             {
@@ -282,7 +283,7 @@ public sealed class ConfigTemplateGenerator
         return new ConfigTemplate
         {
             Name = "Production",
-            Description = "Production-ready configuration with security and reliability settings",
+            Description = "Alpaca SIP trades and best quotes. Requires SIP channel access.",
             Json = SerializeTemplate(config),
             Category = ConfigTemplateCategory.Advanced,
             EnvironmentVariables = new Dictionary<string, string>
@@ -351,13 +352,8 @@ public sealed class ConfigTemplateGenerator
             // ConfigEnvironmentOverride rather than through shell expansion that never ran.
             Symbols = new[]
             {
-                // Depth is off because this template advertises providers that cannot serve it.
-                // Alpaca and Polygon report depth: false and return -1 from SubscribeMarketDepth,
-                // and SubscriptionOrchestrator calls _depthCollector.RegisterSubscription(symbol)
-                // *before* that call, then only stores the id when it is > 0 — the -1 return
-                // releases neither the registration nor the ownership lease the way the catch
-                // branch does. Requesting depth here would therefore leave an active-looking
-                // subscription that can never emit. An IB operator can turn it back on.
+                // Keep this provider-neutral template trades-only. Alpaca and Polygon require
+                // SubscribeQuotes as well as SubscribeDepth to request the best quote.
                 new { Symbol = "SPY", SubscribeTrades = true, SubscribeDepth = false }
             }
         };

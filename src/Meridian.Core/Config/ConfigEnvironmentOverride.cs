@@ -260,13 +260,13 @@ public sealed class ConfigEnvironmentOverride
 
         alpaca = path[0] switch
         {
-            "KeyId" => alpaca with { KeyId = value },
-            "SecretKey" => alpaca with { SecretKey = value },
-            "Feed" => alpaca with { Feed = value },
+            "KeyId" when !string.IsNullOrWhiteSpace(value) => alpaca with { KeyId = value },
+            "SecretKey" when !string.IsNullOrWhiteSpace(value) => alpaca with { SecretKey = value },
+            "Feed" => alpaca with { Feed = ParseAlpacaStockFeed(value) },
             "OptionsFeed" => alpaca with { OptionsFeed = value },
             "OptionsUnderlyingFeed" => alpaca with { OptionsUnderlyingFeed = value },
-            "UseSandbox" => alpaca with { UseSandbox = ParseBool(value) },
-            "SubscribeQuotes" => alpaca with { SubscribeQuotes = ParseBool(value) },
+            "UseSandbox" => alpaca with { UseSandbox = ParseBooleanOverride("MDC_ALPACA_SANDBOX", value) },
+            "SubscribeQuotes" => alpaca with { SubscribeQuotes = ParseBooleanOverride("MDC_ALPACA_QUOTES", value) },
             _ => alpaca
         };
 
@@ -369,6 +369,30 @@ public sealed class ConfigEnvironmentOverride
         var parts = path.Split('_');
         return string.Join(":", parts.Select(p =>
             char.ToUpper(p[0]) + p.Substring(1).ToLower()));
+    }
+
+    /// <summary>Normalize a stock feed selected through the environment before opening the socket.</summary>
+    public static string ParseAlpacaStockFeed(string value)
+    {
+        var feed = value.Trim().ToLowerInvariant();
+        if (AlpacaOptions.IsEquityMarketFeed(feed))
+            return feed;
+        throw new Meridian.Core.Exceptions.ConfigurationException(
+            "Invalid Alpaca stock feed. Check MDC_ALPACA_FEED or the ALPACA_FEED setup default.");
+    }
+
+    /// <summary>Use the same flag values during setup and startup. An invalid
+    /// setting must never silently select a different endpoint or disable a channel.</summary>
+    public static bool ParseBooleanOverride(string variable, string value)
+    {
+        var text = value.Trim();
+        if (ParseBool(text))
+            return true;
+        if (text.Equals("false", StringComparison.OrdinalIgnoreCase) || text == "0" ||
+            text.Equals("no", StringComparison.OrdinalIgnoreCase))
+            return false;
+        throw new Meridian.Core.Exceptions.ConfigurationException(
+            $"Invalid {variable} setting. Use true, false, yes, no, 1 or 0.");
     }
 
     private static bool ParseBool(string value)

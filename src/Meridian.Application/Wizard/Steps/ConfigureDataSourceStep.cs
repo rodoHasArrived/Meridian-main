@@ -1,7 +1,9 @@
+using System.Text;
 using Meridian.Contracts.Api;
 using Meridian.Core.Config;
 using Meridian.Application.Services;
 using Meridian.Application.Wizard.Core;
+using Meridian.Application.Wizard.Metadata;
 
 namespace Meridian.Application.Wizard.Steps;
 
@@ -55,38 +57,53 @@ public sealed class ConfigureDataSourceStep : IWizardStep
                 options.Add((kind, provider.DisplayName, provider.HasCredentials));
         }
 
+        if (options.Count == 0)
+            return WizardStepResult.Failed("No supported streaming provider is available for setup.");
+
         for (var i = 0; i < options.Count; i++)
         {
             var (_, name, available) = options[i];
-            var status = available ? "[OK]" : "[--]";
+            var status = available ? "[configured]" : "[setup required]";
             _output.WriteLine($"  {i + 1}. {status} {name}");
         }
 
+        _output.WriteLine("Configuration alone does not confirm access to a feed.");
         var defaultChoice = configuredRealTime.Any()
             ? options.FindIndex(o => o.Name == configuredRealTime.First().DisplayName) + 1
             : 1;
         if (defaultChoice < 1)
             defaultChoice = 1;
 
-        var choice = await PromptChoiceAsync("Select data source", 1, options.Count, defaultChoice, ct);
-        selection.DataSource = options[choice - 1].Kind;
-
-        switch (selection.DataSource)
+        try
         {
-            case DataSourceKind.Alpaca:
-                selection.Alpaca = await ConfigureAlpacaAsync(ct);
-                break;
-            case DataSourceKind.Polygon:
-                selection.Polygon = await ConfigurePolygonAsync(ct);
-                break;
-            case DataSourceKind.IB:
-                var ibSelection = await ConfigureIBAsync(ct);
-                selection.IB = ibSelection.IB;
-                selection.IBClientPortal = ibSelection.ClientPortal;
-                break;
-            case DataSourceKind.Synthetic:
-                _output.WriteLine("\n  Synthetic offline dataset selected. No credentials are required.");
-                break;
+            var choice = await PromptChoiceAsync("Select data source", 1, options.Count, defaultChoice, ct);
+            selection.DataSource = options[choice - 1].Kind;
+
+            switch (selection.DataSource)
+            {
+                case DataSourceKind.Alpaca:
+                    selection.Alpaca = await ConfigureAlpacaAsync(selection, ct);
+                    break;
+                case DataSourceKind.Polygon:
+                    selection.Polygon = await ConfigurePolygonAsync(selection, ct);
+                    break;
+                case DataSourceKind.IB:
+                    var ibSelection = await ConfigureIBAsync(ct);
+                    selection.IB = ibSelection.IB;
+                    selection.IBClientPortal = ibSelection.ClientPortal;
+                    break;
+                case DataSourceKind.Synthetic:
+                    _output.WriteLine("\n  Synthetic offline dataset selected. No credentials are required.");
+                    break;
+            }
+        }
+        catch (EndOfStreamException)
+        {
+            return WizardStepResult.Failed("Input ended before provider setup was complete.");
+        }
+        catch (Meridian.Core.Exceptions.ConfigurationException)
+        {
+            return WizardStepResult.Failed("Check the configured market-data feed and channel settings.");
         }
 
         context.DataSource = selection;
@@ -95,56 +112,79 @@ public sealed class ConfigureDataSourceStep : IWizardStep
 
     // ── Provider-specific sub-configuration ─────────────────────────────────
 
-    private async Task<AlpacaOptions?> ConfigureAlpacaAsync(CancellationToken ct)
+    private async Task<AlpacaOptions?> ConfigureAlpacaAsync(DataSourceSelection selection, CancellationToken ct)
     {
         _output.WriteLine("\n  Alpaca Configuration:");
 
-        var keyId = Environment.GetEnvironmentVariable("ALPACA_KEY_ID") ??
-                    Environment.GetEnvironmentVariable("MDC_ALPACA_KEY_ID");
-        var secretKey = Environment.GetEnvironmentVariable("ALPACA_SECRET_KEY") ??
-                        Environment.GetEnvironmentVariable("MDC_ALPACA_SECRET_KEY");
+        var keyId = AutoConfigurationService.GetEnvVar(ProviderRegistry.AlpacaKeyNames);
+        var secretKey = AutoConfigurationService.GetEnvVar(ProviderRegistry.AlpacaSecretNames);
 
-        if (string.IsNullOrEmpty(keyId))
+        // Either environment value can replace its counterpart in the saved file at
+        // startup. A partial pair could silently change the manual credentials.
+        if ((keyId is null) != (secretKey is null))
         {
-            _output.WriteLine("\n  No Alpaca credentials found in environment.");
-            _output.WriteLine("  You can set them now or configure later in appsettings.json\n");
+            _output.WriteLine("  Complete or clear the Alpaca environment key pair before running setup.");
+            throw new Meridian.Core.Exceptions.ConfigurationException("Incomplete Alpaca environment credentials.");
+        }
 
-            keyId = await PromptStringAsync("  Alpaca Key ID (or press Enter to skip)", required: false, ct: ct);
+        var defaults = AutoConfigurationService.ApplyAlpacaSettings(new AlpacaOptions());
+        if (keyId is null)
+        {
+            _output.WriteLine("\n  No complete Alpaca key pair found in the environment.");
+            _output.WriteLine("  Enter both credentials together or configure them later.\n");
+
+            keyId = await PromptStringAsync("  Alpaca Key ID (or press Enter to skip)", credential: true, ct: ct);
             if (string.IsNullOrEmpty(keyId))
             {
-                _output.WriteLine("  Skipping Alpaca configuration. Set ALPACA_KEY_ID environment variable later.");
+                _output.WriteLine("  Skipping Alpaca configuration. Set ALPACA_KEY_ID and ALPACA_SECRET_KEY later.");
                 return null;
             }
-            secretKey = await PromptStringAsync("  Alpaca Secret Key", required: true, ct: ct);
+            secretKey = await PromptStringAsync("  Alpaca Secret Key", required: true, credential: true, ct: ct);
         }
         else
         {
-            _output.WriteLine($"  Using credentials from environment (Key ID: {keyId[..Math.Min(8, keyId.Length)]}...)");
+            selection.CredentialsFromEnvironment = true;
+            _output.WriteLine("  Using Alpaca settings from the environment.");
         }
 
         _output.WriteLine("\n  Select data feed:");
-        _output.WriteLine("    1. IEX (free, ~10% of trades)");
-        _output.WriteLine("    2. SIP (paid, full market data)");
-        _output.WriteLine("    3. Delayed SIP (free, 15-minute delay)");
+        _output.WriteLine("    1. IEX (single venue)");
+        _output.WriteLine("    2. SIP (consolidated, requires real-time access)");
+        _output.WriteLine("    3. Delayed SIP (15-minute delay)");
+        _output.WriteLine("    4. BOATS (overnight ATS)");
+        _output.WriteLine("    5. Overnight");
+        _output.WriteLine("  Confirm access to the selected stock feed with a subscription acknowledgment.");
+        _output.WriteLine("  Choices must agree with any MDC_ALPACA_FEED and MDC_ALPACA_SANDBOX overrides.");
 
-        var feedChoice = await PromptChoiceAsync("  Feed", 1, 3, 1, ct);
-        var feed = feedChoice switch { 1 => "iex", 2 => "sip", 3 => "delayed_sip", _ => "iex" };
-        var useSandbox = await PromptYesNoAsync("  Use sandbox/paper trading", defaultValue: false, ct: ct);
-
-        return new AlpacaOptions(KeyId: keyId ?? "", SecretKey: secretKey ?? "", Feed: feed, UseSandbox: useSandbox);
+        string[] feeds = ["iex", "sip", "delayed_sip", "boats", "overnight"];
+        var index = Array.IndexOf(feeds, defaults.Feed);
+        if (index < 0)
+            throw new Meridian.Core.Exceptions.ConfigurationException("Unsupported Alpaca stock feed.");
+        var feedChoice = await PromptChoiceAsync("  Feed", 1, feeds.Length, index + 1, ct);
+        var useSandbox = await PromptYesNoAsync("  Use sandbox for Alpaca market data", defaults.UseSandbox, ct);
+        var feed = feeds[feedChoice - 1];
+        if ((feed != defaults.Feed && AutoConfigurationService.GetEnvVar("MDC_ALPACA_FEED") is not null) ||
+            (useSandbox != defaults.UseSandbox && AutoConfigurationService.GetFlag("MDC_ALPACA_SANDBOX").HasValue))
+        {
+            _output.WriteLine("  Change or clear the conflicting feed or sandbox override and restart setup.");
+            throw new Meridian.Core.Exceptions.ConfigurationException("Alpaca endpoint override conflicts with selection.");
+        }
+        return defaults with { KeyId = keyId, SecretKey = secretKey!, Feed = feed, UseSandbox = useSandbox };
     }
 
-    private async Task<PolygonOptions?> ConfigurePolygonAsync(CancellationToken ct)
+    private async Task<PolygonOptions?> ConfigurePolygonAsync(DataSourceSelection selection, CancellationToken ct)
     {
         _output.WriteLine("\n  Polygon Configuration:");
 
-        var apiKey = Environment.GetEnvironmentVariable("POLYGON_API_KEY") ??
-                     Environment.GetEnvironmentVariable("MDC_POLYGON_API_KEY");
+        var apiKey = AutoConfigurationService.GetEnvVar(ProviderRegistry.PolygonKeyNames);
 
         if (string.IsNullOrEmpty(apiKey))
-            apiKey = await PromptStringAsync("  Polygon API Key", required: true, ct: ct);
+            apiKey = await PromptStringAsync("  Polygon API Key", required: true, credential: true, ct: ct);
         else
-            _output.WriteLine($"  Using API key from environment ({apiKey[..Math.Min(8, apiKey.Length)]}...)");
+        {
+            selection.CredentialsFromEnvironment = true;
+            _output.WriteLine("  Using Polygon settings from the environment.");
+        }
 
         var subscribeTrades = await PromptYesNoAsync("  Subscribe to trades", defaultValue: true, ct: ct);
         var subscribeQuotes = await PromptYesNoAsync("  Subscribe to quotes", defaultValue: false, ct: ct);
@@ -196,7 +236,7 @@ public sealed class ConfigureDataSourceStep : IWizardStep
         {
             ct.ThrowIfCancellationRequested();
             _output.Write($"\n{prompt} [{min}-{max}] (default: {defaultValue}): ");
-            var input = await Task.Run(() => _input.ReadLine(), ct);
+            var input = await Task.Run(() => _input.ReadLine(), ct) ?? throw new EndOfStreamException();
             if (string.IsNullOrWhiteSpace(input))
                 return defaultValue;
             if (int.TryParse(input, out var value) && value >= min && value <= max)
@@ -212,7 +252,7 @@ public sealed class ConfigureDataSourceStep : IWizardStep
         {
             ct.ThrowIfCancellationRequested();
             _output.Write($"{prompt} [{defaultText}]: ");
-            var input = await Task.Run(() => _input.ReadLine(), ct);
+            var input = await Task.Run(() => _input.ReadLine(), ct) ?? throw new EndOfStreamException();
             if (string.IsNullOrWhiteSpace(input))
                 return defaultValue;
             if (input.Equals("y", StringComparison.OrdinalIgnoreCase) || input.Equals("yes", StringComparison.OrdinalIgnoreCase))
@@ -223,14 +263,19 @@ public sealed class ConfigureDataSourceStep : IWizardStep
         }
     }
 
-    private async Task<string?> PromptStringAsync(string prompt, bool required = false, string? defaultValue = null, CancellationToken ct = default)
+    private async Task<string?> PromptStringAsync(string prompt, bool required = false, string? defaultValue = null,
+        bool credential = false, CancellationToken ct = default)
     {
         var defaultText = defaultValue != null ? $" (default: {defaultValue})" : "";
         while (true)
         {
             ct.ThrowIfCancellationRequested();
             _output.Write($"{prompt}{defaultText}: ");
-            var input = await Task.Run(() => _input.ReadLine(), ct);
+            var input = credential && ReferenceEquals(_input, Console.In) && !Console.IsInputRedirected
+                ? await Task.Run(() => ReadCredential(ct), ct)
+                : await Task.Run(() => _input.ReadLine(), ct);
+            if (input is null)
+                throw new EndOfStreamException();
             if (string.IsNullOrWhiteSpace(input))
             {
                 if (defaultValue != null)
@@ -241,6 +286,35 @@ public sealed class ConfigureDataSourceStep : IWizardStep
                 continue;
             }
             return input;
+        }
+    }
+
+    // ReadLine echoes a key on a terminal. Keep redirected and injected readers
+    // on the normal line-oriented path for non-interactive setup.
+    private string? ReadCredential(CancellationToken ct)
+    {
+        var value = new StringBuilder();
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Enter)
+            {
+                _output.WriteLine();
+                return value.ToString();
+            }
+            if (key.Key == ConsoleKey.Escape || key.KeyChar is '\u0004' or '\u001a')
+            {
+                _output.WriteLine();
+                return null;
+            }
+            if (key.Key == ConsoleKey.Backspace)
+            {
+                if (value.Length > 0)
+                    value.Length--;
+            }
+            else if (!char.IsControl(key.KeyChar))
+                value.Append(key.KeyChar);
         }
     }
 }

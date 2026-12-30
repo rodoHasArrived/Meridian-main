@@ -53,7 +53,7 @@ internal static class ConfigurationResolutionRules
         if (config.DataSource == DataSourceKind.Polygon || config.Polygon != null)
         {
             var apiKey = credentialResolver.CreateContext(
-                typeof(PolygonHistoricalDataProvider),
+                typeof(PolygonMarketDataClient),
                 new Dictionary<string, string?>(StringComparer.Ordinal)
                 {
                     ["POLYGON_API_KEY"] = config.Polygon?.ApiKey
@@ -68,12 +68,16 @@ internal static class ConfigurationResolutionRules
 
             if (providers.Alpaca != null)
             {
+                // Generated files omit environment credentials. Recover host defaults
+                // without mixing one of them into a separately configured backfill pair.
+                var useHostKeys = string.IsNullOrWhiteSpace(providers.Alpaca.KeyId) &&
+                    string.IsNullOrWhiteSpace(providers.Alpaca.SecretKey);
                 var credentials = credentialResolver.CreateContext(
                     typeof(AlpacaHistoricalDataProvider),
                     new Dictionary<string, string?>(StringComparer.Ordinal)
                     {
-                        ["ALPACA_KEY_ID"] = providers.Alpaca.KeyId,
-                        ["ALPACA_SECRET_KEY"] = providers.Alpaca.SecretKey
+                        ["ALPACA_KEY_ID"] = useHostKeys ? GetEnvVar("MDC_ALPACA_KEY_ID") : providers.Alpaca.KeyId,
+                        ["ALPACA_SECRET_KEY"] = useHostKeys ? GetEnvVar("MDC_ALPACA_SECRET_KEY") : providers.Alpaca.SecretKey
                     });
                 var keyId = credentials.Get("ALPACA_KEY_ID");
                 var secretKey = credentials.Get("ALPACA_SECRET_KEY");
@@ -84,18 +88,35 @@ internal static class ConfigurationResolutionRules
                 }
             }
 
-            if (providers.Tiingo != null)
-                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver, typeof(TiingoHistoricalDataProvider), "TIINGO_API_TOKEN", providers.Tiingo.ApiToken, token => providers with { Tiingo = providers.Tiingo! with { ApiToken = token } });
-            if (providers.Finnhub != null)
-                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver, typeof(FinnhubHistoricalDataProvider), "FINNHUB_API_KEY", providers.Finnhub.ApiKey, key => providers with { Finnhub = providers.Finnhub! with { ApiKey = key } });
+            if (providers.Tiingo is { } tiingo)
+                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver,
+                    typeof(TiingoHistoricalDataProvider), "TIINGO_API_TOKEN", HistoricalToken("Tiingo", tiingo.ApiToken),
+                    token => providers with { Tiingo = tiingo with { ApiToken = token } });
+            if (providers.Finnhub is { } finnhub)
+                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver,
+                    typeof(FinnhubHistoricalDataProvider), "FINNHUB_API_KEY", HistoricalToken("Finnhub", finnhub.ApiKey),
+                    token => providers with { Finnhub = finnhub with { ApiKey = token } });
             if (providers.Polygon != null)
-                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver, typeof(PolygonHistoricalDataProvider), "POLYGON_API_KEY", providers.Polygon.ApiKey, key => providers with { Polygon = providers.Polygon! with { ApiKey = key } });
-            if (providers.AlphaVantage != null)
-                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver, typeof(AlphaVantageHistoricalDataProvider), "ALPHA_VANTAGE_API_KEY", providers.AlphaVantage.ApiKey, key => providers with { AlphaVantage = providers.AlphaVantage! with { ApiKey = key } });
-            if (providers.Nasdaq != null)
-                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver, typeof(NasdaqDataLinkHistoricalDataProvider), "NASDAQ_DATA_LINK_API_KEY", providers.Nasdaq.ApiKey, key => providers with { Nasdaq = providers.Nasdaq! with { ApiKey = key } });
-            if (providers.Fred != null)
-                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver, typeof(FredHistoricalDataProvider), "FRED_API_KEY", providers.Fred.ApiKey, key => providers with { Fred = providers.Fred! with { ApiKey = key } });
+            {
+                var configured = string.IsNullOrWhiteSpace(providers.Polygon.ApiKey)
+                    ? GetEnvVar("MDC_POLYGON_API_KEY")
+                    : providers.Polygon.ApiKey;
+                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver,
+                    typeof(PolygonHistoricalDataProvider), "POLYGON_API_KEY", configured,
+                    key => providers with { Polygon = providers.Polygon! with { ApiKey = key } });
+            }
+            if (providers.AlphaVantage is { } alpha)
+                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver,
+                    typeof(AlphaVantageHistoricalDataProvider), "ALPHA_VANTAGE_API_KEY", HistoricalToken("AlphaVantage", alpha.ApiKey),
+                    token => providers with { AlphaVantage = alpha with { ApiKey = token } });
+            if (providers.Nasdaq is { } nasdaq)
+                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver,
+                    typeof(NasdaqDataLinkHistoricalDataProvider), "NASDAQ_DATA_LINK_API_KEY", HistoricalToken("NasdaqDataLink", nasdaq.ApiKey),
+                    token => providers with { Nasdaq = nasdaq with { ApiKey = token } });
+            if (providers.Fred is { } fred)
+                (providers, updated) = ResolveProviderToken(providers, updated, credentialResolver,
+                    typeof(FredHistoricalDataProvider), "FRED_API_KEY", HistoricalToken("FRED", fred.ApiKey),
+                    token => providers with { Fred = fred with { ApiKey = token } });
 
             if (updated)
                 config = config with { Backfill = config.Backfill with { Providers = providers } };
