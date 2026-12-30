@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SalePreview } from "./treasury-sale-preview";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -35,6 +36,7 @@ export function PledgeReview({ data, save }: ReviewProps) {
                 onClick={() => setChoice({ position: r })}>Record pledge</Button> : "Add a facility first" }
           ]} />
       </div>
+      {positions.length > 0 && <SalePreview key={JSON.stringify([data.fundProfileId, data.generatedAt])} data={data} />}
       {data.accounts.some(a => a.holdingsNote) && <details><summary className="cursor-pointer">Holding coverage by account</summary>
         {data.accounts.filter(a => a.holdingsNote).map(a => <p key={a.accountId}>{a.name} · {a.holdingsNote}</p>)}
       </details>}
