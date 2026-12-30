@@ -299,6 +299,9 @@ public sealed record StrategyBuilderDiscoveryMetricValue(
     string? Basis = null,
     string? Unavailable = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.EntityMaster.SecurityIssuerLinkDto? IssuerLink { get; init; }
+
     /// <summary>The reported value read, for fundamental metrics.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrategyBuilderDiscoveryFact? Fact { get; init; }
@@ -455,7 +458,14 @@ public sealed record StrategyBuilderDiscoveryMemberState(
     StrategyBuilderDiscoveryStatus Status,
     bool Shortlisted,
     IReadOnlyList<StrategyBuilderDiscoveryCriterionResult> Criteria,
-    IReadOnlyList<string>? Restrictions = null);
+    IReadOnlyList<string>? Restrictions = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StrategyBuilderDiscoveryMetricValue>? ReportedInputs { get; init; }
+}
+
+public sealed record StrategyBuilderDiscoveryInputChange(string IdentityKey, string Symbol,
+    IReadOnlyList<StrategyBuilderDiscoveryMetricValue> Before, IReadOnlyList<StrategyBuilderDiscoveryMetricValue> After);
 
 /// <summary>What a saved screen found the last time it ran.</summary>
 public sealed record StrategyBuilderDiscoveryRunRecord(
@@ -561,7 +571,10 @@ public sealed record StrategyBuilderDiscoverySavedRun(
     IReadOnlyList<StrategyBuilderDiscoveryMembershipChange> Left,
     IReadOnlyList<StrategyBuilderDiscoveryMembershipChange> Unresolved,
     bool HadPreviousRun,
-    DateOnly? PreviousAsOf = null);
+    DateOnly? PreviousAsOf = null)
+{
+    public IReadOnlyList<StrategyBuilderDiscoveryInputChange> ChangedInputs { get; init; } = [];
+}
 
 /// <summary>Asks for a screen's shortlist to be frozen as a named research population.</summary>
 /// <param name="Name">What to call it.</param>
