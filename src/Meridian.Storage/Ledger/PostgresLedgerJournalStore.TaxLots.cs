@@ -481,9 +481,9 @@ public sealed partial class PostgresLedgerJournalStore
             ReadLedgerAccount(reader, 2, "account_security_id"),
             reader.GetString(6),
             DateOnly.FromDateTime(reader.GetDateTime(7)),
-            reader.GetDecimal(8),
-            reader.GetDecimal(9),
-            reader.GetDecimal(10),
+            reader.ReadLedgerDecimal(8),
+            reader.ReadLedgerDecimal(9),
+            reader.ReadLedgerDecimal(10),
             reader.GetString(11),
             ReadUtcDateTimeOffset(reader, 17),
             ReadUtcDateTimeOffset(reader, 18),
@@ -494,9 +494,9 @@ public sealed partial class PostgresLedgerJournalStore
             reader.IsDBNull(16) ? null : reader.GetGuid(16),
             reader.IsDBNull(19) ? Guid.Empty : reader.GetGuid(19),
             reader.IsDBNull(20) ? Guid.Empty : reader.GetGuid(20),
-            reader.IsDBNull(21) ? null : reader.GetDecimal(21),
-            reader.IsDBNull(22) ? null : reader.GetDecimal(22),
-            reader.IsDBNull(23) ? null : reader.GetDecimal(23),
+            reader.IsDBNull(21) ? null : reader.ReadLedgerDecimal(21),
+            reader.IsDBNull(22) ? null : reader.ReadLedgerDecimal(22),
+            reader.IsDBNull(23) ? null : reader.ReadLedgerDecimal(23),
             reader.IsDBNull(24) ? null : System.Text.Json.JsonSerializer.Deserialize<Meridian.Contracts.Accounting.Lots.OpenLotAcquisitionDto>(reader.GetString(24)),
             ReadBasisAdjustment(reader),
             ReadCurrentFactor(reader));
@@ -528,7 +528,7 @@ public sealed partial class PostgresLedgerJournalStore
             throw new InvalidOperationException("Tax-lot queries must select current_factor at ordinal 26.");
         }
 
-        return reader.IsDBNull(Ordinal) ? null : reader.GetDecimal(Ordinal);
+        return reader.IsDBNull(Ordinal) ? null : reader.ReadLedgerDecimal(Ordinal);
     }
 
     /// <summary>

@@ -122,7 +122,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBalanceSnapshotS
                 reader.IsDBNull(2) ? null : reader.GetString(2),
                 reader.IsDBNull(3) ? null : reader.GetString(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
-                reader.GetDecimal(5), reader.GetDecimal(6), reader.GetInt64(7),
+                reader.ReadLedgerDecimal(5), reader.ReadLedgerDecimal(6), reader.GetInt64(7),
                 reader.IsDBNull(8) ? null : reader.GetGuid(8)));
         return rows;
     }
