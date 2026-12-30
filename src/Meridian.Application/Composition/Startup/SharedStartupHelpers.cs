@@ -96,11 +96,12 @@ public static class SharedStartupHelpers
     /// </summary>
     public static AppConfig EnsureDefaultSymbols(AppConfig cfg)
     {
+        if (Subscriptions.StreamingSymbolDefaults.ConfigurationError(cfg) is { } error)
+            throw new ConfigurationException(error);
         if (cfg.Symbols is { Length: > 0 })
             return cfg;
 
-        var fallback = new[] { new SymbolConfig("SPY", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10) };
-        return cfg with { Symbols = fallback };
+        return cfg with { Symbols = [Subscriptions.StreamingSymbolDefaults.Stock(cfg)] };
     }
 
     /// <summary>

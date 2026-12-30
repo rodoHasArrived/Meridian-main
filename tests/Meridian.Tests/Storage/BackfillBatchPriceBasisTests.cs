@@ -25,6 +25,30 @@ public sealed class BackfillBatchPriceBasisTests
     }
 
     [Fact]
+    public void HashRow_FeedBindsTheBarAndOldMeasurementReceiptsDoNotChange()
+    {
+        var bar = CreateBar(HistoricalPriceBasis.Raw);
+        var window = new HistoricalAggregateWindow(bar.ToTimestampUtc(), "1day", TimeSpan.FromDays(1), "daily", false)
+        { Vwap = 100m, TradeCount = 10 };
+        var measured = bar with { AggregateWindow = window };
+        var oldSuffix = FormattableString.Invariant(
+            $"|measurements:v1|{window.StartUtc.UtcTicks}|864000000000|4:1day|5:daily|False|-|-|-|100|10");
+        window.MeasurementIdentitySuffix().Should().Be(oldSuffix);
+        var observations = new[] { bar, measured, measured with { AggregateWindow = window with { Feed = "iex" } },
+            measured with { AggregateWindow = window with { Feed = "sip" } },
+            measured with { AggregateWindow = window with { Feed = "iex", TradeCount = 11 } } };
+        observations.Select(value => BackfillBatchRevision.HashRow(Event(value))).Should().OnlyHaveUniqueItems();
+        observations.Select(value => Meridian.ProviderSdk.Declarative.DeclarativeConnectorEvidence.ComputeBarsDigest([value]))
+            .Should().OnlyHaveUniqueItems();
+        foreach (var item in observations)
+        {
+            var json = JsonSerializer.Serialize(Event(item), MarketDataJsonContext.Default.MarketEvent);
+            var copy = JsonSerializer.Deserialize(json, MarketDataJsonContext.Default.MarketEvent)!;
+            BackfillBatchRevision.HashRow(copy).Should().Be(BackfillBatchRevision.HashRow(Event(item)));
+        }
+    }
+
+    [Fact]
     public void HashRow_EqualPricesWithDifferentBases_CannotShareReceiptEvidence()
     {
         var hashes = Enum.GetValues<HistoricalPriceBasis>()

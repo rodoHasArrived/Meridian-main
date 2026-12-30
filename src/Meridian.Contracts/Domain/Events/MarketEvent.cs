@@ -92,6 +92,10 @@ public sealed record MarketEventDto(
     public static MarketEventDto CreateHistoricalTrade(DateTimeOffset ts, string symbol, HistoricalTrade trade, long seq = 0, string source = "alpaca")
         => new(ts, symbol, MarketEventType.HistoricalTrade, trade, seq == 0 ? trade.SequenceNumber : seq, source);
 
+    /// <summary>Retain an official price separately from executions returned on the same page.</summary>
+    public static MarketEventDto CreateEquityPriceReport(EquityPriceReport report, string source, long? seq = null)
+        => new(report.Timestamp, report.Symbol, MarketEventType.EquityPriceReport, report, seq ?? report.SequenceNumber ?? 0, source);
+
     /// <summary>
     /// Creates a historical auction market event.
     /// </summary>

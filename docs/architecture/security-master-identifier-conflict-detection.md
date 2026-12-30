@@ -42,7 +42,11 @@ builds the identifier map once, and records only conflicts involving the batch. 
 to identifiers plus actual candidate matches; it does not materialize the complete projection table
 for every record.
 
-The full open-conflict refresh remains a deliberate universe scan because it audits all claims. The
+The full open-conflict refresh still audits every claim, but PostgreSQL does the scan.
+`LoadPossibleIdentifierClaimantsAsync` returns only the active securities that may share a claim, and the
+same detector runs over those. Its matching key must stay coarser than `SecurityIdentifierNormalizer`: an
+extra security costs one read, while a missed one would close a real conflict as superseded. A new
+normalization rule that merges more values than dropping separators and case must change that key too. The
 ingest and rebuild hot paths must use `FindIdentifierCandidatesAsync` and
 `RecordConflictsForProjectionsAsync`; substituting `LoadAllAsync` in either path reintroduces the
 quadratic rebuild failure mode.
@@ -61,5 +65,6 @@ Validation lives in:
 
 - `SecurityMasterConflictServiceTests` for normalization, validity windows, and claimant pairs.
 - `SecurityMasterRebuildOrchestratorTests` for one batched conflict call per rebuild batch.
+- `SecurityMasterClaimantReadPostgresTests` for equal results from the claimants and the whole universe.
 - `PostgresSecurityMasterConflictServiceTests` for normalized provider-scoped candidate lookup,
   re-opening, concurrent refresh/ingest serialization, and legacy conflict-ID reconciliation.

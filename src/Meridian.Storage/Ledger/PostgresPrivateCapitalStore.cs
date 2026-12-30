@@ -350,7 +350,7 @@ public sealed class PostgresPrivateCapitalStore : IPrivateCapitalStore
             if (reader.GetString(10) != scope.EntityId || reader.GetString(11) != scope.Currency)
                 throw new InvalidOperationException("Retained capital receipt has a mismatched entity or currency.");
             list.Add(new(reader.GetString(0), scope, reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                reader.GetString(4), reader.GetDecimal(5), reader.GetGuid(6), reader.GetFieldValue<DateOnly>(7),
+                reader.GetString(4), reader.ReadLedgerDecimal(5), reader.GetGuid(6), reader.GetFieldValue<DateOnly>(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetString(9)));
         }
         return list;

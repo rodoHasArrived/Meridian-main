@@ -24,9 +24,6 @@ import type { FamilyOfficeOverview, PrivateAssetSummary } from "@/types/family-o
 /** Reconciliation status the account read model reports for a clean account. */
 const RECONCILED_STATUS = "Reconciled";
 
-/** Evidence completeness that means an independent valuation is on file. */
-const COMPLETE_EVIDENCE = "Complete";
-
 /**
  * Maps the consolidated overview onto the screen read model, or null when the
  * server reports no family-office structure — the screen then keeps its honest
@@ -208,23 +205,19 @@ function buildAssetClassExposures(overview: FamilyOfficeOverview, excludedAccoun
 }
 
 /**
- * Valuation confidence for a private mark. "missing-evidence" and "stale" are the
- * two states the screen escalates; anything with complete evidence and a valuation
- * date is treated as current.
+ * Valuation confidence for a private mark, as the server decided it. Only a value the
+ * server put in the total is added here; one in another currency is carried beside it.
  */
 function toPrivateAssetSummary(asset: PrivateAssetSummary): FamilyOfficePrivateAssetSummary {
+  const isValued = asset.valuationState === "Current" || asset.valuationState === "Stale";
   return {
     assetId: asset.privateAssetId,
     entityId: asset.entityId,
     displayName: asset.displayName,
     assetType: asset.assetType,
-    value: asset.currentValue,
-    valuationStatus:
-      asset.evidenceCompleteness !== COMPLETE_EVIDENCE
-        ? "missing-evidence"
-        : asset.valuationDate
-          ? "current"
-          : "stale"
+    value: asset.isInTotal ? asset.currentValue : 0,
+    otherCurrencyValue: isValued && !asset.isInTotal ? { amount: asset.currentValue, currency: asset.currency } : undefined,
+    valuationStatus: asset.valuationState === "Current" ? "current" : asset.valuationState === "Stale" ? "stale" : "missing-evidence"
   };
 }
 

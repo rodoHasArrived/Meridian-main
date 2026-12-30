@@ -35,6 +35,7 @@ namespace Meridian.Core.Serialization;
 [JsonSerializable(typeof(ContractEvents.MarketEventPayload.HeartbeatPayload))]
 [JsonSerializable(typeof(Trade))]
 [JsonSerializable(typeof(TradeAmendment))]
+[JsonSerializable(typeof(EquityPriceReport))]
 [JsonSerializable(typeof(BboQuotePayload))]
 [JsonSerializable(typeof(L2SnapshotPayload))]
 [JsonSerializable(typeof(LOBSnapshot))]

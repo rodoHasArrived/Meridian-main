@@ -20,6 +20,10 @@ public static class PrivateCapitalRecordServiceCollectionExtensions
                 : new FilePrivateCapitalRecordStore(provider.GetRequiredService<StorageOptions>().RootPath));
         services.TryAddSingleton<IPrivateCapitalRecordAuthority, PrivateCapitalRecordAuthority>();
         services.TryAddSingleton<PrivateCapitalRecordService>();
+        // Private valuations share the partition; their documents live in the evidence vault.
+        services.TryAddSingleton<IPrivateAssetValuationDocuments, Evidence.PrivateAssetValuationDocuments>();
+        services.TryAddSingleton(provider => new PrivateAssetValuationService(provider.GetRequiredService<IPrivateCapitalRecordStore>(),
+            provider.GetRequiredService<IPrivateAssetValuationDocuments>(), provider.GetService<TimeProvider>()));
         // Unit registers share the append-only partition; the ledger is optional and only read to tie out.
         services.TryAddSingleton(provider => new FundUnitRegisterService(provider.GetRequiredService<IPrivateCapitalRecordStore>(),
             provider.GetService<ILedgerJournalStore>(), provider.GetService<TimeProvider>()));

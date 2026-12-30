@@ -114,6 +114,9 @@ whole batch and its replay receipt. An explicit superseded observation and ratio
 for corrections; competing stale corrections are refused and original records stay available.
 `InspectImportAsync` exposes retained source inputs, preview and receipt after restart.
 
+`PrivateAssetValuationService` keeps dated private asset values in the same append-only partition. It retains the
+document through `IPrivateAssetValuationDocuments` before the row, and re-checks the current document on every read.
+
 `AddPrivateCapitalRecords` selects the existing Fund Accounts PostgreSQL connection when configured,
 otherwise a durable local store partitioned by authenticated tenant and company. These stores are
 owned by `Meridian.Storage`; their guarantees and migration are described in its README.

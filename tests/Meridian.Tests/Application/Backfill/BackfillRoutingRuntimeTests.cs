@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.Backfill;
+using Meridian.Application.Pipeline;
 using Meridian.Application.UI;
 using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Configuration;
@@ -9,12 +10,21 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Operations;
 using Meridian.Core.Config;
 using Meridian.Core.Exceptions;
+using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
 using Meridian.Infrastructure.Contracts;
+using Meridian.Storage;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Backfill;
+using Meridian.Storage.Policies;
+using Meridian.Storage.Replay;
+using Meridian.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
+using Acquisition = Meridian.ProviderSdk.HistoricalDailyBarAcquisition;
+using Attestation = Meridian.ProviderSdk.HistoricalAcquisitionAttestation;
+using Completeness = Meridian.ProviderSdk.HistoricalAcquisitionCompleteness;
 
 namespace Meridian.Tests.Application.Backfill;
 
@@ -297,12 +307,95 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         runtime.Admission!.GetStatus(restricted.Name)!.RequestsInWindow.Should().Be(0);
     }
 
-    [Fact]
-    public async Task QueuedJobKeepsItsCapturedRouteAndRetainsTheCanonicalSymbol()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ScheduledRefresh_MissingExpectedSessionRestrictsLaterRowsEvenWithoutAnAttestation(bool tuesdayExpected)
     {
-        var provider = new RecordingProvider("first", symbol => [new HistoricalBar(symbol, Date, 100, 101, 99, 100, 1_000, "first",
-            PriceBasis: HistoricalPriceBasis.FullyAdjusted)]);
-        var other = new RecordingProvider("other", _ => throw new InvalidOperationException("Unexpected provider."));
+        var monday = new DateOnly(2026, 6, 29);
+        var tuesday = monday.AddDays(1);
+        var wednesday = monday.AddDays(2);
+        HistoricalBar Bar(DateOnly session, decimal price) => new("SPY", session, price, price, price, price, 100, "alpaca",
+            PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+        var writer = new JsonlBackfillBarWriter(_directory);
+        await writer.WriteAsync(DataGranularity.Daily, [Bar(monday, 100)], "alpaca");
+        if (tuesdayExpected)
+            await writer.WriteAsync(DataGranularity.Daily, [Bar(tuesday, 102)], "alpaca");
+        var provider = new RecordingProvider("alpaca", _ => [Bar(monday, 50), Bar(wednesday, 52)]);
+        var store = new BackfillStatusStore(_directory);
+        using var service = new HistoricalBackfillService([provider], checkpointStore: store)
+        {
+            ResolveSessionsAsync = (_, _, _, _) => Task.FromResult<HistoricalSessionSchedule?>(new("synthetic",
+                tuesdayExpected ? [monday, tuesday, wednesday] : [monday, wednesday]))
+        };
+        var options = new StorageOptions { RootPath = _directory };
+        await using (var pipeline = new EventPipeline(new JsonlStorageSink(options, new JsonlStoragePolicy(options)),
+            capacity: 100, enablePeriodicFlush: false))
+        {
+            await service.RunAsync(new BackfillRequest("alpaca", ["SPY"], monday, wednesday), pipeline);
+        }
+
+        var recorded = await store.SeriesDownloads.SnapshotAsync(["SPY"], tuesday, wednesday, default);
+        recorded.Should().ContainSingle().Which.IncompleteSinceUtc.HasValue.Should().Be(tuesdayExpected);
+        var narrow = new List<MarketEvent>();
+        await foreach (var item in new JsonlReplayer(_directory).ReadEventsAsync())
+        {
+            if (item.Payload is HistoricalBar bar && bar.SessionDate >= tuesday)
+                narrow.Add(item);
+        }
+        narrow.Should().HaveCount(tuesdayExpected ? 2 : 1, "an unresolved acquisition still preserves every admitted row");
+        var selected = await HistoricalBarVersions.SelectAsync(narrow, new SeriesDownloads(_directory));
+        ((HistoricalBar)selected.Should().ContainSingle().Which.Payload).Close.Should().Be(tuesdayExpected ? 102m : 52m);
+    }
+
+    [Theory]
+    [InlineData("ordinary")]
+    [InlineData("partial")]
+    [InlineData("future")]
+    [InlineData("stale")]
+    public async Task OpenEndedRefreshCannotCertifyDatesTheProviderNeverReturned(string quality)
+    {
+        var first = new DateOnly(2000, 1, 3);
+        var last = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(quality == "stale" ? -30 : -1);
+        HistoricalBar Bar(string symbol, DateOnly day) => new(symbol, day, 75, 76, 74, 75, 1_000, "alpaca",
+            PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+        var provider = quality == "partial"
+            ? new PartialProvider("alpaca", symbol => [Bar(symbol, first), Bar(symbol, last)])
+            : new RecordingProvider("alpaca", symbol => quality == "future"
+                ? [Bar(symbol, first), Bar(symbol, last), Bar(symbol, last.AddYears(1))]
+                : [Bar(symbol, first), Bar(symbol, last)]);
+        var store = new BackfillStatusStore(_directory);
+        using var service = new HistoricalBackfillService([provider], checkpointStore: store);
+        var options = new StorageOptions { RootPath = _directory };
+        await using var pipeline = new EventPipeline(new JsonlStorageSink(options, new JsonlStoragePolicy(options)),
+            capacity: 100, enablePeriodicFlush: false);
+
+        var result = await service.RunAsync(new BackfillRequest("alpaca", ["SPY"], null, null), pipeline);
+        result.BatchReceipts.Should().ContainSingle("the accepted rows remain available as evidence");
+        var recorded = await store.SeriesDownloads.SnapshotAsync(["SPY"], DateOnly.MinValue, DateOnly.MaxValue, default);
+        var part = recorded.Should().ContainSingle().Which;
+        part.From.Should().Be(first);
+        part.To.Should().Be(last);
+        part.Rows.Should().HaveCount(2);
+        part.IncompleteSinceUtc.HasValue.Should().Be(quality != "ordinary",
+            "an incomplete refresh must identify its affected rows without authorizing a replacement");
+    }
+
+    [Theory]
+    [InlineData("ordinary")]
+    [InlineData("partial")]
+    [InlineData("future")]
+    [InlineData("stale")]
+    public async Task QueuedJobKeepsItsCapturedRouteAndRetainsTheCanonicalSymbol(string quality)
+    {
+        HistoricalBar Bar(string symbol, DateOnly day) => new(symbol, day, 100, 101, 99, 100, 1_000, "first",
+            PriceBasis: HistoricalPriceBasis.FullyAdjusted);
+        var provider = quality == "partial"
+            ? new PartialProvider("first", symbol => [Bar(symbol, Date)])
+            : new RecordingProvider("first", symbol => quality == "future"
+                ? [Bar(symbol, Date), Bar(symbol, Date.AddYears(100))]
+                : [Bar(symbol, Date)]);
+        var other = new RecordingProvider("other", _ => quality == "stale" ? [] : throw new InvalidOperationException("Unexpected provider."));
         var config = new BackfillConfig(Jobs: new BackfillJobsConfig(MaxConcurrentRequests: 1));
         using var admission = new BackfillRoutingAdmission([provider, other], perProvider: 1);
         var current = new BackfillRoutingSnapshot([new(provider, 12), new(other, 1)], config, admission, DateTimeOffset.UtcNow);
@@ -317,7 +410,8 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
             if (job.IsComplete)
                 complete.TrySetResult(job);
         };
-        var scheduled = await services.JobManager.CreateJobAsync("alias", ["SPY"], Date, Date.AddDays(1),
+        var end = Date.AddDays(quality == "stale" ? 15 : 1);
+        var scheduled = await services.JobManager.CreateJobAsync("alias", ["SPY"], Date, end,
             options: new BackfillJobOptions { SkipExistingData = false, FillGapsOnly = false }, preferredProviders: ["first"]);
         await services.JobManager.StartJobAsync(scheduled.JobId);
         current = new BackfillRoutingSnapshot([new(other, 0)], config, admission, DateTimeOffset.UtcNow);
@@ -328,15 +422,25 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         writer.Bars.Should().ContainSingle(bar => bar.Symbol == "SPY" && bar.Source == "first");
         writer.Bars.Single().PriceBasis.Should().Be(HistoricalPriceBasis.FullyAdjusted,
             "queued backfill canonicalization must preserve the serving provider's price basis");
-        writer.Downloads.Should().ContainSingle("the job fetches stored sessions again")
-            .Which.Should().Match<(string Id, DateOnly From, DateOnly To, int Bars)>(row => row.Id == scheduled.JobId && row.From == Date && row.Bars == 1);
+        if (quality == "ordinary")
+        {
+            writer.Incomplete.Should().BeEmpty();
+            writer.Downloads.Should().ContainSingle("the job fetches stored sessions again")
+                .Which.Should().Match<(string Id, DateOnly From, DateOnly To, int Bars)>(row => row.Id == scheduled.JobId && row.From == Date && row.Bars == 1);
+        }
+        else
+        {
+            writer.Downloads.Should().BeEmpty("retaining a valid bar cannot certify a failed refresh");
+            writer.Incomplete.Should().ContainSingle().Which.Should().Be((scheduled.JobId, "SPY", Date, end));
+        }
         result.SymbolProgress["SPY"].ServedBy["first"].Should().Be(1L);
         result.SymbolProgress["SPY"].FilledDates.Should().ContainSingle().Which.Should().Be(Date);
         result.ProviderProvenance!.FallbackChain.Should().Equal(ProviderProvenanceLabels.ProviderId(provider.Name),
             ProviderProvenanceLabels.ProviderId(other.Name));
         result.ProviderProvenance.Providers[0].Priority.Should().Be(12);
         result.ProviderProvenance.Providers[0].Requests.Should().Be(1);
-        admission.GetStatus("other")!.RequestsInWindow.Should().Be(0);
+        if (quality != "stale")
+            admission.GetStatus("other")!.RequestsInWindow.Should().Be(0);
     }
 
     private async Task<ServiceProvider> CreateHostAsync(AppConfig config, params IHistoricalDataProvider[] providers)
@@ -366,7 +470,22 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
             Directory.Delete(_directory, recursive: true);
     }
 
-    private sealed class RecordingProvider(string id, Func<string, IReadOnlyList<HistoricalBar>> read, bool isSimulated = false)
+    private sealed class PartialProvider(string id, Func<string, IReadOnlyList<HistoricalBar>> read)
+        : RecordingProvider(id, read), IHistoricalAcquisitionEvidenceProvider
+    {
+        public async Task<Acquisition> AcquireDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+        {
+            var bars = await GetDailyBarsAsync(symbol, from, to, ct);
+            return new Acquisition(bars, Attestation.Unattested(Name, bars.Count) with
+            {
+                Completeness = Completeness.Partial,
+                RowsReceived = bars.Count + 1,
+                RowsRejected = 1
+            });
+        }
+    }
+
+    private class RecordingProvider(string id, Func<string, IReadOnlyList<HistoricalBar>> read, bool isSimulated = false)
         : IHistoricalDataProvider
     {
         public string Name => id;
@@ -417,6 +536,15 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
     {
         public List<HistoricalBar> Bars { get; } = [];
         public List<(string Id, DateOnly From, DateOnly To, int Bars)> Downloads { get; } = [];
+        public List<(string Id, string Symbol, DateOnly From, DateOnly To)> Incomplete { get; } = [];
+
+        public Task RecordIncompleteDownloadAsync(string downloadId, string symbol, DateOnly from, DateOnly to,
+            DateTimeOffset startedAtUtc, IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default)
+        {
+            bars.Should().ContainSingle(bar => bar.Symbol == symbol);
+            Incomplete.Add((downloadId, symbol, from, to));
+            return Task.CompletedTask;
+        }
 
         public Task<string> WriteAsync(DataGranularity granularity, IReadOnlyList<HistoricalBar> bars, string fallbackSource,
             CancellationToken ct = default)

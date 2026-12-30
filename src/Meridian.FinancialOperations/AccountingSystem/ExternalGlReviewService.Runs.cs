@@ -134,6 +134,9 @@ public sealed partial class ExternalGlReviewService
                 row = row with
                 {
                     Status = "Completed",
+                    SourceReceipt = integration.ReviewRevision(scope, importId)!.Revision,
+                    OpeningReceipt = opening?.Revision,
+                    AccountingBasis = policy.Basis.ToString(),
                     LedgerRevision = comparison.LedgerRevision,
                     Comparison = result,
                     ComparisonHash = Digest(new { period.PeriodId, policy.PolicyId, importId, row.OpeningImportRevisionId, comparison.LedgerRevision, result })

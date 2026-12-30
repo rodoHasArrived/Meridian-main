@@ -1,0 +1,2298 @@
+{
+  "schema": "meridian.reconciliation-security-comparison.v1",
+  "revisions": {
+    "baseline": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+    "candidate": "adapted-request-local-selection"
+  },
+  "sourceSha256": {
+    "baseline": "e9f354c9143f99bbdbc4a18cc3193bfe3adefe0881c1ee4bd3de9a6e9729d95c",
+    "candidate": "aa3ac2d3e3e9dd9dc777623383b972a34861c49f36397c038977ccc9a896e1cf"
+  },
+  "cpu": 0,
+  "tieredCompilation": false,
+  "runtimeProcessorCount": 1,
+  "method": "Fresh process per build/case/round; alternating build order; fixture construction, full-output proofs, warmups and per-sample full GC outside timing.",
+  "limits": "Preparation stage with deterministic no-I/O validation gate; not an API, database or complete reconciliation benchmark. Shared host. Descriptive p95 has samples nested within processes. Process-lifetime peak includes fixture/proof allocation. Source hashes identify caller-supplied compile sources; actual assembly identities are independently recorded by every process.",
+  "results": [
+    {
+      "shape": "matched",
+      "positions": 10,
+      "accountingRows": 10,
+      "outputSha256": "6369cfa81309599cf06b4d247e3cf06a8f42d38ed803320d534664d9f677cc6c",
+      "callSequenceSha256": "c4a73d33d3339ba9e1d9552bdf478002a62f4e143902645558040a8503f9879f",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.03005,
+        "p95DescriptiveMs": 0.0764,
+        "minMs": 0.0143,
+        "maxMs": 0.0991,
+        "meanMs": 0.035815625,
+        "stdDevMs": 0.018672234162762424,
+        "medianAllocatedBytes": 10776.0,
+        "medianProcessCpuMs": 0.0315,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          59879424,
+          60297216
+        ],
+        "preparationsPerSecond": 33277.87021630615,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.024399999999999998,
+        "p95DescriptiveMs": 0.065,
+        "minMs": 0.0126,
+        "maxMs": 0.0834,
+        "meanMs": 0.02804375,
+        "stdDevMs": 0.014170708942585895,
+        "medianAllocatedBytes": 6808.0,
+        "medianProcessCpuMs": 0.025500000000000002,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          60186624,
+          60039168
+        ],
+        "preparationsPerSecond": 40983.606557377054,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 0.005650000000000002,
+      "elapsedReductionPercent": 18.801996672212983,
+      "allocationReductionBytes": 3968.0
+    },
+    {
+      "shape": "matched",
+      "positions": 100,
+      "accountingRows": 100,
+      "outputSha256": "756c27b267abc071c562c26fdfe8716cc047badb6ec108b78f216dcfd6bfd9a8",
+      "callSequenceSha256": "affbb0d52cecd360883de8166cf7ab117cb7cad2b3aa30732309e90a2323eae5",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.1977,
+        "p95DescriptiveMs": 1.4924,
+        "minMs": 0.1888,
+        "maxMs": 3.0782,
+        "meanMs": 0.38006875,
+        "stdDevMs": 0.5608375720453667,
+        "medianAllocatedBytes": 98096.0,
+        "medianProcessCpuMs": 0.199,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          60956672,
+          61112320
+        ],
+        "preparationsPerSecond": 5058.168942842692,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.0888,
+        "p95DescriptiveMs": 0.1693,
+        "minMs": 0.0558,
+        "maxMs": 0.1897,
+        "meanMs": 0.092334375,
+        "stdDevMs": 0.032251867756617175,
+        "medianAllocatedBytes": 58792.0,
+        "medianProcessCpuMs": 0.09,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          60588032,
+          60604416
+        ],
+        "preparationsPerSecond": 11261.261261261261,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 0.10889999999999998,
+      "elapsedReductionPercent": 55.083459787556905,
+      "allocationReductionBytes": 39304.0
+    },
+    {
+      "shape": "matched",
+      "positions": 1000,
+      "accountingRows": 1000,
+      "outputSha256": "fdbc68d7c411b62735093f3642b158e2a5570f8b03424a4612259769bb3d293a",
+      "callSequenceSha256": "962f826376bddafa3b3ccc822e93c7b94821d59399af5563dd37e3b327109379",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 26.92785,
+        "p95DescriptiveMs": 29.5221,
+        "minMs": 14.2618,
+        "maxMs": 29.5899,
+        "meanMs": 24.82205,
+        "stdDevMs": 4.774562498383254,
+        "medianAllocatedBytes": 971320.0,
+        "medianProcessCpuMs": 26.9055,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          69550080,
+          69464064
+        ],
+        "preparationsPerSecond": 37.13627341209937,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.8351500000000001,
+        "p95DescriptiveMs": 1.0894,
+        "minMs": 0.756,
+        "maxMs": 1.1291,
+        "meanMs": 0.85979375,
+        "stdDevMs": 0.09511669551729092,
+        "medianAllocatedBytes": 579136.0,
+        "medianProcessCpuMs": 0.838,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          65822720,
+          65216512
+        ],
+        "preparationsPerSecond": 1197.3896904747648,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 26.0927,
+      "elapsedReductionPercent": 96.89856412598853,
+      "allocationReductionBytes": 392184.0
+    },
+    {
+      "shape": "matched",
+      "positions": 5000,
+      "accountingRows": 5000,
+      "outputSha256": "703fcf08e22a336d98ac3358453e2bc5793c5d61a2ab43ed1a058ff98a325322",
+      "callSequenceSha256": "76f8b094d0b5a5740af5b49aea8b829f45b09f34d0c60e90b3f0b1f90f308e37",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 417.84285,
+        "p95DescriptiveMs": 615.9889,
+        "minMs": 362.3727,
+        "maxMs": 616.7672,
+        "meanMs": 444.574553125,
+        "stdDevMs": 78.5720258059875,
+        "medianAllocatedBytes": 4792528.0,
+        "medianProcessCpuMs": 417.626,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          88903680,
+          85417984
+        ],
+        "preparationsPerSecond": 2.3932442543889407,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 3.3659999999999997,
+        "p95DescriptiveMs": 4.2779,
+        "minMs": 2.9956,
+        "maxMs": 5.3024,
+        "meanMs": 3.507878125,
+        "stdDevMs": 0.47747595158788675,
+        "medianAllocatedBytes": 2635712.0,
+        "medianProcessCpuMs": 3.355,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          88858624,
+          85393408
+        ],
+        "preparationsPerSecond": 297.08853238265004,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 414.47685,
+      "elapsedReductionPercent": 99.19443398397267,
+      "allocationReductionBytes": 2156816.0
+    },
+    {
+      "shape": "matched",
+      "positions": 10000,
+      "accountingRows": 10000,
+      "outputSha256": "ba15f5e7f3b893934c2365ab186ce14f1496729c880468a42151632262a561c3",
+      "callSequenceSha256": "1d8197bd3a2a3a4e25ba48b4855f1044ceeaa47e2838a6a958c62250dbcc778a",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 2443.46135,
+        "p95DescriptiveMs": 3362.2535,
+        "minMs": 1919.3277,
+        "maxMs": 16406.8058,
+        "meanMs": 2959.581984375,
+        "stdDevMs": 2487.542986087409,
+        "medianAllocatedBytes": 9623112.0,
+        "medianProcessCpuMs": 2432.3424999999997,
+        "collections": [
+          66,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          109182976,
+          110850048
+        ],
+        "preparationsPerSecond": 0.4092555014221936,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 16.0832,
+        "p95DescriptiveMs": 26.1275,
+        "minMs": 6.9963,
+        "maxMs": 74.0436,
+        "meanMs": 17.265796875,
+        "stdDevMs": 11.959491847239308,
+        "medianAllocatedBytes": 5438200.0,
+        "medianProcessCpuMs": 16.0975,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          112193536,
+          114143232
+        ],
+        "preparationsPerSecond": 62.1766812574612,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 2427.37815,
+      "elapsedReductionPercent": 99.34178619195265,
+      "allocationReductionBytes": 4184912.0
+    },
+    {
+      "shape": "portfolio-early",
+      "positions": 1,
+      "accountingRows": 10000,
+      "outputSha256": "4bdf131dc7d58e974e3adedd2e7340869c178d7191953bc7a9867d7f1c315f43",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.63175,
+        "p95DescriptiveMs": 2.4656,
+        "minMs": 0.5563,
+        "maxMs": 3.6746,
+        "meanMs": 0.8527,
+        "stdDevMs": 0.6520467735053288,
+        "medianAllocatedBytes": 201424.0,
+        "medianProcessCpuMs": 0.64,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70909952,
+          70549504
+        ],
+        "preparationsPerSecond": 1582.9046299960426,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.70705,
+        "p95DescriptiveMs": 0.856,
+        "minMs": 0.6007,
+        "maxMs": 0.8718,
+        "meanMs": 0.709525,
+        "stdDevMs": 0.07348516637675494,
+        "medianAllocatedBytes": 201448.0,
+        "medianProcessCpuMs": 0.7104999999999999,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70549504,
+          70627328
+        ],
+        "preparationsPerSecond": 1414.3271338660634,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": -0.07529999999999992,
+      "elapsedReductionPercent": -11.91927186387019,
+      "allocationReductionBytes": -24.0
+    },
+    {
+      "shape": "portfolio-early",
+      "positions": 5,
+      "accountingRows": 10000,
+      "outputSha256": "1a1a2f4df01d02e1e0d57443e3a4efed277e71b367fc6896c45d9dec73242962",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.6264000000000001,
+        "p95DescriptiveMs": 0.8238,
+        "minMs": 0.5684,
+        "maxMs": 0.952,
+        "meanMs": 0.656690625,
+        "stdDevMs": 0.08376744058894589,
+        "medianAllocatedBytes": 202760.0,
+        "medianProcessCpuMs": 0.6295,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70537216,
+          70516736
+        ],
+        "preparationsPerSecond": 1596.4240102171134,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.6857,
+        "p95DescriptiveMs": 1.1157,
+        "minMs": 0.5862,
+        "maxMs": 2.129,
+        "meanMs": 0.76879375,
+        "stdDevMs": 0.27682067205287697,
+        "medianAllocatedBytes": 202848.0,
+        "medianProcessCpuMs": 0.6885,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70586368,
+          70524928
+        ],
+        "preparationsPerSecond": 1458.3637159107482,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": -0.05929999999999991,
+      "elapsedReductionPercent": -9.46679438058747,
+      "allocationReductionBytes": -88.0
+    },
+    {
+      "shape": "portfolio-early",
+      "positions": 100,
+      "accountingRows": 10000,
+      "outputSha256": "ad1659c80d442e4b1a4f01816c1cf2622d6a78efed6944d17efbd3e3edfa37f3",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.7677,
+        "p95DescriptiveMs": 1.3067,
+        "minMs": 0.6269,
+        "maxMs": 1.3092,
+        "meanMs": 0.87468125,
+        "stdDevMs": 0.24231311580001128,
+        "medianAllocatedBytes": 238328.0,
+        "medianProcessCpuMs": 0.771,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          71626752,
+          72572928
+        ],
+        "preparationsPerSecond": 1302.5921583952063,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.86915,
+        "p95DescriptiveMs": 1.4918,
+        "minMs": 0.6331,
+        "maxMs": 1.6102,
+        "meanMs": 0.91745625,
+        "stdDevMs": 0.25725973060690144,
+        "medianAllocatedBytes": 235712.0,
+        "medianProcessCpuMs": 0.8725,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          71688192,
+          72970240
+        ],
+        "preparationsPerSecond": 1150.5493873324513,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": -0.10144999999999993,
+      "elapsedReductionPercent": -13.21479744691936,
+      "allocationReductionBytes": 2616.0
+    },
+    {
+      "shape": "portfolio-late",
+      "positions": 1,
+      "accountingRows": 10000,
+      "outputSha256": "f385aba913ef50a7a0e75dc4f66d2bc8e2d659867f7568526ffafcd3190ac037",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.0024,
+        "p95DescriptiveMs": 1.3481,
+        "minMs": 0.677,
+        "maxMs": 1.3876,
+        "meanMs": 0.98855,
+        "stdDevMs": 0.2579950624683824,
+        "medianAllocatedBytes": 201424.0,
+        "medianProcessCpuMs": 1.019,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70127616,
+          70279168
+        ],
+        "preparationsPerSecond": 997.6057462090982,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.10435,
+        "p95DescriptiveMs": 1.4756,
+        "minMs": 0.6986,
+        "maxMs": 1.5541,
+        "meanMs": 1.0456625,
+        "stdDevMs": 0.28482216721225173,
+        "medianAllocatedBytes": 201448.0,
+        "medianProcessCpuMs": 1.1084999999999998,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70934528,
+          70230016
+        ],
+        "preparationsPerSecond": 905.5100285235659,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": -0.10194999999999999,
+      "elapsedReductionPercent": -10.170590582601754,
+      "allocationReductionBytes": -24.0
+    },
+    {
+      "shape": "portfolio-late",
+      "positions": 5,
+      "accountingRows": 10000,
+      "outputSha256": "c441b1af45955cd7d090154c68aff21e31d386ca7977e86ada1d997557844638",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.8992499999999999,
+        "p95DescriptiveMs": 3.2964,
+        "minMs": 1.2103,
+        "maxMs": 4.2649,
+        "meanMs": 1.799234375,
+        "stdDevMs": 0.6432391842348231,
+        "medianAllocatedBytes": 202760.0,
+        "medianProcessCpuMs": 1.9075,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          69951488,
+          70791168
+        ],
+        "preparationsPerSecond": 526.5236277477952,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.0206499999999998,
+        "p95DescriptiveMs": 1.6732,
+        "minMs": 0.8967,
+        "maxMs": 1.9352,
+        "meanMs": 1.122996875,
+        "stdDevMs": 0.24650959215044232,
+        "medianAllocatedBytes": 202848.0,
+        "medianProcessCpuMs": 1.0365,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70393856,
+          70496256
+        ],
+        "preparationsPerSecond": 979.7677950325774,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 0.8786,
+      "elapsedReductionPercent": 46.260365933921285,
+      "allocationReductionBytes": -88.0
+    },
+    {
+      "shape": "portfolio-late",
+      "positions": 100,
+      "accountingRows": 10000,
+      "outputSha256": "3a50cfaa7744bacd7a2bb62c0f270fa1d233a653044fc9e51e7db3635f4cdb7b",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 15.4116,
+        "p95DescriptiveMs": 28.0208,
+        "minMs": 13.2174,
+        "maxMs": 121.5699,
+        "meanMs": 20.109753125,
+        "stdDevMs": 18.86173462872665,
+        "medianAllocatedBytes": 238328.0,
+        "medianProcessCpuMs": 15.422,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          71577600,
+          72540160
+        ],
+        "preparationsPerSecond": 64.88618962340055,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.12045,
+        "p95DescriptiveMs": 2.4099,
+        "minMs": 0.9485,
+        "maxMs": 2.4858,
+        "meanMs": 1.2435625,
+        "stdDevMs": 0.3938192493124634,
+        "medianAllocatedBytes": 235712.0,
+        "medianProcessCpuMs": 1.1225,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          71720960,
+          72646656
+        ],
+        "preparationsPerSecond": 892.4985496898568,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 14.29115,
+      "elapsedReductionPercent": 92.72982688364608,
+      "allocationReductionBytes": 2616.0
+    },
+    {
+      "shape": "portfolio-missing",
+      "positions": 1,
+      "accountingRows": 10000,
+      "outputSha256": "1e69b3c80b9b4f2615129a6d35507ebff8f3afb715d39f6f9b6c4193eff09c55",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.14715,
+        "p95DescriptiveMs": 2.1525,
+        "minMs": 0.7107,
+        "maxMs": 4.0214,
+        "meanMs": 1.29895625,
+        "stdDevMs": 0.6562435066038196,
+        "medianAllocatedBytes": 201192.0,
+        "medianProcessCpuMs": 1.174,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70553600,
+          70696960
+        ],
+        "preparationsPerSecond": 871.7255807871683,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.08005,
+        "p95DescriptiveMs": 5.8209,
+        "minMs": 0.7036,
+        "maxMs": 6.0525,
+        "meanMs": 1.7857375,
+        "stdDevMs": 1.6191704888913874,
+        "medianAllocatedBytes": 201216.0,
+        "medianProcessCpuMs": 1.0545,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70639616,
+          70418432
+        ],
+        "preparationsPerSecond": 925.8830609693996,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 0.06709999999999994,
+      "elapsedReductionPercent": 5.849278647081894,
+      "allocationReductionBytes": -24.0
+    },
+    {
+      "shape": "portfolio-missing",
+      "positions": 5,
+      "accountingRows": 10000,
+      "outputSha256": "1e69b3c80b9b4f2615129a6d35507ebff8f3afb715d39f6f9b6c4193eff09c55",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.5631,
+        "p95DescriptiveMs": 7.2579,
+        "minMs": 1.1747,
+        "maxMs": 9.0827,
+        "meanMs": 2.862665625,
+        "stdDevMs": 2.140527937231973,
+        "medianAllocatedBytes": 201896.0,
+        "medianProcessCpuMs": 1.592,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70496256,
+          70590464
+        ],
+        "preparationsPerSecond": 639.7543343356151,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.1002,
+        "p95DescriptiveMs": 1.6749,
+        "minMs": 0.9305,
+        "maxMs": 5.3354,
+        "meanMs": 1.286128125,
+        "stdDevMs": 0.7610101585665806,
+        "medianAllocatedBytes": 201984.0,
+        "medianProcessCpuMs": 1.1025,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70103040,
+          70533120
+        ],
+        "preparationsPerSecond": 908.9256498818396,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 0.46289999999999987,
+      "elapsedReductionPercent": 29.614228136395617,
+      "allocationReductionBytes": -88.0
+    },
+    {
+      "shape": "portfolio-missing",
+      "positions": 100,
+      "accountingRows": 10000,
+      "outputSha256": "1e69b3c80b9b4f2615129a6d35507ebff8f3afb715d39f6f9b6c4193eff09c55",
+      "callSequenceSha256": "fea9c8eedeef53611b0a5317bf08082aed4acb1135324cce56b5f2de1650cf0d",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 12.99655,
+        "p95DescriptiveMs": 17.7617,
+        "minMs": 12.4746,
+        "maxMs": 18.2774,
+        "meanMs": 13.54505625,
+        "stdDevMs": 1.5557098900165034,
+        "medianAllocatedBytes": 218616.0,
+        "medianProcessCpuMs": 13.005500000000001,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70729728,
+          70717440
+        ],
+        "preparationsPerSecond": 76.94349654331343,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 1.5314999999999999,
+        "p95DescriptiveMs": 1.6866,
+        "minMs": 0.9668,
+        "maxMs": 1.703,
+        "meanMs": 1.365709375,
+        "stdDevMs": 0.28540682153768143,
+        "medianAllocatedBytes": 216000.0,
+        "medianProcessCpuMs": 1.542,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          70557696,
+          70381568
+        ],
+        "preparationsPerSecond": 652.9546196539341,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 11.46505,
+      "elapsedReductionPercent": 88.21610350439154,
+      "allocationReductionBytes": 2616.0
+    },
+    {
+      "shape": "ledger-one",
+      "positions": 1,
+      "accountingRows": 10000,
+      "outputSha256": "a6ebe1cd385b6b113e3d709659e4a60da193e3c93f2f6679413a5a7ba674dfea",
+      "callSequenceSha256": "e129ca352dc6362ee54322d976fd8cae37c9e82dc325935fce85bc065a16ca56",
+      "edgeSha256": "c445467735767e25b8661248e0a080c98690fca95e7cd95906a5d78b7bbc4e56",
+      "edgeCallSequenceSha256": "6eabb037bd93945b6dc92bc4396a097613ee6b78d4771348c5d453774832d684",
+      "baseline": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.10585,
+        "p95DescriptiveMs": 0.254,
+        "minMs": 0.0851,
+        "maxMs": 0.495,
+        "meanMs": 0.137228125,
+        "stdDevMs": 0.07932892827264905,
+        "medianAllocatedBytes": 1472.0,
+        "medianProcessCpuMs": 0.11199999999999999,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          63528960,
+          63410176
+        ],
+        "preparationsPerSecond": 9447.33112895607,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "dbec57e9-3873-4160-93d1-8156917e5965",
+              "sha256": "49aab50944073e7fe90beae676caa733fa4f21a5ac291f3a77d02798b0ef458f",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-final-baseline/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "candidate": {
+        "processes": 2,
+        "samples": 32,
+        "medianMs": 0.09190000000000001,
+        "p95DescriptiveMs": 0.1751,
+        "minMs": 0.0853,
+        "maxMs": 0.2674,
+        "meanMs": 0.10630625,
+        "stdDevMs": 0.0372471166885828,
+        "medianAllocatedBytes": 1480.0,
+        "medianProcessCpuMs": 0.094,
+        "collections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": [
+          63373312,
+          63725568
+        ],
+        "preparationsPerSecond": 10881.39281828074,
+        "assemblyIdentities": [
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ],
+          [
+            {
+              "fullName": "Meridian.Tests, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Tests.dll",
+              "mvid": "58ffe466-d6ee-4535-af25-a44f5425c402",
+              "sha256": "afee1574e980d065005b2a4aecd0765dcff71bd3c367a239daa2151e674e570a",
+              "informationalVersion": "1.0.0"
+            },
+            {
+              "fullName": "Meridian.Strategies, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Strategies.dll",
+              "mvid": "aef61c3d-5509-4767-b0b6-b38f3e3c3715",
+              "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            },
+            {
+              "fullName": "Meridian.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "location": "/tmp/reconciliation-measurement/integrated-adapted/bin/Release/net10.0/Meridian.Contracts.dll",
+              "mvid": "85d9c55c-5c1a-4548-a630-d7fac2844986",
+              "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+              "informationalVersion": "1.0.0+dc3bcf081fa5e4ccd1455e28369d30b2deb9e597"
+            }
+          ]
+        ]
+      },
+      "elapsedReductionMs": 0.01394999999999999,
+      "elapsedReductionPercent": 13.179026924893709,
+      "allocationReductionBytes": -8.0
+    }
+  ]
+}
