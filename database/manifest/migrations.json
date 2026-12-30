@@ -2647,7 +2647,7 @@
       ],
       "directory": "src/Meridian.Storage/FundAccounts/Migrations",
       "display_name": "Fund Accounts",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "fund-accounts",
       "immutable": true,

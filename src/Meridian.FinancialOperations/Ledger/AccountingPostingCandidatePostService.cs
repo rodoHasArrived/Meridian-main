@@ -1759,18 +1759,36 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
     private static string? RetainedPostingActor(LedgerJournalEntryRecord retained)
         => AccountingPostingCommandValidator.ReadRetainedPostingActor(retained.Entry.Metadata);
 
-    private static async Task<LedgerJournalEntryRecord?> FindExistingPostingAsync(
+    internal static async Task<LedgerJournalEntryRecord?> FindExistingPostingAsync(
         ILedgerJournalStore journalStore,
         Guid ledgerBookId,
         Guid sourceEventId,
         CancellationToken ct)
     {
+        var bookKey = ledgerBookId.ToString("D");
+        bool Matches(LedgerJournalEntryRecord record) =>
+            record.SourceEventId == sourceEventId &&
+            (record.Entry.Metadata.LedgerBook is null ||
+             string.Equals(record.Entry.Metadata.LedgerBook, bookKey, StringComparison.OrdinalIgnoreCase));
+
+        if (journalStore is ILedgerJournalStreamReader reader &&
+            !(AppContext.TryGetSwitch("Meridian.FinancialOperations.UseLegacyPostingLookup", out var legacy) && legacy))
+        {
+            // The legacy lookup keys on aggregate, not the period's current book.
+            // Stream in occurrence order but preserve the first global sequence
+            // even when a correction has been backdated.
+            LedgerJournalEntryRecord? earliest = null;
+            await foreach (var record in reader.StreamByAggregateAsync(ledgerBookId, sourceEventId, ct).ConfigureAwait(false))
+            {
+                if (record.AggregateId == ledgerBookId && Matches(record) &&
+                    (earliest is null || record.GlobalSequence < earliest.GlobalSequence))
+                    earliest = record;
+            }
+            return earliest;
+        }
+
         var records = await journalStore.GetByAggregateAsync(ledgerBookId, ct).ConfigureAwait(false);
-        return records
-            .Where(record => record.SourceEventId == sourceEventId)
-            .OrderBy(static record => record.GlobalSequence)
-            .FirstOrDefault(record => record.Entry.Metadata.LedgerBook is null ||
-                                      string.Equals(record.Entry.Metadata.LedgerBook, ledgerBookId.ToString("D"), StringComparison.OrdinalIgnoreCase));
+        return records.Where(Matches).MinBy(static record => record.GlobalSequence);
     }
 
     private static PostedLedgerJournalEntryResultDto BuildPostedResult(
