@@ -43,6 +43,24 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Statement holdings in the statement run Positions tab", () => {
+  it("shows contract size and accrued interest only when the statement has options or bonds", async () => {
+    fetchMock.mockResolvedValueOnce(response(holdings({
+      accruedInterest: "125.50",
+      positions: [
+        { symbol: "912828XX1", name: "Synthetic note", assetClass: "Bond", quantity: "10000", marketValue: "9950", accruedInterest: "125.50" },
+        { symbol: "XYZ270115C00150000", assetClass: "Option", quantity: "-1", marketValue: "-200", contractMultiplier: "100" }
+      ]
+    })));
+    const region = await open();
+
+    const table = await within(region).findByRole("table", { name: "Statement positions" });
+    expect(within(table).getAllByRole("columnheader").map(header => header.textContent))
+      .toEqual(["Symbol", "Quantity", "Contract size", "Market value", "Accrued interest"]);
+    expect(within(table).getByText("Synthetic note")).toBeInTheDocument();
+    expect(within(table).getByText("-200.00")).toBeInTheDocument();
+    expect(within(region).getByText("125.50 USD")).toBeInTheDocument();
+  });
+
   it("shows exact figures and accepts the reviewed token", async () => {
     fetchMock.mockResolvedValueOnce(response(holdings()))
       .mockResolvedValueOnce(response(holdings({ status: "Accepted", reviewToken: null, acceptedBy: "owner", acceptedAtUtc: "2026-12-01T10:00:00Z" })));

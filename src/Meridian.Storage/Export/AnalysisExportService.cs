@@ -96,16 +96,22 @@ public sealed partial class AnalysisExportService
         try
         {
             var sourceFiles = FindSourceFiles(request, profile.Format == ExportFormat.Parquet);
+            // Adjacent amendment files must be included in the rights and
+            // size checks. Their rows are not requested trade observations.
+            bool Dependency(SourceFile file) => profile.Format == ExportFormat.Lean &&
+                string.Equals(file.EventType, "TradeAmendment", StringComparison.OrdinalIgnoreCase) &&
+                request.EventTypes is { Length: > 0 } &&
+                !request.EventTypes.Contains("TradeAmendment", StringComparer.OrdinalIgnoreCase);
 
             var symbols = sourceFiles
-                .Where(f => f.Symbol != null)
+                .Where(f => f.Symbol != null && !Dependency(f))
                 .Select(f => f.Symbol!)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(s => s)
                 .ToArray();
 
             var eventTypes = sourceFiles
-                .Where(f => f.EventType != null)
+                .Where(f => f.EventType != null && !Dependency(f))
                 .Select(f => f.EventType!)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(t => t)
@@ -114,13 +120,27 @@ public sealed partial class AnalysisExportService
             long totalRecords = 0;
             long totalSourceBytes = 0;
             var sampleRecords = new List<Dictionary<string, object?>>();
+            var dates = new HashSet<DateTime>();
+            bool IncludeTrade(JsonElement row)
+            {
+                if (!InObservationWindow(row, request, true, out var day))
+                    return false;
+                dates.Add(day);
+                return true;
+            }
 
             foreach (var file in sourceFiles)
             {
                 var fileInfo = new FileInfo(file.Path);
                 totalSourceBytes += fileInfo.Length;
+                if (Dependency(file))
+                    continue;
 
-                await foreach (var record in ReadJsonlRecordsAsync(file.Path, ct, profile.Format))
+                var byExecution = profile.Format == ExportFormat.Lean &&
+                    string.Equals(file.EventType, "Trade", StringComparison.OrdinalIgnoreCase);
+                if (!byExecution && file.Date is { } partition)
+                    dates.Add(partition);
+                await foreach (var record in ReadJsonlRecordsAsync(file.Path, ct, profile.Format, byExecution ? IncludeTrade : null))
                 {
                     totalRecords++;
                     if (sampleRecords.Count < sampleSize)
@@ -146,11 +166,6 @@ public sealed partial class AnalysisExportService
                 ExportFormat.Xlsx => (long)(totalSourceBytes * 0.5),
                 _ => totalSourceBytes
             };
-
-            var dates = sourceFiles
-                .Where(f => f.Date.HasValue)
-                .Select(f => f.Date!.Value)
-                .ToList();
 
             return new ExportPreviewResult
             {
@@ -466,8 +481,9 @@ public sealed partial class AnalysisExportService
         if (!Directory.Exists(_dataRoot))
             return new List<SourceFile>();
 
-        // A trade-only Lean export is a restated projection. Its amendment dependencies
-        // must pass the same usage-rights check and be frozen with the source inputs.
+        // A trade-only Lean export is a restated projection. Include adjacent
+        // receipt partitions and amendment dependencies in the same frozen
+        // inputs and usage-rights check. Filter each trade by execution day.
         var includeAmendments = (request.CustomProfile ?? GetProfile(request.ProfileId))?.Format == ExportFormat.Lean &&
             (request.EventTypes is not { Length: > 0 } || request.EventTypes.Contains("Trade", StringComparer.OrdinalIgnoreCase));
         bool Amendment(SourceFile f) => includeAmendments && string.Equals(f.EventType, "TradeAmendment", StringComparison.OrdinalIgnoreCase);
@@ -480,7 +496,8 @@ public sealed partial class AnalysisExportService
             .Select(f => f!)
             .Where(f => request.Symbols is not { Length: > 0 } ||
                         request.Symbols.Contains(f.Symbol, StringComparer.OrdinalIgnoreCase))
-            .Where(f => _validator.OverlapsPartition(request, f.Date, Amendment(f) ? 1 : 0))
+            .Where(f => _validator.OverlapsPartition(request, f.Date, Amendment(f) ||
+                includeAmendments && string.Equals(f.EventType, "Trade", StringComparison.OrdinalIgnoreCase) ? 1 : 0))
             .Where(f => Amendment(f) || request.EventTypes is not { Length: > 0 } ||
                         request.EventTypes.Contains(requireEvent ? CanonicalEvent(f.EventType) : f.EventType,
                             StringComparer.OrdinalIgnoreCase))

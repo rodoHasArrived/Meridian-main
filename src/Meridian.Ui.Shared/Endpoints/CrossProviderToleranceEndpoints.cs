@@ -224,6 +224,10 @@ public static class CrossProviderToleranceEndpoints
                                               (kind.EndsWith("MissingEvidence", StringComparison.Ordinal) ||
                                                kind.EndsWith("MissingSession", StringComparison.Ordinal));
 
+        static decimal? Percent(decimal? ratio) => ratio is >= 0m and <= decimal.MaxValue / 100m
+            ? ratio * 100m
+            : null;
+
         var flagged = new List<CrossProviderTolerancePreviewDay>();
         var informational = 0;
         foreach (var day in result.Discrepancies.Where(d => IsDrift(d.Kind)).GroupBy(d => d.SessionDate).OrderBy(g => g.Key))
@@ -231,6 +235,10 @@ public static class CrossProviderToleranceEndpoints
             var drift = day.First();
             var priceFlagged = drift.Kind is "ClosePriceDrift" or "PriceAndVolumeDrift";
             var volumeFlagged = drift.Kind is "VolumeDrift" or "PriceAndVolumeDrift";
+            // A fractional baseline can yield a ratio greater than decimal.MaxValue,
+            // even when the request used that tolerance to turn off volume alerts.
+            if (!priceFlagged && tolerances.VolumeMode == CrossProviderVolumeMode.Off)
+                continue;
             if (!priceFlagged && tolerances.VolumeMode == CrossProviderVolumeMode.Informational)
             {
                 informational++;
@@ -241,9 +249,9 @@ public static class CrossProviderToleranceEndpoints
                 day.Key,
                 drift.BaselineClose,
                 drift.ComparisonClose,
-                drift.CloseDifferenceRatio is { } close ? close * 100m : null,
-                volumeFlagged && tolerances.VolumeMode == CrossProviderVolumeMode.Alert && drift.VolumeDifferenceRatio is { } volume
-                    ? volume * 100m
+                Percent(drift.CloseDifferenceRatio),
+                volumeFlagged && tolerances.VolumeMode == CrossProviderVolumeMode.Alert
+                    ? Percent(drift.VolumeDifferenceRatio)
                     : null,
                 priceFlagged ? "Price" : "Volume"));
         }

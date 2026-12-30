@@ -76,6 +76,29 @@ public sealed class PostgresPrivateCapitalRecordStoreTests(FundAccountDatabaseFi
     }
 
     [FundAccountDatabaseFact]
+    public async Task PrivateValuation_ConcurrentReplayAndCompetingValueKeepOneRowPerDate()
+    {
+        var scope = new PrivateCapitalScope("private-valuation-" + Guid.NewGuid(), "company");
+        var asset = Guid.NewGuid();
+        var documents = new Documents();
+        PrivateAssetValuationService Open() => new(new PostgresPrivateCapitalRecordStore(fixture.Options), documents);
+        var request = new RecordPrivateAssetValuationRequest(Guid.NewGuid(), "2026-09-30", "USD", "10000000000000.000001",
+            "Independent appraisal", "appraisal.txt", Convert.ToBase64String("Synthetic appraisal"u8));
+
+        var saved = await Task.WhenAll(Open().RecordAsync(scope, asset, "owner", request), Open().RecordAsync(scope, asset, "owner", request));
+        Assert.Equal(saved[0], saved[1]);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Open().RecordAsync(scope, asset, "owner", request with { ValuationId = Guid.NewGuid() }));
+        var corrected = await Open().RecordAsync(scope, asset, "owner",
+            request with { ValuationId = Guid.NewGuid(), Value = "5", Note = "Typo", SupersedesValuationId = request.ValuationId });
+
+        var standing = (await Open().ReadAsync(scope, [asset]))[asset];
+        Assert.Equal(corrected.ValuationId, standing.Current!.ValuationId);
+        Assert.Equal("10000000000000.000001", standing.History.Single(row => row.ValuationId == request.ValuationId).Value);
+        Assert.Equal(2, standing.History.Count);
+        Assert.Empty((await Open().ReadAsync(scope with { CompanyId = "other-company" }, [asset]))[asset].History);
+    }
+
+    [FundAccountDatabaseFact]
     public async Task FailedSqlBatchRollsBackEveryRow_AndMissingScopeIsRefused()
     {
         var scope = new PrivateCapitalScope("private-capital-" + Guid.NewGuid(), "company");
@@ -85,6 +108,21 @@ public sealed class PostgresPrivateCapitalRecordStoreTests(FundAccountDatabaseFi
             [new("test", id, "{}"), new("test", id, "{}")]));
         Assert.Empty(await store.ReadAsync(scope));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.ReadAsync(new("", "")));
+    }
+
+    private sealed class Documents : IPrivateAssetValuationDocuments
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _kept = new();
+
+        public Task<PrivateCapitalEvidence> RetainAsync(PrivateCapitalScope scope, Guid privateAssetId, Guid valuationId,
+            string fileName, string contentType, byte[] content, string actor, CancellationToken ct)
+        {
+            _kept[valuationId.ToString()] = content;
+            return Task.FromResult(new PrivateCapitalEvidence("vault", valuationId.ToString(), Meridian.Contracts.Integrity.Sha256Digest.Compute(content)));
+        }
+
+        public Task<byte[]?> OpenAsync(PrivateCapitalScope scope, PrivateCapitalEvidence document, CancellationToken ct)
+            => Task.FromResult(_kept.GetValueOrDefault(document.DocumentId));
     }
 
     private sealed class Authority : IPrivateCapitalRecordAuthority

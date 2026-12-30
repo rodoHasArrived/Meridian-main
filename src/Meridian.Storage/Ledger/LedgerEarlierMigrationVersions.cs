@@ -70,5 +70,56 @@ internal static class LedgerEarlierMigrationVersions
                 "291bf3f92a4fea3dcfe422596ea3d79a476f148ad92b91a501747be58ab1cac1"),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    /// <summary>Only these shipped targets may replace historical content, with LF or CRLF.</summary>
+    internal static IReadOnlyDictionary<string, IReadOnlySet<string>> Targets { get; } =
+        new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            ["V_ledger_010__accounting_configuration.sql"] = Set(
+                "68f187cc913628f8d1563fc48138893362f3cb1ee889a9238b2174bf7f9c4318",
+                "0f58b2491f0be66586a41f0057978e5b572d9b20a0277d2dcb458c6afc808982"),
+            ["V_ledger_019__fund_profile_tenancy.sql"] = Set(
+                "42526fe8fdf51c76b6ef38faa86d12c0c82327e0384377db3c84550dcbece925",
+                "6f3d74ae0678d6e99bac6fd94ce660d8e4cf72e139248aa0a5a5f0a4b67fb91d"),
+            ["V_ledger_020__fund_scope_tenant_columns.sql"] = Set(
+                "86ebafeaecbc2b7f3543068958db27f3c12c6565ebdefa02ac0db5c5ea7a9ece",
+                "5b1062ae640fabdc2cc0e33bfa0a89a5a4fa2de159e58070eeba573292a95d3b"),
+            ["V_ledger_021__operations_continuity_tenant_column.sql"] = Set(
+                "22e8142bc9c1344507b940304edb1abb7aea7ad2069e7a795c0958e231cf8f2d",
+                "76de95c28c6a75df13825adbdd1e74bbd880e2f746a4c13b0ce5b0cc94e23e0f"),
+            ["V_ledger_028__wash_sale_activation.sql"] = Set(
+                "e61c5802322fe591aa8892d5a3ac476a11f03f90fad42e5ed75eb5d56dd030ff",
+                "a7448a43ec733459eae9d7f8e97b19a1afc1f7d34ea8c95a61810821bc5daa1c"),
+            ["V_ledger_029__journal_leg_currency_backfill.sql"] = Set(
+                "15d77e46ad9cbce7728ed988170c9d70a2c5491b53c937b145171b983d39b1f8",
+                "223dc0703763557ef7c74c7ffae420e8bc7c7e2f6237bbae57d55167e71faee5"),
+            ["V_ledger_032__accounting_audit_chain.sql"] = Set(
+                "7a0163183148291a1e056d35c0c47eb755e9e78f09e1527c4a3ee463dd36e881",
+                "020159bf9e193e833213774d7c9429b1960c5e55437cee51ce872c7aef437e2f"),
+            ["V_ledger_033__tax_lot_face_terms.sql"] = Set(
+                "17fb537af0419bf8794fd3b2aa5aafbfd2329ba3836d1a71ab132b04ed1bf36a",
+                "00fe15dc7aeb831d833cd94152084d02eb9482a2b4fd0aa06ee3321e84c516b6"),
+            ["V_ledger_035__open_lot_backfill.sql"] = Set(
+                "c93bed68afbf0f861cbe570568348b6f9df3ec2c7fbdca8ddd6a95d43c0bb5a6",
+                "c7b126feb1c58ed06696c5fcf23cb1d6748c8ac551c4281611dcb20f38eb9b4e"),
+            ["V_ledger_036__ledger_event_audit_chain.sql"] = Set(
+                "c085d7e99a17c3d2c12d1e5e6dd937aca7b1fa7d5bd9cd1d471fd1af539178f9",
+                "00c0c99ff6ccd7f6c77a0e08307189860bc2af78123d302f541ba6a028deabf5"),
+            ["V_ledger_043__amortization_reversal_basis_restoration.sql"] = Set(
+                "4f5a50c25dfe6fa1e323936f86d05fe2d990fd98f74881c28f384fa441394869",
+                "cb37c1198269ba57be04aaf7f0e011115fc0b0ccae5dc20e49ea5eaa9ab5c40a"),
+            ["V_ledger_053__atomic_lot_factor_paydown.sql"] = Set(
+                "b9c89bdcb138c7de59d9b2e89e2f504a1be8d5102a31378796bbce7b59e8c32a",
+                "90047220d8149c97b8b710ec1062f1420abd45f07e65ea9d225cf7b1786349d5"),
+            ["V_ledger_054__private_capital_authority.sql"] = Set(
+                "ffd9c31c13791ac9f7e2c36f3b9f81d1c80cbc5ec81a13571a9eb2e9d310ee5b",
+                "0e439e864ee6565cff0bd42ee448c58848518b95eaf49b069456fca184280f73"),
+            ["V_ledger_067__period_balance_checkpoints.sql"] = Set(
+                "90849042c6bf0b6f2ee2a1adbe8aff5951cc7faa41485a4ee9804a449b63b47f",
+                "f2fd5cc585ac8abdc2c397bd1fa4a9ecb4f6de99ad9f1a9a51e1a0e1f859a955"),
+            ["V_ledger_094__intercompany_settlement_instructions.sql"] = Set(
+                "fc80004c0e4303e07d143b57fda987ca26d841903303c83211fddfe55cf82221",
+                "ae730189c3ed957984bcfa4c7fe5c5f8435c51ec46c9faa0b1f723180dee8fd4"),
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
     private static IReadOnlySet<string> Set(params string[] checksums) => checksums.ToFrozenSet(StringComparer.Ordinal);
 }

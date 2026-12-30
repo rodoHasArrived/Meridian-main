@@ -39,7 +39,7 @@ public sealed partial class PostgresFundAccountStore
             AddColumn(cmd, "market_value", NpgsqlDbType.Numeric, chunk, static line => line.MarketValue);
             AddColumn(cmd, "market_value_currency", NpgsqlDbType.Text, chunk, static line => line.Currency);
             AddColumn(cmd, "cost_basis", NpgsqlDbType.Numeric, chunk, static line => line.CostBasis);
-            AddColumn(cmd, "accrued", NpgsqlDbType.Numeric, chunk, static line => line.Bond?.AccruedInterest);
+            AddColumn(cmd, "accrued", NpgsqlDbType.Numeric, chunk, static line => line.Bond?.AccruedInterest ?? line.AccruedInterest);
             AddColumn(cmd, "raw_payload", NpgsqlDbType.Text, chunk, static line => JsonSerializer.Serialize(new
             {
                 securityName = line.SecurityName,

@@ -1,0 +1,597 @@
+{
+  "source": {
+    "baseline": {
+      "path": "/tmp/reconciliation-measurement/ReconciliationRunService.baseline.cs",
+      "git_blob": "b848f0e646b167940989ea5a269c560da554afe3",
+      "commit": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0"
+    },
+    "candidate": {
+      "path": "/tmp/meridian-runtime-performance/src/Meridian.Strategies/Services/ReconciliationRunService.cs",
+      "git_blob": "10e8e049ca664eb0443e4d1349d3f12217feda4b"
+    },
+    "dependency_checkout": "/workspace/scratch/54eff96653a6/Meridian-main",
+    "dependency_checkout_head": "5566e75490f4dc4883ce3aa98c6c016d96e8e476",
+    "qualification": "The target service is compiled from exact source. Supporting domain assemblies are reused; this is not a full solution rebuild."
+  },
+  "test_checksum": {
+    "source": "/tmp/meridian-runtime-performance/tests/Meridian.Tests/Strategies/ReconciliationSecurityPopulationTests.cs",
+    "sha256": "e4497d11a6087488253f8cd66939d03356f283ee42ec26576efd5c3dae02cc9a",
+    "portable_pdb": "/tmp/reconciliation-tests/bin/Focused/Release/net10.0/Meridian.Tests.pdb",
+    "sha256_present_in_pdb": true,
+    "blob_offset": 34697
+  },
+  "target_checksum": {
+    "source": "/tmp/meridian-runtime-performance/src/Meridian.Strategies/Services/ReconciliationRunService.cs",
+    "sha256": "aa3ac2d3e3e9dd9dc777623383b972a34861c49f36397c038977ccc9a896e1cf",
+    "git_blob": "10e8e049ca664eb0443e4d1349d3f12217feda4b",
+    "portable_pdb": "/tmp/reconciliation-tests/bin/Focused/Release/net10.0/Meridian.Tests.pdb",
+    "sha256_present_in_pdb": true
+  },
+  "selected_cached_assembly_inputs": [
+    {
+      "name": "Meridian.Application",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Application/bin/Release/net10.0/Meridian.Application.dll",
+      "provenance": "existing supporting assembly",
+      "sha256": "780082b4936fc5a4324718b42111c83aea2467e2bfbedd4ba01b338645fbe3fe",
+      "bytes": 11100672
+    },
+    {
+      "name": "Meridian.Backtesting",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Backtesting/bin/Release/net10.0/Meridian.Backtesting.dll",
+      "provenance": "existing supporting assembly",
+      "sha256": "f8b5609b92066d10ca039112130a10fe133ad3fd8c582aa11b15fd19fce44d85",
+      "bytes": 5083648
+    },
+    {
+      "name": "Meridian.Backtesting.Sdk",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Backtesting.Sdk.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "4793b1a56afc5b7285922006f8ea77f8f783120ec3eba40b15f5eec2c30ae231",
+      "bytes": 1078784
+    },
+    {
+      "name": "Meridian.Contracts",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Contracts.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+      "bytes": 19765760
+    },
+    {
+      "name": "Meridian.Contracts.Workflows",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Contracts.Workflows.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "2cb1aba6402ac00a004c981075e679e0fb7eb9dd142186ae0abe5cd24e91b9ca",
+      "bytes": 10134016
+    },
+    {
+      "name": "Meridian.Core",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Core.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "966839b44729dc8585d49f9630eee89edff9cb27e8e481aa4b953c5b3ba1d8fd",
+      "bytes": 3966464
+    },
+    {
+      "name": "Meridian.Domain",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Domain.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "188f4722e147ea2b539c810466e50baa0fefee956ab070218d7ed7cf8a9daf3a",
+      "bytes": 278528
+    },
+    {
+      "name": "Meridian.Execution",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Execution.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "3a53ec927cf5f1cece6aba1e8a6a9b56ceeb7b3348b8f7d2ee7b6925066825e6",
+      "bytes": 4418560
+    },
+    {
+      "name": "Meridian.Execution.Sdk",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Execution.Sdk.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "b4cd0c2eb5a290a6dba47c3a5242ffb8b9268edaa55aaf4eda5d5f29da63ae92",
+      "bytes": 340992
+    },
+    {
+      "name": "Meridian.FSharp",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.FSharp.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "fab6c2829e1b4cf4c47bb5f4631a5c0ad10620a6f0a3125a376e4394ce35cefe",
+      "bytes": 2023936
+    },
+    {
+      "name": "Meridian.FSharp.Ledger",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.FSharp.Ledger.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "e5d1c01ac1dda66d6ba79c3aff1091d31aa58162f802ace8d89b3e57bcc74ddb",
+      "bytes": 542208
+    },
+    {
+      "name": "Meridian.FSharp.Pricing",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.FSharp.Pricing.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "3dc091f8cac0cff89d1587abe4d9b4090299205ad38c7257fc97a3f27615e08c",
+      "bytes": 66560
+    },
+    {
+      "name": "Meridian.FSharp.Trading",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.FSharp.Trading.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "5f644c9b18df29e590b1ec800f5dfc806ce55182064c78572db0716eae0100d8",
+      "bytes": 186880
+    },
+    {
+      "name": "Meridian.FinancialOperations",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.FinancialOperations/bin/Release/net10.0/Meridian.FinancialOperations.dll",
+      "provenance": "existing supporting assembly",
+      "sha256": "23821d1b7d6f8941ac31adb4c24d6ea3c058f8fc6ce5253adb84448f5d80b85c",
+      "bytes": 8580096
+    },
+    {
+      "name": "Meridian.Identity",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Identity.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "f7f5c25421ef24cd072a883894738a633752a4266e29bbcd6b3febaac5e4b690",
+      "bytes": 266752
+    },
+    {
+      "name": "Meridian.Instruments",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Instruments.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "c026c02981cdfd79f3d97d4685a733966e7a960dc42d7ca5373e61335147aed8",
+      "bytes": 1677824
+    },
+    {
+      "name": "Meridian.Ledger",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Ledger.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "4d7381624ca45e90927a796355e9ea0a34564f80eea8d679241215eb71e26a6d",
+      "bytes": 1661952
+    },
+    {
+      "name": "Meridian.Optimization",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Optimization.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "29a3049663fa45e901f71f54dc9405fe5a3be52f5877488c409bf0b3dc613cd6",
+      "bytes": 289280
+    },
+    {
+      "name": "Meridian.ProviderSdk",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.ProviderSdk.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "df1809fec0c5bf49fc12736fcc3f0ce23d65b6b2b89ec58f4cfb4e8b74cf9066",
+      "bytes": 863232
+    },
+    {
+      "name": "Meridian.Reporting",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Reporting.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "3785d7e76e6e9b80f35b44605bde359806abae1e00dabe2bbfe9cb42412e910e",
+      "bytes": 2081280
+    },
+    {
+      "name": "Meridian.Risk",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Risk.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "27bb4bf06e7b82801ec7d6a56b8e184177cca5c5df1d5d05d69cab20141a0c4c",
+      "bytes": 216064
+    },
+    {
+      "name": "Meridian.Storage",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Storage.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "ec1a32b776506cb8361bc46539c3039532658a713e445d4e270e35761ddb4363",
+      "bytes": 4451840
+    },
+    {
+      "name": "Meridian.Storage.Accounting",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Storage.Accounting.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "f713793f4be76593febf59b245c2f0fd1497586b622916ab472ecdc6e6f98e9c",
+      "bytes": 10056704
+    },
+    {
+      "name": "Meridian.Strategies",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Strategies/bin/Release/net10.0/Meridian.Strategies.dll",
+      "provenance": "consistent cached Strategies dependencies",
+      "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+      "bytes": 4497408
+    },
+    {
+      "name": "Meridian.Ui.Shared",
+      "path": "/workspace/scratch/54eff96653a6/Meridian-main/src/Meridian.Ui.Shared/bin/Release/net10.0/Meridian.Ui.Shared.dll",
+      "provenance": "existing supporting assembly",
+      "sha256": "4c30414d7b918b69b1fab2c55b5db0ad791ef1177e46f2f52edab2ad2a5ace9f",
+      "bytes": 31738368
+    }
+  ],
+  "effective_focused_meridian_runtime_assemblies": [
+    {
+      "assembly": "Meridian.Application.dll",
+      "bytes": 11100672,
+      "sha256": "780082b4936fc5a4324718b42111c83aea2467e2bfbedd4ba01b338645fbe3fe",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Audit.dll",
+      "bytes": 107520,
+      "sha256": "18f9ae172ca4354e5fad5bcace082a022eb7e890dc0bf67c8935e3322afe4731",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Backtesting.Sdk.dll",
+      "bytes": 1078784,
+      "sha256": "4793b1a56afc5b7285922006f8ea77f8f783120ec3eba40b15f5eec2c30ae231",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Backtesting.dll",
+      "bytes": 5083648,
+      "sha256": "f8b5609b92066d10ca039112130a10fe133ad3fd8c582aa11b15fd19fce44d85",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Contracts.Workflows.dll",
+      "bytes": 10134016,
+      "sha256": "2cb1aba6402ac00a004c981075e679e0fb7eb9dd142186ae0abe5cd24e91b9ca",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Contracts.dll",
+      "bytes": 19765760,
+      "sha256": "a76c038f201287adbd65c8900db46a9b2b271369d457470380802cde7d0d5ef1",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Core.dll",
+      "bytes": 3966464,
+      "sha256": "966839b44729dc8585d49f9630eee89edff9cb27e8e481aa4b953c5b3ba1d8fd",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.DataIntegration.dll",
+      "bytes": 2118656,
+      "sha256": "9b4515aa95c81ffdcb542ab7464a6f1940b0d61be245ed841b70f25b1d839339",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Documents.dll",
+      "bytes": 89088,
+      "sha256": "5dfa018999fbb411f68fa18878eeb83097c40f6573f835a72fa54703196e8138",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Domain.dll",
+      "bytes": 278528,
+      "sha256": "188f4722e147ea2b539c810466e50baa0fefee956ab070218d7ed7cf8a9daf3a",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Entities.dll",
+      "bytes": 36352,
+      "sha256": "62dfdb30add09c8bb262437ca81b5e99264851ea564b60806362c9e64d6aa4b5",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Execution.Sdk.dll",
+      "bytes": 340992,
+      "sha256": "b4cd0c2eb5a290a6dba47c3a5242ffb8b9268edaa55aaf4eda5d5f29da63ae92",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Execution.dll",
+      "bytes": 4418560,
+      "sha256": "3a53ec927cf5f1cece6aba1e8a6a9b56ceeb7b3348b8f7d2ee7b6925066825e6",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.FSharp.DirectLending.Aggregates.dll",
+      "bytes": 82944,
+      "sha256": "7e705cf560c4f7b863a9fba1f7b838cebc517fb04576029109e5c45990ea86d0",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.FSharp.Ledger.dll",
+      "bytes": 542208,
+      "sha256": "e5d1c01ac1dda66d6ba79c3aff1091d31aa58162f802ace8d89b3e57bcc74ddb",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.FSharp.Pricing.dll",
+      "bytes": 66560,
+      "sha256": "3dc091f8cac0cff89d1587abe4d9b4090299205ad38c7257fc97a3f27615e08c",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.FSharp.Trading.dll",
+      "bytes": 186880,
+      "sha256": "5f644c9b18df29e590b1ec800f5dfc806ce55182064c78572db0716eae0100d8",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.FSharp.dll",
+      "bytes": 2023936,
+      "sha256": "fab6c2829e1b4cf4c47bb5f4631a5c0ad10620a6f0a3125a376e4394ce35cefe",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.FinancialOperations.dll",
+      "bytes": 8580096,
+      "sha256": "23821d1b7d6f8941ac31adb4c24d6ea3c058f8fc6ce5253adb84448f5d80b85c",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Identity.dll",
+      "bytes": 266752,
+      "sha256": "f7f5c25421ef24cd072a883894738a633752a4266e29bbcd6b3febaac5e4b690",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Infrastructure.dll",
+      "bytes": 4167680,
+      "sha256": "cc0fbd07ceca5fec874a93b6b82687d7b0427566eb1c7d0b30079e87c9ca757b",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Instruments.dll",
+      "bytes": 1677824,
+      "sha256": "c026c02981cdfd79f3d97d4685a733966e7a960dc42d7ca5373e61335147aed8",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Ledger.dll",
+      "bytes": 1661952,
+      "sha256": "4d7381624ca45e90927a796355e9ea0a34564f80eea8d679241215eb71e26a6d",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Optimization.dll",
+      "bytes": 289280,
+      "sha256": "29a3049663fa45e901f71f54dc9405fe5a3be52f5877488c409bf0b3dc613cd6",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Platform.dll",
+      "bytes": 475648,
+      "sha256": "be87f00d7ecf9377105e499fd1f6c214dd5f7dbcf33aa259d48f658cdefa3115",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.PortfolioRecords.dll",
+      "bytes": 211456,
+      "sha256": "7defe675c8505866c850f84d6592dae074d5383601976104d543b7c5b3a80dba",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.ProcessIsolation.dll",
+      "bytes": 28160,
+      "sha256": "aff578acaa58957d4efe5bed252b3c644754aed914e3679ed7233b11a3a3905b",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.ProviderSdk.dll",
+      "bytes": 863232,
+      "sha256": "df1809fec0c5bf49fc12736fcc3f0ce23d65b6b2b89ec58f4cfb4e8b74cf9066",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.QuantScript.dll",
+      "bytes": 1366016,
+      "sha256": "d8e1378c68a679610f4255731ba39370f117b843e07429e9ec7743dd3e2b32ee",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.ReferenceData.dll",
+      "bytes": 52736,
+      "sha256": "cfed52357cbc687a7107ad355ea9ad15a2c6f635761a24d869df4f4a5e940517",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Reporting.ReadModels.dll",
+      "bytes": 251392,
+      "sha256": "b2786c5fd8fa572fbe6907edcb017a0160dd2d520f6d595d2b876649060182e0",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Reporting.dll",
+      "bytes": 2081280,
+      "sha256": "3785d7e76e6e9b80f35b44605bde359806abae1e00dabe2bbfe9cb42412e910e",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Risk.dll",
+      "bytes": 216064,
+      "sha256": "27bb4bf06e7b82801ec7d6a56b8e184177cca5c5df1d5d05d69cab20141a0c4c",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Storage.Accounting.dll",
+      "bytes": 10056704,
+      "sha256": "f713793f4be76593febf59b245c2f0fd1497586b622916ab472ecdc6e6f98e9c",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Storage.dll",
+      "bytes": 4451840,
+      "sha256": "ec1a32b776506cb8361bc46539c3039532658a713e445d4e270e35761ddb4363",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Strategies.dll",
+      "bytes": 4497408,
+      "sha256": "49ff5f6904c5111677ea633fa3f98350f1e32a3dffd0126db38ac0bcc632e3a9",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Tests.dll",
+      "bytes": 547328,
+      "sha256": "7b474f7f6195cff62efea6f0bdfdd50005d4324f29b10703756c3783bd1427fb",
+      "role": "compiled candidate and linked tests"
+    },
+    {
+      "assembly": "Meridian.Ui.Shared.dll",
+      "bytes": 31738368,
+      "sha256": "4c30414d7b918b69b1fab2c55b5db0ad791ef1177e46f2f52edab2ad2a5ace9f",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Workflow.dll",
+      "bytes": 117760,
+      "sha256": "eedd55558243b2a9bd1944a1e25d5135e11bba4f82e09a8511ef4704f525a54d",
+      "role": "supporting cached runtime assembly"
+    },
+    {
+      "assembly": "Meridian.Workstation.Abstractions.dll",
+      "bytes": 1193984,
+      "sha256": "07e63d900b33dbef0e5eb33fa550fa266c2b6bc81474c181c2517d723d91f1bf",
+      "role": "supporting cached runtime assembly"
+    }
+  ],
+  "package_versions": {
+    "Focused": [
+      "Castle.Core/5.1.1",
+      "FluentAssertions/8.12.1",
+      "FSharp.Core/11.0.102",
+      "Microsoft.CodeCoverage/18.13.0",
+      "Microsoft.NET.Test.Sdk/18.13.0",
+      "Microsoft.TestPlatform.ObjectModel/18.13.0",
+      "Microsoft.TestPlatform.TestHost/18.13.0",
+      "Npgsql/10.0.4",
+      "NSubstitute/5.3.0",
+      "prometheus-net/8.2.1",
+      "Serilog/4.4.2",
+      "System.Diagnostics.DiagnosticSource/11.0.0",
+      "xunit/2.9.3",
+      "xunit.abstractions/2.0.3",
+      "xunit.analyzers/1.18.0",
+      "xunit.assert/2.9.3",
+      "xunit.core/2.9.3",
+      "xunit.extensibility.core/2.9.3",
+      "xunit.extensibility.execution/2.9.3",
+      "xunit.runner.visualstudio/3.1.5"
+    ],
+    "CouponPostgres": [
+      "BouncyCastle.Cryptography/2.7.0",
+      "Castle.Core/5.1.1",
+      "Docker.DotNet.Enhanced/4.3.3",
+      "Docker.DotNet.Enhanced.Handler.Abstractions/4.3.3",
+      "Docker.DotNet.Enhanced.LegacyHttp/4.3.3",
+      "Docker.DotNet.Enhanced.NativeHttp/4.3.3",
+      "Docker.DotNet.Enhanced.NPipe/4.3.3",
+      "Docker.DotNet.Enhanced.Unix/4.3.3",
+      "Docker.DotNet.Enhanced.X509/4.3.3",
+      "FluentAssertions/8.12.1",
+      "FSharp.Core/11.0.102",
+      "Microsoft.CodeCoverage/18.13.0",
+      "Microsoft.NET.Test.Sdk/18.13.0",
+      "Microsoft.TestPlatform.ObjectModel/18.13.0",
+      "Microsoft.TestPlatform.TestHost/18.13.0",
+      "Npgsql/10.0.4",
+      "NSubstitute/5.3.0",
+      "prometheus-net/8.2.1",
+      "Serilog/4.4.2",
+      "SharpZipLib/1.4.2",
+      "SSH.NET/2026.0.0",
+      "System.Diagnostics.DiagnosticSource/11.0.0",
+      "Testcontainers/4.17.0",
+      "Testcontainers.PostgreSql/4.17.0",
+      "xunit/2.9.3",
+      "xunit.abstractions/2.0.3",
+      "xunit.analyzers/1.18.0",
+      "xunit.assert/2.9.3",
+      "xunit.core/2.9.3",
+      "xunit.extensibility.core/2.9.3",
+      "xunit.extensibility.execution/2.9.3",
+      "xunit.runner.visualstudio/3.1.5"
+    ]
+  },
+  "official_downloads": [
+    {
+      "file": "bouncycastle.cryptography.2.7.0.nupkg",
+      "bytes": 8730569,
+      "sha256": "f091ffccab4d03993e660bace277659a79dee0972f54d7f1f4bd46d680966241",
+      "source": "https://api.nuget.org/v3-flatcontainer/bouncycastle.cryptography/2.7.0/bouncycastle.cryptography.2.7.0.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "docker.dotnet.enhanced.handler.abstractions.4.3.3.nupkg",
+      "bytes": 111823,
+      "sha256": "286762872aebf5168e46dbd07eda68406c0ef18349d48406e714cfdc386eaa56",
+      "source": "https://api.nuget.org/v3-flatcontainer/docker.dotnet.enhanced.handler.abstractions/4.3.3/docker.dotnet.enhanced.handler.abstractions.4.3.3.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "docker.dotnet.enhanced.legacyhttp.4.3.3.nupkg",
+      "bytes": 259855,
+      "sha256": "d355a635a667a842c13623e4994cb2af5ab4591e87e0c2e9d3785507c25778a5",
+      "source": "https://api.nuget.org/v3-flatcontainer/docker.dotnet.enhanced.legacyhttp/4.3.3/docker.dotnet.enhanced.legacyhttp.4.3.3.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "docker.dotnet.enhanced.nativehttp.4.3.3.nupkg",
+      "bytes": 105200,
+      "sha256": "685dbce2de92c58ba4255ea766fd5c7fcc4df0c537749c2ca848a132ab86b296",
+      "source": "https://api.nuget.org/v3-flatcontainer/docker.dotnet.enhanced.nativehttp/4.3.3/docker.dotnet.enhanced.nativehttp.4.3.3.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "docker.dotnet.enhanced.unix.4.3.3.nupkg",
+      "bytes": 270834,
+      "sha256": "b5ea67b9ee1169c9e91844348e0422d9165d4c25cb4eca4e7a3ca4bfb1829462",
+      "source": "https://api.nuget.org/v3-flatcontainer/docker.dotnet.enhanced.unix/4.3.3/docker.dotnet.enhanced.unix.4.3.3.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "microsoft.extensions.dependencyinjection.abstractions.8.0.2.nupkg",
+      "bytes": 278862,
+      "sha256": "51f2df1100245f10da54f0bb7e813f277155117777d4fbbab902214e27372606",
+      "source": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection.abstractions/8.0.2/microsoft.extensions.dependencyinjection.abstractions.8.0.2.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "microsoft.extensions.logging.abstractions.8.0.3.nupkg",
+      "bytes": 802188,
+      "sha256": "e4c498d5a13051b4577a148f1d8c3470167215c507e2392069b75dc61322bb74",
+      "source": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.abstractions/8.0.3/microsoft.extensions.logging.abstractions.8.0.3.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "ssh.net.2026.0.0.nupkg",
+      "bytes": 1604179,
+      "sha256": "b2515de616821198f5cf5530f5ea198912730bbe3504ef4c6aee00a661fecac2",
+      "source": "https://api.nuget.org/v3-flatcontainer/ssh.net/2026.0.0/ssh.net.2026.0.0.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "testcontainers.4.17.0.nupkg",
+      "bytes": 1537560,
+      "sha256": "004cd9318bb285845475ec0d826cf9339c48fc6269d23689d2c6812c9df75698",
+      "source": "https://api.nuget.org/v3-flatcontainer/testcontainers/4.17.0/testcontainers.4.17.0.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    },
+    {
+      "file": "testcontainers.postgresql.4.17.0.nupkg",
+      "bytes": 201559,
+      "sha256": "f15d13917ffbc74955c3964787c82b46b7290f204e05f5dc4b6516eae872ad65",
+      "source": "https://api.nuget.org/v3-flatcontainer/testcontainers.postgresql/4.17.0/testcontainers.postgresql.4.17.0.nupkg",
+      "tls_verification": "curl --cacert $SSL_CERT_FILE"
+    }
+  ],
+  "postgres": {
+    "status": "executed",
+    "postgres_version": "17.12",
+    "actual_command": "bash resume-coupon-postgres.sh",
+    "environment_overrides": {
+      "DOTNET_GCHeapHardLimit": "0x10000000"
+    },
+    "configuration_retry": "PostgreSQL optional Unix-domain sockets were disabled after sandbox refusal; TCP 127.0.0.1:65438 remained the planned test endpoint. Actual repository tests and fixtures were unchanged.",
+    "cleanup": {
+      "server_stopped_log": "logs/pg-stop.log",
+      "postmaster_pid_absent_before_removal": true,
+      "data_directory_removed": true,
+      "synthetic_files_removed": 2439,
+      "synthetic_bytes_removed": 76351721,
+      "prior_pg_local_data_accessed": false
+    }
+  },
+  "qualification": "Selected cached input hashes and effective runtime output hashes are retained separately. The copied supporting assemblies were not rebuilt at the reviewed commit. Their checkout HEAD is informational, not an asserted assembly build commit."
+}

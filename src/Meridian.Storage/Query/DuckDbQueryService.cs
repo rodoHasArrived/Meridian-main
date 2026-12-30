@@ -256,7 +256,8 @@ public sealed partial class DuckDbQueryService(
             && type is MarketEventType.OrderFlow or MarketEventType.HistoricalAuction
                 or MarketEventType.OptionGreeks or MarketEventType.OptionChain or MarketEventType.OpenInterest
                 or MarketEventType.OrderAdd or MarketEventType.OrderModify or MarketEventType.OrderCancel
-                or MarketEventType.OrderExecute or MarketEventType.OrderReplace or MarketEventType.TradeAmendment);
+                or MarketEventType.OrderExecute or MarketEventType.OrderReplace or MarketEventType.TradeAmendment
+                or MarketEventType.EquityPriceReport);
 
     private static bool IsMarketFormat(IndexedFileEntry entry, string path) =>
         (string.Equals(entry.Format, "jsonl", StringComparison.OrdinalIgnoreCase)

@@ -265,7 +265,7 @@ public sealed partial class PostgresLedgerJournalStore
             before.OpenQuantity, projection.TransactionCostBasis, projection.FunctionalCostBasis, command.Amortization);
         if (command.Amortization!.Reversal is { } reversal)
         {
-            var original = await LoadTaxLotMutationsAsync(connection, transaction, reversal.MutationBatchId, ct).ConfigureAwait(false);
+            var original = await _lotReader.LoadMutationsAsync(connection, transaction, new LedgerMutationBatchId(reversal.MutationBatchId), ct).ConfigureAwait(false);
             adjustment = original.Single().LotBefore!.BasisAdjustment;
         }
         await using var update = connection.CreateCommand();

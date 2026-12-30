@@ -1,5 +1,5 @@
 {
-  "description": "Recorded-style Polygon stock feed session for SPY (SPDR S&P 500 ETF) on Cboe EDGX (code 8). Covers ETF trading patterns including higher-volume aggregates, EDGX exchange code, multi-condition trades (Unknown aggressor), and cross-symbol filtering for a non-subscribed symbol (AAPL) that must be dropped.",
+  "description": "Recorded-style Polygon stock feed session for SPY (SPDR S&P 500 ETF) on Cboe EDGX (code 8). Covers ETF trading patterns including higher-volume aggregates, EDGX exchange code, multi-condition trades (Unknown aggressor), and cross-symbol filtering for a non-subscribed symbol (AAPL) that must be dropped. An aggregate with a zero open must be rejected.",
   "subscriptions": {
     "trades": [
       "SPY"
@@ -62,7 +62,8 @@
         "endTimeMs": 1742567400000
       }
     ],
-    "expectedIntegrityEvents": 0,
+    "expectedIntegrityEvents": 1,
+    "rejectedSymbols": ["SPY"],
     "statusMarkers": [
       "connected",
       "auth_success",

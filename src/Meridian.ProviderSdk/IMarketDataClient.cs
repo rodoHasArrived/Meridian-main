@@ -5,6 +5,13 @@ using Meridian.Infrastructure.Contracts;
 
 namespace Meridian.Infrastructure;
 
+/// <summary>Check that this client supports the asset and at least one requested channel before changing a running collection.
+/// This cannot establish authentication, entitlement or subscription readiness.</summary>
+public interface ISubscriptionRoute
+{
+    bool CanServeSubscription(SymbolConfig symbol);
+}
+
 /// <summary>Evidence for a single connection generation. An acknowledgment establishes
 /// entitlement to the requested feed only. It cannot repair a historical gap.</summary>
 public sealed record SubscriptionReadiness(bool Connected, bool Authenticated, string Feed,

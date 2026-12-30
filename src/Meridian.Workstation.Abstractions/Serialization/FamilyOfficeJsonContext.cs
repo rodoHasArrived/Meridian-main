@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Meridian.Contracts.PrivateCapital;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Ui.Shared.Contracts;
 
@@ -35,6 +36,8 @@ namespace Meridian.Ui.Shared.Serialization;
 [JsonSerializable(typeof(IReadOnlyList<FamilyAssetSummaryDto>))]
 [JsonSerializable(typeof(PrivateAssetSummaryDto))]
 [JsonSerializable(typeof(IReadOnlyList<PrivateAssetSummaryDto>))]
+[JsonSerializable(typeof(PrivateAssetRegisterDto))]
+[JsonSerializable(typeof(PrivateAssetValuationDto))]
 [JsonSerializable(typeof(CapitalCommitmentDto))]
 [JsonSerializable(typeof(PrivateCapitalLifecycleDocumentDto))]
 [JsonSerializable(typeof(PrivateCapitalSnapshotDto))]

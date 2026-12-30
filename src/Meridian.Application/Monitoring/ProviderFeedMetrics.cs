@@ -1,15 +1,18 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Resilience;
 using Prometheus;
 
 namespace Meridian.Application.Monitoring;
 
-/// <summary>One streaming client's configured provider ID and its current connection diagnostics.</summary>
-internal readonly record struct ProviderFeedReading(string ProviderId, WebSocketConnectionDiagnostics Diagnostics);
+/// <summary>The opaque counter lifetime identifies a client across scrapes and never becomes a metric label.</summary>
+internal readonly record struct ProviderFeedReading(
+    string ProviderId, WebSocketConnectionDiagnostics Diagnostics, object CounterLifetime);
 
 /// <summary>
-/// Per-provider feed series: connection state, silence and unreadable messages. They are read from the clients on the scrape, so they cost nothing per
+/// Per-provider connection state, silence, unreadable messages and rejected observations.
+/// These series are read from the clients on the scrape, so they cost nothing per
 /// event. The only label is the provider, and its number of values is capped.
 /// </summary>
 internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
@@ -47,6 +50,11 @@ internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
         "Received provider messages, or records inside one, that could not be parsed",
         new CounterConfiguration { LabelNames = ProviderLabelNames });
 
+    private readonly Counter _dataQualityRejections = Prometheus.Metrics.WithCustomRegistry(registry).CreateCounter(
+        "mdc_provider_data_quality_rejections_total",
+        "Decoded observations rejected by provider data quality checks",
+        new CounterConfiguration { LabelNames = ProviderLabelNames });
+
     private readonly Counter _oversizedMessages = Prometheus.Metrics.WithCustomRegistry(registry).CreateCounter(
         "mdc_provider_oversized_messages_total",
         "Received provider messages discarded because they exceeded the size limit",
@@ -54,11 +62,13 @@ internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
 
     private readonly ProviderLabels _labels = new(MaxProviderLabels);
     private readonly object _updateLock = new();
-    private readonly Dictionary<string, FeedState> _exported = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _exported = new(StringComparer.Ordinal);
+    private readonly ConditionalWeakTable<object, FeedState> _counters = new();
 
     private sealed class FeedState
     {
         public long ParseFailures;
+        public long DataQualityRejections;
         public long OversizedMessages;
     }
 
@@ -76,10 +86,10 @@ internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
             foreach (var group in feeds.GroupBy(feed => _labels.For(feed.ProviderId), StringComparer.Ordinal))
             {
                 current.Add(group.Key);
-                Export(group.Key, group.Select(static feed => feed.Diagnostics).ToArray(), now);
+                Export(group.Key, group.ToArray(), now);
             }
 
-            foreach (var label in _exported.Keys.Where(label => !current.Contains(label)).ToArray())
+            foreach (var label in _exported.Where(label => !current.Contains(label)).ToArray())
             {
                 _exported.Remove(label);
                 _connectionUp.RemoveLabelled(label);
@@ -101,9 +111,11 @@ internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
             or ProviderConnectionLifecycleState.Reconnecting
             or ProviderConnectionLifecycleState.Failed;
 
-    private void Export(string label, WebSocketConnectionDiagnostics[] connections, DateTimeOffset now)
+    private void Export(string label, ProviderFeedReading[] readings, DateTimeOffset now)
     {
-        // Two clients share a label only when more providers run than the cap; the worst one shows.
+        // Several collectors or providers in the overflow bucket may share a label.
+        _exported.Add(label);
+        var connections = readings.Select(static reading => reading.Diagnostics).ToArray();
         var expected = connections.Where(static c => IsExpected(c.LifecycleState)).ToArray();
         var down = expected.Where(static c => !c.IsConnected).ToArray();
         _connectionExpected.WithLabels(label).Set(expected.Length > 0 ? 1 : 0);
@@ -117,16 +129,24 @@ internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
         else
             _secondsSinceLastMessage.RemoveLabelled(label);
 
-        if (!_exported.TryGetValue(label, out var state))
-            _exported[label] = state = new FeedState();
-        _parseFailures.WithLabels(label).Inc(Advance(ref state.ParseFailures, connections.Sum(static c => c.ParseFailures)));
-        _oversizedMessages.WithLabels(label).Inc(Advance(ref state.OversizedMessages, connections.Sum(static c => c.OversizedMessages)));
+        // Compute each client's delta before combining clients under the provider label. Otherwise
+        // a departing client could hide fresh failures from its replacement or a second collector.
+        foreach (var reading in readings)
+        {
+            var state = _counters.GetValue(reading.CounterLifetime, static _ => new FeedState());
+            var diagnostics = reading.Diagnostics;
+            _parseFailures.WithLabels(label).Inc(Advance(ref state.ParseFailures, diagnostics.ParseFailures));
+            _dataQualityRejections.WithLabels(label).Inc(Advance(ref state.DataQualityRejections, diagnostics.DataQualityRejections));
+            _oversizedMessages.WithLabels(label).Inc(Advance(ref state.OversizedMessages, diagnostics.OversizedMessages));
+        }
     }
 
-    // A client counts from zero, so a total below the last one seen belongs to a new client.
+    // Snapshots can reach the export lock out of order. Within one lifetime the totals only grow.
     private static long Advance(ref long last, long total)
     {
-        var added = total >= last ? total - last : total;
+        if (total <= last)
+            return 0;
+        var added = total - last;
         last = total;
         return added;
     }
