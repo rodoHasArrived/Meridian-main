@@ -1130,6 +1130,21 @@ export TIINGO__TOKEN=your-token
   in the response body) per connection and kind of historical request, in memory. `BaseHistoricalDataProvider` writes it; the
   entitlement report reads it. It changes no retry, failover or health status. A provider that can refuse
   inside a success response overrides `RefusesInResponseBody` and calls `RecordHistoricalAccess` itself.
+  A successful response establishes access to the requested history only. It cannot verify a WebSocket
+  subscription. A valid empty result can establish that the vendor answered. A rejected page cannot.
+- Alpaca separates IEX, SIP, BOATS and OTC history. SIP requests with no explicit end use the provider
+  cutoff. For explicit ends the report distinguishes ranges ending at least 15 minutes before the request
+  from ranges ending later. Meridian uses the final HTTP attempt after quota waits and retries. A range
+  crossing the boundary in flight has its own entry. This describes what was requested. It imposes no
+  waiting period and infers no subscription tier. An older SIP response cannot clear a refusal for a
+  recent range.
+- Polygon separates daily and intraday bars and identifies delayed answers. Both adapters record the
+  receipt time of the final response once the requested pages pass validation. A slow local write cannot
+  turn an earlier answer into recovery from a later refusal. Check each feed's timestamp. If any finding
+  is over 24 hours old or dated in the future, the report marks the capability's evidence as stale.
+- Polygon setup and historical availability check the [ticker overview](https://massive.com/docs/rest/stocks/tickers/ticker-overview)
+  response for AAPL. Alpaca historical availability checks its AAPL bar response. A successful reference
+  lookup or availability check cannot clear a refusal for a historical request.
 - `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
   report, the institution view and connection templates agree.
 - `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside

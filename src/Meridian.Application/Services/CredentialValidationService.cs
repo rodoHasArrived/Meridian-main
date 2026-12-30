@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Core.Config;
 using Meridian.Core.Diagnostics;
 using Meridian.Core.Logging;
+using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Infrastructure.Http;
 using Serilog;
 
@@ -239,57 +240,35 @@ public sealed class CredentialValidationService : IAsyncDisposable
     /// <summary>
     /// Validates Polygon credentials by calling the ticker details endpoint.
     /// </summary>
-    public async Task<ValidationResult> ValidatePolygonAsync(PolygonOptions options, CancellationToken ct = default)
+    public Task<ValidationResult> ValidatePolygonAsync(PolygonOptions options, CancellationToken ct = default)
+        => CheckPolygonReferenceAsync(options.ApiKey, "Polygon", ct);
+
+    private async Task<ValidationResult> CheckPolygonReferenceAsync(string? key, string provider, CancellationToken ct)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        if (string.IsNullOrWhiteSpace(key))
+            return new(provider, false, "API key missing", null, sw.Elapsed);
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.polygon.io/v3/reference/tickers/AAPL");
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", options.ApiKey);
-
-            using var response = await _httpClient.SendAsync(request, ct);
-            sw.Stop();
-
-            if (response.IsSuccessStatusCode)
-            {
-                return new ValidationResult(
-                    Provider: "Polygon",
-                    IsValid: true,
-                    Message: "API key valid",
-                    AccountInfo: null,
-                    ResponseTime: sw.Elapsed
-                );
-            }
-
-            var errorContent = await response.Content.ReadAsStringAsync(ct);
-            return new ValidationResult(
-                Provider: "Polygon",
-                IsValid: false,
-                Message: $"HTTP {(int)response.StatusCode}: {GetErrorMessage(errorContent)}",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
+            using var request = new HttpRequestMessage(HttpMethod.Get, PolygonTickerProbe.Endpoint);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(_httpClient.Timeout);
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            var valid = await PolygonTickerProbe.IsAnswerAsync(response, timeout.Token);
+            var message = valid ? "Ticker reference request succeeded. Streaming access remains unverified."
+                : response.IsSuccessStatusCode ? "Invalid ticker reference response" : $"HTTP {(int)response.StatusCode}";
+            return new(provider, valid, message, null, sw.Elapsed);
         }
-        catch (TaskCanceledException)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new ValidationResult(
-                Provider: "Polygon",
-                IsValid: false,
-                Message: "Request timeout",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
+            return new(provider, false, "Request timeout", null, sw.Elapsed);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new ValidationResult(
-                Provider: "Polygon",
-                IsValid: false,
-                Message: $"Error: {ex.Message}",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
+            // Provider responses and transport exceptions can contain private text.
+            return new(provider, false, "Could not verify ticker reference access", null, sw.Elapsed);
         }
     }
 
@@ -413,58 +392,8 @@ public sealed class CredentialValidationService : IAsyncDisposable
     /// <summary>
     /// Validates Polygon backfill credentials.
     /// </summary>
-    public async Task<ValidationResult> ValidatePolygonBackfillAsync(PolygonConfig options, CancellationToken ct = default)
-    {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.polygon.io/v3/reference/tickers/AAPL");
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", options.ApiKey);
-
-            using var response = await _httpClient.SendAsync(request, ct);
-            sw.Stop();
-
-            if (response.IsSuccessStatusCode)
-            {
-                return new ValidationResult(
-                    Provider: "Polygon (Backfill)",
-                    IsValid: true,
-                    Message: "API key valid",
-                    AccountInfo: null,
-                    ResponseTime: sw.Elapsed
-                );
-            }
-
-            return new ValidationResult(
-                Provider: "Polygon (Backfill)",
-                IsValid: false,
-                Message: $"HTTP {(int)response.StatusCode}",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
-        }
-        catch (TaskCanceledException)
-        {
-            return new ValidationResult(
-                Provider: "Polygon (Backfill)",
-                IsValid: false,
-                Message: "Request timeout",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
-        }
-        catch (Exception ex)
-        {
-            return new ValidationResult(
-                Provider: "Polygon (Backfill)",
-                IsValid: false,
-                Message: $"Error: {ex.Message}",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
-        }
-    }
+    public Task<ValidationResult> ValidatePolygonBackfillAsync(PolygonConfig options, CancellationToken ct = default)
+        => CheckPolygonReferenceAsync(options.ApiKey, "Polygon (Backfill)", ct);
 
     /// <summary>
     /// Validates Alpha Vantage credentials.

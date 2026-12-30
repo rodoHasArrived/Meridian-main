@@ -341,7 +341,7 @@ public sealed partial class StreamPresetTests
                 throw new HttpRequestException("fixture-private-response");
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
-                Content = new StringContent("{}")
+                Content = new StringContent("""{"status":"OK","results":{"ticker":"AAPL"}}""")
             });
         }
     }

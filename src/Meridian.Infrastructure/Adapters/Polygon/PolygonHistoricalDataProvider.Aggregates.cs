@@ -69,6 +69,7 @@ public sealed partial class PolygonHistoricalDataProvider
 
         var canonical = NormalizeSymbol(symbol);
         var daily = window.Unit == "day";
+        var accessRequest = daily ? "daily bars" : "intraday bars";
         var today = UsEquityTradeDate.Resolve(_clock.GetUtcNow());
         var end = to ?? today;
         var start = from ?? (daily ? end.AddYears(-2) : end.AddMonths(-1));
@@ -110,7 +111,7 @@ public sealed partial class PolygonHistoricalDataProvider
                 // 2026 each date already includes the prior evening's session.
                 var wireFrom = segment.From;
                 var url = FormattableString.Invariant($"{BaseUrl}/v2/aggs/ticker/{Uri.EscapeDataString(native)}/range/{path}/{wireFrom:yyyy-MM-dd}/{segment.To:yyyy-MM-dd}?adjusted={(adjusted ? "true" : "false")}&sort=asc&limit=50000");
-                var rows = await GetAllPagesAsync<PolygonAggregate>(url, canonical, "bars", ct, budget, (page, digest) =>
+                var rows = await GetAllPagesAsync<PolygonAggregate>(url, canonical, accessRequest, ct, budget, (page, digest) =>
                 {
                     if (!SafeField(page.RequestId) || !SafeField(page.Ticker) || !SafeField(page.Status))
                         throw new PolygonRejectedException("invalid-page-metadata", canonical);
@@ -200,12 +201,15 @@ public sealed partial class PolygonHistoricalDataProvider
 
         ct.ThrowIfCancellationRequested();
         bars.Sort((left, right) => left.SequenceNumber.CompareTo(right.SequenceNumber));
-        if (pages.Any(p => p.Status == "DELAYED"))
+        if (budget.Delayed)
         {
             for (var i = 0; i < bars.Count; i++)
                 bars[i] = bars[i] with { AggregateWindow = bars[i].AggregateWindow! with { Delayed = true } };
         }
-        return (bars, await AttestAsync(null).ConfigureAwait(false));
+        var receipt = await AttestAsync(null).ConfigureAwait(false);
+        if (pages.Count != 0)
+            RecordHistoricalAccess(accessRequest, refusal: null, budget.LastResponseAt, budget.Delayed);
+        return (bars, receipt);
 
         async Task<HistoricalAcquisitionAttestation> AttestAsync(string? refusal)
         {

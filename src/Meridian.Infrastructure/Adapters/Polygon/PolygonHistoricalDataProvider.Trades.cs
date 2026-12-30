@@ -86,7 +86,9 @@ public sealed partial class PolygonHistoricalDataProvider
         var coverage = requested.Select(symbol => new HistoricalInstrumentCoverage(symbol, counts.GetValueOrDefault(symbol),
             incomplete.Contains(symbol) || counts.GetValueOrDefault(symbol) != totals[symbol]
                 ? HistoricalInstrumentCoverageStatus.Truncated : HistoricalInstrumentCoverageStatus.Complete)).ToArray();
-        return HistoricalTradeRow.Split(selected, null, coverage);
+        var result = HistoricalTradeRow.Split(selected, null, coverage);
+        RecordHistoricalAccess("trades", refusal: null, budget.LastResponseAt, budget.Delayed);
+        return result;
     }
 
     private static HistoricalTradeRow ReadTrade(JsonElement row, string symbol, long lo, long hi, string digest)
