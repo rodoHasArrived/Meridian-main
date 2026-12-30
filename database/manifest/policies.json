@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 329,
-    "warning": 329
+    "total": 328,
+    "warning": 328
   },
   "failed": false,
   "findings": [
@@ -2523,20 +2523,6 @@
     {
       "details": {
         "columns": [
-          "previous_receipt_id"
-        ],
-        "constraint": "bond_coupon_recognition_previous_receipt_id_fkey",
-        "schema": "ledger",
-        "table": "bond_coupon_recognition"
-      },
-      "message": "Foreign key ledger.bond_coupon_recognition.bond_coupon_recognition_previous_receipt_id_fkey is not covered by a left-prefix index.",
-      "object": "ledger.bond_coupon_recognition.bond_coupon_recognition_previous_receipt_id_fkey",
-      "rule_id": "foreign-key-must-be-indexed",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "columns": [
           "tax_lot_record_id"
         ],
         "constraint": "bond_coupon_recognition_tax_lot_record_id_fkey",
@@ -3624,5 +3610,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "f6d7d9c9b61214e1ebc5761619fc692c53443b3ee1abece7c061861f926bf487"
+  "fingerprint": "9151dfce141fb71829d882d967008d3db799b679e3efb474d3720e950c954815"
 }

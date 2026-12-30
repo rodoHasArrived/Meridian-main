@@ -1121,7 +1121,7 @@ erDiagram
 | `atomic_tax_lot_posting_batches` | table | 23 | `mutation_batch_id` | 4 | 5 | - |
 | `automated_posting_grants` | table | 19 | `grant_id` | 2 | 1 | - |
 | `bond_coupon_cash_consumption` | table | 12 | `ledger_book_id`, `account_id`, `allocation_id`, `receipt_id` | 2 | 3 | - |
-| `bond_coupon_recognition` | table | 10 | `receipt_id` | 5 | 4 | - |
+| `bond_coupon_recognition` | table | 10 | `receipt_id` | 5 | 5 | - |
 | `book_fx_settlement_receipts` | table | 8 | `tenant_id`, `company_id`, `set_id`, `leg` | 1 | 3 | - |
 | `book_fx_settlement_sets` | table | 9 | `tenant_id`, `company_id`, `set_id` | 2 | 2 | - |
 | `consolidation_fx_book_configurations` | table | 10 | `ledger_book_id`, `revision` | 2 | 1 | - |
