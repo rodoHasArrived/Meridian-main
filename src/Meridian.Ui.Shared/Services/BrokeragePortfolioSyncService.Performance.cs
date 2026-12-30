@@ -75,6 +75,21 @@ public sealed partial class BrokeragePortfolioSyncService
         { LinkId = projection?.Link.LinkId, Coverage = coverage };
     }
 
+    private static BrokerageCashFlowEntryDto ToCashFlowEntry(FundAccountBrokerageCashTransactionDto transaction)
+        => new(
+            TransactionId: transaction.TransactionId,
+            TransactionType: transaction.TransactionType,
+            Category: transaction.CanonicalCategory ?? CategorizeCashTransaction(transaction.TransactionType, transaction.Description),
+            Amount: transaction.Amount,
+            Currency: transaction.Currency,
+            PostedAt: transaction.PostedAt,
+            Symbol: transaction.Symbol,
+            Description: transaction.Description)
+        {
+            CategoryInferredFromText = transaction.CanonicalCategory is null,
+            IsFinancingCharge = transaction.IsFinancingCharge
+        };
+
     // The provider can report one transaction in both its cash list and its typed activity list.
     // Enrich the cash row once. Never append a second flow or infer capital from a conflicting row.
     private static FundAccountBrokerageCashTransactionDto[] MapCashTransactions(BrokerageActivitySnapshotDto? activity)
@@ -86,15 +101,18 @@ public sealed partial class BrokeragePortfolioSyncService
         return activity.CashTransactions.Select(cash => new FundAccountBrokerageCashTransactionDto(
             cash.TransactionId, cash.TransactionType, cash.Amount, cash.Currency, cash.PostedAt, cash.Symbol, cash.Description)
         {
-            CanonicalCategory = TypedCashCategory(activity.AccountId, cash, events[cash.TransactionId])
+            CanonicalCategory = TypedCashCategory(activity.AccountId, cash, events[cash.TransactionId], out var financing),
+            IsFinancingCharge = financing
         }).ToArray();
     }
 
     private static string? TypedCashCategory(
         string accountId,
         BrokerageCashTransactionDto cash,
-        IEnumerable<BrokerageActivityEventDto> events)
+        IEnumerable<BrokerageActivityEventDto> events,
+        out bool financing)
     {
+        financing = false;
         var matches = events.Take(2).ToArray();
         if (matches.Length == 0)
             return null;
@@ -107,6 +125,7 @@ public sealed partial class BrokeragePortfolioSyncService
             || !string.Equals(activity.ProviderCode?.Trim(), cash.TransactionType?.Trim(), StringComparison.OrdinalIgnoreCase))
             return PerformanceReturnFigures.UnclassifiedCategory;
 
+        financing = cash.Amount < 0m && activity.Subtype is BrokerageActivitySubtype.BorrowFee or BrokerageActivitySubtype.MarginInterest;
         return activity.Subtype switch
         {
             // Settlement of a purchase or sale is an exchange, not capital, income or a cost.
@@ -285,17 +304,16 @@ public sealed partial class BrokeragePortfolioSyncService
         return new(result, start, end, covered, missing);
     }
 
+    private static decimal ReturnEquity(AccountBalanceSnapshotDto snapshot)
+        => snapshot.CashBalance + (snapshot.SecuritiesMarketValue ?? 0m)
+            + (HasDisjointBalanceComponents(snapshot.Source) || StatementBalanceSource.IsStatement(snapshot.Source) ? snapshot.AccruedInterest ?? 0m : 0m);
+
     public async Task<BrokeragePortfolioPerformanceDto> GetPerformanceAsync(
         Guid fundAccountId,
         DateOnly? from,
         DateOnly? to,
         CancellationToken ct = default)
         => (await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false)).Performance;
-
-    private static decimal Equity(AccountBalanceSnapshotDto snapshot)
-        => snapshot.CashBalance + (snapshot.SecuritiesMarketValue ?? 0m)
-            + (HasDisjointBalanceComponents(snapshot.Source) || StatementBalanceSource.IsStatement(snapshot.Source)
-                ? snapshot.AccruedInterest ?? 0m : 0m);
 
     /// <summary>The figure with the rows it was measured from, so a bridge explains the same evidence.</summary>
     private async Task<(BrokeragePortfolioPerformanceDto Performance, BrokerageCashFlowEntryDto[] Entries,
@@ -390,11 +408,12 @@ public sealed partial class BrokeragePortfolioSyncService
         var cashByDate = cashEntries
             .GroupBy(static entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime))
             .ToDictionary(static group => group.Key, static group => group.Sum(entry => entry.Amount));
+
         var points = timeline
             .OrderBy(static snapshot => snapshot.AsOfDate)
             .Select(snapshot => new BrokeragePortfolioPerformancePointDto(
                 snapshot.AsOfDate,
-                Equity(snapshot),
+                ReturnEquity(snapshot),
                 snapshot.CashBalance,
                 cashByDate.GetValueOrDefault(snapshot.AsOfDate),
                 currency))

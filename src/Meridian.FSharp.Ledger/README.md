@@ -24,6 +24,13 @@ This layer should express ledger calculations in functional form while keeping p
 ## Key folders and files
 
 - `Meridian.FSharp.Ledger.fsproj` - F# ledger project boundary.
+- `StatementReturns.fs` joins complete UTC days and reviewed statement periods, classifies overlapping
+  cash activity and checks each closing cash balance and dated cash control. A nonzero residual blocks
+  publication. Pass only accepted external movements to the return kernels.
+- `TransferMatching.fs` classifies retained cash observations for account, owner and household returns.
+  A unique complete pairing of declared transfers is required within each connected group of candidates.
+  Each edge spans at most five calendar days. Supply all authorized observations before projecting the
+  measurement scope and dates. Preserve ordinary deposits, withdrawals and transfers in transit.
 - `TradeAccounting.fs` - signed fill allocation, lot basis and commission slices, and gross
   realized P&L. Backtests split commissions proportionally. Paper execution charges the
   closing leg on a reversal. Both supply amounts in the instrument's settlement units.

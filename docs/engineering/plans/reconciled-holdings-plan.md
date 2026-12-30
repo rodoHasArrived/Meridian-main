@@ -161,8 +161,8 @@ standing approval: the next sync is again only a comparison until someone accept
   that no longer verifies. A position without a value is a caution, because the provider's total stands on its own.
 - **Afterwards.** The balance goes stale after 2 days like a synced one. It can serve as the separate balance
   in a statement check. It never counts as Meridian's own books, and the manual balance form cannot use its source name.
-- **Returns.** A read-only connection reports no deposits, so an account that relies on it is not measurable
-  and the household total is withheld, as with statement-only accounts.
+- **Returns.** Read-only observations supply balances. They also need complete, reviewed cash activity for
+  the measurement period. Without it the account and the groups that include it have no return.
 
 ### 3.3d Private asset valuations
 
@@ -232,24 +232,37 @@ are left out, and the answer names any investment account that is not counted.
   statement only when nothing else exists.
 - **Period.** Without chosen dates, a figure ends at the latest confirmed shared date and starts at the earliest date
   from which every account's cash activity is confirmed. What prevents an earlier start is named with its account and dates.
-- **Transfers.** Only broker transfers can match by opposite amount in different accounts within five days.
-  Posted pairs require a shared journal and reciprocal account, event and revision references. Inside
-  the group it is not money paid in, even while it is in transit on a balance date. If the other side is in a household
-  account outside the group, it is money paid in or taken out.
-- **One side only.** A row the broker calls a transfer, with no other side in any household account, makes the group's
-  figures review-required and is named. A row it calls a deposit or withdrawal needs no other side.
+- **Transfers.** Both sides must explicitly identify a transfer. Opposite, equal amounts in the same currency in
+  different accounts within five calendar days are candidates. The retained observations in the authorized
+  household must establish exactly one complete pairing among competing candidates. Each side can be used once.
+  Posted transfers are matched first using the shared journal and reciprocal account, event and revision
+  references. Broker evidence cannot substitute for a missing or superseded posted side.
+  An ordinary deposit and withdrawal remain separate dated flows, even when the amounts cancel.
+- **Scope and timing.** A match within a group and valuation interval cancels. When the money is in transit at
+  a balance date, both dated flows stay in the calculation. A match across the opening date, closing date or
+  ownership boundary affects only the side in the measured scope. Each account sees its own cash movement.
+- **Review.** A missing side, competing matches, an unsupported split, duplicate identity, unverified transfer
+  description or exhausted search budget withholds the affected group's rates and net paid in. Each reason
+  identifies the account and transaction or transfer date. Amount and date alone never authorize a posting.
 - **Gaps.** If one account cannot be measured, the group has no figure. It is never measured without that account.
 
 For incomplete sync histories, use accepted cash-controlled batches or complete enrolled statement activity
 linked to accepted holdings. Recheck the active selection, classification and posted journals on each request.
 An independently approved accounting exclusion can supply an explicit activity type. An approved duplicate
-contributes no cash and must reference the retained revision. Unknown movements, conflicting identities,
+contributes no cash and must reference the retained revision. A broker row bearing the copy's ID can confirm
+the original after matching its date, amount, currency and activity. A partial broker day can confirm an existing
+movement. Only complete broker days can introduce new cash. When both sources cover a day, reconcile any
+capital movement missing from either. An independently excluded purchase or sale with a verified activity
+type and direction can explain investment cash. It cannot establish a posting or a lot. Unknown movements, conflicting identities,
 unsupported currencies and gaps withhold the affected period. A holdings snapshot alone cannot establish cash coverage.
 
 Reconcile cash between each pair of closing balances after merging broker and statement transactions by
 account and transaction identity. The value bridge adds external capital, investment cash and the change in
 securities and accruals to opening equity. Trading cash offsets changes in holdings. Explain unresolved cash
 by amount, currency and date. Explicit endpoints require matching valuations and confirmed intervening activity.
+Compare accepted cash controls at the start and end of the batch, including boundaries between balance dates.
+A disagreement between a selected balance and an accepted statement for that day requires reconciliation.
+Keep journal and review references on the internal history. The family view reports financial amounts and reasons.
 
 ### 3.5 Balances between entities
 
