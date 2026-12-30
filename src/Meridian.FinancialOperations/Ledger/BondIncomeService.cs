@@ -125,12 +125,22 @@ public sealed class BondIncomeService(ILedgerJournalStore lots, IInstrumentPosit
         BondWorkflowRequest ScheduleRequest(DateOnly asOf, DateOnly settle, DateTimeOffset cutoff) => new(lot.SecurityId,
             new(new DateTimeOffset(asOf.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), settle, cutoff, security.Version), originalFace)
         { ModelVersion = workflowModel };
+        BondCalculationInput[]? pinnedCalendars = null;
+        void RequireSameCalendars(BondWorkflowResult value)
+        {
+            var calendars = value.Inputs.Where(input => input.Kind is "Calendar" or "FixingCalendar").ToArray();
+            pinnedCalendars ??= calendars;
+            if (!pinnedCalendars.SequenceEqual(calendars))
+                throw new InvalidOperationException("Calendar revisions changed during bond income preparation.");
+        }
+
         async Task<BondWorkflowResult> Frozen(DateOnly asOf, DateOnly settle, DateTimeOffset cutoff, DateOnly freeze)
         {
             var value = await workflow.CalculateIncomeScheduleAsync(ScheduleRequest(asOf, settle, cutoff), freeze, ct).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The retained bond-income projection is unavailable.");
             if (value.IsBlocked)
                 throw new InvalidOperationException(string.Join(" ", value.Issues.Where(i => i.BlocksCalculation).Select(i => i.Code + ": " + i.Reason)));
+            RequireSameCalendars(value);
             return value;
         }
         var acquired = await Frozen(lot.AcquiredDate, lot.AcquiredDate, acquisition.KnownAt, lot.AcquiredDate).ConfigureAwait(false);
@@ -195,6 +205,7 @@ public sealed class BondIncomeService(ILedgerJournalStore lots, IInstrumentPosit
                         || JsonSerializer.Serialize(entitlement.Context.ObservedFixingReceiptIds)
                             != JsonSerializer.Serialize(peerRequest.Context.ObservedFixingReceiptIds))
                         throw new InvalidOperationException("Coupon cash allocation requires retained acquisition-settlement entitlement for every holder lot.");
+                    RequireSameCalendars(entitlement);
                     await RequirePeerCurveAuthorityAsync(peerRequest, entitlement, request.ThroughDate, ct).ConfigureAwait(false);
                     holderEntitlements.Add(holderLot.TaxLotRecordId, entitlement);
                 }

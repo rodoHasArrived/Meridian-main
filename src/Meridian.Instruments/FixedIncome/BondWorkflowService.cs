@@ -49,6 +49,11 @@ public sealed class BondWorkflowService(ISecurityMasterQueryService securities,
         var retainedTermsSha256 = retained.Inputs?.SingleOrDefault(input => input.Kind == "SecurityTerms")?.ContentSha256;
         var replay = await CalculateCoreAsync(request with { ModelVersion = retained.ModelVersion }, retained.FrozenIndexAt,
             retainedTermsSha256, ct).ConfigureAwait(false);
+        static IEnumerable<BondCalculationInput> CalendarInputs(BondWorkflowResult result) =>
+            result.Inputs.Where(input => input.Kind is "Calendar" or "FixingCalendar");
+        if (replay is not null && (CalendarInputs(retained).Any(input => string.IsNullOrWhiteSpace(input.ContentSha256))
+            || !CalendarInputs(retained).SequenceEqual(CalendarInputs(replay))))
+            throw new ArgumentException("The original calendar revision is unavailable for retained workflow replay.");
         // Historical receipts omitted resolved pins and, in v1, their model selector. Recalculate
         // their exact retained sources, then preserve the original request/context serialization.
         return replay is null ? null : replay with { Request = retained.Request, Context = retained.Context };
@@ -205,6 +210,17 @@ public sealed class BondWorkflowService(ISecurityMasterQueryService securities,
                 return Block("CouponCashBasisMissing", "Fixed and indexed coupons require an explicit Level or DayCount cash basis.");
             if (!DayCountConventions.TryParse(terms.DayCountConvention, out var dayCount))
                 return Block("DayCountMissing", "The bond requires a recognized contractual day count.");
+            if (dayCount == DayCountConvention.Business252)
+            {
+                // Unadjusted dates skip schedule adjustment, but day count still reads [start, end).
+                var calendar = schedule.Spec.AccrualAdjustment?.Calendar ?? schedule.Spec.PaymentAdjustment?.Calendar;
+                if (calendar is null || string.IsNullOrWhiteSpace(calendar.ContentHash)
+                    || schedule.Periods.Any(period => !calendar.Coverage.Covers(period.AccrualStart)
+                        || !calendar.Coverage.Covers(period.AccrualEnd.AddDays(-1))))
+                    return Block("CalendarCoverageMissing", "Business/252 requires calendar coverage for every accrual day.");
+                if (!inputs.Any(input => input.Kind == "Calendar" && input.Key == calendar.CalendarId))
+                    inputs.Add(new("Calendar", calendar.CalendarId, ContentSha256: calendar.ContentHash));
+            }
             var economicDate = DateOnly.FromDateTime(context.AsOf.UtcDateTime);
             var knownAt = context.KnownAt!.Value;
             if (request.RatePillars is null || request.RatePillars.Any(p => p is null || p.Date == default)

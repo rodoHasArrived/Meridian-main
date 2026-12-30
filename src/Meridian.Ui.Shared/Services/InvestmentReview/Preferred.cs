@@ -7,7 +7,7 @@ public sealed record DividendPeriod(string Id, DateOnly RecordDate, DateOnly ExD
     string? Allocation, DateOnly? Payment, decimal Withheld, decimal? Fixing);
 
 public sealed record Preferred(decimal Preference, decimal UnitsPerShare, decimal Units, decimal FixedRate,
-    bool Cumulative, DateOnly Start, DateOnly? End, DateOnly? Transition, string? Index,
+    bool? Cumulative, DateOnly Start, DateOnly? End, DateOnly? Transition, string? Index,
     decimal SpreadBp, decimal Floor, decimal Cap, DividendPeriod[] History, decimal? NextFixing,
     string CallState, decimal CalledShares, decimal Price, decimal IncludedArrears, decimal AdditionalArrears)
 {
@@ -29,7 +29,7 @@ public sealed record Preferred(decimal Preference, decimal UnitsPerShare, decima
 
         var shares = Units / UnitsPerShare;
         r.Add("Underlying", shares, "shares");
-        decimal? undeclared = 0, declared = 0, gross = 0, withheld = 0, holder = 0;
+        decimal? undeclared = Cumulative.HasValue ? 0 : null, declared = 0, gross = 0, withheld = 0, holder = 0;
         var ids = new HashSet<string>();
         var allocations = new HashSet<string>();
         for (int i = 0; i < History.Length; i++)
@@ -54,7 +54,7 @@ public sealed record Preferred(decimal Preference, decimal UnitsPerShare, decima
             }
             var cash = p.PaidPerShare * p.EntitledShares;
             Require(p.Withheld >= 0 && p.Withheld <= cash);
-            if (Cumulative)
+            if (Cumulative == true)
                 undeclared += amount - p.DeclaredPerShare;
             declared += p.DeclaredPerShare - p.PaidPerShare;
             holder += (p.DeclaredPerShare - p.PaidPerShare) * p.EntitledShares;
