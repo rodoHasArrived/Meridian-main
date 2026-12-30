@@ -31,7 +31,7 @@ public sealed class OpenFigiClientAmbiguityTests
                 "securityDescription": "APPLE INC"
               },
               {
-                "figi": "BBG000QNH748",
+                "figi": "BBG000QNH742",
                 "compositeFIGI": "BBG000B9Y5X2",
                 "shareClassFIGI": "BBG001S5N8V8",
                 "securityType": "Common Stock",
@@ -59,7 +59,7 @@ public sealed class OpenFigiClientAmbiguityTests
               "exchCode": "UW"
             },
             {
-              "figi": "BBG000QNH748",
+              "figi": "BBG000QNH742",
               "compositeFIGI": "BBG000B9Y5X2",
               "securityType": "Common Stock",
               "marketSector": "Equity",
@@ -125,7 +125,7 @@ public sealed class OpenFigiClientAmbiguityTests
         enriched.Should().ContainSingle();
         enriched[0].Symbol.Should().Be("AAPL");
         enriched[0].Source.Should().Be("finnhub");
-        enriched[0].Figi.Should().Be("BBG000QNH748");
+        enriched[0].Figi.Should().Be("BBG000QNH742");
         enriched[0].CompositeFigi.Should().Be("BBG000B9Y5X2");
         handler.CallCount.Should().Be(1);
     }
@@ -178,7 +178,7 @@ public sealed class OpenFigiClientAmbiguityTests
             ct: cts.Token);
 
         results.Should().ContainSingle();
-        results[0].Figi.Should().Be("BBG000QNH748");
+        results[0].Figi.Should().Be("BBG000QNH742");
         results[0].ExchangeCode.Should().Be("US");
 
         observedRequest.Should().NotBeNull();

@@ -294,10 +294,20 @@ retains failure evidence and cannot confer partial credit.
 
 The runner's ordinary success means that the required suites executed and
 the retained results reproduced. It can coexist with failed assessments.
-Inspect the OpenFIGI batch and response identity controls and Alpha Vantage
-response identity before relying on those routes. The tests allow these
-known defects to be recorded as failures and accept a later correction.
-They do not change provider admission policy.
+The Alpha Vantage response identity failure remains visible until corrected.
+The tests require OpenFIGI to pass the batch, reservation and identity probes.
+
+[OpenFIGI mapping limits](https://www.openfigi.com/api/documentation) allow
+10 jobs anonymously and 100 with a key. Bulk ticker lookup resolves credentials
+after each local rate reservation and sizes that POST from the same selection.
+Configure keys through the provider, leaving shared HTTP headers clear.
+The lookup preserves first-seen ticker order after trimming and case folding.
+Each job requires matching candidates or an explicit `No identifier found.`
+warning (legacy error accepted). FIGIs must pass the Security Master format and check digit rules.
+An explicit venue must have a matching listing. Other listings remain candidates.
+Malformed, partial, misaligned or failed responses abort the entire lookup.
+A no-match row has no echoed ticker, so its identity relies on vendor order.
+These checks cannot certify live access or cross-client quota coordination.
 
 For the offline IBKR socket build, restore both test hosts with
 `-p:EnableIbApiSmoke=true` and run the following on a clean checkout.

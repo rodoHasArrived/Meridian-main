@@ -12,7 +12,12 @@ internal sealed class OpenFigiRequestCredentials(
     IProviderCredentialResolver? resolver,
     bool useEnvironmentFallback)
 {
-    public async ValueTask<HttpRequestMessage> CreateRequestAsync<T>(string uri, T payload, CancellationToken ct)
+    public ValueTask<HttpRequestMessage> CreateRequestAsync<T>(string uri, T payload, CancellationToken ct)
+        => CreateTieredRequestAsync(uri, _ => payload, ct);
+
+    // Resolve once so payload limits and authentication always use the same credential.
+    public async ValueTask<HttpRequestMessage> CreateTieredRequestAsync<T>(
+        string uri, Func<bool, T> createPayload, CancellationToken ct)
     {
         string? key;
         if (resolver is null)
@@ -30,6 +35,8 @@ internal sealed class OpenFigiRequestCredentials(
                 throw new InvalidOperationException("The selected OpenFIGI credential is unavailable.");
         }
 
+        ct.ThrowIfCancellationRequested();
+        var payload = createPayload(!string.IsNullOrWhiteSpace(key));
         var request = new HttpRequestMessage(HttpMethod.Post, uri)
         {
             Content = JsonContent.Create(payload, options: new JsonSerializerOptions
