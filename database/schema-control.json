@@ -370,7 +370,7 @@
       ],
       "directory": "src/Meridian.Identity/Migrations",
       "display_name": "Identity Scoped Access",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "identity-access",
       "ledger": {

@@ -133,7 +133,7 @@ describe("AccountAlternativesPanel", () => {
 describe("Retained stress comparisons", () => {
   it("distinguishes missing stress evidence from a funded ladder", async () => {
     const sample = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Delayed", assetReceiptDelayDays: 10, defaultedSecurityIds: ["bond-c", "bond-c"] }, currency: "USD",
-      baseRequiredFunding: "40", alternativeRequiredFunding: "0", requiredFundingChange: "-40",
+      baseInitialFunding: "40", alternativeInitialFunding: "0", baseRequiredFunding: "40", alternativeRequiredFunding: "0", requiredFundingChange: "-40",
       baseClosing: "1060", alternativeClosing: "1050", baseFirstShortfall: "2027-01-01", alternativeFirstShortfall: null, isComplete: true, issues: [] };
     const evaluate = vi.fn(async (_book: string, _account: string, request: { runId?: string }) => ({ ...evaluated, runId: request.runId!, alternatives: [{ ...evaluated.alternatives[0], fundingStressComparisons: [
       sample, { ...sample, definition: { name: "Incomplete" }, alternativeClosing: null, isComplete: false, issues: ["Missing ladder"] }
@@ -145,6 +145,9 @@ describe("Retained stress comparisons", () => {
     const table = within(await screen.findByRole("table", { name: "Extend funding stresses" }));
     expect(table.getByText("Delayed").closest("tr")?.textContent).toContain("None");
     expect(table.getByText("Incomplete").closest("tr")?.textContent).toContain("Not available");
+    expect(table.getAllByText("Alternative 0")).toHaveLength(2);
+    expect(table.getByText("Alternative No top-up")).toBeTruthy();
+    expect(table.getByText("Incomplete").closest("tr")?.textContent).not.toContain("Base 40");
     expect(table.getByText("Missing ladder")).toBeTruthy();
     expect(table.getByText("Shortfall avoided")).toBeTruthy();
     expect(table.getByText(/receipts 10 days late.*1 security ID/)).toBeTruthy();
@@ -152,6 +155,40 @@ describe("Retained stress comparisons", () => {
     expect(table.getByText("-10")).toBeTruthy();
     expect(table.getByText("-40")).toBeTruthy();
     expect(screen.getByRole("table", { name: "Extend maximum retained funding" }).textContent).toContain("Check funding evidence for Incomplete");
+  });
+
+  it("reopens initial and full hypothetical funding under their respective headings", async () => {
+    const pair = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Delayed receipts", assetReceiptDelayDays: 10 },
+      currency: "USD", baseClosing: "-140.00", alternativeClosing: "-45.00", isComplete: true, issues: [],
+      baseFirstShortfall: "2027-01-01", alternativeFirstShortfall: "2027-01-01",
+      baseInitialFunding: "140.01", alternativeInitialFunding: "40.01",
+      baseRequiredFunding: "140.01", alternativeRequiredFunding: "45.01",
+      baseFullFundingDate: "2027-01-01", alternativeFullFundingDate: "2028-01-01" };
+    const evaluate = vi.fn();
+    const load = async () => ({ request: { baseRunId: "base-1", alternatives: [] },
+      result: { ...evaluated, horizonEnd: "2028-01-01", alternatives: [{ ...evaluated.alternatives[0], fundingStressComparisons: [pair] }] } });
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} load={load}
+      list={async () => [{ runId: evaluated.runId, generatedAt: evaluated.generatedAt, baseRunId: "base-1", analysisStart: evaluated.analysisStart, alternatives: ["Extend"] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained evaluations" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    const table = within(await screen.findByRole("table", { name: "Extend funding stresses" }));
+    const row = table.getByText("Delayed receipts").closest("tr")!;
+    const cell = (name: string) => {
+      const header = table.getByRole("columnheader", { name }) as HTMLTableCellElement;
+      return within(row.cells[header.cellIndex]);
+    };
+    expect(cell("Currency").getByText("USD")).toBeTruthy();
+    for (const [heading, baseValue, alternativeValue] of [
+      ["First shortfall", "2027-01-01", "2027-01-01"],
+      ["Initial top-up", "140.01", "40.01"],
+      ["Full requirement", "140.01", "45.01"],
+      ["Full amount by", "2027-01-01", "2028-01-01"]
+    ]) {
+      const values = cell(heading);
+      expect(values.getByText(`Base ${baseValue}`)).toBeTruthy();
+      expect(values.getByText(`Alternative ${alternativeValue}`)).toBeTruthy();
+    }
+    expect(evaluate).not.toHaveBeenCalled();
   });
 
   it("reopens the same stress by currency without evaluating or pooling the two closes", async () => {
@@ -177,6 +214,8 @@ describe("Retained stress comparisons", () => {
     expect(peak.getByText("-10")).toBeTruthy();
     expect(summary.getByText("USD").closest("tr")?.textContent).toContain("Check funding evidence");
     const eur = within(table.getAllByText("EUR")[0].closest("tr")!);
+    expect(eur.getByText("Base Not available")).toBeTruthy();
+    expect(eur.getByText("Alternative Not available")).toBeTruthy();
     expect(eur.getByText("Base 2028-03-10")).toBeTruthy();
     expect(eur.getByText("Alternative 2028-04-01")).toBeTruthy();
     expect(table.getByText("Base Date unavailable")).toBeTruthy();

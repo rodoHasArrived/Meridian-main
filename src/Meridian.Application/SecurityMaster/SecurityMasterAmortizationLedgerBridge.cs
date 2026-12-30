@@ -3,6 +3,7 @@ using System.Text;
 using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
+using static Meridian.FSharp.Ledger.FixedIncomeAmortization;
 using Microsoft.Extensions.Logging;
 using DomainLedger = Meridian.Ledger.Ledger;
 
@@ -199,15 +200,14 @@ public sealed partial class SecurityMasterAmortizationLedgerBridge : ISecurityMa
             // Without an explicit boundary, amortization before the window belongs to earlier windows.
             if (postingContext.AmortizedThrough is null)
                 allocatedPremiumDiscount = RoundCash(amortizingLots.Sum(lot => lot.Total * lot.WeightThrough(convention, window.Start.AddDays(-1))));
-            var windowTarget = RoundCash(amortizingLots.Sum(lot => lot.Total * lot.WeightThrough(convention, window.End)));
-            var windowShare = windowTarget - allocatedPremiumDiscount;
+            var windowShare = Period(amortizingLots.Sum(lot => lot.Total * lot.WeightThrough(convention, window.End)),
+                allocatedPremiumDiscount).SignedPremium;
             var windowCoupon = postingContext.CouponPrincipalBasis is { } principalBasis
                 ? HeldCouponAccruedInWindow(schedule, convention, window, postingContext.OpenLots, securityId, principalBasis)
                 : schedule.Sum(entry => CouponAccruedInWindow(entry, convention, window, 1m, null));
             if ((windowCoupon > 0m || windowShare != 0m) &&
                 PostAmortizationEntry(ledger, existingIds, securityId, normalizedTicker, carrying, financialAccountId,
-                    window.End, ToUtcStartOfDay(window.End), windowCoupon,
-                    windowShare < 0m ? -windowShare : 0m, windowShare > 0m ? windowShare : 0m))
+                    window.End, ToUtcStartOfDay(window.End), windowCoupon, Split(windowShare)))
             {
                 posted++;
             }
@@ -233,23 +233,16 @@ public sealed partial class SecurityMasterAmortizationLedgerBridge : ISecurityMa
             var effectiveDate = DateOnly.FromDateTime(entry.PeriodDate.UtcDateTime.Date);
             var timestamp = ToUtcStartOfDay(effectiveDate);
 
-            // Cumulative-target distribution: each period's share is the rounded cumulative
-            // amortization target through that period minus what has already been allocated. Per-lot
-            // weights grow monotonically toward 1, so accumulated per-period rounding can never flip
-            // a single-direction premium (or discount) into the opposite posting.
-            var cumulativeTarget = RoundCash(amortizingLots.Sum(lot => lot.Total * lot.WeightThrough(convention, effectiveDate)));
-            var premiumDiscountShare = cumulativeTarget - allocatedPremiumDiscount;
-            allocatedPremiumDiscount = cumulativeTarget;
+            var period = Period(amortizingLots.Sum(lot => lot.Total * lot.WeightThrough(convention, effectiveDate)),
+                allocatedPremiumDiscount);
+            allocatedPremiumDiscount = period.Target;
 
             var couponAccrual = RoundCash(entry.InterestAmount);
-            var premiumAmortization = premiumDiscountShare > 0m ? premiumDiscountShare : 0m;
-            var discountAccretion = premiumDiscountShare < 0m ? -premiumDiscountShare : 0m;
-
-            if (couponAccrual > 0m || premiumAmortization > 0m || discountAccretion > 0m)
+            if (couponAccrual > 0m || period.SignedPremium != 0m)
             {
                 if (PostAmortizationEntry(
                         ledger, existingIds, securityId, normalizedTicker, carrying, financialAccountId,
-                        effectiveDate, timestamp, couponAccrual, discountAccretion, premiumAmortization))
+                        effectiveDate, timestamp, couponAccrual, Split(period.SignedPremium)))
                 {
                     posted++;
                 }
@@ -345,8 +338,7 @@ public sealed partial class SecurityMasterAmortizationLedgerBridge : ISecurityMa
         DateOnly effectiveDate,
         DateTimeOffset timestamp,
         decimal couponAccrual,
-        decimal discountAccretion,
-        decimal premiumAmortization)
+        Movement movement)
     {
         var journalId = DeriveJournalId(securityId, effectiveDate, "amort");
         if (!existingIds.Add(journalId))
@@ -357,8 +349,8 @@ public sealed partial class SecurityMasterAmortizationLedgerBridge : ISecurityMa
             ticker,
             carrying,
             couponAccrual,
-            discountAccretion,
-            premiumAmortization,
+            movement.DiscountAccretion,
+            movement.PremiumAmortization,
             financialAccountId,
             description));
 
@@ -479,9 +471,6 @@ public sealed partial class SecurityMasterAmortizationLedgerBridge : ISecurityMa
 
     private static DateTimeOffset ToUtcStartOfDay(DateOnly date)
         => new(date.Year, date.Month, date.Day, 0, 0, 0, TimeSpan.Zero);
-
-    private static decimal RoundCash(decimal amount)
-        => decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
 
     private static Guid DeriveJournalId(Guid securityId, DateOnly effectiveDate, string suffix)
         => new(MD5.HashData(Encoding.UTF8.GetBytes($"{securityId:D}:{effectiveDate:yyyy-MM-dd}:{suffix}")));

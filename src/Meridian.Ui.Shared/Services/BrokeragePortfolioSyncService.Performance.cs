@@ -292,9 +292,14 @@ public sealed partial class BrokeragePortfolioSyncService
         CancellationToken ct = default)
         => (await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false)).Performance;
 
+    private static decimal Equity(AccountBalanceSnapshotDto snapshot)
+        => snapshot.CashBalance + (snapshot.SecuritiesMarketValue ?? 0m)
+            + (HasDisjointBalanceComponents(snapshot.Source) || StatementBalanceSource.IsStatement(snapshot.Source)
+                ? snapshot.AccruedInterest ?? 0m : 0m);
+
     /// <summary>The figure with the rows it was measured from, so a bridge explains the same evidence.</summary>
     private async Task<(BrokeragePortfolioPerformanceDto Performance, BrokerageCashFlowEntryDto[] Entries,
-        IReadOnlyList<AccountBalanceSnapshotDto> Timeline, string? HoldingsTransferred)> ReadPerformanceAsync(
+        IReadOnlyList<AccountBalanceSnapshotDto> Timeline, string? HoldingsTransferred, bool ValidBalances)> ReadPerformanceAsync(
         Guid fundAccountId,
         DateOnly? from,
         DateOnly? to,
@@ -323,14 +328,14 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings, ct).ConfigureAwait(false);
 
         var currency = CashCurrency(timeline.FirstOrDefault()?.Currency);
-        var blocked = coverage.Status != "Covered";
+        var blocked = false;
         if (timeline.GroupBy(static point => point.AsOfDate).Any(static day => day.Count() > 1))
         {
             warnings.Add("Multiple valuations share a UTC date. Select a window with one balance snapshot per day.");
             blocked = true;
         }
         string? holdingsTransferred = null;
-        if (!blocked && timeline.Count > 1)
+        if ((closingBalances || coverage.Status == "Covered") && timeline.Count > 1)
         {
             (holdingsTransferred, var notRuledOut) = DescribeHoldingTransfers(holdingTransfers,
                 timeline.Min(static point => point.AsOfDate), timeline.Max(static point => point.AsOfDate));
@@ -371,7 +376,7 @@ public sealed partial class BrokeragePortfolioSyncService
             blocked = true;
         }
 
-        if (blocked || currency is null)
+        if (blocked || currency is null || coverage.Status != "Covered")
         {
             return (new BrokeragePortfolioPerformanceDto(
                 fundAccountId, projection?.Link.ProviderId, projection?.Link.ExternalAccountId,
@@ -379,16 +384,12 @@ public sealed partial class BrokeragePortfolioSyncService
                 HasSufficientHistory: false, BeginningEquity: null, EndingEquity: null, NetCashFlow: null,
                 CashAdjustedReturn: null, CashAdjustedReturnPercent: null, Points: [], Warnings: warnings,
                 ReturnFigures: [], SyncedAt: projection?.SyncedAt)
-            { LinkId = projection?.Link.LinkId, Coverage = coverage }, cashEntries, timeline, holdingsTransferred);
+            { LinkId = projection?.Link.LinkId, Coverage = coverage }, cashEntries, timeline, holdingsTransferred, !blocked && currency is not null);
         }
 
         var cashByDate = cashEntries
             .GroupBy(static entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime))
             .ToDictionary(static group => group.Key, static group => group.Sum(entry => entry.Amount));
-        static decimal Equity(AccountBalanceSnapshotDto snapshot)
-            => snapshot.CashBalance + (snapshot.SecuritiesMarketValue ?? 0m)
-                + (HasDisjointBalanceComponents(snapshot.Source) || StatementBalanceSource.IsStatement(snapshot.Source) ? snapshot.AccruedInterest ?? 0m : 0m);
-
         var points = timeline
             .OrderBy(static snapshot => snapshot.AsOfDate)
             .Select(snapshot => new BrokeragePortfolioPerformancePointDto(
@@ -432,6 +433,6 @@ public sealed partial class BrokeragePortfolioSyncService
                 holdingsTransferred),
             Currency: currency,
             SyncedAt: projection?.SyncedAt)
-        { LinkId = projection?.Link.LinkId, Coverage = coverage }, cashEntries, timeline, holdingsTransferred);
+        { LinkId = projection?.Link.LinkId, Coverage = coverage }, cashEntries, timeline, holdingsTransferred, !blocked && currency is not null);
     }
 }

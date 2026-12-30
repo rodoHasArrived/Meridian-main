@@ -15,6 +15,12 @@ last_reviewed: 2026-12-21
 for realized profit and single-lot relief. The C# ledger validates carrying value, selects
 accounts and projects the retained financial facts into journal entries.
 
+`WaterfallRules` in `Meridian.FSharp.Ledger` allocates partnership tiers and computes
+European distributions at the fund currency’s precision. C# validates inputs and maps
+allocations back to investors. `FixedIncomeAmortization` rounds cumulative cash targets
+to two decimals and builds ordered debit and credit lines. The C# bridge and projector
+retain schedule selection, posting guards and account resolution.
+
 ## Purpose
 
 Provide shared accounting domain models and deterministic calculations for books, journals,
