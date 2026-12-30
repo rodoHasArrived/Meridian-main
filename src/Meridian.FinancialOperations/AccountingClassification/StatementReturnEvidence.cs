@@ -4,17 +4,24 @@ using Meridian.FinancialOperations.Reconciliation;
 
 namespace Meridian.FinancialOperations.AccountingClassification;
 
-public sealed record StatementReturnWindow(DateOnly Start, DateOnly End, string RunId, string Currency);
+public sealed record StatementReturnWindow(DateOnly Start, DateOnly End, string RunId, string Currency,
+    decimal? OpeningCash = null, decimal? ClosingCash = null);
 
 public sealed record StatementReturnEvidence(
     IReadOnlyList<StatementReturnWindow> Windows,
     IReadOnlyList<ClassificationDecision> Decisions,
     IReadOnlyList<string> Issues);
 
+public interface IStatementReturnEvidenceReader
+{
+    Task<StatementReturnEvidence> ReadAsync(string tenant, string company, Guid account, Guid entity,
+        DateOnly from, DateOnly to, IReadOnlySet<string> acceptedBalances, CancellationToken ct);
+}
+
 /// <summary>Read through the same accepted selection and journal verification as close on every request.</summary>
 public sealed class StatementReturnEvidenceReader(
     FinancialImportReader batches, ICanonicalStatementStore canonical, StatementHoldingEvidenceReader holdings,
-    IClassificationPopulationSource populations, ClassificationProjectionService projector)
+    IClassificationPopulationSource populations, ClassificationProjectionService projector) : IStatementReturnEvidenceReader
 {
     public async Task<StatementReturnEvidence> ReadAsync(string tenant, string company, Guid account, Guid entity,
         DateOnly from, DateOnly to, IReadOnlySet<string> acceptedBalances, CancellationToken ct)
@@ -51,7 +58,8 @@ public sealed class StatementReturnEvidenceReader(
                     is not { Status: "Ready" })
                     issues.Add($"Review the replacement and opening controls for batch {batch.BatchId}.");
                 foreach (var control in batch.Assessment!.Controls.Where(c => c.Symbol is null))
-                    windows.Add(new(batch.Subject.Start, batch.Subject.End, batch.Receipt!.RunId, control.Currency));
+                    windows.Add(new(batch.Subject.Start, batch.Subject.End, batch.Receipt!.RunId,
+                        control.Currency, control.Opening, control.Closing));
             }
 
             // A holdings-only file cannot attest to an empty activity history. Standalone files
@@ -88,14 +96,14 @@ public sealed class StatementReturnEvidenceReader(
                 }
                 if (decision.Status == ClassificationStatus.Excluded &&
                     (decision.Review?.Review?.Action != ClassificationReviewAction.ApproveExclusion ||
-                     TransactionClassifier.Reversal(transaction.Record.ActivityType ?? string.Empty) ||
+                     TransactionClassifier.Reversal(transaction.Record.ActivityType) ||
                      TransactionClassifier.Reversal(transaction.Record.ProviderActivityCode ?? string.Empty) ||
                      TransactionClassifier.Reversal(transaction.Record.ActivitySubtype ?? string.Empty) ||
                      TransactionClassifier.Reversal(transaction.Record.Description ?? string.Empty)))
                     issues.Add($"Review the exclusion or reversal for {transaction.EconomicId}.");
                 if (!windows.Any(w => w.RunId == transaction.RunId && w.Start <= transaction.Record.TradeDate &&
-                    w.End >= transaction.Record.TradeDate) &&
-                    !(decision.Status == ClassificationStatus.Excluded && decision.Review?.Review?.CounterpartyEconomicId is not null))
+                    w.End >= transaction.Record.TradeDate) && decision is not
+                    { Status: ClassificationStatus.Excluded, Review.Review: { Action: ClassificationReviewAction.ApproveExclusion, CounterpartyEconomicId: not null } })
                     issues.Add($"Verify active statement coverage for {transaction.EconomicId} on {transaction.Record.TradeDate:yyyy-MM-dd}.");
                 if (disposition.Duplicates(transaction).Count > 0)
                     issues.Add($"Review duplicate activity for {transaction.EconomicId} before measuring returns.");

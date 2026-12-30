@@ -19,6 +19,160 @@ public sealed class HouseholdReturnsTests
     private readonly HouseholdReturns.Account _two = new(Guid.NewGuid(), "Two");
 
     [Fact]
+    public async Task UniqueCompletePairing_WorksForEveryAccountAndRowOrdering()
+    {
+        var three = new HouseholdReturns.Account(Guid.NewGuid(), "Three");
+        Values(_one, (July1, 1_000m), (July31, 600m));
+        Values(_two, (July1, 1_000m), (July31, 1_000m));
+        Values(three, (July1, 1_000m), (July31, 1_500m));
+        Flow(_one, 10, -500m);
+        Flow(_two, 10, -500m);
+        Flow(three, 11, 500m);
+        Flow(_two, 13, 500m);
+
+        // Only Two can fund Three if One is to fund Two. Taking the nearest leg first loses that match.
+        HouseholdReturns.Account[] all = [_one, _two, three];
+        foreach (var first in all)
+            foreach (var second in all.Where(account => account != first))
+            {
+                var last = all.Single(account => account != first && account != second);
+                _history.Flows.Reverse();
+                var total = await MeasureAsync(first, second, last);
+                total.NetPaidIn.Should().Be(0m);
+                total.Figures.Should().HaveCount(2).And.OnlyContain(f => f.Status == "Reported");
+                foreach (var figure in total.Figures)
+                    figure.Value.Should().BeApproximately(100m / 3_000m, 0.00000001m);
+                total.Notes.Should().Contain(note => note.StartsWith("2 internal transfer"));
+            }
+    }
+
+    [Theory]
+    [InlineData(10, 15)]
+    [InlineData(15, 10)]
+    [InlineData(10, 10)]
+    [InlineData(10, 16)]
+    public async Task IndependentDepositAndWithdrawal_KeepBothDatedFlows(int deposit, int withdrawal)
+    {
+        Values(_one, (July1, 1_000m), (July31, 1_600m));
+        Values(_two, (July1, 1_000m), (July31, 500m));
+        Flow(_one, deposit, 500m, transfer: false);
+        Flow(_two, withdrawal, -500m, transfer: false);
+
+        var total = await MeasureAsync(_one, _two);
+        total.NetPaidIn.Should().Be(0m);
+        var weightedCapital = 2_000m + 500m * (withdrawal - deposit) / 30m;
+        TimeWeighted(total).Value.Should().BeApproximately(100m / weightedCapital, 0.00000001m);
+        if (deposit != withdrawal)
+            TimeWeighted(total).Convention.Should().Be("LinkedModifiedDietz");
+        total.Notes.Should().NotContain(note => note.Contains("internal transfer"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoPossibleRecipients_OneOutsideOwner_WithholdsInsteadOfGuessing(bool duplicateOutside)
+    {
+        var outside = new HouseholdReturns.Account(Guid.NewGuid(), "Another owner");
+        Values(_one, (July1, 1_000m), (July31, 600m));
+        Values(_two, (July1, 1_000m), (July31, 1_500m));
+        Flow(_one, 10, -500m);
+        Flow(_two, 10, 500m);
+        Flow(outside, 12, 500m);
+        if (duplicateOutside)
+            Flow(outside, 12, 500m);
+        var owner = await new HouseholdReturns(_history, [_one, _two, outside], "USD", null, null)
+            .MeasureAsync("Entity", "e", "Owner", [_one, _two], CancellationToken.None);
+        AssertReview(owner, "unique complete pairing");
+    }
+
+    [Fact]
+    public async Task LaterCompetingObservations_KeepTheSamePairingAcrossPeriodBoundaries()
+    {
+        var x = new HouseholdReturns.Account(Guid.NewGuid(), "X");
+        var d = new HouseholdReturns.Account(Guid.NewGuid(), "D");
+        var e = new HouseholdReturns.Account(Guid.NewGuid(), "E");
+        Values(_one, (July1, 1_000m), (July31, 600m));
+        Values(_two, (July1, 1_000m), (July31, 1_500m));
+        Flow(_one, 30, -500m);
+        Flow(_two, 29, 500m);
+        _history.Flows.AddRange([
+            new(x.Id, "x.in", July31.AddDays(4), 500m, true),
+            new(d.Id, "d.out", July31.AddDays(5), -500m, true),
+            new(x.Id, "x.out", July31.AddDays(3), -500m, true),
+            new(d.Id, "d.in", July31.AddDays(5), 500m, true),
+            new(e.Id, "e.out", July31.AddDays(10), -500m, true),
+            new(e.Id, "e.in", July31.AddDays(10), 500m, true)
+        ]);
+        // E has to receive from D and pay D. That forces One to pay X and Two to receive from X.
+        var owner = await new HouseholdReturns(_history, [_one, _two, x, d, e], "USD", July1, July31)
+            .MeasureAsync("Entity", "e", "Owner", [_one, _two], CancellationToken.None);
+        TimeWeighted(owner).Convention.Should().Be("LinkedModifiedDietz");
+        TimeWeighted(owner).Value.Should().BeApproximately(100m / (2_000m + 500m / 30m), 0.00000001m);
+    }
+
+    [Fact]
+    public async Task OppositeDeposit_IsNotASideOfATransfer()
+    {
+        Values(_one, (July1, 1_000m), (July31, 600m));
+        Values(_two, (July1, 1_000m), (July31, 1_500m));
+        Flow(_one, 10, -500m);
+        Flow(_two, 11, 500m, transfer: false);
+        AssertReview(await MeasureAsync(_one, _two), "no other account");
+    }
+
+    [Fact]
+    public async Task SameAccountTransactionTwice_IsReviewRequiredEvenWhenNotATransfer()
+    {
+        Values(_one, (July1, 1_000m), (July31, 1_100m));
+        Flow(_one, 10, -500m, transfer: false);
+        Flow(_one, 10, 500m, transfer: false);
+        AssertReview(await MeasureAsync(_one), "same cash transaction");
+    }
+
+    [Fact]
+    public async Task CounterpartyOnOpeningDate_IsAlreadyInTheOpeningBalance()
+    {
+        Values(_one, (July1, 500m), (July31, 600m));
+        Values(_two, (July1, 1_000m), (July31, 1_500m));
+        Flow(_one, 1, -500m);
+        Flow(_two, 2, 500m);
+        var total = await MeasureAsync(_one, _two);
+        total.NetPaidIn.Should().Be(500m);
+        TimeWeighted(total).Value.Should().BeApproximately(100m / (1_500m + 500m * 29m / 30m), 0.00000001m);
+    }
+
+    [Fact]
+    public async Task DifferentCurrency_CannotCancelSameNominalAmount()
+    {
+        Values(_one, (July1, 1_000m), (July31, 600m));
+        Values(_two, (July1, 1_000m), (July31, 1_500m));
+        Flow(_one, 10, -500m);
+        _history.Flows.Add(new(_two.Id, "euros", July1.AddDays(10), 500m, true) { Currency = "EUR" });
+        AssertReview(await MeasureAsync(_one, _two), "USD denomination");
+    }
+
+    [Fact]
+    public async Task DifferentBalanceCurrency_WithholdsTheWholeScopeEvenWithoutCashFlows()
+    {
+        Values(_one, (July1, 1_000m), (July31, 1_100m));
+        Values(_two, (July1, 1_000m), (July31, 1_000m));
+        _history.Currencies[_two.Id] = "CAD";
+        var total = await MeasureAsync(_one, _two);
+        total.Figures.Should().BeEmpty();
+        total.OpeningValue.Should().BeNull();
+        total.MissingHistory.Should().ContainSingle().Which.Should().Contain("Two: balances must be in USD");
+    }
+
+    private static void AssertReview(FamilyReturnScopeDto scope, string reason)
+    {
+        scope.NetPaidIn.Should().BeNull();
+        scope.Figures.Should().HaveCount(2).And.OnlyContain(f => f.Status == "ReviewRequired"
+            && f.Value == null && f.AnnualizedValue == null && f.CandidateRates.Count == 0 && f.XirrStatus == null);
+        foreach (var figure in scope.Figures)
+            figure.Reasons.Should().Contain(message => message.Contains(reason));
+    }
+
+    [Fact]
     public async Task TransferBetweenAccounts_IsNotMoneyPaidIn()
     {
         Values(_one, (July1, 1_000m), (July31, 600m));
@@ -246,6 +400,7 @@ public sealed class HouseholdReturnsTests
     {
         public Dictionary<Guid, AccountValuation[]> Valuations { get; } = [];
         public List<AccountCapitalFlow> Flows { get; } = [];
+        public Dictionary<Guid, string> Currencies { get; } = [];
         public Dictionary<Guid, DateOnly> ConfirmedFrom { get; } = [];
         public Dictionary<Guid, DateOnly> ConfirmedTo { get; } = [];
 
@@ -257,7 +412,8 @@ public sealed class HouseholdReturnsTests
             => Task.FromResult(from < ConfirmedFrom.GetValueOrDefault(id) || to > ConfirmedTo.GetValueOrDefault(id, DateOnly.MaxValue)
                 ? new AccountReturnHistory([], [], ["Cash activity is not confirmed."], [])
                 : new AccountReturnHistory([.. Valuations[id].Where(row => row.Date >= from && row.Date <= to)],
-                    [.. Flows.Where(row => row.AccountId == id && row.Date >= from && row.Date <= to)], [], []));
+                    [.. Flows.Where(row => row.AccountId == id && row.Date >= from && row.Date <= to)], [], [])
+                { Currency = Currencies.GetValueOrDefault(id) });
 
         public Task<IReadOnlyList<AccountCapitalFlow>> ReadCapitalFlowsAsync(Guid id, DateOnly from, DateOnly to, CancellationToken ct)
             => Task.FromResult<IReadOnlyList<AccountCapitalFlow>>([.. Flows.Where(row => row.AccountId == id && row.Date >= from && row.Date <= to)]);
