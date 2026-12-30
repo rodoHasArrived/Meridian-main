@@ -54,7 +54,10 @@ public sealed partial class ParquetStorageSinkTests
             var date = trade.Timestamp.UtcDateTime.Date;
             catalog.SearchFiles(new CatalogSearchCriteria
             {
-                Symbols = ["SPY"], EventTypes = ["Trade"], StartDate = date, EndDate = date
+                Symbols = ["SPY"],
+                EventTypes = ["Trade"],
+                StartDate = date,
+                EndDate = date
             }).Select(entry => entry.FileName).Should().Contain(Path.GetFileName(result));
         }
     }
@@ -201,7 +204,9 @@ public sealed partial class ParquetStorageSinkTests
     {
         var options = new StorageOptions
         {
-            RootPath = TestDataRoot, NamingConvention = FileNamingConvention.Flat, DatePartition = DatePartition.Daily
+            RootPath = TestDataRoot,
+            NamingConvention = FileNamingConvention.Flat,
+            DatePartition = DatePartition.Daily
         };
         var policy = new JsonlStoragePolicy(options);
         var original = Path.Combine(TestDataRoot, "SPY_trade_20260105.parquet");
