@@ -4,6 +4,13 @@
 
 ## Prepare
 
+The owner runner refuses drift in recorded scripts. Run the read-only migration inspection before
+deploying. Check any null checksums against the installed schema and a trusted backup. The legacy
+owner path records missing checksums without replay, while the provisioned service rejects them.
+On a mismatch stop the rollout and use the reviewed build matching the recorded content. Preserve
+the receipt and resolve intentional changes through a new migration. This policy adds no DDL or
+grants. It keeps the existing transaction and advisory lock.
+
 Migration `002_assignment_service_boundary.sql` adds an owner-managed login registry and two functions. It preserves existing rows, privileges and assignment behavior until an owner activates the policies. The registry has row security and no public policy. Keep the schema, tables, functions and migration history under one trusted owner. Revoke default grants to untrusted roles, including schema creation, and keep the owner separate from the runtime login. The migration runner needs owner privileges. Run the normal scoped access store migration with the owner in a controlled deployment step, with the switch below disabled. Keep owner credentials out of the runtime host.
 
 1. Rehearse the populated upgrade using `bash database/tests/assignment_service_boundary.sh` from the repository root. The test uses disposable PostgreSQL 16.14.

@@ -4358,11 +4358,11 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 | Priority | critical |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-12-29 |
+| Last reviewed | 2026-12-30 |
 
 ### Current Summary
 
-W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 slices are implemented, the last being options and bonds; none is accepted against a real statement yet. Accounts known only from statements or read-only connections are not measurable for returns, and accounts in several currencies are refused.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All eight slices are implemented. Synthetic cases cover consolidated transfers and returns backed by complete reviewed statement activity. Balances alone remain insufficient and multi-currency returns remain out of scope. Real statement acceptance is pending.
 
 ### Status References
 
@@ -4375,6 +4375,10 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 sl
 - Evidence: [tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs](../../../tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs](../../../tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs](../../../tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs)
+- Evidence: [src/Meridian.FSharp.Ledger/StatementReturns.fs](../../../src/Meridian.FSharp.Ledger/StatementReturns.fs)
+- Evidence: [src/Meridian.FSharp.Ledger/TransferMatching.fs](../../../src/Meridian.FSharp.Ledger/TransferMatching.fs)
+- Evidence: [tests/Meridian.Tests/Ui/StatementReturnHistoryTests.cs](../../../tests/Meridian.Tests/Ui/StatementReturnHistoryTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/StatementReturnAdapterTests.cs](../../../tests/Meridian.Tests/Ui/StatementReturnAdapterTests.cs)
 - Evidence: [src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs](../../../src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs](../../../tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs)
@@ -4396,6 +4400,7 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 sl
 
 ### Source Modules
 
+- `SRC-FSHARP-LEDGER`
 - `SRC-UI-SHARED`
 - `SRC-UI-DASHBOARD`
 - `SRC-INFRASTRUCTURE`
@@ -4412,11 +4417,11 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 sl
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-12-29 |
+| Last reviewed | 2026-12-30 |
 
 ### Current Summary
 
-W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slices 1 and 2 of 8, the year-to-date tax record and account opening balances, are implemented and not yet used on a real book. Statement trades and labeled one-person approval of the close are not built, so no month can close from statements yet.
+W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 3 of 8, the year-to-date tax record, account opening balances and purchases and sales from statements, are implemented and not yet used on a real book. Labeled one-person approval of the close is not built, so one person cannot close a month yet.
 
 ### Status References
 
@@ -4427,6 +4432,8 @@ W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slices 1 an
 - Evidence: [tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs](../../../tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs)
 - Evidence: [src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs](../../../src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs)
 - Evidence: [tests/Meridian.Tests/Storage/AccountOpeningTests.cs](../../../tests/Meridian.Tests/Storage/AccountOpeningTests.cs)
+- Evidence: [src/Meridian.Application/Accounting/StatementTrades/StatementTradeService.cs](../../../src/Meridian.Application/Accounting/StatementTrades/StatementTradeService.cs)
+- Evidence: [tests/Meridian.Tests/Storage/StatementTradesTests.cs](../../../tests/Meridian.Tests/Storage/StatementTradesTests.cs)
 - Evidence: [src/Meridian.FinancialOperations/README.md](../../../src/Meridian.FinancialOperations/README.md)
 - Evidence: [src/Meridian.Reporting/README.md](../../../src/Meridian.Reporting/README.md)
 

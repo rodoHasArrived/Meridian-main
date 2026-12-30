@@ -294,6 +294,10 @@ public sealed record BrokerageCashFlowEntryDto(
     /// <summary>Local reader evidence. Only an untyped legacy row can fall back from Other to a raw provider code.</summary>
     [JsonIgnore]
     public bool CategoryInferredFromText { get; init; }
+
+    /// <summary>Typed financing charge retained for comparison with statement activity.</summary>
+    [JsonIgnore]
+    public bool IsFinancingCharge { get; init; }
 }
 
 /// <summary>
@@ -515,6 +519,10 @@ public sealed record FundAccountBrokerageCashTransactionDto(
     /// <summary>Category derived from the adapter's matching typed event, when present.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CanonicalCategory { get; init; }
+
+    /// <summary>True only for a verified broker borrow fee or margin debit. Omission preserves old cash checksums.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsFinancingCharge { get; init; }
 }
 
 public sealed record FundAccountBrokerageCorporateActionDto(

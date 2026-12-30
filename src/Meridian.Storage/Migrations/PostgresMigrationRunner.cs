@@ -58,6 +58,10 @@ public sealed class PostgresMigrationRunner
         // records each script only once, so the rows cannot change under it.
         var appliedChecksums = await GetAppliedChecksumsAsync(connection, transaction, ct).ConfigureAwait(false);
         var isUpgrade = _options.BeforeScriptAsync is not null && appliedChecksums.Count > 0;
+        if (_options.CheckScriptOrder?.Invoke(appliedChecksums) is { } orderRefusal)
+        {
+            throw new InvalidOperationException(orderRefusal);
+        }
 
         if (_options.TrackOrdinals)
         {
@@ -244,8 +248,8 @@ public sealed class PostgresMigrationRunner
             .OrderBy(static name => name, StringComparer.Ordinal)
             .ToArray();
 
-        string? ordinalRefusal = null;
-        if (_options.TrackOrdinals)
+        var ordinalRefusal = _options.CheckScriptOrder?.Invoke(applied);
+        if (ordinalRefusal is null && _options.TrackOrdinals)
         {
             var appliedOrdinals = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var name in applied.Keys)

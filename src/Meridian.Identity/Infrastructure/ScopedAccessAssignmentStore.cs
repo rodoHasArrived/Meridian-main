@@ -247,10 +247,8 @@ public sealed class PostgresScopedAccessAssignmentStore : IScopedAccessAssignmen
 
     private PostgresMigrationRunner MigrationRunner()
     {
-        // The DDL lives in Migrations/*.sql (copied to
-        // IdentityAccess/Migrations in the output) and runs through the shared runner:
-        // one transaction, advisory-lock serialization, and a checksum ledger. Reapply
-        // drift policy preserves the historical re-run-every-startup semantics.
+        // An owner startup must refuse changed access controls just as a provisioned
+        // service does. Correct them with a new script under the migration lock.
         return new PostgresMigrationRunner(new PostgresMigrationRunnerOptions
         {
             ConnectionString = _options.ConnectionString,
@@ -261,7 +259,7 @@ public sealed class PostgresScopedAccessAssignmentStore : IScopedAccessAssignmen
             ConnectionStringSettingName = $"{nameof(ScopedAccessStoreOptions)}.{nameof(_options.ConnectionString)}",
             LedgerTableName = "identity_access_schema_migrations",
             QuoteSchemaInScripts = true,
-            DriftPolicy = MigrationDriftPolicy.Reapply,
+            DriftPolicy = MigrationDriftPolicy.Throw,
         });
     }
 

@@ -1,4 +1,4 @@
-import { compareFundingStress, fullFundingDate, fundingChange, fundingPeaks, stressLevers } from "@/lib/alm-funding-stress";
+import { compareFundingStress, fullFundingDate, fundingChange, fundingPeaks, initialFunding, stressLevers } from "@/lib/alm-funding-stress";
 import { useEffect, useId, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -108,7 +108,7 @@ function AlternativeOutcome({ row, start, end }: { row: AlmAlternativeResult; st
       ]}
     /> : null}
     {row.fundingStressComparisons?.length ? <DenseDataTable
-      ariaLabel={`${name} funding stresses`} caption="Same stress on both portfolios · closing change is alternative minus base · Full amount by is the first day the entire rounded top-up is needed. Partial funding may be needed earlier."
+      ariaLabel={`${name} funding stresses`} caption="Same hypothetical stress on both portfolios · Changes are alternative minus base. The full requirement includes the initial top-up. No funds are transferred."
       emptyText="No stress results." rows={row.fundingStressComparisons.map((pair) => ({ ...pair, comparison: compareFundingStress(pair), fundingDelta: fundingChange(pair) }))}
       getRowId={(item) => JSON.stringify([item.definition.name, item.currency])}
       columns={[
@@ -122,22 +122,27 @@ function AlternativeOutcome({ row, start, end }: { row: AlmAlternativeResult; st
           <div className="text-xs text-muted-foreground">{item.methodologyVersion}</div>
         </> },
         { id: "currency", label: "Currency", render: (item) => item.currency },
-        { id: "timing", label: "First shortfall", render: (item) => <>
-          <div>{item.comparison?.timing ?? VALUE_STATE_LABELS.unavailable}</div>
-          <div className="text-xs">Base {item.baseFirstShortfall ?? (item.comparison ? "None" : VALUE_STATE_LABELS.unavailable)}</div>
-          <div className="text-xs">Alternative {item.alternativeFirstShortfall ?? (item.comparison ? "None" : VALUE_STATE_LABELS.unavailable)}</div>
-        </> },
-        { id: "funding", label: "Retained funding change", align: "right", className: "font-mono", render: (item) =>
+        { id: "timing", label: "First shortfall", render: (item) => item.comparison ? <>
+          <div>{item.comparison.timing}</div>
+          <div className="text-xs">Base {item.baseFirstShortfall ?? "None"}</div>
+          <div className="text-xs">Alternative {item.alternativeFirstShortfall ?? "None"}</div>
+        </> : VALUE_STATE_LABELS.unavailable },
+        { id: "initial", label: "Initial top-up", align: "right", className: "font-mono", render: (item) =>
           item.fundingDelta !== null ? <>
-            <div>{decimalText(item.fundingDelta)}</div>
-            <div className="text-xs">Base {decimalText(item.baseRequiredFunding)}</div>
-            <div className="text-xs">Alternative {decimalText(item.alternativeRequiredFunding)}</div>
+            <div>Base {decimalText(initialFunding(item.baseInitialFunding, item.baseRequiredFunding, item.baseFirstShortfall, start, end))}</div>
+            <div>Alternative {decimalText(initialFunding(item.alternativeInitialFunding, item.alternativeRequiredFunding, item.alternativeFirstShortfall, start, end))}</div>
+          </> : VALUE_STATE_LABELS.unavailable },
+        { id: "funding", label: "Full requirement", align: "right", className: "font-mono", render: (item) =>
+          item.fundingDelta !== null ? <>
+            <div>Base {decimalText(item.baseRequiredFunding)}</div>
+            <div>Alternative {decimalText(item.alternativeRequiredFunding)}</div>
           </> : VALUE_STATE_LABELS.unavailable },
         { id: "fullFunding", label: "Full amount by", render: (item) =>
           item.fundingDelta !== null ? <>
             <div>Base {fullFundingDate(item.baseFullFundingDate, item.baseFirstShortfall, start, end)}</div>
             <div>Alternative {fullFundingDate(item.alternativeFullFundingDate, item.alternativeFirstShortfall, start, end)}</div>
           </> : VALUE_STATE_LABELS.unavailable },
+        { id: "delta", label: "Retained funding change", align: "right", className: "font-mono", render: (item) => decimalText(item.fundingDelta) },
         { id: "close", label: "Closing change", align: "right", className: "font-mono", render: (item) => <>
           <div>{decimalText(item.comparison?.change)}</div>
           <div className="text-xs">Base {decimalText(item.baseClosing)}</div>

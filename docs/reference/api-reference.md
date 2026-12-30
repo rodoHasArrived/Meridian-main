@@ -570,6 +570,19 @@ posted opening returns it unchanged. An inaccessible book or account returns `40
 blocked, or that changed after its review, `409`; a host without a PostgreSQL ledger and Security
 Master `501`. See the [operator guide](../operators/account-opening.md).
 
+### Ledger statement trades
+
+`GET /api/ledger/books/{ledgerBookId:guid}/statement-trades` returns a `LedgerStatementTradesDto`
+(`W15-BOOKS-001`): the accounts of the book's owner and, with `accountId`, the purchases and sales that
+accepted statements show for one period. Optional `periodId` picks the period (default: the earliest open one)
+and `saleMethod` is `Fifo`, `Lifo` or `Hifo` (default: the account's method, else `Fifo`). Each trade is
+`Ready`, `Blocked`, `Posted`, `MatchedToOrder` or `Excluded`, and a blocked trade carries its reason. Reading
+needs a ledger read permission. `POST` to the same route takes the `accountId`, `periodId`, `saleMethod` and
+`reviewToken` of the review and posts each ready trade with its lots in its own transaction. Posting needs
+`AdminMaintenance` and a signed-in session, and never posts a trade twice. An inaccessible book, account or
+period returns `404`; a review that is blocked, that changed, or a posting that stopped partway `409`; a host
+without a PostgreSQL ledger and Security Master `501`. See the [operator guide](../operators/statement-trades.md).
+
 ### Ledger account oversight (`/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/*`)
 
 These bounded shared routes require an authenticated workstation session with tenant and company

@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 326,
-    "warning": 326
+    "total": 322,
+    "warning": 322
   },
   "failed": false,
   "findings": [
@@ -2654,20 +2654,6 @@
         "columns": [
           "proposal_id"
         ],
-        "constraint": "intercompany_proposal_links_proposal_id_fkey",
-        "schema": "ledger",
-        "table": "intercompany_proposal_links"
-      },
-      "message": "Foreign key ledger.intercompany_proposal_links.intercompany_proposal_links_proposal_id_fkey is not covered by a left-prefix index.",
-      "object": "ledger.intercompany_proposal_links.intercompany_proposal_links_proposal_id_fkey",
-      "rule_id": "foreign-key-must-be-indexed",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "columns": [
-          "proposal_id"
-        ],
         "constraint": "intercompany_proposal_retries_proposal_id_fkey",
         "schema": "ledger",
         "table": "intercompany_proposal_retries"
@@ -3341,42 +3327,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Storage/DirectLending/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "direct-lending",
-        "schema": "security_master"
-      },
-      "message": "Migration set direct-lending uses legacy reapply-on-drift behavior.",
-      "object": "direct-lending",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "directory": "src/Meridian.Storage/FundAccounts/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "fund-accounts",
-        "schema": "fund_accounts"
-      },
-      "message": "Migration set fund-accounts uses legacy reapply-on-drift behavior.",
-      "object": "fund-accounts",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "directory": "src/Meridian.Identity/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "identity-access",
-        "schema": "identity_access"
-      },
-      "message": "Migration set identity-access uses legacy reapply-on-drift behavior.",
-      "object": "identity-access",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "schema": "identity_access",
         "table": "identity_access_schema_migrations"
       },
@@ -3586,5 +3536,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "90f51d323d2621c0cea31e021fed557993c7c4c2115e797418ae026d699cf57b"
+  "fingerprint": "0d7aec31e6c5da19884d252ac5ca3ae49c8b328c048f648eddfc1f69da350e62"
 }

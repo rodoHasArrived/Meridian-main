@@ -1,5 +1,5 @@
 using Meridian.Contracts.Ledger;
-using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
+using Meridian.FSharp.Ledger;
 
 namespace Meridian.Ledger;
 
@@ -39,43 +39,18 @@ public static class PartnershipWaterfallProjector
         PartnershipWaterfallAllocationInput input,
         IReadOnlyDictionary<string, PartnershipInvestor> investors)
     {
-        var remainingProfit = input.DistributableProfit;
-        var allocations = new List<PartnershipWaterfallTierAllocation>();
-
-        foreach (var tier in input.Tiers)
+        var tiers = input.Tiers.Select(static tier => new WaterfallRules.Tier(
+            tier.CapAmount, tier.AllocationRules.Select(static rule => rule.AllocationPercent).ToArray())).ToArray();
+        var shares = WaterfallRules.Allocate(
+            input.DistributableProfit, tiers, CurrencyMinorUnits.GetPrecision(input.Currency));
+        var allocations = new List<PartnershipWaterfallTierAllocation>(shares.Length);
+        foreach (var share in shares)
         {
-            if (remainingProfit <= 0m)
-                break;
-
-            var tierAmount = tier.CapAmount.HasValue
-                ? Math.Min(remainingProfit, tier.CapAmount.Value)
-                : remainingProfit;
-            var runningTierTotal = 0m;
-
-            for (var index = 0; index < tier.AllocationRules.Count; index++)
-            {
-                var rule = tier.AllocationRules[index];
-                var investor = investors[rule.InvestorId];
-                var amount = index == tier.AllocationRules.Count - 1
-                    ? tierAmount - runningTierTotal
-                    // Rounding several small shares up can use the tier before the last investor is reached.
-                    : Math.Min(tierAmount - runningTierTotal, input.Currency is null
-                        ? RoundCurrency(tierAmount * rule.AllocationPercent)
-                        : RoundCurrency(tierAmount * rule.AllocationPercent, input.Currency));
-
-                runningTierTotal += amount;
-                if (amount == 0m)
-                    continue;
-
-                allocations.Add(new PartnershipWaterfallTierAllocation(
-                    tier.TierId,
-                    tier.Description,
-                    investor,
-                    amount,
-                    LedgerAccounts.InvestorCapitalFor(investor.InvestorId)));
-            }
-
-            remainingProfit -= tierAmount;
+            var tier = input.Tiers[share.TierIndex];
+            var investor = investors[tier.AllocationRules[share.RuleIndex].InvestorId];
+            allocations.Add(new PartnershipWaterfallTierAllocation(
+                tier.TierId, tier.Description, investor, share.Amount,
+                LedgerAccounts.InvestorCapitalFor(investor.InvestorId)));
         }
 
         return allocations;

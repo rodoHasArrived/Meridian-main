@@ -1,8 +1,8 @@
 # Entity Books and Tax Records Delivery Plan
 
-**Status:** active; slices 1 and 2 implemented, owner decisions accepted
+**Status:** active; slices 1 to 3 implemented, owner decisions accepted
 **Owner:** Accounting and Ledger
-**Reviewed:** 2026-12-29
+**Reviewed:** 2026-12-30
 **Audience:** implementers of the ledger, statement accounting, period close and the browser Accounting workspace
 
 This plan delivers `W15-BOOKS-001`: each entity's books close monthly from source statements, and the year
@@ -12,22 +12,23 @@ anyone uses.
 
 ## 1. The main finding
 
-**The books cannot yet be filled from statements.** The ledger, lots, close and report packs all work, but
-four breaks stop one person from taking a statement to a closed month and a tax record.
+**One break still stops the first real close.** The ledger, lots, close and report packs all worked when this
+plan started, but four breaks stopped one person from taking a statement to a closed month and a tax record. Slices
+1 to 3 closed three of them.
 
 | Break | What the source does today | Closed by |
 | --- | --- | --- |
-| Trades stop at the statement | `StatementAccountingService` prepares journals for interest, commissions, withheld tax, dividends, transfers and borrow fees. It leaves purchases and sales to their originating workflow, which is order fills | Slice 3 |
+| Trades stop at the statement | `StatementAccountingService` left purchases and sales to their originating workflow, which was order fills | Closed by slice 3 |
 | Opening lots lived in a settings file | `BrokerFillLotOptions` declared opening lots for broker fills, posted no opening journal and needed a restart to change | Closed by slice 2 |
 | One person cannot approve | Statement rules, exclusions, journals and close approvals each refuse the person who prepared them. The labeled exception covers only US dollar dividends (`W14-ATTEST-001`) | Slice 4 |
-| Tax results are read one journal at a time | `LedgerDisposalTaxReadService` answers for a single journal | Slice 1 |
+| Tax results are read one journal at a time | `LedgerDisposalTaxReadService` answers for a single journal | Closed by slice 1 |
 
 ## 2. What exists and what is missing
 
 | Exit criterion | Exists | Missing |
 | --- | --- | --- |
-| Three monthly closes from statements to a tied trial balance | Period close, close snapshots, trial balance, fiscal-year close, statement reconciliation | Trades from statements; an approval path for one person |
-| Self-approved steps are labeled | Preparer attestation for dividends and account openings, carried into reports | The label on every other step |
+| Three monthly closes from statements to a tied trial balance | Period close, close snapshots, trial balance, fiscal-year close, statement reconciliation, trades from statements | An approval path for one person |
+| Self-approved steps are labeled | Preparer attestation for dividends, account openings and statement trades, carried into reports | The label on every other step |
 | Year-to-date package | Year-to-date record on screen (slice 1) | The exported package |
 | Totals agree with the ledger and the broker's tax statement | Check against the ledger (slice 1) | Reading a broker tax statement and comparing it |
 | States that it is not tax advice | On the record and in its data (slice 1) | The exported package |
@@ -81,10 +82,27 @@ compares holdings and cash as the statement states them.
 
 ### 3.3 Statement trades
 
-Purchases and sales in an accepted statement become proposed lot journals, using the existing atomic lot
-posting. A sale takes lots by the book's method. The proposed gain is compared with the broker's when the
-statement reports one. A trade already posted from an order fill is matched and never posted twice.
-Unsupported trades are listed with a reason and block the close until resolved.
+`GET` and `POST /api/ledger/books/{ledgerBookId}/statement-trades` review and post the purchases and sales of one
+account and period. The browser shows them under **Accounting → Close → Purchases and sales**.
+
+- **One matching rule.** `StatementTradeLedger` decides whether a trade is posted, matched to an order fill,
+  excluded, held or open. The review and the period close both use it, so they cannot disagree.
+- **Never twice.** A fill matches by the broker's activity ID, or by date, side, quantity and price. A trade the
+  posted fills do not explain is blocked, because it may be a near-duplicate.
+- **One source per security.** Order fills keep their lots outside the ledger. A security in one account therefore
+  takes its trades from fills or from statements, not both. Each side refuses once the other has posted.
+- **Dates decide.** Trades post in date order. A trade that cannot post holds later trades of that security, and an
+  earlier month is finished first, so every sale takes the lots it should.
+- **Sale method.** First in, first out unless the reviewer picks another before the account's first sale, which
+  then fixes the method for the account.
+- **Cash must explain itself.** Quantity, price and fees must give the stated cash. Fees add to the cost of a
+  purchase and reduce the proceeds of a sale.
+- **Whole trades.** Each trade posts with its lots in one transaction. If one is refused, the trades before it stay.
+- **Labeled.** When the poster also imported the statement, the journals carry "self-attested, not independently
+  reviewed".
+
+Accepted statements keep no broker-reported gain, so comparing gains with the broker is a manual step until slice 7.
+Options, bonds, short sales, share transfers and other currencies are listed with the reason and block the close.
 
 ### 3.4 Approval by one person
 
@@ -98,8 +116,8 @@ export. Existing separation rules stay in force unless the book is explicitly se
 | --- | --- | --- |
 | 1 | Year-to-date tax record on screen, checked against the ledger | Implemented |
 | 2 | Opening balances and lots for one account, reviewed and posted together | Implemented |
-| 3 | Purchases and sales from accepted statements into the ledger and lots | Next |
-| 4 | Labeled approval by one person for statement journals and the monthly close | Planned |
+| 3 | Purchases and sales from accepted statements into the ledger and lots | Implemented |
+| 4 | Labeled approval by one person for statement journals and the monthly close | Next |
 | 5 | Monthly close for one entity: what is missing, what is unmatched, tied trial balance | Planned |
 | 6 | Exported tax package with documents list, labels, open items and a content hash | Planned |
 | 7 | Comparison with the broker's year-end tax statement | Planned |
@@ -114,7 +132,7 @@ later slices still have to supply.
 | --- | --- |
 | The record is read as a tax return | Purpose statement and limits are part of the data, so every client must carry them |
 | Wash sales in another account are missed | Named as a limit until slice 8 |
-| A trade is posted from both a fill and a statement | Slice 3 matches before it proposes, and an unmatched near-duplicate blocks |
+| A trade is posted from both a fill and a statement | The review matches before it proposes, and an unmatched near-duplicate blocks. Fills and statement trades of one security cannot both post in an account |
 | Opening cost is wrong for old lots | The opening keeps the broker's lot file as evidence and shows quantity differences. A statement rarely states cost, so check costs against the broker before posting |
 | Self-approval hides a mistake | Labels cannot be removed, and the reconciliation checks do not depend on approval |
 

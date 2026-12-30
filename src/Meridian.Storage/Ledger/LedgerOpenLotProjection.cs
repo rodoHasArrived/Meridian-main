@@ -51,6 +51,11 @@ public static class LedgerOpenLotProjection
         {
             // Unchanged convention: retained reporting was certified against exactly this form.
             var fraction = record.OriginalQuantity > 0 ? record.OpenQuantity / record.OriginalQuantity : 0m;
+            // A fraction that does not divide evenly leaves noise in the last digits, which no journal can hold.
+            // After selling 10 of 30 shares, the other 20 would then be impossible to sell.
+            if (Repeats(fraction))
+                return (acquisition.TransactionCostBasis * record.OpenQuantity / record.OriginalQuantity,
+                    acquisition.FunctionalCostBasis * record.OpenQuantity / record.OriginalQuantity);
             return (acquisition.TransactionCostBasis * fraction, acquisition.FunctionalCostBasis * fraction);
         }
 
@@ -73,4 +78,7 @@ public static class LedgerOpenLotProjection
             : (adjustment.TransactionCostBasis * record.OpenQuantity / adjustment.OpenQuantity,
                adjustment.FunctionalCostBasis * record.OpenQuantity / adjustment.OpenQuantity);
     }
+
+    // Lot quantities have at most twelve decimals. A quotient that uses every digit was cut short.
+    private static bool Repeats(decimal fraction) => decimal.Round(fraction, 24) != fraction;
 }
