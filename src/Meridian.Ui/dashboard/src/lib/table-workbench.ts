@@ -1,5 +1,5 @@
 import { getJson, postJson } from "@/lib/api";
-import { downloadCsv, serializeCsv, type CsvCell } from "@/lib/csv";
+import { downloadCsv, neutralizeCsvText, serializeCsv, type CsvCell } from "@/lib/csv";
 
 export interface TableView {
   viewId: string;
@@ -68,7 +68,7 @@ export function safeTableCsv(headers: string[], rows: (CsvCell | ExactDecimalCsv
       if (cell.kind !== "decimal" || !/^-?\d+(?:\.\d+)?$/.test(cell.value)) throw new Error("A declared decimal column contains an invalid source value.");
       return cell.value;
     }
-    return typeof cell === "string" && /^[\s]*[=+\-@\t\r]/.test(cell) ? `'${cell}` : cell;
+    return typeof cell === "string" ? neutralizeCsvText(cell) : cell;
   };
   return serializeCsv(headers.map(header => String(safeCell(header))), rows.map(row => row.map(safeCell)));
 }

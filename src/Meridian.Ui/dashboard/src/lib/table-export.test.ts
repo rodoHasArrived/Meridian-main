@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { buildShownExport, shownExportCsvRows, shownExportXlsxSheets, type ShownExportColumn } from "./table-export";
+import { buildShownCsv, buildShownExport, shownExportCsvRows, shownExportXlsxSheets, type ShownExportColumn } from "./table-export";
 
 interface Row { account: string; debit: number; exact: string }
 const columns: ShownExportColumn<Row>[] = [
@@ -53,5 +53,36 @@ describe("shownExportXlsxSheets", () => {
   it("limits the sheet name to the spreadsheet maximum of 31 characters", () => {
     const [table] = shownExportXlsxSheets(buildShownExport(columns, rows), {}, "A very long table name that is over the limit");
     expect(table!.sheet).toHaveLength(31);
+  });
+});
+
+describe("buildShownCsv", () => {
+  it("preserves exact text, formula protection, escaping, context and totals without reading workbook formats", () => {
+    const fields: ShownExportColumn<Row>[] = [
+      { ...columns[0]!, label: "=Name" },
+      { id: "amount", label: "Amount", exportValue: row => row.debit, get exportNumberFormat(): string { throw new Error("XLSX only"); } },
+      columns[2]!, columns[3]!,
+      { id: "missing", label: "Missing", exportValue: () => null }
+    ];
+    const data = [{ account: '  @a,"b"\n', debit: 0, exact: "-123456789012345678.9000" }];
+    const result = buildShownCsv(fields, data, { label: "Totals", cells: { amount: { value: -2, display: "-2.00" } } }, { Fund: "+f" });
+    expect(result.csv).toBe([
+      "'=Name,Amount,Exact,Missing,Context · Fund",
+      "\"'  @a,\"\"b\"\"\n\",0,'-123456789012345678.9000,,'+f",
+      "Totals,'-2.00,,,'+f"
+    ].join("\n"));
+  });
+
+  it("keeps empty displays, reads each value once in order and propagates projection failures", () => {
+    const calls: string[] = [];
+    const field = {
+      id: "id", label: "Id",
+      exportValue: (row: number) => { calls.push("raw" + row); return row; },
+      exportDisplay: (row: number) => { calls.push("shown" + row); return row ? "" : undefined; }
+    };
+    expect(buildShownCsv([field], [0, 1], null, {}).csv).toBe("Id\n0\n");
+    expect(calls).toEqual(["raw0", "shown0", "raw1", "shown1"]);
+    expect(buildShownCsv([field], [], null, {}).csv).toBe("Id");
+    expect(() => buildShownCsv([{ ...field, exportDisplay: () => { throw new Error("bad row"); } }], [0], null, {})).toThrow("bad row");
   });
 });

@@ -39,7 +39,12 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-function escapeCsvCell(value: CsvCell): string {
+/** Neutralize spreadsheet formulas before CSV quoting. Numeric source cells bypass this step. */
+export function neutralizeCsvText(text: string): string {
+  return /^[\s]*[=+\-@\t\r]/.test(text) ? "'" + text : text;
+}
+
+export function escapeCsvCell(value: CsvCell): string {
   if (value === null || value === undefined) {
     return "";
   }

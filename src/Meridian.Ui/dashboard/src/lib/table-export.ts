@@ -1,7 +1,7 @@
 // "Export as shown" for TableWorkbench (UX Phase E): the visible columns, in screen order, with the
 // values formatted as the table shows them and the totals row last. The raw source export
 // (`exportValue`, exact decimals) is kept beside it for reconciliation and re-import.
-import type { CsvCell } from "@/lib/csv";
+import { escapeCsvCell, neutralizeCsvText, type CsvCell } from "@/lib/csv";
 
 export interface ShownExportColumn<T> {
   id: string;
@@ -47,10 +47,14 @@ function toNumber(raw: CsvCell, decimal: boolean): number | null {
   return Number(trimmed);
 }
 
+function shownText(raw: CsvCell, display: string | null | undefined): string {
+  return display ?? (raw == null ? "" : String(raw));
+}
+
 function shownCell<T>(column: ShownExportColumn<T>, raw: CsvCell, display: string | null | undefined): ShownCell {
   const decimal = column.exportType === "decimal";
   const number = toNumber(raw, decimal);
-  const text = display ?? (raw === null || raw === undefined ? "" : String(raw));
+  const text = shownText(raw, display);
   return { text, number, format: number === null ? null : column.exportNumberFormat ?? (decimal ? DEFAULT_DECIMAL_FORMAT : null) };
 }
 
@@ -61,18 +65,28 @@ function isDisplayedFooterCell(cell: ShownFooterCell): cell is { value: CsvCell;
   return cell !== null && typeof cell === "object";
 }
 
+type ShownFooter = { cells: Partial<Record<string, ShownFooterCell>>; label: string };
+
+function projectFooter<T, R>(
+  exported: readonly ShownExportColumn<T>[],
+  footer: ShownFooter | null | undefined,
+  project: (column: ShownExportColumn<T>, raw: CsvCell, display: string | undefined) => R
+): R[] | null {
+  return footer && Object.keys(footer.cells).length > 0
+    ? exported.map((column, index) => {
+      const cell: ShownFooterCell = footer.cells[column.id] ?? (index === 0 ? footer.label : null);
+      return isDisplayedFooterCell(cell) ? project(column, cell.value, cell.display) : project(column, cell, undefined);
+    })
+    : null;
+}
+
 export function buildShownExport<T>(
   columns: readonly ShownExportColumn<T>[],
   rows: readonly T[],
-  footer?: { cells: Partial<Record<string, ShownFooterCell>>; label: string } | null
+  footer?: ShownFooter | null
 ): ShownExport {
   const exported = columns.filter((column) => column.exportValue || column.exportDisplay);
-  const footerRow = footer && Object.keys(footer.cells).length > 0
-    ? exported.map((column, index) => {
-      const cell: ShownFooterCell = footer.cells[column.id] ?? (index === 0 ? footer.label : null);
-      return isDisplayedFooterCell(cell) ? shownCell(column, cell.value, cell.display) : shownCell(column, cell, undefined);
-    })
-    : null;
+  const footerRow = projectFooter(exported, footer, shownCell);
   return {
     headers: exported.map((column) => column.label),
     rows: rows.map((row) => exported.map((column) => shownCell(column, column.exportValue?.(row) ?? null, column.exportDisplay?.(row)))),
@@ -83,6 +97,26 @@ export function buildShownExport<T>(
 /** The shown export as CSV rows: text as shown; the footer last. */
 export function shownExportCsvRows(model: ShownExport): string[][] {
   return [...model.rows, ...(model.footer ? [model.footer] : [])].map((row) => row.map((cell) => cell.text));
+}
+
+/** Serialize display text directly. Keep only encoded lines, without a matrix of spreadsheet cells. */
+export function buildShownCsv<T>(
+  columns: readonly ShownExportColumn<T>[],
+  rows: readonly T[],
+  footer: ShownFooter | null,
+  context: Record<string, string>
+) {
+  const fields = columns.filter(column => column.exportValue || column.exportDisplay);
+  const totals = projectFooter(fields, footer, (_, raw, display) => shownText(raw, display));
+  const encode = (text: string) => escapeCsvCell(neutralizeCsvText(text));
+  const metadata = Object.values(context).map(encode);
+  const suffix = metadata.length ? (fields.length ? "," : "") + metadata.join(",") : "";
+  const lines = [[...fields.map(column => column.label), ...Object.keys(context).map(key => `Context · ${key}`)].map(encode).join(",")];
+  for (const row of rows) {
+    lines.push(fields.map(column => encode(shownText(column.exportValue?.(row) ?? null, column.exportDisplay?.(row)))).join(",") + suffix);
+  }
+  if (totals) lines.push(totals.map(encode).join(",") + suffix);
+  return { csv: lines.join("\n"), hasTotals: totals !== null };
 }
 
 export interface XlsxCell { value?: string | number; type?: StringConstructor | NumberConstructor; format?: string; fontWeight?: "bold" }

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Select } from "@/components/ui/select";
-import { buildShownExport, downloadShownXlsx, shownExportCsvRows, type ShownFooterCell } from "@/lib/table-export";
+import { buildShownCsv, buildShownExport, downloadShownXlsx, type ShownFooterCell } from "@/lib/table-export";
 import { Button } from "@/components/ui/button";
 import { DenseDataTable, nextDenseSort, sortRowsByValue, type DenseDataTableColumn, type DenseDataTableProps, type DenseDataTableSortState } from "@/components/meridian/ui-kit-primitives";
 import { isApiError } from "@/lib/api-errors";
@@ -377,17 +377,21 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
       const fields = formats ? shownColumns.map(column => ({
         ...column, exportNumberFormat: Object.hasOwn(formats, column.id) ? formats[column.id] : column.exportNumberFormat
       })) : shownColumns;
-      const model = buildShownExport(fields, filteredRows, footerExport ? { cells: footerExport, label: tableProps.footerLabel ?? "Totals" } : null);
+      const footer = footerExport ? { cells: footerExport, label: tableProps.footerLabel ?? "Totals" } : null;
+      const model = format === "xlsx" ? buildShownExport(fields, filteredRows, footer) : null;
       const context = { Source: sourceDescription, ...exportContext, "Exported at UTC": new Date().toISOString() };
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      if (format === "xlsx") {
+      let hasTotals: boolean;
+      if (model) {
+        hasTotals = Boolean(model.footer);
         await downloadShownXlsx(`${workbenchId}-${stamp}.xlsx`, model, context, tableProps.ariaLabel);
       } else {
-        const csv = safeTableCsv([...model.headers, ...Object.keys(context).map(key => `Context · ${key}`)],
-          shownExportCsvRows(model).map(row => [...row, ...Object.values(context)]));
+        const result = buildShownCsv(fields, filteredRows, footer, context);
+        hasTotals = result.hasTotals;
+        const csv = result.csv;
         if (!downloadCsv(`${workbenchId}-${stamp}-as-shown.csv`, csv)) throw new Error("CSV downloads are unavailable in this browser.");
       }
-      if (current === session.current) setNotice(`Exported ${pluralizeCount(filteredRows.length, "row")} as shown${model.footer ? " with totals" : ""} (${format.toUpperCase()}).`);
+      if (current === session.current) setNotice(`Exported ${pluralizeCount(filteredRows.length, "row")} as shown${hasTotals ? " with totals" : ""} (${format.toUpperCase()}).`);
     } catch (cause) { if (current === session.current) setError(cause instanceof Error ? cause.message : "Export failed. No file was produced."); }
     finally { if (current === session.current) setExporting(false); }
   }
