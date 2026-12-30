@@ -35,18 +35,32 @@ public sealed partial class BrokeragePortfolioSyncService : IAccountReturnHistor
         return new(
             [.. performance.Points.Select(static point => new AccountValuation(point.Date, point.Equity))],
             CapitalFlows(fundAccountId, entries), blockers,
-            [.. performance.Warnings.Where(warning => warning != holdingsTransferred)]);
+            [.. performance.Warnings.Where(warning => warning != holdingsTransferred)])
+        { Currency = performance.Currency };
     }
 
     public async Task<IReadOnlyList<AccountCapitalFlow>> ReadCapitalFlowsAsync(
         Guid fundAccountId, DateOnly from, DateOnly to, CancellationToken ct)
-        => CapitalFlows(fundAccountId, (await GetCashFlowAsync(fundAccountId, from, to, ct).ConfigureAwait(false)).Entries);
+    {
+        var projection = await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false);
+        var cash = await ReadCashEntriesAsync(projection, from == DateOnly.MinValue ? null : from,
+            to == DateOnly.MaxValue ? null : to, [], ct).ConfigureAwait(false);
+        return CapitalFlows(fundAccountId, cash.Entries, cash.Coverage);
+    }
 
     private static AccountCapitalFlow[] CapitalFlows(
-        Guid fundAccountId, IEnumerable<Meridian.Contracts.Workstation.BrokerageCashFlowEntryDto> entries)
+        Guid fundAccountId, IEnumerable<Meridian.Contracts.Workstation.BrokerageCashFlowEntryDto> entries,
+        Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto? coverage = null)
         => [.. entries.Where(PerformanceReturnFigures.IsExternalCapital)
             .Select(entry => new AccountCapitalFlow(fundAccountId, entry.TransactionId,
-                DateOnly.FromDateTime(entry.PostedAt.UtcDateTime), entry.Amount, entry.Category == PerformanceReturnFigures.TransferCategory))];
+                DateOnly.FromDateTime(entry.PostedAt.UtcDateTime), entry.Amount, entry.Category == PerformanceReturnFigures.TransferCategory)
+            {
+                Currency = CashCurrency(entry.Currency) ?? string.Empty,
+                TransferUnconfirmed = entry.Category == PerformanceReturnFigures.TransferCategory
+                    && ((entry.CategoryInferredFromText && !string.Equals(entry.TransactionType?.Trim(), "TRANSFER", StringComparison.OrdinalIgnoreCase))
+                        || (coverage is not null && (coverage.Status is not ("Covered" or "Gaps" or "NoWindow")
+                            || !coverage.CoveredIntervals.Any(interval => interval.FromInclusive <= entry.PostedAt && entry.PostedAt < interval.UntilExclusive))))
+            })];
 
     /// <summary>
     /// The balance nearest the end of each day. An account can sync several times a day and also have an
