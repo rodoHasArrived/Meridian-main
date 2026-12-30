@@ -87761,6 +87761,30 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.ck_ledger_book_operation_declared_by on ledger.ledger_book_operation_declarations",
+      "target": "database:ledger.ledger_book_operation_declarations.declared_by"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_operation_mode on ledger.ledger_book_operation_declarations",
+      "target": "database:ledger.ledger_book_operation_declarations.mode"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_operation_reason on ledger.ledger_book_operation_declarations",
+      "target": "database:ledger.ledger_book_operation_declarations.reason"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_operation_sequence on ledger.ledger_book_operation_declarations",
+      "target": "database:ledger.ledger_book_operation_declarations.sequence_no"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ck_ledger_books_base_currency on ledger.ledger_books",
       "target": "database:ledger.ledger_books.base_currency"
     },
@@ -89453,6 +89477,25 @@
       "kind": "normal",
       "label": "",
       "source": "database:ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_books_pkey"
+    },
+    {
+      "constraint": "ledger_book_operation_declarations_ledger_book_id_fkey",
+      "kind": "foreign-key",
+      "label": "ledger_book_id",
+      "source": "database:ledger.ledger_book_operation_declarations",
+      "target": "database:ledger.ledger_books"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_book_operation_declarations_ledger_book_id_fkey on ledger.ledger_book_operation_declarations",
+      "target": "database:ledger.ledger_books.ledger_book_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_book_operation_declarations_ledger_book_id_fkey on ledger.ledger_book_operation_declarations",
       "target": "database:ledger.ledger_books_pkey"
     },
     {
@@ -96474,6 +96517,12 @@
       "label": "",
       "source": "schema:ledger",
       "target": "database:ledger.ledger_book_identity_revisions"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
+      "target": "database:ledger.ledger_book_operation_declarations"
     },
     {
       "kind": "contains",
@@ -135722,6 +135771,26 @@
       "label": "ledger.ck_ledger_book_identity_revisions_revision_no on ledger.ledger_book_identity_revisions"
     },
     {
+      "id": "database:ledger.ck_ledger_book_operation_declared_by on ledger.ledger_book_operation_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_operation_declared_by on ledger.ledger_book_operation_declarations"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_operation_mode on ledger.ledger_book_operation_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_operation_mode on ledger.ledger_book_operation_declarations"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_operation_reason on ledger.ledger_book_operation_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_operation_reason on ledger.ledger_book_operation_declarations"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_operation_sequence on ledger.ledger_book_operation_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_operation_sequence on ledger.ledger_book_operation_declarations"
+    },
+    {
       "id": "database:ledger.ck_ledger_books_base_currency on ledger.ledger_books",
       "kind": "database-object",
       "label": "ledger.ck_ledger_books_base_currency on ledger.ledger_books"
@@ -137251,6 +137320,37 @@
       "id": "database:ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions",
       "kind": "database-object",
       "label": "ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions"
+    },
+    {
+      "id": "database:ledger.ledger_book_operation_declarations",
+      "kind": "database-table",
+      "label": "ledger.ledger_book_operation_declarations",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_book_operation_declarations.declared_by",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_operation_declarations.declared_by"
+    },
+    {
+      "id": "database:ledger.ledger_book_operation_declarations.mode",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_operation_declarations.mode"
+    },
+    {
+      "id": "database:ledger.ledger_book_operation_declarations.reason",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_operation_declarations.reason"
+    },
+    {
+      "id": "database:ledger.ledger_book_operation_declarations.sequence_no",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_operation_declarations.sequence_no"
+    },
+    {
+      "id": "database:ledger.ledger_book_operation_declarations_ledger_book_id_fkey on ledger.ledger_book_operation_declarations",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_operation_declarations_ledger_book_id_fkey on ledger.ledger_book_operation_declarations"
     },
     {
       "id": "database:ledger.ledger_books",

@@ -1945,6 +1945,54 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "c6254bf769a62b37651b39cd5e3298afb1dbfb46d7521fc2901395df9dd91a5a",
+      "kind": "normal",
+      "source": "ledger.ck_ledger_book_operation_declared_by on ledger.ledger_book_operation_declarations",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_book_operation_declarations.declared_by",
+      "target_kind": "table column",
+      "target_name": "ledger_book_operation_declarations",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "959e0c6e1198681b2da41d517db0839621f7bd3a99fc33e65fa91079469077f4",
+      "kind": "normal",
+      "source": "ledger.ck_ledger_book_operation_mode on ledger.ledger_book_operation_declarations",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_book_operation_declarations.mode",
+      "target_kind": "table column",
+      "target_name": "ledger_book_operation_declarations",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "2333f9797260f353d7b397f33ba9e218ac20b12b8a2c8a446c509be6f7f94245",
+      "kind": "normal",
+      "source": "ledger.ck_ledger_book_operation_reason on ledger.ledger_book_operation_declarations",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_book_operation_declarations.reason",
+      "target_kind": "table column",
+      "target_name": "ledger_book_operation_declarations",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "0f6f44453130ba1034299557fc6fc6bfcd8e51e4bb499f1d6830fab5157fc9c8",
+      "kind": "normal",
+      "source": "ledger.ck_ledger_book_operation_sequence on ledger.ledger_book_operation_declarations",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_book_operation_declarations.sequence_no",
+      "target_kind": "table column",
+      "target_name": "ledger_book_operation_declarations",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "e194c0ec390a8c95eade34a6da282785fb6403efb7067040ad72e72e628e93ec",
       "kind": "normal",
       "source": "ledger.ck_ledger_books_base_currency on ledger.ledger_books",
@@ -4849,6 +4897,30 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "24838caedc0b318eac5984ae260a04863f086dc8f754bb4c86352945fd7a7c51",
+      "kind": "normal",
+      "source": "ledger.ledger_book_operation_declarations_ledger_book_id_fkey on ledger.ledger_book_operation_declarations",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_books.ledger_book_id",
+      "target_kind": "table column",
+      "target_name": "ledger_books",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "07b08bd616299ca83c3a20185455a3bd8fd98c9298ac98013decb9605e0fcdbf",
+      "kind": "normal",
+      "source": "ledger.ledger_book_operation_declarations_ledger_book_id_fkey on ledger.ledger_book_operation_declarations",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_books_pkey",
+      "target_kind": "index",
+      "target_name": "ledger_books_pkey",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "f5fea08fd2b8a43e86558e5bff73681944b1a267ed601cd89b51210462bf4644",
       "kind": "normal",
       "source": "ledger.ledger_event_audit_events_chain_sequence_check on ledger.ledger_event_audit_events",
@@ -6932,6 +7004,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "protect_ledger_book_identity_revisions()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "ab934bd9c7e0e15b78bb66340ad4bcf9b7b777fff31c10129fc0ea4246163e11",
+      "fingerprint": "46a61187d66dc0ec8e80d6f8737a0cac232069ccaec9082ac07bf4596768ff23",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "protect_ledger_book_operation_declarations",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "protect_ledger_book_operation_declarations()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -31015,6 +31118,395 @@
           "type_schema": "pg_catalog"
         },
         {
+          "collation": null,
+          "comment": null,
+          "data_type": "integer",
+          "default": null,
+          "fingerprint": "9b006d11a5eb3090701fe340560c1bded732ae1125713c3fcee4765beb35e13d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "sequence_no",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "int4",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "8d07176becb04b274c7711f27a72787afe9f7df936d33acdcbefc67719e00604",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "mode",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "3e30d8be9d9951d21f7f9ab0af611460cfa5917bc00f4ef3f89fa757eb193098",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "declared_by",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "fadbfbfc4b47cf14c6fb2b8c7b645aa8d33d901913e53c76dc8ba2bf477eb07d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "reason",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "1cf0135fc94fe5768187e02fefec133d9a16c10803c1f17d2febbd5d79bd7935",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at_utc",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "f5cfdf651acc2cc01d09e4eff67709b792f0f07814b2e3336c12caaf0f03e839",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "declared_by"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (length(TRIM(BOTH FROM declared_by)) > 0)",
+          "delete_action": null,
+          "fingerprint": "e64acb7c057b1c0e9fd5352f31e4129498dc25d45eeed313a141fceb467d8396",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_ledger_book_operation_declared_by",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "mode"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (mode = ANY (ARRAY['SeparateReviewers'::text, 'SinglePerson'::text]))",
+          "delete_action": null,
+          "fingerprint": "aad1093ad283bc91042f218fe344fb36031d923b4278d89c3f11fd2737836459",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_ledger_book_operation_mode",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "reason"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (length(TRIM(BOTH FROM reason)) > 0)",
+          "delete_action": null,
+          "fingerprint": "1ecbe93d943cdaf3f374cfe4f3f236b6e5b4004e9f6dc0e8da39ee6af2787a13",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_ledger_book_operation_reason",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "sequence_no"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (sequence_no > 0)",
+          "delete_action": null,
+          "fingerprint": "cdc3d0188620a439bc590f647f24699263567f707311e9a45ec6cca276a47e25",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_ledger_book_operation_sequence",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "ledger_book_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (ledger_book_id) REFERENCES ledger.ledger_books(ledger_book_id)",
+          "delete_action": "no_action",
+          "fingerprint": "0c0ccb947b344e95884c401c6ccddf2c91cf6a9ea4e76671fb1a8984d9e057d1",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "ledger_book_operation_declarations_ledger_book_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "ledger_book_id"
+          ],
+          "referenced_schema": "ledger",
+          "referenced_table": "ledger_books",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "ledger_book_id",
+            "sequence_no"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (ledger_book_id, sequence_no)",
+          "delete_action": null,
+          "fingerprint": "345fc45018cf8c042c366be5701cad51fcf23fe2ba372c03c4e12af2b0c00b80",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_book_operation_declarations_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "a58b2ed6319fa92ecefd0cd29f14d15c46751d63e126b24f8fcdb33002002dfe",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_ledger_book_operation_declarations_tenant ON ledger.ledger_book_operation_declarations USING btree (lower(tenant_id), ledger_book_id)",
+          "expression": "lower(tenant_id)",
+          "fingerprint": "04120986fa2287a6e57fcd61d4f1d4dd112cdcf3d5894aa0e1c2dc08a7c93b94",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "lower(tenant_id)",
+            "ledger_book_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_ledger_book_operation_declarations_tenant",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ledger_book_operation_declarations_pkey ON ledger.ledger_book_operation_declarations USING btree (ledger_book_id, sequence_no)",
+          "expression": null,
+          "fingerprint": "0080338859fda60565c39e887c60d726bb7d66d9eb39b4011d6cdbb85c9a0bf8",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "ledger_book_id",
+            "sequence_no"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ledger_book_operation_declarations_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "ledger_book_operation_declarations",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER ledger_book_operation_declarations_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_book_operation_declarations FOR EACH ROW EXECUTE FUNCTION ledger.protect_ledger_book_operation_declarations()",
+          "definition_hash": "213bef26327221101db1ee20c329732b5d86c8214d32ede3b368fe5196629fed",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "17ffb609d7d0ca67213c309b840759c16e9adca966f7a72a62c1d8084196f184",
+          "function_schema": "ledger",
+          "function_signature": "protect_ledger_book_operation_declarations()",
+          "level": "row",
+          "name": "ledger_book_operation_declarations_immutable",
+          "relation": "ledger_book_operation_declarations",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER ledger_book_operation_declarations_no_truncate BEFORE TRUNCATE ON ledger.ledger_book_operation_declarations FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_ledger_book_operation_declarations()",
+          "definition_hash": "1502fd332e930d614be38fc6c6a8a8c058cd6708626c488d8190103baa5ae68e",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "006dad2fe27314d13f0a227df505a336c5ee0c80533562d12487b83c4dbf62cb",
+          "function_schema": "ledger",
+          "function_signature": "protect_ledger_book_operation_declarations()",
+          "level": "statement",
+          "name": "ledger_book_operation_declarations_no_truncate",
+          "relation": "ledger_book_operation_declarations",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "9ff615e10eb412656c2c63ffd15650e1e6417469dcb40abc71a6eedc1910baf3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "ledger_book_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
           "collation": "pg_catalog.default",
           "comment": null,
           "data_type": "text",
@@ -43661,6 +44153,14 @@
       "forced": false,
       "policies": [],
       "relation": "ledger_book_identity_revisions",
+      "schema": "ledger"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "047d414f6370909f12823b6ed6c22dced2eda5023f4b39c088fec342deb6e3f7",
+      "forced": false,
+      "policies": [],
+      "relation": "ledger_book_operation_declarations",
       "schema": "ledger"
     },
     {
@@ -66724,6 +67224,395 @@
           "type_schema": "pg_catalog"
         },
         {
+          "collation": null,
+          "comment": null,
+          "data_type": "integer",
+          "default": null,
+          "fingerprint": "9b006d11a5eb3090701fe340560c1bded732ae1125713c3fcee4765beb35e13d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "sequence_no",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "int4",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "8d07176becb04b274c7711f27a72787afe9f7df936d33acdcbefc67719e00604",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "mode",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "3e30d8be9d9951d21f7f9ab0af611460cfa5917bc00f4ef3f89fa757eb193098",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "declared_by",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "fadbfbfc4b47cf14c6fb2b8c7b645aa8d33d901913e53c76dc8ba2bf477eb07d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "reason",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "1cf0135fc94fe5768187e02fefec133d9a16c10803c1f17d2febbd5d79bd7935",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at_utc",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "f5cfdf651acc2cc01d09e4eff67709b792f0f07814b2e3336c12caaf0f03e839",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "declared_by"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (length(TRIM(BOTH FROM declared_by)) > 0)",
+          "delete_action": null,
+          "fingerprint": "e64acb7c057b1c0e9fd5352f31e4129498dc25d45eeed313a141fceb467d8396",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_ledger_book_operation_declared_by",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "mode"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (mode = ANY (ARRAY['SeparateReviewers'::text, 'SinglePerson'::text]))",
+          "delete_action": null,
+          "fingerprint": "aad1093ad283bc91042f218fe344fb36031d923b4278d89c3f11fd2737836459",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_ledger_book_operation_mode",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "reason"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (length(TRIM(BOTH FROM reason)) > 0)",
+          "delete_action": null,
+          "fingerprint": "1ecbe93d943cdaf3f374cfe4f3f236b6e5b4004e9f6dc0e8da39ee6af2787a13",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_ledger_book_operation_reason",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "sequence_no"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (sequence_no > 0)",
+          "delete_action": null,
+          "fingerprint": "cdc3d0188620a439bc590f647f24699263567f707311e9a45ec6cca276a47e25",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_ledger_book_operation_sequence",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "ledger_book_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (ledger_book_id) REFERENCES ledger.ledger_books(ledger_book_id)",
+          "delete_action": "no_action",
+          "fingerprint": "0c0ccb947b344e95884c401c6ccddf2c91cf6a9ea4e76671fb1a8984d9e057d1",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "ledger_book_operation_declarations_ledger_book_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "ledger_book_id"
+          ],
+          "referenced_schema": "ledger",
+          "referenced_table": "ledger_books",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "ledger_book_id",
+            "sequence_no"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (ledger_book_id, sequence_no)",
+          "delete_action": null,
+          "fingerprint": "345fc45018cf8c042c366be5701cad51fcf23fe2ba372c03c4e12af2b0c00b80",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_book_operation_declarations_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "a58b2ed6319fa92ecefd0cd29f14d15c46751d63e126b24f8fcdb33002002dfe",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_ledger_book_operation_declarations_tenant ON ledger.ledger_book_operation_declarations USING btree (lower(tenant_id), ledger_book_id)",
+          "expression": "lower(tenant_id)",
+          "fingerprint": "04120986fa2287a6e57fcd61d4f1d4dd112cdcf3d5894aa0e1c2dc08a7c93b94",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "lower(tenant_id)",
+            "ledger_book_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_ledger_book_operation_declarations_tenant",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ledger_book_operation_declarations_pkey ON ledger.ledger_book_operation_declarations USING btree (ledger_book_id, sequence_no)",
+          "expression": null,
+          "fingerprint": "0080338859fda60565c39e887c60d726bb7d66d9eb39b4011d6cdbb85c9a0bf8",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "ledger_book_id",
+            "sequence_no"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ledger_book_operation_declarations_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "ledger_book_operation_declarations",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER ledger_book_operation_declarations_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_book_operation_declarations FOR EACH ROW EXECUTE FUNCTION ledger.protect_ledger_book_operation_declarations()",
+          "definition_hash": "213bef26327221101db1ee20c329732b5d86c8214d32ede3b368fe5196629fed",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "17ffb609d7d0ca67213c309b840759c16e9adca966f7a72a62c1d8084196f184",
+          "function_schema": "ledger",
+          "function_signature": "protect_ledger_book_operation_declarations()",
+          "level": "row",
+          "name": "ledger_book_operation_declarations_immutable",
+          "relation": "ledger_book_operation_declarations",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER ledger_book_operation_declarations_no_truncate BEFORE TRUNCATE ON ledger.ledger_book_operation_declarations FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_ledger_book_operation_declarations()",
+          "definition_hash": "1502fd332e930d614be38fc6c6a8a8c058cd6708626c488d8190103baa5ae68e",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "006dad2fe27314d13f0a227df505a336c5ee0c80533562d12487b83c4dbf62cb",
+          "function_schema": "ledger",
+          "function_signature": "protect_ledger_book_operation_declarations()",
+          "level": "statement",
+          "name": "ledger_book_operation_declarations_no_truncate",
+          "relation": "ledger_book_operation_declarations",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "9ff615e10eb412656c2c63ffd15650e1e6417469dcb40abc71a6eedc1910baf3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "ledger_book_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
           "collation": "pg_catalog.default",
           "comment": null,
           "data_type": "text",
@@ -80095,6 +80984,41 @@
       "level": "statement",
       "name": "ledger_book_identity_revisions_no_truncate",
       "relation": "ledger_book_identity_revisions",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER ledger_book_operation_declarations_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_book_operation_declarations FOR EACH ROW EXECUTE FUNCTION ledger.protect_ledger_book_operation_declarations()",
+      "definition_hash": "213bef26327221101db1ee20c329732b5d86c8214d32ede3b368fe5196629fed",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "17ffb609d7d0ca67213c309b840759c16e9adca966f7a72a62c1d8084196f184",
+      "function_schema": "ledger",
+      "function_signature": "protect_ledger_book_operation_declarations()",
+      "level": "row",
+      "name": "ledger_book_operation_declarations_immutable",
+      "relation": "ledger_book_operation_declarations",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER ledger_book_operation_declarations_no_truncate BEFORE TRUNCATE ON ledger.ledger_book_operation_declarations FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_ledger_book_operation_declarations()",
+      "definition_hash": "1502fd332e930d614be38fc6c6a8a8c058cd6708626c488d8190103baa5ae68e",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "006dad2fe27314d13f0a227df505a336c5ee0c80533562d12487b83c4dbf62cb",
+      "function_schema": "ledger",
+      "function_signature": "protect_ledger_book_operation_declarations()",
+      "level": "statement",
+      "name": "ledger_book_operation_declarations_no_truncate",
+      "relation": "ledger_book_operation_declarations",
       "schema": "ledger",
       "timing": "before"
     },

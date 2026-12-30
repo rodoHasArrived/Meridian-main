@@ -1927,6 +1927,15 @@
       "sha256": "08d1aaa7195ee7e07fcc4dbdb0934c3e933c48875ab2016bf652a951a790423a"
     },
     {
+      "filename": "V_ledger_109__ledger_book_operation_declarations.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_109__ledger_book_operation_declarations.sql",
+      "schema": "ledger",
+      "sha256": "68f77b0769670aeb473e7ccee645f7b30529bbdb438401ffacd884cb38b76cd0"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -3266,6 +3275,13 @@
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_102__statement_accounting_decisions.sql",
       "reason": "The only TRUNCATE keyword is in the BEFORE UPDATE OR DELETE OR TRUNCATE trigger on the new statement_accounting_decisions table. The trigger raises an exception to protect immutable decisions and journal reservations. No statements remove records. AccountingRuleBookTests verifies that PostgreSQL refuses each of the three operations and retains the accounting history.",
       "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_109__ledger_book_operation_declarations.sql",
+      "reason": "The only TRUNCATE keyword is in the BEFORE TRUNCATE trigger on the new ledger_book_operation_declarations table. The trigger raises an exception to protect the immutable history of each book's approval setting. No statements remove records. SinglePersonBookTests verifies that PostgreSQL refuses update, delete and truncate on the table.",
+      "review_after": "2027-06-30",
       "rule_id": "migration-truncate"
     },
     {
