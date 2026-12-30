@@ -26,7 +26,37 @@ public sealed record TradeOrigin(string Feed, DateOnly TradingDate, string? Trad
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ProviderReceivedTime { get; init; }
 
-    public bool? IsOffExchange => ReportingFacilityId.HasValue || Exchange?.IsReportingFacility is true
+    /// <summary>Native SIP facility code. A single space denotes FINRA ADF.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReportingFacilityCode { get; init; }
+
+    /// <summary>Nanoseconds after the 100 ns timestamp tick. An absent clock differs from a reported zero.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public byte? NanosecondRemainder { get; init; }
+
+    /// <summary>
+    /// UTP identifies FINRA prints by participant, sub-market, symbol, session and trade ID.
+    /// This rule is specific to Alpaca's consolidated stock feeds and tape C.
+    /// </summary>
+    public static bool UsesUtpFacility(string? feed, string? venue, string? tape) =>
+        feed is "sip" or "delayed_sip" && venue == "D" && tape == "C";
+
+    /// <summary>
+    /// Qualify the venue-local ID when comparing two prints. Without the sub-market
+    /// the original SIP clock distinguishes observations, but cannot link an amendment.
+    /// The single space is an actual ADF facility code.
+    /// </summary>
+    public string? UtpPrintScope(string? venue, DateTimeOffset timestamp, bool includeRemainder = true)
+    {
+        if (!UsesUtpFacility(Feed, venue, Tape))
+            return null;
+        if (ReportingFacilityCode is { } facility)
+            return "f:" + facility;
+        var remainder = includeRemainder ? NanosecondRemainder.GetValueOrDefault() : 0;
+        return FormattableString.Invariant($"t:{timestamp.UtcTicks}:{remainder}");
+    }
+
+    public bool? IsOffExchange => ReportingFacilityId.HasValue || ReportingFacilityCode is not null || Exchange?.IsReportingFacility is true
         ? true : Exchange?.Type == "exchange" ? false : null;
 }
 
@@ -44,6 +74,18 @@ public sealed record QuoteOrigin(string Feed, QuoteSizeUnit SizeUnit, ExchangeRe
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ConditionCode { get; init; }
+
+    /// <summary>String array reported by equity feeds. Missing and explicitly empty are distinct.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RawConditions { get; init; }
+
+    /// <summary>Native text tape identifier. Numeric feeds use <see cref="Tape"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TapeCode { get; init; }
+
+    /// <summary>Additional nanoseconds after the stored 100 ns tick, from 0 to 99.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte NanosecondRemainder { get; init; }
 
     /// <summary>The provider's receipt clock, distinct from the execution and Meridian receipt clocks.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -73,6 +115,10 @@ public static class UsEquityTradeDate
 
     public static DateOnly CalendarDate(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Eastern).Date);
+
+    /// <summary>Alpaca stock daily bars are labelled at New York midnight, independently of the overnight trade date.</summary>
+    public static DateTimeOffset CalendarStartUtc(DateOnly date) =>
+        TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), Eastern);
 
     /// <summary>Massive's consolidated session begins at 21:00 Eastern.</summary>
     public static DateOnly Resolve(DateTimeOffset instant) => Resolve(instant, 21);

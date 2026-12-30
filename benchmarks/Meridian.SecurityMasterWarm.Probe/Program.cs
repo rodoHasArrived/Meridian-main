@@ -7,6 +7,7 @@ using System.Text.Json;
 using Meridian.Application.SecurityMaster;
 using Meridian.Application.SecurityMaster.Rebuild;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.SecurityMaster.Schedules;
 using Meridian.Core.Serialization;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,6 +17,7 @@ var connectionString = Environment.GetEnvironmentVariable("MERIDIAN_SM_WARM_BENC
     ?? throw new InvalidOperationException("Set MERIDIAN_SM_WARM_BENCH_DB to a disposable local PostgreSQL database.");
 var count = args.Length > 0 ? int.Parse(args[0]) : 2_000;
 var runs = args.Length > 1 ? int.Parse(args[1]) : 5;
+var only = args.Length > 2 ? args[2].Split(',') : null;
 
 var options = new SecurityMasterOptions
 {
@@ -56,11 +58,53 @@ await MeasureAsync("cache-warm", async () =>
         NullLogger<SecurityMasterProjectionService>.Instance).WarmAsync();
     return cache.Snapshot().OrderBy(record => record.SecurityId).ToArray();
 });
+await PrepareQueueAndRebuildAsync();
+var conflicts = new PostgresSecurityMasterConflictService(store, options, NullLogger<PostgresSecurityMasterConflictService>.Instance);
+var expected = Enumerable.Range(1, count - 1).Count(index => index % 500 == 1 && index % 20 != 19);
+await MeasureAsync("conflict-queue", async () =>
+{
+    // Detection stamps the first scan's time, and rows of one scan have no other order.
+    var open = (await conflicts.GetOpenConflictsAsync(default)).OrderBy(row => row.ConflictId)
+        .Select(row => row with { DetectedAt = default }).ToArray();
+    return open.Length == expected ? open : throw new InvalidOperationException($"Expected {expected} conflicts, found {open.Length}.");
+});
+await MeasureAsync("scoped-rebuild", async () =>
+{
+    var cache = new SecurityMasterProjectionCache();
+    var orchestrator = new SecurityMasterRebuildOrchestrator(events, store, cache, rebuilder,
+        new SecurityMasterProjectionService(store, cache, rebuilder, NullLogger<SecurityMasterProjectionService>.Instance),
+        options, NullLogger<SecurityMasterRebuildOrchestrator>.Instance, conflicts);
+    await orchestrator.RebuildAssetClassAsync("Equity");
+    return cache.Snapshot().OrderBy(record => record.SecurityId).ToArray();
+});
 await data.CreateCommand($"drop schema {options.Schema} cascade").ExecuteNonQueryAsync();
 return;
 
+// Every 500th pair claims one ISIN. Added after the warm is measured, so its workload stays as first published.
+// The disposable schema also needs the writer floor that a deployment sets before any rebuild.
+async Task PrepareQueueAndRebuildAsync()
+{
+    await using var command = data.CreateCommand($"""
+        insert into {options.Schema}.security_identifiers (security_id, identifier_kind, identifier_value,
+            normalized_identifier_value, is_primary, valid_from, source)
+        select security_id, 'Isin', isin, isin, false, '2020-01-01Z', 'synthetic'
+        from (select security_id, 'US' || lpad((case when n % 500 = 1 then n - 1 else n end)::text, 10, '0') isin
+              from (select security_id, substr(primary_identifier_value, 4)::int n from {options.Schema}.securities) numbered) claims;
+        insert into {options.Schema}.security_master_terms_capability_floor (
+            singleton, minimum_declared_mapping_version, minimum_kernel_version, change_record, updated_by)
+        values (true, @mapping, @kernel, 'disposable-probe-schema', 'probe');
+        analyze {options.Schema}.security_identifiers;
+        """);
+    command.Parameters.AddWithValue("mapping", SecurityVersionedTerms.DeclaredScheduleMappingVersion);
+    command.Parameters.AddWithValue("kernel", ScheduleGenerator.KernelVersion);
+    await command.ExecuteNonQueryAsync();
+}
+
 async Task MeasureAsync<T>(string name, Func<Task<T>> operation)
 {
+    if (only is not null && !only.Contains(name))
+        return;
+
     // The untimed first run warms up, counts commands and hashes the output.
     Interlocked.Exchange(ref commands, 0);
     counting = true;

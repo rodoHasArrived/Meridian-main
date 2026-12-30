@@ -112,6 +112,12 @@ public sealed record AlmAlternativeStressDto(string MethodologyVersion, AlmFundi
     public decimal? AlternativeRequiredFunding { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? BaseFullFundingDate { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AlternativeFullFundingDate { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? RequiredFundingChange => AlternativeRequiredFunding - BaseRequiredFunding;
 }
 

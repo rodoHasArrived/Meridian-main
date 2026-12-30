@@ -261,6 +261,47 @@ public sealed partial class OrderJournalDurabilityTests : IAsyncLifetime
         onDisk.Should().Equal("Intent");
     }
 
+    [Fact]
+    public async Task PaperRestart_OnlyLocalSimulatorCanInterruptAndAWriteFailureBlocksNewOrders()
+    {
+        await _oms.DisposeAsync();
+        await using var paper = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
+        _oms = CreateOms(paper, coverage: null);
+        await _oms.StartAsync();
+        (await _oms.PlaceOrderAsync(Order("resting"))).OrderState!.Status.Should().Be(OrderStatus.Accepted);
+
+        var root = await CopyAsync(JournalRoot);
+        await using (var journal = new ExecutionJournal(root))
+        {
+            // The same gateway ID or execution mode is insufficient evidence of an in-process book.
+            await using (var other = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance, journal: journal))
+                await other.StartAsync();
+            (await journal.ReadAsync(Account)).Should().NotContain(e => e.Kind == "PaperOrderInterrupted");
+
+            await using var next = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
+            await using var restarted = new OrderManagementSystem(next, NullLogger<OrderManagementSystem>.Instance, journal: journal);
+            Wal(journal).FlushFault = () => throw new IOException("Injected interruption retention failure");
+            try
+            {
+                await FluentActions.Awaiting(() => restarted.StartAsync()).Should().ThrowAsync<IOException>();
+                await FluentActions.Awaiting(() => restarted.PlaceOrderAsync(Order("next"))).Should().ThrowAsync<InvalidOperationException>();
+            }
+            finally
+            {
+                Wal(journal).FlushFault = null;
+            }
+        }
+
+        await using var recovered = new ExecutionJournal(root);
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
+        await using var retry = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, journal: recovered);
+        await retry.StartAsync();
+        var evidence = await recovered.ReadAsync(Account);
+        evidence.Should().ContainSingle(e => e.Kind == "PaperOrderInterrupted");
+        evidence.Should().ContainSingle(e => e.Kind == "Dispatch");
+        evidence.Should().NotContain(e => e.OrderId == "next");
+    }
+
     private string JournalRoot => Path.Combine(_root, "journal");
 
     private OrderManagementSystem CreateOms(IExecutionGateway gateway, IOrderInstrumentCoverageSource? coverage) =>

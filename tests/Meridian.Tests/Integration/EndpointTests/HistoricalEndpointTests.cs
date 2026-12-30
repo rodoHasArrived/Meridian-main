@@ -29,6 +29,26 @@ public sealed class HistoricalEndpointTests : IDisposable, IClassFixture<Endpoin
 
     #region GET /api/historical - Query Historical Data
 
+    [Theory]
+    [InlineData("/api/historical?symbol=syn%2Fusd")]
+    [InlineData("/api/historical/syn%2fusd/daterange")]
+    [InlineData("/api/historical/syn%2Fusd/bars?from=2026-12-07&to=2026-12-07")]
+    public async Task HistoricalReads_KeepTheLiteralMarketPair(string url)
+    {
+        using var doc = JsonDocument.Parse(await _historicalReadClient.GetStringAsync(url));
+        doc.RootElement.GetProperty("symbol").GetString().Should().Be("SYN/USD");
+    }
+
+    [Theory]
+    [InlineData("..%2FINVALID")]
+    [InlineData("SYN%2FA%2FB")]
+    [InlineData("SYN%5CUSD")]
+    public async Task HistoricalReads_RejectPathSyntax(string invalid)
+    {
+        using var result = await _historicalReadClient.GetAsync($"/api/historical?symbol={invalid}");
+        result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task QueryHistoricalData_WithoutSymbol_ReturnsBadRequest()
     {

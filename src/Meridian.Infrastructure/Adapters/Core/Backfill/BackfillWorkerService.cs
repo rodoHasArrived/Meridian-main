@@ -578,13 +578,16 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
 
                     // Fetch data from provider
                     IReadOnlyList<HistoricalBar> bars;
+                    var partialAcquisition = false;
                     using (var fetchActivity = MarketDataTracing.StartBackfillFetchActivity(
                                providerName,
                                request.Symbol))
                     {
                         try
                         {
-                            bars = await FetchBarsAsync(request, ct).ConfigureAwait(false);
+                            bars = await FetchBarsAsync(request,
+                                evidence => partialAcquisition |= evidence.Completeness == HistoricalAcquisitionCompleteness.Partial,
+                                ct).ConfigureAwait(false);
                             MarketDataTracing.RecordEventCount(fetchActivity, bars.Count);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -602,13 +605,25 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                             futureDropped, request.Symbol, providerName);
                     }
 
-                    if (BackfillBarValidation.EvaluateDailyRecency(bars, request.ToDate,
-                        staleToleranceDays: ProviderValidationProfile.Resolve(_appConfig.Backfill, bars.FirstOrDefault()?.Source ?? providerName).StaleToleranceDays) is { } staleVerdict)
+                    var staleVerdict = BackfillBarValidation.EvaluateDailyRecency(bars, request.ToDate,
+                        staleToleranceDays: ProviderValidationProfile.Resolve(_appConfig.Backfill, bars.FirstOrDefault()?.Source ?? providerName).StaleToleranceDays);
+                    if (staleVerdict is not null)
                     {
                         scopedLog.Warning(
                             "Stale backfill persisted for {Symbol} via {Provider}: {StaleReason}. The provider's dataset may be frozen or paywalled.",
                             request.Symbol, providerName, staleVerdict.Description);
                     }
+
+                    // Keep admitted rows for inspection, but never let another part
+                    // of this job turn a known refusal into an adjusted-series deletion.
+                    var currentJob = _jobManager.GetJob(request.JobId);
+                    var refresh = currentJob?.Options is { SkipExistingData: false, FillGapsOnly: false };
+                    var incomplete = partialAcquisition || futureDropped != 0 || staleVerdict is not null || request.RetainedSessions.Count != 0 ||
+                        request.RoutingAttempts.Any(static attempt => attempt.Reason is "completed-partial" or "stale-data-accepted");
+                    var refreshStarted = refresh ? currentJob!.StartedAt ?? currentJob.CreatedAt : (DateTimeOffset?)null;
+                    if (refreshStarted is { } since && incomplete && bars.Count == 0)
+                        await _barWriter.RecordIncompleteDownloadAsync(request.JobId, request.Symbol,
+                            request.FromDate, request.ToDate, since, [], providerName, ct).ConfigureAwait(false);
 
                     if (bars.Count > 0)
                     {
@@ -616,7 +631,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                         using var storageActivity = MarketDataTracing.StartBackfillStorageActivity(request.Symbol, bars.Count);
                         try
                         {
-                            await WriteBarsToStorageAsync(request, bars, ct).ConfigureAwait(false);
+                            await WriteBarsToStorageAsync(request, bars, refreshStarted, incomplete, ct).ConfigureAwait(false);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                         {
@@ -1026,7 +1041,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     /// <summary>
     /// Fetch bars from the assigned provider.
     /// </summary>
-    private async Task<IReadOnlyList<HistoricalBar>> FetchBarsAsync(BackfillRequest request, CancellationToken ct)
+    private async Task<IReadOnlyList<HistoricalBar>> FetchBarsAsync(BackfillRequest request,
+        Action<HistoricalAcquisitionAttestation> observe, CancellationToken ct)
     {
         // This worker only has a daily-bar fetch and a session-date HistoricalBar store. Fetching
         // daily bars for any other granularity and persisting them under that granularity's file
@@ -1051,7 +1067,9 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                 foreach (var attempt in result.Attempts.Where(static a => a.Contacted))
                     _rateLimitTracker.RecordRequest(attempt.SourceId);
             };
-            return await gated.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate, ct).ConfigureAwait(false);
+            var result = await gated.AcquireDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate, ct).ConfigureAwait(false);
+            observe(result.Attestation);
+            return result.Bars;
         }
 
         if (request.RoutingSnapshot is { } routing)
@@ -1059,7 +1077,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             using var provider = routing.CreateComposite(request.PreferredProviders, _symbolResolver, _log,
                 _progressTracker, request.RoutingAttempts.Add, () => CrossProviderTolerancePolicy.FromConfig(_appConfig));
             return await provider.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate,
-                job is null ? null : GetJobProvenance(job, provider).Capture, ct).ConfigureAwait(false);
+                job is null ? null : GetJobProvenance(job, provider).Capture, ct, observeAcquisition: observe).ConfigureAwait(false);
         }
 
         return await _provider.GetDailyBarsAsync(
@@ -1073,7 +1091,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                 request.RoutingAttempts.Add(attempt);
                 if (attempt.Attempted)
                     _rateLimitTracker.RecordRequest(attempt.ProviderId);
-            }).ConfigureAwait(false);
+            }, observe).ConfigureAwait(false);
     }
 
     private JobProvenance GetJobProvenance(BackfillJob job, IHistoricalDataProvider provider) =>
@@ -1118,7 +1136,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     /// <summary>
     /// Write bars to storage.
     /// </summary>
-    private async Task WriteBarsToStorageAsync(BackfillRequest request, IReadOnlyList<HistoricalBar> bars, CancellationToken ct)
+    private async Task WriteBarsToStorageAsync(BackfillRequest request, IReadOnlyList<HistoricalBar> bars,
+        DateTimeOffset? refreshStarted, bool incomplete, CancellationToken ct)
     {
         var successful = request.RoutingAttempts.LastOrDefault(attempt =>
             attempt.Reason is "completed" or "completed-partial" or "stale-data-accepted")?.ProviderId ?? "unknown";
@@ -1130,11 +1149,12 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             return string.Equals(bar.Symbol, request.Symbol, StringComparison.Ordinal) && source == bar.Source
                 ? bar
                 : new HistoricalBar(request.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close,
-                    bar.Volume, source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis);
+                    bar.Volume, source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)
+                { ExactVolume = bar.ExactVolume, AggregateWindow = bar.AggregateWindow };
         }).ToArray();
-        // A retry can fetch other values than the sessions its first attempt already stored.
-        var oneFetch = request.RetainedSessions.Count == 0;
-        var partitions = normalized.GroupBy(bar => bar.SessionDate);
+        // Persist earlier corrections before new sessions from the same
+        // response, including providers returning newest first.
+        var partitions = normalized.GroupBy(bar => bar.SessionDate).OrderBy(static group => group.Key);
         foreach (var partition in partitions)
         {
             ct.ThrowIfCancellationRequested();
@@ -1156,10 +1176,17 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         }
 
         // Only a job that fetches stored sessions again can replace a series.
-        if (oneFetch && _jobManager.GetJob(request.JobId)?.Options is { SkipExistingData: false, FillGapsOnly: false })
+        if (refreshStarted is not { } since)
+            return;
+        if (incomplete)
+        {
+            await _barWriter.RecordIncompleteDownloadAsync(request.JobId, request.Symbol, request.FromDate, request.ToDate,
+                since, normalized, successful, ct).ConfigureAwait(false);
+        }
+        else
         {
             await _barWriter.RecordDownloadAsync(
-                request.JobId, request.FromDate, request.ToDate, normalized, successful, ct).ConfigureAwait(false);
+                request.JobId, request.FromDate, request.ToDate, since, normalized, successful, ct).ConfigureAwait(false);
         }
     }
 

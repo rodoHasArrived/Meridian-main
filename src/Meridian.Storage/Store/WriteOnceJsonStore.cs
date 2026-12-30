@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Meridian.Core.IO;
@@ -105,11 +106,17 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
     /// <param name="maximum">Most files to read.</param>
     /// <returns>The records, how many files could not be read, and how many exist in all.</returns>
     public async Task<(IReadOnlyList<T> Records, int UnreadableCount, int Total)> ListAsync(int maximum, CancellationToken ct = default)
-        => await ListProjectedAsync(maximum, static record => record, ct).ConfigureAwait(false);
+        => await ListProjectedAsync(maximum, static record => record, null, ct).ConfigureAwait(false);
 
     /// <summary>Fully deserialize and validate each file, keeping only its detached projection.</summary>
+    /// <param name="maximum">Most files to list.</param>
+    /// <param name="project">Must depend only on the record, and its result must not reference the record.</param>
+    /// <param name="kept">
+    /// When given, a file that still has the length and modification time it was read with is answered from here.
+    /// Every call still lists the directory, and unreadable files are always tried again.
+    /// </param>
     public async Task<(IReadOnlyList<TResult> Records, int UnreadableCount, int Total)> ListProjectedAsync<TResult>(
-        int maximum, Func<T, TResult> project, CancellationToken ct = default)
+        int maximum, Func<T, TResult> project, WriteOnceProjections<TResult>? kept = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(project);
         if (!Directory.Exists(directory))
@@ -117,15 +124,28 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
         var files = new DirectoryInfo(directory).GetFiles("*.json");
         var records = new List<TResult>();
         var unreadable = 0;
-        foreach (var file in files.OrderByDescending(static file => file.LastWriteTimeUtc).Take(maximum))
+        var selected = files.OrderByDescending(static file => file.LastWriteTimeUtc).Take(maximum).ToArray();
+        foreach (var file in selected)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (await ReadAsync(file.FullName, ct).ConfigureAwait(false) is { } record && complete?.Invoke(record) != false)
-                    records.Add(project(record));
+                // Taken before the read, so a file replaced meanwhile no longer matches and is read again next time.
+                var stamp = (file.Length, file.LastWriteTimeUtc);
+                if (kept is not null && kept.TryGet(file.Name, stamp, out var known))
+                {
+                    records.Add(known);
+                }
+                else if (await ReadAsync(file.FullName, ct).ConfigureAwait(false) is { } record && complete?.Invoke(record) != false)
+                {
+                    var item = project(record);
+                    kept?.Keep(file.Name, stamp, item);
+                    records.Add(item);
+                }
                 else
+                {
                     unreadable++;
+                }
             }
             catch (Exception ex) when (ex is JsonException or IOException)
             {
@@ -133,6 +153,7 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
             }
         }
 
+        kept?.Trim(selected);
         return (records, unreadable, files.Length);
     }
 
@@ -204,4 +225,37 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
     private InvalidOperationException AlreadyKept(string id) => new($"{char.ToUpperInvariant(noun[0])}{noun[1..]} {id} is already retained and cannot be rewritten.");
 
     private string? PathFor(string? id) => IsValidId(id) ? Path.Combine(directory, $"{id}.json") : null;
+}
+
+/// <summary>
+/// What earlier listings of one <see cref="WriteOnceJsonStore{T}"/> made of files that have not changed since. Use one
+/// instance per directory and projection. It holds no more than the files of the latest listing. An edit that preserves
+/// both the length and the modification time of a file is not seen, so use it for index rows and never in place of a
+/// check of the file's content.
+/// </summary>
+public sealed class WriteOnceProjections<TResult>
+{
+    private readonly ConcurrentDictionary<string, ((long Length, DateTime WrittenUtc) Stamp, TResult Item)> _items = new(StringComparer.Ordinal);
+
+    internal int Count => _items.Count;
+
+    internal bool TryGet(string name, (long Length, DateTime WrittenUtc) stamp, out TResult item)
+    {
+        var found = _items.TryGetValue(name, out var entry) && entry.Stamp == stamp;
+        item = entry.Item;
+        return found;
+    }
+
+    internal void Keep(string name, (long Length, DateTime WrittenUtc) stamp, TResult item) => _items[name] = (stamp, item);
+
+    /// <summary>Forgets files that are gone or are too old to be listed.</summary>
+    internal void Trim(FileInfo[] listed)
+    {
+        if (_items.Count <= listed.Length)
+            return;
+        var names = listed.Select(static file => file.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var name in _items.Keys)
+            if (!names.Contains(name))
+                _items.TryRemove(name, out _);
+    }
 }

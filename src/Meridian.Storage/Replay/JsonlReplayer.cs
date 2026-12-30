@@ -50,6 +50,7 @@ public sealed partial class JsonlReplayer
         .Select(static _ => new SemaphoreSlim(1, 1)).ToArray();
 
     private static readonly string[] RequiredEnvelopeFields = ["timestamp", "symbol", "type", "schemaVersion", "payload"];
+    private static readonly int PayloadField = 1 << Array.IndexOf(RequiredEnvelopeFields, "payload");
     private static readonly byte[][] RequiredEnvelopeFieldsUtf8 = RequiredEnvelopeFields
         .Select(static name => Encoding.UTF8.GetBytes(name)).ToArray();
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -61,6 +62,9 @@ public sealed partial class JsonlReplayer
     private readonly string _spoolRoot;
     private readonly DateOnly? _fromUtcDate;
     private readonly DateOnly? _toUtcDate;
+    private IReadOnlySet<string>? TradePartitions { get; init; }
+    private IReadOnlySet<string>? NativeOnlyPartitions { get; init; }
+    private Action<string, Trade>? ObserveChartOriginal { get; init; }
 
     public JsonlReplayer(string path)
         : this(path, SortRunRecordLimit, MaxMergeReaders)
@@ -124,11 +128,37 @@ public sealed partial class JsonlReplayer
     /// knowledge at a cutoff, only observations with a proven receipt time qualify.
     /// </summary>
     public bool EffectiveObservations { get; init; }
+
+    /// <summary>
+    /// Restates trades for an interactive chart from a subset of the local archive.
+    /// The names only filter independently discovered files. They grant no access to
+    /// additional paths and provide no evidence of a sealed research working set.
+    /// </summary>
+    public static JsonlReplayer ForTradeProjection(
+        string dataRoot, string symbol, IEnumerable<string> relativePaths, DateOnly? from, DateOnly? to,
+        IReadOnlySet<string>? nativeOnlyPartitions = null, Action<string, Trade>? observeOriginal = null)
+    {
+        var symbols = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [symbol] = 0 };
+        return new JsonlReplayer(dataRoot, symbols, from ?? DateOnly.MinValue, to ?? DateOnly.MaxValue)
+        {
+            EffectiveObservations = true,
+            TradePartitions = relativePaths.ToHashSet(StringComparer.Ordinal),
+            NativeOnlyPartitions = nativeOnlyPartitions?.ToHashSet(StringComparer.Ordinal),
+            ObserveChartOriginal = observeOriginal
+        };
+    }
     public DateTimeOffset? KnownBy { get; init; }
 
     /// <summary>For a causal simulation, release native observations no earlier than receipt.
     /// The payload retains the original source timestamp. Legacy events use their event clock.</summary>
     public bool OrderByReceipt { get; init; }
+
+    /// <summary>
+    /// Checks possible repricings in the captured daily bars before the first
+    /// event is returned. The callback consumes a bounded ordered stream. Reading the
+    /// original spool keeps this check and subsequent replay on the same bytes.
+    /// </summary>
+    public Func<IAsyncEnumerable<MarketEvent>, CancellationToken, Task>? InspectAdjustedVersionsAsync { get; init; }
 
     /// <summary>A sealed read uses only the exact scope checked before strategy initialization.</summary>
     public IReadOnlyList<ResearchWorkingSetEntry>? VerifiedPartitions { get; init; }
@@ -159,8 +189,15 @@ public sealed partial class JsonlReplayer
         SpoolRunWriter? spoolWriter = null;
         SpoolPageReader? pages = null;
         var lifecycle = EffectiveObservations ? new TradeLifecycle() : null;
-        var originals = EffectiveObservations || OrderByReceipt ? new NativeTradeIndex() : null;
+        // Receipt-order output still emits the original amendments. Its index
+        // below is only used to check the provenance of legacy flow summaries.
+        var amendmentEvidence = lifecycle;
+        var history = EffectiveObservations ? new HistoricalReplay() : null;
+        LegacyPriceReports? priceReports = null;
+        var originals = EffectiveObservations || OrderByReceipt
+            ? new NativeTradeIndex(verifyDuplicateContent: TradePartitions is not null) : null;
         var replayCompleted = false;
+        var hasAdjustedBars = false;
         var excluded = new Dictionary<(string Symbol, DataGranularity Granularity), long>();
         NonDailyBarsExcluded = [];
 
@@ -185,26 +222,50 @@ public sealed partial class JsonlReplayer
             {
                 ct.ThrowIfCancellationRequested();
                 var nonDaily = IncludeNonDailyBars ? null : BackfillBarFiles.DeclaredNonDaily(files[fileIndex]);
+                var nativeOnly = NativeOnlyPartitions is { Count: > 0 } adjacent &&
+                    adjacent.Contains(Path.GetRelativePath(_path, files[fileIndex]));
                 await foreach (var record in ReadFileAsync(files[fileIndex], ct).ConfigureAwait(false))
                 {
                     // Validate every source record before filtering by the requested symbols.
                     if (_symbolOrder is not null && !_symbolOrder.ContainsKey(record.Event.EffectiveSymbol))
                         continue;
                     var item = record.Event;
+                    if ((OrderByReceipt || KnownBy.HasValue) && item.Payload is OptionQuote or OptionChainSnapshot)
+                        item = WithOptionReceipt(item);
                     if (KnownBy is { } cutoff && (item.ReceivedAtUtc == default || item.ReceivedAtUtc > cutoff))
                         continue;
-                    // A same-session correction can be stored on the next UTC date.
-                    if (lifecycle is not null && item.Payload is TradeAmendment change)
+                    // A previous adapter could publish both a price-only print and
+                    // its derived flow. The summary can be in a different file.
+                    if (originals is not null && item.Payload is Trade oldPrint &&
+                        NativeTradeIndex.IsPriceReport(item.Source, oldPrint))
                     {
-                        lifecycle.Add(item.Source, change, item.ReceivedAtUtc);
+                        (priceReports ??= new()).Observe(item, oldPrint);
                         continue;
                     }
+                    // A same-session correction can be stored on the next UTC date.
+                    if (originals is not null && item.Payload is TradeAmendment change)
+                    {
+                        (amendmentEvidence ??= new()).Add(item.Source, change, item.ReceivedAtUtc, item.ReceivedAtMonotonic);
+                        if (LegacyPriceReports.IsLegacyCorrection(item.Source, change))
+                            (priceReports ??= new()).ObserveCorrection(item, change);
+                        if (lifecycle is not null)
+                            continue;
+                    }
+                    if (TradePartitions is not null && (item.Payload is not Trade trade || nativeOnly && trade.Origin is null))
+                        continue;
+                    // Every restated trade view uses the execution day. Some
+                    // legacy envelopes used the receipt (even across midnight).
+                    // Leave raw and receipt-ordered replays on their own clocks.
+                    if (EffectiveObservations && item.Payload is Trade fill && item.Timestamp != fill.Timestamp)
+                        item = item with { Timestamp = fill.Timestamp };
                     if (originals is not null && item.Payload is AggregateBarPayload { IsPartial: true })
                         continue;
                     if (originals is not null && AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload bar)
                         item = item with { Timestamp = bar.EndTime };
                     if (OrderByReceipt && item.ReceivedAtUtc > item.Timestamp &&
                         (item.Payload is Trade { Origin: not null } or BboQuotePayload { Origin: not null } or TradeAmendment or
+                            HistoricalTrade { Origin: not null } or HistoricalQuote { Feed: not null } or EquityPriceReport or
+                            OptionQuote or OptionChainSnapshot or
                             OrderFlowStatistics { CauseId: not null } ||
                             AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload { Feed: not null }))
                         item = item with { Timestamp = item.ReceivedAtUtc };
@@ -216,6 +277,7 @@ public sealed partial class JsonlReplayer
                         excluded[key] = excluded.GetValueOrDefault(key) + 1;
                         continue;
                     }
+                    hasAdjustedBars |= InspectAdjustedVersionsAsync is not null && HistoricalBarVersions.RequiresSeriesEvidence(item);
                     var next = new ReplayRecord(SortKey(item, fileIndex, record.LineNumber), item);
                     if (chunk.Count >= minBoundaryChunk && chunk.StartsNewFileOutOfOrder(next.Key))
                         await FlushChunkAsync(chunk, spoolWriter, ct).ConfigureAwait(false);
@@ -243,18 +305,32 @@ public sealed partial class JsonlReplayer
             ReplayIoAdmissions.Release();
             admissionHeld = false;
 
+            if (hasAdjustedBars && InspectAdjustedVersionsAsync is { } inspect)
+            {
+                await inspect(ReadAdjustedAsync(pages, ct), ct).ConfigureAwait(false);
+                pages.Rewind();
+            }
+
+            if (priceReports is { HasCorrections: true })
+            {
+                await priceReports.LinkOriginalsAsync(pages, amendmentEvidence!, ct).ConfigureAwait(false);
+                pages.Rewind();
+            }
+
             // The existing external sort puts all publications with the same economic
             // timestamp together, including those straddling a page boundary.
             List<MarketEvent>? pending = null;
+            var clocks = EffectiveObservations ? new List<MarketEvent>() : null;
             while (true)
             {
                 var page = await pages.ReadPageAsync(ct).ConfigureAwait(false);
-                if (page.Count == 0)
-                    break;
-                foreach (var evt in page)
+                foreach (var evt in clocks is null ? page : InExecutionOrder(page, clocks, ct))
                 {
                     ct.ThrowIfCancellationRequested();
                     if (originals is not null && evt.Payload is Trade print && !originals.Add(evt.Source, print))
+                        continue;
+                    if (priceReports is not null && evt.Payload is OrderFlowStatistics flow &&
+                        priceReports.Affects(evt, flow))
                         continue;
                     if (lifecycle is null)
                     {
@@ -263,7 +339,7 @@ public sealed partial class JsonlReplayer
                     }
                     if (pending is { Count: > 0 } && pending[0].Timestamp != evt.Timestamp)
                     {
-                        foreach (var selected in SelectWindow(pending))
+                        foreach (var selected in SelectWindow(pending, history!, ct))
                             yield return selected;
                         pending.Clear();
                     }
@@ -271,19 +347,26 @@ public sealed partial class JsonlReplayer
                     var item = evt;
                     if (evt.Payload is Trade trade)
                     {
+                        // Even a subsequently cancelled execution establishes that
+                        // its feed covered this bucket. Validate before retiring it.
+                        ObserveChartOriginal?.Invoke(evt.Source, trade);
                         var resolution = lifecycle.Resolve(evt.Source, trade);
+                        if (TradePartitions is not null && resolution.Status == TradeDisposition.Unresolved)
+                            throw new InvalidDataException("A retained trade amendment could not be resolved.");
                         if (resolution.Effective is null)
                             continue;
                         item = evt with { Payload = resolution.Effective };
                     }
-                    if (pending is { Count: > 0 } || AggregateRevision.IsStreaming(item))
+                    if (pending is { Count: > 0 } || AggregateRevision.IsStreaming(item) || item.Payload is HistoricalTrade)
                         (pending ??= []).Add(item);
                     else
                         yield return item;
                 }
+                if (page.Count == 0)
+                    break;
             }
             if (pending is { Count: > 0 })
-                foreach (var selected in SelectWindow(pending))
+                foreach (var selected in SelectWindow(pending, history!, ct))
                     yield return selected;
 
             replayCompleted = true;
@@ -322,6 +405,8 @@ public sealed partial class JsonlReplayer
     {
         if (!JsonlArchiveFiles.Exists(_path) && !Directory.Exists(_path))
         {
+            if (TradePartitions is not null)
+                throw new InvalidDataException("The requested trade archive disappeared before replay.");
             if (VerifiedPartitions is not null)
                 throw new InvalidDataException("The sealed data root disappeared before replay.");
             return [];
@@ -332,6 +417,13 @@ public sealed partial class JsonlReplayer
             : JsonlArchiveFiles.Enumerate(_path)
                 .OrderBy(static file => file, StringComparer.Ordinal)
                 .ToArray();
+
+        if (TradePartitions is { } selected)
+        {
+            files = files.Where(file => selected.Contains(Path.GetRelativePath(_path, file))).ToArray();
+            if (files.Count != selected.Select(JsonlArchiveFiles.LogicalPath).Distinct(StringComparer.Ordinal).Count())
+                throw new InvalidDataException("A requested trade partition disappeared before replay.");
+        }
 
         if (VerifiedPartitions is { } verified)
         {
@@ -373,6 +465,7 @@ public sealed partial class JsonlReplayer
     {
         MarketEventType.Trade => evt.Payload is Trade,
         MarketEventType.TradeAmendment => evt.Payload is TradeAmendment,
+        MarketEventType.EquityPriceReport => evt.Payload is EquityPriceReport,
         MarketEventType.L2Snapshot or MarketEventType.Depth => evt.Payload is LOBSnapshot or L2SnapshotPayload,
         MarketEventType.BboQuote or MarketEventType.Quote => evt.Payload is BboQuotePayload,
         MarketEventType.OrderFlow => evt.Payload is OrderFlowStatistics,
@@ -401,7 +494,7 @@ public sealed partial class JsonlReplayer
     /// object root, then deserializes the same UTF-8 once. Non-object roots are left to the
     /// serializer, which rejects them or yields null exactly as before.
     /// </summary>
-    private static MarketEvent? ParseSourceEvent(string line)
+    private MarketEvent? ParseSourceEvent(string line)
     {
         var maxBytes = StrictUtf8.GetMaxByteCount(line.Length);
         byte[]? rented = null;
@@ -411,7 +504,7 @@ public sealed partial class JsonlReplayer
         try
         {
             var utf8 = buffer[..StrictUtf8.GetBytes(line, buffer)];
-            if (!HasEnvelopeFields(utf8))
+            if (!HasEnvelopeFields(utf8, validateSizes: EffectiveObservations || OrderByReceipt))
             {
                 // Scheduled backfills used to store bars without an envelope. Those files are read as
                 // they are; anything else without the envelope stays malformed.
@@ -429,7 +522,7 @@ public sealed partial class JsonlReplayer
         }
     }
 
-    private static bool HasEnvelopeFields(ReadOnlySpan<byte> utf8)
+    private static bool HasEnvelopeFields(ReadOnlySpan<byte> utf8, bool validateSizes)
     {
         var reader = new Utf8JsonReader(utf8);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
@@ -438,12 +531,33 @@ public sealed partial class JsonlReplayer
         var seen = 0;
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
-            seen |= RequiredEnvelopeFieldBit(ref reader);
+            var field = RequiredEnvelopeFieldBit(ref reader);
+            seen |= field;
             reader.Read();
-            reader.Skip();
+            if (validateSizes && field == PayloadField && reader.TokenType == JsonTokenType.StartObject)
+                ValidateQuantity(ref reader);
+            else
+                reader.Skip();
         }
 
         return seen == (1 << RequiredEnvelopeFields.Length) - 1;
+    }
+
+    private static void ValidateQuantity(ref Utf8JsonReader reader)
+    {
+        var quantity = new StoredTradeQuantity();
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            var size = StoredTradeQuantity.IsField(ref reader);
+            reader.Read();
+            if (size)
+            {
+                quantity.Read(ref reader);
+                if (quantity.Invalid)
+                    throw new JsonException("A stored trade has an invalid exact quantity.");
+            }
+            reader.Skip();
+        }
     }
 
     private static int RequiredEnvelopeFieldBit(ref Utf8JsonReader reader)
@@ -525,10 +639,72 @@ public sealed partial class JsonlReplayer
         }
     }
 
-    private static IEnumerable<MarketEvent> SelectWindow(List<MarketEvent> window)
+    private static async IAsyncEnumerable<MarketEvent> ReadAdjustedAsync(SpoolPageReader pages,
+        [EnumeratorCancellation] CancellationToken ct)
     {
-        var latest = AggregateRevision.Current(window.Where(AggregateRevision.IsStreaming)).ToHashSet(ReferenceEqualityComparer.Instance);
-        return window.Where(item => !AggregateRevision.IsStreaming(item) || latest.Remove(item));
+        while (true)
+        {
+            var page = await pages.ReadPageAsync(ct).ConfigureAwait(false);
+            if (page.Count == 0)
+                yield break;
+            foreach (var item in page)
+                if (HistoricalBarVersions.RequiresSeriesEvidence(item))
+                    yield return item;
+        }
+    }
+
+    /// <summary>
+    /// Event-time ordering puts every copy of an execution together, including
+    /// invalidations across files and pages. Raw replay bypasses this selection.
+    /// </summary>
+    private sealed class HistoricalReplay
+    {
+        private readonly Dictionary<(string Source, string Symbol), HistoricalTradeIndex> _series = [];
+        private readonly List<(MarketEvent Item, HistoricalTradeIndex Index, int Group)> _candidates = [];
+        private readonly HashSet<HistoricalTradeIndex> _changed = [];
+        private DateOnly _utcDate;
+
+        public void Select(List<MarketEvent> window, HashSet<MarketEvent> selected, CancellationToken ct)
+        {
+            var day = DateOnly.FromDateTime(window[0].Timestamp.UtcDateTime);
+            if (_utcDate != day)
+            {
+                foreach (var series in _series.Values)
+                    series.AdvanceToUtcDate(day);
+                _utcDate = day;
+            }
+
+            foreach (var item in window)
+            {
+                if (item.Payload is not HistoricalTrade trade)
+                    continue;
+                if (trade.Timestamp != item.Timestamp)
+                    throw new InvalidDataException("Historical trade timestamps disagree.");
+                var key = (item.Source.ToUpperInvariant(), item.EffectiveSymbol.ToUpperInvariant());
+                if (!_series.TryGetValue(key, out var index))
+                    _series.Add(key, index = new());
+                if (index.Add(item.Source, trade, out var group))
+                {
+                    _candidates.Add((item, index, group));
+                    _changed.Add(index);
+                }
+            }
+            foreach (var index in _changed)
+                index.Verify(ct);
+            foreach (var (item, index, group) in _candidates)
+                if (index.IsActive(group))
+                    selected.Add(item);
+            _changed.Clear();
+            _candidates.Clear();
+        }
+    }
+
+    private static IEnumerable<MarketEvent> SelectWindow(List<MarketEvent> window, HistoricalReplay history, CancellationToken ct)
+    {
+        var latest = AggregateRevision.Current(window.Where(AggregateRevision.IsStreaming)).ToHashSet<MarketEvent>(ReferenceEqualityComparer.Instance);
+        if (window.Any(item => item.Payload is HistoricalTrade))
+            history.Select(window, latest, ct);
+        return window.Where(item => (item.Payload is not HistoricalTrade && !AggregateRevision.IsStreaming(item)) || latest.Remove(item));
     }
 
     private bool IsInWindow(MarketEvent evt)
@@ -540,9 +716,95 @@ public sealed partial class JsonlReplayer
     }
 
     private SpoolKey SortKey(MarketEvent evt, int fileIndex, long lineNumber) =>
-        new(evt.Timestamp.UtcTicks, SymbolRank(evt),
-            OrderByReceipt && evt.ReceivedAtUtc != default ? evt.ReceivedAtMonotonic : 0,
+        new(evt.Timestamp.UtcTicks, OrderByReceipt ? (byte)0 : SourceRemainder(evt), SymbolRank(evt),
+            EffectiveObservations && evt.Payload is Trade trade && (TradePartitions is not null || trade.Origin is not null)
+                ? NativeTradeIndex.TimestampOrder(evt, trade)
+                : (0L, 0L, OrderByReceipt && evt.ReceivedAtUtc != default ? evt.ReceivedAtMonotonic : 0L),
             fileIndex, lineNumber);
+
+    // Some archives predate envelope receipts for option collections. An
+    // unchanged BBO cannot backdate independent valuation or reference data.
+    private static MarketEvent WithOptionReceipt(MarketEvent item)
+    {
+        var received = item.ReceivedAtUtc;
+        void Include(DateTimeOffset? time)
+        {
+            if (time is { } known && known > received)
+                received = known;
+        }
+        void IncludeQuote(OptionQuote quote)
+        {
+            if (quote.Observation is not { } observation)
+                return;
+            Include(observation.ReceiptTimestamp);
+            Include(observation.ContractReceiptTimestamp);
+            Include(observation.Underlying.ReceiptTimestamp);
+            Include(observation.Quote.ReceiptTimestamp);
+            Include(observation.Trade?.ReceiptTimestamp);
+            Include(observation.Day?.ReceiptTimestamp);
+        }
+        if (item.Payload is OptionQuote quote)
+            IncludeQuote(quote);
+        else if (item.Payload is OptionChainSnapshot chain)
+        {
+            Include(chain.Observation?.ReceiptTimestamp);
+            Include(chain.Observation?.Underlying?.ReceiptTimestamp);
+            foreach (var member in chain.Calls.Concat(chain.Puts))
+                IncludeQuote(member);
+        }
+        return received > item.ReceivedAtUtc
+            ? item with { ReceivedAtUtc = received.ToUniversalTime(), ReceivedAtMonotonic = 0 }
+            : item;
+    }
+
+    // The last tick can continue on the next page. Reconcile legacy copies before
+    // the redelivery guard runs, then keep the original relative order of exact ties.
+    // Receipt-driven and raw stream readers never enter this path.
+    private static IEnumerable<MarketEvent> InExecutionOrder(
+        IReadOnlyList<MarketEvent> page, List<MarketEvent> tick, CancellationToken ct)
+    {
+        foreach (var item in page)
+        {
+            if (tick.Count > 0 && tick[0].Timestamp != item.Timestamp)
+            {
+                if (tick.Count == 1)
+                    yield return tick[0];
+                else
+                    foreach (var ordered in OrderTick(tick, ct))
+                        yield return ordered;
+                tick.Clear();
+            }
+            if (tick.Count > 0 || (item.Source == Meridian.Contracts.Domain.MarketDataSources.Alpaca &&
+                item.Payload is Trade { Origin: not null } or BboQuotePayload { Origin.NanosecondRemainder: > 0 }))
+                tick.Add(item);
+            else
+                yield return item;
+        }
+        if (page.Count == 0 && tick.Count > 0)
+            foreach (var ordered in OrderTick(tick, ct))
+                yield return ordered;
+
+        static IEnumerable<MarketEvent> OrderTick(List<MarketEvent> rows, CancellationToken ct)
+        {
+            if (rows.Count == 1)
+                return rows;
+            NativeTradeIndex.ReconcileExecutionClocks(rows, ct);
+            return rows.OrderBy(static item => item.Payload switch
+            {
+                Trade trade when trade.Timestamp == item.Timestamp => trade.Origin?.NanosecondRemainder ?? 0,
+                BboQuotePayload quote when quote.Timestamp == item.Timestamp => quote.Origin?.NanosecondRemainder ?? 0,
+                _ => SourceRemainder(item)
+            });
+        }
+    }
+
+    private static byte SourceRemainder(MarketEvent evt) => evt.Payload switch
+    {
+        HistoricalTrade trade when trade.Timestamp == evt.Timestamp => trade.SourceNanosecondRemainder,
+        EquityPriceReport report when report.Timestamp == evt.Timestamp => report.NanosecondRemainder,
+        HistoricalQuote quote when quote.Timestamp == evt.Timestamp => quote.NanosecondRemainder,
+        _ => 0
+    };
 
     // Without a rank map every rank is zero, so ordering falls through to file and line position.
     private int SymbolRank(MarketEvent evt) => _symbolOrder is null ? 0 : _symbolOrder[evt.EffectiveSymbol];

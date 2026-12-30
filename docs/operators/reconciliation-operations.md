@@ -81,6 +81,137 @@ Keep the host-local `reconciliation/broker-statement-cash` directory with the re
 statement and brokerage evidence in protected backups. Restore the complete partition
 if an index or comparison fails integrity verification. Never delete an index to retry.
 
+## Use a statement for the account balance
+
+Accepting a brokerage or custody statement records its closing cash and positions as the account's
+balance, so the account counts in the household total. It changes no tax lot, journal or period.
+
+1. Import the complete statement and check its validation. When you export it, include the cash report,
+   and open positions as a summary without tax lots.
+2. Open **Accounting → Reconciliation → Statement runs and import evidence**, select the run and open
+   **Positions**. Meridian shows the balance date, closing cash, positions, total, the balance now and
+   the change. Nothing is saved yet.
+3. Compare the figures with the statement, then choose **Accept statement holdings**. If the account or
+   the statement changed since the figures were loaded, reload and check them again.
+4. If accepting stops half way, the run says so. Choose **Finish accepting**. Accepting twice never
+   counts a statement twice.
+
+Meridian refuses the statement and says why when:
+
+- closing cash is missing, or more than one cash balance is given,
+- a position has no market value, or no positions are listed, and the statement gives no account value
+  that settles it,
+- one symbol is listed more than once,
+- an amount other than zero is in a currency other than the account's,
+- the amounts are dated on different days or outside the statement period,
+- rows were excluded in review, or the original file no longer reads to the same rows,
+- the parts do not add up to the account value the statement gives,
+- the value of an option or bond contradicts its quantity and price, or nothing shows whether a bond's value
+  already includes accrued interest,
+- it holds a future or a contract for difference, whose stated value is exposure and not wealth,
+- the account is a bank account, which has its own import.
+
+A statement without an account value can be accepted, with a note that the total could not be checked.
+A statement older than the current balance adds history and leaves the total alone. A second statement
+for the same date replaces the first one's positions, and the first is kept.
+A statement balance is marked out of date after 35 days; a synced balance after 2 days.
+Accepting a statement you imported yourself is labeled self-attested and not independently reviewed.
+An accepted statement never counts as Meridian's own books when they are compared with the institution.
+
+After you accept, **Portfolio → Family office → Holdings** lists the statement's positions with their
+account, value and share of net worth. Synced accounts list theirs too. If the positions do not add up to
+the account's securities value, the difference has its own line. Check it against the statement; accrued
+interest and holdings the institution could not price are common causes. An account whose positions cannot
+be tied to its current balance shows one summary line instead.
+
+### Options and bonds
+
+- **Options:** the panel shows the contract size. Value is contracts × size × price, and a position you sold is
+  negative. If the size is not stated, a standard contract is taken as 100 and an adjusted one is marked as unchecked.
+- **Bonds:** quantity is the face amount, and the price is a percentage of it. Accrued interest has its own line and
+  counts in the total, never in the bond's value. If the statement gives none, none is counted.
+- When you export an Interactive Brokers Flex query, include asset class, multiplier, expiry, description, CUSIP, ISIN,
+  accrued interest and principal adjust factor for open positions. Statements imported earlier use whatever
+  their original file contains; you do not need to import them again.
+
+Paper brokerage accounts and simulated strategy runs are listed in account coverage and never counted.
+
+### Check an account against its statement
+
+1. Accept the statement as described above.
+2. Open **Portfolio → Family office → Statement check** and choose the account. The latest accepted
+   statement date is filled in; choose another date if you need one, then **Compare**.
+3. Review cash and each position quantity. A difference in value alone is only a note, because prices are read at
+   different times. The page shows when the broker was read; a trade later that day shows as a difference.
+4. Choose **Record this check**. Each difference becomes an open break. It closes only when a later check
+   of the same date agrees. If a same-day trade explains the difference, choose another date instead of recording.
+
+A match needs a separate record for the same date, normally a completed sync or an [accepted read-only balance](brokerage-account-sync.md#accept-a-read-only-balance). For an account that is only
+imported, the check says there is nothing separate to compare. Account coverage shows the last recorded check and
+its date, and asks for a new check when a balance or statement for that date arrives later.
+
+GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTrades` and account-scoped
+`ManageDirectLending`, or administrative authority. Recording also needs a named session.
+
+### Value a private asset
+
+Use this for something no institution reports on, such as property or a share in a private company.
+
+1. Open **Portfolio**, then **Family Office**, and find **Private assets**.
+2. If the asset is not listed, enter its name, choose its owner and select **Add asset**.
+3. Select the button in the asset's **Valuations** column.
+4. Enter the valuation date, value, currency and method, and attach the document. Select **Record valuation**.
+
+Enter the value of the owner's own share. For a 40% share of a building worth 1,000,000, enter 400,000: Meridian
+does not apply ownership percentages. The document can be a PDF, PNG, JPEG, Word, Excel, text or CSV file up to 10 MB.
+Meridian refuses a value without one.
+
+| In total | Meaning | What to do |
+| --- | --- | --- |
+| Included | Documented and at most 100 days old | Nothing |
+| Included, out of date | More than 100 days since the valuation date; still counted | Record a newer value |
+| No valuation | The value is unknown and adds nothing | Record the first value |
+| Other currency, not counted | The value is not in the household's currency | Nothing; amounts are not converted |
+| Document unavailable, not counted | The kept document is missing or has changed | Restore it from a backup, or correct the valuation and attach it again |
+
+To fix a mistake, open the valuations, select **Correct**, attach the document and say what was wrong. The replaced value
+stays listed. Recording needs permission to manage private capital records and access to the asset's owner; adding an
+asset also needs permission to manage the fund structure.
+
+A private asset that is also a private fund commitment is counted only from this list.
+
+### Measure household returns
+
+1. Open **Portfolio → Family office → Returns**. Leave the dates empty for the longest measurable period, or
+   choose two dates on which every account has a balance.
+2. Choose **Measure returns**. Each line shows its own period, opening and closing value, net money paid in and both returns.
+3. Read **What limits these returns** first. It names the account and dates behind a short period or a withheld return.
+
+| Message | What to do |
+| --- | --- |
+| Cash activity is not confirmed for a period | Sync the account, then measure again. |
+| A transfer has no other side | Sync the other account, or choose dates that leave the transfer out. |
+| Balances come from statements | Nothing yet. Statement deposits are not read for returns, so the total stays withheld while this account is counted. |
+| Balances come from a read-only connection | Nothing yet. The connection reports no deposits, so the total stays withheld while this account is counted. |
+| Fewer than two dates are shared | Wait for more synced days, or accept statements for the missing dates. |
+
+`GET /api/workstation/family-office/returns` takes optional `familyOfficeId`, `from` and `to`. It needs a
+family-office read permission plus `ViewTrades` and account access for every investment account in the household.
+
+### Private asset API
+
+Under `/api/workstation/family-office/{familyOfficeId}/private-assets`: `GET` lists assets and valuations, `POST` adds an
+asset, `POST {privateAssetId}/valuations` records a value with its document, and
+`GET {privateAssetId}/valuations/{valuationId}/document` returns the document after checking it is unchanged.
+Repeating a request with the same `valuationId` records once.
+
+### Statement holdings API
+
+The workstation exposes GET and POST on
+`/api/workstation/reconciliation/statement-runs/{runId}/holdings`. Reading needs reconciliation
+visibility and `ViewTrades` on the account. Accepting also needs a named session and account-scoped
+`ManageDirectLending` or administrative authority.
+
 ## Reconciliation Triage Sequence
 
 For the new three-source workflow, see [Ledger, OMS and broker comparison](#ledger-oms-and-broker-comparison).
@@ -1495,6 +1626,13 @@ approval and posting remain required, followed by another three-way comparison.
 ## Strategy investigations
 
 The [strategy investigation](strategy-run-evidence.md#investigate-accounting-evidence)
-cannot certify a statement residual. Require a verified allocation to an immutable
-statement row in the same account, book, period and currency. A three-way diagnostic
+can inspect one selected statement run for current paper trade cash. Compare the
+original row, journal, native cash line and retained rule. The difference uses
+ledger minus statement, the opposite sign to the match artifact's source minus
+ledger variance. Review the original break and case in reconciliation for any
+later action. A three-way diagnostic
 match or a closed case alone does not establish settlement.
+
+The outstanding commission in a paper run measures an expected charge against its
+effective posting. It is independent of any statement variance. Keep the retained
+statement exception open for investigation until allocation evidence is available.

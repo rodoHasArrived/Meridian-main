@@ -76,6 +76,27 @@ public sealed partial class SecurityMasterWorkbenchCommandService
     /// </summary>
     private async Task EnsureRevisionBaseIsCurrentAsync(SecurityMasterRevisionRecord revision, CancellationToken ct)
     {
+        if (SecurityMasterIdentifierChange.IsChangeRevision(revision))
+        {
+            var change = SecurityMasterIdentifierChange.Parse(revision.RevisionId, revision.FieldValue);
+            var store = _projectionStore ?? throw new InvalidOperationException("Security Master unavailable.");
+            var assignment = await store.GetProjectionAsync(revision.SecurityId, ct).ConfigureAwait(false);
+            if (assignment is not { Status: SecurityStatusDto.Active } || SecurityMasterIdentifierChange.FindActive(assignment.Identifiers,
+                    change.Kind, change.OldValue, change.Provider, change.EffectiveAt) is not { ValidTo: null }
+                || SecurityMasterIdentifierChange.FindActive(assignment.Identifiers, change.Kind, change.NewValue,
+                    change.Provider, change.EffectiveAt) is not null)
+                throw new ArgumentException("The identifier assignment has changed since submission. Review it again.");
+            await SecurityMasterIdentifierChange.EnsureAvailableAsync(store, revision.SecurityId, change.Kind,
+                change.NewValue, change.Provider, change.EffectiveAt, ct).ConfigureAwait(false);
+            return;
+        }
+        if (SecurityLifecycleProposal.IsPath(revision.FieldPath))
+        {
+            await SecurityLifecycleProposal.Read(revision).ValidateAsync(
+                _projectionStore ?? throw new InvalidOperationException("Security Master unavailable."), DateTimeOffset.UtcNow, ct, _conflictService)
+                .ConfigureAwait(false);
+            return;
+        }
         if (_projectionStore is null || !revision.FieldBaseRecorded || string.IsNullOrWhiteSpace(revision.FieldPath))
         {
             return;

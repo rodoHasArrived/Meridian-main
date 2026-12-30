@@ -5,11 +5,13 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.DataIntegration.Historical;
 using Meridian.Domain.Events;
 using Meridian.Platform.Scheduling;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Store;
 
 namespace Meridian.Ui.Shared.Services;
@@ -76,7 +78,9 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             string.Empty, plan.RegularHours ? "US_EQUITIES_REGULAR" : "CONTINUOUS",
             TimestampRule(plan),
             plan.Zone.Id, plan.InputKind.ToString(), plan.Interval, plan.Gap.ToString(), plan.MaxGap,
-            "Price carry and interpolation are limited to intraday gaps within one session. Filled volume is zero.",
+            input.Records.Values.Any(series => series.Any(record => record.Volume is null))
+                ? "Price carry and interpolation are limited to intraday gaps within one session. Quote-derived volume is unavailable."
+                : "Price carry and interpolation are limited to intraday gaps within one session. Filled volume is zero.",
             plan.Adjustment.ToString(), DuplicatePolicy, plan.Fields, plan.Slots.Count,
             summaries.Sum(x => x.SourceRecords), rows.Count, summaries.Sum(x => x.Gaps),
             summaries.Sum(x => x.GapsFilled), input.OutsideCalendar, summaries, differences);
@@ -93,7 +97,9 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
 
     private static AlignmentPlan BuildPlan(TimeSeriesAlignmentRequest request)
     {
-        var symbols = NormalizeNames(request.Symbols, 1, MaxSymbols, "symbols", HistoricalDataQueryService.IsSafeSymbolPathComponent);
+        // The alignment reader encodes a literal pair into one storage path segment.
+        var symbols = NormalizeNames(request.Symbols, 1, MaxSymbols, "symbols",
+            value => HistoricalDataQueryService.IsSafeSymbolPathComponent(value) || SecurityIdentifierNormalizer.IsMarketPair(value));
         var providers = request.Providers is null or { Length: 0 } ? null :
             NormalizeNames(request.Providers, 2, MaxProviders, "providers", IsProviderId);
         if (request.FromDate is not { } from || request.ToDate is not { } to || from > to ||
@@ -249,8 +255,10 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         var to = new DateTimeOffset(plan.To.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var outsideCalendar = 0;
         var archive = new JsonlMarketDataStore(storageOptions.RootPath);
+        var downloads = plan.InputKind == DatasetKind.DailyBars ? new SeriesDownloads(storageOptions.RootPath, DateTimeOffset.UtcNow) : null;
         var candidates = new List<RetainedMarketEvent>();
         var seriesFeeds = new Dictionary<(SeriesKey Series, MarketEventType Type, DateOnly Date), string>();
+        var historical = new Dictionary<SeriesKey, HistoricalTradeIndex>();
         // The Polygon subscription supplies both second and minute bars. Use a
         // single source population throughout the series, even when one bar is absent.
         AggregateTimeframe? inputTimeframe = plan.InputKind != DatasetKind.AggregateBars ? null :
@@ -258,6 +266,14 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         await foreach (var retained in archive.ReadAlignmentEventsAsync(
             plan.Symbols.ToHashSet(StringComparer.OrdinalIgnoreCase), eventTypes, storageOptions, from, to, inputTimeframe, ct).ConfigureAwait(false))
             candidates.Add(retained);
+
+        if (downloads is not null)
+        {
+            var selected = await HistoricalBarVersions.SelectAsync(candidates.Select(static r => r.Event).ToArray(),
+                downloads, plan.From, null, ct).ConfigureAwait(false);
+            var kept = selected.ToHashSet(ReferenceEqualityComparer.Instance);
+            candidates.RemoveAll(item => !kept.Contains(item.Event));
+        }
 
         // The bounded archive reader retains the original path, line and byte digest. Only
         // selected publications may contribute to financial volume or the transformation hash.
@@ -268,6 +284,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         foreach (var retained in candidates)
             if (retained.Event.Payload is TradeAmendment change)
                 lifecycle.Add(retained.Event.Source, change, retained.Event.ReceivedAtUtc);
+        var utpReports = ResolveUtpReports(candidates, plan, lifecycle, ct);
 
         foreach (var raw in candidates)
         {
@@ -277,13 +294,15 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
                 continue;
             if (evt.Payload is Trade trade)
             {
-                var resolution = lifecycle.Resolve(evt.Source, trade);
+                var resolution = utpReports?.GetValueOrDefault(evt) ?? lifecycle.Resolve(evt.Source, trade);
                 if (resolution.Effective is null)
                     continue;
-                if (resolution.LastAmendmentId is { } chain)
+                if (!ReferenceEquals(resolution.Effective, trade))
                 {
+                    // An unamended overnight print can still have a legacy calendar date.
                     evt = evt with { Payload = resolution.Effective };
-                    retained = new(evt, $"{raw.SourceId}:amend:{chain}");
+                    retained = new(evt, resolution.LastAmendmentId is { } chain
+                        ? $"{raw.SourceId}:amend:{chain}" : raw.SourceId);
                 }
             }
             if (AggregateRevision.IsStreaming(evt) && evt.ReceivedAtUtc != default && !latest.Remove(evt))
@@ -319,18 +338,76 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             var feed = evt.Payload switch
             {
                 AggregateBarPayload bar => bar.Feed,
+                HistoricalBar bar => bar.AggregateWindow?.Feed,
                 Trade print => print.Origin?.Feed,
-                HistoricalTrade print => print.Origin?.Feed,
                 _ => null
             };
             var population = (key, evt.Type, plan.Slots[slot].Date);
             if (feed is not null && !seriesFeeds.TryAdd(population, feed) && seriesFeeds[population] != feed)
                 throw new InvalidDataException("A provider series mixes feeds for the same date. Select a single feed to prevent double counting.");
+            if (evt.Payload is HistoricalTrade execution)
+            {
+                if (!historical.TryGetValue(key, out var index))
+                    historical.Add(key, index = new HistoricalTradeIndex());
+                index.Add(evt.Source, execution, out var group, plan.Slots[slot].Date);
+                // Keep every supporting source ID. AlignSeries collapses only equal rows.
+                sample = sample with { DuplicateKey = FormattableString.Invariant($"historical:{group}"), HistoricalGroup = group };
+            }
             if (!records.TryGetValue(key, out var observations))
                 records.Add(key, observations = []);
             observations.Add(sample with { Slot = slot, EventType = evt.Type });
         }
+        foreach (var (key, index) in historical)
+        {
+            index.Verify(ct);
+            records[key].RemoveAll(row => row.HistoricalGroup is { } group && !index.IsActive(group));
+            if (records[key].Count == 0)
+                records.Remove(key);
+        }
         return new(records, outsideCalendar);
+    }
+
+    // This bounded archive scan is in physical file order. Complete legacy
+    // clocks before comparing qualified and unqualified UTP prints, keeping
+    // each source ID and original receipt for duplicate attribution. Amendments
+    // are loaded from adjacent dates but only selected originals can block a series.
+    private static Dictionary<MarketEvent, TradeResolution>? ResolveUtpReports(
+        List<RetainedMarketEvent> candidates, AlignmentPlan plan, TradeLifecycle lifecycle, CancellationToken ct)
+    {
+        if (!MatchesAdjustment(plan.Adjustment, Basis.Raw))
+            return null;
+        List<MarketEvent>? originals = null;
+        var legacy = false;
+        foreach (var retained in candidates)
+        {
+            var evt = retained.Event;
+            if (evt.Payload is not Trade { Origin: { } origin } trade ||
+                !TradeOrigin.UsesUtpFacility(origin.Feed, trade.Venue, origin.Tape) ||
+                NativeTradeIndex.IsPriceReport(evt.Source, trade) || !IsProviderId(evt.Source) ||
+                plan.Providers is not null && !plan.Providers.Contains(evt.Source, StringComparer.OrdinalIgnoreCase) ||
+                FindSlot(plan.Slots, trade.Timestamp) < 0)
+                continue;
+            (originals ??= []).Add(evt);
+            legacy |= !origin.NanosecondRemainder.HasValue;
+        }
+        if (originals is null)
+            return null;
+        var clocks = originals;
+        if (legacy)
+        {
+            clocks = originals.ConvertAll(static evt => evt with { Timestamp = ((Trade)evt.Payload).Timestamp });
+            NativeTradeIndex.ReconcileExecutionClocks(clocks, ct);
+        }
+        var index = new NativeTradeIndex(verifyDuplicateContent: true) { RetainAllSessions = true };
+        var resolutions = new Dictionary<MarketEvent, TradeResolution>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < originals.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var trade = (Trade)clocks[i].Payload;
+            index.Add(originals[i].Source, trade);
+            resolutions[originals[i]] = lifecycle.ResolveForSeries(originals[i].Source, trade);
+        }
+        return resolutions;
     }
 
     private static Observation ExtractObservation(RetainedMarketEvent retained)
@@ -340,32 +417,34 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
 
         var evt = retained.Event;
         var id = retained.SourceId;
-        // Equity trade IDs on Alpaca are exchange-local. On a timestamp tie the
-        // original receipt, never a later correction or redelivery, orders the prints.
-        var useReceipt = evt.Source == MarketDataSources.Alpaca && evt.Payload is Trade { Origin.TradeId: not null };
+        var order = evt.Payload is Trade print ? NativeTradeIndex.TimestampOrder(evt, print) : default;
         return evt.Payload switch
         {
             HistoricalBar bar when evt.Type == MarketEventType.HistoricalBar => new(
                 id, $"day:{bar.SessionDate.DayNumber}", bar.ToTimestampUtc(), null, bar.SessionDate, evt.Sequence,
                 bar.IsAdjusted is true ? Basis.Adjusted : bar.IsAdjusted is false ? Basis.Raw : Basis.Unknown,
-                bar.Open, bar.High, bar.Low, bar.Close, bar.Volume),
+                bar.Open, bar.High, bar.Low, bar.Close, bar.Quantity)
+            { Measurements = bar.MeasurementIdentitySuffix() },
             AggregateBarPayload bar when evt.Type == MarketEventType.AggregateBar && bar.StartTime != default &&
                 bar.Open > 0 && bar.Close > 0 && bar.High >= Math.Max(bar.Open, bar.Close) &&
                 bar.Low > 0 && bar.Low <= Math.Min(bar.Open, bar.Close) && bar.Volume >= 0 => new(
                 id, $"window:{bar.StartTime.UtcTicks}:{bar.EndTime.UtcTicks}", bar.StartTime, bar.EndTime, null,
-                evt.Sequence, Basis.Unknown, bar.Open, bar.High, bar.Low, bar.Close, bar.Quantity),
+                evt.Sequence, Basis.Unknown, bar.Open, bar.High, bar.Low, bar.Close, bar.TradedQuantity),
             HistoricalTrade trade when evt.Type == MarketEventType.HistoricalTrade && trade.Timestamp != default => new(
-                id, trade.Origin is { TradeId: not null } origin
-                    ? NativeKey(origin, trade.Exchange)
-                    : $"trade:{trade.Timestamp.UtcDateTime.Date.Ticks}:{trade.Exchange}:{trade.TradeId}",
-                trade.Timestamp, null, null, evt.Sequence, Basis.Raw, trade.Price, trade.Price, trade.Price, trade.Price, trade.Quantity),
+                id, string.Empty, trade.Timestamp, null, null, evt.Sequence, Basis.Raw,
+                trade.Price, trade.Price, trade.Price, trade.Price, trade.Quantity)
+            { NanosecondRemainder = trade.SourceNanosecondRemainder },
             Trade trade when evt.Type == MarketEventType.Trade && trade.Timestamp != default => new(
                 id, trade.Origin is { TradeId: not null } native
-                    ? NativeKey(native, trade.Venue)
-                    : trade.SequenceNumber > 0 ? $"trade:{trade.Timestamp.UtcTicks}:{trade.StreamId}:{trade.Venue}:{trade.SequenceNumber}" : id,
-                trade.Timestamp, null, null, useReceipt ? 0 : evt.Sequence, Basis.Raw,
+                    ? NativeKey(native, trade.Venue) + native.UtpPrintScope(trade.Venue, trade.Timestamp)
+                    : trade.SequenceNumber > 0 ? $"trade:{trade.Timestamp.UtcTicks}:{trade.StreamId}:{trade.Venue}:{trade.SequenceNumber}"
+                    : trade.ArrivalId is { Length: > 0 } arrival ? $"arrival:{trade.Origin?.Feed}:{trade.Venue}:{arrival}" : id,
+                trade.Timestamp, null, null, order.Sequence, Basis.Raw,
                 trade.Price, trade.Price, trade.Price, trade.Price, trade.Quantity)
-            { Receipt = useReceipt ? (evt.ReceivedAtUtc.UtcTicks, evt.ReceivedAtMonotonic) : default },
+            {
+                NanosecondRemainder = trade.Origin?.NanosecondRemainder,
+                Receipt = (order.ReceiptTicks, order.Monotonic)
+            },
             _ => throw new InvalidDataException("A selected archive payload has invalid market data or timestamps.")
         };
     }
@@ -436,11 +515,14 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
     }
     private sealed record Observation(string SourceId, string DuplicateKey, DateTimeOffset Timestamp,
         DateTimeOffset? End, DateOnly? SessionDate, long Sequence, Basis Basis, decimal Open, decimal High,
-        decimal Low, decimal Close, decimal Volume, int Slot = -1, MarketEventType EventType = MarketEventType.Unknown)
+        decimal Low, decimal Close, decimal? Volume, int Slot = -1, MarketEventType EventType = MarketEventType.Unknown)
     {
         public (long Ticks, long Monotonic) Receipt { get; init; }
+        public byte? NanosecondRemainder { get; init; }
+        public int? HistoricalGroup { get; init; }
+        public string? Measurements { get; init; }
     }
-    private sealed record AlignedValue(decimal Open, decimal High, decimal Low, decimal Close, decimal Volume,
+    private sealed record AlignedValue(decimal Open, decimal High, decimal Low, decimal Close, decimal? Volume,
         string Status, string[] SourceIds);
     private sealed record AlignedSeries(TimeSeriesAlignmentSeries Summary, AlignedValue?[] Values);
 }

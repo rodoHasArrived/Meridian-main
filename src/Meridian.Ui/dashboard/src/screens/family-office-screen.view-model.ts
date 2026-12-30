@@ -1,4 +1,4 @@
-import type { FamilyCurrencyBalance, FamilyOwnershipGraph, FamilyAssetSummary, PrivateAssetSummary, CapitalCommitment, CapitalActivity } from "@/types/family-office.types";
+import type { FamilyAccountCoverage, FamilyCurrencyBalance, FamilyOwnershipGraph, FamilyAssetSummary, PrivateAssetSummary, CapitalCommitment, CapitalActivity } from "@/types/family-office.types";
 import { formatCurrencyAmount, formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 
@@ -59,7 +59,9 @@ export interface FamilyOfficePrivateAssetSummary {
   entityId: string;
   displayName: string;
   assetType: string;
+  /** Counted value in the base currency; zero when nothing is counted. */
   value: number;
+  otherCurrencyValue?: { amount: number; currency: string };
   valuationStatus: "current" | "stale" | "missing-evidence";
 }
 
@@ -69,6 +71,9 @@ export interface FamilyOfficeCommitmentSummary {
   vehicleName: string;
   unfundedAmount: number;
 }
+
+export type FamilyOfficeHoldingNode = Pick<FamilyAssetSummary,
+  "assetId" | "entityId" | "displayName" | "currency" | "marketValue" | "evidenceCompleteness">;
 
 export interface FamilyOfficeEntityStructure {
   familyOfficeId: string;
@@ -80,13 +85,18 @@ export interface FamilyOfficeEntityStructure {
   privateAssets: FamilyOfficePrivateAssetSummary[];
   commitments: FamilyOfficeCommitmentSummary[];
   ownershipGraph?: FamilyOwnershipGraph;
-  publicAssets?: FamilyAssetSummary[];
+  /** Ownership-map entries; an account with several positions is one entry. */
+  publicAssets?: FamilyOfficeHoldingNode[];
+  /** Every position, for the holdings table. */
+  holdings?: FamilyAssetSummary[];
   warnings?: string[];
   ownershipSource?: { graph: FamilyOwnershipGraph; publicAssets: FamilyAssetSummary[]; privateAssets: PrivateAssetSummary[] };
   capitalLifecycle?: { commitments: CapitalCommitment[]; activities: CapitalActivity[]; asOfDate: string };
   sourceWarnings?: string[];
   /** The retained household balance and its own denomination, never a child roll-up. */
   consolidatedNetWorth?: { amount: number; currency: string };
+  /** One row per visible account; absent when the host does not report coverage. */
+  accountCoverage?: FamilyAccountCoverage[];
   /** Balances the household totals leave out because they are held in another currency. */
   otherCurrencyBalances?: FamilyCurrencyBalance[];
 }
@@ -397,6 +407,9 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
     formatOtherCurrency(balance.cashAndEquivalents + balance.marketableSecurities + balance.accruedIncome - balance.liabilities, balance));
   const otherCashNote = describeOtherCurrencies(entityStructure, (balance) =>
     `${formatOtherCurrency(balance.cashAndEquivalents, balance)} cash and ${formatOtherCurrency(balance.liabilities, balance)} liabilities`);
+  const coverage = entityStructure.accountCoverage;
+  const coverageNote = coverage ? ` ${describeAccountCoverage(coverage)}` : "";
+  const coverageNeedsReview = coverage?.some((row) => row.state !== "Included" && row.state !== "Paper") ?? false;
   const entityKinds = uniqueCount(entityStructure.entities.map((entity) => entity.entityType));
 
   const panels: Omit<FamilyOfficePanelViewModel, "ariaLabel">[] = [
@@ -404,8 +417,8 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
       id: "total-family-net-worth",
       label: "Total family net worth",
       value: formatCurrencyAmount(totalNetWorth, entityStructure.baseCurrency, { compact: true }),
-      detail: `Consolidated ${entityStructure.displayName} NAV after liabilities and unfunded commitments as of ${entityStructure.asOfDate}.${otherCurrencyNote}`,
-      tone: otherCurrencyNote ? "warning" : "success",
+      detail: `Consolidated ${entityStructure.displayName} NAV after liabilities and unfunded commitments as of ${entityStructure.asOfDate}.${coverageNote}${otherCurrencyNote}`,
+      tone: otherCurrencyNote || coverageNeedsReview ? "warning" : "success",
       emptyState: "No household NAV feed has been connected."
     },
     {
@@ -436,7 +449,7 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
       id: "private-assets",
       label: "Private assets",
       value: formatCurrencyAmount(privateAssetValue, entityStructure.baseCurrency, { compact: true }),
-      detail: `${formatCountLabel(entityStructure.privateAssets.length, "private asset")} tied to the entity structure and valuation evidence status.`,
+      detail: `${formatCountLabel(entityStructure.privateAssets.length, "private asset")} tied to the entity structure. Only documented values are counted.`,
       tone: staleWarningCount > 0 ? "warning" : "success",
       emptyState: "No private asset register is available."
     },
@@ -460,7 +473,7 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
       id: "stale-valuation-warnings",
       label: "Stale valuation warnings",
       value: formatCountLabel(staleWarningCount, "warning"),
-      detail: "Private marks older than policy thresholds or missing independent valuation evidence.",
+      detail: "Private assets with no documented value, or a value more than 100 days old.",
       tone: staleWarningCount > 0 ? "warning" : "success",
       emptyState: "No stale valuation policy data has loaded."
     }
@@ -491,13 +504,14 @@ function buildOwnershipNodes(entityStructure: FamilyOfficeEntityStructure): Arra
   }));
   const privateNodes = entityStructure.privateAssets.map((asset) => ({
     id: asset.assetId, label: asset.displayName, type: "asset" as const,
-    value: asset.valuationStatus === "missing-evidence" ? "Value needs evidence" : formatCurrencyAmount(asset.value, entityStructure.baseCurrency, { compact: true }),
+    value: asset.valuationStatus === "missing-evidence" ? "Value needs evidence"
+      : asset.otherCurrencyValue ? `${asset.otherCurrencyValue.currency} ${formatNumber(asset.otherCurrencyValue.amount)}` : formatCurrencyAmount(asset.value, entityStructure.baseCurrency, { compact: true }),
     percentage: "Association only", detail: `${asset.assetType} associated with ${entityDisplayName(entityStructure, asset.entityId)}. This association does not establish legal title.`,
     parentId: asset.entityId, tone: asset.valuationStatus === "current" ? "default" as const : "warning" as const
   }));
   const publicNodes = (entityStructure.publicAssets ?? []).map((asset) => ({
     id: asset.assetId, label: asset.displayName, type: "asset" as const,
-    value: `${asset.currency} ${formatNumber(asset.marketValue)}`, percentage: "Association only",
+    value: asset.marketValue == null ? "Value not reported" : `${asset.currency} ${formatNumber(asset.marketValue)}`, percentage: "Association only",
     detail: `Recorded account/entity association. ${asset.evidenceCompleteness} evidence; this does not establish legal title.`,
     parentId: asset.entityId, tone: "default" as const
   }));
@@ -524,6 +538,25 @@ function buildOwnershipEdges(entityStructure: FamilyOfficeEntityStructure): Fami
     label: `${asset.displayName} is associated with ${entityDisplayName(entityStructure, asset.entityId)}; legal title unconfirmed`
   }));
   return [...retained, ...associations];
+}
+
+/** "7 of 9 accounts included in the total", with the partial and out-of-date ones called out. */
+export function describeAccountCoverage(coverage: readonly FamilyAccountCoverage[]): string {
+  if (coverage.length === 0) {
+    return "No accounts are linked yet.";
+  }
+
+  // Paper money is not part of the household, so it is not counted as a gap in the total.
+  const real = coverage.filter((row) => row.state !== "Paper");
+  const paper = coverage.length - real.length;
+  const included = coverage.filter((row) => row.isInTotal);
+  const cashOnly = included.filter((row) => row.state === "CashOnly").length;
+  const stale = included.filter((row) => row.isStale).length;
+  const notes = [
+    cashOnly > 0 ? `${cashOnly} with cash only` : "",
+    stale > 0 ? `${stale} out of date` : ""
+  ].filter(Boolean);
+  return `${included.length} of ${pluralizeCount(real.length, "account")} included in the total${notes.length > 0 ? ` (${notes.join(", ")})` : ""}.${paper > 0 ? ` ${pluralizeCount(paper, "paper account")} not counted.` : ""}`;
 }
 
 /** Names balances the base-currency totals leave out, in their own currency; empty when there are none. */

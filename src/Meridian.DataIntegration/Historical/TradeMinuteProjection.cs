@@ -7,7 +7,8 @@ namespace Meridian.DataIntegration.Historical;
 internal sealed class TradeMinuteProjection(string directory, string source, string symbol)
 {
     private const int MaximumBytes = 4 * 1024 * 1024;
-    private readonly string _key = Sha256Digest.ComputeUtf8($"minutes-v1\0{Path.GetFullPath(source)}\0{symbol}");
+    // v1 projected only the whole-unit size, even when an exact quantity was retained.
+    private readonly string _key = Sha256Digest.ComputeUtf8($"minutes-v2\0{Path.GetFullPath(source)}\0{symbol}");
     private string Location => Path.Combine(directory, _key + ".minutes");
 
     private sealed record Snapshot(string Key, string Digest, TradeMinute[] Minutes);

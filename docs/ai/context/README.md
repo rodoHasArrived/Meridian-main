@@ -24,6 +24,7 @@ Cash-flow scenario work also reads [Contractual Cash-Flow Projection](../../doma
 for calculation contracts, optionality, forecast assumptions, replay and nonpostability boundaries.
 
 For contractual strategy research, see the [income portfolio study](../../examples/contractual-income/README.md) for packet requirements, scenario ranking, funding and nonpostable attribution.
+To let issuers, borrowers and investors decide their own redemptions, see the [embedded-option study](../../examples/embedded-options/README.md).
 
 The [current charter](../../product/meridian-design-document.md#227-strategy-and-order-management-direction)
 includes strategy formulation, order management, and governed execution alongside financial

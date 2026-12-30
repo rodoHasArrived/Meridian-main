@@ -32,6 +32,14 @@ public sealed record AdjustedHistoricalBar(
     HistoricalPriceBasis AdjustedPriceBasis = HistoricalPriceBasis.Unknown
 ) : MarketEventPayload
 {
+    /// <summary>The reported primary volume when <see cref="Volume"/> dropped a fraction of it; otherwise null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
+    /// <summary>The reported adjusted volume when <see cref="AdjustedVolume"/> dropped a fraction of it; otherwise null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactAdjustedVolume { get; init; }
+
     /// <summary>Native window start and session at that instant, when supplied by an aggregate feed.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HistoricalAggregateWindow? AggregateWindow { get; init; }
@@ -75,7 +83,7 @@ public sealed record AdjustedHistoricalBar(
     private HistoricalBar CreatePrimaryBar() => new HistoricalBar(
         Symbol, SessionDate, Open, High, Low, Close, Volume, Source, SequenceNumber,
         PriceBasis: PriceBasis)
-    { AggregateWindow = AggregateWindow };
+    { AggregateWindow = AggregateWindow, ExactVolume = ExactVolume };
 
     private HistoricalBar CreateAdjustedBar()
     {
@@ -96,7 +104,11 @@ public sealed record AdjustedHistoricalBar(
         return new HistoricalBar(
             Symbol, SessionDate, open, high, low, close, AdjustedVolume ?? Volume, Source, SequenceNumber,
             PriceBasis: AdjustedPriceBasis)
-        { AggregateWindow = AggregateWindow };
+        {
+            AggregateWindow = AggregateWindow,
+            // The exact value belongs to whichever whole volume was used above.
+            ExactVolume = AdjustedVolume.HasValue ? ExactAdjustedVolume : ExactVolume
+        };
     }
 }
 
@@ -104,6 +116,10 @@ public sealed record AdjustedHistoricalBar(
 public sealed record HistoricalAggregateWindow(
     DateTimeOffset StartUtc, string RequestedInterval, TimeSpan Duration, string Session, bool Delayed)
 {
+    /// <summary>The requested data feed, when identified. This does not establish live entitlement.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Feed { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VolumeSession { get; init; }
 
@@ -122,10 +138,11 @@ public sealed record HistoricalAggregateWindow(
     /// <summary>Bind measured values and their populations without changing any legacy receipt.</summary>
     public string MeasurementIdentitySuffix()
     {
-        if (VolumeSession is null && PriceSession is null && VwapSession is null && Vwap is null && TradeCount is null)
+        if (Feed is null && VolumeSession is null && PriceSession is null && VwapSession is null && Vwap is null && TradeCount is null)
             return string.Empty;
         static string Encode(string? field) => field is null ? "-" : FormattableString.Invariant($"{field.Length}:{field}");
-        return FormattableString.Invariant(
+        var measured = FormattableString.Invariant(
             $"|measurements:v1|{StartUtc.UtcTicks}|{Duration.Ticks}|{Encode(RequestedInterval)}|{Encode(Session)}|{Delayed}|{Encode(VolumeSession)}|{Encode(PriceSession)}|{Encode(VwapSession)}|{Vwap:G29}|{TradeCount}");
+        return Feed is null ? measured : measured + "|feed:v1|" + Encode(Feed);
     }
 }

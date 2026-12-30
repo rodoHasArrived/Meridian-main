@@ -300,7 +300,7 @@ public sealed record StructuredCashFlowResetFixing(DateOnly ResetDate, decimal? 
 
 /// <summary>A single leg's projected schedule, always unsigned (direction is carried alongside).</summary>
 /// <param name="RateSource">
-/// How the leg's rates were projected: <c>fixed</c>, <c>flatForward:lastFixing</c>, or the forward
+/// The rate source is <c>fixed</c>, <c>observedFixing</c>, <c>flatForward:lastFixing</c>, or the forward
 /// curve used (<see cref="SecurityForwardCurve.Describe"/>). Null on projections from older nodes.
 /// </param>
 public sealed record StructuredCashFlowLegSchedule(

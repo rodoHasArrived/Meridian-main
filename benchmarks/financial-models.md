@@ -1,7 +1,7 @@
 # Financial models and verification
 
 The SDK and synthetic chain provider now use one [option pricing library](../src/Meridian.FSharp.Pricing/README.md).
-For a covered call, the SDK continues to assume European exercise. For a dividend-paying
+For a covered call, the SDK defaults to European exercise. Set [contractual pricing options](contractual-pricing.md) for model-aware marks. For a dividend-paying
 American contract, select `BinomialTree.American` explicitly or set
 `AmericanExerciseSteps` on the synthetic provider. All examples and measurements use synthetic data.
 

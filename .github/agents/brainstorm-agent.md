@@ -29,13 +29,14 @@ for built-but-unwired capability, adoption/onboarding strategy, or technical deb
 
 ## Context: What This Project Is
 
-Meridian is a self-hosted .NET 10 financial operations platform for fund administrators, private
-fund managers and fund CFOs, registered investment advisors, family offices, and hybrid
-institutional teams. Fund management is a first-class *specialization*, not the root model — core
+Meridian is the self-hosted .NET 10 operating system for a principal-run investment office
+(`DEC-PRINCIPAL-OFFICE-001`, charter Section 0.12). Rank ideas by the four W15 outcomes, in order:
+reconciled holdings, entity books and tax records, decision records, first bounded live strategy.
+Fund management is a *specialization* for a later stage, not the root model — core
 contracts use customer-neutral concepts (organization, entity, portfolio, account, book, period,
 transaction, evidence, approval, journal, report, audit trail).
 
-**Meridian sells proven numbers.** Every figure carries a reconstructable chain — source evidence,
+**Meridian produces proven numbers.** Every figure carries a reconstructable chain — source evidence,
 normalization, validation, reconciliation, ledger impact, approval, report usage, delivery. The
 operating question every surface must answer: *can Meridian prove, book, reconcile, approve, and
 report this number?*
@@ -45,8 +46,9 @@ report this number?*
 The codebase spans provider ingestion and backfill, statement connectors, reconciliation and
 casework, the ledger and accounting close, evidence packets and provenance, governed report packs
 and delivery, portfolio and reference data, execution and pre-trade risk, strategy lifecycle and
-backtesting, QuantScript, MCP, and two co-equal operator UI lanes: the browser workstation
-(`src/Meridian.Ui/dashboard/`) and the WPF desktop workstation (`src/Meridian.Wpf/`), both over the
+backtesting, QuantScript, MCP, and the browser workstation
+(`src/Meridian.Ui/dashboard/`), which leads UI work. The WPF desktop workstation
+(`src/Meridian.Wpf/`) is paused (`DEC-UI-LANE-004`). Both use the
 shared `Meridian.Ui.Services` / `Meridian.Ui.Shared` / `Meridian.Contracts` seam.
 
 **Use current repo docs as authoritative context:** rely on `README.md`,

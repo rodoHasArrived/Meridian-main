@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.Domain.Collectors;
 using Meridian.Infrastructure;
@@ -16,7 +17,7 @@ public interface IAlpacaAssetStream : IMarketDataClient
     bool IsSubscriptionAvailable { get; }
 }
 
-/// <summary>Resolves an Alpaca stream only when its own entitlement permits subscriptions.</summary>
+/// <summary>Resolves a configured stream. The server confirms access during subscription.</summary>
 public interface IAlpacaMarketDataRouter
 {
     IAlpacaAssetStream Resolve(MarketDataAssetClass assetClass);
@@ -34,7 +35,7 @@ public sealed class AlpacaMarketDataRouter(IEnumerable<IAlpacaAssetStream> strea
 
     public IAlpacaAssetStream Resolve(MarketDataAssetClass assetClass) => TryResolve(assetClass, out var stream)
         ? stream!
-        : throw new InvalidOperationException($"Alpaca {assetClass} streaming is not configured with a usable entitlement.");
+        : throw new InvalidOperationException($"Alpaca {assetClass} streaming has no usable feed configuration.");
 
     public bool TryResolve(MarketDataAssetClass assetClass, out IAlpacaAssetStream? stream)
     {
@@ -108,7 +109,23 @@ public sealed class AlpacaOptionsMarketDataClient : AlpacaMarketDataClient
 /// <summary>Dedicated Alpaca US crypto WebSocket adapter.</summary>
 public sealed class AlpacaCryptoMarketDataClient : AlpacaMarketDataClient
 {
+    private readonly bool _requireExplicitAsset;
+
     public AlpacaCryptoMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options) : base(trades, quotes, options) { }
+    internal AlpacaCryptoMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options,
+        ProviderValidationProfile profile, int maxReconnectAttempts, bool requireExplicitAsset = true)
+        : base(trades, quotes, options, profile, maxReconnectAttempts) => _requireExplicitAsset = requireExplicitAsset;
+
+    // A legacy equity/STK symbol, even with a slash in its name, cannot select a different feed.
+    internal static bool RequestedBy(AppConfig? config) => config?.Symbols is { Length: > 0 } symbols &&
+        symbols.All(s => s is { InstrumentType: InstrumentType.Crypto } &&
+            Core.StreamCapabilityProfiles.MatchesAsset(s, MarketDataAssetClass.Crypto));
+
+    /// <inheritdoc/>
+    protected override bool SupportsSymbol(SymbolConfig symbol) =>
+        (!_requireExplicitAsset || symbol.InstrumentType == InstrumentType.Crypto) &&
+        SecurityIdentifierNormalizer.IsMarketPair(symbol.Symbol) && base.SupportsSymbol(symbol);
+
     public override MarketDataAssetClass AssetClass => MarketDataAssetClass.Crypto;
     public override IReadOnlyList<InstrumentType> SupportedInstrumentTypes => [InstrumentType.Crypto];
     public override bool IsSubscriptionAvailable => AlpacaEndpoints.IsCryptoFeed(Options.CryptoFeed);

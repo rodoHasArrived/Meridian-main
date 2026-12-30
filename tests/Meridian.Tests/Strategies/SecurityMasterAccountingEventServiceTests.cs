@@ -1,7 +1,10 @@
 using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
 using Meridian.Instruments.AssetOperations;
+using NSubstitute;
 using Meridian.Strategies.Services;
 
 namespace Meridian.Tests.Strategies;
@@ -114,6 +117,97 @@ public sealed class SecurityMasterAccountingEventServiceTests
         result.Issues.Select(issue => issue.Code).Should().Equal(
             "ACCRUAL_EXPECTED_EVENT_MISSING", "ACCRUAL_EXPECTED_EVENT_MISSING");
         result.Issues.Select(issue => issue.ActualAmount).Should().Equal(40m, 50m);
+    }
+
+    [Fact]
+    public void DatedAcquisition_AccruesOnlyTheHeldTenDays()
+    {
+        var security = CreateFixedCouponSecurity("Bond");
+        var request = CreateRequest(security with
+        {
+            FixedIncomeTerms = security.FixedIncomeTerms! with { CouponRate = 0.05m, DayCountConvention = "ACT/360" }
+        }, new("BOND1", BondSecurityId, "acct-1", 1_000_000m)
+        {
+            FaceChanges = [new(new DateOnly(2026, 1, 20), 1_000_000m)]
+        }) with
+        { PeriodEnd = new(2026, 1, 30) };
+        var result = new SecurityMasterAccountingEventService().Generate(request);
+        var accrual = result.AccrualCalculations.Should().ContainSingle().Subject;
+        accrual.AccrualStartDate.Should().Be(new DateOnly(2026, 1, 20));
+        accrual.AccrualDays.Should().Be(10);
+        accrual.AccruedAmount.Should().Be(1388.89m);
+        result.JournalPreviews.Should().ContainSingle(p => p.ExpectedEventId == accrual.EventId && p.IsBalanced);
+    }
+
+    [Fact]
+    public async Task PaperPartialSale_AdapterRetainsOriginalFaceAndSignedReduction()
+    {
+        const string account = "acct-1";
+        var book = new PaperTradingPortfolio(1_000_000m);
+        book.BindPositionAccountingEvidenceScope(account, "USD");
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        foreach (var (side, face, day) in new[] { (OrderSide.Buy, 150_000m, 10), (OrderSide.Sell, 50_000m, 20) })
+        {
+            book.ApplyFill(new ExecutionReport
+            {
+                OrderId = $"bond-{day}",
+                Symbol = "BOND1",
+                Side = side,
+                ReportType = ExecutionReportType.Fill,
+                OrderStatus = Meridian.Execution.Sdk.OrderStatus.Filled,
+                OrderQuantity = face,
+                FilledQuantity = face,
+                FillPrice = 100m,
+                AccountingSecurityId = BondSecurityId,
+                AccountingRunId = "bond-run",
+                LotUnitKind = SecurityLotUnitKind.FaceValue,
+                LotMultiplier = 1m,
+                UsesFaceValuePercentageOfPar = true,
+                Timestamp = start.AddDays(day - 1)
+            }, account);
+        }
+        var native = book.CapturePositionAccountingEvidence().Positions.Single();
+        native.CoverageFailure.Should().BeNull();
+        native.Quantity.Should().Be(100_000m);
+        var summary = new StrategyRunSummary("bond-run", "bond", "Bond", default, default, default,
+            start, start.AddMonths(1), null, null, "bond", null, null, null, null, 0, start.AddMonths(1));
+        var portfolio = new PortfolioSummary("bond", "bond-run", start.AddMonths(1), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [])
+        { HasRetainedAccountingPositionPopulation = true, AccountingPositions = [native] };
+        var adapter = new SecurityMasterAccountingEventSourceAdapter(Substitute.For<ISecurityMasterQueryService>());
+        async Task<SecurityMasterAccountingPosition> ReadAsync(PortfolioSummary snapshot)
+        {
+            var request = await adapter.BuildRequestAsync(new StrategyRunDetail(summary, new Dictionary<string, string>(), snapshot, null),
+                new ReconciliationRunRequest("bond-run"));
+            return request!.Positions.Single();
+        }
+        var position = await ReadAsync(portfolio);
+        position.FaceChanges.Should().Equal(new StrategyFaceChange(new(2026, 1, 10), 150_000m),
+            new StrategyFaceChange(new(2026, 1, 20), -50_000m));
+        var service = new SecurityMasterAccountingEventService();
+        var result = service.Generate(CreateRequest(position: position));
+        result.AccrualCalculations.Select(row => row.AccruedAmount).Should().Equal(246.58m, 197.26m);
+
+        var legacy = await ReadAsync(portfolio with { AccountingPositions = [native with { FaceChanges = null }] });
+        var unavailable = service.Generate(CreateRequest(position: legacy));
+        unavailable.AccrualCalculations.Should().BeEmpty();
+        unavailable.Issues.Should().Contain(issue => issue.Code == "SM_ACCRUAL_HOLDING_PERIOD_UNAVAILABLE");
+    }
+
+    [Fact]
+    public void DatedFace_UsesOnlyTheBalanceHeldPerIntervalAndPaysTheCouponOnce()
+    {
+        var position = new SecurityMasterAccountingPosition("BOND1", BondSecurityId, "acct-1", 100_000m)
+        {
+            FaceChanges = [new(new(2026, 1, 20), -50_000m), new(new(2026, 1, 10), 150_000m)]
+        };
+        var service = new SecurityMasterAccountingEventService();
+        var result = service.Generate(CreateRequest(position: position));
+        result.AccrualCalculations.Select(row => row.AccruedAmount).Should().Equal(246.58m, 197.26m);
+        result.AccrualCalculations.Select(row => row.EventId).Should().OnlyHaveUniqueItems();
+        result.ExpectedEvents.Count(row => row.EventKind != ExpectedAccountingEventKindDto.AccrueInterestIncome).Should().Be(1);
+        var mismatch = service.Generate(CreateRequest(position: position with { ParAmount = 110_000m }));
+        mismatch.AccrualCalculations.Should().BeEmpty();
+        mismatch.Issues.Should().Contain(issue => issue.Code == "SM_ACCRUAL_HOLDING_PERIOD_UNAVAILABLE");
     }
 
     [Fact]

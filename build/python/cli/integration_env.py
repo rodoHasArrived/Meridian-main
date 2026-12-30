@@ -316,8 +316,11 @@ def ensure_databases(runner: Runner, target: dict, databases: tuple[str, ...]) -
 def wait_until_ready(runner: Runner, target: dict, timeout: int, sleep=time.sleep) -> None:
     deadline = time.monotonic() + timeout
     while True:
+        # The image's temporary initialization server accepts Unix socket connections.
+        # Only the final server listens on TCP at the container's internal port.
         result = _run(runner, ["docker", "exec", "-u", "postgres", target["container"],
-                               "pg_isready", "-U", "postgres", "-d", "meridian"], timeout=15)
+                               "pg_isready", "-h", "127.0.0.1", "-p", "5432",
+                               "-U", "postgres", "-d", "meridian"], timeout=15)
         if result.returncode == 0:
             return
         if time.monotonic() >= deadline:

@@ -23,7 +23,7 @@ public sealed class Bai2StatementConnector : IStatementConnector
 {
     public const string ConnectorId = "bai2";
     private const string ClosingLedgerStatusCode = "015";
-    private const string ClosingAvailableStatusCode = "045";
+    internal const string ClosingAvailableStatusCode = "045";
     private const string OpeningLedgerStatusCode = "010";
 
     private readonly StatementIngressLimits _limits;

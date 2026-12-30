@@ -176,12 +176,20 @@ public static class MoneyMarketFundEndpoints
             if (ResolveService<IMoneyMarketFundService>(context) is not { } service)
                 return ServiceUnavailable();
             var ct = context.RequestAborted;
-            await service.RebuildProjectionsAsync(securityId, ct).ConfigureAwait(false);
-            return Results.NoContent();
+            try
+            {
+                await service.RebuildProjectionsAsync(securityId, ct).ConfigureAwait(false);
+                return Results.NoContent();
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
         })
         .WithName("RebuildMoneyMarketFundProjections")
         .RequirePermission(UserPermission.ModifySecurityMaster)
-        .Produces(StatusCodes.Status204NoContent);
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status404NotFound);
 
         /// <summary>
         /// Returns all projection rebuild checkpoints.

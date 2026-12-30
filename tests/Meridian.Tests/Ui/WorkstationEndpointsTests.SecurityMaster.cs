@@ -1099,6 +1099,34 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task DuplicateTicker_PreviewAndBulkDecisionBothRequireAnIdentityRepair()
+    {
+        var id = Guid.NewGuid();
+        var conflict = new SecurityMasterConflict(Guid.NewGuid(), id, SecurityMasterConflictKinds.IdentifierAmbiguity,
+            "Identifiers.Ticker", "first", id.ToString(), "second", Guid.NewGuid().ToString(), DateTimeOffset.UnixEpoch, "Open");
+        var conflicts = new StubSecurityMasterConflictService([conflict]);
+        var query = new StubSecurityMasterQueryService();
+        query.RegisterSecurity(CreateSecuritySummary(id, "Listing", "AB"), CreateSecurityDetail(id, "Listing", "AB"));
+        await using var app = await CreateAppAsync(services =>
+            RegisterSecurityMasterWorkbenchServices(services, query, conflicts));
+        var client = app.GetTestClient();
+        var snapshot = await client.GetFromJsonAsync<SecurityMasterTrustSnapshotDto>(
+            $"/api/workstation/security-master/securities/{id}/trust-snapshot?fundProfileId=fund-alpha", ServerJsonOptions);
+        var assessment = snapshot!.ConflictAssessments.Should().ContainSingle().Which;
+        assessment.Recommendation.Should().Be(SecurityMasterConflictRecommendationKind.ManualReview);
+        assessment.RecommendedResolution.Should().BeEmpty();
+        assessment.RecommendedWinner.Should().Contain("overlapping identifier");
+        assessment.IsBulkEligible.Should().BeFalse();
+        using var response = await client.PostAsJsonAsync("/api/workstation/security-master/conflicts/bulk-resolve",
+            new BulkResolveSecurityMasterConflictsRequest([conflict.ConflictId], "operator", "review", "fund-alpha"));
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<BulkResolveSecurityMasterConflictsResult>(ServerJsonOptions);
+        result!.SkippedReasons[conflict.ConflictId].Should().Be(assessment.BulkIneligibilityReason);
+        result.Resolved.Should().Be(0);
+        conflicts.ResolvedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task BulkResolve_RechecksTheCanonicalValueEvenWhenTheConflictIsUnchanged()
     {
         var id = Guid.NewGuid();

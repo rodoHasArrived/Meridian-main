@@ -717,8 +717,25 @@ The list below is kept as written for that change. Item 1 is addressed by [What 
 
 [Run accounting evidence](../operators/strategy-run-evidence.md#investigate-accounting-evidence)
 retains the distinction between an observation cut and current journal references.
-It never uses an activation counter as the population of obligations. The posting
-queue reader can initialize storage and its held rows lack scoped attempt identity.
-This read path stops before that boundary. Statement allocation, effective cash and
-fully booked quantity remain unverified. Do not use this view to authorize retirement
-or resumption.
+It never uses an activation counter as the population of obligations. The normal
+posting queue reader can initialize storage. The investigation instead inspects an
+already initialized v2 store and the publisher’s existing snapshot without acquiring
+the file creation lock. It compares two observations of the handoff around a bounded
+read of authorized journals, atomic batch fingerprints and retained accounting
+intents. It never invokes the recovery or write-authorized receipt readers.
+
+The attempt requires a unique client order and canonical fill across retained account
+history, typed admission, local paper gateway, synthetic event, matching economics
+and exact tenant, book, period, account and security. After compaction,
+a positive origin receipt can support a statement link even if commission totals
+lack a retained event. Historical booking and corrected families remain open.
+
+The operator may supply one statement run ID. The read checks a completed checkpoint,
+mapping, policy, original bytes, external account and institution, exact period,
+attempt report hash, broker activity and native cash-line membership. It uses
+keyed file reads with an 8 MiB import, 16 MiB match artifact, 256 KiB checkpoint,
+10,000 normalized rows and 20,000 comparisons as upper bounds. Missing or oversized
+evidence leaves coverage incomplete. This path neither discovers imports nor
+aggregates across revisions. Per-fee allocation, multi-leg groups, live provider
+lineage, case updates and end-to-end performance remain unverified.
+Do not use this view to authorize retirement or resumption.

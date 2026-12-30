@@ -5,9 +5,11 @@ using Meridian.Contracts.Domain.Enums;
 using Meridian.Application.Subscriptions;
 using Meridian.Contracts.Configuration;
 using Meridian.Domain.Collectors;
+using Meridian.DataIntegration.Monitoring;
 using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Adapters.Failover;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Platform.Coordination;
 using Meridian.Storage.Coordination;
@@ -119,6 +121,234 @@ public sealed class SubscriptionOrchestratorCoordinationTests
         {
             DeleteTempDir(tempDir);
         }
+    }
+
+    [Fact]
+    public async Task ConcurrentPairedRequests_CannotSplitAnInitiallyFreeSymbolBetweenInstances()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var config = CreateConfig(tempDir);
+            LeaseManager Manager(string id)
+            {
+                var settings = config with { InstanceId = id };
+                return new LeaseManager(settings, new SharedStorageCoordinationStore(settings, tempDir));
+            }
+            await using var first = Manager("first");
+            await using var second = Manager("second");
+            var paused = new PauseAfterFirstProduct(new SubscriptionOwnershipService(first));
+            var publisher = new TestMarketEventPublisher();
+            SubscriptionOrchestrator Host(ISubscriptionOwnershipService ownership) => new(
+                new MarketDepthCollector(publisher), new TradeDataCollector(publisher),
+                new TrackingMarketDataClient(), "polygon", ownership);
+            var a = Host(paused);
+            var b = Host(new SubscriptionOwnershipService(second));
+            var pair = new AppConfig(Symbols: [new SymbolConfig("SPY")]);
+            var applying = a.ApplyAsync(pair);
+            try
+            {
+                await paused.FirstProduct.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await b.ApplyAsync(pair).WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            finally
+            {
+                paused.Resume.TrySetResult();
+                await applying;
+            }
+
+            a.ActiveSubscriptionCount.Should().Be(2);
+            b.ActiveSubscriptionCount.Should().Be(0);
+            // A later request can still take a single free channel when the other is held.
+            await a.ApplyAsync(new AppConfig(Symbols: [new SymbolConfig("SPY", SubscribeTrades: false)]));
+            await b.ApplyAsync(pair);
+            a.DepthSubscriptions.Keys.Should().BeEquivalentTo("SPY");
+            b.TradeSubscriptions.Keys.Should().BeEquivalentTo("SPY");
+            b.DepthSubscriptions.Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    private sealed class PauseAfterFirstProduct(ISubscriptionOwnershipService inner) : ISubscriptionOwnershipService
+    {
+        public TaskCompletionSource FirstProduct { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<LeaseAcquireResult> TryAcquireAsync(string providerId, string kind, string symbol, CancellationToken ct = default)
+        {
+            var result = await inner.TryAcquireAsync(providerId, kind, symbol, ct);
+            if (result.Acquired && kind is "depth" or "trades" && FirstProduct.TrySetResult())
+                await Resume.Task.WaitAsync(ct);
+            return result;
+        }
+
+        public Task<bool> ReleaseAsync(string providerId, string kind, string symbol, CancellationToken ct = default)
+            => inner.ReleaseAsync(providerId, kind, symbol, ct);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InitialPair_CancellationOrRefusalReleasesBothTheProductAndThePair(bool cancel)
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var config = CreateConfig(tempDir) with { InstanceId = "a" };
+            var other = config with { InstanceId = "b" };
+            await using var first = new LeaseManager(config, new SharedStorageCoordinationStore(config, tempDir));
+            await using var second = new LeaseManager(other, new SharedStorageCoordinationStore(other, tempDir));
+            var publisher = new TestMarketEventPublisher();
+            var depth = new MarketDepthCollector(publisher);
+            var refused = new TrackingMarketDataClient { CancelDepth = cancel, SubscriptionResultOverride = -1 };
+            var a = new SubscriptionOrchestrator(depth, new TradeDataCollector(publisher), refused, "polygon",
+                new SubscriptionOwnershipService(first));
+            var b = new SubscriptionOrchestrator(new MarketDepthCollector(publisher), new TradeDataCollector(publisher),
+                new TrackingMarketDataClient(), "polygon", new SubscriptionOwnershipService(second));
+            var pair = new AppConfig(Symbols: [new SymbolConfig("SPY")]);
+            if (cancel)
+                await FluentActions.Awaiting(() => a.ApplyAsync(pair)).Should().ThrowAsync<OperationCanceledException>();
+            else
+                await a.ApplyAsync(pair);
+            a.ActiveSubscriptionCount.Should().Be(0);
+            await b.ApplyAsync(pair);
+            b.ActiveSubscriptionCount.Should().Be(2);
+            depth.IsSubscribed("SPY").Should().BeFalse();
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    public async Task CancelledUnsubscribe_KeepsRequestAndLeaseUntilRetrySucceeds(bool book, bool remove, bool option)
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var config = CreateConfig(tempDir) with { InstanceId = "a" };
+            var other = config with { InstanceId = "b" };
+            await using var first = new LeaseManager(config, new SharedStorageCoordinationStore(config, tempDir));
+            await using var second = new LeaseManager(other, new SharedStorageCoordinationStore(other, tempDir));
+            var publisher = new TestMarketEventPublisher();
+            var depth = new MarketDepthCollector(publisher);
+            var client = new TrackingMarketDataClient { CancelRemoval = true };
+            var a = new SubscriptionOrchestrator(depth, new TradeDataCollector(publisher), client, "polygon",
+                new SubscriptionOwnershipService(first));
+            var b = new SubscriptionOrchestrator(new MarketDepthCollector(publisher), new TradeDataCollector(publisher),
+                new TrackingMarketDataClient(), "polygon", new SubscriptionOwnershipService(second));
+            var symbol = new SymbolConfig("SPY", SubscribeDepth: book, SubscribeTrades: !book, SecurityType: option ? "OPT" : "STK");
+            var enabled = new AppConfig(Symbols: [symbol]);
+            var disabled = enabled with { Symbols = remove ? [] : [symbol with { SubscribeDepth = false, SubscribeTrades = false }] };
+            await a.ApplyAsync(enabled);
+            await FluentActions.Awaiting(() => a.ApplyAsync(disabled)).Should().ThrowAsync<OperationCanceledException>();
+            a.ActiveSubscriptionCount.Should().Be(1);
+            depth.IsSubscribed("SPY").Should().Be(book);
+            await b.ApplyAsync(enabled);
+            b.ActiveSubscriptionCount.Should().Be(0);
+            client.CancelRemoval = false;
+            await a.ApplyAsync(disabled);
+            a.ActiveSubscriptionCount.Should().Be(0);
+            client.DepthSubscriptions.Concat(client.TradeSubscriptions).Should().BeEmpty();
+            depth.IsSubscribed("SPY").Should().BeFalse();
+            await b.ApplyAsync(enabled);
+            b.ActiveSubscriptionCount.Should().Be(1);
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task FailoverWrapper_KeepsFinalHandleUntilUpstreamRemovalSucceeds(bool book, bool cancel)
+    {
+        using var health = new ConnectionHealthMonitor();
+        using var failover = new StreamingFailoverService(health);
+        failover.RegisterProvider("primary");
+        var upstream = new TrackingMarketDataClient { CancelRemoval = cancel, FailRemoval = !cancel };
+        var providers = new Dictionary<string, IMarketDataClient> { ["primary"] = upstream };
+        await using var client = new FailoverAwareMarketDataClient(providers, failover, "test-rule", "primary");
+        var symbol = new SymbolConfig("SPY", SubscribeDepth: book, SubscribeTrades: !book);
+        int Subscribe() => book ? client.SubscribeMarketDepth(symbol) : client.SubscribeTrades(symbol);
+        var handle = Subscribe();
+        handle.Should().BePositive();
+        Subscribe().Should().Be(handle);
+        void Remove()
+        {
+            if (book)
+                client.UnsubscribeMarketDepth(handle);
+            else
+                client.UnsubscribeTrades(handle);
+        }
+
+        Remove();
+        Action last = Remove;
+        if (cancel)
+            last.Should().Throw<OperationCanceledException>();
+        else
+            last.Should().Throw<IOException>();
+        upstream.DepthSubscriptions.Concat(upstream.TradeSubscriptions).Should().Equal("SPY");
+        upstream.CancelRemoval = upstream.FailRemoval = false;
+        Remove();
+        upstream.DepthSubscriptions.Concat(upstream.TradeSubscriptions).Should().BeEmpty();
+        Subscribe().Should().NotBe(handle);
+    }
+
+    [Fact]
+    public async Task FailoverWrapper_PropagatesCancelledSubscribeWithoutCreatingAHandle()
+    {
+        using var health = new ConnectionHealthMonitor();
+        using var failover = new StreamingFailoverService(health);
+        failover.RegisterProvider("primary");
+        var upstream = new TrackingMarketDataClient { CancelDepth = true };
+        var providers = new Dictionary<string, IMarketDataClient> { ["primary"] = upstream };
+        await using var client = new FailoverAwareMarketDataClient(providers, failover, "test-rule", "primary");
+        var symbol = new SymbolConfig("SPY");
+        FluentActions.Invoking(() => client.SubscribeMarketDepth(symbol)).Should().Throw<OperationCanceledException>();
+        upstream.DepthSubscriptions.Should().BeEmpty();
+        upstream.CancelDepth = false;
+        var id = client.SubscribeMarketDepth(symbol);
+        id.Should().BePositive();
+        client.UnsubscribeMarketDepth(id);
+        upstream.DepthSubscriptions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ApplyAsync_RetriesDepthRecoveryWhenTheReplacementWasCancelled()
+    {
+        var publisher = new TestMarketEventPublisher();
+        var book = new MarketDepthCollector(publisher);
+        var client = new TrackingMarketDataClient();
+        var orchestrator = new SubscriptionOrchestrator(book, new TradeDataCollector(publisher), client, "tracking");
+        var config = new AppConfig(Symbols: [new SymbolConfig("SPY", SubscribeTrades: false)]);
+        await orchestrator.ApplyAsync(config);
+        var old = orchestrator.DepthSubscriptions["SPY"];
+        client.CancelDepth = true;
+        await FluentActions.Awaiting(() => orchestrator.ResubscribeDepthAsync("SPY"))
+            .Should().ThrowAsync<OperationCanceledException>();
+        client.DepthSubscriptions.Should().BeEmpty();
+        orchestrator.ActiveSubscriptionCount.Should().Be(0);
+        client.CancelDepth = false;
+        await orchestrator.ApplyAsync(config);
+        orchestrator.ActiveSubscriptionCount.Should().Be(1);
+        orchestrator.DepthSubscriptions["SPY"].Should().BePositive().And.NotBe(old);
+        client.DepthSubscriptions.Should().Equal("SPY");
+        book.IsSubscribed("SPY").Should().BeTrue();
     }
 
     [Fact]
@@ -307,6 +537,9 @@ public sealed class SubscriptionOrchestratorCoordinationTests
         private readonly Dictionary<int, string> _depthSubscriptionIds = new();
 
         public int? SubscriptionResultOverride { get; set; }
+        public bool CancelDepth { get; set; }
+        public bool CancelRemoval { get; set; }
+        public bool FailRemoval { get; set; }
         public int SubscriptionAttempts { get; private set; }
         public bool IsEnabled => true;
         public bool IsConnected { get; private set; }
@@ -333,6 +566,8 @@ public sealed class SubscriptionOrchestratorCoordinationTests
 
         public int SubscribeMarketDepth(SymbolConfig cfg)
         {
+            if (CancelDepth)
+                throw new OperationCanceledException();
             SubscriptionAttempts++;
             if (SubscriptionResultOverride is { } result)
                 return result;
@@ -343,6 +578,10 @@ public sealed class SubscriptionOrchestratorCoordinationTests
 
         public void UnsubscribeMarketDepth(int subscriptionId)
         {
+            if (CancelRemoval)
+                throw new OperationCanceledException();
+            if (FailRemoval)
+                throw new IOException();
             _depthSubscriptionIds.Remove(subscriptionId);
         }
 
@@ -358,6 +597,10 @@ public sealed class SubscriptionOrchestratorCoordinationTests
 
         public void UnsubscribeTrades(int subscriptionId)
         {
+            if (CancelRemoval)
+                throw new OperationCanceledException();
+            if (FailRemoval)
+                throw new IOException();
             _tradeSubscriptionIds.Remove(subscriptionId);
         }
 

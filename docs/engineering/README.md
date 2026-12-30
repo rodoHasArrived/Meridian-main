@@ -30,6 +30,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Release-evidence working ledger:** [Production-Certification Evidence Chain](production-certification-evidence-chain.md)
 - **CI/CD ownership and rollout:** [CI/CD validation ownership](ci-cd-optimization.md)
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
+- [Daily loss distributions and synthetic moment validation](distribution-analytics.md) covers conventions, sampling budgets and reproduction.
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
 - [Partners’ capital binding and retained verification measurements (2026-12-13)](capital-binding-performance-2026-12-13.md)
 - [Intercompany close: elimination draft, balance schedule and consolidation measurements (2026-12-23)](intercompany-close-performance-2026-12-23.md)
@@ -37,6 +38,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Runtime performance review.** [Native backtest finalization and the opportunity portfolio](runtime-performance-review-2026-12-10.md).
 - [Competing workstation workloads and regression budgets](workflow-performance.md)
 - **Runtime performance review (2026-12-25):** [Curve valuation measurements and financial regressions](runtime-curve-performance-2026-12-25.md), with [23 current optimization opportunities and A–U coverage](runtime-performance-opportunities-2026-12-25.md).
+- **Runtime performance review (2026-12-29):** [Reconciliation security preparation, measurements and financial regressions](runtime-reconciliation-performance-2026-12-29.md), with [21 source-supported opportunities and A–U coverage](runtime-performance-opportunities-2026-12-29.md).
 - **Open-source financial technology acquisition (2026-12-07):** [Candidate register, ranked opportunities, and the governed HiGHS optimization batch](open-source-fintech-acquisition-assessment-2026-12-07.md) *(dated assessment; roadmap registries remain authoritative)*
 - **Open-source acquisition and numerical integrity (2026-12-10):** [77 scoped candidates, 53 ranked opportunities, independent passes and the Math.NET admission batch](open-source-acquisition-2026-12-10/README.md) *(dated source assessment; validation evidence and limitations are recorded separately)*
 - **Open-source acquisition and exact financial interchange (2026-12-11):** [75 components, 56 ranked opportunities, passes A–T and the Apache Arrow decimal batch](open-source-acquisition-2026-12-11/README.md) *(refreshed source evidence; implementation, measured costs and outstanding acceptance are distinguished)*

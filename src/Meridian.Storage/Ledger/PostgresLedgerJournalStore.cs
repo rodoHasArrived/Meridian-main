@@ -22,6 +22,9 @@ public sealed partial class PostgresLedgerJournalStore :
 {
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
     private readonly LedgerJournalStoreOptions _options;
+    private readonly PostgresLedgerJournalWriter _journalWriter;
+    private readonly PostgresLedgerPeriodWriter _periodWriter;
+    private readonly PostgresAtomicTaxLotReader _lotReader;
 
     /// <inheritdoc />
     /// <remarks>journal_entries.created_at defaults to now(), no insert supplies it, and V_ledger_030 blocks edits.</remarks>
@@ -64,6 +67,9 @@ public sealed partial class PostgresLedgerJournalStore :
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _journalWriter = new(Qualified, JsonOptions);
+        _periodWriter = new(Qualified);
+        _lotReader = new(Qualified, JsonOptions);
         _tenantAccessor = tenantAccessor;
         _tenantScope = tenantScope ?? TenantScopeEnforcementOptions.DeploymentBoundary;
         _backfillSecurityMaster = backfillSecurityMaster;
@@ -288,14 +294,14 @@ public sealed partial class PostgresLedgerJournalStore :
         await ValidateLoanCashSettlementAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         try
         {
-            await InsertJournalEntryAsync(connection, transaction, entry, ct).ConfigureAwait(false);
+            await _journalWriter.InsertJournalEntryAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation
             && exception.ConstraintName == "ux_journal_entries_fee_economic_identity")
         {
             throw new LedgerValidationException("This broker fee already has a posted economic effect in the selected account/book; review the competing handoff or correction.");
         }
-        await InsertJournalLegsAsync(connection, transaction, entry, ct).ConfigureAwait(false);
+        await _journalWriter.InsertJournalLegsAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         await AppendIntercompanyProposalsAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         await AppendLedgerAuditAsync(connection, transaction, auditHead, "journal", entry.Entry.JournalEntryId, 1,
             entry.PostingCommand?.Intent == AccountingPostingIntentDto.Reversal ? "JournalReversed" : "JournalPosted",
@@ -332,6 +338,15 @@ public sealed partial class PostgresLedgerJournalStore :
         return await QueryAsync(connection, null, query, lineDimensionsJson, ct).ConfigureAwait(false);
     }
 
+    // Keep one-sided and broad reads on the original path. The index is
+    // optional at the application boundary until the rollout is verified.
+    internal static bool ShouldNarrowAccountingDates(DateOnly first, DateOnly last, bool enabled)
+        // Npgsql maps the two DateOnly extrema to infinities by default.
+        // The projection stores finite years 0001 and 9999. Never use that
+        // parameter encoding to narrow a range touching either endpoint.
+        => enabled && first != DateOnly.MinValue && last != DateOnly.MaxValue &&
+           last.DayNumber - first.DayNumber is >= 0 and < 31;
+
     private static string? ValidateJournalQuery(LedgerJournalEntryQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -364,13 +379,14 @@ public sealed partial class PostgresLedgerJournalStore :
         string? lineDimensionsJson,
         CancellationToken ct)
     {
-        await using var command = CreateJournalEntryReadCommand(connection);
+        var legacy = AppContext.TryGetSwitch("Meridian.Storage.UseLegacyJournalQuery", out var enabled) && enabled;
+        await using var command = CreateJournalEntryReadCommand(connection, includeSource: legacy);
         command.Transaction = transaction;
         command.CommandText += BuildJournalEntryQueryFilterSql(
             Qualified("journal_entries"),
             Qualified("journal_legs"),
             Qualified("accounting_periods"),
-            query);
+            query, lineDimensionsJson is not null, legacy);
 
         if (query.JournalEntryId.HasValue)
         {
@@ -392,6 +408,18 @@ public sealed partial class PostgresLedgerJournalStore :
             command.Parameters.AddWithValue("source_journal_entry_id", query.SourceJournalEntryId.Value);
         }
 
+        if (query.EffectiveFrom is { } first && query.EffectiveTo is { } last &&
+            ShouldNarrowAccountingDates(first, last,
+                AppContext.TryGetSwitch("Meridian.Storage.UseIndexedJournalDateRanges", out var enabledDates) && enabledDates))
+        {
+            // This is only a candidate filter. The original ISO text checks
+            // still decide every row, including malformed legacy metadata.
+            var date = $"{Qualified("journal_accounting_date")}(je_filter.metadata, je_filter.occurred_at)";
+            command.CommandText += $" and ({date} between @first_day and @last_day or {date} is null)";
+            command.Parameters.AddWithValue("first_day", first);
+            command.Parameters.AddWithValue("last_day", last);
+        }
+
         if (query.EffectiveFrom.HasValue)
         {
             command.Parameters.AddWithValue(
@@ -409,7 +437,7 @@ public sealed partial class PostgresLedgerJournalStore :
         // SEC-005 slice 4c-ii: scope the entry filter to the caller's tenant via the period's stamped
         // tenant_id (p_filter aliases accounting_periods inside the filter subquery). Fail-open when the
         // caller is tenantless or the period is unbound.
-        ApplyTenantReadFilter(command, "p_filter.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p_filter", ResolveCallerTenant());
 
         if (query.LedgerBookId.HasValue)
         {
@@ -431,13 +459,11 @@ public sealed partial class PostgresLedgerJournalStore :
 
         if (!string.IsNullOrWhiteSpace(query.AccountName))
         {
-            command.CommandText += " and jl_filter.account_name = @account_name";
             command.Parameters.AddWithValue("account_name", query.AccountName.Trim());
         }
 
         if (query.FinancialAccountIds is { } financialAccountIds)
         {
-            command.CommandText += " and jl_filter.financial_account_id = any(@financial_account_ids)";
             command.Parameters.AddWithValue("financial_account_ids", financialAccountIds.ToArray());
         }
 
@@ -461,7 +487,6 @@ public sealed partial class PostgresLedgerJournalStore :
 
         if (lineDimensionsJson is not null)
         {
-            command.CommandText += " and jl_filter.dimensions @> cast(@line_dimensions as jsonb)";
             command.Parameters.AddWithValue("line_dimensions", lineDimensionsJson);
         }
 
@@ -473,8 +498,11 @@ public sealed partial class PostgresLedgerJournalStore :
         }
 
         if (query.ExecutionOrders is not null || query.CorrectionParents is not null)
-            command.CommandText += " limit 1001";
-        command.CommandText += ") order by je.occurred_at, je.global_sequence, jl.line_no;";
+            command.CommandText += legacy ? " limit 1001" : " order by je_filter.occurred_at, je_filter.global_sequence limit 1001";
+        command.CommandText += legacy
+            ? ")"
+            : $") je join {Qualified("journal_legs")} jl on jl.journal_entry_id = je.journal_entry_id";
+        command.CommandText += " order by je.occurred_at, je.global_sequence, jl.line_no;";
         return await ReadJournalEntriesAsync(command, ct).ConfigureAwait(false);
     }
 
@@ -549,7 +577,8 @@ public sealed partial class PostgresLedgerJournalStore :
         if (!string.IsNullOrWhiteSpace(identity.IdempotencyKey))
         {
             aggregatePredicates.Add(
-                "lower(btrim(je.metadata ->> 'idempotencyKey')) = lower(@identity_idempotency_key)");
+                "(nullif(btrim(je.metadata ->> 'idempotencyKey'), '') is not null" +
+                " and lower(btrim(je.metadata ->> 'idempotencyKey')) = lower(@identity_idempotency_key))");
             command.Parameters.AddWithValue("identity_idempotency_key", identity.IdempotencyKey.Trim());
         }
 
@@ -563,8 +592,7 @@ public sealed partial class PostgresLedgerJournalStore :
         command.CommandText += $" where ({string.Join(" or ", predicates)})";
         command.CommandText += " order by je.global_sequence, jl.line_no;";
         var collisions = await ReadJournalEntriesAsync(command, ct).ConfigureAwait(false);
-        foreach (var periodId in collisions.Select(entry => entry.PeriodId).Distinct())
-            await EnsureTenantRowAsync(connection, transaction, "accounting_periods", "period_id", periodId, false, ct).ConfigureAwait(false);
+        await EnsureCollisionPeriodsAsync(connection, transaction, collisions, ct).ConfigureAwait(false);
         return collisions;
     }
 
@@ -628,7 +656,7 @@ public sealed partial class PostgresLedgerJournalStore :
         // SEC-005 slice 4c-ii: scope by the period's stamped tenant_id (closes the ledgerBookId /
         // fundStructureNodeId alternate-identifier residual when fundProfileId is omitted). Filter
         // p.tenant_id directly so a legacy book-less period is still scoped by its own stamp.
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
 
         command.CommandText += " order by p.start_date, p.period_no;";
 
@@ -781,7 +809,7 @@ public sealed partial class PostgresLedgerJournalStore :
 
             await RejectPeriodSpanningPolicyRevisionAsync(connection, transaction, current, period, ct).ConfigureAwait(false);
             saved = period with { Version = 1 };
-            await InsertPeriodAsync(connection, transaction, saved, ct).ConfigureAwait(false);
+            await _periodWriter.InsertPeriodAsync(connection, transaction, saved, ct).ConfigureAwait(false);
         }
         else
         {
@@ -813,7 +841,7 @@ public sealed partial class PostgresLedgerJournalStore :
 
             await RejectPeriodSpanningPolicyRevisionAsync(connection, transaction, current, period, ct).ConfigureAwait(false);
             saved = period with { Version = expectedVersion + 1 };
-            var affected = await UpdatePeriodAsync(connection, transaction, saved, expectedVersion, ct).ConfigureAwait(false);
+            var affected = await _periodWriter.UpdatePeriodAsync(connection, transaction, saved, expectedVersion, ct).ConfigureAwait(false);
             if (affected != 1)
             {
                 var actual = await LoadPeriodAsync(connection, transaction, period.PeriodId, forUpdate: false,
@@ -833,7 +861,7 @@ public sealed partial class PostgresLedgerJournalStore :
         }
         if (closeEvent is not null)
         {
-            await InsertCloseEventAsync(connection, transaction, closeEvent, saved.Version, ct,
+            await _periodWriter.InsertCloseEventAsync(connection, transaction, closeEvent, saved.Version, ct,
                 checkpoint?.CheckpointId, checkpointHash).ConfigureAwait(false);
         }
         if (checkpoint is not null)
@@ -875,7 +903,7 @@ public sealed partial class PostgresLedgerJournalStore :
         command.Parameters.AddWithValue("ledger_book_id", ledgerBookId);
         // SEC-005 slice 4c-ii: scope by the book's stamped tenant_id (closes the ledgerBookId
         // alternate-identifier residual). Fail-open for a tenantless caller or an unbound book.
-        ApplyTenantReadFilter(command, "tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, null, ResolveCallerTenant());
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false)
@@ -929,7 +957,7 @@ public sealed partial class PostgresLedgerJournalStore :
 
         // SEC-005 slice 4c-ii: scope by the book's stamped tenant_id (closes the fundStructureNodeId
         // alternate-identifier residual when fundProfileId is omitted). Fail-open otherwise.
-        ApplyTenantReadFilter(command, "tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, null, ResolveCallerTenant());
 
         command.CommandText += " order by fund_profile_id, display_name, ledger_book_id;";
 
@@ -1047,7 +1075,7 @@ public sealed partial class PostgresLedgerJournalStore :
         command.Parameters.AddWithValue("ledger_book_id", policy.LedgerBookId);
         AddAccountParameters(command, policy.Account);
         command.Parameters.AddWithValue("relief_method", policy.ReliefMethod.ToString());
-        command.Parameters.AddWithValue("policy_id", RequireLineageText(policy.PolicyId, nameof(policy.PolicyId)));
+        command.Parameters.AddWithValue("policy_id", LedgerPersistenceValues.RequireLineageText(policy.PolicyId, nameof(policy.PolicyId)));
         command.Parameters.AddWithValue("effective_date", policy.EffectiveDate);
         command.Parameters.AddWithValue("rationale", (object?)NormalizeOptional(policy.Rationale) ?? DBNull.Value);
         command.Parameters.AddWithValue("created_at", policy.CreatedAt.UtcDateTime);
@@ -1118,73 +1146,6 @@ public sealed partial class PostgresLedgerJournalStore :
         return policies;
     }
 
-    private async Task InsertJournalEntryAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        LedgerJournalEntryWrite entry,
-        CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText =
-            $"""
-            insert into {Qualified("journal_entries")} (
-                journal_entry_id,
-                aggregate_id,
-                period_id,
-                command_id,
-                correlation_id,
-                accounting_basis,
-                accounting_policy_id,
-                accounting_policy_version,
-                rule_id,
-                rule_version,
-                source_event_id,
-                source_journal_entry_id,
-                posting_kind,
-                adjustment_approval_metadata,
-                occurred_at,
-                description,
-                metadata)
-            values (
-                @journal_entry_id,
-                @aggregate_id,
-                @period_id,
-                @command_id,
-                @correlation_id,
-                @accounting_basis,
-                @accounting_policy_id,
-                @accounting_policy_version,
-                @rule_id,
-                @rule_version,
-                @source_event_id,
-                @source_journal_entry_id,
-                @posting_kind,
-                cast(@adjustment_approval_metadata as jsonb),
-                @occurred_at,
-                @description,
-                cast(@metadata as jsonb));
-            """;
-        command.Parameters.AddWithValue("journal_entry_id", entry.Entry.JournalEntryId);
-        command.Parameters.AddWithValue("aggregate_id", entry.AggregateId);
-        command.Parameters.AddWithValue("period_id", entry.PeriodId);
-        command.Parameters.AddWithValue("command_id", (object?)entry.CommandId ?? DBNull.Value);
-        command.Parameters.AddWithValue("correlation_id", (object?)entry.CorrelationId ?? DBNull.Value);
-        command.Parameters.AddWithValue("accounting_basis", entry.AccountingBasis.ToString());
-        command.Parameters.AddWithValue("accounting_policy_id", RequireLineageText(entry.AccountingPolicyId, nameof(entry.AccountingPolicyId)));
-        command.Parameters.AddWithValue("accounting_policy_version", RequireLineageText(entry.AccountingPolicyVersion, nameof(entry.AccountingPolicyVersion)));
-        command.Parameters.AddWithValue("rule_id", (object?)NormalizeOptional(entry.RuleId) ?? DBNull.Value);
-        command.Parameters.AddWithValue("rule_version", (object?)NormalizeOptional(entry.RuleVersion) ?? DBNull.Value);
-        command.Parameters.AddWithValue("source_event_id", (object?)entry.SourceEventId ?? DBNull.Value);
-        command.Parameters.AddWithValue("source_journal_entry_id", (object?)entry.SourceJournalEntryId ?? DBNull.Value);
-        command.Parameters.AddWithValue("posting_kind", entry.PostingKind.ToString());
-        command.Parameters.AddWithValue("adjustment_approval_metadata", SerializeAdjustmentApproval(entry.AdjustmentApproval));
-        command.Parameters.AddWithValue("occurred_at", entry.Entry.Timestamp.UtcDateTime);
-        command.Parameters.AddWithValue("description", entry.Entry.Description);
-        command.Parameters.AddWithValue("metadata", JsonSerializer.Serialize(entry.Entry.Metadata.Normalize(), JsonOptions));
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-    }
-
     private async Task ValidateJournalBasisAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
@@ -1192,8 +1153,8 @@ public sealed partial class PostgresLedgerJournalStore :
         LedgerAccountingPeriod period,
         CancellationToken ct)
     {
-        _ = RequireLineageText(entry.AccountingPolicyId, nameof(entry.AccountingPolicyId));
-        _ = RequireLineageText(entry.AccountingPolicyVersion, nameof(entry.AccountingPolicyVersion));
+        _ = LedgerPersistenceValues.RequireLineageText(entry.AccountingPolicyId, nameof(entry.AccountingPolicyId));
+        _ = LedgerPersistenceValues.RequireLineageText(entry.AccountingPolicyVersion, nameof(entry.AccountingPolicyVersion));
 
         if (period.LedgerBookId is not { } ledgerBookId)
         {
@@ -1238,134 +1199,7 @@ public sealed partial class PostgresLedgerJournalStore :
         ValidateAuthoritativeBookContext(entry, book, inForce);
     }
 
-    private async Task InsertJournalLegsAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        LedgerJournalEntryWrite entry,
-        CancellationToken ct)
-    {
-        // One round trip per 500 lines instead of one per line; the statements are unchanged.
-        await using var batch = new NpgsqlBatch(connection, transaction);
-        for (var i = 0; i < entry.Entry.Lines.Count; i++)
-        {
-            var leg = entry.Entry.Lines[i];
-            var command = new NpgsqlBatchCommand();
-            command.CommandText =
-                $"""
-                insert into {Qualified("journal_legs")} (
-                    entry_id,
-                    journal_entry_id,
-                    line_no,
-                    aggregate_id,
-                    period_id,
-                    command_id,
-                    correlation_id,
-                    accounting_basis,
-                    accounting_policy_id,
-                    accounting_policy_version,
-                    rule_id,
-                    rule_version,
-                    source_event_id,
-                    source_journal_entry_id,
-                    posting_kind,
-                    adjustment_approval_metadata,
-                    occurred_at,
-                    account_name,
-                    account_type,
-                    symbol,
-                    financial_account_id,
-                    debit,
-                    credit,
-                    description,
-                    dimensions,
-                    transaction_currency,
-                    functional_currency,
-                    transaction_debit,
-                    transaction_credit,
-                    fx_rate_to_functional,
-                    memo,
-                    chart_account,
-                    account_security_id)
-                values (
-                    @entry_id,
-                    @journal_entry_id,
-                    @line_no,
-                    @aggregate_id,
-                    @period_id,
-                    @command_id,
-                    @correlation_id,
-                    @accounting_basis,
-                    @accounting_policy_id,
-                    @accounting_policy_version,
-                    @rule_id,
-                    @rule_version,
-                    @source_event_id,
-                    @source_journal_entry_id,
-                    @posting_kind,
-                    cast(@adjustment_approval_metadata as jsonb),
-                    @occurred_at,
-                    @account_name,
-                    @account_type,
-                    @symbol,
-                    @financial_account_id,
-                    @debit,
-                    @credit,
-                    @description,
-                    cast(@dimensions as jsonb),
-                    @transaction_currency,
-                    @functional_currency,
-                    @transaction_debit,
-                    @transaction_credit,
-                    @fx_rate_to_functional,
-                    @memo,
-                    cast(@chart_account as jsonb),
-                    @account_security_id);
-                """;
-            command.Parameters.AddWithValue("entry_id", leg.EntryId);
-            command.Parameters.AddWithValue("journal_entry_id", leg.JournalEntryId);
-            command.Parameters.AddWithValue("line_no", i + 1);
-            command.Parameters.AddWithValue("aggregate_id", entry.AggregateId);
-            command.Parameters.AddWithValue("period_id", entry.PeriodId);
-            command.Parameters.AddWithValue("command_id", (object?)entry.CommandId ?? DBNull.Value);
-            command.Parameters.AddWithValue("correlation_id", (object?)entry.CorrelationId ?? DBNull.Value);
-            command.Parameters.AddWithValue("accounting_basis", entry.AccountingBasis.ToString());
-            command.Parameters.AddWithValue("accounting_policy_id", RequireLineageText(entry.AccountingPolicyId, nameof(entry.AccountingPolicyId)));
-            command.Parameters.AddWithValue("accounting_policy_version", RequireLineageText(entry.AccountingPolicyVersion, nameof(entry.AccountingPolicyVersion)));
-            command.Parameters.AddWithValue("rule_id", (object?)NormalizeOptional(entry.RuleId) ?? DBNull.Value);
-            command.Parameters.AddWithValue("rule_version", (object?)NormalizeOptional(entry.RuleVersion) ?? DBNull.Value);
-            command.Parameters.AddWithValue("source_event_id", (object?)entry.SourceEventId ?? DBNull.Value);
-            command.Parameters.AddWithValue("source_journal_entry_id", (object?)entry.SourceJournalEntryId ?? DBNull.Value);
-            command.Parameters.AddWithValue("posting_kind", entry.PostingKind.ToString());
-            command.Parameters.AddWithValue("adjustment_approval_metadata", SerializeAdjustmentApproval(entry.AdjustmentApproval));
-            command.Parameters.AddWithValue("occurred_at", leg.Timestamp.UtcDateTime);
-            command.Parameters.AddWithValue("account_name", leg.Account.Name);
-            command.Parameters.AddWithValue("account_type", leg.Account.AccountType.ToString());
-            command.Parameters.AddWithValue("symbol", (object?)leg.Account.Symbol ?? DBNull.Value);
-            command.Parameters.AddWithValue("financial_account_id", (object?)leg.Account.FinancialAccountId ?? DBNull.Value);
-            AddAccountSecurityIdParameter(command.Parameters, leg.Account);
-            command.Parameters.AddWithValue("debit", leg.Debit);
-            command.Parameters.AddWithValue("credit", leg.Credit);
-            command.Parameters.AddWithValue("description", leg.Description);
-            command.Parameters.AddWithValue("dimensions", SerializeLineDimensions(leg.Dimensions));
-            command.Parameters.AddWithValue("transaction_currency", (object?)leg.Currency?.TransactionCurrency ?? DBNull.Value);
-            command.Parameters.AddWithValue("functional_currency", (object?)leg.Currency?.FunctionalCurrency ?? DBNull.Value);
-            command.Parameters.AddWithValue("transaction_debit", (object?)leg.Currency?.TransactionDebit ?? DBNull.Value);
-            command.Parameters.AddWithValue("transaction_credit", (object?)leg.Currency?.TransactionCredit ?? DBNull.Value);
-            command.Parameters.AddWithValue("fx_rate_to_functional", (object?)leg.Currency?.FxRateToFunctional ?? DBNull.Value);
-            command.Parameters.AddWithValue("memo", (object?)leg.Memo ?? DBNull.Value);
-            command.Parameters.AddWithValue("chart_account", leg.ChartAccount is { } chartAccount
-                ? JsonSerializer.Serialize(chartAccount, JsonOptions)
-                : (object)DBNull.Value);
-            batch.BatchCommands.Add(command);
-            if (batch.BatchCommands.Count == 500 || i == entry.Entry.Lines.Count - 1)
-            {
-                await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                batch.BatchCommands.Clear();
-            }
-        }
-    }
-
-    private NpgsqlCommand CreateJournalEntryReadCommand(NpgsqlConnection connection)
+    private NpgsqlCommand CreateJournalEntryReadCommand(NpgsqlConnection connection, bool includeSource = true)
     {
         var command = connection.CreateCommand();
         command.CommandText =
@@ -1407,9 +1241,14 @@ public sealed partial class PostgresLedgerJournalStore :
                    jl.memo,
                    jl.chart_account::text,
                    jl.account_security_id
-            from {Qualified("journal_entries")} je
-            join {Qualified("journal_legs")} jl on jl.journal_entry_id = je.journal_entry_id
             """ + "\n";
+        if (includeSource)
+        {
+            command.CommandText += $"""
+                from {Qualified("journal_entries")} je
+                join {Qualified("journal_legs")} jl on jl.journal_entry_id = je.journal_entry_id
+                """ + "\n";
+        }
         return command;
     }
 
@@ -1465,8 +1304,8 @@ public sealed partial class PostgresLedgerJournalStore :
                 journalEntryId,
                 ReadUtcDateTimeOffset(reader, 27),
                 account,
-                reader.GetDecimal(24),
-                reader.GetDecimal(25),
+                reader.ReadLedgerDecimal(24),
+                reader.ReadLedgerDecimal(25),
                 reader.GetString(26),
                 reader.IsDBNull(28) ? null : DeserializeLineDimensions(reader.GetString(28)),
                 ReadLegCurrency(reader, 29, 30, 31, 32, 33))
@@ -1513,7 +1352,7 @@ public sealed partial class PostgresLedgerJournalStore :
             where period_id = @period_id
             """;
         command.Parameters.AddWithValue("period_id", periodId);
-        ApplyTenantReadFilter(command, "tenant_id", callerTenantId);
+        ApplyBookScopedReadFilter(command, null, callerTenantId);
         command.CommandText += $" {ForUpdateClause(forUpdate)};";
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -1523,150 +1362,6 @@ public sealed partial class PostgresLedgerJournalStore :
         }
 
         return ReadPeriod(reader);
-    }
-
-    private async Task InsertPeriodAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        LedgerAccountingPeriod period,
-        CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText =
-            $"""
-            insert into {Qualified("accounting_periods")} (
-                period_id,
-                ledger_book_id,
-                fiscal_year,
-                period_no,
-                label,
-                start_date,
-                end_date,
-                status,
-                opened_at,
-                closed_at,
-                optimistic_version,
-                updated_at,
-                tenant_id)
-            values (
-                @period_id,
-                @ledger_book_id,
-                @fiscal_year,
-                @period_no,
-                @label,
-                @start_date,
-                @end_date,
-                @status,
-                @opened_at,
-                @closed_at,
-                @optimistic_version,
-                now(),
-                -- SEC-005 slice 4c-ii: resolve the period's partition tenant from the AUTHORITATIVE
-                -- fund_profile_tenancy registry via its ledger book's fund, not the book's cached tenant_id
-                -- column. A book saved before its fund was claimed has a null tenant_id (BindAsync does not
-                -- backfill books), so copying b.tenant_id would leave a period created after the claim
-                -- fail-open; joining the registry through b.fund_profile_id stamps it correctly. Only a
-                -- genuinely unbound fund (no registry row) or absent book yields null and stays fail-open.
-                (select t.tenant_id
-                 from {Qualified("ledger_books")} b
-                 join {Qualified("fund_profile_tenancy")} t
-                   on t.fund_profile_id = lower(trim(b.fund_profile_id))
-                 where b.ledger_book_id = @ledger_book_id));
-            """;
-        AddPeriodParameters(command, period);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-    }
-
-    private async Task<int> UpdatePeriodAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        LedgerAccountingPeriod period,
-        long expectedVersion,
-        CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText =
-            $"""
-            update {Qualified("accounting_periods")}
-            set fiscal_year = @fiscal_year,
-                ledger_book_id = @ledger_book_id,
-                period_no = @period_no,
-                label = @label,
-                start_date = @start_date,
-                end_date = @end_date,
-                status = @status,
-                opened_at = @opened_at,
-                closed_at = @closed_at,
-                optimistic_version = @optimistic_version,
-                updated_at = now(),
-                -- SEC-005 slice 4c-ii: the book can change on this update — re-resolve the period's tenant
-                -- from the authoritative registry via the (new) book's fund (not the book's cached tenant_id,
-                -- which may be a stale null), and FILL a null while preserving an existing tenant when the
-                -- fund is genuinely unbound, so a period moved onto a claimed fund stops being fail-open.
-                tenant_id = coalesce(
-                    (select t.tenant_id
-                     from {Qualified("ledger_books")} b
-                     join {Qualified("fund_profile_tenancy")} t
-                       on t.fund_profile_id = lower(trim(b.fund_profile_id))
-                     where b.ledger_book_id = @ledger_book_id),
-                    tenant_id)
-            where period_id = @period_id
-              and optimistic_version = @expected_version;
-            """;
-        AddPeriodParameters(command, period);
-        command.Parameters.AddWithValue("expected_version", expectedVersion);
-        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-    }
-
-    private async Task InsertCloseEventAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        PeriodCloseEventRecord closeEvent,
-        long periodVersion,
-        CancellationToken ct,
-        Guid? balanceCheckpointId = null,
-        string? balanceCheckpointHash = null)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText =
-            $"""
-            insert into {Qualified("period_close_events")} (
-                event_id,
-                period_id,
-                prior_status,
-                new_status,
-                closed_by,
-                notes,
-                recorded_at,
-                period_version,
-                balance_checkpoint_id,
-                balance_checkpoint_hash)
-            values (
-                @event_id,
-                @period_id,
-                @prior_status,
-                @new_status,
-                @closed_by,
-                @notes,
-                @recorded_at,
-                @period_version,
-                @checkpoint_id,
-                @checkpoint_hash);
-            """;
-        command.Parameters.AddWithValue("event_id", closeEvent.EventId);
-        command.Parameters.AddWithValue("period_id", closeEvent.PeriodId);
-        command.Parameters.AddWithValue("prior_status", closeEvent.PriorStatus);
-        command.Parameters.AddWithValue("new_status", closeEvent.NewStatus);
-        command.Parameters.AddWithValue("closed_by", closeEvent.ClosedBy);
-        command.Parameters.AddWithValue("notes", closeEvent.Notes);
-        command.Parameters.AddWithValue("recorded_at", closeEvent.RecordedAt.UtcDateTime);
-        command.Parameters.AddWithValue("period_version", periodVersion);
-        command.Parameters.AddWithValue("checkpoint_id", (object?)balanceCheckpointId ?? DBNull.Value);
-        command.Parameters.AddWithValue("checkpoint_hash", (object?)balanceCheckpointHash ?? DBNull.Value);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     private async Task EnsureTemporaryAccountsClosedAsync(
@@ -1704,7 +1399,7 @@ public sealed partial class PostgresLedgerJournalStore :
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            residuals.Add((reader.GetString(0), reader.GetDecimal(1)));
+            residuals.Add((reader.GetString(0), reader.ReadLedgerDecimal(1)));
         }
 
         if (residuals.Count == 0)
@@ -1718,21 +1413,6 @@ public sealed partial class PostgresLedgerJournalStore :
                 FormattableString.Invariant($"{row.AccountName}={row.Balance}")));
         throw new LedgerBookValidationException(
             $"Accounting period '{period.Label}' cannot be hard-closed while {residuals.Count} revenue/expense balance(s) remain non-zero ({preview}). Post and approve the closing-entry draft before period lock.");
-    }
-
-    private static void AddPeriodParameters(NpgsqlCommand command, LedgerAccountingPeriod period)
-    {
-        command.Parameters.AddWithValue("period_id", period.PeriodId);
-        command.Parameters.AddWithValue("ledger_book_id", (object?)period.LedgerBookId ?? DBNull.Value);
-        command.Parameters.AddWithValue("fiscal_year", period.FiscalYear);
-        command.Parameters.AddWithValue("period_no", period.PeriodNo);
-        command.Parameters.AddWithValue("label", period.Label);
-        command.Parameters.AddWithValue("start_date", period.StartDate);
-        command.Parameters.AddWithValue("end_date", period.EndDate);
-        command.Parameters.AddWithValue("status", period.Status);
-        command.Parameters.AddWithValue("opened_at", period.OpenedAt.UtcDateTime);
-        command.Parameters.AddWithValue("closed_at", (object?)period.ClosedAt?.UtcDateTime ?? DBNull.Value);
-        command.Parameters.AddWithValue("optimistic_version", period.Version);
     }
 
     private static LedgerAccountingPeriod ReadPeriod(NpgsqlDataReader reader)
@@ -1812,28 +1492,17 @@ public sealed partial class PostgresLedgerJournalStore :
             throw new ArgumentException("Ledger book id is required.", nameof(policy));
         }
 
-        _ = RequireLineageText(policy.PolicyId, nameof(policy.PolicyId));
+        _ = LedgerPersistenceValues.RequireLineageText(policy.PolicyId, nameof(policy.PolicyId));
     }
 
     private static void AddAccountParameters(NpgsqlCommand command, LedgerAccount account)
     {
-        command.Parameters.AddWithValue("account_name", RequireLineageText(account.Name, nameof(account.Name)));
+        command.Parameters.AddWithValue("account_name", LedgerPersistenceValues.RequireLineageText(account.Name, nameof(account.Name)));
         command.Parameters.AddWithValue("account_type", account.AccountType.ToString());
         command.Parameters.AddWithValue("symbol", (object?)NormalizeOptional(account.Symbol) ?? DBNull.Value);
         command.Parameters.AddWithValue("financial_account_id", (object?)NormalizeOptional(account.FinancialAccountId) ?? DBNull.Value);
-        AddAccountSecurityIdParameter(command.Parameters, account);
+        LedgerPersistenceValues.AddAccountSecurityIdParameter(command.Parameters, account);
     }
-
-    /// <summary>
-    /// Binds the account key column (<c>account_security_id</c>). Typed so SQL may test it for null:
-    /// a SecurityId-keyed account matches on SecurityId alone, a legacy account on its ticker
-    /// (see <see cref="AccountInstrumentMatch"/>).
-    /// </summary>
-    private static void AddAccountSecurityIdParameter(NpgsqlParameterCollection parameters, LedgerAccount account, string name = "account_security_id")
-        => parameters.Add(new NpgsqlParameter(name, NpgsqlTypes.NpgsqlDbType.Uuid)
-        {
-            Value = account.SecurityId is { } securityId ? securityId : DBNull.Value
-        });
 
     /// <summary>
     /// SQL predicate matching LedgerAccount instrument identity against <c>@account_security_id</c>

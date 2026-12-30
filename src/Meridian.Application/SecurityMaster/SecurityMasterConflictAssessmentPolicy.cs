@@ -37,7 +37,12 @@ public static class SecurityMasterConflictAssessmentPolicy
             ConflictSide.ProviderB => conflict.ProviderA,
             _ => conflict.ProviderB
         };
-        var recommendation = BuildRecommendation(currentWinningValue, challengerValue);
+        // The two values of an identifier ambiguity are security IDs. A preference for a
+        // provider cannot move or end either assignment, even when its impact is low.
+        var duplicate = string.Equals(conflict.ConflictKind, SecurityMasterConflictKinds.IdentifierAmbiguity, StringComparison.OrdinalIgnoreCase);
+        var recommendation = duplicate
+            ? SecurityMasterConflictRecommendationKind.ManualReview
+            : BuildRecommendation(currentWinningValue, challengerValue);
         // A blank recorded winner is actionable only while the live field is verified blank.
         // A missing path or a third value cannot be resolved from provider preference alone.
         if (recommendation == SecurityMasterConflictRecommendationKind.Challenger &&
@@ -66,17 +71,16 @@ public static class SecurityMasterConflictAssessmentPolicy
             && impactSeverity is SecurityMasterImpactSeverity.None or SecurityMasterImpactSeverity.Low
             && recommendation is SecurityMasterConflictRecommendationKind.DismissAsEquivalent or SecurityMasterConflictRecommendationKind.Challenger;
 
-        var bulkIneligibilityReason = isBulkEligible
-            ? null
-            : !isOpen
-                ? "Conflict is not open."
-                : governed
-                    ? "Resolve this governed field through the Security Master workbench."
-                    : recommendation == SecurityMasterConflictRecommendationKind.ManualReview
-                    ? "Conflict requires manual review."
-                    : impactSeverity is SecurityMasterImpactSeverity.Unknown
-                        ? impactSummary
-                        : $"Impact severity is {impactSeverity}.";
+        var bulkIneligibilityReason = recommendation switch
+        {
+            _ when isBulkEligible => null,
+            _ when !isOpen => "Conflict is not open.",
+            _ when duplicate => SecurityMasterConflictDetection.RepairRequired,
+            _ when governed => "Resolve this governed field through the Security Master workbench.",
+            SecurityMasterConflictRecommendationKind.ManualReview => "Conflict requires manual review.",
+            _ when impactSeverity is SecurityMasterImpactSeverity.Unknown => impactSummary,
+            _ => $"Impact severity is {impactSeverity}."
+        };
 
         var recommendedWinner = recommendation switch
         {
@@ -86,6 +90,7 @@ public static class SecurityMasterConflictAssessmentPolicy
                 $"Accept {challengerSource} because the current winning value is blank.",
             SecurityMasterConflictRecommendationKind.PreserveWinner =>
                 $"Preserve {currentWinningSource} as the current winner.",
+            _ when duplicate => SecurityMasterConflictDetection.RepairRequired,
             _ =>
                 $"Manual review required between {currentWinningSource} and {challengerSource}."
         };

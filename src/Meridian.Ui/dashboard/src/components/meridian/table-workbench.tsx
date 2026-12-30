@@ -110,13 +110,15 @@ export interface TableWorkbenchProps<T> extends Omit<DenseDataTableProps<T>, "co
    * A cell is a raw value or `{ value, display }` with the text the footer shows.
    */
   footerExport?: Partial<Record<string, ShownFooterCell>>;
+  /** Compute shared column precision once, only when the user requests a spreadsheet. */
+  getXlsxNumberFormats?: () => Partial<Record<string, string>>;
   /** Server export for paginated or incomplete populations. Must use the active query. */
   onExportAll?: (columns: string[], search: string, sort?: DenseDataTableSortState | null, signal?: AbortSignal) => Promise<void>;
 }
 
 export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, searchText: controlledSearch,
   onSearchTextChange, getSearchText, filters, compactToolbar = false, filterState, onRestoreFilters, onRestoreView, completePopulation = false,
-  sourceDescription, exportContext, exportLabel = "Export CSV", countUnit = "match", onExportAll, footerExport, selection, sort, onToggleSort, defaultSort = null,
+  sourceDescription, exportContext, exportLabel = "Export CSV", countUnit = "match", onExportAll, footerExport, getXlsxNumberFormats, selection, sort, onToggleSort, defaultSort = null,
   hiddenColumnIds: controlledHiddenColumnIds, onHiddenColumnIdsChange, ...tableProps }: TableWorkbenchProps<T>) {
   const id = useId();
   const [localSearch, setLocalSearch] = useState("");
@@ -371,7 +373,11 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     const current = session.current;
     setExporting(true); setError(null);
     try {
-      const model = buildShownExport(shownColumns, filteredRows, footerExport ? { cells: footerExport, label: tableProps.footerLabel ?? "Totals" } : null);
+      const formats = format === "xlsx" ? getXlsxNumberFormats?.() : undefined;
+      const fields = formats ? shownColumns.map(column => ({
+        ...column, exportNumberFormat: Object.hasOwn(formats, column.id) ? formats[column.id] : column.exportNumberFormat
+      })) : shownColumns;
+      const model = buildShownExport(fields, filteredRows, footerExport ? { cells: footerExport, label: tableProps.footerLabel ?? "Totals" } : null);
       const context = { Source: sourceDescription, ...exportContext, "Exported at UTC": new Date().toISOString() };
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       if (format === "xlsx") {

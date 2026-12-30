@@ -10,6 +10,12 @@ internal sealed record ClassificationLedger(
     IReadOnlyList<ManualJournalEntryDraftDto> Drafts,
     IReadOnlyList<LedgerJournalEntryRecord> Posted)
 {
+    private ClassificationDisposition? _disposition;
+
+    /// <summary>Indexes a population once. Preview and preparation evaluate every row against the same evidence.</summary>
+    internal ClassificationDisposition For(ClassificationPopulation population) =>
+        ReferenceEquals(_disposition?.Population, population) ? _disposition : _disposition = new(population, Drafts, Posted);
+
     internal ManualJournalEntryDraftDto? Draft(Guid id) => Drafts.SingleOrDefault(d => d.JournalEntryId == id);
     internal LedgerJournalEntryRecord? Journal(Guid id) => Posted.SingleOrDefault(j => j.Entry.JournalEntryId == id);
 
@@ -201,6 +207,9 @@ public sealed partial class ClassificationProjectionService(
     private static void CheckRecognition(ClassificationPopulation population, ClassificationLedger current,
         StatementRecognition claim, Guid? validating)
     {
+        // Preview, preparation, resumption and workbench posting all pass here, for each leg of a transfer.
+        if (current.For(population).Duplicates(claim.Source) is { Count: > 0 } matches)
+            throw new InvalidOperationException(ClassificationDisposition.Describe(matches));
         var tx = ClassificationEvidence.Link("FinancialTransaction", claim.Source.EconomicId);
         var row = claim.Source.Record;
         var accountId = population.Subject.FundAccountId.ToString("D");

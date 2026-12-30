@@ -158,7 +158,8 @@ public sealed class PortfolioReadService
         if (snapshot.AccountingPositions is not null)
             return Array.AsReadOnly(snapshot.AccountingPositions.Select(position => position with
             {
-                EvidenceReferences = position.EvidenceReferences is null ? null : Array.AsReadOnly(position.EvidenceReferences.ToArray())
+                EvidenceReferences = position.EvidenceReferences is null ? null : Array.AsReadOnly(position.EvidenceReferences.ToArray()),
+                FaceChanges = position.FaceChanges is null ? null : Array.AsReadOnly(position.FaceChanges.ToArray())
             }).ToArray());
         var rows = new List<StrategyPositionAccountingEvidence>();
         foreach (var account in snapshot.Accounts.Values.OrderBy(static item => item.AccountId, StringComparer.OrdinalIgnoreCase))
@@ -194,6 +195,8 @@ public sealed class PortfolioReadService
                     position.ExactQuantity, complete ? lots.Sum(static lot => lot.CostBasis()) : null,
                     units.Length == 1 ? units[0].ToString() : null, multipliers.Length == 1 ? multipliers[0] : null,
                     account.FunctionalCurrency, complete ? null : "A complete unitized, currency-declared open-lot population is unavailable.",
+                    // Open lots establish current face only. A partial sale removes
+                    // historical quantity, so the adapter obtains movements from journals.
                     lots.Select(static lot => $"simulation-lot:{lot.LotId:D}").ToArray()));
             }
         }

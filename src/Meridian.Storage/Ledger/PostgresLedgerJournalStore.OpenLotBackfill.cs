@@ -302,7 +302,7 @@ public sealed partial class PostgresLedgerJournalStore
         command.Transaction = transaction;
         command.CommandText = $"select base_currency from {Qualified("ledger_books")} where ledger_book_id = @book";
         command.Parameters.AddWithValue("book", ledgerBookId);
-        ApplyTenantReadFilter(command, "tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, null, ResolveCallerTenant());
         if (transaction is not null)
             command.CommandText += " for update";
         return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string

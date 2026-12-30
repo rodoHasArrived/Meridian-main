@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Backtesting.ContractualIncome;
+using Meridian.Backtesting.EmbeddedOptions;
 using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage;
@@ -77,6 +78,57 @@ public sealed class ContractualCashFlowPreviewTests
         {
             directory.Delete(true);
         }
+    }
+
+    [Fact]
+    public async Task Embedded_option_study_exercises_the_retained_call_schedule()
+    {
+        var cutoff = new DateTimeOffset(2026, 1, 1, 16, 0, 0, TimeSpan.Zero);
+        var request = Request with { KnowledgeCutoff = cutoff };
+        async Task<EmbeddedOptionOffer> Offer(object[]? callSchedule)
+        {
+            var id = Guid.NewGuid();
+            var security = Security(id) with
+            {
+                AssetSpecificTerms = JsonSerializer.SerializeToElement(new
+                {
+                    assetClassTermsVersion = 3,
+                    scheduleConventions = new { couponRateUnit = "Percent" },
+                    issueDate = "2026-01-01",
+                    maturity = "2031-01-01",
+                    par = 1000m,
+                    couponRate = 6m,
+                    paymentFrequency = "SemiAnnual",
+                    dayCount = "30/360",
+                    callSchedule
+                })
+            };
+            var query = Substitute.For<ISecurityMasterQueryService>();
+            query.GetRecordedByIdAsOfAsync(id, cutoff, Arg.Any<CancellationToken>()).Returns(security);
+            var service = new ContractualCashFlowPreviewService(query, Substitute.For<ISecurityMasterCashFlowService>());
+            var result = await service.PreviewSecurityAsync(id, request);
+            result!.Blockers.Should().BeEmpty();
+            return new(new(Guid.NewGuid(), ContractualCashFlowSubjectKinds.Security, id, cutoff, result.ResolvedContract!, request, result, "operator"),
+                1000, cutoff, "synthetic", 1, []);
+        }
+
+        var curveId = Guid.NewGuid();
+        SecurityCurvePointDto[] points = [new(Issue.AddYears(5), .82m)];
+        var curve = new CashFlowCurveSnapshot(
+            new(curveId, "USD", SecurityCurveKind.Discount, "USD", null, null, "Actual365", SecurityCurveInterpolation.Linear, "synthetic", null, "test", cutoff),
+            new(Guid.NewGuid(), curveId, "USD", 1, Issue, cutoff, cutoff, "synthetic", "test", points, SecurityCurveRules.ContentSha256(Issue, points)));
+        var study = new EmbeddedOptionStudy(Issue, cutoff, Issue.AddYears(3), curve, 1000, 1, 1, EmbeddedOptionObjective.OptionAdjustedSpread,
+            new(90, .03m, "synthetic"), [new("Down", [new(Issue.AddMonths(6), -200)])]);
+        // Call schedules decode from terms version 3. An older stamp leaves them inert.
+        var callable = await Offer([new { callDate = "2028-01-01", callPrice = 102m, exerciseStyle = "European", priceType = "Fixed" }]);
+        var result = EmbeddedOptionStrategy.Evaluate(study, [callable, await Offer(null)]);
+
+        result.Decisions.Single(d => d.Units == 1).Offer.Should().NotBe(callable);
+        var redeemed = result.Decisions.Single(d => d.Offer == callable).Paths["Down"];
+        redeemed.Exercise!.SettlementDate.Should().Be(new DateOnly(2028, 1, 1));
+        redeemed.PerUnit.CashInterest.Should().Be(120);
+        redeemed.PerUnit.RedemptionPremium.Should().Be(20);
+        redeemed.PerUnit.ContractTermEffect.Should().BeNegative();
     }
 
     [Fact]

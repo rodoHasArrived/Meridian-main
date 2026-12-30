@@ -35,6 +35,19 @@ describe("SecurityMasterReviewInboxPanel", () => {
     expect(onOpenSecurity).toHaveBeenCalledWith(submitted.securityId);
   });
 
+  it("shows a new draft after a queue repair and keeps the open review in place", async () => {
+    const draft = { ...submitted, revisionId: "other", actor: "steward", state: "Draft" as const };
+    const load = vi.fn().mockResolvedValueOnce([submitted]).mockResolvedValueOnce([submitted, draft]);
+    const { rerender } = render(<SecurityMasterReviewInboxPanel load={load} draftSequence={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+    const review = screen.getByRole("region", { name: "Revision review" });
+
+    rerender(<SecurityMasterReviewInboxPanel load={load} draftSequence={1} />);
+    expect(await screen.findByText("steward")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Revision review" })).toBe(review);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("discards a revision and reloads the inbox", async () => {
     const load = vi.fn().mockResolvedValueOnce([submitted]).mockResolvedValueOnce([]);
     const discard = vi.fn().mockResolvedValue({});
@@ -51,6 +64,50 @@ describe("SecurityMasterReviewInboxPanel", () => {
 
     expect(await screen.findByText("Approved")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+  });
+
+  it.each(["Submitted", "Approved"] as const)("requires a reason to withdraw a %s identifier change", async state => {
+    const row = { ...submitted, state, fieldPath: "identifiers.change", proposedSummary: "ABC to XYZ" };
+    const load = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+    const discard = vi.fn().mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<SecurityMasterReviewInboxPanel load={load} discard={discard} />);
+    const name = state === "Submitted" ? "Withdraw change" : "Withdraw blocked change";
+    await user.click(await screen.findByRole("button", { name }));
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    const confirm = screen.getByRole("button", { name: "Confirm withdrawal" });
+    expect(confirm).toBeDisabled();
+    expect(discard).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Reason for withdrawal"), "  XYZ has another owner  ");
+    await user.click(confirm);
+    await waitFor(() => expect(discard).toHaveBeenCalledWith(row, "XYZ has another owner"));
+    await waitFor(() => expect(screen.queryByText("Confirm withdrawal")).not.toBeInTheDocument());
+  });
+
+  it.each(["Submitted", "Approved"] as const)("requires a reason to withdraw a %s restore", async state => {
+    const row = { ...submitted, state, fieldPath: "security.lifecycle", fieldValue: JSON.stringify({ Action: "Restore" }) };
+    const load = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+    const discard = vi.fn().mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<SecurityMasterReviewInboxPanel load={load} discard={discard} />);
+    const name = state === "Submitted" ? "Withdraw change" : "Withdraw blocked change";
+    await user.click(await screen.findByRole("button", { name }));
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Withdraw a restore proposal" })).toHaveTextContent("identifier or alias");
+    const confirm = screen.getByRole("button", { name: "Confirm withdrawal" });
+    expect(confirm).toBeDisabled();
+    await user.type(screen.getByLabelText("Reason for withdrawal"), "  Another listing uses this ticker  ");
+    await user.click(confirm);
+    await waitFor(() => expect(discard).toHaveBeenCalledWith(row, "Another listing uses this ticker"));
+    await waitFor(() => expect(screen.queryByText("Confirm withdrawal")).not.toBeInTheDocument());
+  });
+
+  it.each(["Merge", "Retire", "EndIdentifier", null])("keeps approved %s lifecycle decisions out of withdrawal", async action => {
+    const row = { ...submitted, state: "Approved" as const, fieldPath: "security.lifecycle",
+      fieldValue: action ? JSON.stringify({ Action: action }) : "unreadable" };
+    render(<SecurityMasterReviewInboxPanel load={() => Promise.resolve([row])} />);
+    expect(await screen.findByText("Approved")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /withdraw|discard/i })).not.toBeInTheDocument();
   });
 
   it("formats waiting time compactly", () => {

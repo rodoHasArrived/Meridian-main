@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 329,
-    "warning": 329
+    "total": 327,
+    "warning": 327
   },
   "failed": false,
   "findings": [
@@ -2090,6 +2090,16 @@
     {
       "details": {
         "schema": "security_master",
+        "table": "security_master_import_batches"
+      },
+      "message": "Business table security_master.security_master_import_batches does not have a table comment.",
+      "object": "security_master.security_master_import_batches",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "security_master",
         "table": "security_master_quality_reports"
       },
       "message": "Business table security_master.security_master_quality_reports does not have a table comment.",
@@ -3080,20 +3090,6 @@
     {
       "details": {
         "columns": [
-          "contract_symbol"
-        ],
-        "constraint": "option_series_projection_contract_symbol_fkey",
-        "schema": "security_master",
-        "table": "option_series_projection"
-      },
-      "message": "Foreign key security_master.option_series_projection.option_series_projection_contract_symbol_fkey is not covered by a left-prefix index.",
-      "object": "security_master.option_series_projection.option_series_projection_contract_symbol_fkey",
-      "rule_id": "foreign-key-must-be-indexed",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "columns": [
           "security_id"
         ],
         "constraint": "otc_collateral_balances_security_id_fkey",
@@ -3371,18 +3367,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Storage/EntityMaster/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "entity-master",
-        "schema": "entity_master"
-      },
-      "message": "Migration set entity-master uses legacy reapply-on-drift behavior.",
-      "object": "entity-master",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "directory": "src/Meridian.Storage/FundAccounts/Migrations",
         "drift_policy": "reapply",
         "migration_set": "fund-accounts",
@@ -3390,18 +3374,6 @@
       },
       "message": "Migration set fund-accounts uses legacy reapply-on-drift behavior.",
       "object": "fund-accounts",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "directory": "src/Meridian.Storage/FundStructure/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "fund-structure",
-        "schema": "fund_structure"
-      },
-      "message": "Migration set fund-structure uses legacy reapply-on-drift behavior.",
-      "object": "fund-structure",
       "rule_id": "legacy-reapply-migration",
       "severity": "warning"
     },
@@ -3628,5 +3600,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "46d2cdaf21c8bea9a87f4f74838070c5a57162396a011f1318c6945d75113a06"
+  "fingerprint": "03233b12ec88b9694422261da28940fddf00aa9be78d0f465c557b60ca7e4f89"
 }

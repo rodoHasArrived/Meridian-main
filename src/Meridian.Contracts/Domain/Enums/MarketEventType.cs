@@ -131,5 +131,8 @@ public enum MarketEventType : byte
     OrderReplace = 24,
 
     /// <summary>Provider correction, cancel or error for an earlier trade.</summary>
-    TradeAmendment = 25
+    TradeAmendment = 25,
+
+    /// <summary>An official equity price publication, without an execution.</summary>
+    EquityPriceReport = 26
 }
