@@ -80,7 +80,7 @@ public sealed partial class PostgresLedgerJournalStore
                         where wanted.name = jl.account_name and wanted.symbol is not distinct from jl.symbol))
                 order by je.occurred_at, je.global_sequence, jl.line_no;
                 """;
-            foreach (var record in await ReadJournalEntriesAsync(command, ct).ConfigureAwait(false))
+            await foreach (var record in StreamJournalEntriesAsync(command, ct).ConfigureAwait(false))
             {
                 var micros = (record.Entry.Timestamp.UtcTicks - DateTimeOffset.UnixEpoch.Ticks) / TimeSpan.TicksPerMicrosecond;
                 for (var i = 0; i < record.Entry.Lines.Count; i++)
