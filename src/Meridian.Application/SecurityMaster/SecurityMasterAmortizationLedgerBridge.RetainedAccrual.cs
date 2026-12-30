@@ -1,6 +1,7 @@
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
+using static Meridian.FSharp.Ledger.FixedIncomeAmortization;
 using DomainLedger = Meridian.Ledger.Ledger;
 
 namespace Meridian.Application.SecurityMaster;
@@ -109,7 +110,7 @@ public sealed partial class SecurityMasterAmortizationLedgerBridge
             }
             // Round cumulative holder targets once per coupon, so window boundaries cannot create
             // cents even when holdings changed before the current window.
-            coupon += RoundCash(throughEnd) - RoundCash(beforeWindow);
+            coupon += WindowAmount(throughEnd, beforeWindow);
         }
 
         var premium = 0m;
@@ -137,14 +138,13 @@ public sealed partial class SecurityMasterAmortizationLedgerBridge
             }
             // Both targets use the same day's retained face. Selling a lot never recognizes its
             // prior lifetime amortization again, and a fully paid-down lot earns its final day.
-            premium += RoundCash(through) - RoundCash(before);
+            premium += WindowAmount(through, before);
         }
         if (coupon < 0m)
             throw new InvalidOperationException("Signed interest is unsupported for retained pool accrual.");
         if (coupon == 0m && premium == 0m)
             return 0;
         return PostAmortizationEntry(ledger, existingIds, securityId, ticker, carrying, financialAccountId,
-            window.End, ToUtcStartOfDay(window.End), coupon,
-            premium < 0m ? -premium : 0m, premium > 0m ? premium : 0m) ? 1 : 0;
+            window.End, ToUtcStartOfDay(window.End), coupon, Split(premium)) ? 1 : 0;
     }
 }
