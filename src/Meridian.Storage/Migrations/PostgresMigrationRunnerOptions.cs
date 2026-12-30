@@ -16,6 +16,12 @@ public sealed class PostgresMigrationRunnerOptions
     /// </summary>
     internal Func<string, NpgsqlConnection, NpgsqlTransaction, bool, CancellationToken, Task>? BeforeScriptAsync { get; init; }
 
+    /// <summary>
+    /// Feature-specific precedence rules for historical scripts that share an ordinal.
+    /// Inspection uses the same receipt snapshot as the startup check under the advisory lock.
+    /// </summary>
+    internal Func<IReadOnlyDictionary<string, string?>, string?>? CheckScriptOrder { get; init; }
+
     /// <summary>PostgreSQL connection string for the target database.</summary>
     public required string ConnectionString { get; init; }
 

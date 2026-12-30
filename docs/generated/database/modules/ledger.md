@@ -2,7 +2,7 @@
 
 # `ledger` schema
 
-- Relations: 82
+- Relations: 84
 - Functions/procedures: 49
 - Triggers: 102
 - Row-level security policies: 0
@@ -572,6 +572,11 @@ erDiagram
         jsonb chart_account
         uuid account_security_id
     }
+    ledger_journal_reader_logins {
+        oid login_oid PK
+        name login_name
+        text tenant_id
+    }
     ledger_ledger_audit_checks {
         bigint check_id PK
         text trigger_kind
@@ -994,6 +999,12 @@ erDiagram
         numeric_38_12_ current_factor
         uuid account_security_id
     }
+    ledger_tenant_journal_headers {
+        uuid ledger_book_id
+        uuid period_id
+        uuid journal_entry_id
+        timestamp_with_time_zone occurred_at
+    }
     ledger_wash_sale_deferrals {
         uuid deferral_id PK
         uuid ledger_book_id FK
@@ -1121,7 +1132,7 @@ erDiagram
 | `atomic_tax_lot_posting_batches` | table | 23 | `mutation_batch_id` | 4 | 5 | - |
 | `automated_posting_grants` | table | 19 | `grant_id` | 2 | 1 | - |
 | `bond_coupon_cash_consumption` | table | 12 | `ledger_book_id`, `account_id`, `allocation_id`, `receipt_id` | 2 | 3 | - |
-| `bond_coupon_recognition` | table | 10 | `receipt_id` | 5 | 4 | - |
+| `bond_coupon_recognition` | table | 10 | `receipt_id` | 5 | 5 | - |
 | `book_fx_settlement_receipts` | table | 8 | `tenant_id`, `company_id`, `set_id`, `leg` | 1 | 3 | - |
 | `book_fx_settlement_sets` | table | 9 | `tenant_id`, `company_id`, `set_id` | 2 | 2 | - |
 | `consolidation_fx_book_configurations` | table | 10 | `ledger_book_id`, `revision` | 2 | 1 | - |
@@ -1145,7 +1156,7 @@ erDiagram
 | `intercompany_confirmation_close_policies` | table | 8 | `policy_id`, `version` | 0 | 3 | - |
 | `intercompany_counterpart_reservations` | table | 5 | `tenant_id`, `target_book_id`, `target_journal_id` | 1 | 1 | - |
 | `intercompany_obligation_horizon_settings` | table | 8 | `setting_id`, `version` | 0 | 3 | - |
-| `intercompany_proposal_links` | table | 10 | `tenant_id`, `request_id` | 1 | 1 | - |
+| `intercompany_proposal_links` | table | 10 | `tenant_id`, `request_id` | 1 | 2 | - |
 | `intercompany_proposal_retries` | table | 6 | `tenant_id`, `request_id` | 1 | 1 | - |
 | `intercompany_proposals` | table | 15 | `proposal_id` | 2 | 4 | - |
 | `intercompany_settlement_records` | table | 11 | `record_kind`, `record_id`, `version` | 0 | 3 | - |
@@ -1156,6 +1167,7 @@ erDiagram
 | `journal_leg_currency_affirmations` | table | 7 | `affirmation_id` | 1 | 2 | Operator assertions that a ledger book with no retained currency evidence transacted only in its base currency, and the currency-blind journal legs each assertion completed. Append-only: this is the authority for a repair the data alone could not determine. |
 | `journal_leg_currency_backfill_status` | view | 8 | - | 0 | 0 | - |
 | `journal_legs` | table | 33 | `entry_id` | 1 | 10 | - |
+| `journal_reader_logins` | table | 3 | `login_oid` | 0 | 2 | Owner-managed binding from authenticated PostgreSQL name and OID to a single tenant. No rights to journal tables are granted. |
 | `ledger_audit_checks` | table | 10 | `check_id` | 0 | 2 | Append-only results of full ledger audit checks; the check that started last decides whether posting is blocked. |
 | `ledger_audit_checks_check_id_seq` | sequence | 0 | - | 0 | 0 | - |
 | `ledger_balance_checkpoint_rows` | table | 11 | `checkpoint_id`, `row_no` | 1 | 1 | Exact account and line-dimension debit/credit totals in one immutable hard-close balance checkpoint, including known zero balances. |
@@ -1189,4 +1201,5 @@ erDiagram
 | `tax_lot_mutations` | table | 25 | `mutation_record_id` | 4 | 5 | - |
 | `tax_lot_policies` | table | 17 | `policy_record_id` | 1 | 3 | - |
 | `tax_lots` | table | 28 | `tax_lot_record_id` | 4 | 8 | - |
+| `tenant_journal_headers` | view | 4 | - | 0 | 0 | Tenant-wide journal header references only. Requires agreement across period, book and current fund registry. Never use for reconciliation, replay or proof of nonexistence. |
 | `wash_sale_deferrals` | table | 19 | `deferral_id` | 3 | 4 | - |

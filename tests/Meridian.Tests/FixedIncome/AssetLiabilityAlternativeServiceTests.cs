@@ -329,7 +329,7 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
     [Fact]
     public async Task ExcludedHolding_KeepsTheAlternativeIncomplete()
     {
-        var f = new Fixture();
+        var f = new Fixture { Stress = new("Delayed receipts", AssetReceiptDelayDays: 10) };
         f.Hold((f.Short, 1_000m, 100m));
         f.AddUnidentifiedHolding();
         var baseRun = await f.AnalyzeAsync(100m, ("near", Y1, 100m));
@@ -337,6 +337,12 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         var row = (await f.EvaluateAsync(baseRun, new AlmPortfolioAlternativeDto("Sell", [new(f.Short, -100m, 100m)]))).Alternatives.Single();
 
         row.IsComplete.Should().BeFalse();
+        var stress = row.FundingStressComparisons!.Single();
+        stress.IsComplete.Should().BeFalse();
+        stress.BaseInitialFunding.Should().BeNull();
+        stress.AlternativeInitialFunding.Should().BeNull();
+        stress.BaseRequiredFunding.Should().BeNull();
+        stress.AlternativeRequiredFunding.Should().BeNull();
         row.Currencies.Single().Alternative.LargestShortfall.Should().BeNull();
         row.Currencies.Single().Effects.Single(e => e.Measure == AlmAlternativeMeasure.FundingShortfall).Direction.Should().Be(AlmEffectDirection.Unavailable);
     }
@@ -425,12 +431,26 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         var pair = reopened!.Result.Alternatives.Single().FundingStressComparisons!.Single();
 
         // 140.001 and 140.002 both require 140.01. The 50 coupon covers the later payment.
+        pair.Currency.Should().Be("USD");
+        pair.BaseFirstShortfall.Should().Be(Y1);
+        pair.BaseInitialFunding.Should().Be(140.01m);
+        pair.AlternativeInitialFunding.Should().Be(40.01m);
         pair.BaseRequiredFunding.Should().Be(140.01m);
         pair.BaseFullFundingDate.Should().Be(Y1);
         // Sale adds 100 up front but only 45 arrives before the next 50 payment.
         pair.AlternativeFirstShortfall.Should().Be(Y1);
         pair.AlternativeRequiredFunding.Should().Be(45.01m);
         pair.AlternativeFullFundingDate.Should().Be(Y2);
+
+        // Older retained comparisons had totals and dates but no initial installments.
+        var legacy = pair with { BaseInitialFunding = null, AlternativeInitialFunding = null };
+        var json = JsonSerializer.Serialize(legacy);
+        json.Should().NotContain("InitialFunding");
+        var historical = JsonSerializer.Deserialize<AlmAlternativeStressDto>(json)!;
+        historical.BaseInitialFunding.Should().BeNull();
+        historical.AlternativeInitialFunding.Should().BeNull();
+        historical.AlternativeRequiredFunding.Should().Be(45.01m);
+        historical.AlternativeFullFundingDate.Should().Be(Y2);
     }
 
     [Fact]
@@ -451,6 +471,8 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         comparison.BaseClosing.Should().Be(1_060m);
         comparison.AlternativeClosing.Should().Be(1_050m);
         comparison.BaseFirstShortfall.Should().Be(Y1);
+        comparison.BaseInitialFunding.Should().Be(40m);
+        comparison.AlternativeInitialFunding.Should().Be(0m);
         comparison.BaseRequiredFunding.Should().Be(40m);
         comparison.AlternativeRequiredFunding.Should().Be(0m);
         comparison.BaseFullFundingDate.Should().Be(Y1);

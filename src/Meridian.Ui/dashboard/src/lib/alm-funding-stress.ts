@@ -50,6 +50,18 @@ export function fundingChange(pair: StressPair) {
   return reported == null || (validAmount(reported) && equalExactDecimals(change, reported)) ? change : null;
 }
 
+// Never infer an initial installment from a historical total or a closing balance.
+export function initialFunding(amount: StressPair["baseInitialFunding"], total: StressPair["baseRequiredFunding"],
+  breach: string | null, start: string, end: string) {
+  if (!validAmount(amount) || !validAmount(total)) return null;
+  const initial = parseExactDecimal(amount);
+  if (!initial) return null;
+  if (breach === null) return initial.coefficient === 0n && equalExactDecimals(total, "0") ? amount : null;
+  if (!isIsoDate(breach) || !isIsoDate(start) || !isIsoDate(end) || breach < start || breach > end || initial.coefficient <= 0n) return null;
+  const remaining = parseExactDecimal(subtractExactDecimals(total, amount));
+  return remaining && remaining.coefficient >= 0n ? amount : null;
+}
+
 // Called only for validated funding pairs. Earlier snapshots retain amounts without dates.
 export function fullFundingDate(date: string | null | undefined, breach: string | null, start: string, end: string) {
   if (breach === null) return "No top-up";

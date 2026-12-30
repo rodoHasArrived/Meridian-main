@@ -24,8 +24,27 @@ public sealed class DirectLendingMigrationRunner
             // Feature-prefixed ledger: Direct Lending shares the Security Master schema by
             // default, whose ordinal-tracking schema_migrations table is incompatible.
             LedgerTableName = "direct_lending_schema_migrations",
-            DriftPolicy = MigrationDriftPolicy.Reapply,
+            DriftPolicy = MigrationDriftPolicy.Throw,
+            EarlierScriptChecksums = DirectLendingEarlierMigrationVersions.Checksums,
+            UpgradeTargetChecksums = DirectLendingEarlierMigrationVersions.Targets,
+            CheckScriptOrder = CheckScriptOrder,
         });
+    }
+
+    private static string? CheckScriptOrder(IReadOnlyDictionary<string, string?> applied)
+    {
+        // Every released predecessor of operations predates the duplicate-index cleanup.
+        // Replaying operations after it would silently recreate all five retired indexes.
+        const string operations = "005_direct_lending_operations.sql";
+        const string cleanup = "015_duplicate_indexes.sql";
+        if (applied.ContainsKey(cleanup) &&
+            (!applied.TryGetValue(operations, out var receipt) ||
+             (receipt is not null && DirectLendingEarlierMigrationVersions.Checksums[operations].Contains(receipt))))
+        {
+            return $"Direct lending cannot run {operations} after {cleanup}. Verify the applied migration history.";
+        }
+
+        return null;
     }
 
     /// <summary>Compares bundled scripts with the migration ledger without applying them.</summary>

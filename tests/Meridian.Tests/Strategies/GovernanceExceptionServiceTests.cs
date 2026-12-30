@@ -6,6 +6,35 @@ namespace Meridian.Tests.Strategies;
 
 public sealed class GovernanceExceptionServiceTests
 {
+    [Theory]
+    [InlineData(null, "amount_mismatch", -10000, GovernanceExceptionSeverity.Medium)]
+    [InlineData("", "amount_mismatch", 10001, GovernanceExceptionSeverity.High)]
+    [InlineData(" ", "amount_mismatch", -50000, GovernanceExceptionSeverity.High)]
+    [InlineData(null, "amount_mismatch", -50001, GovernanceExceptionSeverity.Critical)]
+    [InlineData(null, "missing_ledger_coverage", 100000, GovernanceExceptionSeverity.High)]
+    [InlineData(null, "missing_ledger_coverage", -100001, GovernanceExceptionSeverity.Critical)]
+    [InlineData(null, "missing_portfolio_coverage", -100001, GovernanceExceptionSeverity.High)]
+    [InlineData(null, "currency_mismatch", 100000, GovernanceExceptionSeverity.Medium)]
+    [InlineData(null, "currency_mismatch", 100001, GovernanceExceptionSeverity.Critical)]
+    [InlineData("low", "amount_mismatch", 100001, GovernanceExceptionSeverity.Info)]
+    [InlineData(" Low ", "amount_mismatch", 100001, GovernanceExceptionSeverity.Info)]
+    [InlineData("Low", "amount_mismatch", 100001, GovernanceExceptionSeverity.Low)]
+    public void IngestBreaks_UsesVarianceOnlyForMissingSeverity(
+        string? severity, string category, int variance, GovernanceExceptionSeverity expected)
+    {
+        var result = new PortfolioLedgerCheckResultDto
+        {
+            Category = category,
+            Severity = severity!,
+            Variance = variance
+        };
+
+        var created = new GovernanceExceptionService().IngestBreaks(
+            Guid.Empty, "portfolio", [result], DateTimeOffset.UnixEpoch);
+
+        created.Should().ContainSingle().Which.Severity.Should().Be(expected);
+    }
+
     [Fact]
     public void IngestBreaks_ShouldPreservePartialAndOpenBreakSemanticsForGovernanceConsumers()
     {

@@ -207,7 +207,7 @@
       ],
       "directory": "src/Meridian.Storage/DirectLending/Migrations",
       "display_name": "Direct Lending",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "direct-lending",
       "ledger": {
@@ -370,7 +370,7 @@
       ],
       "directory": "src/Meridian.Identity/Migrations",
       "display_name": "Identity Scoped Access",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "identity-access",
       "ledger": {

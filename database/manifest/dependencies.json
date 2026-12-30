@@ -89138,6 +89138,12 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.journal_reader_logins_tenant_id_check on ledger.journal_reader_logins",
+      "target": "database:ledger.journal_reader_logins.tenant_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ledger_audit_checks_chained_events_check on ledger.ledger_audit_checks",
       "target": "database:ledger.ledger_audit_checks.chained_events"
     },
@@ -90288,6 +90294,36 @@
       "label": "",
       "source": "database:ledger.tax_lots_source_journal_entry_id_fkey on ledger.tax_lots",
       "target": "database:ledger.journal_entries_journal_entry_id_key"
+    },
+    {
+      "kind": "view_reference",
+      "label": "",
+      "source": "database:ledger.tenant_journal_headers",
+      "target": "database:ledger.accounting_periods"
+    },
+    {
+      "kind": "view_reference",
+      "label": "",
+      "source": "database:ledger.tenant_journal_headers",
+      "target": "database:ledger.fund_profile_tenancy"
+    },
+    {
+      "kind": "view_reference",
+      "label": "",
+      "source": "database:ledger.tenant_journal_headers",
+      "target": "database:ledger.journal_entries"
+    },
+    {
+      "kind": "view_reference",
+      "label": "",
+      "source": "database:ledger.tenant_journal_headers",
+      "target": "database:ledger.journal_reader_logins"
+    },
+    {
+      "kind": "view_reference",
+      "label": "",
+      "source": "database:ledger.tenant_journal_headers",
+      "target": "database:ledger.ledger_books"
     },
     {
       "constraint": "wash_sale_deferrals_disposal_mutation_batch_id_fkey",
@@ -96293,6 +96329,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:ledger",
+      "target": "database:ledger.journal_reader_logins"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
       "target": "database:ledger.ledger_audit_checks"
     },
     {
@@ -96486,6 +96528,12 @@
       "label": "",
       "source": "schema:ledger",
       "target": "database:ledger.tax_lots"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
+      "target": "database:ledger.tenant_journal_headers"
     },
     {
       "kind": "contains",
@@ -136759,6 +136807,22 @@
       "label": "ledger.journal_legs.transaction_debit"
     },
     {
+      "id": "database:ledger.journal_reader_logins",
+      "kind": "database-table",
+      "label": "ledger.journal_reader_logins",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.journal_reader_logins.tenant_id",
+      "kind": "database-object",
+      "label": "ledger.journal_reader_logins.tenant_id"
+    },
+    {
+      "id": "database:ledger.journal_reader_logins_tenant_id_check on ledger.journal_reader_logins",
+      "kind": "database-object",
+      "label": "ledger.journal_reader_logins_tenant_id_check on ledger.journal_reader_logins"
+    },
+    {
       "id": "database:ledger.ledger_audit_checks",
       "kind": "database-table",
       "label": "ledger.ledger_audit_checks",
@@ -138165,6 +138229,12 @@
       "id": "database:ledger.tax_lots_source_journal_entry_id_fkey on ledger.tax_lots",
       "kind": "database-object",
       "label": "ledger.tax_lots_source_journal_entry_id_fkey on ledger.tax_lots"
+    },
+    {
+      "id": "database:ledger.tenant_journal_headers",
+      "kind": "database-view",
+      "label": "ledger.tenant_journal_headers",
+      "schema": "ledger"
     },
     {
       "id": "database:ledger.wash_sale_deferrals",

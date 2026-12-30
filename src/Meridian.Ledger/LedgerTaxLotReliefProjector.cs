@@ -1,5 +1,4 @@
-using LotReliefOrder = Meridian.FSharp.Ledger.LotReliefOrder;
-using LotReliefOrdering = Meridian.FSharp.Ledger.LotReliefOrdering;
+using Meridian.FSharp.Ledger;
 
 namespace Meridian.Ledger;
 
@@ -20,7 +19,7 @@ public static class LedgerTaxLotReliefProjector
 
     /// <summary>Rounds an amount to the decimals retained with a disposal.</summary>
     public static decimal RoundProceeds(decimal amount, int? decimals)
-        => decimal.Round(amount, decimals ?? 2, MidpointRounding.AwayFromZero);
+        => TaxLotRelief.Round(amount, decimals ?? 2);
 
     public static LedgerTaxLotReliefProjection Project(LedgerTaxLotReliefInput input)
         => Project(input, retainedLegacyProceeds: false);
@@ -57,11 +56,19 @@ public static class LedgerTaxLotReliefProjector
             : LedgerTaxLotBasisAdjuster.Apply(input.OpenLots, input.BasisAdjustments);
 
         var orderedLots = OrderLots(input, effectiveLots).ToList();
-        var averageUnitCost = ResolveAverageUnitCost(input.ReliefMethod, effectiveLots);
-        var parcels = SelectLots(input.QuantitySold, orderedLots, averageUnitCost, input.ProceedsDecimals);
+        var pricing = ResolvePricing(input.ReliefMethod, effectiveLots, retainedLegacyProceeds);
+        var consumption = LotConsumption.Consume(orderedLots, input.QuantitySold, static lot => lot.Quantity);
+        if (!consumption.FullyConsumed)
+            throw new InvalidOperationException($"Insufficient open tax-lot quantity to relieve {input.QuantitySold}; remaining shortfall was {consumption.Shortfall}.");
+
+        var slices = consumption.Slices;
+        var decimals = input.ProceedsDecimals ?? 2;
+        var parcels = TaxLotRelief.Price(slices.Select(static slice => new ReliefSlice(
+            slice.Quantity, slice.Lot.UnitCost,
+            slice.Quantity == slice.Lot.Quantity ? slice.Lot.CostBasis : null)).ToArray(), pricing, decimals);
         var proceeds = retainedProceeds ?? RoundProceeds(input.QuantitySold * input.SalePrice, input.ProceedsDecimals);
-        var selections = BuildSelections(parcels, input.SalePrice, proceeds, input.SaleDate,
-            pooled: input.ReliefMethod == LedgerTaxLotReliefMethod.AverageCost, retainedLegacyProceeds, input.ProceedsDecimals);
+        var amounts = TaxLotRelief.AllocateProceeds(parcels, pricing, input.SalePrice, proceeds, decimals);
+        var selections = BuildSelections(slices, parcels, amounts, input.SaleDate);
         var costBasis = selections.Sum(static selection => selection.CostBasis);
         var realizedGainOrLoss = proceeds - costBasis;
         var washSale = ComputeWashSale(input, selections);
@@ -76,23 +83,18 @@ public static class LedgerTaxLotReliefProjector
         };
     }
 
-    /// <summary>
-    /// Computes the pooled average unit cost for <see cref="LedgerTaxLotReliefMethod.AverageCost"/>,
-    /// or <c>null</c> for lot-discrete methods (which value each slice at its own lot's unit cost).
-    /// </summary>
-    private static decimal? ResolveAverageUnitCost(
-        LedgerTaxLotReliefMethod method,
-        IReadOnlyList<LedgerTaxLot> effectiveLots)
+    private static ReliefPricing ResolvePricing(
+        LedgerTaxLotReliefMethod method, IReadOnlyList<LedgerTaxLot> effectiveLots, bool legacy)
     {
-        if (method != LedgerTaxLotReliefMethod.AverageCost)
-            return null;
+        if (method == LedgerTaxLotReliefMethod.AverageCost)
+        {
+            var average = TaxLotRelief.AverageUnitCost(effectiveLots, static lot => lot.Quantity, static lot => lot.UnitCost);
+            if (average.HasValue)
+                return ReliefPricing.NewAverageCost(average.Value);
+            // LotConsumption reports the shortfall when there is no relievable quantity.
+        }
 
-        var totalQuantity = effectiveLots.Sum(static lot => lot.Quantity);
-        if (totalQuantity <= 0m)
-            return null; // no relievable quantity; SelectLots surfaces the shortfall consistently.
-
-        var totalCost = effectiveLots.Sum(static lot => lot.Quantity * lot.UnitCost);
-        return totalCost / totalQuantity;
+        return legacy ? ReliefPricing.LegacyDiscrete : ReliefPricing.Discrete;
     }
 
     private static IEnumerable<LedgerTaxLot> OrderLots(LedgerTaxLotReliefInput input, IReadOnlyList<LedgerTaxLot> effectiveLots)
@@ -103,7 +105,7 @@ public static class LedgerTaxLotReliefProjector
             LedgerTaxLotReliefMethod.Lifo => Ordered(LotReliefOrder.Lifo),
             LedgerTaxLotReliefMethod.Hifo => Ordered(LotReliefOrder.Hifo),
             LedgerTaxLotReliefMethod.SpecificId => OrderSpecificLots(input, effectiveLots),
-            // Average cost pools every lot into a single average unit cost (see ResolveAverageUnitCost),
+            // Average cost pools every lot into a single average unit cost,
             // but lots are still depleted oldest-first so lot-closing and holding periods stay deterministic.
             LedgerTaxLotReliefMethod.AverageCost => Ordered(LotReliefOrder.Fifo),
             _ => throw new ArgumentOutOfRangeException(nameof(input), input.ReliefMethod, "Unsupported tax-lot relief method."),
@@ -132,203 +134,28 @@ public static class LedgerTaxLotReliefProjector
         }
     }
 
-    /// <summary>
-    /// One lot's share of the sale, priced but not yet attributed proceeds or holding-period
-    /// character. Splitting parcel pricing from parcel attribution keeps the average-cost residual
-    /// logic (which works on cost) separate from the proceeds residual logic (which works on price).
-    /// </summary>
-    private readonly record struct ReliefParcel(
-        LedgerTaxLot Lot,
-        decimal Quantity,
-        decimal CostBasis,
-        decimal UnitCost);
-
-    private static IReadOnlyList<ReliefParcel> SelectLots(
-        decimal quantitySold,
-        IReadOnlyList<LedgerTaxLot> orderedLots,
-        decimal? averageUnitCost,
-        int? decimals)
-    {
-        var consumption = LotConsumption.Consume(orderedLots, quantitySold, static lot => lot.Quantity);
-
-        if (!consumption.FullyConsumed)
-            throw new InvalidOperationException($"Insufficient open tax-lot quantity to relieve {quantitySold}; remaining shortfall was {consumption.Shortfall}.");
-
-        var slices = consumption.Slices;
-
-        // Lot-discrete methods (FIFO/LIFO/HIFO/SpecificId) relieve each lot at its own recorded
-        // unit cost; each slice's basis rounds independently because lots are not pooled. A lot
-        // relieved in full with a known exact basis relieves that basis without re-rounding.
-        if (averageUnitCost is not { } pooledUnitCost)
-        {
-            return slices
-                .Select(slice => slice.Lot.CostBasis is { } exactBasis && slice.Quantity == slice.Lot.Quantity
-                    ? new ReliefParcel(slice.Lot, slice.Quantity, exactBasis, exactBasis / slice.Quantity)
-                    : new ReliefParcel(
-                        slice.Lot,
-                        slice.Quantity,
-                        RoundProceeds(slice.Quantity * slice.Lot.UnitCost, decimals),
-                        slice.Lot.UnitCost))
-                .ToList();
-        }
-
-        // Retained history relieves every pooled lot in full at the exact basis it booked; certify
-        // those amounts rather than re-pooling them through a rounded total.
-        if (slices.All(static slice => slice.Lot.CostBasis is not null && slice.Quantity == slice.Lot.Quantity))
-        {
-            return slices
-                .Select(static slice => new ReliefParcel(
-                    slice.Lot, slice.Quantity, slice.Lot.CostBasis!.Value, slice.Lot.CostBasis!.Value / slice.Quantity))
-                .ToList();
-        }
-
-        // Average cost pools every share at one unit cost. Round the total basis for the whole sold
-        // quantity once and carry the rounding residual onto the final slice, so the per-slice bases
-        // sum exactly to the rounded pooled basis (no cent drift across lots). Each slice reports the
-        // unit cost implied by its rounded basis so the realized-gain export ties per row.
-        var totalCostBasis = RoundProceeds(slices.Sum(static slice => slice.Quantity) * pooledUnitCost, decimals);
-        var parcels = new List<ReliefParcel>(slices.Count);
-        var allocated = 0m;
-
-        for (var index = 0; index < slices.Count; index++)
-        {
-            var slice = slices[index];
-            decimal costBasis;
-            if (index == slices.Count - 1)
-            {
-                costBasis = totalCostBasis - allocated;
-            }
-            else
-            {
-                costBasis = Math.Min(totalCostBasis - allocated, RoundProceeds(slice.Quantity * pooledUnitCost, decimals));
-                allocated += costBasis;
-            }
-
-            var reportedUnitCost = slice.Quantity != 0m ? costBasis / slice.Quantity : pooledUnitCost;
-            parcels.Add(new ReliefParcel(slice.Lot, slice.Quantity, costBasis, reportedUnitCost));
-        }
-
-        return parcels;
-    }
-
-    /// <summary>
-    /// Attributes proceeds and holding-period character to each priced parcel. Proceeds are
-    /// allocated with sign-preserving rounding residuals so the per-parcel amounts sum
-    /// exactly to <paramref name="totalProceeds"/>; a realized-gain export can then report row
-    /// amounts that tie to the journal instead of re-deriving them and drifting a cent.
-    /// </summary>
     private static IReadOnlyList<LedgerTaxLotReliefSelection> BuildSelections(
-        IReadOnlyList<ReliefParcel> parcels,
-        decimal salePrice,
-        decimal totalProceeds,
-        DateOnly saleDate,
-        bool pooled,
-        bool retainedLegacyProceeds,
-        int? decimals)
+        IReadOnlyList<LotSlice<LedgerTaxLot>> slices,
+        PricedParcel[] parcels,
+        decimal[] proceeds,
+        DateOnly saleDate)
     {
-        var selections = new List<LedgerTaxLotReliefSelection>(parcels.Count);
-        var allocatedProceeds = pooled
-            ? AllocatePooledProceeds(parcels, totalProceeds, decimals)
-            : retainedLegacyProceeds
-                ? AllocateLegacyDiscreteProceeds(parcels, salePrice, totalProceeds, decimals)
-                : AllocateDiscreteProceeds(parcels, salePrice, totalProceeds, decimals);
-
-        for (var index = 0; index < parcels.Count; index++)
+        var selections = new List<LedgerTaxLotReliefSelection>(parcels.Length);
+        for (var index = 0; index < parcels.Length; index++)
         {
+            var lot = slices[index].Lot;
             var parcel = parcels[index];
-            var parcelProceeds = allocatedProceeds[index];
-
-            // The holding period runs from the lot's effective start, which an earlier wash sale may
-            // have moved before the lot was actually acquired (IRC §1223(3)).
-            var holdingPeriodStart = parcel.Lot.HoldingPeriodStart;
+            // A prior wash sale may have carried the start back before acquisition (IRC §1223(3)).
+            var start = lot.HoldingPeriodStart;
             selections.Add(new LedgerTaxLotReliefSelection(
-                parcel.Lot,
-                parcel.Quantity,
-                parcel.CostBasis,
-                parcel.UnitCost,
-                parcelProceeds,
-                parcelProceeds - parcel.CostBasis,
-                TaxCharacterRule.Classify(holdingPeriodStart, saleDate),
-                TaxCharacterRule.HoldingPeriodDays(holdingPeriodStart, saleDate),
-                parcel.Lot.HoldingPeriodStartDate is not null));
+                lot, parcel.Quantity, parcel.CostBasis, parcel.UnitCost,
+                proceeds[index], proceeds[index] - parcel.CostBasis,
+                TaxCharacterRule.Classify(start, saleDate),
+                TaxCharacterRule.HoldingPeriodDays(start, saleDate),
+                lot.HoldingPeriodStartDate is not null));
         }
 
         return selections;
-    }
-
-    private static decimal[] AllocateLegacyDiscreteProceeds(
-        IReadOnlyList<ReliefParcel> parcels, decimal salePrice, decimal totalProceeds, int? decimals)
-    {
-        // Frozen unversioned history convention: independently round each parcel, cap it at
-        // remaining proceeds, and put the final residual on the last parcel. Do not apply the
-        // new sign bounds retroactively or silently move results between historical tax lots.
-        var proceeds = new decimal[parcels.Count];
-        var remaining = totalProceeds;
-        for (var index = 0; index < parcels.Count; index++)
-        {
-            proceeds[index] = index == parcels.Count - 1
-                ? remaining
-                : Math.Min(remaining, RoundProceeds(parcels[index].Quantity * salePrice, decimals));
-            remaining -= proceeds[index];
-        }
-        return proceeds;
-    }
-
-    private static decimal[] AllocateDiscreteProceeds(
-        IReadOnlyList<ReliefParcel> parcels, decimal salePrice, decimal totalProceeds, int? decimals)
-    {
-        // Reserve each future gain/break-even parcel's rounded basis before consuming proceeds.
-        // Loss parcels may receive at most their basis; rounding may erase a sub-cent result,
-        // but it must never reverse the sign of the parcel's unrounded economic result.
-        var minimums = parcels.Select(parcel => salePrice >= parcel.UnitCost ? parcel.CostBasis : 0m).ToArray();
-        var maximums = parcels.Select(parcel => salePrice <= parcel.UnitCost ? parcel.CostBasis : totalProceeds).ToArray();
-        var remainingMinimum = minimums.Sum();
-        var remainingMaximum = maximums.Sum();
-        if (totalProceeds < remainingMinimum || totalProceeds > remainingMaximum)
-            throw new InvalidOperationException("Rounded proceeds and lot bases cannot preserve every parcel's economic result sign.");
-
-        var proceeds = new decimal[parcels.Count];
-        var remaining = totalProceeds;
-        for (var index = 0; index < parcels.Count; index++)
-        {
-            remainingMinimum -= minimums[index];
-            remainingMaximum -= maximums[index];
-            var lower = Math.Max(minimums[index], remaining - remainingMaximum);
-            var upper = Math.Min(maximums[index], remaining - remainingMinimum);
-            proceeds[index] = Math.Clamp(RoundProceeds(parcels[index].Quantity * salePrice, decimals), lower, upper);
-            remaining -= proceeds[index];
-        }
-        return proceeds;
-    }
-
-    private static decimal[] AllocatePooledProceeds(
-        IReadOnlyList<ReliefParcel> parcels, decimal totalProceeds, int? decimals)
-    {
-        // Independent basis/proceeds residuals can invent loss parcels inside a gain-producing pool.
-        // Preserve the rounded basis and allocate the pool's result with the same sign to each parcel.
-        var remainingBasis = parcels.Sum(static parcel => parcel.CostBasis);
-        var result = totalProceeds - remainingBasis;
-        var magnitude = Math.Abs(result);
-        var remaining = magnitude;
-        var quantity = parcels.Sum(static parcel => parcel.Quantity);
-        var proceeds = new decimal[parcels.Count];
-        for (var index = 0; index < parcels.Count; index++)
-        {
-            var parcel = parcels[index];
-            remainingBasis -= parcel.CostBasis;
-            var amount = index == parcels.Count - 1
-                ? remaining
-                : Math.Min(remaining, RoundProceeds(magnitude * (parcel.Quantity / quantity), decimals));
-            if (result < 0m)
-            {
-                // A parcel cannot lose more than its basis. The floor leaves enough future basis
-                // to absorb the residual, including a zero-proceeds sale of every pooled parcel.
-                amount = Math.Clamp(amount, Math.Max(0m, remaining - remainingBasis), Math.Min(remaining, parcel.CostBasis));
-            }
-            remaining -= amount;
-            proceeds[index] = parcel.CostBasis + (result < 0m ? -amount : amount);
-        }
-        return proceeds;
     }
 
     /// <summary>
@@ -348,74 +175,41 @@ public static class LedgerTaxLotReliefProjector
 
         var scopedSecurityId = ResolveSoldSecurityId(selections);
         var replacements = SelectReplacements(input, selections, scopedSecurityId);
-        var available = replacements.Select(static replacement => replacement.Quantity).ToArray();
-        var sources = replacements.Select(static _ => new List<WashSaleSourceAllocation>()).ToArray();
-        var disallowedTotal = 0m;
-        var matchedTotal = 0m;
-
-        foreach (var selection in lossSelections)
-        {
-            var remainingQuantity = selection.QuantityRelieved;
-            var matches = new List<(int Index, decimal Quantity)>();
-            for (var index = 0; index < replacements.Count && remainingQuantity > 0m; index++)
-            {
-                if (available[index] <= 0m || !SecurityMatches(selection.Lot.SecurityId ?? scopedSecurityId, replacements[index].SecurityId))
-                    continue;
-
-                var quantity = Math.Min(remainingQuantity, available[index]);
-                available[index] -= quantity;
-                remainingQuantity -= quantity;
-                matches.Add((index, quantity));
-            }
-
-            var matchedQuantity = selection.QuantityRelieved - remainingQuantity;
-            if (matchedQuantity == 0m)
-                continue;
-
-            var loss = -selection.RealizedGainOrLoss;
-            var disallowed = Math.Min(loss, RoundProceeds(loss * (matchedQuantity / selection.QuantityRelieved), input.ProceedsDecimals));
-            var allocated = 0m;
-            for (var index = 0; index < matches.Count; index++)
-            {
-                var match = matches[index];
-                // Round once per source loss and put its residual on the last matched replacement.
-                // Keep zero-amount matches as quantity evidence: those shares are still consumed.
-                var amount = index == matches.Count - 1
-                    ? disallowed - allocated
-                    : Math.Min(disallowed - allocated, RoundProceeds(disallowed * (match.Quantity / matchedQuantity), input.ProceedsDecimals));
-                allocated += amount;
-                sources[match.Index].Add(new WashSaleSourceAllocation(selection, match.Quantity, amount));
-            }
-
-            disallowedTotal += disallowed;
-            matchedTotal += matchedQuantity;
-        }
-
-        if (matchedTotal == 0m)
+        var allocation = WashSaleMatching.Allocate(
+            lossSelections.Select(selection => new LossParcel(
+                selection.QuantityRelieved, -selection.RealizedGainOrLoss,
+                selection.Lot.SecurityId ?? scopedSecurityId)).ToArray(),
+            replacements.Select(static replacement => new ReplacementCapacity(
+                replacement.Quantity, replacement.SecurityId)).ToArray(),
+            input.ProceedsDecimals ?? 2);
+        if (allocation.MatchedQuantity == 0m)
             return null;
 
         var increases = new List<WashSaleBasisIncrease>();
         for (var index = 0; index < replacements.Count; index++)
         {
-            if (sources[index].Count == 0)
+            var contributions = allocation.ByReplacement[index];
+            if (contributions.Length == 0)
                 continue;
 
+            var sources = contributions.Select(match => new WashSaleSourceAllocation(
+                lossSelections[match.SourceIndex], match.Quantity, match.Amount)).ToArray();
             var replacement = replacements[index];
             increases.Add(new WashSaleBasisIncrease(
                 replacement.LotId,
-                sources[index].Sum(static source => source.Amount),
-                DateOnly.FromDayNumber(sources[index].Min(static source => source.Source.Lot.HoldingPeriodStart.DayNumber)),
+                sources.Sum(static source => source.Amount),
+                DateOnly.FromDayNumber(sources.Min(static source => source.Source.Lot.HoldingPeriodStart.DayNumber)),
                 replacement.Account)
             {
                 AppliedPolicy = input.WashSalePolicy,
-                SourceAllocations = sources[index].ToArray(),
+                SourceAllocations = sources,
             });
         }
 
         return new WashSaleOutcome(
-            disallowedTotal,
-            lossSelections.Sum(static selection => -selection.RealizedGainOrLoss) - disallowedTotal,
-            matchedTotal,
+            allocation.DisallowedLoss,
+            lossSelections.Sum(static selection => -selection.RealizedGainOrLoss) - allocation.DisallowedLoss,
+            allocation.MatchedQuantity,
             increases);
     }
 
@@ -434,7 +228,7 @@ public static class LedgerTaxLotReliefProjector
             .Where(replacement => replacement.Quantity > 0m
                 && replacement.AcquiredDate >= lower && replacement.AcquiredDate <= upper
                 && selections.Any(selection => selection.RealizedGainOrLoss < 0m
-                    && SecurityMatches(selection.Lot.SecurityId ?? scopedSecurityId, replacement.SecurityId))
+                    && WashSaleMatching.SecurityMatches(selection.Lot.SecurityId ?? scopedSecurityId, replacement.SecurityId))
                 && !((replacement.Account ?? input.Account) == input.Account
                     && relievedIds.Contains(replacement.LotId))
                 && (input.WashSalePolicy.Scope != WashSaleReplacementScope.DisposingAccount
@@ -477,13 +271,6 @@ public static class LedgerTaxLotReliefProjector
             .Take(2)
             .ToArray();
         return securityIds.Length == 1 ? securityIds[0] : null;
-    }
-
-    private static bool SecurityMatches(Guid? soldSecurityId, Guid? replacementSecurityId)
-    {
-        if (soldSecurityId is null || replacementSecurityId is null)
-            return true; // caller-scoped: accept the replacement in the security's own relief context.
-        return soldSecurityId.Value == replacementSecurityId.Value;
     }
 
     private static IReadOnlyList<(LedgerAccount account, decimal debit, decimal credit)> BuildLines(

@@ -165,19 +165,18 @@ public sealed class ReconciliationRunService : IReconciliationRunService
                 bankBreakCount++;
             var balancePopulationReason = check.RequiresBalancePopulation
                 ? normalizedInputs.Ledger?.BalanceComparisonUnavailableReason : null;
+            var decision = ReconciliationBreakRules.Project(result, check.CashClassification, balancePopulationReason);
             breaks.Add(new ReconciliationBreakDto(
                 result.CheckId,
                 result.Label,
-                balancePopulationReason is null
-                    ? check.MapCategory(result.Category, result.MissingSource, result.ExpectedSource, result.ActualSource)
-                    : ReconciliationBreakCategory.ClassificationGap,
-                MapStatus(result.Status, result.Category),
-                balancePopulationReason is null ? result.MissingSource : "account-stock-population",
+                MapCategory(decision.Category),
+                MapStatus(decision.Status),
+                decision.MissingSource,
                 result.HasExpectedAmount ? result.ExpectedAmount : null,
                 result.HasActualAmount ? result.ActualAmount : null,
                 result.Variance,
-                MapSeverity(result.Severity),
-                balancePopulationReason ?? result.Reason,
+                MapBreakSeverity(decision.Severity),
+                decision.Reason,
                 result.HasExpectedAsOf ? result.ExpectedAsOf : null,
                 result.HasActualAsOf ? result.ActualAsOf : null,
                 Measures: balancePopulationReason is null ? null :
@@ -292,31 +291,40 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             ? await _repository.GetHistoryForRunAsync(runId, ct).ConfigureAwait(false) : [];
     }
 
-    private static ReconciliationBreakStatus MapStatus(string status, string category = "")
+    private static ReconciliationBreakCategory MapCategory(ReconciliationBreakRules.Category value) => value.Tag switch
     {
-        if (string.Equals(status, "partial_match", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(category, "partial_match", StringComparison.OrdinalIgnoreCase))
-        {
-            return ReconciliationBreakStatus.PartialMatch;
-        }
+        ReconciliationBreakRules.Category.Tags.AmountMismatch => ReconciliationBreakCategory.AmountMismatch,
+        ReconciliationBreakRules.Category.Tags.CashMismatch => ReconciliationBreakCategory.CashMismatch,
+        ReconciliationBreakRules.Category.Tags.ExternalStatementMismatch => ReconciliationBreakCategory.ExternalStatementMismatch,
+        ReconciliationBreakRules.Category.Tags.MissingLedgerCoverage => ReconciliationBreakCategory.MissingLedgerCoverage,
+        ReconciliationBreakRules.Category.Tags.MissingPortfolioCoverage => ReconciliationBreakCategory.MissingPortfolioCoverage,
+        ReconciliationBreakRules.Category.Tags.MissingCashCoverage => ReconciliationBreakCategory.MissingCashCoverage,
+        ReconciliationBreakRules.Category.Tags.MissingBankCoverage => ReconciliationBreakCategory.MissingBankCoverage,
+        ReconciliationBreakRules.Category.Tags.MissingExternalStatementCoverage => ReconciliationBreakCategory.MissingExternalStatementCoverage,
+        ReconciliationBreakRules.Category.Tags.TimingMismatch => ReconciliationBreakCategory.TimingMismatch,
+        ReconciliationBreakRules.Category.Tags.PartialMatch => ReconciliationBreakCategory.PartialMatch,
+        ReconciliationBreakRules.Category.Tags.ClassificationGap => ReconciliationBreakCategory.ClassificationGap,
+        _ => throw new ArgumentOutOfRangeException(nameof(value))
+    };
 
-        return status switch
-        {
-            "matched" => ReconciliationBreakStatus.Matched,
-            "investigating" => ReconciliationBreakStatus.Investigating,
-            "resolved" => ReconciliationBreakStatus.Resolved,
-            _ => ReconciliationBreakStatus.Open
-        };
-    }
-
-    private static ReconciliationBreakSeverity MapSeverity(string severity) => severity switch
+    private static ReconciliationBreakStatus MapStatus(ReconciliationBreakRules.Status value) => value.Tag switch
     {
-        "Critical" => ReconciliationBreakSeverity.Critical,
-        "High" => ReconciliationBreakSeverity.High,
-        "Medium" => ReconciliationBreakSeverity.Medium,
-        "Low" => ReconciliationBreakSeverity.Low,
-        "Info" => ReconciliationBreakSeverity.Info,
-        _ => ReconciliationBreakSeverity.Medium
+        ReconciliationBreakRules.Status.Tags.Open => ReconciliationBreakStatus.Open,
+        ReconciliationBreakRules.Status.Tags.Matched => ReconciliationBreakStatus.Matched,
+        ReconciliationBreakRules.Status.Tags.Investigating => ReconciliationBreakStatus.Investigating,
+        ReconciliationBreakRules.Status.Tags.Resolved => ReconciliationBreakStatus.Resolved,
+        ReconciliationBreakRules.Status.Tags.PartialMatch => ReconciliationBreakStatus.PartialMatch,
+        _ => throw new ArgumentOutOfRangeException(nameof(value))
+    };
+
+    private static ReconciliationBreakSeverity MapBreakSeverity(BreakSeverity value) => value.Tag switch
+    {
+        BreakSeverity.Tags.Critical => ReconciliationBreakSeverity.Critical,
+        BreakSeverity.Tags.High => ReconciliationBreakSeverity.High,
+        BreakSeverity.Tags.Medium => ReconciliationBreakSeverity.Medium,
+        BreakSeverity.Tags.Low => ReconciliationBreakSeverity.Low,
+        BreakSeverity.Tags.Info => ReconciliationBreakSeverity.Info,
+        _ => throw new ArgumentOutOfRangeException(nameof(value))
     };
 
     private static bool IsUnresolvedStatus(ReconciliationBreakStatus status) =>
