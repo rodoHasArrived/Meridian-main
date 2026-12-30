@@ -374,12 +374,16 @@ public sealed partial class SecurityMasterQueryService :
         var participation = ReadObject(pt, "participationTerms");
         var liquidationPreference = ReadObject(pt, "liquidationPreference");
         // Old rows carry only the retired dividendType; it fills the one dimension it names.
-        PreferredDividendDimensions.TryResolve(
+        if (!PreferredDividendDimensions.TryResolve(
             ReadString(pt, "dividendType"),
             ReadString(pt, "dividendCalculation"),
             ReadString(pt, "dividendAccumulation"),
             out var dividend,
-            out _);
+            out _))
+            return null;
+        var cumulative = ReadBool(pt, "isCumulative");
+        if (cumulative.HasValue && dividend.IsCumulative.HasValue && cumulative != dividend.IsCumulative)
+            return null;
 
         return new PreferredEquityTermsDto(
             SecurityId: securityId,
@@ -387,7 +391,7 @@ public sealed partial class SecurityMasterQueryService :
                 ?? ReadString(pt, "classification"),
             DividendRate: ReadDecimal(pt, "dividendRate"),
             DividendType: dividend.LegacyLabel,
-            IsCumulative: ReadBool(pt, "isCumulative") ?? dividend.IsCumulative,
+            IsCumulative: cumulative ?? dividend.IsCumulative,
             RedemptionPrice: ReadDecimal(pt, "redemptionPrice"),
             RedemptionDate: ReadDateOnly(pt, "redemptionDate"),
             CallableDate: ReadDateOnly(pt, "callableDate"),
@@ -398,7 +402,7 @@ public sealed partial class SecurityMasterQueryService :
             Version: projection.Version)
         {
             DividendCalculation = dividend.Calculation,
-            DividendAccumulation = dividend.Accumulation
+            DividendAccumulation = dividend.Accumulation ?? (cumulative is null ? null : cumulative.Value ? "Cumulative" : "NonCumulative")
         };
     }
 

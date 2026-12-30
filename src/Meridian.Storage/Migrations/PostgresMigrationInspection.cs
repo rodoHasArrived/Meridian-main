@@ -27,9 +27,13 @@ public sealed record PostgresMigrationInspection(
     IReadOnlyList<string> ScriptsUnknownToThisVersion,
     string? OrdinalRefusal)
 {
+    public IReadOnlyList<string> MissingChecksums { get; init; } = [];
+    public IReadOnlyList<string> EquivalentLineEndings { get; init; } = [];
+
     /// <summary>True when the ledger records every bundled script, with matching content, and nothing else.</summary>
     public bool IsCurrent =>
         LedgerExists
+        && MissingChecksums.Count == 0
         && PendingScripts.Count == 0
         && ChangedScripts.Count == 0
         && ScriptsUnknownToThisVersion.Count == 0

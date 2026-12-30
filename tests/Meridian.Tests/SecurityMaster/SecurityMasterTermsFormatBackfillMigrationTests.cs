@@ -35,6 +35,79 @@ public sealed class SecurityMasterTermsFormatBackfillMigrationTests
     private static readonly Guid UntaggedReservedTwo = Guid.Parse("68000000-0000-4000-8000-000000000007");
 
     [SecurityMasterDatabaseFact]
+    public async Task ExactDecimalRepair_RollsBackBeforeReceipt_AndRetryReconcilesAnUnobservedCommit()
+    {
+        const string file = "081_exact_term_projections.sql";
+        await using var fixture = await Fixture.CreateAsync(file);
+        var id = Guid.NewGuid();
+        var row = Projection(id,
+            """{"schemaVersion":1,"termsFormat":"flat","depositType":"Term","institutionName":"Bank","isCallable":false,"interestRate":0.0531875}""",
+            1) with
+        { AssetClass = "Deposit" };
+        await new PostgresSecurityMasterStore(fixture.Options).UpsertProjectionAsync(row);
+        var canonical = await fixture.RowsAsync();
+        var receipts = await fixture.ReceiptsAsync();
+        Task<string> Rate() => fixture.ScalarAsync(
+            $"select interest_rate::text from {fixture.Schema}.deposit_projection where security_id = '{id}'");
+        (await Rate()).Should().Be("0.053188");
+
+        // Fail after the repair, before the runner can persist the matching ledger entry.
+        await fixture.WriteMigrationAsync(fixture.MigrationSql + "\nselect 1 / 0;");
+        var interrupted = () => fixture.Runner().EnsureMigratedAsync();
+        await interrupted.Should().ThrowAsync<Exception>().Where(e => e.ToString().Contains("division by zero"));
+        (await Rate()).Should().Be("0.053188");
+        (await fixture.RowsAsync()).Should().Be(canonical);
+        (await fixture.ReceiptsAsync()).Should().Be(receipts);
+
+        await fixture.WriteMigrationAsync(fixture.MigrationSql);
+        await fixture.Runner().EnsureMigratedAsync();
+        var committed = await fixture.ReceiptsAsync();
+        committed.Should().Contain(file);
+        // A caller that missed the acknowledgment starts a new runner without a local checkpoint.
+        await fixture.Runner().EnsureMigratedAsync();
+        (await fixture.ReceiptsAsync()).Should().Be(committed);
+        (await Rate()).Should().Be("0.0531875");
+        (await fixture.RowsAsync()).Should().Be(canonical);
+    }
+
+    [SecurityMasterDatabaseTheory]
+    [InlineData(31)]
+    [InlineData(0)]
+    public async Task MillionAndOneSecurities_ProductionRunnerRequiresOperatorTimeoutBeforeStamping(int seconds)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await connection.OpenAsync();
+        // Only the first row needs stamping. The gate counts every security, including tagged rows.
+        await using var seed = new NpgsqlCommand($$"""
+            insert into {{fixture.Schema}}.securities (security_id, asset_class, status, display_name, currency,
+                primary_identifier_kind, primary_identifier_value, normalized_primary_identifier_value,
+                common_terms, asset_specific_terms, provenance, version, schema_version, terms_format, effective_from)
+            select gen_random_uuid(), 'Equity', 'Active', 'Synthetic', 'USD', 'Ticker', 'T' || n, 'T' || n,
+                '{}', case when n = 1 then '{}'::jsonb else '{"termsFormat":"flat"}'::jsonb end,
+                '{}', 1, 1, 'flat', '2026-01-01T00:00:00Z'
+            from generate_series(1, 1000001) n
+            """, connection) { CommandTimeout = 300 };
+        (await seed.ExecuteNonQueryAsync()).Should().Be(1_000_001);
+        SecurityMasterMigrationRunner Runner(int timeout) => new(new SecurityMasterOptions
+        {
+            Schema = fixture.Schema,
+            ConnectionString = new NpgsqlConnectionStringBuilder(fixture.ConnectionString) { CommandTimeout = timeout }.ConnectionString,
+            TermsFormatBackfillLegacyWritersRetired = true
+        });
+        var before = await fixture.ReceiptsAsync();
+        var upgrade = () => Runner(30).EnsureMigratedAsync();
+        await upgrade.Should().ThrowAsync<InvalidOperationException>().WithMessage("*068*Raise Command Timeout*");
+        (await fixture.ReceiptsAsync()).Should().Be(before);
+        (await fixture.UntaggedCountAsync()).Should().Be(1);
+        await Runner(seconds).EnsureMigratedAsync();
+        (await fixture.UntaggedCountAsync()).Should().Be(0);
+        var committed = await fixture.ReceiptsAsync();
+        await Runner(30).EnsureMigratedAsync();
+        (await fixture.ReceiptsAsync()).Should().Be(committed);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task PopulatedUpgrade_DeclaresTheColumnFamily_AndOnlyThat_AcrossFailureRetryAndRestart()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -471,7 +544,7 @@ public sealed class SecurityMasterTermsFormatBackfillMigrationTests
             []);
     }
 
-    private sealed class Fixture(PostgresTestServer server, string scripts, string schema, string migrationSql) : IAsyncDisposable
+    private sealed class Fixture(PostgresTestServer server, string scripts, string schema, string migrationSql, string migrationFile) : IAsyncDisposable
     {
         public string Schema { get; } = schema;
         public string MigrationSql { get; } = migrationSql;
@@ -484,8 +557,8 @@ public sealed class SecurityMasterTermsFormatBackfillMigrationTests
             PreloadProjectionCache = false
         };
 
-        /// <summary>A schema migrated through the last migration before 068.</summary>
-        public static async Task<Fixture> CreateAsync()
+        /// <summary>A schema migrated through the last migration before the selected script.</summary>
+        public static async Task<Fixture> CreateAsync(string migrationFile = BackfillMigration)
         {
             var server = await PostgresTestServer.CreateAsync("MERIDIAN_SECURITY_MASTER_CONNECTION_STRING");
             var scripts = Path.Combine(Path.GetTempPath(), $"meridian-terms-format-backfill-{Guid.NewGuid():N}");
@@ -493,15 +566,15 @@ public sealed class SecurityMasterTermsFormatBackfillMigrationTests
             {
                 Directory.CreateDirectory(scripts);
                 var source = Path.Combine(AppContext.BaseDirectory, "SecurityMaster", "Migrations");
-                File.Exists(Path.Combine(source, BackfillMigration)).Should().BeTrue();
+                File.Exists(Path.Combine(source, migrationFile)).Should().BeTrue();
                 foreach (var file in Directory.GetFiles(source, "*.sql"))
                 {
-                    if (StringComparer.Ordinal.Compare(Path.GetFileName(file), BackfillMigration) < 0)
+                    if (StringComparer.Ordinal.Compare(Path.GetFileName(file), migrationFile) < 0)
                         File.Copy(file, Path.Combine(scripts, Path.GetFileName(file)));
                 }
 
                 var fixture = new Fixture(server, scripts, server.CreateSchemaName("terms_format_backfill"),
-                    await File.ReadAllTextAsync(Path.Combine(source, BackfillMigration)));
+                    await File.ReadAllTextAsync(Path.Combine(source, migrationFile)), migrationFile);
                 await fixture.Runner().EnsureMigratedAsync();
                 return fixture;
             }
@@ -549,7 +622,7 @@ public sealed class SecurityMasterTermsFormatBackfillMigrationTests
                 $"update {Schema}.securities set asset_specific_terms = asset_specific_terms - 'termsFormat' where security_id = '{untagged.SecurityId}'");
         }
 
-        public Task WriteMigrationAsync(string sql) => File.WriteAllTextAsync(Path.Combine(scripts, BackfillMigration), sql);
+        public Task WriteMigrationAsync(string sql) => File.WriteAllTextAsync(Path.Combine(scripts, migrationFile), sql);
 
         /// <summary>
         /// Adds every migration after 068 and migrates: the current event store writes the change

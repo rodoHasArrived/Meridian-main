@@ -1,3 +1,4 @@
+import { PaymentTiming } from "./alm-payment";
 import { RetainedFunding } from "./retained-funding";
 import { stressLevers } from "@/lib/alm-funding-stress";
 import { StressEvidence } from "./funding-stress-evidence";
@@ -329,6 +330,9 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
           ] : [])
         ]}
       />
+        {result.scope.accountId.toLowerCase() === accountId.trim().toLowerCase() &&
+          result.scope.bookId.toLowerCase() === bookId.trim().toLowerCase() &&
+          <PaymentTiming key={`payment-${result.runId}`} run={result} currency={ladder.currency} />}
         <RetainedFunding row={ladder} scenario="Base" />
         <FundingBreachEvidence key={result.runId} result={result} ladder={ladder} />
         {ladder.reinvestment ? <p className="text-xs text-muted-foreground">{reinvestmentSummary(ladder)}</p> : null}{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}

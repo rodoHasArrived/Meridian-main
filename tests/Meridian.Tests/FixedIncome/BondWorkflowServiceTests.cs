@@ -510,12 +510,12 @@ public sealed partial class BondWorkflowServiceTests
     private static BondCalculationContext Context() => new(AsOf, new DateOnly(2026, 1, 1), AsOf);
     private static BondWorkflowService Service(SecurityDetailDto bond, ISecurityCurveStore? curves = null,
         IBondWorkflowQuoteSource? quotes = null, ISecurityMasterPricingService? pricing = null,
-        IBondWorkflowObservationSource? observations = null)
+        IBondWorkflowObservationSource? observations = null, IBusinessDayCalendar? calendar = null)
     {
         var query = Substitute.For<ISecurityMasterQueryService>();
         query.GetByIdAsync(Id, Arg.Any<CancellationToken>()).Returns(bond);
         query.GetRecordedByIdAsOfAsync(Id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(bond);
-        return new(query, new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), curves,
+        return new(query, new StaticBusinessDayCalendarSource([calendar ?? BusinessDayCalendars.WeekendsOnly]), curves,
             observations: observations, quotes: quotes, pricing: pricing);
     }
 
