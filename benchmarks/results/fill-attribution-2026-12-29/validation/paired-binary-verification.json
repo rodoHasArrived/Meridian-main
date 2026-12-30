@@ -1,0 +1,9 @@
+{
+  "baselineDllCountVerified": 128,
+  "differingCandidateDlls": [
+    "Meridian.Strategies.dll",
+    "Meridian.FillAttribution.Probe.dll"
+  ],
+  "candidateSourceSha256": "78e20ff3bfd9675124a31bebc6d5f77cdd9d96f878f672f84d90646250cd177a",
+  "baselineProductionCommit": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0"
+}

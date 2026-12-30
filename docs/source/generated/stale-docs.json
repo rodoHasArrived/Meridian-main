@@ -11,7 +11,7 @@
     "version": "1.0.0"
   },
   "source_hash_manifest": "docs/source/generated/source-hashes",
-  "stale_count": 34,
+  "stale_count": 44,
   "stale_modules": [
     {
       "module_id": "SRC-APP",
@@ -70,9 +70,63 @@
       ]
     },
     {
+      "module_id": "SRC-CONTRACTS-WORKFLOWS",
+      "path": "src/Meridian.Contracts.Workflows",
+      "readme": "src/Meridian.Contracts.Workflows/README.md",
+      "reasons": [
+        "missing_hash_entry"
+      ],
+      "recommended_actions": [
+        "review the module baseline and refresh hashes after docs are current",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
       "module_id": "SRC-CORE",
       "path": "src/Meridian.Core",
       "readme": "src/Meridian.Core/README.md",
+      "reasons": [
+        "source_hash_drift",
+        "readme_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-DESIGN-AUDIT",
+      "path": "src/Meridian.Audit",
+      "readme": "src/Meridian.Audit/README.md",
+      "reasons": [
+        "source_hash_drift",
+        "readme_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-DESIGN-DATA-INTEGRATION",
+      "path": "src/Meridian.DataIntegration",
+      "readme": "src/Meridian.DataIntegration/README.md",
+      "reasons": [
+        "source_hash_drift",
+        "readme_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-DESIGN-DOCUMENTS",
+      "path": "src/Meridian.Documents",
+      "readme": "src/Meridian.Documents/README.md",
       "reasons": [
         "source_hash_drift"
       ],
@@ -82,9 +136,9 @@
       ]
     },
     {
-      "module_id": "SRC-DESIGN-DATA-INTEGRATION",
-      "path": "src/Meridian.DataIntegration",
-      "readme": "src/Meridian.DataIntegration/README.md",
+      "module_id": "SRC-DESIGN-ENTITIES",
+      "path": "src/Meridian.Entities",
+      "readme": "src/Meridian.Entities/README.md",
       "reasons": [
         "source_hash_drift"
       ],
@@ -164,14 +218,42 @@
       ]
     },
     {
-      "module_id": "SRC-DESIGN-REPORTING",
-      "path": "src/Meridian.Reporting",
-      "readme": "src/Meridian.Reporting/README.md",
+      "module_id": "SRC-DESIGN-REFERENCE-DATA",
+      "path": "src/Meridian.ReferenceData",
+      "readme": "src/Meridian.ReferenceData/README.md",
       "reasons": [
         "source_hash_drift"
       ],
       "recommended_actions": [
         "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-DESIGN-REPORTING",
+      "path": "src/Meridian.Reporting",
+      "readme": "src/Meridian.Reporting/README.md",
+      "reasons": [
+        "source_hash_drift",
+        "readme_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-DESIGN-WORKFLOW",
+      "path": "src/Meridian.Workflow",
+      "readme": "src/Meridian.Workflow/README.md",
+      "reasons": [
+        "source_hash_drift",
+        "readme_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
         "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
       ]
     },
@@ -234,9 +316,11 @@
       "path": "src/Meridian.FSharp.DirectLending.Aggregates",
       "readme": "src/Meridian.FSharp.DirectLending.Aggregates/README.md",
       "reasons": [
+        "source_hash_drift",
         "readme_hash_drift"
       ],
       "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
         "review README changes and rerender generated blocks if needed",
         "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
       ]
@@ -252,6 +336,18 @@
       "recommended_actions": [
         "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
         "review README changes and rerender generated blocks if needed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-FSHARP-PRICING",
+      "path": "src/Meridian.FSharp.Pricing",
+      "readme": "src/Meridian.FSharp.Pricing/README.md",
+      "reasons": [
+        "missing_hash_entry"
+      ],
+      "recommended_actions": [
+        "review the module baseline and refresh hashes after docs are current",
         "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
       ]
     },
@@ -274,10 +370,12 @@
       "path": "src/Meridian",
       "readme": "src/Meridian/README.md",
       "reasons": [
-        "source_hash_drift"
+        "source_hash_drift",
+        "readme_hash_drift"
       ],
       "recommended_actions": [
         "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
         "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
       ]
     },
@@ -286,10 +384,12 @@
       "path": "src/Meridian.Infrastructure",
       "readme": "src/Meridian.Infrastructure/README.md",
       "reasons": [
-        "source_hash_drift"
+        "source_hash_drift",
+        "readme_hash_drift"
       ],
       "recommended_actions": [
         "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
         "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
       ]
     },
@@ -297,6 +397,20 @@
       "module_id": "SRC-LEDGER",
       "path": "src/Meridian.Ledger",
       "readme": "src/Meridian.Ledger/README.md",
+      "reasons": [
+        "source_hash_drift",
+        "readme_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-LIFECYCLE-SUPERVISOR",
+      "path": "src/Meridian.LifecycleSupervisor",
+      "readme": "src/Meridian.LifecycleSupervisor/README.md",
       "reasons": [
         "source_hash_drift",
         "readme_hash_drift"
@@ -368,10 +482,12 @@
       "path": "src/Meridian.Reporting.ReadModels",
       "readme": "src/Meridian.Reporting.ReadModels/README.md",
       "reasons": [
-        "source_hash_drift"
+        "source_hash_drift",
+        "readme_hash_drift"
       ],
       "recommended_actions": [
         "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
         "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
       ]
     },
@@ -393,6 +509,34 @@
       "module_id": "SRC-STORAGE",
       "path": "src/Meridian.Storage",
       "readme": "src/Meridian.Storage/README.md",
+      "reasons": [
+        "source_hash_drift",
+        "readme_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-STORAGE-ACCOUNTING",
+      "path": "src/Meridian.Storage.Accounting",
+      "readme": "src/Meridian.Storage.Accounting/README.md",
+      "reasons": [
+        "source_hash_drift",
+        "readme_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-STRATEGIES",
+      "path": "src/Meridian.Strategies",
+      "readme": "src/Meridian.Strategies/README.md",
       "reasons": [
         "source_hash_drift",
         "readme_hash_drift"

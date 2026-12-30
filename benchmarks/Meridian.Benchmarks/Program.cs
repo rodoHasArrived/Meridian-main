@@ -8,6 +8,10 @@ const string VelocityJob = "velocity";
 #if !PIPELINE_BUDGET_ONLY
 if (args.Contains("--reconciliation-security"))
     return await ReconciliationSecurityPopulationProbe.RunAsync(args);
+
+if (args.Contains("--fill-attribution"))
+    return StrategyFillAttributionWorkload.Run(args);
+
 if (args.Contains("--holdings-example"))
     return HoldingsDistributionProbe.Example();
 

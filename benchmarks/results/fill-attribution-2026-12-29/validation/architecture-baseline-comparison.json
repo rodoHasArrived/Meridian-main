@@ -1,0 +1,158 @@
+{
+  "referenceCommit": "9b13a1c6d7d45b96d8508b7ada872642e0d01472",
+  "summary": {
+    "critical": 4,
+    "warning": 121,
+    "total_findings": 125,
+    "files_scanned": 779
+  },
+  "allFindingFilesUnchangedFromBaseline": true,
+  "changedProductionFileHasFindings": false,
+  "files": {
+    "src/Meridian.Strategies/Live/StrategyRunObservationSignal.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 1
+    },
+    "src/Meridian.Strategies/Live/LiveTradingEngine.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 1
+    },
+    "src/Meridian.Strategies/Live/LiveStrategyRunSession.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 1
+    },
+    "src/Meridian.Strategies/Live/LiveStrategyRunSession.Observations.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 1
+    },
+    "src/Meridian.Strategies/Storage/StrategyRunStore.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 11,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Storage/ScopedStrategyDesignStore.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Storage/JsonlStrategyRunLedgerArchive.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 6,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Storage/JsonlStrategyDesignRepository.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Storage/JsonlPromotionRecordStore.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/StrategyEngineValidationService.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/StrategyDesignService.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/ReconciliationRunSnapshotCodec.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/ReconciliationGovernanceService.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 2,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/ReconciliationCaseWorkflowService.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/PostgresReconciliationBreakQueueStateStore.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 7,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/PortfolioWatchConditionStore.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 2,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/FileReconciliationBreakQueueStateStore.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 2,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/FileReconciliationBreakQueueRepository.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 18,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/FileReconciliationBreakQueueRepository.ReceiptReversals.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 2,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/FileReconciliationBreakQueueRepository.Persistence.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 7,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/FileReconciliationBreakQueueRepository.Lineage.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 26,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/FileReconciliationBreakQueueRepository.CloseScope.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 7,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/FileReconciliationBreakQueueRepository.Casework.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 11,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/FileReconciliationBreakQueueRepository.Audit.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 4,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/CostAndFillPresetStore.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 2,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Services/AnalyticalClassificationStore.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 2,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Models/RetainedWalkForwardReport.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Live/LiveStrategyExecutionContext.Decisions.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 1,
+      "critical": 0
+    },
+    "src/Meridian.Strategies/Live/Designer/DesignerStrategyVersion.cs": {
+      "sameBytesAsBaseline": true,
+      "findings": 3,
+      "critical": 0
+    }
+  }
+}

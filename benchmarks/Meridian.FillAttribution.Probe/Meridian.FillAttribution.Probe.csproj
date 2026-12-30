@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Meridian.Strategies/Meridian.Strategies.csproj" />
+    <PackageReference Include="BenchmarkDotNet" />
+    <!-- Exercise the same production workload as the full suite without its unrelated host graph. -->
+    <Compile Include="../Meridian.Benchmarks/StrategyFillAttributionWorkload.cs" Link="StrategyFillAttributionWorkload.cs" />
+    <Compile Include="../Meridian.Benchmarks/StrategyFillAttributionBenchmarks.cs" Link="StrategyFillAttributionBenchmarks.cs" />
+    <Compile Include="../Meridian.Benchmarks/ResourceProbe.cs" Link="ResourceProbe.cs" />
+    <AssemblyMetadata Include="BuildSdkVersion" Value="$(NETCoreSdkVersion)" />
+    <AssemblyMetadata Include="BuildConfiguration" Value="$(Configuration)" />
+  </ItemGroup>
+</Project>

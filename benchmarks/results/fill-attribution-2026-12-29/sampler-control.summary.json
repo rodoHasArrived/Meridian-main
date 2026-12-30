@@ -1,0 +1,53 @@
+{
+  "completedProcesses": 4,
+  "runs": [
+    {
+      "revision": "baseline",
+      "label": "no-sampler-1-baseline",
+      "medianMs": 6440.2739,
+      "medianAbsoluteDeviationMs": 179.7460000000001,
+      "medianThreadAllocatedBytes": 30048320,
+      "meanProcessCpuMs": 6694.811090909091
+    },
+    {
+      "revision": "candidate",
+      "label": "no-sampler-2-candidate",
+      "medianMs": 144.7222,
+      "medianAbsoluteDeviationMs": 30.84559999999999,
+      "medianThreadAllocatedBytes": 30544624,
+      "meanProcessCpuMs": 193.79763636363634
+    },
+    {
+      "revision": "candidate",
+      "label": "no-sampler-3-candidate",
+      "medianMs": 102.1667,
+      "medianAbsoluteDeviationMs": 4.044600000000003,
+      "medianThreadAllocatedBytes": 30544640,
+      "meanProcessCpuMs": 151.26836363636363
+    },
+    {
+      "revision": "baseline",
+      "label": "no-sampler-4-baseline",
+      "medianMs": 9428.4282,
+      "medianAbsoluteDeviationMs": 1203.8778000000002,
+      "medianThreadAllocatedBytes": 30039424,
+      "meanProcessCpuMs": 8612.460181818182
+    }
+  ],
+  "pairs": [
+    {
+      "baselineMs": 6440.2739,
+      "candidateMs": 144.7222,
+      "ratio": 44.50093973143029,
+      "reductionPercent": 97.75285644295346
+    },
+    {
+      "baselineMs": 9428.4282,
+      "candidateMs": 102.1667,
+      "ratio": 92.28474835734148,
+      "reductionPercent": 98.91639732696909
+    }
+  ],
+  "allResultsEqualPrimary": true,
+  "scope": "Sensitivity control only; 11 samples per process; no p95 claim."
+}

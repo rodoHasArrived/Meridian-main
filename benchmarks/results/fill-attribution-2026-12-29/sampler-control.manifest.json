@@ -1,0 +1,30 @@
+{
+  "schema": "meridian.fill-attribution-sampler-control.v1",
+  "order": [
+    "baseline",
+    "candidate",
+    "candidate",
+    "baseline"
+  ],
+  "warmups": 5,
+  "repetitionsPerProcess": 11,
+  "resourceSamplingEnabled": false,
+  "runtimeConfigSha256": "8e0877e2855623b58d5ef38cadb99f194c1da0d9f37446c66f40372977a59eaa",
+  "environment": {
+    "DOTNET_PROCESSOR_COUNT": "4",
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8"
+  },
+  "binaries": {
+    "baseline": {
+      "probeSha256": "aaec3373859004ef3ef334d67ae28a0f4290da2df56ba8e23b9c4c10aa579896",
+      "strategiesSha256": "a643b4cbdb5568372123f5167754e447fc2b31e506d396360beeaaaa01e419fa"
+    },
+    "candidate": {
+      "probeSha256": "aaec3373859004ef3ef334d67ae28a0f4290da2df56ba8e23b9c4c10aa579896",
+      "strategiesSha256": "89b1b7c149945287b3d4b04c89490369465a43085f632725ca55d23002a4f607"
+    }
+  },
+  "primaryResultSha256": "82cc2fcebb34bfe71ac8de4eea7239b9d6dedf4863ca6b5adf5dc73cb88f0b77",
+  "matchesPrimaryProductionAndRuntimeHashes": true
+}

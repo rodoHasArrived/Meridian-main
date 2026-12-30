@@ -1,0 +1,845 @@
+{
+  "results": [
+    {
+      "symbols": 1,
+      "case": "mixed",
+      "completeResultSha256": "5fee6ab5963ae073fde50ae2ed5ccd44996c95ea7433100d2dd2f5729bab42a9",
+      "baseline": {
+        "processMediansMs": [
+          0.1502,
+          0.2954,
+          0.2474
+        ],
+        "medianOfMediansMs": 0.2474,
+        "processP95Ms": [
+          0.2617,
+          0.5493,
+          0.3198
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          0.009099999999999997,
+          0.029600000000000015,
+          0.01880000000000001
+        ],
+        "medianThreadAllocatedBytes": 47576,
+        "meanProcessCpuMsPerCall": 0.4607311827956989,
+        "gcCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "gcPauseMs": 0,
+        "processLifetimePeakWorkingSetBytes": [
+          48750592,
+          48713728,
+          48771072
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 1892328,
+            "peakWorkingSetBytes": 48656384,
+            "allocatedBytes": 1538768,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 1892328,
+            "peakWorkingSetBytes": 48615424,
+            "allocatedBytes": 1538848,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 1892328,
+            "peakWorkingSetBytes": 48676864,
+            "allocatedBytes": 1538856,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          }
+        ]
+      },
+      "candidate": {
+        "processMediansMs": [
+          0.2375,
+          0.1545,
+          0.2376
+        ],
+        "medianOfMediansMs": 0.2375,
+        "processP95Ms": [
+          0.4982,
+          0.4314,
+          0.2965
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          0.041200000000000014,
+          0.01730000000000001,
+          0.023300000000000015
+        ],
+        "medianThreadAllocatedBytes": 46808,
+        "meanProcessCpuMsPerCall": 0.42211827956989245,
+        "gcCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "gcPauseMs": 0,
+        "processLifetimePeakWorkingSetBytes": [
+          48541696,
+          48504832,
+          48332800
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 1872184,
+            "peakWorkingSetBytes": 48439296,
+            "allocatedBytes": 1521240,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 1870120,
+            "peakWorkingSetBytes": 48402432,
+            "allocatedBytes": 1521240,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 1863912,
+            "peakWorkingSetBytes": 48226304,
+            "allocatedBytes": 1515072,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          }
+        ]
+      },
+      "absoluteReductionMs": 0.00990000000000002,
+      "medianReductionPercent": 4.001616814874705,
+      "allocationIncreasePercent": -1.6142592903985231
+    },
+    {
+      "symbols": 10,
+      "case": "mixed",
+      "completeResultSha256": "a94480d5747582675702f73c6d89889d6c5e49d3f97757954e6fc84cf0d30fa6",
+      "baseline": {
+        "processMediansMs": [
+          2.3152,
+          3.1787,
+          2.1829
+        ],
+        "medianOfMediansMs": 2.3152,
+        "processP95Ms": [
+          2.6065,
+          3.5308,
+          2.4347
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          0.08210000000000006,
+          0.21450000000000014,
+          0.02079999999999993
+        ],
+        "medianThreadAllocatedBytes": 402768,
+        "meanProcessCpuMsPerCall": 3.117752688172043,
+        "gcCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "gcPauseMs": 0,
+        "processLifetimePeakWorkingSetBytes": [
+          62029824,
+          61956096,
+          61865984
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 15007968,
+            "peakWorkingSetBytes": 61992960,
+            "allocatedBytes": 12637152,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 15039416,
+            "peakWorkingSetBytes": 61956096,
+            "allocatedBytes": 12663552,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 15001576,
+            "peakWorkingSetBytes": 61837312,
+            "allocatedBytes": 12637264,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          }
+        ]
+      },
+      "candidate": {
+        "processMediansMs": [
+          1.6041,
+          1.8015,
+          1.7554
+        ],
+        "medianOfMediansMs": 1.7554,
+        "processP95Ms": [
+          1.8984,
+          4.6139,
+          2.8304
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          0.0653999999999999,
+          0.16600000000000015,
+          0.14739999999999998
+        ],
+        "medianThreadAllocatedBytes": 399888,
+        "meanProcessCpuMsPerCall": 2.6254301075268818,
+        "gcCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "gcPauseMs": 0,
+        "processLifetimePeakWorkingSetBytes": [
+          61296640,
+          61501440,
+          61366272
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 14878848,
+            "peakWorkingSetBytes": 61263872,
+            "allocatedBytes": 12515408,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 14896920,
+            "peakWorkingSetBytes": 61468672,
+            "allocatedBytes": 12531744,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 14880456,
+            "peakWorkingSetBytes": 61325312,
+            "allocatedBytes": 12515504,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          }
+        ]
+      },
+      "absoluteReductionMs": 0.5597999999999999,
+      "medianReductionPercent": 24.179336558396678,
+      "allocationIncreasePercent": -0.7150518412584961
+    },
+    {
+      "symbols": 100,
+      "case": "mixed",
+      "completeResultSha256": "9d8e3e3ff95a4be82ffe0987baadf22b1cea94f721cae092aa8730a9e6d63fc2",
+      "baseline": {
+        "processMediansMs": [
+          56.3042,
+          33.5289,
+          58.3927
+        ],
+        "medianOfMediansMs": 56.3042,
+        "processP95Ms": [
+          115.5123,
+          46.4751,
+          75.5857
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          10.346299999999992,
+          3.3858999999999995,
+          5.837399999999995
+        ],
+        "medianThreadAllocatedBytes": 3642592,
+        "meanProcessCpuMsPerCall": 65.0250752688172,
+        "gcCollections": {
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 0
+        },
+        "gcPauseMs": 8.943999999999999,
+        "processLifetimePeakWorkingSetBytes": [
+          173600768,
+          148537344,
+          178253824
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 119188632,
+            "peakWorkingSetBytes": 173572096,
+            "allocatedBytes": 114383992,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 90695040,
+            "peakWorkingSetBytes": 147476480,
+            "allocatedBytes": 91307600,
+            "collections": [
+              2,
+              1,
+              0
+            ],
+            "pauseMs": 8.944
+          },
+          {
+            "peakManagedBytes": 123521208,
+            "peakWorkingSetBytes": 178225152,
+            "allocatedBytes": 118691688,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          }
+        ]
+      },
+      "candidate": {
+        "processMediansMs": [
+          20.2043,
+          27.1581,
+          21.755
+        ],
+        "medianOfMediansMs": 21.755,
+        "processP95Ms": [
+          31.1328,
+          34.2567,
+          33.4599
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          5.209999999999999,
+          4.947300000000002,
+          6.608799999999999
+        ],
+        "medianThreadAllocatedBytes": 3110328,
+        "meanProcessCpuMsPerCall": 28.61294623655914,
+        "gcCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "gcPauseMs": 0,
+        "processLifetimePeakWorkingSetBytes": [
+          171753472,
+          163622912,
+          165969920
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 118252920,
+            "peakWorkingSetBytes": 171716608,
+            "allocatedBytes": 113535168,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 109493536,
+            "peakWorkingSetBytes": 163590144,
+            "allocatedBytes": 104805592,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 112065064,
+            "peakWorkingSetBytes": 165904384,
+            "allocatedBytes": 107364080,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          }
+        ]
+      },
+      "absoluteReductionMs": 34.5492,
+      "medianReductionPercent": 61.36167461752409,
+      "allocationIncreasePercent": -14.612232168741379
+    },
+    {
+      "symbols": 1000,
+      "case": "mixed",
+      "completeResultSha256": "82cc2fcebb34bfe71ac8de4eea7239b9d6dedf4863ca6b5adf5dc73cb88f0b77",
+      "baseline": {
+        "processMediansMs": [
+          5345.4292,
+          6776.8549,
+          6000.2926
+        ],
+        "medianOfMediansMs": 6000.2926,
+        "processP95Ms": [
+          8580.8132,
+          8562.1346,
+          8871.7234
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          636.2641999999996,
+          1036.8977000000004,
+          1039.6037999999999
+        ],
+        "medianThreadAllocatedBytes": 30560696,
+        "meanProcessCpuMsPerCall": 6511.518924731183,
+        "gcCollections": {
+          "gen0": 88,
+          "gen1": 86,
+          "gen2": 64
+        },
+        "gcPauseMs": 1342.415,
+        "processLifetimePeakWorkingSetBytes": [
+          247545856,
+          255893504,
+          261214208
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 148949512,
+            "peakWorkingSetBytes": 248107008,
+            "allocatedBytes": 1275897432,
+            "collections": [
+              30,
+              30,
+              22
+            ],
+            "pauseMs": 349.186
+          },
+          {
+            "peakManagedBytes": 149458136,
+            "peakWorkingSetBytes": 254918656,
+            "allocatedBytes": 1338810544,
+            "collections": [
+              29,
+              28,
+              21
+            ],
+            "pauseMs": 470.763
+          },
+          {
+            "peakManagedBytes": 153679312,
+            "peakWorkingSetBytes": 260993024,
+            "allocatedBytes": 1312547120,
+            "collections": [
+              29,
+              28,
+              21
+            ],
+            "pauseMs": 522.466
+          }
+        ]
+      },
+      "candidate": {
+        "processMediansMs": [
+          137.7395,
+          113.6633,
+          105.3591
+        ],
+        "medianOfMediansMs": 113.6633,
+        "processP95Ms": [
+          180.5489,
+          206.2792,
+          144.3484
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          27.0719,
+          10.82419999999999,
+          11.429999999999993
+        ],
+        "medianThreadAllocatedBytes": 30020168,
+        "meanProcessCpuMsPerCall": 191.26311827956988,
+        "gcCollections": {
+          "gen0": 83,
+          "gen1": 81,
+          "gen2": 68
+        },
+        "gcPauseMs": 520.79,
+        "processLifetimePeakWorkingSetBytes": [
+          236720128,
+          241573888,
+          233590784
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 145360032,
+            "peakWorkingSetBytes": 236736512,
+            "allocatedBytes": 938742216,
+            "collections": [
+              27,
+              27,
+              22
+            ],
+            "pauseMs": 227.297
+          },
+          {
+            "peakManagedBytes": 135438600,
+            "peakWorkingSetBytes": 241639424,
+            "allocatedBytes": 944125248,
+            "collections": [
+              28,
+              27,
+              23
+            ],
+            "pauseMs": 185.558
+          },
+          {
+            "peakManagedBytes": 132906840,
+            "peakWorkingSetBytes": 233730048,
+            "allocatedBytes": 948324400,
+            "collections": [
+              28,
+              27,
+              23
+            ],
+            "pauseMs": 107.935
+          }
+        ]
+      },
+      "absoluteReductionMs": 5886.6293,
+      "medianReductionPercent": 98.10570404516606,
+      "allocationIncreasePercent": -1.7687031735141079
+    },
+    {
+      "symbols": 1,
+      "case": "identical",
+      "completeResultSha256": "ffaf17d3c07ec1cbc31f7c86d22de8b96e86a85d2714b70de000898b578d44dc",
+      "baseline": {
+        "processMediansMs": [
+          0.1528,
+          0.1443,
+          0.1475
+        ],
+        "medianOfMediansMs": 0.1475,
+        "processP95Ms": [
+          0.3185,
+          0.2375,
+          0.2069
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          0.011899999999999994,
+          0.008600000000000024,
+          0.007800000000000001
+        ],
+        "medianThreadAllocatedBytes": 46504,
+        "meanProcessCpuMsPerCall": 0.2911290322580645,
+        "gcCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "gcPauseMs": 0,
+        "processLifetimePeakWorkingSetBytes": [
+          48467968,
+          48504832,
+          48676864
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 1851384,
+            "peakWorkingSetBytes": 48365568,
+            "allocatedBytes": 1505680,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 1851328,
+            "peakWorkingSetBytes": 48410624,
+            "allocatedBytes": 1505680,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 1852976,
+            "peakWorkingSetBytes": 48574464,
+            "allocatedBytes": 1511872,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          }
+        ]
+      },
+      "candidate": {
+        "processMediansMs": [
+          0.1648,
+          0.1417,
+          0.1468
+        ],
+        "medianOfMediansMs": 0.1468,
+        "processP95Ms": [
+          0.2236,
+          0.2093,
+          0.2307
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          0.0199,
+          0.0050000000000000044,
+          0.009800000000000003
+        ],
+        "medianThreadAllocatedBytes": 45736,
+        "meanProcessCpuMsPerCall": 0.277247311827957,
+        "gcCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "gcPauseMs": 0,
+        "processLifetimePeakWorkingSetBytes": [
+          48234496,
+          48443392,
+          48369664
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 1830944,
+            "peakWorkingSetBytes": 48136192,
+            "allocatedBytes": 1481872,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 1837472,
+            "peakWorkingSetBytes": 48345088,
+            "allocatedBytes": 1488064,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          },
+          {
+            "peakManagedBytes": 1837472,
+            "peakWorkingSetBytes": 48271360,
+            "allocatedBytes": 1488064,
+            "collections": [
+              0,
+              0,
+              0
+            ],
+            "pauseMs": 0
+          }
+        ]
+      },
+      "absoluteReductionMs": 0.0006999999999999784,
+      "medianReductionPercent": 0.4745762711864261,
+      "allocationIncreasePercent": -1.6514708412179613
+    },
+    {
+      "symbols": 1000,
+      "case": "identical",
+      "completeResultSha256": "e855a9eb23e4e0a20cb2010da4d1354fc8d23ca9440a4d00f0bca5aad3a44421",
+      "baseline": {
+        "processMediansMs": [
+          5008.7369,
+          5968.3467,
+          6183.9011
+        ],
+        "medianOfMediansMs": 5968.3467,
+        "processP95Ms": [
+          6369.6696,
+          7809.6404,
+          10287.8992
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          614.1477999999997,
+          520.9520000000002,
+          1453.6459999999997
+        ],
+        "medianThreadAllocatedBytes": 29950960,
+        "meanProcessCpuMsPerCall": 6271.952451612903,
+        "gcCollections": {
+          "gen0": 88,
+          "gen1": 84,
+          "gen2": 64
+        },
+        "gcPauseMs": 996.428,
+        "processLifetimePeakWorkingSetBytes": [
+          264278016,
+          271990784,
+          245817344
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 149386096,
+            "peakWorkingSetBytes": 264101888,
+            "allocatedBytes": 1241085944,
+            "collections": [
+              28,
+              27,
+              21
+            ],
+            "pauseMs": 299.704
+          },
+          {
+            "peakManagedBytes": 151423064,
+            "peakWorkingSetBytes": 272777216,
+            "allocatedBytes": 1285466656,
+            "collections": [
+              30,
+              28,
+              22
+            ],
+            "pauseMs": 325.676
+          },
+          {
+            "peakManagedBytes": 156082592,
+            "peakWorkingSetBytes": 246312960,
+            "allocatedBytes": 1346462840,
+            "collections": [
+              30,
+              29,
+              21
+            ],
+            "pauseMs": 371.048
+          }
+        ]
+      },
+      "candidate": {
+        "processMediansMs": [
+          116.7972,
+          99.4508,
+          107.2586
+        ],
+        "medianOfMediansMs": 107.2586,
+        "processP95Ms": [
+          269.1564,
+          125.4093,
+          165.4883
+        ],
+        "processMedianAbsoluteDeviationMs": [
+          20.355800000000002,
+          8.5929,
+          12.159300000000002
+        ],
+        "medianThreadAllocatedBytes": 29927224,
+        "meanProcessCpuMsPerCall": 175.40425806451614,
+        "gcCollections": {
+          "gen0": 80,
+          "gen1": 80,
+          "gen2": 65
+        },
+        "gcPauseMs": 402.076,
+        "processLifetimePeakWorkingSetBytes": [
+          234274816,
+          243564544,
+          247910400
+        ],
+        "sampledResources": [
+          {
+            "peakManagedBytes": 133504008,
+            "peakWorkingSetBytes": 234811392,
+            "allocatedBytes": 935222720,
+            "collections": [
+              27,
+              27,
+              22
+            ],
+            "pauseMs": 154.97
+          },
+          {
+            "peakManagedBytes": 163013736,
+            "peakWorkingSetBytes": 243613696,
+            "allocatedBytes": 933724880,
+            "collections": [
+              26,
+              26,
+              21
+            ],
+            "pauseMs": 108.614
+          },
+          {
+            "peakManagedBytes": 146411840,
+            "peakWorkingSetBytes": 248020992,
+            "allocatedBytes": 934356072,
+            "collections": [
+              27,
+              27,
+              22
+            ],
+            "pauseMs": 142.369
+          }
+        ]
+      },
+      "absoluteReductionMs": 5861.0881,
+      "medianReductionPercent": 98.20287584834841,
+      "allocationIncreasePercent": -0.07924954659216388
+    }
+  ],
+  "acceptanceFailures": []
+}
