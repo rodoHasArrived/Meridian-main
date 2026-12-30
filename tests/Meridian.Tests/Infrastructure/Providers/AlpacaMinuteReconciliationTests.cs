@@ -129,6 +129,28 @@ public sealed class AlpacaMinuteReconciliationTests
             minute.Publications.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task LateHistoricalMinute_ChangesRecoveryAdviceAndRetainsTheOriginalCoverageDecision()
+    {
+        using var data = TestArtifactDirectory.Create(nameof(LateHistoricalMinute_ChangesRecoveryAdviceAndRetainsTheOriginalCoverageDecision));
+        var storage = new StorageOptions { RootPath = data.RootPath };
+        var pages = new Queue<string>(["", Row]);
+        using var handler = new StubHttpMessageHandler(_ => Page(pages.Dequeue()));
+        using var http = new HttpClient(handler);
+        using var provider = new AlpacaHistoricalDataProvider("fixture", "fixture", httpClient: http);
+        using var service = new HistoricalBackfillService([provider]);
+        var original = await service.ReconcileAlpacaMinutesAsync(storage, "PREF", Start, End);
+        var later = await service.ReconcileAlpacaMinutesAsync(storage, "PREF", Start, End);
+        later.Digest.Should().NotBe(original.Digest);
+        var filled = (await StreamingMinuteReconciliation.ReadAsync(storage, later.Digest)).Minutes.Single();
+        filled.Outcome.Should().Be(MinuteAgreement.MissingStreamingObservation);
+        filled.Historical!.Volume.Should().Be(1_500);
+        filled.RecoveryReason.Should().Be("review-capture-and-backfill-minute");
+        var empty = (await StreamingMinuteReconciliation.ReadAsync(storage, original.Digest)).Minutes.Single();
+        empty.Outcome.Should().Be(MinuteAgreement.CoverageUnknown);
+        empty.RecoveryReason.Should().Be("reacquire-history");
+    }
+
     [Theory]
     [InlineData("same", MinuteAgreement.Agreed)]
     [InlineData("earlier", MinuteAgreement.HistoricalMatchesEarlierRevision)]

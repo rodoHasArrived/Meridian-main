@@ -403,6 +403,29 @@ received later can change a run without that cutoff. Older bars without a receip
 when the data was available. For a reproducible adjusted series, seal a working set that includes
 the download evidence. Keep earlier seals intact. Storage and Parquet can still contain every version.
 
+### Replaying a revised historical bar
+
+Use ordinary `JsonlReplayer` reads to inspect every retained observation. A backfill checkpoint
+records acquisition coverage. Even a closed window can change later. For example, a fresh pull
+can reduce the share count and VWAP without changing any of the four prices. A missing minute
+can also appear on a later pull. Run an explicit refresh to check for revisions.
+
+For one effective observation per source, feed, price basis and window, open the data root with
+`EffectiveObservations = true`. Set `KnownBy` to the UTC receipt cutoff for a historical question.
+The reader orders named intraday windows at their end. A repeated revision keeps its original
+receipt. An undated adjusted bar can disqualify a partial repricing but cannot supply a price at
+a cutoff. Conflicting securities, incompatible copies of one revision or different winning values
+at the same receipt time require inspection of the raw evidence. Without an explicit cutoff,
+an unsealed replay evaluates dated adjusted bars and their download receipts as of the same
+instant at the start of replay.
+
+For a sealed range, await `JsonlReplayer.ForEffectiveWorkingSetAsync` with the root, working-set
+ID, symbols, inclusive dates and optional cutoff. This verifies the requested scope, pins the
+partitions and uses the download evidence stored at sealing. The seal time also limits dated
+observations, including the separate receipts of option chain members. A standalone file or
+a list of partition hashes cannot establish which adjusted series was complete. Inspect those
+files in raw mode or use the verified working set.
+
 ### Comparing stored stock minutes with a fresh historical read
 
 For a read-only provider check, application code can call

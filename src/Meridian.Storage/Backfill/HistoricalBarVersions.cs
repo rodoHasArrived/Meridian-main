@@ -37,7 +37,7 @@ public enum BarVersionSetAside
 /// the caller decides, as before. Bars from different sources are never versions of each other.
 /// </para>
 /// </remarks>
-public static class HistoricalBarVersions
+public static partial class HistoricalBarVersions
 {
     /// <summary>Adjusted and undeclared daily observations require a consistent price scale across sessions.</summary>
     public static bool RequiresSeriesEvidence(MarketEvent item) =>
