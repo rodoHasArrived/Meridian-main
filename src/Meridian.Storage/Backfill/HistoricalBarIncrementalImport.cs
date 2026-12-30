@@ -228,7 +228,7 @@ public static class HistoricalBarIncrementalImport
             }
 
             ct.ThrowIfCancellationRequested();
-            var lines = events.Select(evt => JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
+            var lines = events.Select(evt => StoredMarketEventWriter.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
             await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
 
             var appliedAt = clock.GetUtcNow();

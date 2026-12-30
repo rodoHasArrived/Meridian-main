@@ -259,6 +259,22 @@ query, export, retention, quota and tier services on day files only, so a day fi
 newest rows by up to about an hour; JSONL remains the real-time copy. Historical bars are backfill
 batches rather than a streaming flush, so they append to their day file directly, where the v2 bar
 schema's legacy-file handling applies.
+
+The v2 bar file stores OHLC and volume as `DECIMAL(38,18)`. A bar that needs
+more than 20 integer digits or more than 18 fractional places uses the existing
+`*_historicalbar_v3_*` envelope file, as do bars with non-default window evidence.
+The same session can have both files. When reading with DuckDB, include all
+versions with `union_by_name = true`. Select the fields present in the dataset.
+A single-version glob may have only one representation. For rows with
+`PayloadJson`, read that
+whole event with `StoredMarketEventJson.Deserialize` and use the bar's `Quantity`.
+For typed rows use `Volume`. Merge by session and bar sequence after decoding.
+Selecting only the typed columns misses envelope values. If a calculated value
+such as notional overflows, the envelope retains the source fields and omits
+change percent, typical price and notional. WAL, JSONL, backfill and external
+replay sorting use that same fallback. Existing files are unchanged.
+Earlier lost digits can only be recovered from retained source evidence.
+
 Typed quote and order-book files are named `*_bboquote_v3_*` and `*_l2snapshot_v3_*`. Their `Spread`,
 `BestBid` and `BestAsk` are empty when the market had none. Files without a version in the name store
 those as zero; they stay readable beside the new ones and are never rewritten.

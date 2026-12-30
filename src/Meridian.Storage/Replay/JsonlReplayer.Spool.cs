@@ -275,7 +275,7 @@ public sealed partial class JsonlReplayer
             WriteKeyField(key.Order.Monotonic);
             WriteKeyField(key.FileIndex);
             WriteKeyField(key.LineNumber);
-            JsonSerializer.Serialize(_json, evt, MarketDataJsonContext.HighPerformanceOptions);
+            StoredMarketEventWriter.WriteTo(_json, evt, MarketDataJsonContext.HighPerformanceOptions);
             _json.Flush();
             _json.Reset();
             return EndLineAsync(start, ct);
