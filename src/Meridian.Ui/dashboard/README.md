@@ -782,7 +782,13 @@ Portfolio Cash Ladder adds account/book/date income planning, separate native-cu
 collection/watch history, reviewed-staging holdings acceptance and portfolio risk coverage.
 Missing opening cash and FX remain explicit. US GAAP income previews read the server-owned
 lot and book election; previews, imports and saved comparisons create no journals or payments.
-Receipt corrections retain the original plan and prior snapshot with new immutable identities.
+In Bond income, load collection and watch history for the account and ledger book. Select a
+coupon to see gross collections, deductions, net receipts, outstanding cash and payment versions.
+Use Compare with to check a correction against an earlier snapshot. Enter the version and
+allocation IDs from accepted source documents. Advanced JSON import replaces only the selected
+arrays. Review the proposed evidence and rationale before confirming. A newer parent blocks
+retention and leaves the draft available for comparison. After a lost response, check scoped
+history for the run before retrying. Monitoring creates no accounting journal or bank receipt.
 Historical performance keeps observed mark/cash changes, model attribution and accounting
 income separate, with missing transaction coverage and unexplained residuals visible.
 Coupon recognition keeps retry-stable requests and reviewed fingerprints; preparing a canonical

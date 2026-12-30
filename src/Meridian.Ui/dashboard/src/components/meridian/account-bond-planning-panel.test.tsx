@@ -35,15 +35,24 @@ describe("AccountBondPlanningPanel", () => {
   });
   it("retains only server-assembled obligations and renders collection residuals", async () => {
     const plan = vi.fn(async (_book: string, _account: string, request: AccountBondIncomePlanningRequest) => response(request));
+    const rows: BondMonitoringSnapshot[] = [];
     const capture = vi.fn(async (_book: string, _account: string, inputs: BondMonitoringSnapshot["inputs"]): Promise<BondMonitoringSnapshot> => ({ snapshotId: "snapshot", engineVersion: "bond-monitoring-v1", inputs, collections: [{ obligationId: "coupon", securityId: "bond", flowType: "Coupon", dueDate: "2026-11-11", expectedAmount: "100", netCollected: "40", grossCollected: "40", withholdingTax: "0", fees: "0", remainingAmount: "60", currency: "USD", status: "PartialOverdue", ageDays: 1, revisedReceiptDate: null, includedInSpendableForecast: false, paymentVersionIds: ["receipt"] }], watch: [], issues: [] }));
-    render(<AccountBondPlanningPanel accountId="account-a" plan={plan} capture={capture} />); fillBook();
+    render(<AccountBondPlanningPanel accountId="account-a" plan={plan} capture={capture} history={async () => [...rows]} />); fillBook();
     fireEvent.click(screen.getByRole("button", { name: "Build bond income plan" })); await screen.findByRole("region", { name: "Account bond income plan" });
     fireEvent.click(screen.getByRole("button", { name: "Retain expected obligations for monitoring" }));
-    await screen.findByRole("region", { name: "Bond collection and watch" }); expect(capture.mock.calls[0][2].obligations).toEqual([{ obligationId: "coupon" }]);
+    fireEvent.click(screen.getByText("Review monitoring evidence"));
+    expect(await screen.findByText(/does not create an accounting journal/)).toBeInTheDocument();
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Confirm retention"));
+    await screen.findByRole("region", { name: "Bond collection and watch" });
+    rows.push(await capture.mock.results[0].value); expect(capture.mock.calls[0][2].obligations).toEqual([{ obligationId: "coupon" }]);
     expect(screen.getByText("60")).toBeInTheDocument(); expect(screen.getByText(/PartialOverdue/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Correct payment and watch evidence"));
     fireEvent.change(screen.getByLabelText(/Evidence JSON with complete selected payments/), { target: { value: '{"payments":[]}' } });
+    fireEvent.click(screen.getByText("Import into draft"));
     fireEvent.change(screen.getByLabelText("Monitoring correction rationale"), { target: { value: "Retain corrected custodian evidence" } });
-    fireEvent.click(screen.getByRole("button", { name: "Retain receipt and watch evidence" }));
+    fireEvent.click(screen.getByText("Review monitoring evidence"));
+    fireEvent.click(await screen.findByText("Confirm retention"));
     await waitFor(() => expect(capture).toHaveBeenCalledTimes(2));
     expect(capture.mock.calls[1][2]).toMatchObject({ planningRunId: "run", previousSnapshotId: "snapshot", correctionRationale: "Retain corrected custodian evidence" });
     expect(capture.mock.calls[1][2].runId).not.toBe("run");
