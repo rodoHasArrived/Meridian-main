@@ -33,12 +33,12 @@ internal static class AccountOpeningCommandBuilder
         => AccountOpeningScope.IdentityOf(bookId, accountId, $"{OpeningPart}/journal");
 
     /// <summary>The book position an opening creates when the book holds none for the security yet.</summary>
-    public static (InstrumentRoleDto Role, BookPositionDto Position) NewPosition(AccountOpeningScope scope, Guid securityId)
+    public static (InstrumentRoleDto Role, BookPositionDto Position) NewPosition(AccountOpeningScope scope, Guid securityId, string originType = "AccountOpening")
     {
         var positionId = scope.Identity($"position/{securityId:D}");
         var eventId = scope.Identity($"position/{securityId:D}/origin");
-        var evidence = Evidence(scope, scope.LotFile!, AssetAccountingEvidenceSubjects.Event, eventId, scope.OpeningDate);
-        var origin = new EconomicEventReferenceDto(eventId, "AccountOpening", 1, scope.OpeningDate, scope.PostedAt,
+        var evidence = Evidence(scope.Actor, scope.PostedAt, scope.LotFile!, AssetAccountingEvidenceSubjects.Event, eventId, scope.OpeningDate);
+        var origin = new EconomicEventReferenceDto(eventId, originType, 1, scope.OpeningDate, scope.PostedAt,
             evidence.SourceSystem, evidence.SourceReference)
         {
             SecurityId = securityId,
@@ -77,7 +77,7 @@ internal static class AccountOpeningCommandBuilder
             account, lot.Part.Cost, isOpening, lot, position);
         var recordId = scope.Identity($"{part}/lot");
         var batchId = scope.Identity($"{part}/batch");
-        var evidence = Evidence(scope, scope.LotFile!, "OpenLotAcquisition", recordId, lot.AcquiredDate);
+        var evidence = Evidence(scope.Actor, scope.PostedAt, scope.LotFile!, "OpenLotAcquisition", recordId, lot.AcquiredDate);
         var currency = scope.Book.BaseCurrency;
         var record = new LedgerTaxLotRecord(recordId, scope.Book.LedgerBookId, account, lot.LotId, lot.AcquiredDate,
             lot.Part.Quantity, lot.Part.Quantity, lot.Part.UnitCost, currency, scope.PostedAt, scope.PostedAt,
@@ -155,13 +155,13 @@ internal static class AccountOpeningCommandBuilder
             PostingCommand: command, LedgerBookId: scope.Book.LedgerBookId);
     }
 
-    private static RetainedEvidenceIdentityDto Evidence(AccountOpeningScope scope, AccountOpeningDocument document, string subjectType,
-        Guid subjectId, DateOnly effectiveDate)
+    internal static RetainedEvidenceIdentityDto Evidence(string actor, DateTimeOffset postedAt, AccountOpeningDocument document,
+        string subjectType, Guid subjectId, DateOnly effectiveDate)
         => new($"{document.EvidenceId}:{subjectId:N}", document.Uri, document.Sha256, document.System, document.EvidenceId,
-            RetainedEvidenceIdentityValidator.AcceptedReviewStatus, scope.Actor, scope.PostedAt, effectiveDate, 1,
-            scope.PostedAt, scope.Actor, subjectType, subjectId.ToString("D"));
+            RetainedEvidenceIdentityValidator.AcceptedReviewStatus, actor, postedAt, effectiveDate, 1,
+            postedAt, actor, subjectType, subjectId.ToString("D"));
 
-    private static AccountingBookContextDto BookContext(LedgerBookRecord book)
+    internal static AccountingBookContextDto BookContext(LedgerBookRecord book)
         => new(book.LedgerBookId, book.FundProfileId, book.FundStructureNodeId, book.FundStructureNodeKind, book.DisplayName,
             book.BaseCurrency, book.AccountingBasis, book.AccountingPolicyId, book.AccountingPolicyVersion);
 

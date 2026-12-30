@@ -1,5 +1,6 @@
 using System.Data;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
@@ -379,6 +380,21 @@ public sealed partial class PostgresLedgerJournalStore :
         string? lineDimensionsJson,
         CancellationToken ct)
     {
+        var results = new List<LedgerJournalEntryRecord>();
+        await foreach (var record in ReadMatchingJournalsAsync(connection, transaction, query, lineDimensionsJson,
+                           ResolveCallerTenant(), ct).ConfigureAwait(false))
+            results.Add(record);
+        return results;
+    }
+
+    private async IAsyncEnumerable<LedgerJournalEntryRecord> ReadMatchingJournalsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        LedgerJournalEntryQuery query,
+        string? lineDimensionsJson,
+        string? callerTenantId,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         var legacy = AppContext.TryGetSwitch("Meridian.Storage.UseLegacyJournalQuery", out var enabled) && enabled;
         await using var command = CreateJournalEntryReadCommand(connection, includeSource: legacy);
         command.Transaction = transaction;
@@ -437,7 +453,7 @@ public sealed partial class PostgresLedgerJournalStore :
         // SEC-005 slice 4c-ii: scope the entry filter to the caller's tenant via the period's stamped
         // tenant_id (p_filter aliases accounting_periods inside the filter subquery). Fail-open when the
         // caller is tenantless or the period is unbound.
-        ApplyBookScopedReadFilter(command, "p_filter", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p_filter", callerTenantId);
 
         if (query.LedgerBookId.HasValue)
         {
@@ -503,7 +519,9 @@ public sealed partial class PostgresLedgerJournalStore :
             ? ")"
             : $") je join {Qualified("journal_legs")} jl on jl.journal_entry_id = je.journal_entry_id";
         command.CommandText += " order by je.occurred_at, je.global_sequence, jl.line_no;";
-        return await ReadJournalEntriesAsync(command, ct).ConfigureAwait(false);
+
+        await foreach (var record in StreamJournalEntriesAsync(command, ct).ConfigureAwait(false))
+            yield return record;
     }
 
     public async Task<IReadOnlyList<LedgerJournalEntryRecord>> GetByPeriodAsync(Guid periodId, CancellationToken ct = default)
@@ -524,12 +542,7 @@ public sealed partial class PostgresLedgerJournalStore :
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = CreateJournalEntryReadCommand(connection);
-        command.CommandText += " where je.aggregate_id = @aggregate_id";
-        command.Parameters.AddWithValue("aggregate_id", aggregateId);
-        // SEC-005 slice 4c-ii: scope by the tenant stamped on the entry's period; fail-open otherwise.
-        ApplyTenantPeriodReadFilter(command, "je.period_id", ResolveCallerTenant());
-        command.CommandText += " order by je.occurred_at, je.global_sequence, jl.line_no;";
-
+        BindAggregateRead(command, aggregateId, null, ResolveCallerTenant());
         return await ReadJournalEntriesAsync(command, ct).ConfigureAwait(false);
     }
 
@@ -1250,77 +1263,6 @@ public sealed partial class PostgresLedgerJournalStore :
                 """ + "\n";
         }
         return command;
-    }
-
-    private static async Task<IReadOnlyList<LedgerJournalEntryRecord>> ReadJournalEntriesAsync(
-        NpgsqlCommand command,
-        CancellationToken ct)
-    {
-        var results = new List<LedgerJournalEntryRecord>();
-        JournalEntryBuilder? current = null;
-
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            var journalEntryId = reader.GetGuid(1);
-            if (current is null || current.JournalEntryId != journalEntryId)
-            {
-                if (current is not null)
-                {
-                    results.Add(current.Build());
-                }
-
-                current = new JournalEntryBuilder(
-                    GlobalSequence: reader.GetInt64(0),
-                    JournalEntryId: journalEntryId,
-                    AggregateId: reader.GetGuid(2),
-                    PeriodId: reader.GetGuid(3),
-                    CommandId: reader.IsDBNull(4) ? null : reader.GetGuid(4),
-                    CorrelationId: reader.IsDBNull(5) ? null : reader.GetGuid(5),
-                    AccountingBasis: Enum.Parse<AccountingBasisKindDto>(reader.GetString(6), ignoreCase: true),
-                    AccountingPolicyId: reader.GetString(7),
-                    AccountingPolicyVersion: reader.GetString(8),
-                    RuleId: reader.IsDBNull(9) ? null : reader.GetString(9),
-                    RuleVersion: reader.IsDBNull(10) ? null : reader.GetString(10),
-                    SourceEventId: reader.IsDBNull(11) ? null : reader.GetGuid(11),
-                    SourceJournalEntryId: reader.IsDBNull(12) ? null : reader.GetGuid(12),
-                    PostingKind: Enum.Parse<LedgerPostingKindDto>(reader.GetString(13), ignoreCase: true),
-                    AdjustmentApproval: reader.IsDBNull(14) ? null : DeserializeAdjustmentApproval(reader.GetString(14)),
-                    Timestamp: ReadUtcDateTimeOffset(reader, 15),
-                    Description: reader.GetString(16),
-                    Metadata: DeserializeMetadata(reader.GetString(17)),
-                    CreatedAt: ReadUtcDateTimeOffset(reader, 18));
-            }
-
-            var accountType = Enum.Parse<LedgerAccountType>(reader.GetString(21), ignoreCase: true);
-            var account = new LedgerAccount(
-                reader.GetString(20),
-                accountType,
-                reader.IsDBNull(22) ? null : reader.GetString(22),
-                reader.IsDBNull(23) ? null : reader.GetString(23),
-                reader.IsDBNull(36) ? null : reader.GetGuid(36));
-            current.Lines.Add(new LedgerEntry(
-                reader.GetGuid(19),
-                journalEntryId,
-                ReadUtcDateTimeOffset(reader, 27),
-                account,
-                reader.ReadLedgerDecimal(24),
-                reader.ReadLedgerDecimal(25),
-                reader.GetString(26),
-                reader.IsDBNull(28) ? null : DeserializeLineDimensions(reader.GetString(28)),
-                ReadLegCurrency(reader, 29, 30, 31, 32, 33))
-            {
-                Memo = reader.IsDBNull(34) ? null : reader.GetString(34),
-                ChartAccount = reader.IsDBNull(35) ? null : DeserializeChartAccount(reader.GetString(35))
-            });
-        }
-
-        if (current is not null)
-        {
-            results.Add(current.Build());
-        }
-
-        return results;
     }
 
     private async Task<LedgerAccountingPeriod?> LoadPeriodAsync(

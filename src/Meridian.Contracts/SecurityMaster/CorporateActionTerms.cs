@@ -11,6 +11,16 @@ namespace Meridian.Contracts.SecurityMaster;
 /// </summary>
 public abstract record CorporateActionTerms(string EventType)
 {
+    /// <summary>True when the action changes neither the quantity nor the cost of the lots held.</summary>
+    public static bool LeavesLotsUnchanged(CorporateActionDto action) => From(action) switch
+    {
+        CashDistributionCorporateActionTerms cash => cash.Component == SecurityIncomeComponent.Income,
+        ReferenceChangeCorporateActionTerms change => change.EventType
+            is CorporateActionEventTypes.SymbolChange or CorporateActionEventTypes.NameChange,
+        { EventType: CorporateActionEventTypes.CapitalGainsDistribution or CorporateActionEventTypes.ConsentSolicitation } => true,
+        _ => false
+    };
+
     /// <summary>
     /// The typed terms for <paramref name="action"/>. The event type is normalized through the
     /// descriptor catalog first, so provider aliases map to the canonical family.
