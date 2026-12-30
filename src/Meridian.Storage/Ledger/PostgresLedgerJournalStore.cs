@@ -338,6 +338,15 @@ public sealed partial class PostgresLedgerJournalStore :
         return await QueryAsync(connection, null, query, lineDimensionsJson, ct).ConfigureAwait(false);
     }
 
+    // Keep one-sided and broad reads on the original path. The index is
+    // optional at the application boundary until the rollout is verified.
+    internal static bool ShouldNarrowAccountingDates(DateOnly first, DateOnly last, bool enabled)
+        // Npgsql maps the two DateOnly extrema to infinities by default.
+        // The projection stores finite years 0001 and 9999. Never use that
+        // parameter encoding to narrow a range touching either endpoint.
+        => enabled && first != DateOnly.MinValue && last != DateOnly.MaxValue &&
+           last.DayNumber - first.DayNumber is >= 0 and < 31;
+
     private static string? ValidateJournalQuery(LedgerJournalEntryQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -397,6 +406,18 @@ public sealed partial class PostgresLedgerJournalStore :
         if (query.SourceJournalEntryId.HasValue)
         {
             command.Parameters.AddWithValue("source_journal_entry_id", query.SourceJournalEntryId.Value);
+        }
+
+        if (query.EffectiveFrom is { } first && query.EffectiveTo is { } last &&
+            ShouldNarrowAccountingDates(first, last,
+                AppContext.TryGetSwitch("Meridian.Storage.UseIndexedJournalDateRanges", out var enabledDates) && enabledDates))
+        {
+            // This is only a candidate filter. The original ISO text checks
+            // still decide every row, including malformed legacy metadata.
+            var date = $"{Qualified("journal_accounting_date")}(je_filter.metadata, je_filter.occurred_at)";
+            command.CommandText += $" and ({date} between @first_day and @last_day or {date} is null)";
+            command.Parameters.AddWithValue("first_day", first);
+            command.Parameters.AddWithValue("last_day", last);
         }
 
         if (query.EffectiveFrom.HasValue)
