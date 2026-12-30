@@ -422,7 +422,7 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
     [
         "settlementDate", "currency", "feesCommission", "externalTransactionId", "activityCategory",
         "activitySubtype", "providerActivityCode", "relatedTransactionId", "orderId", "description",
-        "marketValue", "accruedInterest", "securityId", "receiptAllocations", "obligationKey", "projectedCashFlowId", "statementSelector", "purchaseComponents"
+        "marketValue", "accruedInterest", "securityId", "receiptAllocations", "obligationKey", "projectedCashFlowId", "statementSelector", "purchaseComponents", "reportedRealizedGain"
     ];
     private const int MarketValueColumnIndex = 17;
     private const int AccruedInterestColumnIndex = 18;
@@ -672,6 +672,7 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
                 ReceiptAllocations = receiptAllocations,
                 ObligationKey = obligationKey,
                 ProjectedCashFlowId = projectedCashFlowId,
+                ReportedRealizedGain = ParseOptionalAmount(fields, 25, "reportedRealizedGain", recordStartLine),
                 Components = ParsePurchaseComponents(OptionalText(fields, 24), externalTransactionId, currency, cashAmount, recordStartLine)
             });
         }

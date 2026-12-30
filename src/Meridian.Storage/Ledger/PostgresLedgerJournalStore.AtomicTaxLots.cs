@@ -313,6 +313,7 @@ public sealed partial class PostgresLedgerJournalStore
         ArgumentNullException.ThrowIfNull(command.Journal);
         ArgumentNullException.ThrowIfNull(command.Journal.Entry);
         ArgumentNullException.ThrowIfNull(command.RetainedEvidence);
+        ValidateStatementTradeIdentity(command);
 
         if (!Enum.IsDefined(command.Direction))
             throw new LedgerValidationException("Atomic lot direction must be Long or Short.");

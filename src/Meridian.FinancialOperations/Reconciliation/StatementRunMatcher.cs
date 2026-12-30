@@ -1,5 +1,6 @@
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Reconciliation;
+using Meridian.FSharp.Ledger;
 using System.Globalization;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Reconciliation;
@@ -560,6 +561,12 @@ internal static class StatementRunMatcher
         string baseCurrency)
     {
         var netAmountSource = row.CashAmount != 0m ? row.CashAmount : row.Price * row.Quantity;
+        // The statement can show gross cash with a separate fee column. A posted
+        // statement journal always uses cash after costs, including sales.
+        if (row.FeesCommission is { } fee && fee != 0m && row.Quantity != 0m &&
+            StatementTradeRules.Supported(row.Quantity, row.TradeDate, row.SettlementDate, row.ReportedRealizedGain, [row.ActivityType]) &&
+            StatementTradeRules.Consideration(row.Quantity, row.Price, row.CashAmount, fee) is { } terms)
+            netAmountSource = row.Quantity > 0m ? -terms.Net : terms.Net;
         var (currency, amount, conversion) = ToBaseCurrency(netAmountSource, row.Currency, baseCurrency, row.TradeDate, fxRateProvider);
         return new NormalizedStatementTransaction(
             evidence,

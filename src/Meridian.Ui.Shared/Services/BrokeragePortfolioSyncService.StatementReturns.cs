@@ -13,6 +13,7 @@ public sealed record ReturnMovement(DateOnly Date, decimal Amount, string Curren
     Guid? Journal, string? Evidence, Guid? Counterparty = null, string? OtherEconomicId = null,
     string? OtherRevision = null, Guid? Batch = null)
 {
+    internal StatementTradeReceipt? Trade { get; init; }
     internal bool Capital => StatementReturns.IsCapital(Category);
     internal bool TransferUnconfirmed { get; init; }
     internal ReturnCashObservation Observation => new(TransactionId, Date, Amount, Currency, Category, Run is not null);
@@ -134,13 +135,29 @@ public sealed partial class BrokeragePortfolioSyncService
             }
             var journal = decision.Recognition;
             var review = decision.Review;
-            var movement = new ReturnMovement(row.TradeDate, category == "Declaration" ? 0m : row.CashMovement, currency, category, id,
-                source.EconomicId, source.RevisionId, source.RunId, journal is not null && decision.Status == ClassificationStatus.Posted
+            var trade = decision.Trade;
+            var cash = category == "Declaration" ? 0m : row.CashMovement;
+            if (trade is not null)
+                cash = trade.Cash;
+            else if (category is "Purchase" or "Sale" && StatementTradeLedger.IsTrade(source))
+            {
+                if (StatementTradeCash.Read(row) is not { } terms)
+                {
+                    issues.Add($"{id}: reconcile trade amounts and fees before measuring returns.");
+                    continue;
+                }
+                cash = row.Quantity > 0m ? -terms.Net : terms.Net;
+            }
+            var movement = new ReturnMovement(row.TradeDate, cash, currency, category, id,
+                source.EconomicId, source.RevisionId, source.RunId, trade is not null
+                    ? trade.FromOrder ? "Verified broker execution" : trade.SelfAttested ? "Self-attested statement trade" : "Posted statement trade"
+                    : journal is not null && decision.Status == ClassificationStatus.Posted
                     ? $"Posted {journal.Treatment}" + (journal.RuleId is null ? "" : $" rule {journal.RuleId} v{journal.RuleRevision}")
                     : $"Approved exclusion {review?.CommandId}",
-                decision.Status == ClassificationStatus.Posted ? journal?.JournalEntryId : null,
+                decision.Status == ClassificationStatus.Posted ? trade?.PrincipalJournalId ?? journal?.JournalEntryId : null,
                 review?.EvidenceId ?? journal?.Key, review?.Review?.CounterpartyAccountId,
-                review?.Review?.CounterpartyEconomicId, review?.Review?.CounterpartyRevisionId, source.BatchId);
+                review?.Review?.CounterpartyEconomicId, review?.Review?.CounterpartyRevisionId, source.BatchId)
+            { Trade = trade };
 
             if (decision.Status == ClassificationStatus.Excluded && review?.Review?.CounterpartyEconomicId is not null)
                 duplicates.Add(movement);
@@ -171,6 +188,7 @@ public sealed partial class BrokeragePortfolioSyncService
         }
 
         var candidates = events.Values.ToList();
+        var syncRows = new List<(ReturnMovement Movement, string? Symbol)>();
         foreach (var entry in synced)
         {
             var date = DateOnly.FromDateTime(entry.PostedAt.UtcDateTime);
@@ -179,9 +197,23 @@ public sealed partial class BrokeragePortfolioSyncService
             var identity = !string.IsNullOrWhiteSpace(entry.TransactionId) && transactions.TryGetValue(entry.TransactionId, out var retained)
                 ? retained.TransactionId : entry.TransactionId;
             var category = StatementReturns.BrokerCategory(entry.Category, entry.IsFinancingCharge, entry.Amount);
-            candidates.Add(new ReturnMovement(date, entry.Amount, CashCurrency(entry.Currency) ?? string.Empty,
+            syncRows.Add((new ReturnMovement(date, entry.Amount, CashCurrency(entry.Currency) ?? string.Empty,
                 category, identity, null, null, null, "Synchronized", null, entry.TransactionId)
-            { TransferUnconfirmed = UnconfirmedTransfer(entry, coverage) });
+            { TransferUnconfirmed = UnconfirmedTransfer(entry, coverage) }, entry.Symbol));
+        }
+
+        var proofs = candidates.Where(m => m.Trade is not null).Select(m => m.Trade!.Confirmation(m.Observation)).ToArray();
+        var confirmations = proofs.Length == 0 || syncRows.Count == 0 ? null :
+            TradeConfirmations.Classify(proofs, [.. transactions.Keys], [.. broker],
+                [.. syncRows.Select(s => new BrokerTradeCash(s.Movement.Observation, s.Symbol!))]);
+        for (var i = 0; i < syncRows.Count; i++)
+        {
+            var row = syncRows[i].Movement;
+            if (confirmations?[i] == CashTreatment.ConfirmingCopy)
+                continue;
+            if (confirmations?[i] == CashTreatment.ConflictingIdentity)
+                issues.Add($"Reconcile the fill and fee components for {row.TransactionId} on {row.Date:yyyy-MM-dd}.");
+            candidates.Add(row);
         }
 
         var decisions = StatementReturns.Classify(currency, [.. statement], [.. broker], [.. candidates.Select(m => m.Observation)]);
@@ -219,6 +251,8 @@ public sealed partial class BrokeragePortfolioSyncService
 
     private static string? StatementCategory(ClassificationDecision decision)
     {
+        if (decision is { Status: ClassificationStatus.Posted, Trade: { } receipt } && StatementTradeLedger.IsTrade(decision.Source))
+            return receipt.Cash < 0m ? "Purchase" : "Sale";
         if (decision is { Status: ClassificationStatus.Posted, Recognition: { } claim }
             && claim.JournalEntryId != Guid.Empty && claim.Treatment == decision.Treatment
             && TransactionClassifier.SameRevision(claim.Source, decision.Source))
@@ -244,6 +278,8 @@ public sealed partial class BrokeragePortfolioSyncService
         // The review names a possible duplicate. Its own economic category must
         // independently agree with the survivor before its ID can confirm that row.
         var row = decision.Source.Record;
+        if (review.CounterpartyEconomicId is not null && StatementTradeLedger.IsTrade(decision.Source) && StatementTradeLedger.Supported(row))
+            return row.Quantity > 0m ? "Purchase" : "Sale";
         static string Code(string? type) => BrokerCashTransferTypes.TryClassify(type, out var normalized)
             ? normalized! : type ?? string.Empty;
         return StatementReturns.ReviewedCategory(Code(row.ActivityType), Code(row.ProviderActivityCode), Code(row.ActivitySubtype),

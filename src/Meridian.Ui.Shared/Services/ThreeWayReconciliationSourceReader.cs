@@ -220,12 +220,7 @@ public sealed class ThreeWayReconciliationSourceReader(
                 ?? journal.Entry.Metadata.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase))
             .Select(line => (Journal: journal, Line: line))).ToArray();
         var usesBrokerLots = await BrokerLotsDeclaredAtAsync(scope, ct).ConfigureAwait(false) is not null;
-        var failures = snapshot.OpenPositions.Blockers.Concat(snapshot.OpenPositions.CoverageBlockers
-            .Where(blocker => string.Equals(blocker.Account.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase)
-                // The lot table is empty for these accounts by design. The retained broker lots are
-                // checked against the same carrying balance below instead.
-                && !(usesBrokerLots && blocker.Account.Name == LedgerAccounts.SecuritiesAccountName))
-            .Select(blocker => blocker.Reason)).ToList();
+        var failures = snapshot.OpenPositions.Blockers.ToList();
         if (selected.Length == 0)
             failures.Add("No posted opening state or account activity establishes this account's ledger coverage.");
         var cashLines = selected.Where(row => LedgerCashAccounts.IsCash(row.Line.Account)).ToArray();
@@ -254,19 +249,42 @@ public sealed class ThreeWayReconciliationSourceReader(
             positions.Add(new(canonical.SecurityId, lot.Account.Symbol ?? string.Empty, canonical.OpenQuantity,
                 canonical.OpenFunctionalCostBasis));
         }
+        // A declaration can be cash only. The same account may also hold separate securities
+        // under different lot books. Closed lots still establish who relieved that security.
+        var canonicalLots = ownedLots.Concat(snapshot.OpenPositions.ClosedLots.Where(lot =>
+            string.Equals(lot.Account.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase))).ToArray();
+        var canonicalIds = canonicalLots.Select(lot => lot.SecurityId).ToHashSet();
+        var canonicalAccounts = canonicalLots.Select(lot => lot.Account).ToHashSet();
+        foreach (var row in carrying.Where(row => row.Journal.Entry.Metadata.ActivityType is
+            LedgerStatementTradeMetadata.ActivityType or SecurityTradeIdentity.FillSource or LedgerAccountOpeningMetadata.ActivityType))
+            canonicalAccounts.Add(row.Line.Account);
+        var brokerAccounts = carrying.Where(row => usesBrokerLots && !canonicalAccounts.Contains(row.Line.Account))
+            .Select(row => row.Line.Account).ToHashSet();
+        // Substitute broker evidence only for the carrying accounts actually checked below.
+        failures.AddRange(snapshot.OpenPositions.CoverageBlockers
+            .Where(blocker => string.Equals(blocker.Account.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase)
+                && !(blocker.Account.Name == LedgerAccounts.SecuritiesAccountName && brokerAccounts.Contains(blocker.Account)))
+            .Select(blocker => blocker.Reason));
         if (usesBrokerLots)
-            positions.AddRange(await ReadBrokerLotsAsync(accountId, cutoff, carrying.Select(row => (row.Journal.Entry, row.Line)).ToArray(),
-                ownedLots.Length, failures, ct).ConfigureAwait(false));
-        foreach (var row in usesBrokerLots ? [] : carrying)
+        {
+            var independent = carrying.Where(row => brokerAccounts.Contains(row.Line.Account))
+                .Select(row => (row.Journal.Entry, row.Line)).ToArray();
+            positions.AddRange(await ReadBrokerLotsAsync(accountId, cutoff, independent, canonicalIds, failures, ct)
+                .ConfigureAwait(false));
+        }
+        var canonicalCarrying = carrying.Where(row => !brokerAccounts.Contains(row.Line.Account)).ToArray();
+        foreach (var row in canonicalCarrying)
         {
             var security = row.Line.Dimensions?.InstrumentId ?? row.Journal.Entry.Metadata.SecurityId;
+            if (row.Journal.Entry.Metadata.ActivityType == "trade-fill" && usesBrokerLots)
+                failures.Add("A security has both canonical and broker lots, so its holdings have two authorities.");
             var position = row.Line.Dimensions?.PositionId;
             if (position is null && row.Journal.Entry.Metadata.Tags is { } tags && tags.TryGetValue("bookPositionId", out var text) && Guid.TryParse(text, out var parsed))
                 position = parsed;
             if (security is null || security == Guid.Empty || position is null || position == Guid.Empty)
                 failures.Add("An instrument carrying journal lacks canonical security/book-position identity.");
         }
-        foreach (var group in usesBrokerLots ? [] : carrying.GroupBy(row => row.Line.Account))
+        foreach (var group in canonicalCarrying.GroupBy(row => row.Line.Account))
         {
             // Canonical lot basis must explain the historical cost-carrying balance. Merely
             // having instrument dimensions is not proof that legacy journal-only holdings are
@@ -314,12 +332,18 @@ public sealed class ThreeWayReconciliationSourceReader(
     /// for each security. That proves the opening balance was journaled and every resolved fill posted.
     /// </summary>
     private async Task<IReadOnlyList<ThreeWayPositionDto>> ReadBrokerLotsAsync(string accountId, DateTimeOffset cutoff,
-        IReadOnlyList<(JournalEntry Entry, LedgerEntry Line)> carrying, int canonicalLots, List<string> failures, CancellationToken ct)
+        IReadOnlyList<(JournalEntry Entry, LedgerEntry Line)> carrying, IReadOnlySet<Guid> canonicalIds,
+        List<string> failures, CancellationToken ct)
     {
-        if (canonicalLots > 0)
-            failures.Add("The account has both canonical and broker lots, so its holdings have two authorities.");
         var held = await brokerLots!.ReadHoldingsAsync(accountId, cutoff, ct).ConfigureAwait(false);
         failures.AddRange(held.Failures);
+        // A copied ledger opening stops being current after a statement sale. Only the
+        // ledger's dated lot versions state that balance. Never add the opening back.
+        var independent = held.Holdings.Where(h => !held.LedgerOpeningOnly.Contains(h.SecurityId)).ToArray();
+        if (held.ResolvedSecurities.Overlaps(canonicalIds) || independent.Any(h => canonicalIds.Contains(h.SecurityId)))
+            failures.Add("A security has both canonical and broker lots, so its holdings have two authorities.");
+        if (held.LedgerOpeningOnly.Any(id => !canonicalIds.Contains(id)))
+            failures.Add("A posted opening lacks its canonical lot history.");
         var carried = new Dictionary<Guid, (string Symbol, decimal Cost)>();
         foreach (var (entry, line) in carrying)
         {
@@ -331,18 +355,20 @@ public sealed class ThreeWayReconciliationSourceReader(
                 failures.Add("An instrument carrying journal does not identify its security.");
                 continue;
             }
+            if (canonicalIds.Contains(id))
+                failures.Add("A security has both canonical and broker lots, so its holdings have two authorities.");
             // Marks change carrying value, not cost.
             var cost = ValuationJournalClassifier.IsFairValueOnly(entry) ? 0m : line.Debit - line.Credit;
             var known = carried.GetValueOrDefault(id);
             carried[id] = (line.Account.Symbol ?? known.Symbol ?? string.Empty, known.Cost + cost);
         }
-        foreach (var id in carried.Keys.Union(held.Holdings.Select(holding => holding.SecurityId)))
+        foreach (var id in carried.Keys.Union(independent.Select(holding => holding.SecurityId)))
         {
-            var cost = held.Holdings.Where(holding => holding.SecurityId == id).Sum(holding => holding.CostBasis);
+            var cost = independent.Where(holding => holding.SecurityId == id).Sum(holding => holding.CostBasis);
             if (Math.Abs(carried.GetValueOrDefault(id).Cost - cost) > 0.01m)
                 failures.Add($"Ledger carrying cost for {(carried.TryGetValue(id, out var line) ? line.Symbol : id.ToString("D"))} does not equal its retained broker lots. Journal the declared opening balance, or wait for resolved fills to post.");
         }
-        return held.Holdings.Select(holding => new ThreeWayPositionDto(holding.SecurityId,
+        return independent.Where(holding => !canonicalIds.Contains(holding.SecurityId)).Select(holding => new ThreeWayPositionDto(holding.SecurityId,
             carried.GetValueOrDefault(holding.SecurityId).Symbol ?? string.Empty, holding.Quantity, holding.CostBasis)).ToArray();
     }
 

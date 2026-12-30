@@ -607,6 +607,8 @@ public static class StatementTransactionLineage
         Compare("relatedTransactionId", a.RelatedTransactionId, b.RelatedTransactionId, static value => value);
         Compare("orderId", a.OrderId, b.OrderId, static value => value);
         Compare("securityId", a.SecurityId, b.SecurityId, static value => value?.ToString("D"));
+        Compare("reportedRealizedGain", current.ReportedRealizedGain, proposed.ReportedRealizedGain,
+            static value => value is { } gain ? Format(gain) : null);
         Compare("description", current.Description, proposed.Description, static value => value);
         Compare("providerActivityCode", current.ProviderActivityCode, proposed.ProviderActivityCode, static value => value);
         Compare("receiptAllocations", current.ReceiptAllocations, proposed.ReceiptAllocations, static value => value);

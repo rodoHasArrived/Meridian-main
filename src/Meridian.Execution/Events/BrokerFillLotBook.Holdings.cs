@@ -65,7 +65,12 @@ public sealed partial class BrokerFillLotBook : IBrokerLotHoldingsSource
                 }
             }
 
-            return new(holdings, failures);
+            return new(holdings, failures)
+            {
+                ResolvedSecurities = positions.Keys.ToHashSet(),
+                LedgerOpeningOnly = _accounts.ContainsKey(financialAccountId.Trim())
+                    ? new HashSet<Guid>() : declared.Keys.Except(positions.Keys).ToHashSet()
+            };
         }
         finally
         {

@@ -21,7 +21,7 @@ export function sameScope(actual: StatementScope, expected: StatementScope) {
   return actual.fundProfileId === expected.fundProfileId &&
     scopeKeys.every(key => actual[key]?.toLowerCase() === expected[key].toLowerCase());
 }
-export function statementPath(scope: StatementScope, journalEntryId?: string, search = "") {
+export function statementPath(scope: StatementScope, journalEntryId?: string, search = "", posted = false) {
   const params = new URLSearchParams({ ...scope });
   const origin = new URLSearchParams(search);
   if (origin.get("closeReturn") === "1" && scopeKeys.every(key => origin.getAll(key).length === 1 && origin.get(key) === scope[key])) {
@@ -33,7 +33,7 @@ export function statementPath(scope: StatementScope, journalEntryId?: string, se
     // The journal detail screen uses periodId for posted-ledger lookup. Preserve the
     // close period separately so this handoff always selects the retained draft.
     params.set("closePeriodId", scope.periodId);
-    params.delete("periodId");
+    if (!posted) params.delete("periodId");
     params.set("journalEntryId", journalEntryId);
     return routes.accountingJournalEntryDetail + "?" + params;
   }

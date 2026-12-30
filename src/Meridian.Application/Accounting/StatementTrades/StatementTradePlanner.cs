@@ -6,6 +6,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
+using Meridian.FSharp.Ledger;
 using Meridian.Storage.Ledger;
 
 namespace Meridian.Application.Accounting.StatementTrades;
@@ -117,6 +118,8 @@ internal static class StatementTradePlanner
             return $"The account's opening already includes activity up to {Date(facts.OpeningStatementDate)}. Exclude this trade in Statement accounting.";
         if (StatementTradeLedger.IsReversal(trade.Source))
             return "This row reverses or corrects another trade. Correct that trade instead.";
+        if (!StatementTradeLedger.Supported(row))
+            return "Check the transaction type, signed quantity, trade and settlement dates. Only long purchases and sales are supported. Only a sale can report a gain.";
         if (!Same(row.Currency, facts.Currency))
             return $"The trade is in {row.Currency}, and the book is kept in {facts.Currency}.";
         if (row.Price <= 0m || row.CashAmount == 0m)
@@ -191,6 +194,8 @@ internal static class StatementTradePlanner
         var cost = relief.Sum(static part => part.Cost);
         if (cost <= 0m || AccountOpeningLotCost.Scale(cost) > 10 || relief.Any(static part => part.Cost <= 0m || AccountOpeningLotCost.Scale(part.Cost) > 10))
             return (null, "The cost of the shares sold needs more decimals than the ledger can hold exactly.");
+        if (StatementTradeRules.Gain(cash.Net, cost, trade.Source.Record.ReportedRealizedGain) is null)
+            return (null, $"The statement reports a net gain or loss of {Text(trade.Source.Record.ReportedRealizedGain!.Value)}. The selected lots give {Text(cash.Net - cost)} after fees. Check the lot method and basis.");
         return (new(facts.Scope(trade.Source), trade.Source, security, symbol, cash, [], relief, EffectivePolicy(facts.Policies, carrying, date)
             ?? StatementTradeCommandBuilder.NewPolicy(facts.Scope(trade.Source), carrying, method)), null);
     }

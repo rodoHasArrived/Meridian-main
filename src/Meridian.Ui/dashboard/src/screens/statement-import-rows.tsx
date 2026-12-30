@@ -47,7 +47,10 @@ export function StatementImportRows({ preview, decisions, onChange, disabled, co
     <div className="mt-3 overflow-x-auto" role="region" tabIndex={0} aria-label="Statement record decisions">
       <DenseDataTable<StatementImportReviewRow> ariaLabel="Statement record decisions" rows={page.rows} getRowId={(row) => row.rowId} maxVisibleRows={null} emptyText="No normalized record rows." columns={[
         { id: "record", label: "Record / source line", render: (row) => <>{row.normalizedIndex + 1}<span className="block text-xs text-muted-foreground">{row.sourceRowNumber == null ? "Source line unavailable" : `Source line ${row.sourceRowNumber}`}</span></> },
-        { id: "account", label: "Account / symbol", render: (row) => <>{row.record.account}<span className="block">{row.record.symbol}</span>{row.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className="text-xs">{issue.message}</p>)}</> },
+        { id: "account", label: "Account / symbol", render: (row) => <>{row.record.account}<span className="block">{row.record.symbol}</span>
+          {row.record.securityId ? <span className="block max-w-44 whitespace-normal break-all font-mono text-xs text-muted-foreground">
+            Security ID {row.record.securityId}</span> : null}
+          {row.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className="text-xs">{issue.message}</p>)}</> },
         { id: "quantity", label: preview.bankStatement ? "Bank details" : "Quantity", numeric: !preview.bankStatement, render: (row) =>
           row.record.bankSource ? <div className="space-y-1 text-sm">
             <p>Booked {row.record.tradeDate} · Value {row.record.settlementDate ?? VALUE_STATE_LABELS.unavailable}</p>
@@ -57,7 +60,15 @@ export function StatementImportRows({ preview, decisions, onChange, disabled, co
               <FinancialValue inspectionLabel="Running balance" value={row.record.bankSource.runningBalance} currency={row.record.currency ?? undefined}
                 condition="provisional" reason="Reported by the bank before review." decimals={6} />}</p>
           </div> : <FinancialValue inspectionLabel="Statement quantity" value={row.record.quantityExact ?? row.record.quantity} unit="units" condition="provisional" reason="Parsed source value; import has not committed." decimals={6} /> },
-        { id: "amount", label: "Cash amount", numeric: true, render: (row) => <FinancialValue inspectionLabel="Statement cash amount" value={row.record.cashAmountExact ?? row.record.cashAmount} currency={row.record.currency ?? undefined} condition="provisional" reason="Parsed source amount; import has not committed." /> },
+        { id: "amount", label: "Cash amount", numeric: true, render: (row) => <>
+          <FinancialValue inspectionLabel="Statement cash amount" value={row.record.cashAmountExact ?? row.record.cashAmount}
+            currency={row.record.currency ?? undefined} condition="provisional" reason="Parsed source amount before review." />
+          {row.record.reportedRealizedGain != null ? <>
+            <span className="mt-1 block text-xs text-muted-foreground">Reported net gain or loss</span>
+            <FinancialValue inspectionLabel="Reported net gain or loss" value={row.record.reportedRealizedGain}
+              currency={row.record.currency ?? undefined} condition="provisional" reason="Broker amount after fees. Lot verification is pending." />
+          </> : null}
+        </> },
         { id: "decision", label: "Decision", className: "min-w-44", render: (row) => {
           const decision = decisions[row.rowId];
           return <><Select aria-label={`Decision for record ${row.normalizedIndex + 1}`} disabled={disabled || busy || !preview.reviewId} value={decision?.disposition ?? "Import"} onChange={(event) => onChange(event.target.value === "Import" ? null : { rowId: row.rowId, disposition: event.target.value as StatementImportRowDisposition["disposition"], reason: decision?.reason ?? "" }, row.rowId)}>

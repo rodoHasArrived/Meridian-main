@@ -345,7 +345,12 @@ public sealed partial class StatementImportService
                 record.ActivityType, tradeDate, record.SettlementDate is null ? null : DateOnly.ParseExact(record.SettlementDate, "yyyy-MM-dd", CultureInfo.InvariantCulture),
                 record.Currency, record.FeesCommission, record.ExternalTransactionId, record.ActivityCategory, record.ActivitySubtype,
                 record.ProviderActivityCode, record.RelatedTransactionId, record.OrderId, record.Description)
-            { JournalPreview = record.JournalPreview, BankSource = record.BankSource };
+            {
+                SecurityId = record.SecurityId,
+                ReportedRealizedGain = record.ReportedRealizedGain,
+                JournalPreview = record.JournalPreview,
+                BankSource = record.BankSource
+            };
         }).ToArray();
         if (ReviewRowsDigest(records) != review.Binding.Split('\n')[^1])
             throw new InvalidDataException("Retained preview rows do not match the reviewed normalized source digest.");
@@ -366,6 +371,8 @@ public sealed partial class StatementImportService
             QuantityExact = record.Quantity.ToString(CultureInfo.InvariantCulture),
             PriceExact = record.Price.ToString(CultureInfo.InvariantCulture),
             CashAmountExact = record.CashAmount.ToString(CultureInfo.InvariantCulture),
+            SecurityId = record.SecurityId,
+            ReportedRealizedGain = record.ReportedRealizedGain,
             JournalPreview = record.JournalPreview,
             BankSource = record.BankSource
         };

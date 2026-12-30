@@ -549,17 +549,21 @@ public sealed class LedgerJournalInternalTransactionSource(
             && !string.IsNullOrWhiteSpace(fitId) ? fitId.Trim() : null;
     }
 
-    private static decimal ResolveQuantity(JournalEntryMetadata metadata) =>
-        metadata.Tags is { } tags
-            && tags.TryGetValue(QuantityTag, out var quantityText)
-            && decimal.TryParse(quantityText, NumberStyles.Number, CultureInfo.InvariantCulture, out var quantity)
-        ? quantity
-        : 0m;
+    private static decimal ResolveQuantity(JournalEntryMetadata metadata)
+    {
+        if (metadata.Tags is not { } tags || !tags.TryGetValue(QuantityTag, out var text) ||
+            !decimal.TryParse(text, NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out var quantity))
+            return 0m;
+        // Lot postings retain magnitudes. Statement reconciliation compares signed trade quantities.
+        return metadata.ActivityType is LedgerStatementTradeMetadata.ActivityType or "trade-fill" or SecurityTradeIdentity.FillSource &&
+            tags.GetValueOrDefault(LedgerStatementTradeMetadata.SideTag) == LedgerStatementTradeMetadata.Sell
+            ? -Math.Abs(quantity) : quantity;
+    }
 
     private static decimal? ResolveTradeFillPrice(JournalEntryMetadata metadata) =>
         metadata.Tags is { } tags
             && tags.TryGetValue(TradeFillPriceTag, out var priceText)
-            && decimal.TryParse(priceText, NumberStyles.Number, CultureInfo.InvariantCulture, out var price)
+            && decimal.TryParse(priceText, NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out var price)
             && price > 0m
         ? price
         : null;

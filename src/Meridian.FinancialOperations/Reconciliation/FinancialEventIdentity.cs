@@ -34,6 +34,14 @@ public static class FinancialEventIdentity
 
     public static string Revision(StatementCanonicalRecord record)
     {
+        // Preserve the exact legacy hash when an export does not carry a broker gain.
+        if (record.ReportedRealizedGain is { } gain)
+            return Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Schema = "financial-gain-v1",
+                Revision = Revision(record with { ReportedRealizedGain = null }),
+                Gain = gain.ToString("G29", CultureInfo.InvariantCulture)
+            }));
         var economics = EconomicKey(record);
         if (!StatementTransactionLineage.IsActivity(record.Kind) ||
             record.BankSource is null && record.ProviderActivityCode is null && record.Description is null && record.ReceiptAllocations is null

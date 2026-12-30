@@ -1418,7 +1418,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         if (evt.AccountingEvidenceVersion == 1)
         {
             tags["tradeFill.accountingEvidenceVersion"] = "1";
-            tags["tradeFill.accountingEvidence"] = BuildAccountingEvidenceFingerprint(evt.AccountingEvidence!);
+            tags["tradeFill.accountingEvidence"] = SecurityTradeIdentity.AccountingEvidenceFingerprint(evt.AccountingEvidence!);
             // The handoff WAL can compact acknowledged fills. Retain the inspectable source
             // facts with the immutable journal, not only the digest used for replay comparison.
             tags["tradeFill.accountingEvidence.v1"] = BuildAccountingEvidenceSource(evt.AccountingEvidence!);
@@ -1497,7 +1497,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         if (evt.AccountingEvidenceVersion == 1)
         {
             AppendCanonical(canonical, "accounting-evidence-v1");
-            AppendCanonical(canonical, BuildAccountingEvidenceFingerprint(evt.AccountingEvidence!));
+            AppendCanonical(canonical, SecurityTradeIdentity.AccountingEvidenceFingerprint(evt.AccountingEvidence!));
         }
         foreach (var line in lines)
         {
@@ -1516,16 +1516,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
     }
 
     private Guid CreateDeterministicGuid(Guid fillId, string activityType, string purpose)
-    {
-        var canonical = string.Join("|", _postingScope, fillId.ToString("D"), activityType, purpose);
-        Span<byte> hash = stackalloc byte[32];
-        Sha256Digest.ComputeBytes(Encoding.UTF8.GetBytes(canonical), hash);
-        Span<byte> guidBytes = stackalloc byte[16];
-        hash[..16].CopyTo(guidBytes);
-        guidBytes[7] = (byte)((guidBytes[7] & 0x0F) | 0x50);
-        guidBytes[8] = (byte)((guidBytes[8] & 0x3F) | 0x80);
-        return new Guid(guidBytes);
-    }
+        => SecurityTradeIdentity.ForBroker(_postingScope, fillId, activityType, purpose);
 
     private void UpdateProjection(JournalEntry expected, Guid fillId)
     {
@@ -1686,41 +1677,6 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             FinancialAccountId = NormalizeOptional(evidence.FinancialAccountId)?.ToUpperInvariant()
         };
         return JsonSerializer.Serialize(canonical, ExecutionJsonContext.Default.TradeFillAccountingEvidence);
-    }
-
-    private static string BuildAccountingEvidenceFingerprint(TradeFillAccountingEvidence evidence)
-    {
-        var canonical = new StringBuilder();
-        void Leg(SecurityTradePosting? posting)
-        {
-            AppendCanonical(canonical, posting is null ? "absent" : "present");
-            if (posting is null)
-                return;
-            AppendCanonical(canonical, ((int)posting.Kind).ToString(CultureInfo.InvariantCulture));
-            AppendCanonical(canonical, FormatDecimal(posting.Quantity));
-            AppendCanonical(canonical, FormatDecimal(posting.GrossValue));
-            AppendCanonical(canonical, posting.CarryingValue is { } carrying ? FormatDecimal(carrying) : "absent");
-            AppendCanonical(canonical, FormatDecimal(posting.BorrowedAmount));
-            AppendCanonical(canonical, FormatDecimal(posting.LoanRepaid));
-        }
-
-        AppendCanonical(canonical, "accounting-evidence-v1");
-        Leg(evidence.Closing);
-        Leg(evidence.Opening);
-        AppendCanonical(canonical, FormatDecimal(evidence.Fees));
-        AppendCanonical(canonical, FormatDecimal(evidence.SlippageCost));
-        AppendCanonical(canonical, FormatDecimal(evidence.ShortCollateralHeld));
-        AppendCanonical(canonical, FormatDecimal(evidence.ShortCollateralReleased));
-        AppendCanonical(canonical, evidence.SettlesVariationMargin ? "variation-margin" : "notional");
-        AppendCanonical(canonical, FormatDecimal(evidence.VariationMarginPnl));
-        AppendCanonical(canonical, NormalizeOptional(evidence.FinancialAccountId)?.ToUpperInvariant());
-        if (evidence.QuantityUnit.HasValue || evidence.LotMultiplier.HasValue)
-        {
-            AppendCanonical(canonical, "native-quantity-v1");
-            AppendCanonical(canonical, evidence.QuantityUnit?.ToString());
-            AppendCanonical(canonical, evidence.LotMultiplier is { } multiplier ? FormatDecimal(multiplier) : "absent");
-        }
-        return Convert.ToHexString(Sha256Digest.ComputeBytesUtf8(canonical.ToString()));
     }
 
     private static string FormatDecimal(decimal value)

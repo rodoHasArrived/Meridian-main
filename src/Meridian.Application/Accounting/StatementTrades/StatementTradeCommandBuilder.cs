@@ -21,7 +21,7 @@ internal sealed record StatementTradeScope(
 
     /// <summary>Stable identity of one part of a trade, so that posting it twice is always recognized.</summary>
     public Guid Identity(AcceptedFinancialTransaction source, string part)
-        => new(Sha256Digest.ComputeBytesUtf8($"statement-trade/{Book.LedgerBookId:D}/{AccountId:D}/{source.EconomicId}/{part}").AsSpan(0, 16));
+        => LedgerStatementTradeMetadata.Identity(Book.LedgerBookId, AccountId, source.EconomicId, part);
 
     /// <summary>The position the account opening would have created; a security bought later uses the same identity.</summary>
     public Guid NewPositionId(Guid securityId) => Position().Identity($"position/{securityId:D}");
@@ -128,6 +128,8 @@ internal static class StatementTradeCommandBuilder
         };
         if (!string.IsNullOrWhiteSpace(row.ExternalTransactionId))
             tags["externalTransactionId"] = row.ExternalTransactionId.Trim();
+        if (!string.IsNullOrWhiteSpace(row.OrderId))
+            tags["source.orderId"] = row.OrderId.Trim();
         if (row.SettlementDate is { } settles)
             tags["settlementDate"] = Date(settles);
 
@@ -160,6 +162,6 @@ internal static class StatementTradeCommandBuilder
     private static RetainedEvidenceIdentityDto Evidence(StatementTradeScope scope, string subjectType, Guid subjectId, DateOnly date)
         => AccountOpeningCommandBuilder.Evidence(scope.Actor, scope.PostedAt, scope.Document, subjectType, subjectId, date);
 
-    private static string Part(int index, string part) => index == 0 ? part : $"{part}/{index}";
+    private static string Part(int index, string part) => LedgerStatementTradeMetadata.Part(index, part);
     private static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

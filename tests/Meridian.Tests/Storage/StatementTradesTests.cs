@@ -37,7 +37,7 @@ namespace Meridian.Tests.Storage;
 /// Purchases and sales of accepted statements on their way into the ledger and its tax lots. The account
 /// opens on 1 January 2026 with 30 ABC bought in 2024 for 3,000. Every figure is synthetic.
 /// </summary>
-public sealed class StatementTradesTests : IClassificationPopulationSource
+public sealed partial class StatementTradesTests : IClassificationPopulationSource
 {
     private const string Tenant = "tenant-alpha";
     private const string Company = "company-alpha";
@@ -263,6 +263,9 @@ public sealed class StatementTradesTests : IClassificationPopulationSource
         var transactions = await new LedgerJournalInternalTransactionSource(database.JournalStore).GetTransactionsAsync(
             new InternalLedgerTransactionQuery("ACCT-1", [Account], new(2026, 1, 13), new(2026, 1, 13), "USD"));
         transactions.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Quantity = 7m, NetAmount = -100m, TransactionType = "trade", ExternalTransactionId = "b1", Price = 14.2857m });
+        var sales = await new LedgerJournalInternalTransactionSource(database.JournalStore).GetTransactionsAsync(
+            new InternalLedgerTransactionQuery("ACCT-1", [Account], new(2026, 1, 20), new(2026, 1, 20), "USD"));
+        sales.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Quantity = -20m, NetAmount = 1798m, TransactionType = "trade", ExternalTransactionId = "s2", Price = 90m });
         // A fill of the same security must wait, because its lots are in the ledger now.
         var guard = new BrokerFillLedgerScopeReader(database.JournalStore, Accounts(), _book);
         (await guard.HasStatementTradesAsync(Account, Abc)).Should().BeTrue();
@@ -363,14 +366,16 @@ public sealed class StatementTradesTests : IClassificationPopulationSource
         _journals.AddRange(command.Lots.Select(lot => new LedgerJournalEntryRecord(lot.Journal.Entry, _book, January, null, null, 1, DateTimeOffset.UnixEpoch, RuleId: lot.Journal.RuleId)));
     }
 
-    private async Task<StatementTradeService> OpenAsync(LedgerPostgresTestDatabase database)
+    private async Task<StatementTradeService> OpenAsync(LedgerPostgresTestDatabase database, decimal? cashOnly = null)
     {
         await database.JournalStore.SaveLedgerBookAsync(Book());
         foreach (var period in Periods())
             await database.JournalStore.SavePeriodAsync(period, 0);
         var authority = await database.SeedLotReferenceAuthorityAsync(_book, Abc, Guid.NewGuid(), financialAccountId: Account);
         await database.SeedLotReferenceAuthorityAsync(_book, Xyz, Guid.NewGuid());
-        await database.JournalStore.PostAccountOpeningAsync(Opening([authority.Position]));
+        await database.JournalStore.PostAccountOpeningAsync(cashOnly is { } cash
+            ? AccountOpeningCommandBuilder.Build(Scope(), cash, [], new Dictionary<Guid, Meridian.Contracts.AssetOperations.BookPositionDto>())
+            : Opening([authority.Position]));
         return Service(database.JournalStore, authority.Positions);
     }
 

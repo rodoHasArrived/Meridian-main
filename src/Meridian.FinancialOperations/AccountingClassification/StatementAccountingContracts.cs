@@ -83,10 +83,22 @@ public sealed record StatementAccountingRow(
 {
     /// <summary>At most <see cref="MaxDuplicates"/> matches. The count and fingerprint cover all of them.</summary>
     public IReadOnlyList<StatementDuplicate> Duplicates { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatementTradeReview? Trade { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsTrade { get; init; }
+    public bool CanExclude { get; init; }
     public int DuplicateCount { get; init; }
     public string? DuplicateFingerprint { get; init; }
     internal const int MaxDuplicates = 10;
 }
+
+/// <summary>Monetary amounts and share quantities are decimal strings. A fill can have separate fee journals.</summary>
+public sealed record StatementTradeReview(string Quantity, string UnitPrice, string? Fees, DateOnly? SettlementDate,
+    bool Sale, bool FromOrder, bool SelfAttested, string NetCash, string? ReliefMethod, string? PolicyRevision, string Basis, string? NetGain, string? ReportedNetGain,
+    IReadOnlyList<StatementLotReview> Lots, IReadOnlyList<Guid> JournalIds, IReadOnlyList<Guid> BatchIds);
+
+public sealed record StatementLotReview(Guid RecordId, string LotId, DateOnly Acquired, string Quantity, string Basis);
 
 /// <summary>Activity from another import with the same amount, currency and date.</summary>
 public sealed record StatementDuplicate(string EconomicId, string Institution, string RunId, Guid? BatchId,

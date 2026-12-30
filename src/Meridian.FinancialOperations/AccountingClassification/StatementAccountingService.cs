@@ -40,10 +40,21 @@ public sealed partial class StatementAccountingService(
             rows.Add(new(StatementEventSelection.Of(accepted), accepted.Institution, accepted.RunId,
                 accepted.BatchId == Guid.Empty ? null : accepted.BatchId, row.ExternalTransactionId, row.TradeDate,
                 row.Currency, Amount(row.CashAmount), TransactionClassifier.Movement(accepted, population.Subject.FundAccountId).TransactionType,
-                row.Description, row.Symbol, row.SecurityId, decision.Status, decision.Explanation, decision.Treatment,
+                row.Description, row.Symbol, decision.Trade?.SecurityId ?? row.SecurityId, decision.Status, decision.Explanation, decision.Treatment,
                 decision.Rule?.RuleId ?? claim?.RuleId, decision.Rule?.Revision ?? claim?.RuleRevision,
                 claim?.JournalEntryId, draft?.Status.ToString(), decision.Review?.Actor, decision.Review?.EvidenceId)
             {
+                IsTrade = StatementTradeLedger.IsTrade(accepted),
+                CanExclude = decision.Status != ClassificationStatus.Posted && disposition.CanExclude(accepted, claim),
+                Trade = decision.Trade is { } trade
+                    ? new(Amount(row.Quantity), Amount(row.Price), Amount(trade.Fees), row.SettlementDate,
+                        row.Quantity < 0, trade.FromOrder, trade.SelfAttested, Amount(trade.Cash),
+                        trade.ReliefMethod, trade.PolicyRevision, Amount(trade.Basis),
+                        trade.NetGain is { } gain ? Amount(gain) : null,
+                        row.ReportedRealizedGain is { } reported ? Amount(reported) : null,
+                        [.. trade.Lots.Select(l => new StatementLotReview(l.LotId, l.Name, l.Acquired, Amount(l.Quantity), Amount(l.Basis)))],
+                        [.. trade.Journals.Select(j => j.JournalId)], [.. trade.Journals.Select(j => j.MutationBatchId).OfType<Guid>()])
+                    : null,
                 Duplicates = matches.Take(StatementAccountingRow.MaxDuplicates).Select(m => new StatementDuplicate(m.EconomicId,
                     m.Institution, m.RunId, m.BatchId == Guid.Empty ? null : m.BatchId, m.Record.ExternalTransactionId,
                     m.Record.TradeDate, m.Record.Description, disposition.Evaluate(m).Status)).ToArray(),
@@ -235,6 +246,8 @@ public sealed partial class StatementAccountingService(
             if (!string.IsNullOrWhiteSpace(keptId))
                 kept = disposition.Duplicates(transaction).FirstOrDefault(m => m.EconomicId == keptId)
                     ?? throw new InvalidOperationException("The selected activity no longer matches this one. Refresh and review both.");
+            if (kept is not null && !StatementTradeLedger.CanRepeat(transaction, kept))
+                throw new InvalidOperationException("A trade can only repeat a trade from another import with the same security, direction, dates, quantity, price, costs and gain.");
             if (!disposition.CanExclude(transaction, existing.Recognition))
                 throw new InvalidOperationException(existing.Recognition is null
                     ? "This trade is posted. Complete the correction of the posted journal before excluding it."
@@ -247,6 +260,8 @@ public sealed partial class StatementAccountingService(
                     throw new UnauthorizedAccessException("A second reviewer must confirm this exclusion.");
             }
         }
+        else if (StatementTradeLedger.IsTrade(transaction))
+            throw new InvalidOperationException("Review purchases and sales in Accounting → Close. A trade cannot be classified as a separate cash movement.");
         else if (existing.Recognition is not null)
             throw new InvalidOperationException("Review the original workbench journal before changing a reserved event.");
         var treatment = action == ClassificationReviewAction.Adjudicate ? request.Treatment : null;

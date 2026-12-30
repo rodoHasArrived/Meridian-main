@@ -77,7 +77,9 @@ public sealed partial class ClassificationProjectionService(
         {
             FinancialAccountIds = [s.FundAccountId.ToString("D")]
         }, ct).ConfigureAwait(false);
-        return new(workspace, retained, entries.Where(e => e.AccountingBasis == population.Book.AccountingBasis).ToArray());
+        var current = new ClassificationLedger(workspace, retained, entries.Where(e => e.AccountingBasis == population.Book.AccountingBasis).ToArray());
+        await current.For(population).Trades.VerifyAsync(population, current.Posted, ledger, ct).ConfigureAwait(false);
+        return current;
     }
 
     private static AutomatedJournalDraft WithReportingScope(AutomatedJournalDraft draft, ClassificationSubject subject, Guid organization)
@@ -208,6 +210,8 @@ public sealed partial class ClassificationProjectionService(
         StatementRecognition claim, Guid? validating)
     {
         // Preview, preparation, resumption and workbench posting all pass here, for each leg of a transfer.
+        if (claim.Treatment == StatementTreatment.Commission && current.For(population).Trades.IncludesCharge(claim.Source))
+            throw new InvalidOperationException(StatementTradeLedger.ChargeConflict);
         if (current.For(population).Duplicates(claim.Source) is { Count: > 0 } matches)
             throw new InvalidOperationException(ClassificationDisposition.Describe(matches));
         var tx = ClassificationEvidence.Link("FinancialTransaction", claim.Source.EconomicId);

@@ -65,7 +65,9 @@ internal sealed class ClassificationDuplicates
             ? [source.Record.TradeDate, settled] : [source.Record.TradeDate];
 
     private static (decimal, string, DateOnly) Key(AcceptedFinancialTransaction source, DateOnly date) =>
-        (source.Record.CashAmount, source.Record.Currency!.Trim().ToUpperInvariant(), date);
+        (StatementTradeLedger.IsTrade(source) && StatementTradeCash.Read(source.Record) is { } cash
+            ? source.Record.Quantity > 0m ? -cash.Net : cash.Net
+            : source.Record.CashAmount, source.Record.Currency!.Trim().ToUpperInvariant(), date);
 
     private static (StatementEventRevision, StatementEventRevision) Pair(StatementEventRevision left, StatementEventRevision right) =>
         string.CompareOrdinal(left.EconomicId, right.EconomicId) < 0 ? (left, right) : (right, left);

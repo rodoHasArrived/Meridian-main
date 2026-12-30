@@ -59,7 +59,29 @@ export interface StatementDuplicate {
   description?: string | null;
   status: string;
 }
+/** Verified posting evidence. Decimal strings preserve the exact approved values. */
+export interface StatementTradeReview {
+  sale: boolean;
+  fromOrder: boolean;
+  selfAttested: boolean;
+  quantity: string;
+  unitPrice: string;
+  fees?: string | null;
+  settlementDate?: string | null;
+  netCash: string;
+  reliefMethod?: string | null;
+  policyRevision?: string | null;
+  basis: string;
+  netGain?: string | null;
+  reportedNetGain?: string | null;
+  lots: Array<{ recordId: string; lotId: string; acquired: string; quantity: string; basis: string }>;
+  journalIds: string[];
+  batchIds: string[];
+}
 export interface StatementRow {
+  isTrade?: boolean;
+  canExclude?: boolean;
+  trade?: StatementTradeReview | null;
   event: StatementSelection;
   institution: string;
   runId: string;

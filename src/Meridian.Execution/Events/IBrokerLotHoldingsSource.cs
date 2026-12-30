@@ -19,4 +19,14 @@ public interface IBrokerLotHoldingsSource
 /// <param name="CostBasis">Total remaining cost of the shares, under FIFO relief.</param>
 public sealed record BrokerLotHolding(Guid SecurityId, decimal Quantity, decimal CostBasis);
 
-public sealed record BrokerLotHoldings(IReadOnlyList<BrokerLotHolding> Holdings, IReadOnlyList<string> Failures);
+public sealed record BrokerLotHoldings(IReadOnlyList<BrokerLotHolding> Holdings, IReadOnlyList<string> Failures)
+{
+    /// <summary>
+    /// Securities whose only broker evidence is a copy of this ledger's own posted opening.
+    /// A resolved fill or an independently supplied declaration ends that equivalence.
+    /// </summary>
+    public IReadOnlySet<Guid> LedgerOpeningOnly { get; init; } = new HashSet<Guid>();
+
+    /// <summary>Includes securities fully sold by a resolved fill, even before its journal arrives.</summary>
+    public IReadOnlySet<Guid> ResolvedSecurities { get; init; } = new HashSet<Guid>();
+}

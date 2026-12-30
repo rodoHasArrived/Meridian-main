@@ -18,7 +18,12 @@ public sealed record ClassificationDecision(
     AcceptedFinancialTransaction Source, ClassificationStatus Status,
     string Explanation, StatementTreatment? Treatment = null,
     AccountingRuleRevision? Rule = null, ClassificationChange? Review = null,
-    StatementRecognition? Recognition = null);
+    StatementRecognition? Recognition = null)
+{
+    /// <summary>Fresh ledger evidence for a security trade. It is never a second workbench claim.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public StatementTradeReceipt? Trade { get; init; }
+}
 
 /// <summary>
 /// Evaluates the exact retained revision of each accepted event. A rule never overrides source identity,

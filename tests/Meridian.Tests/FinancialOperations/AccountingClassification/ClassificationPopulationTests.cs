@@ -72,6 +72,40 @@ public sealed class ClassificationPopulationTests : IDisposable
     private Task<ClassificationPopulation> LoadAsync() => _source.LoadAsync(Subject, Period, default);
 
     [Fact]
+    public async Task TradeIdentityFeesAndReportedGainSurviveTheRetainedClassifiedCsv()
+    {
+        var security = Guid.NewGuid();
+        var document = new StatementSourceDocument("sales.csv", Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description,securityId,feesCommission,orderId,reportedRealizedGain\n" +
+            $"bank-account,XYZ,-12,130,1557,sell,2026-01-15,USD,sale-1,Equity sale,{security:D},3,ord-1,315.00\n"),
+            StatementBuiltInProfiles.ClassifiedCsvV1ProfileId);
+        var request = new StatementImportCommitRequest(document, CsvStatementConnector.ConnectorId, "broker", "Bank",
+            Subject.FundAccountId.ToString("D"), "bank-account", Fixture.Open.StartDate, Fixture.Open.EndDate, null, "operator")
+        { AccountingScope = _scope, TenantId = "tenant", CompanyId = "company" };
+        var preview = await _imports.PreviewReviewAsync(request);
+        preview.ReviewId.Should().NotBeNull();
+        var review = await _imports.GetReviewAsync(preview.ReviewId!, "tenant", "company");
+        var reviewed = review!.Rows.Single().Record;
+        reviewed.SecurityId.Should().Be(security);
+        reviewed.ReportedRealizedGain.Should().Be(315m);
+        reviewed.OrderId.Should().Be("ord-1");
+        await _imports.CommitAsync(request with { ReviewId = preview.ReviewId });
+        var current = await LoadAsync();
+        current.CoverageIssues.Should().BeEmpty();
+        var retained = current.Transactions.Single();
+        retained.Record.ReportedRealizedGain.Should().Be(315m);
+        retained.Record.FeesCommission.Should().Be(3m);
+        retained.Record.OrderId.Should().Be("ord-1");
+        retained.Record.SecurityId.Should().Be(security);
+        StatementTradeLedger.IsTrade(retained).Should().BeTrue();
+        current.Classifier.Evaluate(retained).Status.Should().Be(ClassificationStatus.Unsupported);
+        var corrected = retained.Record with { ReportedRealizedGain = 317m };
+        FinancialEventIdentity.Revision(corrected).Should().NotBe(retained.RevisionId);
+        StatementEventSelection.Of(retained with { Record = corrected, RevisionId = FinancialEventIdentity.Revision(corrected) })
+            .Fingerprint.Should().NotBe(StatementEventSelection.Of(retained).Fingerprint);
+    }
+
+    [Fact]
     public async Task StatementReturnEvidence_RequiresActiveAcceptanceAndReplaysReviewAndSourceEveryTime()
     {
         await CommitAsync("current");

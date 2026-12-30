@@ -23,6 +23,19 @@ it("offers only server-permitted row decisions and retains source identity uncer
   expect((await axe(container)).violations).toEqual([]);
 });
 
+it.each([["0", "0.00"], ["-37.50", "37.50"]])("shows the broker's net result %s separately from cash", async (gain, magnitude) => {
+  const item = preview.rows![0];
+  const securityId = "c6b0e8ba-a700-40ef-974a-2786e0af6018";
+  const tradePreview = { ...preview, rows: [{ ...item, record: { ...item.record, securityId, reportedRealizedGain: gain } }] };
+  const { container } = render(<StatementImportRows preview={tradePreview} decisions={{}} onChange={vi.fn()} disabled={false} />);
+  expect(screen.getByText(`Security ID ${securityId}`)).toBeInTheDocument();
+  const cell = screen.getByText("Reported net gain or loss").closest("td");
+  expect(cell).toHaveTextContent("10.01");
+  expect(cell).toHaveTextContent(magnitude);
+  if (gain.startsWith("-")) expect(cell).toHaveTextContent(/[-−(].*37\.50/);
+  expect((await axe(container)).violations).toEqual([]);
+});
+
 it("shows bank sequence, source line and running balance on the same reviewed row", () => {
   const item = preview.rows![0];
   const bankPreview: StatementImportPreview = { ...preview, rows: [{

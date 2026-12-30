@@ -50,6 +50,71 @@ describe("statement accounting journal workbench", () => {
       outcomes: [{ economicId: "interest-1", journalEntryId: "draft-1", status: "Draft", message: "Prepared only" }] }));
   });
 
+  it("keeps posted fill links scoped and distinguishes broker zero, absent fees and exact basis", async () => {
+    get.mockResolvedValue({ ...workspace, currency: "USD", rows: [{ ...transaction, symbol: "XYZ", status: "Posted",
+      amount: exact, currency: "USD", transactionType: "sell", treatment: null, explanation: "Reconciled to two fills",
+      trade: { sale: true, fromOrder: true, selfAttested: false, quantity: "-5", unitPrice: "20", fees: null,
+        netCash: exact, reportedNetGain: "0", netGain: "0",
+        basis: exact, reliefMethod: "Fifo", policyRevision: "v2", journalIds: ["first", "second"], batchIds: ["batch-a", "batch-b"],
+        lots: [{ recordId: "lot-1", lotId: "broker-lot", acquired: "2026-01-01", quantity: "5", basis: exact }] }
+    }] });
+    render(panel());
+    expect(await screen.findByRole("region", { name: "Posted tax lots" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Lot quantities and basis" })).toHaveTextContent(exact + " USD");
+    expect(screen.getAllByText("0 USD")).toHaveLength(2);
+    expect(screen.getByText("FIFO · v2")).toBeInTheDocument();
+    expect(screen.getByText("Signed shares")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Select B-123" })).toBeNull();
+    expect(screen.queryByLabelText("Reviewed treatment")).toBeNull();
+    const second = new URL(screen.getByRole("link", { name: "Posted journal 2" }).getAttribute("href")!, "https://example.test");
+    expect(second.searchParams.get("periodId")).toBe(scope.periodId);
+    expect(second.searchParams.get("ledgerBookId")).toBe(scope.ledgerBookId);
+    expect(second.searchParams.get("fundAccountId")).toBe(scope.fundAccountId);
+    expect(second.searchParams.get("journalEntryId")).toBe("second");
+    expect(second.searchParams.get("closeReturn")).toBe("1");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("holds disputed trades with unresolved receipts out of the cash and exclusion workflows", async () => {
+    get.mockResolvedValue({ ...workspace, rows: [{ ...transaction, status: "CorrectionRequired", isTrade: true,
+      canExclude: false, transactionType: "sell", treatment: null, explanation: "The reported sale gain differs." }] });
+    render(panel());
+    expect(await screen.findByText("The reported sale gain differs.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Request exclusion" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record treatment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject classification" })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("links broker evidence without implying a second lot book", async () => {
+    get.mockResolvedValue({ ...workspace, currency: "USD", rows: [{ ...transaction, currency: "USD", amount: "-325",
+      symbol: "XYZ", transactionType: "buy", treatment: null, status: "Posted",
+      trade: { sale: false, fromOrder: true, selfAttested: false, netCash: "-326", quantity: "5", unitPrice: "65",
+        fees: "1", basis: "325", journalIds: ["fill", "fee"], batchIds: [], lots: [] }
+    }] });
+    render(panel());
+    expect(await screen.findByRole("region", { name: "Broker lot evidence" })).toHaveTextContent("The broker maintains the lots");
+    expect(screen.queryByRole("table", { name: "Lot quantities and basis" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Posted journal 2" })).toHaveAttribute("href", expect.stringContaining("journalEntryId=fee"));
+  });
+
+  it("identifies self-attestation and shows purchase costs without offering another posting", async () => {
+    get.mockResolvedValue({ ...workspace, currency: "USD", rows: [{ ...transaction, currency: "USD", amount: "-100",
+      symbol: "XYZ", transactionType: "buy", treatment: null, status: "Posted",
+      trade: { sale: false, fromOrder: false, selfAttested: true, netCash: "-101", quantity: "1", unitPrice: "100",
+        fees: "1", basis: "101", journalIds: ["posted"], batchIds: ["batch"],
+        lots: [{ recordId: "record", lotId: "lot-1", acquired: "2026-01-02", quantity: "1", basis: "101" }] }
+    }] });
+    render(panel());
+    expect(await screen.findByText("Statement trade · Self-attested")).toBeInTheDocument();
+    expect(screen.getByText("-101 USD")).toBeInTheDocument();
+    expect(screen.queryByText("Net gain or loss")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Request exclusion" })).toBeNull();
+    expect(screen.queryByLabelText("Reviewed treatment")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Select B-123" })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("routes exact evidence through preview and draft intake, preserving the return to Close", async () => {
     render(panel());
     expect(await screen.findByText(exact + " KWD")).toBeInTheDocument();

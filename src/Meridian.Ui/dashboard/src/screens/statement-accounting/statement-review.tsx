@@ -1,3 +1,4 @@
+import { formatEnumLabel } from "@/lib/display-labels";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -10,6 +11,7 @@ import { LocalDateText } from "@/components/ui/local-date-text";
 import { treatments, type StatementRow, type Treatment, type AccountingIntent } from "@/lib/api/statement-accounting.api";
 import { statementPath, type StatementActions } from "./statement-commands";
 import { StatementPreview } from "./statement-audit";
+import { TradeEvidence } from "./statement-trade-evidence";
 
 function label(row: StatementRow) {
   return row.externalTransactionId || row.event.economicId.slice(0, 12);
@@ -45,8 +47,10 @@ export function ActivityReview(actions: StatementActions) {
     { id: "type", label: "Source type", sortValue: row => row.transactionType, render: row => row.transactionType },
     { id: "amount", label: "Signed amount", numeric: true,
       render: row => <span className="whitespace-nowrap font-mono">{row.amount} {row.currency || "Currency missing"}</span> },
-    { id: "treatment", label: "Treatment", render: row => row.treatment ? treatments[row.treatment] : VALUE_STATE_LABELS.unavailable },
-    { id: "status", label: "Decision", sortValue: row => row.status, render: row => row.status }
+    { id: "treatment", label: "Treatment", render: row => row.trade
+      ? row.trade.sale ? "Sale" : "Purchase"
+      : row.treatment ? treatments[row.treatment] : VALUE_STATE_LABELS.unavailable },
+    { id: "status", label: "Decision", sortValue: row => row.status, render: row => formatEnumLabel(row.status) }
   ];
   const prepareReason = disabledReason || (!preview ? "Preview the selected events first" :
     !preview.proposable && !preview.rows.some(row => row.status === "Reserved") ? "Resolve the preview blockers" : undefined);
@@ -56,7 +60,7 @@ export function ActivityReview(actions: StatementActions) {
         onChange={event => { clear(); setQuery(event.target.value); }} /></label>
       <label className="text-xs font-semibold">Decision status<Select value={filter} onChange={event => { clear(); setFilter(event.target.value); }}>
         <option value="">All statuses</option>
-        {[...new Set(workspace.rows.map(row => row.status))].sort().map(status => <option key={status}>{status}</option>)}
+        {[...new Set(workspace.rows.map(row => row.status))].sort().map(status => <option key={status}>{formatEnumLabel(status)}</option>)}
       </Select></label>
       <p>{visible.length} of {workspace.rows.length} activities · {events.length} selected</p>
       {editable && workspace.unenrolledFiles > 0 && <Button type="button" size="sm" variant="outline"
@@ -97,8 +101,8 @@ function Duplicates({ row, actions }: { row: StatementRow; actions: StatementAct
         const name = item.externalTransactionId || item.economicId.slice(0, 12);
         return <li key={item.economicId} className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 break-words">{item.institution} · {name} · <LocalDateText value={item.date} /> ·{" "}
-            {item.description || "No retained description"} · {item.batchId ? "Batch" : "File"} {(item.batchId || item.runId).slice(0, 12)} · {item.status}</span>
-          {editable && row.status !== "ExclusionPending" && <Button type="button" size="sm" variant="outline" disabled={!!copyReason}
+            {item.description || "No retained description"} · {item.batchId ? "Batch" : "File"} {(item.batchId || item.runId).slice(0, 12)} · {formatEnumLabel(item.status)}</span>
+          {editable && row.canExclude !== false && row.status !== "Posted" && row.status !== "ExclusionPending" && <Button type="button" size="sm" variant="outline" disabled={!!copyReason}
             disabledReason={copyReason} aria-label={"Exclude this activity as a copy of " + name}
             onClick={() => execute({ action: "RequestExclusion", events, counterpartyEconomicId: item.economicId })}>Exclude as a copy</Button>}
         </li>;
@@ -142,19 +146,20 @@ function Decision({ row, actions }: { row: StatementRow; actions: StatementActio
   const approveReason = disabledReason || (!workspace.canApprove ? "Controller approval required" :
     workspace.actor.toLowerCase() === row.reviewer?.toLowerCase() ? "Another reviewer must approve the exclusion" : undefined);
   return <div className="space-y-3 border-t border-border pt-3">
-    <h4 className="break-words font-semibold">{row.institution} · {label(row)} · {row.status}</h4>
+    <h4 className="break-words font-semibold">{row.institution} · {label(row)} · {formatEnumLabel(row.status)}</h4>
     <p className="break-words">{row.description || "No retained description"} · {row.symbol || "No instrument"}</p>
     <p className="break-words">{row.explanation}</p>
     <details><summary className="cursor-pointer">Source and decision evidence</summary>
       <dl className="grid gap-2 pt-2 text-xs md:grid-cols-2">
         {[["Economic ID", row.event.economicId], ["Revision", row.event.revisionId], ["Run", row.runId],
           ["Batch", row.batchId], ["Security ID", row.securityId], ["Reviewer", row.reviewer], ["Evidence", row.evidenceId],
-          ["Rule", row.ruleId && row.ruleId + " v" + row.ruleRevision], ["Journal", row.journalEntryId]].map(([key, value]) =>
+          ["Rule", row.ruleId && row.ruleId + " v" + row.ruleRevision], ["Journal", row.trade?.journalIds.join(", ") || row.journalEntryId]].map(([key, value]) =>
           <div key={key}><dt className="text-muted-foreground">{key}</dt><dd className="break-all font-mono">{value || VALUE_STATE_LABELS.unavailable}</dd></div>)}
       </dl>
     </details>
+    {row.status === "Posted" && row.trade && <TradeEvidence trade={row.trade} scope={workspace.scope} row={row} />}
     <Duplicates row={row} actions={actions} />
-    {workspace.canManage && workspace.open && !row.journalEntryId && <div className="grid items-end gap-3 md:grid-cols-3 xl:grid-cols-4">
+    {workspace.canManage && workspace.open && !row.journalEntryId && !row.trade && !row.isTrade && <div className="grid items-end gap-3 md:grid-cols-3 xl:grid-cols-4">
       <label className="text-xs font-semibold">Reviewed treatment<Select value={treatment} onChange={event => choose(event.target.value as Treatment | "")}>
         <option value="">Select treatment</option>
         {Object.entries(treatments).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -174,7 +179,7 @@ function Decision({ row, actions }: { row: StatementRow; actions: StatementActio
       <Button type="button" size="sm" variant="outline" disabled={!!disabledReason} disabledReason={disabledReason}
         onClick={() => execute({ action: "Reject", events })}>Reject classification</Button>
     </div>}
-    {workspace.canManage && workspace.open && !["Posted", "Excluded", "AwaitingApproval"].includes(row.status) &&
+    {workspace.canManage && workspace.open && row.canExclude !== false && !["Posted", "Excluded", "AwaitingApproval"].includes(row.status) &&
       <div className="flex flex-wrap items-center gap-2">
         {row.status === "ExclusionPending" ?
           <Button type="button" size="sm" variant="outline" disabled={!!approveReason} disabledReason={approveReason}
