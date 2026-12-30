@@ -574,7 +574,8 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
         sut.ActiveProviderId.Should().Be("primary");
 
         harness.Primary.RaiseTransportState(ProviderConnectionLifecycleState.Failed);
-        await WaitUntilAsync(() => sut.ActiveProviderId == "backup");
+        // The switch reports the backup as connected after it becomes active. Wait for that, or it can overwrite the state raised below.
+        await WaitUntilAsync(() => sut.ActiveProviderId == "backup" && sut.GetConnectionDiagnosticsSnapshot().IsConnected);
         harness.Backup.RaiseTransportState(ProviderConnectionLifecycleState.Connected);
 
         harness.HealthMonitor.GetConnectionStatus("backup")!.Value.IsConnected.Should().BeTrue(
