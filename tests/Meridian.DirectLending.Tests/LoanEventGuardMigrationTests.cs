@@ -4,6 +4,7 @@ using Npgsql;
 namespace Meridian.DirectLending.Tests;
 
 /// <summary>DL-31: loan balances are rebuilt from loan_event, so its rows must not change.</summary>
+[Trait("Category", "Integration")]
 public sealed class LoanEventGuardMigrationTests
 {
     [DirectLendingDatabaseFact]
