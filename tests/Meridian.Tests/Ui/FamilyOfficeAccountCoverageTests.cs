@@ -254,6 +254,22 @@ public sealed partial class FamilyOfficeAccountCoverageTests
     }
 
     [Fact]
+    public async Task AccruedInterest_IsInNetWorth_AndListedBesideTheValue()
+    {
+        var household = await Household.CreateAsync();
+        var id = await household.AddAsync("Bonds");
+        var source = StatementBalanceSource.For("csv-mapped");
+        await household.IngestAsync(id, "import-1", accrued: 12.5m, ("037833100", 1_000m, 990m));
+        await household.RecordAsync(id, 100m, 990m, source, "import-1", accrued: 12.5m);
+
+        var overview = await household.ReadAsync();
+
+        overview.BalanceSheet.NetWorth.Should().Be(1_102.5m);
+        var line = overview.PublicAssets.Should().ContainSingle("the interest is not an unexplained difference").Which;
+        (line.MarketValue, line.AccruedInterest).Should().Be((990m, 12.5m));
+    }
+
+    [Fact]
     public async Task ReconciliationStatus_RestsOnTheDeclaredStatementDate()
     {
         var household = await Household.CreateAsync();
@@ -319,8 +335,8 @@ public sealed partial class FamilyOfficeAccountCoverageTests
             return new Household(structure, accounts, business, portfolio);
         }
 
-        public Task RecordAsync(Guid id, decimal cash, decimal securities, string source, string reference)
-            => accounts.RecordBalanceSnapshotAsync(new(id, Today, "USD", cash, source, SecuritiesMarketValue: securities, ExternalReference: reference));
+        public Task RecordAsync(Guid id, decimal cash, decimal securities, string source, string reference, decimal? accrued = null)
+            => accounts.RecordBalanceSnapshotAsync(new(id, Today, "USD", cash, source, SecuritiesMarketValue: securities, AccruedInterest: accrued, ExternalReference: reference));
 
         public Task CheckAsync(Guid id, DateOnly date, decimal? recorded, decimal? stated)
             => accounts.RecordStatementTieOutAsync(new(id, date, "test", [new(StatementTieOut.Cash, "Cash", recorded, stated, "Synthetic")]));
@@ -328,11 +344,14 @@ public sealed partial class FamilyOfficeAccountCoverageTests
         public Task ReconcileAsync(Guid id, DateOnly date) => accounts.ReconcileAccountAsync(new(id, date, "sync"));
 
         public Task IngestAsync(Guid id, string import, params (string Symbol, decimal Quantity, decimal Value)[] lines)
+            => IngestAsync(id, import, null, lines);
+
+        public Task IngestAsync(Guid id, string import, decimal? accrued, params (string Symbol, decimal Quantity, decimal Value)[] lines)
         {
             var batch = Guid.NewGuid();
             return accounts.IngestCustodianStatementAsync(new(batch, id, Today, "Synthetic", "test", null,
                 [.. lines.Select(line => new CustodianPositionLineDto(Guid.NewGuid(), batch, id, Today, line.Symbol, "Symbol",
-                    line.Quantity, line.Value, "USD", null, null, line.Quantity < 0m))],
+                    line.Quantity, line.Value, "USD", null, null, line.Quantity < 0m, AccruedInterest: accrued))],
                 "test", Authority: new(1, StatementBalanceSource.EvidenceFor(import), new string('a', 64))));
         }
 

@@ -2,7 +2,12 @@
 export interface StatementHoldingPosition {
   symbol: string;
   quantity: string;
+  /** Never includes accrued interest. */
   marketValue: string;
+  name?: string | null;
+  assetClass?: string | null;
+  contractMultiplier?: string | null;
+  accruedInterest?: string | null;
 }
 
 export interface StatementHoldingPromotion {
@@ -14,6 +19,8 @@ export interface StatementHoldingPromotion {
   asOfDate?: string | null;
   cash?: string | null;
   securities?: string | null;
+  /** Part of the total and not of the securities. Null when not stated. */
+  accruedInterest?: string | null;
   total?: string | null;
   statedEquity?: string | null;
   positions: StatementHoldingPosition[];

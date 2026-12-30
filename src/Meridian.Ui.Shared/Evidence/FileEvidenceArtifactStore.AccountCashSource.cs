@@ -7,10 +7,14 @@ public sealed partial class FileEvidenceArtifactStore
 {
     private const int MaximumDocumentContentBytes = 1024 * 1024;
 
-    public async Task<EvidenceManifestFile?> TryOpenDocumentContentAsync(string vaultId, string documentId,
+    public Task<EvidenceManifestFile?> TryOpenDocumentContentAsync(string vaultId, string documentId,
         string tenantId, string scope, CancellationToken ct = default)
+        => TryOpenLargeDocumentContentAsync(vaultId, documentId, tenantId, scope, MaximumDocumentContentBytes, ct);
+
+    public async Task<EvidenceManifestFile?> TryOpenLargeDocumentContentAsync(string vaultId, string documentId,
+        string tenantId, string scope, int maximumBytes, CancellationToken ct = default)
     {
-        var content = await TryReadVerifiedDocumentContentAsync(vaultId, documentId, tenantId, scope, ct).ConfigureAwait(false);
+        var content = await TryReadVerifiedDocumentContentAsync(vaultId, documentId, tenantId, scope, ct, maximumBytes).ConfigureAwait(false);
         return content is { } verified
             ? new(new MemoryStream(verified.Content, writable: false), verified.Document.ContentType ?? "application/octet-stream",
                 verified.Document.FileName, verified.Document.ReceivedAt)
@@ -18,13 +22,13 @@ public sealed partial class FileEvidenceArtifactStore
     }
 
     private async Task<(byte[] Content, EvidenceDocumentDto Document)?> TryReadVerifiedDocumentContentAsync(
-        string vaultId, string documentId, string tenantId, string scope, CancellationToken ct)
+        string vaultId, string documentId, string tenantId, string scope, CancellationToken ct, int maximumBytes = MaximumDocumentContentBytes)
     {
         var identity = await TryGetVaultIdentityAsync(vaultId, tenantId, scope, ct).ConfigureAwait(false);
         if (identity is null || !TryResolveUniqueDocument(identity, documentId, out var document) || document is null
             || !TryResolveUniqueDocumentArtifact(identity, document, out var artifact) || artifact?.Document is null
             || !DocumentSemanticsMatch(document, artifact.Document) || !ManifestSnapshotDocumentMatches(identity, document)
-            || !ArtifactContentMatchesDocument(artifact, document) || artifact.SizeBytes is < 1 or > MaximumDocumentContentBytes)
+            || !ArtifactContentMatchesDocument(artifact, document) || artifact.SizeBytes < 1 || artifact.SizeBytes > maximumBytes)
             return null;
         var path = ResolveVaultArtifactPath(identity.VaultId, artifact.RelativePath);
         if (path is null)

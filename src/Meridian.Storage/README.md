@@ -262,8 +262,20 @@ schema's legacy-file handling applies.
 Typed quote and order-book files are named `*_bboquote_v3_*` and `*_l2snapshot_v3_*`. Their `Spread`,
 `BestBid` and `BestAsk` are empty when the market had none. Files without a version in the name store
 those as zero; they stay readable beside the new ones and are never rewritten.
-Only a damaged or incompatible Parquet file is quarantined as `.corrupt-*`. A file that cannot be read
-at the moment (locked, access denied, device error) stays in place; the write fails and is retried.
+Readable files with an incompatible schema stay in place. The sink fails that append and keeps
+the batch for retry. Access errors also leave files in place. Damaged files can be quarantined as
+`.corrupt-*`.
+
+When a composite sink tracks WAL positions, the same
+atomic publication records each historical batch's exact positions in the day footer. A restart
+uses the WAL generation and those positions to distinguish a missed delivery from an identical
+bar at another sequence. Late standalone appends preserve that evidence. Old files without this
+metadata remain readable and cannot prove which uncommitted WAL records they contain.
+Writers lock the logical day before taking the seal lease and hold that exclusive `.append-lock`
+handle across copying and replacing the file. Each tracked batch has a name in the same footer
+list as a compacted part, with matching WAL positions.
+The empty lock file is reusable. Cancellation or a five-minute wait limit leaves the batch
+buffered for retry. A committed sequence can still be checked for a pending sink backlog.
 
 `CompositeSink` in `FailOnAnyFailure` mode
 retains per-child acknowledgements for the same in-process event admission, preventing retries
@@ -414,6 +426,9 @@ after the shared ledger audit-head lock. Prior account activity at or before the
 blocks the opening; once an opening posts, backdated originating activity at or before that
 cutoff requires a governed adjustment. Later activity and independently scoped accounts remain
 eligible. This protects the approval interval and concurrent postings as well as draft preparation.
+`ILedgerAccountOpeningStore` posts an account's opening cash and all its lots in one serializable
+transaction. Such an opening names its closing statement date, and activity on the next day, when the
+books start, is allowed.
 Declared line functional currencies must match the retained ledger book's base currency.
 Mixed-security prior-period adjustments require the retained hard-closed root, exact same-book
 predecessor, approved typed correction and complete native inverse. Rebook replacements balance

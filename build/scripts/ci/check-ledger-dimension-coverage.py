@@ -50,7 +50,7 @@ SURFACES = [
         "dimension-scoped journal queries, which then return rows outside the requested scope",
     ),
     (
-        Path("src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.Serialization.cs"),
+        Path("src/Meridian.Storage/Ledger/LedgerPersistenceValues.cs"),
         "CanonicalizeLineDimensions",
         "properties",
         "canonicalization rebuilds the record field by field -- a dimension missing here is "
@@ -78,10 +78,10 @@ def camel_case(name: str) -> str:
 def canonical_dimensions(text: str) -> list[str]:
     """Dimension member names declared on LedgerLineDimensionSet, in declaration order."""
     positional = re.findall(
-        r"^\s{4}(?:string\?|Guid\?|IReadOnlyDictionary<string, string>\?)\s+(\w+)\s*=", text, re.M
+        r"^\s{4}(?:(?:string|Guid|int)\?|IReadOnlyDictionary<string, string>\?)\s+(\w+)\s*=", text, re.M
     )
     declared = re.findall(
-        r"public\s+(?:Guid\?|IReadOnlyDictionary<string, string>)\s+(\w+)\s*\{\s*get;\s*init;", text
+        r"public\s+(?:(?:string|Guid|int)\?|IReadOnlyDictionary<string, string>)\s+(\w+)\s*\{\s*get;\s*init;", text
     )
     ordered: list[str] = []
     for name in [*positional, *declared]:

@@ -11,7 +11,13 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 public sealed record StatementHoldingEvidence(
     CanonicalStatementImport Import,
     StatementCanonicalEvidenceArtifact Artifact,
-    string? IncompleteReason);
+    string? IncompleteReason)
+{
+    /// <summary>
+    /// The imported rows. When the source was read again to the same rows, they also carry its instrument terms.
+    /// </summary>
+    public IReadOnlyList<StatementCanonicalRecord> Records { get; init; } = Artifact.Records;
+}
 
 /// <summary>
 /// Reads a statement import and proves whether its rows are the whole statement. A review can exclude
@@ -32,18 +38,19 @@ public sealed class StatementHoldingEvidenceReader(
 
         var import = retained.Import;
         var artifact = await evidence.ReadImportAsync(import, ct).ConfigureAwait(false);
-        return artifact is null
-            ? null
-            : new StatementHoldingEvidence(import, artifact, await FindGapAsync(import, artifact, ct).ConfigureAwait(false));
+        if (artifact is null)
+            return null;
+        var (gap, records) = await ReadSourceAgainAsync(import, artifact, ct).ConfigureAwait(false);
+        return new StatementHoldingEvidence(import, artifact, gap) { Records = records ?? artifact.Records };
     }
 
-    private async Task<string?> FindGapAsync(
+    private async Task<(string? Gap, IReadOnlyList<StatementCanonicalRecord>? Records)> ReadSourceAgainAsync(
         CanonicalStatementImport import, StatementCanonicalEvidenceArtifact artifact, CancellationToken ct)
     {
         if (await workflow.IsIncompleteAsync(import.ImportId, ct).ConfigureAwait(false))
-            return "The import did not finish. Resume the statement run first.";
+            return ("The import did not finish. Resume the statement run first.", null);
         if (await evidence.ReadSourceAsync(import, ct).ConfigureAwait(false) is not { } source)
-            return "The original statement file is no longer retained, so its rows cannot be checked.";
+            return ("The original statement file is no longer retained, so its rows cannot be checked.", null);
 
         IStatementConnector connector;
         try
@@ -52,7 +59,7 @@ public sealed class StatementHoldingEvidenceReader(
         }
         catch (NotSupportedException)
         {
-            return "This kind of import cannot be read again, so it cannot be shown to be a complete statement.";
+            return ("This kind of import cannot be read again, so it cannot be shown to be a complete statement.", null);
         }
 
         var parsed = await connector.ParseAsync(
@@ -63,7 +70,7 @@ public sealed class StatementHoldingEvidenceReader(
         var rows = StatementImportService.RenderCanonicalArtifact(parsed.Records, parsed.SelectedStatement?.Selector);
         return parsed.HasErrors
             || !string.Equals(Sha256Digest.ComputeUtf8(rows), import.CanonicalArtifactHash, StringComparison.OrdinalIgnoreCase)
-            ? "The imported rows are not the whole statement: rows were excluded or changed in review, or the file mapping has changed since. Import the complete statement again."
-            : null;
+            ? ("The imported rows are not the whole statement: rows were excluded or changed in review, or the file mapping has changed since. Import the complete statement again.", null)
+            : (null, parsed.Records);
     }
 }

@@ -211,7 +211,7 @@ public sealed class PrivateCapitalRecordService(
         return normalized;
     }
 
-    private static string? Amount(string? text, string field, bool signed = false)
+    internal static string? Amount(string? text, string field, bool signed = false)
     {
         if (string.IsNullOrWhiteSpace(text))
             return null;
@@ -230,7 +230,7 @@ public sealed class PrivateCapitalRecordService(
         return parsed;
     }
 
-    private static string Date(string? text, string field)
+    internal static string Date(string? text, string field)
     {
         if (!DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
             throw new ArgumentException($"{field} must be an ISO calendar date.");
@@ -245,7 +245,7 @@ public sealed class PrivateCapitalRecordService(
         return evidence with { VaultId = evidence.VaultId.Trim(), DocumentId = evidence.DocumentId.Trim(), ContentHash = evidence.ContentHash!.ToLowerInvariant() };
     }
 
-    private static string RequiredText(string? value, string name, int maximum)
+    internal static string RequiredText(string? value, string name, int maximum)
     {
         value = value?.Trim();
         if (string.IsNullOrWhiteSpace(value) || value.Length > maximum)
