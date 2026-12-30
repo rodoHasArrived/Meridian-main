@@ -115,13 +115,13 @@ public sealed partial class JsonlReplayer
         }
 
         if (!long.TryParse(line[fields[0]], NumberStyles.None, CultureInfo.InvariantCulture, out var utcTicks) ||
-            !int.TryParse(line[fields[1]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var rank) ||
-            !long.TryParse(line[fields[2]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var sequence) ||
-            !long.TryParse(line[fields[3]], NumberStyles.None, CultureInfo.InvariantCulture, out var receiptTicks) ||
-            !long.TryParse(line[fields[4]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var monotonic) ||
-            !int.TryParse(line[fields[5]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
-            !long.TryParse(line[fields[6]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
-            !byte.TryParse(line[fields[7]], NumberStyles.None, CultureInfo.InvariantCulture, out var remainder) || remainder > 99 ||
+            !byte.TryParse(line[fields[1]], NumberStyles.None, CultureInfo.InvariantCulture, out var remainder) || remainder > 99 ||
+            !int.TryParse(line[fields[2]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var rank) ||
+            !long.TryParse(line[fields[3]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var sequence) ||
+            !long.TryParse(line[fields[4]], NumberStyles.None, CultureInfo.InvariantCulture, out var receiptTicks) ||
+            !long.TryParse(line[fields[5]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var monotonic) ||
+            !int.TryParse(line[fields[6]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
+            !long.TryParse(line[fields[7]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
             fileIndex < 0 ||
             lineNumber <= 0)
         {
@@ -268,13 +268,13 @@ public sealed partial class JsonlReplayer
         {
             var start = BeginLine(key);
             WriteKeyField(key.UtcTicks);
+            WriteKeyField(key.NanosecondRemainder);
             WriteKeyField(key.SymbolRank);
             WriteKeyField(key.Order.Sequence);
             WriteKeyField(key.Order.ReceiptTicks);
             WriteKeyField(key.Order.Monotonic);
             WriteKeyField(key.FileIndex);
             WriteKeyField(key.LineNumber);
-            WriteKeyField(key.NanosecondRemainder);
             JsonSerializer.Serialize(_json, evt, MarketDataJsonContext.HighPerformanceOptions);
             _json.Flush();
             _json.Reset();
