@@ -198,11 +198,15 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
 
     /// <summary>Records preferred terms for a security.</summary>
     public FakeSecurityMaster WithPreferredTerms(
-        Guid id, decimal dividendRate, DateOnly? callable = null, decimal? redemptionPrice = 25m, bool cumulative = true, long version = 1)
+        Guid id, decimal dividendRate, DateOnly? callable = null, decimal? redemptionPrice = 25m, bool? cumulative = true, long version = 1)
     {
         _preferred[id] = new PreferredEquityTermsDto(
-            id, "Preferred", dividendRate, cumulative ? "Cumulative" : "Fixed", cumulative, redemptionPrice, null, callable,
-            false, null, "Senior", 1m, version);
+            id, "Preferred", dividendRate, cumulative == true ? "Cumulative" : "Fixed", cumulative, redemptionPrice, null, callable,
+            false, null, "Senior", 1m, version)
+        {
+            DividendCalculation = "Fixed",
+            DividendAccumulation = cumulative switch { true => "Cumulative", false => "NonCumulative", null => null }
+        };
         return this;
     }
 

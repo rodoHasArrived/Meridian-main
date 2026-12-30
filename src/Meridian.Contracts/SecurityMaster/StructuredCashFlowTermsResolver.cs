@@ -229,6 +229,13 @@ public static class StructuredCashFlowTermsResolver
                     continue;
                 }
 
+                if (isSwap)
+                {
+                    foreach (var row in rows)
+                        reader.CheckSwapBounds(row.Row, row.Path);
+                    reader.ThrowIfInvalid();
+                }
+
                 // First container that declares rows wins, mirroring alias priority.
                 var legs = rows.Select((row, index) => ReadLeg(
                     reader, row.Row, row.Path, index + 1, isSwap ? issue : null, isSwap ? maturity : null)).ToArray();

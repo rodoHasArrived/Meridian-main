@@ -180,6 +180,8 @@ export interface StrategyInstrumentCard {
   exchange: string | null;
   country: string | null;
   dividendType: string | null;
+  dividendCalculation?: string | null;
+  dividendAccumulation?: string | null;
   dividendFrequency: string | null;
   creditRating: string | null;
   identifiers: { kind: string; value: string }[];

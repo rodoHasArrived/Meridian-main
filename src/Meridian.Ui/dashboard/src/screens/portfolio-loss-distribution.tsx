@@ -25,7 +25,14 @@ export function DailyLossDistribution({ study }: { study: HoldingsLossStudy }) {
 
   function cell(row: Row, shape: HoldingsLossShape | null, signed = false) {
     const item = shape?.[row.key];
-    if (item?.value == null || !Number.isFinite(item.value))
+    if (signed && shape) {
+      for (const operand of [study.distribution?.current, study.distribution?.proposed]) {
+        const source = operand?.[row.key];
+        if (source?.unavailable != null || source?.value == null || !Number.isFinite(source.value))
+          return source?.unavailable ?? "Not measured";
+      }
+    }
+    if (item?.unavailable != null || item?.value == null || !Number.isFinite(item.value))
       return item?.unavailable ?? study.distribution?.comparisonUnavailable ?? "Not measured";
     // Avoid a signed zero at display precision. Keep the server's unrounded estimate.
     const display = Math.abs(item.value) < (row.money ? 0.005 : 0.0005) ? 0 : item.value;
@@ -48,7 +55,7 @@ export function DailyLossDistribution({ study }: { study: HoldingsLossStudy }) {
           ...(study.proposed ? [
             { id: "after", label: "After the trades", numeric: true, render: (row: Row) => cell(row, d.proposed) },
             { id: "change", label: "Proposed minus current", numeric: true, render: (row: Row) =>
-              cell(row, d.proposed && d.currency?.trim() && !d.comparisonUnavailable ? d.change : null, true) }
+              cell(row, d.proposed && d.currency?.trim() && d.comparisonUnavailable == null ? d.change : null, true) }
           ] : [])
         ]}
       />

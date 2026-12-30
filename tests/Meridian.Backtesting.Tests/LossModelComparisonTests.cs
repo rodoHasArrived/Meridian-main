@@ -13,6 +13,21 @@ public sealed class LossModelComparisonTests
     private static readonly LossSampleRun Run = new("credit/900", Rng, Stream(Binomial, 0, 900),
         "single stream, replicate 900", 10_000, "USD", "one year", "positive loss", "IID", true);
 
+    [Theory]
+    [InlineData(1e-80)]
+    [InlineData(1.25e-77)]
+    public void LostFourthAverageCannotReportShape(double outlier)
+    {
+        var model = AnalyticalLossModel.Normal(5, 2);
+        var run = Run with { Unit = model.Unit, Count = 100_000 };
+        // Outlier first so the fourth sum survives but its average rounds to zero or a subnormal.
+        var losses = Enumerable.Repeat(0d, run.Count - 1).Prepend(outlier);
+        var result = LossModelComparison.Compare(model, run, losses);
+        result.Status.Should().Be("InvalidInput");
+        result.Checks.Should().BeEmpty();
+        result.Observations.Should().Be(run.Count);
+    }
+
     [Fact]
     public async Task CreditSmokeIsRepeatableAcrossConcurrentInvocations()
     {
