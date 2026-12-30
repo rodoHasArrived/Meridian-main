@@ -43,6 +43,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     private readonly StorageOptions _options;
     private readonly ResearchWorkingSetSealedPartitions _seals;
     private readonly ParquetStorageOptions _parquetOptions;
+    private readonly int _initialStandaloneCapacity;
     private readonly IStoragePolicy _policy;
     private readonly Func<string, Func<Stream, Task>, CancellationToken, Task> _writeAtomicallyAsync;
     private readonly ConcurrentDictionary<string, MarketEventBuffer> _buffers = new(StringComparer.OrdinalIgnoreCase);
@@ -128,6 +129,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _seals = new(options);
         _parquetOptions = parquetOptions ?? ParquetStorageOptions.Default;
+        _initialStandaloneCapacity = InitialStandaloneCapacity(_parquetOptions.BufferSize);
         // Directory layout is owned by the shared storage policy so a composite JSONL + Parquet sink
         // converges on one directory tree for every naming convention. Falling back to a policy built
         // from the same options keeps existing single-argument construction (and tests) working.
@@ -139,6 +141,16 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
 
         _log.Information("ParquetStorageSink initialized with buffer size {BufferSize}, flush interval {FlushInterval}s",
             _parquetOptions.BufferSize, _parquetOptions.FlushInterval.TotalSeconds);
+    }
+
+    private static int InitialStandaloneCapacity(int threshold)
+    {
+        // Each path reserves two lists and retires them after an emptying flush.
+        // Round up at each halving so List<T> doubling grows a dense path close to
+        // its target. A fixed 256 would grow to 16,384 slots for 10,000 events.
+        while (threshold > 256)
+            threshold = 1 + (threshold - 1) / 2;
+        return threshold;
     }
 
     public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
@@ -154,7 +166,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
         {
             // A checkpoint retires each drained buffer. Avoid reserving two full
             // 10,000-row lists per symbol for windows with only a few dozen rows.
-            var capacity = _windowId is null ? _parquetOptions.BufferSize : Math.Min(128, _parquetOptions.BufferSize);
+            var capacity = _windowId is null ? _initialStandaloneCapacity : Math.Min(128, _parquetOptions.BufferSize);
             buffer = _buffers.GetOrAdd(bufferKey, static (_, size) => new MarketEventBuffer(size), capacity);
         }
         while (!buffer.TryAdd(evt));
