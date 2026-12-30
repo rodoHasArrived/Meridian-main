@@ -49,6 +49,7 @@ public sealed partial class FundAccountEndpointAuthorizationTests
             var initial = (await client.GetFromJsonAsync<TreasuryOverviewDto>(Overview))!;
             initial.Liabilities.Facilities.Should().BeEmpty();
             initial.Accounts.Single().IsBank.Should().BeTrue();
+            initial.Accounts.Single().SupportsPhysicalProfile.Should().BeTrue();
             var version = initial.Accounts.Single().SubjectVersion;
             var confirm = new ConfirmInstitutionRequest(Guid.NewGuid(), Guid.NewGuid(), "Bank A", account.AccountId, null,
                 version, "registry");

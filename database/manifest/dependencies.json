@@ -12466,7 +12466,61 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.PositionReconciliationBreakDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBalanceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBankLinkDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBrokerDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBrokerReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileMarginDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileSyncDto"
     },
     {
       "kind": "contract-set-member",
@@ -38116,7 +38170,61 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.PositionReconciliationBreakDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBalanceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBankLinkDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBrokerDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBrokerReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileMarginDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileSyncDto"
     },
     {
       "kind": "contract-set-member",
@@ -60929,6 +61037,114 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.OwnershipLinkDto",
       "target": "contract:Meridian.Contracts.FundStructure.OwnershipRelationshipTypeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "target": "contract:Meridian.Contracts.FundStructure.AccountOperationalStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "target": "contract:Meridian.Contracts.FundStructure.AccountTypeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBalanceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBankLinkDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBrokerDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileMarginDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileReadinessDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileSyncDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileBalanceDto",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCashRead"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileBrokerDto",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileBrokerReportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileBrokerDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileBrokerReportDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileIssueDto",
+      "target": "contract:Meridian.Contracts.FundStructure.AccountReadinessSeverityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileMarginDto",
+      "target": "contract:Meridian.Contracts.FundStructure.MarginCallStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileMarginDto",
+      "target": "contract:Meridian.Contracts.FundStructure.MarginModelTypeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileReadinessDto",
+      "target": "contract:Meridian.Contracts.FundStructure.ProfileIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileSyncDto",
+      "target": "contract:Meridian.Contracts.FundStructure.AccountProviderLinkStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.ProfileSyncDto",
+      "target": "contract:Meridian.Contracts.FundStructure.AccountSyncStatusDto"
     },
     {
       "kind": "contract-reference",
@@ -110438,9 +110654,63 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.PhysicalAccountProfileDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.PhysicalAccountProfileDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.FundStructure.PositionReconciliationBreakDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.PositionReconciliationBreakDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.ProfileBalanceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ProfileBalanceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.ProfileBankLinkDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ProfileBankLinkDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.ProfileBrokerDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ProfileBrokerDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.ProfileBrokerReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ProfileBrokerReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.ProfileIssueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ProfileIssueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.ProfileMarginDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ProfileMarginDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.ProfileReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ProfileReadinessDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.ProfileSyncDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ProfileSyncDto"
     },
     {
       "classification": "request",

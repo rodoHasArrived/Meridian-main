@@ -246,7 +246,7 @@ public sealed partial class PlaidSyncScopeResolver(CoreConfigStore config, IProv
     }
 
     private async Task<(List<FinancialAccountBinding>, Dictionary<Guid, string>)> ResolveAccountsAsync(
-        PlaidConnectionBinding binding, bool background, CancellationToken ct)
+        PlaidConnectionBinding binding, bool background, CancellationToken ct, AccountSummaryDto? selected = null)
     {
         if (accounts is null)
             throw Denied();
@@ -260,6 +260,10 @@ public sealed partial class PlaidSyncScopeResolver(CoreConfigStore config, IProv
             if (target?.AccountType != AccountTypeDto.Bank || !target.IsActive || target.AccountId != id ||
                 target.OperationalStatus != AccountOperationalStatusDto.Active || target.EntityId is not Guid entity ||
                 string.IsNullOrWhiteSpace(external))
+                throw Denied();
+            // A mapping can change while the operator opens a profile. Do not join a different
+            // fund or an entity-only account to the fund the operator was authorized to review.
+            if (selected is not null && selected.AccountId == id && selected.FundId != target.FundId)
                 throw Denied();
             // Entity-only bank accounts retain their explicit host binding. A fund-owned
             // account additionally requires a positive ownership check, including for admins

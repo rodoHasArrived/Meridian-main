@@ -1,12 +1,59 @@
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Ui.Shared.Services;
 using Meridian.Wpf.Services;
 
 namespace Meridian.Tests.PortfolioRecords.FundAccounts;
 
 public sealed class FundAccountReadServiceParityTests
 {
+    [Fact]
+    public void PhysicalProfile_FormatsFullDecimalRangeWithoutRoundingOrScalePadding()
+    {
+        PhysicalAccountProfileQuery.Amount(0.0000000000000000000000000001m).Should().Be("0.0000000000000000000000000001");
+        PhysicalAccountProfileQuery.Amount(decimal.MinValue).Should().Be("-79228162514264337593543950335");
+        PhysicalAccountProfileQuery.Amount(100.1234560000m).Should().Be("100.123456");
+        PhysicalAccountProfileQuery.Amount(0.000m).Should().Be("0");
+        PhysicalAccountProfileQuery.Amount(null).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PhysicalProfile_PreservesReportedCashButFlagsUnverifiedBankOrigin(bool mappingUnavailable)
+    {
+        const string profile = "profile-remap";
+        var accounts = new InMemoryFundAccountService();
+        var at = DateTimeOffset.UtcNow;
+        var account = await accounts.CreateAccountAsync(new(Guid.NewGuid(), AccountTypeDto.Bank, "SYN", "Cash",
+            "USD", at, "ops", FundId: FundProfileKeyTranslator.ToFundId(profile),
+            BankDetails: new("12345678", "Bank", null, null, null, null, null, null, null, null, null)));
+        var snapshot = await accounts.RecordBalanceSnapshotAsync(new(account.AccountId, DateOnly.FromDateTime(at.UtcDateTime),
+            "USD", 251.25m, BankBalanceEvidence.ValidatedPlaidSource, PendingSettlement: 0m, ExternalReference: "previous",
+            ProviderBalanceAt: at, FetchedAt: at));
+        var summary = (await new FundAccountReadService(accounts).GetAccountsAsync(profile)).Single();
+        var view = await PhysicalAccountProfileQuery.ReadAsync(profile, account, accounts, snapshot.RecordedAt,
+            false, null, (selected, _) =>
+            {
+                selected!.SnapshotId.Should().Be(snapshot.SnapshotId);
+                if (mappingUnavailable)
+                    throw new IOException("PRIVATE provider detail");
+                return Task.FromResult<ProfileBankLinkDto?>(new("Production", "Linked", at, false));
+            }, default);
+
+        view.AccountId.Should().Be(summary.AccountId);
+        view.MaskedBankAccount.Should().Be(summary.AccountNumberMasked).And.Be("****5678");
+        view.OpenBreaks.Should().Be(summary.OpenBreaks);
+        view.Balance!.Read.Cash.Should().Be("251.25");
+        view.Balance.Read.Currency.Should().Be(summary.BalanceCurrency);
+        view.Balance.Read.PendingSettlement.Should().Be("0");
+        view.Balance.Freshness.Should().Be("Link unverified");
+        view.Notices.Should().Contain(note => note.Contains("cannot be attributed"));
+        view.Notices.Should().NotContain(note => note.Contains("PRIVATE"));
+        (view.BankLink is null).Should().Be(mappingUnavailable);
+    }
+
     [Fact]
     public async Task DesktopAccountAdapter_CountsActiveResultsWhilePreservingHistoricalRunTotals()
     {
