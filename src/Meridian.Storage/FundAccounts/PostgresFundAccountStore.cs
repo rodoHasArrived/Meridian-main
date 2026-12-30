@@ -1246,32 +1246,62 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         return results;
     }
 
-    public async Task<IReadOnlyList<AccountReconciliationResultDto>> GetReconciliationResultsForAccountsAsync(
+    public Task<IReadOnlyList<AccountReconciliationResultDto>> GetReconciliationResultsForAccountsAsync(
         IReadOnlyCollection<Guid> accountIds, bool openOnly = false, CancellationToken ct = default)
+        => ReadAccountReconciliationResultsAsync(accountIds, openOnly, orderByRun: false, ReadReconciliationResult, ct);
+
+    // The query already joins the owning run. Keep that association inside
+    // the two adapters without extending the public reconciliation DTO.
+    internal Task<IReadOnlyList<(Guid AccountId, AccountReconciliationResultDto Result)>> ReadOpenBreaksAsync(
+        IReadOnlyCollection<Guid> accountIds, CancellationToken ct)
+        => ReadAccountReconciliationResultsAsync(accountIds, openOnly: true, orderByRun: true,
+            static row => (row.GetGuid(row.GetOrdinal("account_id")), ReadReconciliationResult(row)), ct);
+
+    private async Task<IReadOnlyList<T>> ReadAccountReconciliationResultsAsync<T>(
+        IReadOnlyCollection<Guid> accountIds, bool openOnly, bool orderByRun, Func<NpgsqlDataReader, T> project,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(accountIds);
         ct.ThrowIfCancellationRequested();
         var ids = accountIds.Distinct().ToArray();
         var tenant = _tenantScope.IsFailClosed ? RequireWriteTenant() : null;
         if (ids.Length == 0)
-            return Array.Empty<AccountReconciliationResultDto>();
+            return Array.Empty<T>();
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        // Keep validation and the data read on the same snapshot. A
+        // concurrent ownership change must never authorize a mixed batch.
+        await using var transaction = _tenantScope.IsFailClosed
+            ? await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct).ConfigureAwait(false)
+            : null;
         if (_tenantScope.IsFailClosed)
         {
             // Validate the whole requested scope once; a mixed-tenant batch cannot return partial data.
             await using var owner = connection.CreateCommand();
+            owner.Transaction = transaction;
             owner.CommandText = $"""
-                SELECT count(*) FROM {Qualified("account_definition")}
+                SELECT tenant_id FROM {Qualified("account_definition")}
                 WHERE account_id = ANY(@account_ids) AND lower(trim(tenant_id)) = lower(trim(@tenant))
                 """;
             owner.Parameters.AddWithValue("account_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, ids);
             owner.Parameters.AddWithValue("tenant", tenant!);
-            if ((long)(await owner.ExecuteScalarAsync(ct).ConfigureAwait(false))! != ids.Length)
+            // Preserve RequireAccountOwnerAsync's ordinal comparison even when
+            // PostgreSQL's collation considers two distinct tenant IDs equal.
+            var expectedTenant = tenant!.Trim();
+            var owned = 0;
+            await using var stamps = await owner.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await stamps.ReadAsync(ct).ConfigureAwait(false))
+            {
+                if (!string.Equals(stamps.GetString(0).Trim(), expectedTenant, StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("Every requested account must be owned by the caller's tenant.");
+                owned++;
+            }
+            if (owned != ids.Length)
                 throw new UnauthorizedAccessException("Every requested account must be owned by the caller's tenant.");
         }
         await using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
         cmd.CommandText = $"""
-            SELECT result.result_id, result.reconciliation_run_id, result.check_label,
+            SELECT run.account_id, result.result_id, result.reconciliation_run_id, result.check_label,
                    result.is_match, result.category, result.status, result.expected_amount, result.actual_amount,
                    result.variance, result.reason, result.superseded_by_result_id, result.resolved_at
             FROM {Qualified("account_reconciliation_breaks")} result
@@ -1280,12 +1310,22 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
               AND (NOT @open_only OR (result.superseded_by_result_id IS NULL AND NOT result.is_match
                                      AND lower(result.status) <> 'unverified'))
             """;
+        if (orderByRun)
+        {
+            // Same run ordering as GetReconciliationRunsAsync. Account
+            // ordering comes from the already authorized account list.
+            cmd.CommandText += " ORDER BY run.as_of_date DESC, run.requested_at DESC";
+        }
         cmd.Parameters.AddWithValue("account_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, ids);
         cmd.Parameters.AddWithValue("open_only", openOnly);
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        var results = new List<AccountReconciliationResultDto>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            results.Add(ReadReconciliationResult(reader));
+        var results = new List<T>();
+        await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                results.Add(project(reader));
+        }
+        if (transaction is not null)
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
         return results;
     }
 

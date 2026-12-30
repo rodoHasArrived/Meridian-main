@@ -1,5 +1,5 @@
 {
-  "description": "Recorded-style Polygon stock feed session for AAPL covering status, trade, quote, second aggregate, minute aggregate, and ignored frames.",
+  "description": "Recorded-style Polygon stock feed session for AAPL covering status, trade, quote, second aggregate, minute aggregate, an unsubscribed symbol, and an invalid aggregate.",
   "subscriptions": {
     "trades": [
       "AAPL"
@@ -62,7 +62,8 @@
         "endTimeMs": 1742481000000
       }
     ],
-    "expectedIntegrityEvents": 0,
+    "expectedIntegrityEvents": 1,
+    "rejectedSymbols": ["AAPL"],
     "statusMarkers": [
       "connected",
       "auth_success",

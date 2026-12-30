@@ -161,10 +161,10 @@ public sealed partial class PolygonHistoricalDataProvider
                         duplicates++;
                         continue;
                     }
+                    if (row.VWAP < 0 || row.NumberOfTrades < 0)
+                        throw new PolygonRejectedException(adjusted ? "invalid-measurement" : "invalid-raw-measurement", canonical);
                     if (!adjusted)
                     {
-                        if (row.VWAP < 0 || row.NumberOfTrades < 0)
-                            throw new PolygonRejectedException("invalid-raw-measurement", canonical);
                         bars.Add(new AdjustedHistoricalBar(canonical, session, row.Open, row.High, row.Low, row.Close,
                             volume, Name, key, PriceBasis: HistoricalPriceBasis.Raw)
                         {
@@ -183,9 +183,11 @@ public sealed partial class PolygonHistoricalDataProvider
                                 VolumeSession = "full",
                                 PriceSession = "regular",
                                 VwapSession = "regular",
+                                TradeCount = row.NumberOfTrades,
                                 Vwap = row.VWAP
                             }
                             : new(instant, interval, duration, daily ? "daily" : ClassifySession(time, session), false)
+                            { Vwap = row.VWAP, TradeCount = row.NumberOfTrades }
                     });
                 }
             }

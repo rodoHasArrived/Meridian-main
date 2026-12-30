@@ -16,6 +16,7 @@ classDiagram
         +string ExternalAccountName
         +IReadOnlyList~string~ ExternalJournalIds
         +DateOnly? FirstObserved
+        +ExternalGlGroupResultDto? Group
         +IReadOnlyList~string~ Issues
         +ExternalGlBalanceBridgeDto Meridian
         +IReadOnlyList~string~ MeridianAccounts
@@ -34,6 +35,10 @@ classDiagram
         +ExternalGlDestination Destination
         +DateTimeOffset RecordedAtUtc
     }
+    class Meridian_Contracts_AccountingSystem_ExternalGlContributionDto["ExternalGlContributionDto"] {
+        +ExternalGlBalanceBridgeDto? Balance
+        +string MeridianAccount
+    }
     class Meridian_Contracts_AccountingSystem_ExternalGlDestination["ExternalGlDestination"] {
         +string ConnectionId
         +string Environment
@@ -48,6 +53,14 @@ classDiagram
         +ExternalGlPostingStatus Status
     }
     class Meridian_Contracts_AccountingSystem_ExternalGlErrorCode["ExternalGlErrorCode"] {
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlGroupRequestDto["ExternalGlGroupRequestDto"] {
+        +string ExternalAccountId
+        +string ReportingPurpose
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlGroupResultDto["ExternalGlGroupResultDto"] {
+        +IReadOnlyList~ExternalGlContributionDto~ Contributions
+        +ExternalGlReconciliationGroupDto Definition
     }
     class Meridian_Contracts_AccountingSystem_ExternalGlJournalVerificationDto["ExternalGlJournalVerificationDto"] {
         +int ExpectedLines
@@ -91,6 +104,7 @@ classDiagram
         +IReadOnlyList~ExternalGlReviewLineDto~ LedgerActivity
     }
     class Meridian_Contracts_AccountingSystem_ExternalGlPeriodReviewDto["ExternalGlPeriodReviewDto"] {
+        +string? AccountingBasis
         +int Attempts
         +ExternalGlPeriodComparisonDto? Comparison
         +string? ComparisonHash
@@ -98,11 +112,10 @@ classDiagram
         +string Label
         +string? LedgerRevision
         +string? OpeningImportRevisionId
+        +ExternalGlReviewRevisionDto? OpeningReceipt
         +DateOnly PeriodEnd
         +DateOnly PeriodStart
         +string? PolicyId
-        +string? Recovery
-        +string? ReviewedBy
     }
     class Meridian_Contracts_AccountingSystem_ExternalGlPolicyCertificationDto["ExternalGlPolicyCertificationDto"] {
         +string ApprovalEvidence
@@ -115,6 +128,7 @@ classDiagram
         +string DisplayName
         +DateOnly EffectiveFrom
         +DateOnly EffectiveThrough
+        +IReadOnlyList~ExternalGlGroupRequestDto~? Groups
         +bool RequiredForClose
         +string? SupersedesId
     }
@@ -206,6 +220,15 @@ classDiagram
         +bool IsLookup
         +DateTimeOffset ObservedAtUtc
         +ExternalGlProviderReceipt Receipt
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReconciliationGroupDto["ExternalGlReconciliationGroupDto"] {
+        +string BalanceSign
+        +string CurrencyTreatment
+        +string ExternalAccountId
+        +IReadOnlyList~string~ Members
+        +string MeridianAccountType
+        +string ProviderAccountType
+        +string ReportingPurpose
     }
     class Meridian_Contracts_AccountingSystem_ExternalGlReviewDocumentDto["ExternalGlReviewDocumentDto"] {
         +DateOnly AccountingDate
@@ -622,9 +645,13 @@ classDiagram
         +AccountingTemplateLineSideDto Side
     }
     Meridian_Contracts_AccountingSystem_ExternalGlAccountVarianceDto --> Meridian_Contracts_AccountingSystem_ExternalGlBalanceBridgeDto
+    Meridian_Contracts_AccountingSystem_ExternalGlAccountVarianceDto --> Meridian_Contracts_AccountingSystem_ExternalGlGroupResultDto
     Meridian_Contracts_AccountingSystem_ExternalGlBookPolicy --> Meridian_Contracts_AccountingSystem_ExternalGlDestination
+    Meridian_Contracts_AccountingSystem_ExternalGlContributionDto --> Meridian_Contracts_AccountingSystem_ExternalGlBalanceBridgeDto
     Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress --> Meridian_Contracts_AccountingSystem_ExternalGlPostingStatus
     Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation
+    Meridian_Contracts_AccountingSystem_ExternalGlGroupResultDto --> Meridian_Contracts_AccountingSystem_ExternalGlContributionDto
+    Meridian_Contracts_AccountingSystem_ExternalGlGroupResultDto --> Meridian_Contracts_AccountingSystem_ExternalGlReconciliationGroupDto
     Meridian_Contracts_AccountingSystem_ExternalGlLineReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlErrorCode
     Meridian_Contracts_AccountingSystem_ExternalGlLineReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlLineStatus
     Meridian_Contracts_AccountingSystem_ExternalGlMappingVersion --> Meridian_Contracts_Ledger_ExternalGlMappingProfileDto
@@ -634,7 +661,10 @@ classDiagram
     Meridian_Contracts_AccountingSystem_ExternalGlPeriodComparisonDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewLineDto
     Meridian_Contracts_AccountingSystem_ExternalGlPeriodReviewDto --> Meridian_Contracts_AccountingSystem_ExternalGlPeriodComparisonDto
     Meridian_Contracts_AccountingSystem_ExternalGlPeriodReviewDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewPeriodRequestDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPeriodReviewDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewRevisionDto
     Meridian_Contracts_AccountingSystem_ExternalGlPolicyDraftDto --> Meridian_Contracts_AccountingSystem_ExternalGlAccountRuleDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPolicyDraftDto --> Meridian_Contracts_AccountingSystem_ExternalGlGroupRequestDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPolicyDto --> Meridian_Contracts_AccountingSystem_ExternalGlReconciliationGroupDto
     Meridian_Contracts_AccountingSystem_ExternalGlPolicyDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewScope
     Meridian_Contracts_AccountingSystem_ExternalGlPolicyDto --> Meridian_Contracts_Ledger_ExternalGlMappingProfileDto
     Meridian_Contracts_AccountingSystem_ExternalGlPostingDocument --> Meridian_Contracts_AccountingSystem_ExternalGlPostingLine

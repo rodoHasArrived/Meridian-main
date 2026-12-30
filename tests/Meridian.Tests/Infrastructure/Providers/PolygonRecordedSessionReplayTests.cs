@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Domain;
 using Meridian.Core.Config;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
@@ -104,7 +105,20 @@ public sealed class PolygonRecordedSessionReplayTests
         quoteEvents.Should().ContainSingle(because: $"[{fixtureFileName}] only the subscribed quote should be emitted");
         aggregateEvents.Should().HaveCount(fixture.Expected.Aggregates.Length, because: $"[{fixtureFileName}] expected aggregate frames should be emitted");
         orderFlowEvents.Should().HaveCount(tradeEvents.Length, because: $"[{fixtureFileName}] each accepted trade should also emit order-flow statistics");
-        integrityEvents.Should().HaveCount(fixture.Expected.ExpectedIntegrityEvents, because: $"[{fixtureFileName}] malformed-but-skipped frames should not create unexpected integrity events");
+        integrityEvents.Should().HaveCount(fixture.Expected.ExpectedIntegrityEvents,
+            because: $"[{fixtureFileName}] each malformed observation must leave one coverage notice");
+        client.GetConnectionDiagnosticsSnapshot().ParseFailures.Should().Be(fixture.Expected.RejectedSymbols.Length);
+        integrityEvents.Select(static evt => evt.Symbol).Should().Equal(fixture.Expected.RejectedSymbols,
+            because: "unsubscribed rows must stay silent while rows without a type cannot identify a channel");
+        foreach (var evt in integrityEvents)
+        {
+            evt.Source.Should().Be(MarketDataSources.Polygon);
+            var rejection = evt.Payload.Should().BeOfType<IntegrityEvent>().Which;
+            rejection.Symbol.Should().Be(evt.Symbol);
+            rejection.Severity.Should().Be(IntegritySeverity.Error);
+            rejection.ErrorCode.Should().Be(1011);
+            rejection.Description.Should().Contain("Coverage uncertain");
+        }
         unexpectedEvents.Should().BeEmpty(because: $"[{fixtureFileName}] replay fixtures should only produce the documented trade, quote, aggregate, order-flow, or integrity event types");
         foreach (var marker in fixture.Expected.StatusMarkers)
         {
@@ -169,6 +183,7 @@ public sealed class PolygonRecordedSessionReplayTests
                 Quote: ReadExpectedQuote(expected.GetProperty("quote")),
                 Aggregates: expected.GetProperty("aggregates").EnumerateArray().Select(ReadExpectedAggregate).ToArray(),
                 StatusMarkers: ReadStringArray(expected, "statusMarkers"),
+                RejectedSymbols: ReadStringArray(expected, "rejectedSymbols"),
                 ExpectedIntegrityEvents: expected.TryGetProperty("expectedIntegrityEvents", out var integrityCount) ? integrityCount.GetInt32() : 0));
     }
 
@@ -210,6 +225,7 @@ public sealed class PolygonRecordedSessionReplayTests
         ExpectedQuote Quote,
         ExpectedAggregate[] Aggregates,
         string[] StatusMarkers,
+        string[] RejectedSymbols,
         int ExpectedIntegrityEvents);
 
     private sealed record ExpectedTrade(

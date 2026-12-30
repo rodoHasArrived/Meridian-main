@@ -25,7 +25,7 @@ public sealed partial class PostgresLedgerJournalStore
         command.Transaction = transaction;
         command.CommandText = $"""
             select s.ledger_book_id, s.period_id, s.period_version, s.close_event_id,
-                   s.closed_at, s.payload_json, s.content_hash_sha256
+                   s.closed_at, s.payload_json, s.content_hash_sha256, p.ledger_book_id
             from {Qualified("period_close_snapshots")} s
             join {Qualified("accounting_periods")} p on p.period_id = s.period_id
             where s.period_id = @period_id
@@ -36,11 +36,18 @@ public sealed partial class PostgresLedgerJournalStore
             command.CommandText += " and s.period_version = @period_version";
             command.Parameters.AddWithValue("period_version", version);
         }
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
         command.CommandText += " order by s.period_version desc limit 1;";
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
             return null;
+        // The two book references have separate FKs. Check the selected
+        // version, so a conflicting latest snapshot cannot silently fall
+        // through to an older version or expose another book's evidence.
+        if (_tenantScope.IsFailClosed && (reader.IsDBNull(0) || reader.IsDBNull(7) ||
+            reader.GetGuid(0) != reader.GetGuid(7)))
+            throw new Meridian.Ledger.LedgerValidationException(
+                "The close snapshot and its retained accounting period name different books.");
         var snapshot = new LedgerPeriodCloseSnapshot(
             reader.IsDBNull(0) ? null : reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2),
             reader.GetGuid(3), ReadUtcDateTimeOffset(reader, 4), reader.GetString(5), reader.GetString(6));

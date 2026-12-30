@@ -1,4 +1,6 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Domain;
+using Meridian.Contracts.Domain.Enums;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -22,8 +24,21 @@ internal sealed partial class TimeSeriesAlignmentEngine
             var records = group.OrderBy(record => record.Sequence).ThenBy(record => record.Receipt)
                 .ThenBy(record => record.SourceId, StringComparer.Ordinal).ToArray();
             var first = records[0];
-            if (records.Skip(1).Any(record => (record with { SourceId = first.SourceId, Sequence = first.Sequence, Receipt = first.Receipt }) != first))
-                throw new InvalidDataException("Conflicting observations share a provider record identity. Review the archived duplicates.");
+            foreach (var record in records.Skip(1))
+            {
+                // Keep the earliest receipt. Only a missing clock can be completed by another copy.
+                if (first.NanosecondRemainder is null && record.NanosecondRemainder.HasValue)
+                    first = first with { NanosecondRemainder = record.NanosecondRemainder };
+                var comparable = record with
+                {
+                    SourceId = first.SourceId,
+                    Sequence = first.Sequence,
+                    Receipt = first.Receipt,
+                    NanosecondRemainder = record.NanosecondRemainder ?? first.NanosecondRemainder
+                };
+                if (comparable != first)
+                    throw new InvalidDataException("Conflicting observations share a provider record identity. Review the archived duplicates.");
+            }
             observations.Add((first, records.Select(record => record.SourceId).Distinct().Order(StringComparer.Ordinal).ToArray()));
         }
 
@@ -32,8 +47,16 @@ internal sealed partial class TimeSeriesAlignmentEngine
         foreach (var group in observations.GroupBy(item => item.Record.Slot))
         {
             var ordered = group.OrderBy(item => item.Record.Timestamp)
+                .ThenBy(item => item.Record.NanosecondRemainder ?? 0)
                 .ThenBy(item => item.Record.Sequence).ThenBy(item => item.Record.Receipt)
                 .ThenBy(item => item.Record.SourceId, StringComparer.Ordinal).ToArray();
+            // Alpaca history has no source sequence. A second download can
+            // renumber even a proven duplicate. Only endpoint ties affect OHLC.
+            if (ordered.Length > 1 && ordered[0].Record.EventType == MarketEventType.HistoricalTrade
+                && key.Provider.Equals(MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase)
+                && ordered.Any(item => ConflictingEdge(item.Record, ordered[0].Record)
+                    || ConflictingEdge(item.Record, ordered[^1].Record)))
+                throw new InvalidDataException("Alpaca historical trades at the same instant disagree on the opening or closing price.");
             if (plan.InputKind == DatasetKind.AggregateBars)
             {
                 for (var i = 1; i < ordered.Length; i++)
@@ -55,6 +78,9 @@ internal sealed partial class TimeSeriesAlignmentEngine
         return new(new(key.Provider, key.Symbol, priceBasis.ToString(), input.Count, observedIntervals,
             values.Length - observedIntervals, gapsFilled, input.Count - observations.Count), values);
     }
+
+    private static bool ConflictingEdge(Observation item, Observation edge) =>
+        item.Timestamp == edge.Timestamp && item.NanosecondRemainder == edge.NanosecondRemainder && item.Close != edge.Close;
 
     private static int FillGaps(AlignmentPlan plan, AlignedValue?[] values, CancellationToken ct)
     {

@@ -125,13 +125,21 @@ public sealed partial class BacktestEngine
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions,
         BacktestInputEvidence? inputEvidence,
         StudyReplayInputs? studyInputs,
+        IReadOnlySet<string>? allowedSources,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        Task InspectAsync(IAsyncEnumerable<MarketEvent> rows, CancellationToken token) =>
+            inputEvidence?.InspectAdjustedVersionsAsync(
+                FilterBySymbolsAndDate(rows, symbols, from, to, allowedSources, studyInputs?.Substitution, token), token) ?? Task.CompletedTask;
+
         if (studyInputs is not null &&
             await studyInputs.FindAsync(root, symbols, from, to, verifiedPartitions, ct).ConfigureAwait(false) is { Bars: { } capture } shared)
         {
             inputEvidence?.RecordSharedRead(shared.ReadAt);
-            foreach (var evt in capture.Read(from, to))
+            var rows = capture.Read(from, to);
+            if (inputEvidence is not null)
+                await InspectAsync(rows.ToAsyncEnumerable(), ct).ConfigureAwait(false);
+            foreach (var evt in rows)
                 yield return evt;
             inputEvidence?.RecordExcluded(capture.Excluded(from, to));
             yield break;
@@ -140,6 +148,7 @@ public sealed partial class BacktestEngine
         var replayer = new JsonlReplayer(root, symbols, from, to)
         {
             OrderByReceipt = true,
+            InspectAdjustedVersionsAsync = inputEvidence is null ? null : InspectAsync,
             VerifiedPartitions = verifiedPartitions
         };
         await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))

@@ -55,7 +55,7 @@ public sealed partial class PostgresLedgerJournalStore
                 if (lotAccounts.Contains(account))
                 {
                     var first = reader.GetFieldValue<long[]>(6);
-                    Accumulate(carrying, new(account, reader.GetDecimal(5), (first[0], first[1], first[2])));
+                    Accumulate(carrying, new(account, reader.ReadLedgerDecimal(5), (first[0], first[1], first[2])));
                 }
                 else if (LedgerInventoryAccountRoleClassifier.CanHoldInstruments(account))
                     unproven.Add(account);
@@ -125,6 +125,6 @@ public sealed partial class PostgresLedgerJournalStore
         command.Parameters.AddWithValue("effective_to", asOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         command.Parameters.Add(new NpgsqlParameter("occurred_to", NpgsqlTypes.NpgsqlDbType.TimestampTz)
         { Value = (object?)cutoffUtc?.UtcDateTime ?? DBNull.Value });
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
     }
 }

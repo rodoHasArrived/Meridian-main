@@ -142,8 +142,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerJournalStreamRea
                 journalEntryId,
                 ReadUtcDateTimeOffset(reader, 27),
                 account,
-                reader.GetDecimal(24),
-                reader.GetDecimal(25),
+                reader.ReadLedgerDecimal(24),
+                reader.ReadLedgerDecimal(25),
                 reader.GetString(26),
                 reader.IsDBNull(28) ? null : DeserializeLineDimensions(reader.GetString(28)),
                 ReadLegCurrency(reader, 29, 30, 31, 32, 33))

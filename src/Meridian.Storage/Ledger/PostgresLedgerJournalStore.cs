@@ -339,6 +339,15 @@ public sealed partial class PostgresLedgerJournalStore :
         return await QueryAsync(connection, null, query, lineDimensionsJson, ct).ConfigureAwait(false);
     }
 
+    // Keep one-sided and broad reads on the original path. The index is
+    // optional at the application boundary until the rollout is verified.
+    internal static bool ShouldNarrowAccountingDates(DateOnly first, DateOnly last, bool enabled)
+        // Npgsql maps the two DateOnly extrema to infinities by default.
+        // The projection stores finite years 0001 and 9999. Never use that
+        // parameter encoding to narrow a range touching either endpoint.
+        => enabled && first != DateOnly.MinValue && last != DateOnly.MaxValue &&
+           last.DayNumber - first.DayNumber is >= 0 and < 31;
+
     private static string? ValidateJournalQuery(LedgerJournalEntryQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -415,6 +424,18 @@ public sealed partial class PostgresLedgerJournalStore :
             command.Parameters.AddWithValue("source_journal_entry_id", query.SourceJournalEntryId.Value);
         }
 
+        if (query.EffectiveFrom is { } first && query.EffectiveTo is { } last &&
+            ShouldNarrowAccountingDates(first, last,
+                AppContext.TryGetSwitch("Meridian.Storage.UseIndexedJournalDateRanges", out var enabledDates) && enabledDates))
+        {
+            // This is only a candidate filter. The original ISO text checks
+            // still decide every row, including malformed legacy metadata.
+            var date = $"{Qualified("journal_accounting_date")}(je_filter.metadata, je_filter.occurred_at)";
+            command.CommandText += $" and ({date} between @first_day and @last_day or {date} is null)";
+            command.Parameters.AddWithValue("first_day", first);
+            command.Parameters.AddWithValue("last_day", last);
+        }
+
         if (query.EffectiveFrom.HasValue)
         {
             command.Parameters.AddWithValue(
@@ -432,7 +453,7 @@ public sealed partial class PostgresLedgerJournalStore :
         // SEC-005 slice 4c-ii: scope the entry filter to the caller's tenant via the period's stamped
         // tenant_id (p_filter aliases accounting_periods inside the filter subquery). Fail-open when the
         // caller is tenantless or the period is unbound.
-        ApplyTenantReadFilter(command, "p_filter.tenant_id", callerTenantId);
+        ApplyBookScopedReadFilter(command, "p_filter", callerTenantId);
 
         if (query.LedgerBookId.HasValue)
         {
@@ -584,8 +605,7 @@ public sealed partial class PostgresLedgerJournalStore :
         command.CommandText += $" where ({string.Join(" or ", predicates)})";
         command.CommandText += " order by je.global_sequence, jl.line_no;";
         var collisions = await ReadJournalEntriesAsync(command, ct).ConfigureAwait(false);
-        foreach (var periodId in collisions.Select(entry => entry.PeriodId).Distinct())
-            await EnsureTenantRowAsync(connection, transaction, "accounting_periods", "period_id", periodId, false, ct).ConfigureAwait(false);
+        await EnsureCollisionPeriodsAsync(connection, transaction, collisions, ct).ConfigureAwait(false);
         return collisions;
     }
 
@@ -649,7 +669,7 @@ public sealed partial class PostgresLedgerJournalStore :
         // SEC-005 slice 4c-ii: scope by the period's stamped tenant_id (closes the ledgerBookId /
         // fundStructureNodeId alternate-identifier residual when fundProfileId is omitted). Filter
         // p.tenant_id directly so a legacy book-less period is still scoped by its own stamp.
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
 
         command.CommandText += " order by p.start_date, p.period_no;";
 
@@ -896,7 +916,7 @@ public sealed partial class PostgresLedgerJournalStore :
         command.Parameters.AddWithValue("ledger_book_id", ledgerBookId);
         // SEC-005 slice 4c-ii: scope by the book's stamped tenant_id (closes the ledgerBookId
         // alternate-identifier residual). Fail-open for a tenantless caller or an unbound book.
-        ApplyTenantReadFilter(command, "tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, null, ResolveCallerTenant());
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false)
@@ -950,7 +970,7 @@ public sealed partial class PostgresLedgerJournalStore :
 
         // SEC-005 slice 4c-ii: scope by the book's stamped tenant_id (closes the fundStructureNodeId
         // alternate-identifier residual when fundProfileId is omitted). Fail-open otherwise.
-        ApplyTenantReadFilter(command, "tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, null, ResolveCallerTenant());
 
         command.CommandText += " order by fund_profile_id, display_name, ledger_book_id;";
 
@@ -1274,7 +1294,7 @@ public sealed partial class PostgresLedgerJournalStore :
             where period_id = @period_id
             """;
         command.Parameters.AddWithValue("period_id", periodId);
-        ApplyTenantReadFilter(command, "tenant_id", callerTenantId);
+        ApplyBookScopedReadFilter(command, null, callerTenantId);
         command.CommandText += $" {ForUpdateClause(forUpdate)};";
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -1321,7 +1341,7 @@ public sealed partial class PostgresLedgerJournalStore :
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            residuals.Add((reader.GetString(0), reader.GetDecimal(1)));
+            residuals.Add((reader.GetString(0), reader.ReadLedgerDecimal(1)));
         }
 
         if (residuals.Count == 0)

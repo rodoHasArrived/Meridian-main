@@ -148,7 +148,7 @@ public sealed partial class PostgresLedgerJournalStore
         // Generate and bind the existing tenant predicate once, then use it in both branches.
         var sql = command.CommandText;
         command.CommandText = string.Empty;
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
         command.CommandText = sql.Replace("__TENANT_FILTER__", command.CommandText, StringComparison.Ordinal);
         try
         {
