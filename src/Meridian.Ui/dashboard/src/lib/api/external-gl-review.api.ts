@@ -15,12 +15,18 @@ export type RetainedEvidence = {
   revision: Revision; import?: AccountingSystemImportDetail | null; mapping?: ExternalGlMappingProfile | null;
   export?: ExternalGlExportPackage | null;
 };
+type GroupRequest = { externalAccountId: string; reportingPurpose: string };
+type GroupDefinition = GroupRequest & {
+  providerAccountType: string; meridianAccountType: string; balanceSign: string; currencyTreatment: string; members: string[];
+};
 export type ReviewPolicy = {
+  groups?: GroupDefinition[] | null;
   policyId: string; chartRevisionId: string; connectionId: string; effectiveFrom: string; effectiveThrough: string;
   requiredForClose: boolean; profile: ExternalGlMappingProfile; currency: string; basis: string;
   preparedBy: string; certifiedBy?: string | null; approvalEvidence?: string | null; supersedesId?: string | null;
 };
 export type PolicyDraft = Pick<ReviewPolicy, "chartRevisionId" | "effectiveFrom" | "effectiveThrough" | "requiredForClose" | "supersedesId"> & {
+  groups?: GroupRequest[];
   displayName: string; accounts: { meridianAccount: string; externalAccountId: string }[];
   dimensions: { profileId: string; displayName: string; providerId: string; meridianDimensions: Record<string, unknown>;
     externalDimensions: { externalGlDimensions: Record<string, string> } }[];
@@ -28,6 +34,7 @@ export type PolicyDraft = Pick<ReviewPolicy, "chartRevisionId" | "effectiveFrom"
 
 export type Bridge = { opening: string | null; debit: string; credit: string; closing: string; unexplained: string | null };
 export type Variance = {
+  group?: { definition: GroupDefinition; contributions: { meridianAccount: string; balance: Bridge | null }[] } | null;
   externalAccountId: string; externalAccountName: string; meridianAccounts: string[];
   meridian: Bridge; provider: Bridge; difference: Bridge; externalJournalIds: string[]; meridianJournalIds: string[];
   issues: string[]; firstObserved?: string | null; isMatched: boolean;
@@ -35,6 +42,7 @@ export type Variance = {
 export type ReviewLine = { journalId: string; lineId: string; date: string; meridianAccount: string;
   externalAccountId: string | null; debit: string; credit: string; dimensions: Record<string, string> };
 export type PeriodReview = {
+  sourceReceipt?: Revision; openingReceipt?: Revision | null; accountingBasis?: string;
   selection: Selection; status: string; attempts: number; label: string; periodStart: string; periodEnd: string;
   policyId?: string | null; importRevisionId?: string | null; openingImportRevisionId?: string | null;
   ledgerRevision?: string | null; comparisonHash?: string | null; recovery?: string | null;
