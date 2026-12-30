@@ -82,9 +82,9 @@ public sealed partial class RequestPlanCertificationTests
                 if (item.Outcome == NotEvaluated && (item.Probe == Credential ||
                     (provider, item.Probe) is ("openfigi" or "fred", Durable) ||
                     (provider, item.Probe) is ("alphavantage", Instrument) ||
-                    (provider, item.Probe) is ("ibkr", Identity) or ("openfigi", Budget) or ("fred", Identity)))
+                    (provider, item.Probe) is ("ibkr", Identity) or ("fred", Identity)))
                     return;
-                if (item.Outcome == Failed && (provider, item.Probe) is ("openfigi", Batch or Identity) or ("alphavantage", Identity))
+                if (item.Outcome == Failed && (provider, item.Probe) is ("alphavantage", Identity))
                     return;
 #if !IBAPI_SMOKE
                 if (provider == "ibkr" && item.Outcome == Unsupported)

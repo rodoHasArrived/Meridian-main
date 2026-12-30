@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using DataSourceType = Meridian.Infrastructure.DataSources.DataSourceType;
 using System.Net.Http.Json;
@@ -18,14 +19,18 @@ namespace Meridian.Infrastructure.Adapters.OpenFigi;
 /// <summary>
 /// Client for the OpenFIGI API (https://www.openfigi.com/api).
 /// Provides mapping between tickers, ISINs, CUSIPs, SEDOLs and FIGI identifiers.
-/// Free tier: 25 requests/minute, 250 identifiers per request.
+/// Anonymous mapping supports 25 requests per minute with up to 10 jobs each.
 /// </summary>
 [DataSource("openfigi", "OpenFIGI", DataSourceType.Reference, DataSourceCategory.Free)]
 [RequiresCredential("OPENFIGI_API_KEY", EnvironmentVariables = new[] { "OPENFIGI_API_KEY" }, DisplayName = "API Key")]
 public sealed class OpenFigiClient : IDisposable
 {
     private const string BaseUrl = "https://api.openfigi.com/v3";
-    private const int MaxIdentifiersPerRequest = 100; // Conservative limit (max is 100 for unauthenticated)
+    private const int AnonymousJobLimit = 10;
+    private const int AuthenticatedJobLimit = 100;
+    private static readonly JsonSerializerOptions BulkJson = new() { AllowDuplicateProperties = false };
+
+    internal int RequestsInWindow => _rateLimiter.GetStatus().RequestsInWindow;
 
     private readonly HttpClient _http;
     private readonly RateLimiter _rateLimiter;
@@ -60,7 +65,7 @@ public sealed class OpenFigiClient : IDisposable
             throw new ArgumentOutOfRangeException(nameof(options), "OpenFIGI limit exceeds the selected tier ceiling.");
         // A dynamically resolved credential can disappear or change. Preserve the unauthenticated
         // ceiling until request-time credential authority can supply a different limiter.
-        var safeCeiling = credentialResolver is not null || string.IsNullOrEmpty(apiKey)
+        var safeCeiling = credentialResolver is not null || string.IsNullOrWhiteSpace(apiKey)
             ? BackfillProviderCatalog.GetTier("openfigi", "free").RateLimitPerMinute!.Value
             : tier.RateLimitPerMinute!.Value;
         var maxRequests = Math.Min(configured, safeCeiling);
@@ -206,35 +211,116 @@ public sealed class OpenFigiClient : IDisposable
         string? marketSector = "Equity",
         CancellationToken ct = default)
     {
-        var tickerList = tickers.Select(t => t.ToUpperInvariant()).Distinct().ToList();
-        if (tickerList.Count == 0)
-            return new Dictionary<string, IReadOnlyList<FigiMapping>>();
-
-        var requests = tickerList.Select(ticker => new OpenFigiMappingRequest
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(tickers);
+        ct.ThrowIfCancellationRequested();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var jobs = new List<OpenFigiMappingRequest>();
+        foreach (var value in tickers)
         {
-            IdType = "TICKER",
-            IdValue = ticker,
-            ExchCode = exchangeCode,
-            MarketSecDes = marketSector
-        }).ToList();
+            ct.ThrowIfCancellationRequested();
+            ArgumentException.ThrowIfNullOrWhiteSpace(value, nameof(tickers));
+            var ticker = value.Trim().ToUpperInvariant();
+            if (seen.Add(ticker))
+                jobs.Add(new() { IdType = "TICKER", IdValue = ticker, ExchCode = exchangeCode, MarketSecDes = marketSector });
+        }
 
-        var allResults = new Dictionary<string, IReadOnlyList<FigiMapping>>(StringComparer.OrdinalIgnoreCase);
-
-        // Process in batches due to API limits
-        for (int i = 0; i < requests.Count; i += MaxIdentifiersPerRequest)
+        var results = new Dictionary<string, IReadOnlyList<FigiMapping>>(StringComparer.OrdinalIgnoreCase);
+        while (results.Count < jobs.Count)
         {
-            var batch = requests.Skip(i).Take(MaxIdentifiersPerRequest).ToList();
-            var batchTickers = tickerList.Skip(i).Take(MaxIdentifiersPerRequest).ToList();
+            ct.ThrowIfCancellationRequested();
+            await _rateLimiter.WaitForSlotAsync(ct).ConfigureAwait(false);
+            if (_http.DefaultRequestHeaders.Contains("X-OPENFIGI-APIKEY"))
+                throw new InvalidOperationException("OpenFIGI credentials must be set per request.");
 
-            var results = await MappingRequestAsync(batch, ct).ConfigureAwait(false);
-
-            for (int j = 0; j < batchTickers.Count && j < results.Count; j++)
+            var offset = results.Count;
+            int count = 0;
+            using var request = await _credentials.CreateTieredRequestAsync($"{BaseUrl}/mapping", keyed =>
             {
-                allResults[batchTickers[j]] = results[j];
+                count = Math.Min(keyed ? AuthenticatedJobLimit : AnonymousJobLimit, jobs.Count - offset);
+                return jobs.GetRange(offset, count);
+            }, ct).ConfigureAwait(false);
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            ThrowIfRateLimited(response);
+            if (response.StatusCode != System.Net.HttpStatusCode.OK || response.Content.Headers.Contains("Content-Range"))
+                throw new HttpRequestException("OpenFIGI bulk mapping requires a complete HTTP 200 response.", null, response.StatusCode);
+
+            List<OpenFigiMappingResponse>? rows;
+            try
+            {
+                rows = await response.Content.ReadFromJsonAsync<List<OpenFigiMappingResponse>>(BulkJson, ct).ConfigureAwait(false);
+            }
+            catch (JsonException)
+            {
+                throw new InvalidDataException("Malformed OpenFIGI bulk mapping response.");
+            }
+
+            if (rows is null || rows.Count != count)
+                throw new InvalidDataException("OpenFIGI response count differs from the submitted job count.");
+            for (int i = 0; i < count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var job = jobs[offset + i];
+                results.Add(job.IdValue!, ValidateBulkRow(job, rows[i], ct));
             }
         }
 
-        return allResults;
+        ct.ThrowIfCancellationRequested();
+        return results;
+    }
+
+    private static IReadOnlyList<FigiMapping> ValidateBulkRow(
+        OpenFigiMappingRequest job, OpenFigiMappingResponse? row, CancellationToken ct)
+    {
+        // v3 uses warning for no match. Older responses use error for the same outcome.
+        const string noMatch = "No identifier found.";
+        if (row is { Data: null, Warning: noMatch, Error: null } or { Data: null, Error: noMatch, Warning: null })
+            return Array.Empty<FigiMapping>();
+
+        if (row is not { Data.Count: > 0, Error: null, Warning: null })
+            throw new InvalidDataException("OpenFIGI returned an incomplete or failed mapping job.");
+
+        var exchange = NormalizeOpenFigiExchangeCode(job.ExchCode);
+        var hasRequestedExchange = exchange is null;
+        foreach (var candidate in row.Data)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (candidate is null || !ValidFigi(candidate.Figi) ||
+                (candidate.CompositeFigi is not null && !ValidFigi(candidate.CompositeFigi)) ||
+                (candidate.ShareClassFigi is not null && !ValidFigi(candidate.ShareClassFigi)) ||
+                !string.Equals(candidate.Ticker, job.IdValue, StringComparison.OrdinalIgnoreCase) ||
+                (job.MarketSecDes is not null && candidate.MarketSector is not null &&
+                 !string.Equals(candidate.MarketSector, job.MarketSecDes, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("OpenFIGI candidate identity does not match the submitted job.");
+            hasRequestedExchange |= NormalizeOpenFigiExchangeCode(candidate.ExchCode) == exchange;
+        }
+
+        if (!hasRequestedExchange)
+            throw new InvalidDataException("OpenFIGI supplied no listing for the requested exchange.");
+
+        return OrderMappingsForPreference(row.Data.Select(MapToFigiMapping), job.ExchCode);
+    }
+
+    private static bool ValidFigi(string? value) =>
+        value is { Length: 12 } && SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.Figi, value, out _);
+
+    private void ThrowIfRateLimited(HttpResponseMessage response)
+    {
+        if ((int)response.StatusCode == 429)
+        {
+            var retryAfter = response.Headers.RetryAfter?.Delta;
+            if (!retryAfter.HasValue && response.Headers.RetryAfter?.Date is { } retryAt)
+            {
+                var delay = retryAt - DateTimeOffset.UtcNow;
+                retryAfter = delay > TimeSpan.Zero ? delay : null;
+            }
+
+            throw new RateLimitException(
+                "OpenFIGI rate limit exceeded (429)",
+                provider: Name,
+                retryAfter: retryAfter);
+        }
     }
 
     /// <summary>
@@ -392,20 +478,7 @@ public sealed class OpenFigiClient : IDisposable
                 var error = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
                 _log.Warning("OpenFIGI mapping returned {Status}: {Error}", response.StatusCode, error);
 
-                if ((int)response.StatusCode == 429)
-                {
-                    var retryAfter = response.Headers.RetryAfter?.Delta;
-                    if (!retryAfter.HasValue && response.Headers.RetryAfter?.Date is { } retryAt)
-                    {
-                        var delay = retryAt - DateTimeOffset.UtcNow;
-                        retryAfter = delay > TimeSpan.Zero ? delay : null;
-                    }
-
-                    throw new RateLimitException(
-                        "OpenFIGI rate limit exceeded (429)",
-                        provider: Name,
-                        retryAfter: retryAfter);
-                }
+                ThrowIfRateLimited(response);
 
                 return Enumerable.Repeat<IReadOnlyList<FigiMapping>>(Array.Empty<FigiMapping>(), requests.Count).ToList();
             }
@@ -518,6 +591,9 @@ public sealed class OpenFigiClient : IDisposable
 
     private sealed class OpenFigiMappingResponse
     {
+        [JsonPropertyName("warning")]
+        public string? Warning { get; set; }
+
         [JsonPropertyName("data")]
         public List<OpenFigiDataItem>? Data { get; set; }
 
