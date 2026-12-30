@@ -1900,6 +1900,15 @@
       "sha256": "507bc76a1fd66412339e3bcc860c36978f63b2d8e5770dd371a3e701329cf45b"
     },
     {
+      "filename": "V_ledger_106__book_journal_reader.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_106__book_journal_reader.sql",
+      "schema": "ledger",
+      "sha256": "e70170ed51739f00d652696bc111f9846cab1fd066ce358d06dd8eadc3285d4b"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
