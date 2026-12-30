@@ -10,6 +10,7 @@ using Meridian.Application.Pipeline;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
 using Meridian.Domain.Models;
+using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Platform.Tracing;
@@ -75,11 +76,44 @@ public sealed class HistoricalBackfillService : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         if (!_providers.TryGetValue("polygon", out var selected) || selected is not PolygonHistoricalDataProvider provider)
             throw new InvalidOperationException("Polygon historical data is not configured.");
-        var session = StreamingMinuteReconciliation.ValidateRange(from, toExclusive, DateTimeOffset.UtcNow);
+        var session = StreamingMinuteReconciliation.ValidateRange(from, toExclusive, ObservationClock.GetUtcNow());
+        return await ReconcileMinutesAsync(storage, provider, symbol, from, toExclusive, delayedFeed,
+            token => provider.AcquireRawMinutesAsync(symbol, session, token), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Compare stored Alpaca stock bars to explicit raw historical reads on the same feed.
+    /// A delayed SIP stream must be requested explicitly and must have had time to arrive.
+    /// </summary>
+    public async Task<StreamingReconciliationReceipt> ReconcileAlpacaMinutesAsync(
+        Meridian.Storage.StorageOptions storage, string symbol, DateTimeOffset from, DateTimeOffset toExclusive,
+        bool delayedSip = false, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (!_providers.TryGetValue("alpaca", out var selected) || selected is not AlpacaHistoricalDataProvider provider)
+            throw new InvalidOperationException("Alpaca historical data is not configured.");
+        var now = ObservationClock.GetUtcNow();
+        HistoricalMinuteRequest.ValidateRange(from, toExclusive, now, UsEquityTradeDate.ResolveAlpaca);
+        if (provider.HistoricalFeed is not ("iex" or "sip") || delayedSip && provider.HistoricalFeed != "sip")
+            throw new InvalidOperationException("The configured historical feed cannot reconcile this Alpaca stream.");
+        if (delayedSip && now - toExclusive < TimeSpan.FromMinutes(15))
+            throw new ArgumentException("Delayed SIP requires a range that ended at least 15 minutes ago.", nameof(toExclusive));
+        return await ReconcileMinutesAsync(storage, provider, symbol, from, toExclusive, delayedSip,
+            token => provider.AcquireRawMinutesAsync(symbol, from, toExclusive, token), ct).ConfigureAwait(false);
+    }
+
+    private async Task<StreamingReconciliationReceipt> ReconcileMinutesAsync(
+        Meridian.Storage.StorageOptions storage, IHistoricalDataProvider provider, string symbol,
+        DateTimeOffset from, DateTimeOffset toExclusive, bool delayedFeed,
+        Func<CancellationToken, Task<(IReadOnlyList<AdjustedHistoricalBar> Bars, HistoricalAcquisitionAttestation Attestation)>> acquire,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
         HistoricalAcquisitionAttestation? acquisition = null;
         async Task<IReadOnlyList<AdjustedHistoricalBar>> Fetch(CancellationToken token)
         {
-            var result = await provider.AcquireRawMinutesAsync(symbol, session, token).ConfigureAwait(false);
+            var result = await acquire(token).ConfigureAwait(false);
             acquisition = result.Attestation;
             return result.Bars;
         }
@@ -87,6 +121,9 @@ public sealed class HistoricalBackfillService : IDisposable
         var bars = await FetchWithQuotaAsync(provider, () => admission is null ? Fetch(ct) :
             admission.FetchPinnedAsync(provider, symbol, Fetch, CaptureRoutingAttempt, ct), admission is null, ct)
             .ConfigureAwait(false);
+        if (provider is AlpacaHistoricalDataProvider alpaca)
+            return await StreamingMinuteReconciliation.CompareAlpacaAndRetainAsync(storage, symbol.Trim().ToUpperInvariant(),
+                from, toExclusive, delayedFeed ? "delayed_sip" : alpaca.HistoricalFeed, bars, acquisition!, ct).ConfigureAwait(false);
         return await StreamingMinuteReconciliation.CompareAndRetainAsync(storage, symbol.Trim().ToUpperInvariant(),
             from, toExclusive, delayedFeed, bars, acquisition!, ct).ConfigureAwait(false);
     }

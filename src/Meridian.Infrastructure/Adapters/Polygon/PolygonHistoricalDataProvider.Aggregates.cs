@@ -118,7 +118,13 @@ public sealed partial class PolygonHistoricalDataProvider
                     if (!SafeField(page.RequestId) || !SafeField(page.Ticker) || !SafeField(page.Status))
                         throw new PolygonRejectedException("invalid-page-metadata", canonical);
                     pages.Add(new(page.Ticker ?? "", page.RequestId, page.Status ?? "", page.Adjusted, page.QueryCount,
-                        page.ResultsCount, interval, path, segment.From, segment.To, digest));
+                        page.ResultsCount, interval, path, segment.From, segment.To, digest)
+                    {
+                        // The raw request specifies the whole trade date on the stocks endpoint.
+                        // The server reports the delay separately in the response status.
+                        MinuteRequest = adjusted ? null : new("stocks", HistoricalPriceBasis.Raw, null, null,
+                            pages.Count + 1, string.IsNullOrWhiteSpace(page.NextUrl), budget.LastRequestAt, budget.LastResponseAt)
+                    });
                     if (page.Ticker != native)
                         throw new PolygonRejectedException("wrong-instrument", canonical);
                     if (page.Status is not ("OK" or "DELAYED") || page.ResultsCount != (page.Results?.Count ?? 0)
@@ -129,7 +135,7 @@ public sealed partial class PolygonHistoricalDataProvider
                             : adjusted ? "unadjusted response to adjusted request" : "adjusted response to raw request", canonical);
                     if (page.QueryCount == 50_000 && page.NextUrl is null)
                         throw new PolygonRejectedException("base-aggregate-limit", canonical, "partial");
-                }).ConfigureAwait(false);
+                }, observeMinuteRequest: !adjusted).ConfigureAwait(false);
 
                 foreach (var row in rows)
                 {
@@ -236,7 +242,10 @@ public sealed partial class PolygonHistoricalDataProvider
                 codes, refusal is null ? [] : resolution.Unresolved.Count > 0
                     ? resolution.Unresolved.Select(gap => new HistoricalAcquisitionGap(gap.From, gap.To, refusal)).ToArray()
                     : [new(start, end, refusal)], HistoricalEvidenceRetention.NotRetained)
-            { AggregatePages = pages.ToArray() };
+            {
+                AggregatePages = pages.ToArray(),
+                AdmittedMinuteDigest = !adjusted && refusal is null ? HistoricalMinuteRequest.DigestRows(bars) : null
+            };
             if (daily && refusal is null)
                 attestation = HistoricalAcquisitionEvidence.WithOpenDays(attestation,
                     bars.Where(static b => b.AggregateWindow is { IsPartial: true }).Select(static b => b.SessionDate));

@@ -50,6 +50,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     private readonly string? _keyId;
     private readonly string? _secretKey;
     private readonly string _feed;
+    private readonly TimeProvider _observationClock;
     private readonly string _adjustment;
     private readonly int _priority;
     private readonly int _maxRequestsPerWindow = 200; // default; overridden by constructor parameter
@@ -72,7 +73,8 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     public override int Priority => RuntimeOptions?.Priority ?? _priority;
     public override TimeSpan RateLimitDelay => TimeSpan.FromMinutes(1) / (RuntimeOptions?.Requests ?? _maxRequestsPerWindow);
     public override int MaxRequestsPerWindow => RuntimeOptions?.Requests ?? _maxRequestsPerWindow;
-    internal string HistoricalFeed => _feed;
+    /// <summary>The configured historical feed, independent of streaming entitlements.</summary>
+    public string HistoricalFeed => _feed;
     internal string HistoricalAdjustment => _adjustment;
     public override TimeSpan RateLimitWindow => TimeSpan.FromMinutes(1);
 
@@ -115,6 +117,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     {
         _keyId = keyId ?? Environment.GetEnvironmentVariable(EnvKeyId);
         _secretKey = secretKey ?? Environment.GetEnvironmentVariable(EnvSecretKey);
+        _observationClock = clock;
         _feed = ValidateFeed(feed);
         Capabilities = AlpacaBackfillConfig.SupportsRange(_feed)
             ? HistoricalDataCapabilities.FullFeatured
@@ -280,7 +283,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             throw new ArgumentException("Daily bar dates require an ordered session window.", nameof(to));
 
         var normalizedSymbol = NormalizeSymbol(symbol);
-        var sessions = new Dictionary<DateOnly, AdmittedDailyBar>();
+        var sessions = new Dictionary<DateOnly, AdmittedBar>();
         var window = new DailyRequestWindow();
         var rowsReceived = 0;
         var end = DailyEnd(to);

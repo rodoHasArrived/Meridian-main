@@ -403,6 +403,35 @@ received later can change a run without that cutoff. Older bars without a receip
 when the data was available. For a reproducible adjusted series, seal a working set that includes
 the download evidence. Keep earlier seals intact. Storage and Parquet can still contain every version.
 
+### Comparing stored stock minutes with a fresh historical read
+
+For a read-only provider check, application code can call
+`HistoricalBackfillService.ReconcileAlpacaMinutesAsync` or `ReconcilePolygonMinutesAsync`.
+Use a closed interval of aligned minutes within one provider trading date. The end is exclusive.
+Each call consumes historical quota. It retains a local receipt in
+`_status/streaming-reconciliation` and leaves checkpoints, stored prices and sealed datasets
+unchanged. To check a receipt, pass its digest to `StreamingMinuteReconciliation.ReadAsync`.
+Use a ticker shared by the provider and the stored symbol. The comparison rejects native
+ticker mismatches and conflicting security IDs. Resolving an alias requires separate dated
+ownership evidence.
+
+- For an IEX stream, configure Alpaca history on IEX. For consolidated SIP use SIP history.
+  Set `delayedSip: true` only for a delayed SIP capture. That comparison requires SIP history and
+  a range ending at least 15 minutes ago. It cannot prove live SIP entitlement.
+- For Polygon / Massive, select the delayed or live stock stream explicitly. A delayed historical
+  response cannot establish final agreement with a live publication.
+- Both comparisons use raw prices. Inspect the feed, price basis, trading date, revision IDs and
+  page evidence before treating a discrepancy as a gap. Request history again if any publication
+  arrived after the historical request started. A read made too early cannot verify that update.
+- The receipt records request times, response digests and a separate digest of admitted rows.
+  Alpaca queries the exact interval. Polygon requests the full trading date. A missing row digest
+  prevents a new verified comparison. A changed bar fails validation before a receipt is written.
+  Previously retained receipts remain readable under their original digests.
+- `Revised` means history matches a newer streaming version. `HistoricalMatchesEarlierRevision`
+  needs review. The retained publications remain available in either case.
+- When both Alpaca sources omit a minute, the result is `CoverageUnknown`. An empty response
+  alone cannot establish whether any eligible trades occurred. No automatic repair is issued.
+
 ## Execution commands
 
 Choose one execution command for the approved scope. These examples use the configured provider;
