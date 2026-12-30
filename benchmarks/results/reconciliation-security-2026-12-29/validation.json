@@ -1,0 +1,358 @@
+{
+  "scope": "Source-isolated .NET 10 xUnit harness, not the normal Meridian.Tests project or a successful full solution rebuild.",
+  "cwd": "/tmp/reconciliation-tests",
+  "environment": {
+    "DOTNET_ROOT": "/workspace/scratch/230a3e501dfc/dotnet",
+    "DOTNET_PROCESSOR_COUNT": "1",
+    "DOTNET_GCHeapHardLimit": "0x20000000",
+    "DOTNET_gcServer": "0",
+    "DOTNET_GCConserveMemory": "9",
+    "NUGET_PACKAGES": "/tmp/reconciliation-tests/packages"
+  },
+  "commands": [
+    "/workspace/scratch/230a3e501dfc/dotnet/dotnet restore Focused.csproj --configfile NuGet.Config --disable-parallel",
+    "/workspace/scratch/230a3e501dfc/dotnet/dotnet build Focused.csproj -c Release --no-restore -m:1 -p:UseSharedCompilation=false",
+    "/workspace/scratch/230a3e501dfc/dotnet/dotnet test Focused.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~GetRunDetailAsync_AfterDurableApprovedReload_ProjectsExactChecklistAuthorityAndRunBackedEvidence' --logger 'trx;LogFileName=durable-read-runtime-retry.trx' --results-directory results",
+    "/workspace/scratch/230a3e501dfc/dotnet/dotnet test Focused.csproj -c Release --no-build --no-restore --logger 'trx;LogFileName=focused.trx' --results-directory results",
+    "bash run-baseline.sh",
+    "bash run-coupon-postgres.sh",
+    "bash resume-coupon-postgres.sh"
+  ],
+  "source_provenance": {
+    "baseline": {
+      "path": "/tmp/reconciliation-measurement/ReconciliationRunService.baseline.cs",
+      "git_blob": "b848f0e646b167940989ea5a269c560da554afe3",
+      "commit": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0"
+    },
+    "candidate": {
+      "path": "/tmp/meridian-runtime-performance/src/Meridian.Strategies/Services/ReconciliationRunService.cs",
+      "git_blob": "10e8e049ca664eb0443e4d1349d3f12217feda4b"
+    },
+    "dependency_checkout": "/workspace/scratch/54eff96653a6/Meridian-main",
+    "dependency_checkout_head": "5566e75490f4dc4883ce3aa98c6c016d96e8e476",
+    "qualification": "The target service is compiled from exact source. Supporting domain assemblies are reused; this is not a full solution rebuild."
+  },
+  "current_test_source_checksum": {
+    "source": "/tmp/meridian-runtime-performance/tests/Meridian.Tests/Strategies/ReconciliationSecurityPopulationTests.cs",
+    "sha256": "e4497d11a6087488253f8cd66939d03356f283ee42ec26576efd5c3dae02cc9a",
+    "portable_pdb": "/tmp/reconciliation-tests/bin/Focused/Release/net10.0/Meridian.Tests.pdb",
+    "sha256_present_in_pdb": true,
+    "blob_offset": 34697
+  },
+  "current_target_source_checksum": {
+    "source": "/tmp/meridian-runtime-performance/src/Meridian.Strategies/Services/ReconciliationRunService.cs",
+    "sha256": "aa3ac2d3e3e9dd9dc777623383b972a34861c49f36397c038977ccc9a896e1cf",
+    "git_blob": "10e8e049ca664eb0443e4d1349d3f12217feda4b",
+    "portable_pdb": "/tmp/reconciliation-tests/bin/Focused/Release/net10.0/Meridian.Tests.pdb",
+    "sha256_present_in_pdb": true
+  },
+  "assembly_provenance_file": "assembly-provenance.json",
+  "downloaded_package_provenance_file": "downloaded-package-provenance.json",
+  "boundary": {
+    "target": "Exact candidate ReconciliationRunService.cs is compiled into the harness; baseline uses exact source blob b848f0e646b167940989ea5a269c560da554afe3. Neither is a rewritten algorithm.",
+    "direct_source_tests": [
+      "Meridian.Tests.Application.ReconciliationRunServiceTests (53)",
+      "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests (36)"
+    ],
+    "supporting_tests": "The remaining tests use recorded cached domain assemblies. Some retained-population and continuity fixtures explicitly inject the compiled source service. This does not establish current-source coverage for every transitive consumer.",
+    "cached_dependency_origin": "25 original selected assembly references from /workspace/scratch/54eff96653a6/Meridian-main. Assembly hashes are authoritative; checkout HEAD is informational and is not asserted to be the assembly build commit.",
+    "postgres": "The coupon tests exercise cached storage/domain assemblies with exact repository test/fixture/migration sources; they are complementary financial persistence checks, not a fresh storage rebuild.",
+    "excluded_test_sources": []
+  },
+  "focused": {
+    "status": "executed",
+    "trx": "/tmp/reconciliation-tests/results/focused.trx",
+    "counts": {
+      "total": 262,
+      "executed": 262,
+      "passed": 262,
+      "failed": 0,
+      "error": 0,
+      "timeout": 0,
+      "aborted": 0,
+      "inconclusive": 0,
+      "passedButRunAborted": 0,
+      "notRunnable": 0,
+      "notExecuted": 0,
+      "disconnected": 0,
+      "warning": 0,
+      "completed": 0,
+      "inProgress": 0,
+      "pending": 0
+    },
+    "classes": {
+      "Meridian.Tests.Application.ReconciliationRunServiceTests": {
+        "Passed": 53
+      },
+      "Meridian.Tests.Strategies.LedgerReadServiceSecurityLookupEquivalenceTests": {
+        "Passed": 11
+      },
+      "Meridian.Tests.Strategies.LedgerReadServiceTests": {
+        "Passed": 18
+      },
+      "Meridian.Tests.Strategies.PortfolioReadServiceTests": {
+        "Passed": 34
+      },
+      "Meridian.Tests.Strategies.ReconciliationRunProjectionEquivalenceTests": {
+        "Passed": 15
+      },
+      "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests": {
+        "Passed": 36
+      },
+      "Meridian.Tests.Strategies.RetainedAccountingPopulationTests": {
+        "Passed": 15
+      },
+      "Meridian.Tests.Strategies.StrategyPositionComparisonScopeTests": {
+        "Passed": 13
+      },
+      "Meridian.Tests.Strategies.StrategyRunContinuityServiceTests": {
+        "Passed": 13
+      },
+      "Meridian.Tests.Strategies.StrategyRunReadServiceTests": {
+        "Passed": 54
+      }
+    },
+    "failures": []
+  },
+  "narrow_runtime_retry": {
+    "status": "executed",
+    "trx": "/tmp/reconciliation-tests/results/durable-read-runtime-retry.trx",
+    "counts": {
+      "total": 1,
+      "executed": 1,
+      "passed": 1,
+      "failed": 0,
+      "error": 0,
+      "timeout": 0,
+      "aborted": 0,
+      "inconclusive": 0,
+      "passedButRunAborted": 0,
+      "notRunnable": 0,
+      "notExecuted": 0,
+      "disconnected": 0,
+      "warning": 0,
+      "completed": 0,
+      "inProgress": 0,
+      "pending": 0
+    },
+    "classes": {
+      "Meridian.Tests.Strategies.StrategyRunReadServiceTests": {
+        "Passed": 1
+      }
+    },
+    "failures": []
+  },
+  "baseline_negative": {
+    "status": "executed",
+    "trx": "/tmp/reconciliation-tests/results/baseline-population.trx",
+    "counts": {
+      "total": 36,
+      "executed": 36,
+      "passed": 29,
+      "failed": 7,
+      "error": 0,
+      "timeout": 0,
+      "aborted": 0,
+      "inconclusive": 0,
+      "passedButRunAborted": 0,
+      "notRunnable": 0,
+      "notExecuted": 0,
+      "disconnected": 0,
+      "warning": 0,
+      "completed": 0,
+      "inProgress": 0,
+      "pending": 0
+    },
+    "classes": {
+      "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests": {
+        "Passed": 29,
+        "Failed": 7
+      }
+    },
+    "failures": [
+      {
+        "name": "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests.SecurityPopulation_LargeRetainedPortfolioReadsAccountingPopulationAtMostOnce(classify: False)",
+        "outcome": "Failed",
+        "message": "Expected native.Enumerations to be less than or equal to 1 because retained membership must not rescan the entire population for every display position, but found 128 (difference of 127)."
+      },
+      {
+        "name": "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests.SecurityPopulation_SparseEarlyMatchesStopWhenRequestedSymbolsAreFound(displayCount: 5, classify: False)",
+        "outcome": "Failed",
+        "message": "Expected native.Enumerations to be 1, but found 5."
+      },
+      {
+        "name": "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests.BuildSecurityCoverageIssuesAsync_LargeTrialBalanceReadsNativePopulationAtMostOnce",
+        "outcome": "Failed",
+        "message": "Expected native.Enumerations to be less than or equal to 1 because each trial-balance row must use its scoped lookup without another population scan, but found 128 (difference of 127)."
+      },
+      {
+        "name": "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests.SecurityPopulation_SparseLateAndMissingMatchesPreserveOrderDuplicatesAndFirstReference(classify: True)",
+        "outcome": "Failed",
+        "message": "Expected native.Enumerations to be 1 because missing requested symbols require one complete scan, not a scan per display row, but found 6."
+      },
+      {
+        "name": "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests.SecurityPopulation_LargeRetainedPortfolioReadsAccountingPopulationAtMostOnce(classify: True)",
+        "outcome": "Failed",
+        "message": "Expected native.Enumerations to be less than or equal to 1 because retained membership must not rescan the entire population for every display position, but found 128 (difference of 127)."
+      },
+      {
+        "name": "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests.SecurityPopulation_SparseEarlyMatchesStopWhenRequestedSymbolsAreFound(displayCount: 5, classify: True)",
+        "outcome": "Failed",
+        "message": "Expected native.Enumerations to be 1, but found 5."
+      },
+      {
+        "name": "Meridian.Tests.Strategies.ReconciliationSecurityPopulationTests.SecurityPopulation_SparseLateAndMissingMatchesPreserveOrderDuplicatesAndFirstReference(classify: False)",
+        "outcome": "Failed",
+        "message": "Expected native.Enumerations to be 1 because missing requested symbols require one complete scan, not a scan per display row, but found 6."
+      }
+    ]
+  },
+  "postgres_coupon": {
+    "status": "executed",
+    "trx": "/tmp/reconciliation-tests/results/coupon-postgres.trx",
+    "counts": {
+      "total": 4,
+      "executed": 4,
+      "passed": 4,
+      "failed": 0,
+      "error": 0,
+      "timeout": 0,
+      "aborted": 0,
+      "inconclusive": 0,
+      "passedButRunAborted": 0,
+      "notRunnable": 0,
+      "notExecuted": 0,
+      "disconnected": 0,
+      "warning": 0,
+      "completed": 0,
+      "inProgress": 0,
+      "pending": 0
+    },
+    "classes": {
+      "Meridian.Tests.Storage.AtomicTaxLotJournalStoreTests": {
+        "Passed": 4
+      }
+    },
+    "failures": [],
+    "planned_tests": 4,
+    "lifecycle": {
+      "binary_root": "/workspace/scratch/230a3e501dfc/pg-local/usr/lib/postgresql/17/bin",
+      "data_directory": "/tmp/reconciliation-tests/pg-data",
+      "unix_socket_directories": "disabled; the explicit TCP connection is used",
+      "listen": "127.0.0.1:65438",
+      "database_user": "meridian_perf_test",
+      "existing_data_access": false,
+      "fixture": "Unmodified LedgerPostgresTestDatabase + LedgerTestTemplate + Meridian.TestSupport sources",
+      "migration_sources": "Exact reviewed repository Ledger, SecurityMaster and AssetOperations SQL migrations",
+      "fixture_cleanup": "Per-test template-clone databases are dropped by the actual fixture.",
+      "server_shutdown": "resume-coupon-postgres.sh EXIT trap invoked pg_ctl -m fast -w stop.",
+      "started": true,
+      "stopped": true,
+      "data_directory_present": false
+    },
+    "postgres_version": "17.12",
+    "actual_command": "bash resume-coupon-postgres.sh",
+    "environment_overrides": {
+      "DOTNET_GCHeapHardLimit": "0x10000000"
+    },
+    "configuration_retry": "PostgreSQL optional Unix-domain sockets were disabled after sandbox refusal; TCP 127.0.0.1:65438 remained the planned test endpoint. Actual repository tests and fixtures were unchanged.",
+    "cleanup": {
+      "server_stopped_log": "logs/pg-stop.log",
+      "postmaster_pid_absent_before_removal": true,
+      "data_directory_removed": true,
+      "synthetic_files_removed": 2439,
+      "synthetic_bytes_removed": 76351721,
+      "prior_pg_local_data_accessed": false
+    }
+  },
+  "chronology": [
+    {
+      "stage": "Initial harness invocation",
+      "result": "exit 127",
+      "detail": "dotnet was not on PATH. Scripts now use the installed SDK absolute path. No source or test assertion changed."
+    },
+    {
+      "stage": "Initial focused build",
+      "result": "MSB4086",
+      "detail": "FluentAssertions 8.12.1 optional skill-copy target failed outside a git root. Its documented FluentAssertionsSkill=false opt-out was applied to the external harness only; assertion behavior is unchanged.",
+      "log": "logs/focused-build-package-skill-failure.log"
+    },
+    {
+      "stage": "First executed focused suite",
+      "result": "261 passed, 1 failed, 0 skipped",
+      "detail": "The unchanged durable approved-reload read test could not load Prometheus.NetStandard, Version=8.0.0.0, from cached AtomicFileWriter.SyncDirectoryCore. The 36 new population cases and 53 direct service cases passed.",
+      "trx": "results/focused-missing-runtime-dependency.trx",
+      "log": "logs/focused-missing-runtime-dependency.log"
+    },
+    {
+      "stage": "Harness runtime dependency repair",
+      "result": "packages supplied",
+      "detail": "Added repository-pinned prometheus-net 8.2.1 and System.Diagnostics.DiagnosticSource 11.0.0 required by the cached Application assembly. No production or existing test source changed."
+    },
+    {
+      "stage": "Rebuild after dependency repair",
+      "result": "csc exit 137",
+      "detail": "The compiler process was killed. A subsequent 512 MiB GC limit, one processor, workstation GC and conserve-memory setting completed the build. The exit alone does not establish an exact kernel cause.",
+      "log": "logs/focused-build-exit137.log"
+    },
+    {
+      "stage": "Final focused build",
+      "result": "passed, 1 warning, 0 errors",
+      "detail": "Only the existing CS8604 warning at Application/ReconciliationRunServiceTests.cs:1681 remained.",
+      "log": "logs/focused-build.log"
+    },
+    {
+      "stage": "Narrow missing-dependency retry",
+      "result": "1 passed, 0 failed, 0 skipped",
+      "trx": "results/durable-read-runtime-retry.trx"
+    },
+    {
+      "stage": "Final focused suite",
+      "result": "262 passed, 0 failed, 0 skipped",
+      "trx": "results/focused.trx"
+    },
+    {
+      "stage": "Exact baseline negative comparison",
+      "result": "29 passed, 7 expected structural failures, 0 skipped",
+      "detail": "All seven failures are retained-population enumeration budgets; independent semantic assertions passed. The P=1 early-match cases also pass the baseline.",
+      "trx": "results/baseline-population.trx"
+    },
+    {
+      "stage": "Initial PostgreSQL harness restore",
+      "result": "SSL EOF retries, then process exit 137",
+      "detail": "No database was initialized or started in this failed attempt. Same-version official packages were subsequently acquired with curl using SSL_CERT_FILE and a local NuGet feed; TLS verification stayed enabled.",
+      "log": "logs/coupon-restore-ssl-eof-exit137.log"
+    },
+    {
+      "stage": "PostgreSQL online-feed retry",
+      "result": "restore process exit 137",
+      "detail": "Exact official packages had been acquired but the restore process was killed before compilation or server startup.",
+      "log": "logs/coupon-restore-local-feed-exit137.log"
+    },
+    {
+      "stage": "PostgreSQL offline-feed restore and build",
+      "result": "passed; build 0 warnings, 0 errors",
+      "detail": "Used the same pinned packages through NuGet.Offline.Config and a 256 MiB GC limit. No selected test or actual fixture was removed.",
+      "log": "logs/coupon-build.log"
+    },
+    {
+      "stage": "Initial isolated PostgreSQL startup",
+      "result": "optional Unix-domain socket refused by sandbox",
+      "detail": "The newly initialized server bound TCP 127.0.0.1:65438, then shut down because optional Unix sockets were unavailable. It did not access an existing database.",
+      "log": "logs/pg-server.log"
+    },
+    {
+      "stage": "TCP-only PostgreSQL coupon run",
+      "result": "4 passed, 0 failed, 0 skipped",
+      "detail": "PostgreSQL 17.12 ran the exact four gated coupon tests using the actual repository fixtures. Disabling the unused Unix socket left the planned explicit TCP connection unchanged.",
+      "trx": "results/coupon-postgres.trx"
+    },
+    {
+      "stage": "Disposable PostgreSQL cleanup",
+      "result": "server stopped and new data directory removed",
+      "detail": "Verified the shutdown log and absence of postmaster.pid, then removed only the session-owned synthetic cluster. Its logs and TRX are retained.",
+      "log": "logs/pg-stop.log"
+    }
+  ],
+  "artifact_cleanup": "Completed baseline bin/obj were removed after recording every output hash in baseline-output-provenance.json. Exact sources, projects, commands, TRX, logs and dependency hashes remain."
+}
