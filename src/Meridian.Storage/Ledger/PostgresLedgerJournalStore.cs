@@ -370,13 +370,14 @@ public sealed partial class PostgresLedgerJournalStore :
         string? lineDimensionsJson,
         CancellationToken ct)
     {
-        await using var command = CreateJournalEntryReadCommand(connection);
+        var legacy = AppContext.TryGetSwitch("Meridian.Storage.UseLegacyJournalQuery", out var enabled) && enabled;
+        await using var command = CreateJournalEntryReadCommand(connection, includeSource: legacy);
         command.Transaction = transaction;
         command.CommandText += BuildJournalEntryQueryFilterSql(
             Qualified("journal_entries"),
             Qualified("journal_legs"),
             Qualified("accounting_periods"),
-            query);
+            query, lineDimensionsJson is not null, legacy);
 
         if (query.JournalEntryId.HasValue)
         {
@@ -437,13 +438,11 @@ public sealed partial class PostgresLedgerJournalStore :
 
         if (!string.IsNullOrWhiteSpace(query.AccountName))
         {
-            command.CommandText += " and jl_filter.account_name = @account_name";
             command.Parameters.AddWithValue("account_name", query.AccountName.Trim());
         }
 
         if (query.FinancialAccountIds is { } financialAccountIds)
         {
-            command.CommandText += " and jl_filter.financial_account_id = any(@financial_account_ids)";
             command.Parameters.AddWithValue("financial_account_ids", financialAccountIds.ToArray());
         }
 
@@ -467,7 +466,6 @@ public sealed partial class PostgresLedgerJournalStore :
 
         if (lineDimensionsJson is not null)
         {
-            command.CommandText += " and jl_filter.dimensions @> cast(@line_dimensions as jsonb)";
             command.Parameters.AddWithValue("line_dimensions", lineDimensionsJson);
         }
 
@@ -479,8 +477,11 @@ public sealed partial class PostgresLedgerJournalStore :
         }
 
         if (query.ExecutionOrders is not null || query.CorrectionParents is not null)
-            command.CommandText += " limit 1001";
-        command.CommandText += ") order by je.occurred_at, je.global_sequence, jl.line_no;";
+            command.CommandText += legacy ? " limit 1001" : " order by je_filter.occurred_at, je_filter.global_sequence limit 1001";
+        command.CommandText += legacy
+            ? ")"
+            : $") je join {Qualified("journal_legs")} jl on jl.journal_entry_id = je.journal_entry_id";
+        command.CommandText += " order by je.occurred_at, je.global_sequence, jl.line_no;";
         return await ReadJournalEntriesAsync(command, ct).ConfigureAwait(false);
     }
 
@@ -1178,7 +1179,7 @@ public sealed partial class PostgresLedgerJournalStore :
         ValidateAuthoritativeBookContext(entry, book, inForce);
     }
 
-    private NpgsqlCommand CreateJournalEntryReadCommand(NpgsqlConnection connection)
+    private NpgsqlCommand CreateJournalEntryReadCommand(NpgsqlConnection connection, bool includeSource = true)
     {
         var command = connection.CreateCommand();
         command.CommandText =
@@ -1220,9 +1221,14 @@ public sealed partial class PostgresLedgerJournalStore :
                    jl.memo,
                    jl.chart_account::text,
                    jl.account_security_id
-            from {Qualified("journal_entries")} je
-            join {Qualified("journal_legs")} jl on jl.journal_entry_id = je.journal_entry_id
             """ + "\n";
+        if (includeSource)
+        {
+            command.CommandText += $"""
+                from {Qualified("journal_entries")} je
+                join {Qualified("journal_legs")} jl on jl.journal_entry_id = je.journal_entry_id
+                """ + "\n";
+        }
         return command;
     }
 

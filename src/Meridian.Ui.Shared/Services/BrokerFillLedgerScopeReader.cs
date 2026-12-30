@@ -1,3 +1,4 @@
+using Meridian.Application.Accounting.AccountOpening;
 using Meridian.Contracts.FundStructure;
 using Meridian.Execution.Events;
 using Meridian.PortfolioRecords.Accounts;
@@ -38,6 +39,30 @@ public sealed class BrokerFillLedgerScopeReader(ILedgerJournalStore ledger, IAcc
         if (owner != book.FundStructureNodeId)
             throw Refuse(financialAccountId, $"it does not belong to the {book.FundStructureNodeKind} that owns ledger book '{ledgerBookId:D}'");
         return new(book.FundProfileId, entityId.ToString("D"), SupportedCurrency);
+    }
+
+    /// <summary>
+    /// The lots the account was opened with in the ledger book, so settings need not repeat them. Null
+    /// when the account has no posted opening.
+    /// </summary>
+    public async Task<BrokerAccountOpeningLots?> ReadOpeningAsync(string financialAccountId, CancellationToken ct = default)
+    {
+        if (!Guid.TryParse(financialAccountId, out var accountId)
+            || await new PostedAccountOpeningReader(ledger).ReadAsync(ledgerBookId, accountId, ct).ConfigureAwait(false) is not { } opening)
+            return null;
+        return new BrokerAccountOpeningLots
+        {
+            FinancialAccountId = financialAccountId,
+            AsOf = ExchangeTradeDate.SessionEnd(opening.StatementDate),
+            Lots = [.. opening.Lots.Select(static lot => new BrokerOpeningLot
+            {
+                Symbol = lot.Symbol,
+                SecurityId = lot.SecurityId,
+                AcquiredAt = ExchangeTradeDate.SessionEnd(lot.AcquiredDate),
+                Quantity = lot.Quantity,
+                CostBasis = lot.Cost
+            })]
+        };
     }
 
     private static InvalidDataException Refuse(string account, string reason)

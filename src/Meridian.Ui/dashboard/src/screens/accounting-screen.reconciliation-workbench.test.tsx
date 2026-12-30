@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { backToBreakQueue, expectNarrowWorkbenchViewport, inspectReconciliationBreak as inspectSelectedBreak } from "@/test/narrow-workbench";
 import { resetSinceLastVisitCache, type RecordSurfaceVisit, type SurfaceVisitServices } from "@/lib/since-last-visit";
+import { getCommandPaletteActionsSnapshot } from "@/components/meridian/command-palette.actions";
 import { ReconciliationWorkbench } from "./accounting-screen.reconciliation-workbench";
 import { downloadCsv } from "@/lib/csv";
 import { openCaseHandoffCsv } from "./reconciliation-handoff-export";
@@ -230,7 +231,7 @@ describe("Reconciliation workbench", () => {
     expect(within(bulkBar()).getByRole("list", { name: "Per-case batch results" })).toHaveTextContent("cash-1 · Recorded · Open");
     expect(readResult).toHaveBeenCalledExactlyOnceWith(services.execute.mock.calls[0][0].commandId);
     expect(services.execute).toHaveBeenCalledOnce();
-    expect(services.execute.mock.calls[0][0].previewBulkActionId).toBe(services.dryRun.mock.calls[0][0].commandId);
+    expect(services.execute.mock.calls[0][0].previewBulkActionId).toBe(services.dryRun.mock.calls[1][0].commandId);
   });
 
   it("requires a server version-bound preview before offering a batch confirmation", async () => {
@@ -308,6 +309,49 @@ describe("Reconciliation workbench", () => {
     expect(screen.getByRole("textbox", { name: "Resolve rationale" })).toHaveValue("");
   });
 
+  it("reviews all checked breaks across filters and removes hidden cases from both action paths", async () => {
+    const user = userEvent.setup();
+    const services = fakeBulkServices();
+    renderWorkbench(undefined, services);
+    await user.click(within(bulkBar()).getByText("Select all 2"));
+    const bar = within(bulkBar());
+    await user.type(screen.getByRole("textbox", { name: "Search breaks" }), "Fee");
+    await user.click(bar.getByText("Review selected"));
+    expect(bar.getByText("Visible · Fee review")).toBeVisible();
+    expect(bar.getByText("Hidden · Cash review")).toBeVisible();
+    await user.click(bar.getByText("Assign to me"));
+    expect(await bar.findByText("Assign 2 breaks")).toBeEnabled();
+    expect(services.dryRun.mock.calls[0][0].breakIds).toEqual(["cash-1", "fees-2"]);
+    await user.click(bar.getByText("Remove all hidden"));
+    expect(bar.queryByText("Assign 2 breaks")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Search breaks" })).toHaveValue("Fee");
+    const assign = getCommandPaletteActionsSnapshot().find(action => action.id === "reconciliation.assign-selected")!;
+    await act(async () => { await assign.run(); });
+    await user.click(await bar.findByText("Assign 1 break"));
+    expect(services.dryRun.mock.calls.slice(1).map(([request]) => request.breakIds)).toEqual([["fees-2"], ["fees-2"]]);
+    expect(services.execute.mock.calls[0][0].breakIds).toEqual(["fees-2"]);
+    await user.click(screen.getByText("Clear filters"));
+    expect(bar.getByLabelText("Per-case batch results")).toHaveTextContent("fees-2");
+  });
+
+  it("requires fresh confirmation when the second check changes eligibility", async () => {
+    const user = userEvent.setup();
+    const services = fakeBulkServices();
+    renderWorkbench(undefined, services);
+    await user.click(within(bulkBar()).getByText("Select all 2"));
+    const bar = within(bulkBar());
+    await user.click(bar.getByText("Assign to me"));
+    services.dryRun.mockImplementationOnce(async request => bulkResult(request, id => id === "cash-1"));
+    await user.click(await bar.findByText("Assign 2 breaks"));
+    expect(services.execute).not.toHaveBeenCalled();
+    expect(await bar.findByText("Assign 1 break")).toBeVisible();
+    expect(bar.getByLabelText("Selected breaks")).toHaveTextContent("Excluded · Cannot resolve case from Open.");
+    await user.click(bar.getByLabelText("Remove fees-2 from selection"));
+    expect(bar.queryByText("Assign 1 break")).toBeNull();
+    await user.click(bar.getByText("Clear selection"));
+    expect(within(bulkBar()).getByText("No breaks selected")).toBeVisible();
+  });
+
   it("checks a bulk assign with a dry run, then assigns only the passed breaks with one confirm (C2)", async () => {
     const user = userEvent.setup();
     const services = fakeBulkServices();
@@ -325,7 +369,7 @@ describe("Reconciliation workbench", () => {
     await user.click(within(bulkBar()).getByRole("button", { name: "Assign 2 breaks" }));
     await waitFor(() => expect(applyBreakQueueItems).toHaveBeenCalledOnce());
     const executed = services.execute.mock.calls[0]![0];
-    expect(executed).toMatchObject({ breakIds: ["cash-1", "fees-2"], dryRun: false, allowPartialSuccess: false, correlationId: dryRun.correlationId });
+    expect(executed).toMatchObject({ breakIds: ["cash-1", "fees-2"], dryRun: false, allowPartialSuccess: false, correlationId: services.dryRun.mock.calls[1][0].correlationId });
     expect(executed.idempotencyKey).not.toBe(dryRun.idempotencyKey);
     expect(within(bulkBar()).getByText("2 breaks assigned. Each break keeps its own audit entry.")).toBeInTheDocument();
     expect(within(bulkBar()).getByText("No breaks selected")).toBeInTheDocument();
@@ -413,7 +457,7 @@ describe("Reconciliation workbench", () => {
 
     queueRows()[0]!.focus();
     await user.keyboard("a");
-    expect(services.dryRun).toHaveBeenCalledOnce();
+    expect(services.dryRun).toHaveBeenCalledTimes(2);
     expect(within(bulkBar()).getByRole("button", { name: "Applying…" })).toBeInTheDocument();
 
     await act(async () => release());

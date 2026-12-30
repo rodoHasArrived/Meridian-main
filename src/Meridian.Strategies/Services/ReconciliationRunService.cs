@@ -403,10 +403,35 @@ public sealed class ReconciliationRunService : IReconciliationRunService
     }
 
     private static IEnumerable<PortfolioPositionSummary> EnumeratePortfolioSecurityPositions(PortfolioSummary portfolio)
-        => portfolio.HasRetainedAccountingPositionPopulation
-            ? portfolio.Positions.Where(position => portfolio.AccountingPositions.Any(row =>
-                string.Equals(row.Symbol, position.Symbol, StringComparison.OrdinalIgnoreCase)))
-            : portfolio.Positions;
+    {
+        if (!portfolio.HasRetainedAccountingPositionPopulation || portfolio.Positions.Count == 0)
+            return portfolio.Positions;
+
+        if (portfolio.Positions.Count == 1)
+            return portfolio.Positions.Where(position => portfolio.AccountingPositions.Any(row =>
+                string.Equals(row.Symbol, position.Symbol, StringComparison.OrdinalIgnoreCase)));
+
+        // Match the original strings, including whitespace. This index belongs to this read;
+        // it does not cache classifications or validation results across reconciliation calls.
+        if (portfolio.Positions.Count < portfolio.AccountingPositions.Count)
+        {
+            // A small display population may match the first few retained rows. Index only
+            // the requested symbols and stop as soon as all have been found.
+            var unmatchedSymbols = portfolio.Positions.Select(static position => position.Symbol)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in portfolio.AccountingPositions)
+            {
+                unmatchedSymbols.Remove(row.Symbol);
+                if (unmatchedSymbols.Count == 0)
+                    break;
+            }
+            return portfolio.Positions.Where(position => !unmatchedSymbols.Contains(position.Symbol));
+        }
+
+        var retainedSymbols = portfolio.AccountingPositions
+            .Select(static row => row.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return portfolio.Positions.Where(position => retainedSymbols.Contains(position.Symbol));
+    }
 
     private static IEnumerable<(string Source, string Symbol, string? AccountName, Guid? SecurityId, bool HasRetainedIdentityAuthority)> EnumerateSecurityScopes(StrategyRunDetail detail)
     {
@@ -429,20 +454,68 @@ public sealed class ReconciliationRunService : IReconciliationRunService
 
         if (detail.Ledger is not null)
         {
+            Dictionary<(string? Symbol, string? FinancialAccountId), Guid?>? nativeIds = null;
             foreach (var line in detail.Ledger.TrialBalance)
             {
                 if (!string.IsNullOrWhiteSpace(line.Symbol))
                 {
-                    var native = detail.Ledger.AccountingPositions.Where(position =>
-                        (position.QuantityUnit is not null || position.Multiplier is not null)
-                        && string.Equals(position.Symbol, line.Symbol, StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(position.FinancialAccountId, line.FinancialAccountId, StringComparison.OrdinalIgnoreCase)).ToArray();
-                    var ids = native.Select(static position => position.SecurityId).Distinct().ToArray();
+                    // One trial line needs only one scan; a population-wide index would
+                    // allocate for unrelated accounts without eliminating repeated work.
+                    if (detail.Ledger.TrialBalance.Count == 1)
+                    {
+                        var native = detail.Ledger.AccountingPositions.Where(position =>
+                            (position.QuantityUnit is not null || position.Multiplier is not null)
+                            && string.Equals(position.Symbol, line.Symbol, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(position.FinancialAccountId, line.FinancialAccountId, StringComparison.OrdinalIgnoreCase)).ToArray();
+                        var ids = native.Select(static position => position.SecurityId).Distinct().ToArray();
+                        yield return ("ledger", line.Symbol!.Trim().ToUpperInvariant(), line.AccountName,
+                            ids.Length == 1 ? ids[0] : null, native.Length > 0);
+                        continue;
+                    }
+
+                    nativeIds ??= BuildNativeSecurityIds(detail.Ledger.AccountingPositions);
+                    var hasNative = nativeIds.TryGetValue((line.Symbol, line.FinancialAccountId), out var securityId);
                     yield return ("ledger", line.Symbol!.Trim().ToUpperInvariant(), line.AccountName,
-                        ids.Length == 1 ? ids[0] : null, native.Length > 0);
+                        securityId, hasNative);
                 }
             }
         }
+    }
+
+    private static Dictionary<(string? Symbol, string? FinancialAccountId), Guid?> BuildNativeSecurityIds(
+        IReadOnlyList<StrategyPositionAccountingEvidence> positions)
+    {
+        var ids = new Dictionary<(string? Symbol, string? FinancialAccountId), Guid?>(NativeSecurityScopeComparer.Instance);
+        foreach (var position in positions)
+        {
+            if (position.QuantityUnit is null && position.Multiplier is null)
+                continue;
+
+            var key = (position.Symbol, position.FinancialAccountId);
+            if (!ids.TryGetValue(key, out var retainedId))
+                ids.Add(key, position.SecurityId);
+            else if (retainedId != position.SecurityId)
+                ids[key] = null;
+        }
+
+        // Key presence retains native authority even when an ID is absent, empty or ambiguous.
+        // A conflict leaves the value null; later rows cannot restore a unique identity.
+        return ids;
+    }
+
+    private sealed class NativeSecurityScopeComparer : IEqualityComparer<(string? Symbol, string? FinancialAccountId)>
+    {
+        public static readonly NativeSecurityScopeComparer Instance = new();
+
+        public bool Equals(
+            (string? Symbol, string? FinancialAccountId) left,
+            (string? Symbol, string? FinancialAccountId) right) =>
+            StringComparer.OrdinalIgnoreCase.Equals(left.Symbol, right.Symbol) &&
+            StringComparer.OrdinalIgnoreCase.Equals(left.FinancialAccountId, right.FinancialAccountId);
+
+        public int GetHashCode((string? Symbol, string? FinancialAccountId) key) => HashCode.Combine(
+            key.Symbol is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Symbol),
+            key.FinancialAccountId is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.FinancialAccountId));
     }
 
     private static ReconciliationBreakSeverity MapSecurityValidationSeverity(SecurityValidationSeverityDto severity)

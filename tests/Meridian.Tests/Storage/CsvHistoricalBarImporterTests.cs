@@ -62,6 +62,8 @@ public sealed class CsvHistoricalBarImporterTests : IDisposable
     [InlineData("date,close\nyesterday,21.5\n", "Line 2")]
     [InlineData("date,close\n2018-03-01,abc\n", "Line 2")]
     [InlineData("date,close,volume\n2018-03-01,21.5,-3\n", "Line 2")]
+    [InlineData("date,close,volume\n2018-03-01,21.5,12.000000000000000000000000000001\n", "Line 2")]
+    [InlineData("date,close,volume\n2018-03-01,21.5,9223372036854775808\n", "Line 2")]
     [InlineData("date,close\n2018-03-01,21.5\n2018-03-01,21.6\n", "duplicate date")]
     [InlineData("date,open,high,low,close\n2018-03-01,21.5,21.0,21.2,21.4\n", "Line 2")]
     public void Parse_InvalidFile_ThrowsWithLocation(string csv, string expectedMessagePart)

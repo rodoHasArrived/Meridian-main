@@ -79,6 +79,10 @@ public interface IEvidenceArtifactStore
     Task<EvidenceManifestFile?> TryOpenDocumentContentAsync(string vaultId, string documentId,
         string tenantId, string scope, CancellationToken ct = default) => Task.FromResult<EvidenceManifestFile?>(null);
 
+    /// <summary>The same verified read for documents that are kept to be looked at, not parsed, up to a stated size.</summary>
+    Task<EvidenceManifestFile?> TryOpenLargeDocumentContentAsync(string vaultId, string documentId,
+        string tenantId, string scope, int maximumBytes, CancellationToken ct = default) => Task.FromResult<EvidenceManifestFile?>(null);
+
     /// <summary>Streams and verifies one exact pinned artifact within the vault's configured document limits.</summary>
     Task<bool> VerifyDocumentContentAsync(string vaultId, string documentId, string artifactId, string contentHashSha256,
         string tenantId, string scope, CancellationToken ct = default) => Task.FromResult(false);
@@ -127,6 +131,7 @@ public sealed partial class FileEvidenceArtifactStore : IEvidenceArtifactStore
         "fund",
         "strategy",
         "instrument",
+        "private-asset",
         "reconciliation",
         "reconciliation-case",
         "report",

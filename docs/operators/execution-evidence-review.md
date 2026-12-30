@@ -207,8 +207,12 @@ accounting records the fill, not the order. Configuration is described in
 #### Post broker fills
 
 A broker reports what was filled, not the cost of what was sold. Meridian keeps its own lots for that,
-starting from what you declare the account held. Without a declaration, broker fills are retained but
-stay pending. Add this to the fill-posting settings and restart the host:
+starting from what the account held. Without that, broker fills are retained but stay pending.
+
+With the PostgreSQL ledger, [post the account's opening balances](./account-opening.md). Its lots are
+used at once, and it also books the opening cash and cost. Otherwise declare the lots in the
+fill-posting settings, as below, and restart the host. A declaration in settings is used instead of a
+posted opening for the same account.
 
 ```json
 {
@@ -240,7 +244,7 @@ stay pending. Add this to the fill-posting settings and restart the host:
   Meridian assumes it already had that ticker, and gives it those lots.
 - `CostBasis` is the total cost of the lot, not the price per share.
 - Fills at or before `AsOf` are treated as already included and are not posted.
-- The declaration supplies cost only. It does not post an opening journal, so book the opening cash and
+- A declaration in settings supplies cost only. It does not post an opening journal, so book the opening cash and
   securities balances in the ledger separately.
 
 Sales take the oldest lots first. Splits recorded in the Security Master are applied. These stay

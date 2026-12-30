@@ -1129,7 +1129,8 @@ remains pending for reconciliation instead of inferring direction or basis from 
 realized result. A live portfolio is read-only, so broker fills are always accepted without evidence.
 When an `ITradeFillLotEvidenceSource` is composed, `LedgerPostingConsumer` asks it for the evidence as
 it posts each fill. `BrokerFillLotBook` is that source for long USD equity fills. It starts from the
-opening lots declared for each account in `Execution:TradeFillLedgerPosting:BrokerLots`, relieves FIFO,
+opening lots declared for each account in `Execution:TradeFillLedgerPosting:BrokerLots` or, when settings do
+not declare the account, from the opening posted in a PostgreSQL ledger (`LedgerOpeningSource`). It relieves FIFO
 and belongs to the ledger book, so lots carry across a period rollover. Its write-ahead log retains
 each fill's evidence and the lots left after it before anything posts; a retry reads that answer back
 instead of relieving the lots again. A fill it cannot resolve is recorded as held, and later fills in

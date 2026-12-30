@@ -91,6 +91,12 @@ public sealed class PostgresMigrationRunnerOptions
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
 
     /// <summary>
+    /// When set, a historical receipt only authorizes a transition to the reviewed content for
+    /// that filename. A missing target fails closed. Existing external runners retain their policy.
+    /// </summary>
+    internal IReadOnlyDictionary<string, IReadOnlySet<string>>? UpgradeTargetChecksums { get; init; }
+
+    /// <summary>
     /// Shortest time one script may run. A longer or unlimited (0) <c>Command Timeout</c> in
     /// <see cref="ConnectionString"/> is kept.
     /// </summary>
