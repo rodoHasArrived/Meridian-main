@@ -97,6 +97,69 @@ public sealed class ProviderConnectionSupervisorTests
         supervisor.IsConnected.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CallerCancelsAfterInitialization_CleansRejectedTransportExactlyOnce(bool reconnect)
+    {
+        await using var supervisor = CreateSupervisor();
+        if (reconnect)
+            await EstablishAndLoseConnectionAsync(supervisor);
+
+        using var caller = new CancellationTokenSource();
+        var cleanups = 0;
+        Task InitializeAsync(CancellationToken _)
+        {
+            caller.Cancel();
+            return Task.CompletedTask;
+        }
+        Task CleanupAsync()
+        {
+            cleanups++;
+            return Task.CompletedTask;
+        }
+
+        Task pending = reconnect
+            ? supervisor.ReconnectAsync(InitializeAsync, CleanupAsync, caller.Token)
+            : supervisor.ConnectAsync(InitializeAsync, CleanupAsync, caller.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        cleanups.Should().Be(1);
+        supervisor.IsConnected.Should().BeFalse();
+        await supervisor.ConnectAsync(_ => Task.CompletedTask);
+        supervisor.IsConnected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CancelledDisconnectWaitingForAnotherDisconnect_CannotAbortItsTransport()
+    {
+        await using var supervisor = CreateSupervisor();
+        await supervisor.ConnectAsync(_ => Task.CompletedTask);
+        var release = NewSignal();
+        var entered = NewSignal();
+        var first = supervisor.DisconnectAsync(async _ =>
+        {
+            entered.TrySetResult(true);
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var caller = new CancellationTokenSource();
+        var forced = false;
+        try
+        {
+            var second = supervisor.DisconnectAsync(_ => Task.CompletedTask, () => forced = true, caller.Token);
+            caller.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+            forced.Should().BeFalse();
+            supervisor.LifecycleState.Should().Be(ProviderConnectionLifecycleState.Disconnecting);
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            await first;
+        }
+        supervisor.LifecycleState.Should().Be(ProviderConnectionLifecycleState.Disconnected);
+    }
+
     [Fact]
     public async Task ReconnectAsync_InitializationFailureIsResetAndOldAttemptCannotPoisonReplacement()
     {
@@ -346,6 +409,48 @@ public sealed class ProviderConnectionSupervisorTests
         failed.LifecycleState.Should().Be(ProviderConnectionLifecycleState.Failed);
         failed.ReconnectAttempts.Should().Be(1);
         failed.LastFailureKind.Should().Be(ProviderFailureKind.AuthenticationOrAuthorizationFailure);
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(1, false)]
+    [InlineData(ProviderConnectionSupervisor.UnlimitedReconnectAttempts, false)]
+    public async Task ReconnectFailureAfterForcedDisconnect_CannotRepublishFailed(int limit, bool denied)
+    {
+        await using var supervisor = new ProviderConnectionSupervisor("test", limit,
+            TimeSpan.Zero, TimeSpan.Zero, attemptsBeforeFailed: 1);
+        await EstablishAndLoseConnectionAsync(supervisor);
+        using var caller = new CancellationTokenSource();
+        using var resume = new ManualResetEventSlim();
+        var reporting = NewSignal();
+        supervisor.StateChanged += snapshot =>
+        {
+            if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Reconnecting &&
+                snapshot.LastFailureKind.HasValue)
+            {
+                reporting.TrySetResult(true);
+                resume.Wait(TimeSpan.FromSeconds(10));
+            }
+        };
+        Exception failure = denied ? new AuthenticationException("denied") : new WebSocketException("lost");
+        var retry = Task.Run(() => supervisor.ReconnectAsync(_ => Task.FromException(failure)));
+        try
+        {
+            await reporting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var stopping = supervisor.DisconnectAsync(_ => Task.CompletedTask, () => { }, caller.Token);
+            caller.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stopping);
+            supervisor.LifecycleState.Should().Be(ProviderConnectionLifecycleState.Disconnected);
+            retry.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            resume.Set();
+        }
+
+        (await retry.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeFalse();
+        supervisor.LifecycleState.Should().Be(ProviderConnectionLifecycleState.Disconnected);
+        supervisor.GetSnapshot().LastFailureKind.Should().BeNull();
     }
 
     private static ProviderConnectionSupervisor CreateSupervisor(int maxReconnectAttempts = 3)

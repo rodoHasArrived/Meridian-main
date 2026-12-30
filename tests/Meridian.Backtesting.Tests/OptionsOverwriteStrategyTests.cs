@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Backtesting.Sdk.Strategies.OptionsOverwrite;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.FSharp.Pricing;
 using Xunit;
 
 namespace Meridian.Backtesting.Tests;
@@ -555,6 +556,74 @@ public sealed class OptionsOverwriteStrategyTests
                     OpenInterest: 500, Volume: 100, Delta: delta,
                     ImpliedVolatility: 0.20)
             ]);
+
+        [Theory]
+        [InlineData(OptionStyle.American, 6.55349441100857)]
+        [InlineData(OptionStyle.European, 6.45348809671929)]
+        public void ContractStyleAndCarry_DetermineTheNextMarkAndDelta(OptionStyle style, double expected)
+        {
+            var date = new DateOnly(2026, 1, 2);
+            var chain = new LambdaChainProvider((_, _, _) =>
+            [
+                new OptionCandidateInfo("SPY", 95m, date.AddDays(91), style, 100,
+                    6.50m, 6.60m, 91, 500, 100, 0.70, 0.20)
+            ]);
+            var strategy = new CoveredCallOverwriteStrategy("SPY", ConservativeParams(90m) with
+            {
+                MaxDelta = 0.95,
+                RollDelta = 0.99,
+                MaxDte = 120,
+                DividendYield = 0.06,
+                AmericanExerciseSteps = 128,
+                RiskFreeRate = 0.04
+            }, chain);
+            var context = new StubBacktestContext(positions: [("SPY", 100)], portfolioValue: 50_000m);
+            strategy.Initialize(context);
+            for (int day = 0; day < 2; day++)
+            {
+                var current = date.AddDays(day);
+                strategy.OnBar(new HistoricalBar("SPY", current, 100m, 101m, 99m, 100m, 5_000L, "test", day), context);
+                strategy.OnDayEnd(current, context);
+            }
+
+            var position = strategy.OpenPositions.Should().ContainSingle().Subject;
+            position.EntryDate.Should().Be(date);
+            position.EntryCredit.Should().Be(6.50m);
+            ((double)position.MarkToClose).Should().BeApproximately(expected, 1e-8);
+            var spec = new OptionSpec(OptionKind.Call, 100, 95, 0.04, 0.06, 0.2, 90 / 365d);
+            var model = OptionPricing.Value(spec, OptionPricing.Steps(style, 128));
+            position.CurrentDelta.Should().BeApproximately(model.Delta, 1e-10);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(128)]
+        public void SharedCalibration_RepricesWithTheSelectedModel(int steps)
+        {
+            var spec = new OptionSpec(OptionKind.Call, 100, 95, 0.04, 0.06, 0.20, 90 / 365d);
+            var premium = OptionPricing.Price(spec, steps);
+            var solved = OptionPricing.Calibrate(OptionKind.Call, premium, 100, 95, 0.04, 0.06, spec.Years, steps, 1e-9);
+            solved.Volatility!.Value.Should().BeApproximately(0.20, 1e-8);
+            OptionPricing.Mark(spec, steps).Item1.Should().BeApproximately(premium, 1e-9);
+        }
+
+        [Fact]
+        public void UnidentifiableAmericanVolatility_DoesNotOpenAnInventedPosition()
+        {
+            var date = new DateOnly(2026, 1, 2);
+            var chain = new LambdaChainProvider((_, _, _) =>
+            [
+                new OptionCandidateInfo("SPY", 95m, date.AddDays(30), OptionStyle.American, 100,
+                    4.90m, 5.10m, 30, 500, 100, 0.30, null)
+            ]);
+            var strategy = new CoveredCallOverwriteStrategy("SPY",
+                ConservativeParams(90m) with { AmericanExerciseSteps = 128 }, chain);
+            var context = new StubBacktestContext(positions: [("SPY", 100)], portfolioValue: 50_000m);
+            strategy.Initialize(context);
+            strategy.OnBar(new HistoricalBar("SPY", date, 100m, 100m, 100m, 100m, 10_000L, "test", 0), context);
+            strategy.OnDayEnd(date, context);
+            strategy.OpenPositions.Should().BeEmpty();
+        }
 
         [Fact]
         public void Name_ReturnsUnderlyingInName()

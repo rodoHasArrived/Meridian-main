@@ -50,6 +50,32 @@ public sealed class OpenLotExtendedAmortizationTests
         legacy.Should().Throw<ArgumentException>().WithMessage("*explicit v3*");
     }
 
+    [Fact]
+    public void FractionalCouponIsNormalizedForSelectionAndCarryingValue()
+    {
+        var instruction = Callable(110m, 0.10m, 100m, 100m);
+        var security = instruction.Security with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(new
+            {
+                assetClassTermsVersion = 3,
+                scheduleConventions = new { accrualAdjusted = false, couponRateUnit = "Fraction" }
+            })
+        };
+        var selected = OpenLotYieldToWorst.Select(instruction.ExpectedLot, security);
+        selected.Selected.AnnualYield.Should().BeApproximately(0m, 0.00000000001m);
+        var reviewed = instruction with
+        {
+            Security = security,
+            YieldToWorst = selected,
+            SecurityEvidence = instruction.SecurityEvidence with { ContentHashSha256 = OpenLotAmortization.SecurityHash(security) }
+        };
+        OpenLotAmortization.Project(reviewed with { AsOfDate = new DateOnly(2025, 7, 1) }).TransactionCostBasis.Should().Be(105m);
+        var ambiguous = security with { AssetSpecificTerms = JsonSerializer.SerializeToElement(new { }) };
+        var select = () => OpenLotYieldToWorst.Select(instruction.ExpectedLot, ambiguous);
+        select.Should().Throw<ArgumentException>();
+    }
+
     [Theory]
     [InlineData(90)]
     [InlineData(120)]
@@ -269,6 +295,11 @@ public sealed class OpenLotExtendedAmortizationTests
             call[exerciseFrequencyKey] = exerciseFrequency;
         var security = instruction.Security with
         {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(new
+            {
+                assetClassTermsVersion = 3,
+                scheduleConventions = new { accrualAdjusted = false, couponRateUnit = "Percent" }
+            }),
             CommonTerms = JsonSerializer.SerializeToElement(new
             {
                 maturityDate = "2027-01-01",
@@ -283,7 +314,7 @@ public sealed class OpenLotExtendedAmortizationTests
         };
         return instruction with
         {
-            CalculationVersion = OpenLotAmortization.ExtendedModelVersion,
+            CalculationVersion = OpenLotAmortization.UnitAwareRedemptionVersion,
             Security = security,
             SecurityEvidence = instruction.SecurityEvidence with { ContentHashSha256 = OpenLotAmortization.SecurityHash(security) }
         };

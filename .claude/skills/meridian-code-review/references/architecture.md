@@ -25,7 +25,7 @@
 
 ## 1. Project Overview
 
-Meridian is a .NET 10 fund-management and trading-platform application with F# domain models, provider-backed market data, historical backfill, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. Operator UI work runs across two active, co-equal lanes: the browser workstation under `src/Meridian.Ui/dashboard/` and the WPF desktop workstation under `src/Meridian.Wpf/`, whose current focus is web-UI parity (`W8-WPF-PARITY-001`). Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`. **UWP was fully removed.**
+Meridian is the .NET 10 operating system for a principal-run investment office, with F# domain models, provider-backed market data, historical backfill, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. The browser workstation under `src/Meridian.Ui/dashboard/` leads operator UI work; the WPF desktop workstation under `src/Meridian.Wpf/` is paused and maintained over shared contracts (`DEC-UI-LANE-004`). Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`. **UWP was fully removed.**
 
 **Performance contract**: millisecond-accurate timestamping of market events. UI work must never starve the data pipeline.
 

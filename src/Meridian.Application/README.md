@@ -11,6 +11,25 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+### Security Master consumer safeguards
+
+The [operator guide](../../docs/operators/security-master-repairs-and-evidence.md) covers
+independent identity repair, file approvals, dated valuation and outbox recovery. Lifecycle
+proposals retain both versions for merges. Each individual draft gets its own workflow under
+the revision ID. A dedicated workflow also binds each import row to its reviewed file, book
+and maker. The selected close supplies accounting coordinates and remains unchanged. A retry
+checks the original decision and impact receipt before completing an interrupted approval.
+The change dispatcher proposes closed-period review and records the delivery decision before
+acknowledgement. Quoted price v4 checks currency and contract units and uses reported
+pool factors. Discounted cash flow v3 separates same-day cash from closing value.
+Pool and swap schedules use cash-flow context v8. New floating scenarios use v9 and
+the reviewed accrual profile keeps v6. Historical contexts retain their schedule rules.
+
+`SecurityMasterMoneyMarketFundDirectory` joins the typed fund projection to the lifecycle
+record and reads event histories in a batch. Its dated response uses the current economic
+segment's effective date and version. Treasury retains overrides and verifies a canonical
+rebuild before writing a checkpoint.
+
 The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains module selection, worker ownership and redacted dependency checks.
 
 [Opening principal and price-source limits](../../docs/architecture/modularity-economics.md)
@@ -365,6 +384,13 @@ Unknown account attribution and unreviewed accepted rows block; an other-account
 exact authenticated identity. A rejected-row replay does not supply a complete corrected statement.
 See [bond import and account workflows](../../docs/operators/bond-workflows.md).
 
+`StatementHoldingPromotionService` turns one complete, reviewed statement import into custodian position
+lines and one balance snapshot. Both identities derive from the import, so a retry finishes an
+interrupted accept. It changes no lot, journal or period.
+
+`StatementTieOutService` compares an account with its accepted statement for a declared date, using a balance recorded
+separately for that date. Reviewing records nothing; recording keeps each difference as an open break.
+
 Corporate-action inbox projections read actual election cutoffs only from the retained, versioned `electionCalendar` companion. Staged proposals and durable cases preserve source offsets and evidence; absent or malformed companions remain unavailable and never inherit operational SLA or ex-date deadlines.
 
 Intercompany accounting profiles link to the canonical legal registry through exact approved
@@ -577,9 +603,13 @@ With a ledger connection string, storage composition also selects `PostgresOnboa
 for onboarding and shadow-mode workspaces, and `PostgresRecurringJournalStore` for recurring journal
 definitions and occurrence claims, replacing the workstation's file fallbacks.
 
-Bond cash-flow context receipts now use `bond-cash-flow-context-v5`, retaining fixed-rate interest-principal segments alongside existing declared/floating evidence. Replay dispatches v1–v4 through their original row contracts and arithmetic. Declared observed rates must match the exact supported period reset; an explicit missing or empty fixing schedule cannot revive an older observation. A scalar current rate requires its reset date and source. Future resets use retained forward inputs; other instrument families keep their existing fixing behavior.
+Bond cash-flow context `bond-cash-flow-context-v5` introduced fixed-rate interest-principal segments alongside existing declared/floating evidence. Replay dispatches v1–v4 through their original row contracts and arithmetic. Declared observed rates must match the exact supported period reset; an explicit missing or empty fixing schedule cannot revive an older observation. A scalar current rate requires its reset date and source. Future resets use retained forward inputs; other instrument families keep their existing fixing behavior.
 
-A rate scenario moves only coupons that are not yet known. On every floating leg, a period that has already reset keeps its recorded fixing (or the retained current fixing) and takes no shift. A scenario receipt with a floating leg is captured under `bond-cash-flow-context-v7`; base receipts keep v5 or v6 because the rule does not change them, and v1–v6 scenario receipts replay the shift they originally applied.
+A rate scenario moves only coupons that are not yet known. On every floating leg,
+a period that has already reset keeps its recorded fixing (or the retained current
+fixing) and takes no shift. New floating scenarios use `bond-cash-flow-context-v9`,
+which also splits periods at notional changes. Version 7 retains its original schedule
+and held fixings. Versions 1 through 6 replay the shifts they originally applied.
 
 Current unsigned Security Master cash-flow readers return `NegativeInterestUnsupported` with no
 schedule when effective interest is negative, after contractual caps and floors. Ledger gates reject

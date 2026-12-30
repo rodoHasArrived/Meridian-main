@@ -41,7 +41,11 @@ public sealed record HoldingsLossStudyView(
     IReadOnlyList<string> SelectableSources,
     IReadOnlyList<HoldingsLossPointDto> Series,
     IReadOnlyList<string> Limitations,
-    string InputDigest);
+    string InputDigest)
+{
+    public string DistributionNote { get; init; } = "";
+    public IReadOnlyList<HoldingsLossMeasureRow> DistributionRows { get; init; } = [];
+}
 
 /// <summary>
 /// Client-neutral input parsing, wording and formatting for the holdings loss study
@@ -168,7 +172,11 @@ public static partial class HoldingsLossStudyPresentation
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
             study.Series,
             study.Limitations,
-            study.InputDigest ?? "");
+            study.InputDigest ?? "")
+        {
+            DistributionNote = DistributionNote(study),
+            DistributionRows = DistributionRows(study)
+        };
     }
 
     private static HoldingsLossMeasureRow[] BuildMeasures(HoldingsLossStudyDto study, HoldingsLossMeasureDto current, HoldingsLossMeasureDto? proposed)

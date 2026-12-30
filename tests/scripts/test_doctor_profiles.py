@@ -19,6 +19,9 @@ import yaml
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# A nested scripts/ci.sh must not see the outer job's runner: it would write into that job's
+# step summary and temp directory (cicd-optimization-029).
+RUNNER_VARIABLES = ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "RUNNER_TEMP")
 PYTHON_ROOT = REPO_ROOT / "build/python"
 sys.path.insert(0, str(PYTHON_ROOT))
 
@@ -514,6 +517,8 @@ if [[ "$1" == --version ]]; then printf '11.6.0\\n'; elif [[ " $* " == *" ci "* 
 
     def run_ci(self, lane="quality-gate", **updates):
         environment = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""), "DOCTOR_TEST_LOG": str(self.log)}
+        for name in RUNNER_VARIABLES:
+            environment.pop(name, None)
         environment.update(updates)
         result = subprocess.run([self.bash, "scripts/ci.sh", "--lane", lane], cwd=self.root, env=environment, text=True, capture_output=True, timeout=20)
         calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []

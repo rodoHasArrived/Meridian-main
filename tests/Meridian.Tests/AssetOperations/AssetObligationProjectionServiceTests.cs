@@ -441,6 +441,27 @@ public sealed class AssetObligationProjectionServiceTests
             .Should().BeEmpty("an out-of-range legacy rate is flagged by the shared normalizer, not converted");
     }
 
+    [Theory]
+    [InlineData("Floating")]
+    [InlineData("Step")]
+    [InlineData("InflationLinked")]
+    public void UndeclaredBondCouponDoesNotLookLikeADraftablePrincipalOnlyBond(string couponType)
+    {
+        var security = MakeSecurity("Bond", "Coupon needs evidence", new
+        {
+            couponType,
+            maturity = "2091-06-15",
+            par = 1_000_000m,
+            paymentFrequency = "SemiAnnual"
+        });
+        var result = new AssetObligationProjectionService().ProjectFromSecurityMaster(security);
+        result.ProjectedCashFlows.Should().BeEmpty();
+        var run = result.CashFlowProjectionRuns.Should().ContainSingle().Subject;
+        run.Status.Should().Be("Blocked");
+        run.Blocker!.Code.Should().Be("BondCouponScheduleRequired");
+        result.LedgerProjections.Should().OnlyContain(row => row.Status == "ManualReview");
+    }
+
     [Fact]
     public void ProjectFromSecurityMaster_NegativeDepositInterest_BlocksRatherThanProjectingPrincipalWithZeroInterest()
     {

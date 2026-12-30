@@ -65,6 +65,11 @@ public interface IFundAccountService
     Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(
         Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
 
+    /// <summary>The accepted full statement in force on <paramref name="asOf"/>, with its position lines.</summary>
+    Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(
+        Guid accountId, DateOnly asOf, DateTimeOffset? knownAt = null, CancellationToken ct = default)
+        => Task.FromException<CustodianHoldingSnapshotDto?>(new NotSupportedException("Accepted custodian snapshots are unavailable."));
+
     Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
         Guid accountId,
         DateOnly? fromDate = null,
@@ -95,6 +100,14 @@ public interface IFundAccountService
 
     Task<AccountReconciliationRunDto> ReconcileAccountAsync(
         ReconcileAccountRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Retains an operator's check of the account against its statement for one date. A difference stays an
+    /// open break until a later check of the same date agrees.
+    /// </summary>
+    Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(
+        RecordStatementTieOutRequest request, CancellationToken ct = default)
+        => Task.FromException<AccountReconciliationRunDto>(new NotSupportedException("Statement checks cannot be recorded by this account authority."));
 
     Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(
         Guid accountId, CancellationToken ct = default);

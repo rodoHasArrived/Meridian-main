@@ -1,5 +1,5 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
-import type { OrderSubmitRequest } from "@/types";
+import type { OrderCommandOrigin, OrderSubmitRequest } from "@/types";
 import type { OrderTimeline } from "@/types/order-timeline";
 import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { isPositiveOrderDecimal, orderRequestBody } from "@/lib/order-request";
@@ -35,6 +35,7 @@ export interface ServerOrderPreview {
 }
 export interface JournalEvent {
   eventId: string; kind: string; recordedAt: string; detail?: string;
+  state?: { origin?: OrderCommandOrigin | null } | null;
   report?: { gatewayOrderId?: string; replacesOrderId?: string; rejectReason?: string | null; filledQuantity: number; fillPrice?: number; commission?: number; fees?: number; timestamp: string };
   activityFill?: { fillId: string; quantity: number; price: number; commission?: number; filledAt: string };
 }

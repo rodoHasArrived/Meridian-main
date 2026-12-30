@@ -10,6 +10,11 @@ vi.mock("@/lib/api/security-impact-preview.api", () => ({ getImpactReportReferen
 const SECURITY_ID = "11111111-1111-1111-1111-111111111111";
 
 describe("SecurityPassportEditorLauncher", () => {
+  afterEach(() => {
+    vi.mocked(createSecurityImpactPreview).mockReset();
+    vi.mocked(getSecurityImpactPreview).mockReset();
+  });
+
   it("shows a loading state, then mounts the editor with the fetched version", async () => {
     let resolve: (v: number) => void = () => {};
     const loadVersion = vi.fn().mockReturnValue(new Promise<number>((r) => { resolve = r; }));
@@ -110,6 +115,46 @@ describe("SecurityPassportEditorLauncher", () => {
     expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 
+  it("discards delayed evidence on a failed refresh and when the economic date changes", async () => {
+    const user = userEvent.setup();
+    const loadPassport = vi.fn().mockResolvedValue({
+      version: 7, conflicts: [{
+        conflictId: "k1", fieldLabel: "EconomicDefinition.Coupon", policyWinnerSource: "a", challengerSource: "b",
+        severity: "High", pendingRevisionId: "rev-1", pendingRevisionState: "Submitted"
+      }]
+    });
+    const receipt: SecurityImpactPreviewReceipt = {
+      contentSha256: "d".repeat(64), dependencyFingerprint: "e".repeat(64), securityId: SECURITY_ID, revisionId: "rev-1", canonicalVersion: 7,
+      fundProfileId: "reviewed-fund", asOf: "2026-11-14T00:00:00Z", capturedAt: "2026-11-14T00:00:00Z",
+      books: { completeness: "Complete", bookIds: [], basis: "Fund books", issues: [] }, periods: [],
+      reports: { completeness: "Complete", runIds: [], issues: [] }, before: null, after: null, issues: []
+    };
+    let deliver!: (item: SecurityImpactPreviewReceipt) => void;
+    let reject!: (reason: Error) => void;
+    vi.mocked(getSecurityImpactPreview).mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }))
+      .mockResolvedValue(receipt);
+    vi.mocked(createSecurityImpactPreview).mockResolvedValueOnce(receipt)
+      .mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; })).mockResolvedValue(receipt);
+    render(<SecurityPassportEditorLauncher securityId={SECURITY_ID} symbol="ACME" fundProfileId="reviewed-fund" loadPassport={loadPassport} />);
+    await user.click(await screen.findByRole("button", { name: "Continue draft" }));
+    const refresh = screen.getByRole("button", { name: "Refresh impact preview" });
+    const approve = () => screen.getByRole("button", { name: /^approve/i });
+    const date = screen.getByLabelText("Impact economic date (UTC)");
+    fireEvent.change(date, { target: { value: "2026-11-14" } });
+    await user.click(refresh);
+    await screen.findByText(/Loading retained impact evidence/);
+    await user.click(refresh);
+    await act(async () => deliver(receipt));
+    await act(async () => reject(new Error("Unavailable")));
+    expect(approve()).toBeDisabled();
+    expect(screen.queryByText("Retained fund profile: reviewed-fund.")).not.toBeInTheDocument();
+    await user.click(refresh);
+    await waitFor(() => expect(approve()).toBeEnabled());
+    fireEvent.change(date, { target: { value: "2026-12-01" } });
+    expect(approve()).toBeDisabled();
+    expect(screen.queryByText("Retained fund profile: reviewed-fund.")).not.toBeInTheDocument();
+  });
+
   describe("defaultLoadPassport", () => {
     afterEach(() => vi.unstubAllGlobals());
 
@@ -178,7 +223,7 @@ describe("SecurityPassportEditorLauncher", () => {
     const hash = "a".repeat(64);
     const result = (state: "Draft" | "Submitted" | "Approved") => ({ securityId: SECURITY_ID, revisionId: "revision-1", newVersion: 7, state, changeEntry: {} });
     const updateField = vi.fn().mockResolvedValue(result("Draft"));
-    const submit = vi.fn().mockResolvedValue(result("Submitted"));
+    const submit = vi.fn().mockResolvedValue({ ...result("Submitted"), workflowId: "revision-review", newVersion: 2 });
     const approve = vi.fn().mockResolvedValue(result("Approved"));
     const receipt: SecurityImpactPreviewReceipt = {
       contentSha256: hash, dependencyFingerprint: "b".repeat(64), securityId: SECURITY_ID, revisionId: "revision-1", canonicalVersion: 7,
@@ -246,6 +291,9 @@ describe("SecurityPassportEditorLauncher", () => {
     expect(fund).toBeDisabled();
     expect(date).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh impact preview" })).toBeDisabled();
+    expect(approve).toHaveBeenCalledExactlyOnceWith(SECURITY_ID, expect.objectContaining({
+      workflowId: "revision-review", expectedWorkflowVersion: 2
+    }));
   });
 });
 

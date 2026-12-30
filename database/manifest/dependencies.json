@@ -6790,6 +6790,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ActivateLoanRequest"
     },
     {
@@ -8165,6 +8171,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteSelection"
     },
     {
       "kind": "contract-set-member",
@@ -12364,6 +12376,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ObservedBalanceSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.OrganizationStructureGraphDto"
     },
     {
@@ -12437,6 +12455,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.RecordMarginSnapshotRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.RecordStatementTieOutRequest"
     },
     {
       "kind": "contract-set-member",
@@ -12635,6 +12659,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetWeight"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementBalanceSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOut"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutCheck"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus"
     },
     {
       "kind": "contract-set-member",
@@ -16384,6 +16432,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerColumnSuggestionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerControlDecisionDto"
     },
     {
@@ -18640,6 +18694,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.AcceptObservedBalanceRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.AcceptStatementHoldingsRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.ApproveStatementToleranceRevisionRequest"
     },
     {
@@ -18778,6 +18844,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.PreviewStatementToleranceProfileRequest"
     },
     {
@@ -18832,6 +18916,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingCurrentBalanceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPromotionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPromotionStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementImportSummaryDto"
     },
     {
@@ -18869,6 +18977,42 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutCommand"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRecordDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowResult"
     },
     {
       "kind": "contract-set-member",
@@ -22048,6 +22192,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityBondCalculationSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCanonicalAssetHomes"
     },
     {
@@ -24784,6 +24934,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageContractDifferenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageContractReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto"
     },
     {
@@ -26458,6 +26620,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossDistributionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossHoldingDto"
     },
     {
@@ -26482,6 +26650,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossShapeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceComparisonDto"
     },
     {
@@ -26489,6 +26663,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossStatisticDto"
     },
     {
       "kind": "contract-set-member",
@@ -30490,6 +30670,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReviewSecurityMasterRestatementRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest"
     },
     {
@@ -31912,6 +32098,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence"
     },
     {
@@ -32081,6 +32273,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyExecutionEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyFaceChange"
     },
     {
       "kind": "contract-set-member",
@@ -32705,6 +32903,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "kind": "contract-set-member",
@@ -35200,6 +35404,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ActivateLoanRequest"
     },
     {
@@ -37558,6 +37768,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.ObservedBalanceSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.OrganizationStructureGraphDto"
     },
     {
@@ -37631,6 +37847,12 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.RecordMarginSnapshotRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.RecordStatementTieOutRequest"
     },
     {
       "kind": "contract-set-member",
@@ -37829,6 +38051,30 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetWeight"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementBalanceSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOut"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutCheck"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus"
     },
     {
       "kind": "contract-set-member",
@@ -41824,6 +42070,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerColumnSuggestionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerControlDecisionDto"
     },
     {
@@ -45737,6 +45989,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAssetTermsSchema"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityBondCalculationSupport"
     },
     {
       "kind": "contract-set-member",
@@ -49979,6 +50237,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderReadinessRowDto",
       "target": "contract:Meridian.Contracts.Api.ProviderRecoveryActionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderReadinessRowDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderStreamStatusResponse"
     },
     {
       "kind": "contract-reference",
@@ -54657,6 +54921,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals",
+      "target": "contract:Meridian.Contracts.DirectLending.CurrencyCode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals",
+      "target": "contract:Meridian.Contracts.DirectLending.DayCountBasis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.AddCollateralRequest",
       "target": "contract:Meridian.Contracts.DirectLending.CollateralType"
     },
@@ -54725,6 +55001,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.CreateServicerReportBatchRequest",
       "target": "contract:Meridian.Contracts.DirectLending.ServicerTransactionReportLineImportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.DailyAccrualEntryDto",
+      "target": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals"
     },
     {
       "kind": "contract-reference",
@@ -55853,6 +56135,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
       "target": "contract:Meridian.Contracts.Domain.Models.QuoteSizeUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.QuoteSelection",
+      "target": "contract:Meridian.Contracts.Domain.Models.BboQuotePayload"
     },
     {
       "kind": "contract-reference",
@@ -60071,6 +60359,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.RecordMarginSnapshotRequest",
       "target": "contract:Meridian.Contracts.FundStructure.MarginRequirementDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.RecordStatementTieOutRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutCheck"
     },
     {
       "kind": "contract-reference",
@@ -64743,6 +65037,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerFileLayoutDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerColumnSuggestionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerJournalEntryDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
     },
@@ -67311,6 +67611,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.ObservedPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingCurrentBalanceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.PreviewStatementToleranceProfileRequest",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
     },
@@ -67353,6 +67671,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPromotionDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingCurrentBalanceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPromotionDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPromotionDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPromotionStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.StatementMatchAllocation",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementFxConversion"
     },
@@ -67361,6 +67697,42 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.StatementMatchAllocation",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementLedgerOperand"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRecordDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRecordDto",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowResult"
     },
     {
       "kind": "contract-reference",
@@ -71967,6 +72339,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageContractReviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageContractDifferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageHouseholdAccountDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto"
     },
@@ -74211,6 +74589,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsLossDistributionDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossShapeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsLossShapeDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossStatisticDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceComparisonDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceDto"
     },
@@ -74225,6 +74615,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsLossStudyDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossDayDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsLossStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossDistributionDto"
     },
     {
       "kind": "contract-reference",
@@ -80710,6 +81106,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyEvidenceCoverage"
     },
     {
@@ -80717,6 +81119,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyJournalReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "kind": "contract-reference",
@@ -81011,6 +81419,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionOrderDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyPositionAccountingEvidence",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyFaceChange"
     },
     {
       "kind": "contract-reference",
@@ -83721,6 +84135,25 @@
       "target": "database:entity_master.legal_entities_pkey"
     },
     {
+      "constraint": "account_balance_precision_exceptions_snapshot_id_fkey",
+      "kind": "foreign-key",
+      "label": "snapshot_id",
+      "source": "database:fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_snapshot"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_snapshot.snapshot_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_snapshot_pkey"
+    },
+    {
       "constraint": "account_balance_snapshot_account_id_fkey",
       "kind": "foreign-key",
       "label": "account_id",
@@ -83738,6 +84171,31 @@
       "label": "",
       "source": "database:fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot",
       "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "constraint": "account_balance_snapshot_amounts_snapshot_id_fkey",
+      "kind": "foreign-key",
+      "label": "snapshot_id",
+      "source": "database:fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.provenance"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot.snapshot_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_pkey"
     },
     {
       "declared": true,
@@ -83859,6 +84317,78 @@
       "label": "",
       "source": "database:fund_accounts.account_sync_history_superseded_by_sync_history_id_fkey on fund_accounts.account_sync_history",
       "target": "database:fund_accounts.account_sync_history_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.accrued_interest"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.cash_balance"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.pending_settlement"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.realized_pnl"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.securities_market_value"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.unrealized_pnl"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.accrued_interest"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.cash_balance"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.pending_settlement"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.realized_pnl"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.securities_market_value"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.unrealized_pnl"
     },
     {
       "constraint": "bank_statement_batch_account_id_fkey",
@@ -90460,6 +90990,12 @@
       "target": "database:reporting.reporting_artifact_packages"
     },
     {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals",
+      "target": "database:reporting.reporting_database_principals.access_kind"
+    },
+    {
       "constraint": "fk_reporting_delivery_receipt_job",
       "kind": "foreign-key",
       "label": "job_id, tenant_id",
@@ -90569,6 +91105,18 @@
       "label": "",
       "source": "database:reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions",
       "target": "database:reporting.reporting_financial_impact_revisions.version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "target": "database:reporting.reporting_database_principals.access_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "target": "database:reporting.reporting_database_principals.tenant_id"
     },
     {
       "constraint": "fk_reporting_restatement_predecessor",
@@ -94205,7 +94753,19 @@
       "kind": "contains",
       "label": "",
       "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.account_balance_precision_exceptions"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
       "target": "database:fund_accounts.account_balance_snapshot"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts"
     },
     {
       "kind": "contains",
@@ -94623,6 +95183,12 @@
       "source": "schema:identity_access",
       "structural_equivalence": false,
       "target": "contract-set:identity-access-contracts"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:identity_access",
+      "target": "database:identity_access.assignment_service_logins"
     },
     {
       "kind": "contains",
@@ -95316,6 +95882,12 @@
       "label": "",
       "source": "schema:reporting",
       "target": "database:reporting.reporting_artifact_packages"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reporting",
+      "target": "database:reporting.reporting_database_principals"
     },
     {
       "kind": "contains",
@@ -96122,6 +96694,12 @@
       "label": "",
       "source": "schema:security_master",
       "target": "database:security_master.security_master_held_amendments"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
+      "target": "database:security_master.security_master_import_batches"
     },
     {
       "kind": "contains",
@@ -103204,6 +103782,12 @@
       "label": "Meridian.Contracts.DirectLending.AccountingPeriodLockDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.AccrualPeriodTotals",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.AccrualPeriodTotals"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.DirectLending.ActivateLoanRequest",
       "kind": "contract-type",
@@ -104582,6 +105166,12 @@
       "id": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Domain.Models.QuoteSelection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.QuoteSelection"
     },
     {
       "classification": "enum",
@@ -108778,6 +109368,12 @@
       "label": "Meridian.Contracts.FundStructure.MarginSnapshotDto"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FundStructure.ObservedBalanceSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.ObservedBalanceSource"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.FundStructure.OrganizationStructureGraphDto",
       "kind": "contract-type",
@@ -108854,6 +109450,12 @@
       "id": "contract:Meridian.Contracts.FundStructure.RecordMarginSnapshotRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.RecordMarginSnapshotRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FundStructure.RecordStatementTieOutRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.RecordStatementTieOutRequest"
     },
     {
       "classification": "request",
@@ -109052,6 +109654,30 @@
       "id": "contract:Meridian.Contracts.FundStructure.SleeveTargetWeight",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.SleeveTargetWeight"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FundStructure.StatementBalanceSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.StatementBalanceSource"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FundStructure.StatementTieOut",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.StatementTieOut"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.StatementTieOutCheck",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.StatementTieOutCheck"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.StatementTieOutStatus"
     },
     {
       "classification": "dto",
@@ -112799,6 +113425,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerColumnSuggestionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerColumnSuggestionDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.LedgerControlDecisionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerControlDecisionDto"
@@ -115055,6 +115687,18 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.AcceptObservedBalanceRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.AcceptObservedBalanceRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.AcceptStatementHoldingsRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.AcceptStatementHoldingsRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Reconciliation.ApproveStatementToleranceRevisionRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.ApproveStatementToleranceRevisionRequest"
@@ -115192,6 +115836,24 @@
       "label": "Meridian.Contracts.Reconciliation.IReconciliationApiService"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.ObservedBalanceReviewDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Reconciliation.ObservedBalanceReviewStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.ObservedBalanceReviewStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.ObservedPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.ObservedPositionDto"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Reconciliation.PreviewStatementToleranceProfileRequest",
       "kind": "contract-type",
@@ -115247,6 +115909,30 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementHoldingCurrentBalanceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementHoldingCurrentBalanceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementHoldingPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPromotionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementHoldingPromotionDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementHoldingPromotionStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementHoldingPromotionStatus"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Reconciliation.StatementImportSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.StatementImportSummaryDto"
@@ -115286,6 +115972,42 @@
       "id": "contract:Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutCommand",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutCommand"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutDateDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRecordDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutRecordDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutRowDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutRowResult"
     },
     {
       "classification": "dto",
@@ -118463,6 +119185,12 @@
     },
     {
       "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityBondCalculationSupport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityBondCalculationSupport"
+    },
+    {
+      "classification": "class",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCanonicalAssetHomes",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityCanonicalAssetHomes"
@@ -121198,6 +121926,18 @@
       "label": "Meridian.Contracts.Workstation.BrokerageConnectionStatusDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageContractDifferenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageContractDifferenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageContractReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageContractReviewDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto",
       "kind": "contract-type",
@@ -122873,6 +123613,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsLossDistributionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsLossDistributionDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsLossHoldingDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsLossHoldingDto"
@@ -122897,6 +123643,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsLossShapeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsLossShapeDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceComparisonDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsLossSourceComparisonDto"
@@ -122906,6 +123658,12 @@
       "id": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsLossSourceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsLossStatisticDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsLossStatisticDto"
     },
     {
       "classification": "dto",
@@ -126905,6 +127663,12 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ReviewSecurityMasterRestatementRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReviewSecurityMasterRestatementRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest"
@@ -128327,6 +129091,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence"
@@ -128498,6 +129268,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyExecutionEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyExecutionEvidence"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyFaceChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyFaceChange"
     },
     {
       "classification": "dto",
@@ -129122,6 +129898,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategySavedComparisonMode"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "classification": "record",
@@ -131254,15 +132036,117 @@
       "label": "entity_master.security_issuer_links_issuer_entity_id_fkey on entity_master.security_issuer_links"
     },
     {
+      "id": "database:fund_accounts.account_balance_precision_exceptions",
+      "kind": "database-table",
+      "label": "fund_accounts.account_balance_precision_exceptions",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.accrued_interest",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.accrued_interest"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.cash_balance",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.cash_balance"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.pending_settlement",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.pending_settlement"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.realized_pnl",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.realized_pnl"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.securities_market_value",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.securities_market_value"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.unrealized_pnl",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.unrealized_pnl"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions"
+    },
+    {
       "id": "database:fund_accounts.account_balance_snapshot",
       "kind": "database-table",
       "label": "fund_accounts.account_balance_snapshot",
       "schema": "fund_accounts"
     },
     {
+      "id": "database:fund_accounts.account_balance_snapshot.snapshot_id",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot.snapshot_id"
+    },
+    {
       "id": "database:fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot",
       "kind": "database-object",
       "label": "fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts",
+      "kind": "database-table",
+      "label": "fund_accounts.account_balance_snapshot_amounts",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.accrued_interest",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.accrued_interest"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.cash_balance",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.cash_balance"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.pending_settlement",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.pending_settlement"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.provenance",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.provenance"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.realized_pnl",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.realized_pnl"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.securities_market_value",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.securities_market_value"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.unrealized_pnl",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.unrealized_pnl"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_pkey"
     },
     {
       "id": "database:fund_accounts.account_definition",
@@ -131363,6 +132247,16 @@
       "id": "database:fund_accounts.account_sync_history_superseded_by_sync_history_id_fkey on fund_accounts.account_sync_history",
       "kind": "database-object",
       "label": "fund_accounts.account_sync_history_superseded_by_sync_history_id_fkey on fund_accounts.account_sync_history"
+    },
+    {
+      "id": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "kind": "database-object",
+      "label": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions"
+    },
+    {
+      "id": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "kind": "database-object",
+      "label": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts"
     },
     {
       "id": "database:fund_accounts.bank_statement_batch",
@@ -132717,6 +133611,12 @@
       "kind": "database-table",
       "label": "fund_structure.vehicle",
       "schema": "fund_structure"
+    },
+    {
+      "id": "database:identity_access.assignment_service_logins",
+      "kind": "database-table",
+      "label": "identity_access.assignment_service_logins",
+      "schema": "identity_access"
     },
     {
       "id": "database:identity_access.identity_access_schema_migrations",
@@ -137441,6 +138341,27 @@
       "label": "reporting.reporting_artifact_packages_pkey"
     },
     {
+      "id": "database:reporting.reporting_database_principals",
+      "kind": "database-table",
+      "label": "reporting.reporting_database_principals",
+      "schema": "reporting"
+    },
+    {
+      "id": "database:reporting.reporting_database_principals.access_kind",
+      "kind": "database-object",
+      "label": "reporting.reporting_database_principals.access_kind"
+    },
+    {
+      "id": "database:reporting.reporting_database_principals.tenant_id",
+      "kind": "database-object",
+      "label": "reporting.reporting_database_principals.tenant_id"
+    },
+    {
+      "id": "database:reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals",
+      "kind": "database-object",
+      "label": "reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals"
+    },
+    {
       "id": "database:reporting.reporting_delivery_jobs",
       "kind": "database-table",
       "label": "reporting.reporting_delivery_jobs",
@@ -137781,6 +138702,11 @@
       "id": "database:reporting.reporting_governed_runs_pkey",
       "kind": "database-object",
       "label": "reporting.reporting_governed_runs_pkey"
+    },
+    {
+      "id": "database:reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "kind": "database-object",
+      "label": "reporting.reporting_principal_scope on reporting.reporting_database_principals"
     },
     {
       "id": "database:reporting.reporting_reconciliation_evidence",
@@ -141105,6 +142031,12 @@
       "id": "database:security_master.security_master_held_amendments.status",
       "kind": "database-object",
       "label": "security_master.security_master_held_amendments.status"
+    },
+    {
+      "id": "database:security_master.security_master_import_batches",
+      "kind": "database-table",
+      "label": "security_master.security_master_import_batches",
+      "schema": "security_master"
     },
     {
       "id": "database:security_master.security_master_quality_reports",

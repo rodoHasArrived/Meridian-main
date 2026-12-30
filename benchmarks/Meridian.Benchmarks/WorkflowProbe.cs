@@ -26,12 +26,16 @@ internal static class WorkflowProbe
             await SeedAsync(store, count);
             var service = new MarginStressScenarioService(null!, store);
             if (!mixed)
-                return await CompareAsync(service, store, count, args.Contains("--live-set"));
+                return args.Contains("--reopen")
+                    ? await ReopenAsync(store, root, count)
+                    : await CompareAsync(service, store, root, count, args.Contains("--live-set"));
 
             var studyCount = Array.IndexOf(args, "--studies") is >= 0 and var j ? int.Parse(args[j + 1]) : 2;
             if (studyCount is not (0 or 1 or 2 or 4))
                 throw new ArgumentOutOfRangeException(nameof(args));
             var ingest = !args.Contains("--no-ingestion");
+            // A new store per response reads every file again, as each host's first listing does.
+            var unread = args.Contains("--unread-listing");
             var participants = studyCount + (ingest ? 1 : 0);
             if (studyCount > 0)
             {
@@ -99,6 +103,8 @@ internal static class WorkflowProbe
                     studies.All(static t => !t.IsCompleted) && (participants != 0 || interactions.Receipts.Count < 30))
                 {
                     var since = Stopwatch.GetTimestamp();
+                    if (unread)
+                        service = new MarginStressScenarioService(null!, new MarginStressRunStore(root));
                     var rows = await service.ListAsync(Visible);
                     var listed = Stopwatch.GetTimestamp();
                     var nav = valuation.Nav32();
@@ -168,6 +174,7 @@ internal static class WorkflowProbe
                 studyMs,
                 studyCount,
                 ingest,
+                unread,
                 cpuMs,
                 minThreads,
                 maxThreads,
@@ -229,7 +236,7 @@ internal static class WorkflowProbe
         }
     }
 
-    private static async Task<int> CompareAsync(MarginStressScenarioService service, MarginStressRunStore store, int count, bool liveSet)
+    private static async Task<int> CompareAsync(MarginStressScenarioService service, MarginStressRunStore store, string root, int count, bool liveSet)
     {
         async Task<IReadOnlyList<MarginStressRunSummaryDto>> Baseline(Func<MarginStressRunOwner, bool> visible)
         {
@@ -270,6 +277,8 @@ internal static class WorkflowProbe
         foreach (var readers in new[] { 1, 2 })
             foreach (var baseline in new[] { true, false })
             {
+                // Both paths read every file. A store that has listed them before would answer from its kept rows.
+                service = new MarginStressScenarioService(null!, new MarginStressRunStore(root));
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 GC.Collect();
@@ -288,6 +297,58 @@ internal static class WorkflowProbe
                 }
                 Console.WriteLine(JsonSerializer.Serialize(new { count, readers, baseline, ms, memory }));
             }
+        return 0;
+    }
+
+    /// <summary>One host opening the history again and again, then keeping one more run and opening it once more.</summary>
+    private static async Task<int> ReopenAsync(MarginStressRunStore store, string root, int count)
+    {
+        var service = new MarginStressScenarioService(null!, store);
+        async Task<(double Ms, long Bytes, IReadOnlyList<MarginStressRunSummaryDto> Rows)> OpenAsync(MarginStressScenarioService from)
+        {
+            var bytes = GC.GetTotalAllocatedBytes(true);
+            var start = Stopwatch.GetTimestamp();
+            var rows = await from.ListAsync(Visible);
+            return (Stopwatch.GetElapsedTime(start).TotalMilliseconds, GC.GetTotalAllocatedBytes(true) - bytes, rows);
+        }
+
+        // Compile the read path on another instance, so the first open below measures reading, not JIT.
+        for (var i = 0; i < 3; i++)
+            await OpenAsync(new MarginStressScenarioService(null!, new MarginStressRunStore(root)));
+        var first = await OpenAsync(service);
+        // Four more hosts, held alive, so one left over from the warm-up cannot hide the cost of a single one.
+        var hosts = new List<MarginStressScenarioService>();
+        var heap = GC.GetTotalMemory(forceFullCollection: true);
+        for (var i = 0; i < 4; i++)
+        {
+            hosts.Add(new MarginStressScenarioService(null!, new MarginStressRunStore(root)));
+            _ = (await OpenAsync(hosts[i])).Ms;
+        }
+
+        var keptBytes = (GC.GetTotalMemory(forceFullCollection: true) - heap) / hosts.Count;
+        GC.KeepAlive(hosts);
+        var again = new List<(double Ms, long Bytes, IReadOnlyList<MarginStressRunSummaryDto> Rows)>();
+        for (var i = 0; i < 30; i++)
+            again.Add(await OpenAsync(service));
+        var added = (await store.GetAsync(1.ToString("x32")))!;
+        await store.SaveAsync(added with { Run = added.Run with { RunId = (count + 1).ToString("x32"), ExecutedAtUtc = DateTimeOffset.UnixEpoch.AddDays(30) } });
+        var afterSave = await OpenAsync(service);
+        var fresh = await OpenAsync(new MarginStressScenarioService(null!, new MarginStressRunStore(root)));
+        if (JsonSerializer.Serialize(afterSave.Rows) != JsonSerializer.Serialize(fresh.Rows) || afterSave.Rows[0].RunId != (count + 1).ToString("x32") ||
+            again.Any(open => JsonSerializer.Serialize(open.Rows) != JsonSerializer.Serialize(first.Rows)))
+            throw new InvalidDataException("A repeated listing differs from a first one.");
+        var times = again.Select(static open => open.Ms).Order().ToArray();
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            count,
+            firstMs = first.Ms,
+            firstBytes = first.Bytes,
+            keptBytes,
+            medianMs = times[times.Length / 2],
+            p95Ms = times[(int)Math.Ceiling(times.Length * 0.95) - 1],
+            medianBytes = again.Select(static open => open.Bytes).Order().ElementAt(again.Count / 2),
+            afterSaveMs = afterSave.Ms
+        }));
         return 0;
     }
 

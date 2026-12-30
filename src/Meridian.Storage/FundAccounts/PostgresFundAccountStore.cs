@@ -401,18 +401,29 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
     {
         await using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
+        // Only the winning parent INSERT can record evidence. A replay
+        // cannot attach new amounts to a historical or foreign snapshot.
         cmd.CommandText = $"""
-            INSERT INTO {Qualified("account_balance_snapshot")}
-                (snapshot_id, account_id, fund_id, as_of_date, currency,
-                 cash_balance, securities_market_value, accrued_interest,
-                 pending_settlement, source, recorded_at, external_reference,
-                 unrealized_pnl, realized_pnl, provider_balance_at, fetched_at)
-            VALUES
-                (@snapshot_id, @account_id, @fund_id, @as_of_date, @currency,
-                 @cash_balance, @securities_market_value, @accrued_interest,
-                 @pending_settlement, @source, @recorded_at, @external_reference,
-                 @unrealized_pnl, @realized_pnl, @provider_balance_at, @fetched_at)
-            ON CONFLICT (snapshot_id) DO NOTHING
+            WITH accepted AS (
+                INSERT INTO {Qualified("account_balance_snapshot")}
+                    (snapshot_id, account_id, fund_id, as_of_date, currency,
+                     cash_balance, securities_market_value, accrued_interest,
+                     pending_settlement, source, recorded_at, external_reference,
+                     unrealized_pnl, realized_pnl, provider_balance_at, fetched_at, use_exact_amounts)
+                VALUES
+                    (@snapshot_id, @account_id, @fund_id, @as_of_date, @currency,
+                     @cash_balance, @securities_market_value, @accrued_interest,
+                     @pending_settlement, @source, @recorded_at, @external_reference,
+                     @unrealized_pnl, @realized_pnl, @provider_balance_at, @fetched_at, true)
+                ON CONFLICT (snapshot_id) DO NOTHING
+                RETURNING snapshot_id
+            )
+            INSERT INTO {Qualified("account_balance_snapshot_amounts")}
+                (snapshot_id, cash_balance, securities_market_value, accrued_interest,
+                 pending_settlement, unrealized_pnl, realized_pnl)
+            SELECT snapshot_id, @cash_balance, @securities_market_value, @accrued_interest,
+                   @pending_settlement, @unrealized_pnl, @realized_pnl
+            FROM accepted
             """;
         cmd.Parameters.AddWithValue("snapshot_id", snapshot.SnapshotId);
         cmd.Parameters.AddWithValue("account_id", snapshot.AccountId);
@@ -430,7 +441,42 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         cmd.Parameters.AddWithValue("realized_pnl", snapshot.RealizedPnl.HasValue ? (object)snapshot.RealizedPnl.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("provider_balance_at", snapshot.ProviderBalanceAt is { } balanceAt ? (object)balanceAt.ToUniversalTime() : DBNull.Value);
         cmd.Parameters.AddWithValue("fetched_at", snapshot.FetchedAt is { } fetchedAt ? (object)fetchedAt.ToUniversalTime() : DBNull.Value);
+        if (!FitsObservedAmounts(snapshot))
+        {
+            // Only matching evidence from capture mode can establish a safe
+            // historical retry. Never attach evidence or coerce new amounts.
+            cmd.CommandText = $"""
+                SELECT EXISTS (
+                    SELECT 1 FROM {Qualified("account_balance_snapshot")} s
+                    JOIN {Qualified("account_balance_precision_exceptions")} e USING (snapshot_id)
+                    WHERE s.snapshot_id = @snapshot_id AND s.account_id = @account_id
+                      AND NOT s.use_exact_amounts
+                      AND (s.fund_id, s.as_of_date, s.currency, s.source, s.recorded_at, s.external_reference,
+                           s.provider_balance_at, s.fetched_at, e.cash_balance, e.securities_market_value,
+                           e.accrued_interest, e.pending_settlement, e.unrealized_pnl, e.realized_pnl)
+                          IS NOT DISTINCT FROM
+                          (@fund_id, @as_of_date, @currency, @source, @recorded_at, @external_reference,
+                           @provider_balance_at, @fetched_at, @cash_balance, @securities_market_value,
+                           @accrued_interest, @pending_settlement, @unrealized_pnl, @realized_pnl))
+                """;
+            if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is true)
+                return;
+
+            throw new ArgumentOutOfRangeException(nameof(snapshot),
+                "Balance amounts must be exactly representable with at most ten decimal places.");
+        }
+
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    // Validate before PostgreSQL can coerce a numeric parameter. Trailing
+    // zeroes beyond the money scale do not change the value.
+    private static bool FitsObservedAmounts(AccountBalanceSnapshotDto snapshot)
+    {
+        static bool Fits(decimal? amount) => amount is null || Ledger.LedgerDecimal.FitsJournal(amount.Value);
+        return Fits(snapshot.CashBalance) && Fits(snapshot.SecuritiesMarketValue) &&
+               Fits(snapshot.AccruedInterest) && Fits(snapshot.PendingSettlement) &&
+               Fits(snapshot.UnrealizedPnl) && Fits(snapshot.RealizedPnl);
     }
 
     public async Task<AccountBalanceSnapshotDto?> GetLatestBalanceSnapshotAsync(Guid accountId, CancellationToken ct = default)
@@ -446,15 +492,27 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
         await using var cmd = connection.CreateCommand();
+        // The decision is per accepted parent, never inferred from a date
+        // or the presence of a backfilled or capture-only observation.
+        var useExact = !AppContext.TryGetSwitch("Meridian.Storage.UseLegacyBalanceSnapshotReads", out var legacy)
+            || !legacy;
         var sb = new StringBuilder();
         sb.AppendLine($"""
-            SELECT snapshot_id, account_id, fund_id, as_of_date, currency,
-                   cash_balance, securities_market_value, accrued_interest,
-                   pending_settlement, source, recorded_at, external_reference,
-                   unrealized_pnl, realized_pnl, provider_balance_at, fetched_at
-            FROM {Qualified("account_balance_snapshot")}
-            WHERE account_id = @account_id
+            SELECT s.snapshot_id, s.account_id, s.fund_id, s.as_of_date, s.currency,
+                   CASE WHEN s.use_exact_amounts AND @use_exact THEN a.cash_balance ELSE s.cash_balance END AS cash_balance,
+                   CASE WHEN s.use_exact_amounts AND @use_exact THEN a.securities_market_value ELSE s.securities_market_value END AS securities_market_value,
+                   CASE WHEN s.use_exact_amounts AND @use_exact THEN a.accrued_interest ELSE s.accrued_interest END AS accrued_interest,
+                   CASE WHEN s.use_exact_amounts AND @use_exact THEN a.pending_settlement ELSE s.pending_settlement END AS pending_settlement,
+                   s.source, s.recorded_at, s.external_reference,
+                   CASE WHEN s.use_exact_amounts AND @use_exact THEN a.unrealized_pnl ELSE s.unrealized_pnl END AS unrealized_pnl,
+                   CASE WHEN s.use_exact_amounts AND @use_exact THEN a.realized_pnl ELSE s.realized_pnl END AS realized_pnl,
+                   s.provider_balance_at, s.fetched_at
+            FROM {Qualified("account_balance_snapshot")} s
+            LEFT JOIN {Qualified("account_balance_snapshot_amounts")} a
+              ON s.use_exact_amounts AND @use_exact AND a.snapshot_id = s.snapshot_id AND a.provenance = 'Observed'
+            WHERE s.account_id = @account_id
             """);
+        cmd.Parameters.AddWithValue("use_exact", useExact);
         cmd.Parameters.AddWithValue("account_id", accountId);
         if (fromDate.HasValue)
         {
@@ -478,6 +536,11 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         var results = new List<AccountBalanceSnapshotDto>();
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
+            if (reader.IsDBNull(reader.GetOrdinal("cash_balance")))
+            {
+                throw new InvalidDataException("An exact balance snapshot is missing its source amounts.");
+            }
+
             results.Add(new AccountBalanceSnapshotDto(
                 SnapshotId: reader.GetGuid(reader.GetOrdinal("snapshot_id")),
                 AccountId: reader.GetGuid(reader.GetOrdinal("account_id")),

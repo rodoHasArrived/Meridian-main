@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.DataIntegration.Historical;
 using Meridian.Storage;
+using Meridian.Storage.Policies;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Builder;
@@ -48,7 +49,10 @@ public static class HistoricalEndpoints
                 to,
                 dataType,
                 Math.Max(skip ?? 0, 0),
-                Math.Clamp(limit ?? DefaultRecordLimit, 1, MaxRecordLimit));
+                Math.Clamp(limit ?? DefaultRecordLimit, 1, MaxRecordLimit))
+            {
+                UseEncodedSymbolPath = JsonlStoragePolicy.IsMarketPair(symbol)
+            };
 
             try
             {
@@ -97,7 +101,8 @@ public static class HistoricalEndpoints
 
             try
             {
-                var dateRange = queryService.GetDateRange(symbol.ToUpperInvariant());
+                var marketSymbol = LiveDataEndpoints.DecodeMarketSymbol(symbol);
+                var dateRange = queryService.GetDateRange(marketSymbol.ToUpperInvariant(), JsonlStoragePolicy.IsMarketPair(marketSymbol));
                 return Results.Json(dateRange, jsonOptions);
             }
             catch (Exception ex)
@@ -142,12 +147,16 @@ public static class HistoricalEndpoints
 
             var capped = maxBars is null ? 5000 : Math.Clamp(maxBars.Value, 1, 5000);
 
+            var marketSymbol = LiveDataEndpoints.DecodeMarketSymbol(symbol);
             var query = new HistoricalBarsQuery(
-                Symbol: symbol.ToUpperInvariant(),
+                Symbol: marketSymbol.ToUpperInvariant(),
                 IntervalMinutes: interval,
                 From: from,
                 To: to,
-                MaxBars: capped);
+                MaxBars: capped)
+            {
+                UseEncodedSymbolPath = JsonlStoragePolicy.IsMarketPair(marketSymbol)
+            };
 
             try
             {

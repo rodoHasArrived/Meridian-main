@@ -17,9 +17,12 @@ public static class PerformanceReturnFigures
     // interest, fees, option premium, trade settlement, capital gain distributions, return of capital,
     // withholding tax and merger cash are part of the return, not capital.
     private static readonly HashSet<string> ExternalCategories =
-        new(StringComparer.Ordinal) { "Deposit", "Withdrawal", "Transfer" };
+        new(StringComparer.Ordinal) { "Deposit", "Withdrawal", TransferCategory };
 
     internal const string UnclassifiedCategory = "Other";
+
+    /// <summary>Cash moved between accounts. The other account may or may not be one Meridian knows.</summary>
+    internal const string TransferCategory = "Transfer";
 
     internal static bool IsExternalCapital(BrokerageCashFlowEntryDto entry)
         => ExternalCategories.Contains(entry.Category);

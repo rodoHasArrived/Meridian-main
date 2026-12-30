@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/023_balance_snapshot_amounts.sql",
+      "reason": "Both TRUNCATE matches declare events for keep_snapshot_amounts and keep_snapshot_precision_exceptions. Their shared function raises SQLSTATE 55000 before any row removal. The migration contains no data removal statement. database/tests/balance_snapshot_upgrade.sql exercises the refusal against populated PostgreSQL.",
+      "review_after": "2027-06-28",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}

@@ -13,9 +13,11 @@ internal sealed class OrderManagementLifecycleCoordinator(
     ExecutionReportHub executionReports,
     ExecutionFailureState failures,
     ExecutionOperatorControlService? operatorControls,
-    Func<string, Guid?, decimal> workingReductionQuantity) : IAsyncDisposable
+    Func<string, Guid?, decimal> workingReductionQuantity,
+    Func<CancellationToken, Task>? prepareStart = null) : IAsyncDisposable
 {
     private readonly object _sync = new();
+    private readonly SemaphoreSlim _startGate = new(1, 1);
     private readonly CancellationTokenSource _reportPumpCts = new();
     private Task _reportPumpTask = Task.CompletedTask;
     private Task _handoffRecoveryTask = Task.CompletedTask;
@@ -28,6 +30,30 @@ internal sealed class OrderManagementLifecycleCoordinator(
     internal Task ReportPumpCompletion => _reportPumpTask;
 
     internal Task StartAsync(CancellationToken cancellationToken = default)
+        => prepareStart is null ? StartWorkers(cancellationToken) : PrepareAndStartAsync(prepareStart, cancellationToken);
+
+    private async Task PrepareAndStartAsync(Func<CancellationToken, Task> prepare, CancellationToken ct)
+    {
+        await _startGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // Shutdown must drain an in-flight recovery, but no command or background worker
+            // may start until recovery has finished. A failed preparation can be retried.
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_shutdownStarted, typeof(OrderManagementSystem));
+                if (_started)
+                    return;
+                _activeOperations++;
+            }
+            using var operation = new OperationLease(this);
+            await prepare(ct).ConfigureAwait(false);
+            await StartWorkers(ct).ConfigureAwait(false);
+        }
+        finally { _startGate.Release(); }
+    }
+
+    private Task StartWorkers(CancellationToken cancellationToken)
     {
         lock (_sync)
         {

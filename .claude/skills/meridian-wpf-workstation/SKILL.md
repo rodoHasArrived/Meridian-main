@@ -14,8 +14,10 @@ metadata:
 # Meridian WPF Workstation
 
 Use this skill when work is centered on the WPF desktop workstation in `src/Meridian.Wpf/` or its
-tests in `tests/Meridian.Wpf.Tests/`. The WPF lane is active and co-equal with the browser
-workstation; its current focus is closing web-UI parity gaps over shared contracts.
+tests in `tests/Meridian.Wpf.Tests/`. The WPF lane is paused
+(`DEC-UI-LANE-004`): fix breakage, security issues and shared-contract changes, and keep its tests
+passing. Add new screens or parity work only when the user asks for it directly or
+`W8-WPF-PARITY-001` has resumed; say so before starting.
 
 Read in order:
 1. `../_shared/project-context.md`

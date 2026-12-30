@@ -1,7 +1,7 @@
 import { exportTableQuery } from "@/lib/table-workbench";
 import { TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
 import { Search, ShieldAlert } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { CorporateActionCalendarPanel } from "@/screens/corporate-action-calendar";
 import { ToolbarStrip } from "@/components/meridian/ui-kit-primitives";
 import { DenseRowDetailPanel } from "@/components/meridian/dense-row-detail-accessibility";
@@ -358,8 +358,14 @@ function CaseWorkspace({ row, panel }: { row: CorporateActionInboxRowModel; pane
           disabled={!row.canAcceptCanonicalFact || panel.acceptingKey !== null}
           disabledReason={acceptDisabledReason}
         >
-          {panel.acceptingKey === row.rowId ? "Accepting canonical fact…" : "Accept canonical fact"}
+          {panel.pendingAcceptance && panel.acceptingKey === row.rowId ? "Accepting canonical fact…" : "Accept canonical fact"}
         </Button>
+        {row.canRejectProposal ? (
+          <Button type="button" variant="outline" size="sm" disabled={panel.acceptingKey !== null}
+            onClick={() => panel.requestRejection(row)}>
+            Reject proposal
+          </Button>
+        ) : null}
         <p className="self-center text-xs text-muted-foreground">
           {boundCashDividendCase
             ? "Source acceptance grants no accounting authority. The bounded cash-dividend attestation controls below use their own book policy and permissions."
@@ -475,6 +481,34 @@ function AcceptanceReceipt({ receipt, onClose }: { receipt: CorporateActionAccep
   );
 }
 
+function RejectProposalDialog({ panel, row }: { panel: CorporateActionInboxViewModel; row: CorporateActionInboxRowModel }) {
+  const [reason, setReason] = useState("");
+  const busy = panel.acceptingKey !== null;
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) panel.cancelRejection(); }}>
+      <DialogContent className="max-w-lg" aria-labelledby="reject-proposal-title" aria-describedby="reject-proposal-description">
+        <DialogHeader>
+          <DialogTitle id="reject-proposal-title">Reject {row.actionType} for {row.ticker}?</DialogTitle>
+          <DialogDescription id="reject-proposal-description">
+            This removes the proposal from every affected inbox. The review history keeps your reason.
+          </DialogDescription>
+        </DialogHeader>
+        <p className="text-sm">{row.winningSource} · {row.valueLabel} · Ex-date <CalendarDateLabel label={row.exDateLabel} /> · {row.versionLabel}</p>
+        <label className="grid gap-1 text-sm">
+          Reason for rejection
+          <Input required value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} />
+        </label>
+        {panel.rejectionError ? <StatusBanner role="alert" tone="danger" title="Rejection failed" detail={panel.rejectionError} /> : null}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={panel.cancelRejection}>Cancel</Button>
+          <Button type="button" disabled={!reason.trim() || busy} busy={busy} busyLabel="Rejecting proposal"
+            onClick={() => void panel.confirmRejection(reason)}>Confirm rejection</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function AcceptCanonicalFactDialog({ panel }: { panel: CorporateActionInboxViewModel }) {
   const row = panel.pendingAcceptance;
   const titleId = "accept-canonical-fact-title";
@@ -554,7 +588,7 @@ export function CorporateActionInboxRegion({ panel }: { panel: CorporateActionIn
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" size="sm" disabled disabledReason={panel.bulkAcceptDisabledReason}>Bulk accept</Button>
-              <PanelReload reload={() => panel.pendingAcceptance || panel.acceptingKey ? undefined : panel.refresh()} failed={Boolean(panel.error)} busy={panel.loading} what="corporate action case queue" />
+              <PanelReload reload={() => panel.pendingAcceptance || panel.pendingRejection || panel.acceptingKey ? undefined : panel.refresh()} failed={Boolean(panel.error)} busy={panel.loading} what="corporate action case queue" />
             </div>
           </div>
           <ToolbarStrip
@@ -568,6 +602,7 @@ export function CorporateActionInboxRegion({ panel }: { panel: CorporateActionIn
           />
         </CardHeader>
         <CardContent className="space-y-4">
+          {panel.rejectionReceipt ? <StatusBanner role="status" tone="success" title="Proposal rejected" detail={panel.rejectionReceipt} /> : null}
           <CorporateActionCalendarPanel scopeKey={calendarScope} selectedCaseId={panel.selectedRow?.compactCase?.caseId ?? panel.selectedRow?.durableCase?.caseId} onCaseSelected={selectCalendarCase} onChanged={() => void panel.refresh()} />
           {panel.acceptanceReceipt ? <AcceptanceReceipt receipt={panel.acceptanceReceipt} onClose={panel.clearAcceptanceReceipt} /> : null}
           {panel.error && !panel.model ? (
@@ -643,6 +678,7 @@ export function CorporateActionInboxRegion({ panel }: { panel: CorporateActionIn
         </CardContent>
       </Card>
       <AcceptCanonicalFactDialog panel={panel} />
+      {panel.pendingRejection ? <RejectProposalDialog key={panel.pendingRejection.rowId} row={panel.pendingRejection} panel={panel} /> : null}
     </section>
   );
 }

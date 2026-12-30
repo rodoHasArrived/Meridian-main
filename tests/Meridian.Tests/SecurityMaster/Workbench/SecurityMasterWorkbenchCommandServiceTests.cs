@@ -4134,7 +4134,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         public ISecurityMasterConflictAuthorityPolicy Policy { get; } = Substitute.For<ISecurityMasterConflictAuthorityPolicy>();
         public ISecurityMasterConflictService ConflictService { get; } = Substitute.For<ISecurityMasterConflictService>();
         public ISecurityMasterWorkbenchQueryService QueryService { get; } = Substitute.For<ISecurityMasterWorkbenchQueryService>();
-        public IOperationsContinuityWorkflowService Workflow { get; } = Substitute.For<IOperationsContinuityWorkflowService>();
+        public IOperationsContinuityWorkflowService Workflow { get; } = SecurityMasterTestReviewGate.Create();
         public IPeriodAwareRestatementResolver Restatement { get; } = Substitute.For<IPeriodAwareRestatementResolver>();
         public IAffectedLedgerBookResolver AffectedBooks { get; } = Substitute.For<IAffectedLedgerBookResolver>();
         public ISecurityFieldProvenanceStore FieldProvenance { get; } = Substitute.For<ISecurityFieldProvenanceStore>();

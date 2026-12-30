@@ -7,10 +7,9 @@ the primary current project-scoped workflow surface.
 All agent surfaces should follow the shared provider-agnostic workflow in
 [`../assistant-workflow-contract.md`](../assistant-workflow-contract.md).
 
-All three surfaces should stay aligned around the same current product framing: Meridian is a
-.NET 10 operational-finance and trading platform with two active co-equal operator UI lanes — a
-browser-based operator workstation and the reactivated WPF desktop workstation (current focus:
-web-UI parity over shared contracts) — and visible navigation limited to
+All three surfaces should stay aligned around the same current product framing: Meridian is the
+self-hosted .NET 10 operating system for a principal-run investment office, with a lead
+browser-based operator workstation, a paused WPF desktop workstation (`DEC-UI-LANE-004`), and visible navigation limited to
 `Trading`, `Portfolio`, `Accounting`, `Reporting`, `Strategy`, `Data`, and `Settings` on top of
 strong provider, storage, execution, ledger, and MCP foundations.
 

@@ -52,6 +52,14 @@ The broker cash review in `Reconciliation/BrokerStatementCashDtos.cs` keeps sign
 amounts as strings on the wire. Each row retains nullable statement and broker legs, independent
 dates and a nullable broker-minus-statement difference. Claiming a row preserves its classification.
 
+`Reconciliation/StatementHoldingPromotionDtos.cs` does the same for a statement offered as an account
+balance: an amount the statement does not establish is null, never zero, and refusals say why.
+`Reconciliation/ObservedBalanceReviewDtos.cs` does it for one read-only observation.
+`FundStructure/StatementBalanceSource.cs` names balances taken from an accepted statement, and
+`FundStructure/ObservedBalanceSource.cs` those accepted from a read-only connection.
+`FundStructure/StatementTieOut.cs` names the retained checks of a statement comparison, whose outcome always
+comes from the two values; `Reconciliation/StatementTieOutDtos.cs` is its exact-decimal view.
+
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent
 amounts indicate no observation on that basis. Summary-only JSON omits `Evidence`.
@@ -136,6 +144,9 @@ The field is omitted when absent to preserve historical manifest preimages.
 `HistoricalPriceBasis` declares Raw, SplitAdjusted, DividendAdjusted, FullyAdjusted or Unknown
 for a complete historical OHLC set. `HistoricalBar.PriceBasis` survives JSON as a readable enum;
 its default is omitted so retained legacy payloads remain unknown without rewriting their bytes.
+`HistoricalBar.ExactVolume` holds the reported volume when the whole-share `Volume` dropped a
+fraction, for example Tiingo's split-adjusted volume. It is omitted when null, and row hashes include
+it only when present, so evidence retained for whole volumes stays valid.
 `IsAdjusted` remains a compatibility flag and cannot establish precise basis by itself.
 `AdjustedHistoricalBar` declares primary and optional adjusted sets independently. Raw and exact-basis
 requests reject unavailable sets; partial adjusted OHLC never borrows primary components. See

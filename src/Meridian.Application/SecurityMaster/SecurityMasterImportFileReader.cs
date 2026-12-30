@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Meridian.Core.Serialization;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster;
@@ -45,19 +47,40 @@ internal static class SecurityMasterImportFileReader
 
     private static IEnumerable<SecurityMasterImportSourceRow> ReadJsonItems(string content)
     {
-        if (!SecurityMasterExchangePackageReader.TryReadImportRequests(content, out var requests, out var errors))
-            throw new SecurityMasterPackageRefusal(errors);
-        for (var i = 0; i < requests.Count; i++)
+        if (SecurityMasterExchangePackageReader.IsPackageDocument(content))
         {
-            var request = requests[i];
-            var item = i + 1;
-            if (request is null || request.Identifiers is null || request.Identifiers.Any(identifier => identifier is null))
-            {
-                yield return new(item, null, $"JSON item {item}: Expected a security with an identifiers array containing identifier objects.");
-                continue;
-            }
-
-            yield return new(item, request, null);
+            // Retain all-or-nothing package validation, including control totals and the content hash.
+            var read = SecurityMasterExchangePackageReader.Read(content);
+            if (!read.IsValid || read.Package is null)
+                throw new SecurityMasterPackageRefusal(read.Errors);
+            var number = 0;
+            foreach (var request in read.Package.Securities)
+                yield return Item(++number, request);
+            yield break;
         }
+
+        using var document = JsonDocument.Parse(content);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+            throw new JsonException("A Security Master JSON import must contain an array or exchange package.");
+        var item = 0;
+        foreach (var element in document.RootElement.EnumerateArray())
+        {
+            item++;
+            SecurityMasterImportSourceRow row;
+            try
+            {
+                row = Item(item, element.Deserialize(SecurityMasterJsonContext.Default.CreateSecurityRequest));
+            }
+            catch (JsonException error)
+            {
+                row = new(item, null, $"JSON item {item}: {error.Message}");
+            }
+            yield return row;
+        }
+
+        static SecurityMasterImportSourceRow Item(int index, CreateSecurityRequest? request)
+            => request?.Identifiers is null || request.Identifiers.Any(identifier => identifier is null)
+                ? new(index, null, $"JSON item {index}: Expected a security with an identifiers array containing identifier objects.")
+                : new(index, request, null);
     }
 }

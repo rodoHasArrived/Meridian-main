@@ -398,6 +398,45 @@ public abstract class FundAccountServiceContractTests
             .Should().HaveCount(2, "a replayed statement must not duplicate positions");
     }
 
+    protected async Task RecordStatementTieOutAsync_KeepsBreaksOpenUntilTheSameDateAgrees_Core()
+    {
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeCustodyRequest());
+        var date = Today();
+        async Task<AccountReconciliationRunDto> RecordAsync(DateOnly on, decimal? held, string requestedBy = "owner")
+            => await service.RecordStatementTieOutAsync(new(account.AccountId, on, requestedBy,
+            [
+                new(StatementTieOut.Cash, "Cash", 100m, 100m, "Cash compared."),
+                new(StatementTieOut.Position("ABC"), "Positions", held, 12m, "Quantity compared.")
+            ]));
+        async Task<IReadOnlyList<AccountReconciliationResultDto>> OpenAsync()
+            => await service.GetReconciliationResultsForAccountsAsync([account.AccountId], openOnly: true);
+
+        var differs = await RecordAsync(date, 10m);
+        differs.Status.Should().Be("Breaks");
+        differs.BreakAmountTotal.Should().Be(0m, "a quantity is not money");
+        var open = (await OpenAsync()).Should().ContainSingle().Subject;
+        (open.ExpectedAmount, open.ActualAmount, open.Variance).Should().Be((12m, 10m, -2m));
+
+        // Neither another date, an unknown quantity nor a sync's own run settles it.
+        await RecordAsync(date.AddDays(-1), 12m);
+        await RecordAsync(date, null);
+        await service.ReconcileAccountAsync(new(account.AccountId, date, "sync"));
+        (await OpenAsync()).Should().ContainSingle().Which.ResultId.Should().Be(open.ResultId);
+
+        await RecordAsync(date, 12m, "owner-2");
+        (await OpenAsync()).Should().BeEmpty();
+        var runs = await service.GetReconciliationRunsAsync(account.AccountId);
+        var results = (await service.GetReconciliationResultsForAccountsAsync([account.AccountId])).ToLookup(row => row.ReconciliationRunId);
+        var latest = StatementTieOut.Latest(runs, results)!.Value;
+        (latest.Run.RequestedBy, latest.Run.AsOfDate, latest.Status).Should().Be(("owner-2", date, StatementTieOutStatus.Matches));
+
+        await FluentActions.Awaiting(() => service.RecordStatementTieOutAsync(new(account.AccountId, date, "owner",
+            [new("CashBalance", "Cash", 1m, 1m, "Not a statement check.")]))).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => service.RecordStatementTieOutAsync(new(Guid.NewGuid(), date, "owner",
+            [new(StatementTieOut.Cash, "Cash", 1m, 1m, "Unknown account.")]))).Should().ThrowAsync<Exception>();
+    }
+
     protected async Task ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings_Core()
     {
         var service = CreateService();

@@ -109,6 +109,6 @@ boundaries, verdict rules, and `assets/review-result.schema.json`.
 
 - Use at least four distinct personas for a panel.
 - Name tradeoffs when one role's request harms another role's workflow.
-- Keep browser and WPF evidence co-equal when both surfaces are in scope.
+- Lead with browser evidence; the WPF desktop is paused, so include it only when asked.
 - Treat missing or stale evidence as a finding; in `release_gate`, critical gaps force `hold`.
 - Treat mobile-only requests as out of scope unless Meridian's product direction explicitly changes.

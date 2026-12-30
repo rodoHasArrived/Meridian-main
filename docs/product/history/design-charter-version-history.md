@@ -3,7 +3,7 @@
 **Status:** history
 **Placement:** supporting
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-28
 
 This file holds the version-by-version narrative, rewrite discipline notes, and dated measurement
 snapshots moved out of the [canonical design charter](../meridian-design-document.md) in Version 1.8
@@ -43,6 +43,17 @@ integrated lifecycle diagram, a capability and maturity map, strategic alternati
 findings, development decision principles, platform-wide financial invariants, and five new design
 candidates — and generates the Section 5.3 open-row table from the registry. It registers no row and changes no rank,
 status, acceptance, deployment envelope, or release authority.
+
+## Version 1.9 (2026-12-28)
+
+Version 1.9 reframes the charter around a principal-run investment office under
+`DEC-PRINCIPAL-OFFICE-001`. Versions 1.0–1.8 described a product sold to fund administrators, fund
+managers, advisers and family offices. Version 1.9 makes the principal the first user, ranks four
+outcomes (holdings, books, decisions, live trading), adds event-based growth stages, replaces the
+packaging and customer sections, and adds the `paused` status for work that serves later stages.
+`DEC-UI-LANE-004` pauses the WPF desktop. Financial invariants, authority rules and release gates
+did not change. The Version 1.8 text is at
+[`5d124f17`](https://github.com/rodoHasArrived/Meridian-main/blob/5d124f17467208d8eb80fa66d25d55ada0d74adc/docs/product/meridian-design-document.md).
 
 ## Retired Snapshot: Scale of the Existing Foundation (charter Section 5.2, 2026-10-16)
 

@@ -3,6 +3,39 @@ namespace Meridian.Contracts.SecurityMaster;
 /// <summary>A calculation capability refusal, separate from the validity of the retained terms.</summary>
 public sealed record SecurityCashFlowBlockerDto(string Code, string Reason);
 
+/// <summary>Labels that the vanilla bond models cannot represent with the available terms.</summary>
+public static class SecurityBondCalculationSupport
+{
+    public static SecurityCashFlowBlockerDto? UnsupportedStructure(SecurityDetailDto security)
+    {
+        if (!SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure)
+            return null;
+
+        var label = SecurityTermReader.ReadString(StructuredCashFlowTermsResolver.EnumerateTermSources(security), "subclass");
+        return label?.Trim().ToUpperInvariant() switch
+        {
+            "FIXEDTOFLOAT" or "FIXEDTORESET" => new("BondResetTermsRequired",
+                "A fixed-to-floating bond requires a reset date and terms for both coupon regimes. A level coupon would misstate its cash flows."),
+            "CONVERTIBLE" => new("BondConversionTermsRequired",
+                "A convertible bond requires conversion terms and a supported exercise model before calculating yield, risk or future cash flows."),
+            _ => null
+        };
+    }
+
+    public static SecurityCashFlowBlockerDto? LegacyObligationBlocker(SecurityDetailDto security)
+    {
+        if (!SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure)
+            return null;
+        if (UnsupportedStructure(security) is { } refusal)
+            return refusal;
+        var coupon = SecurityTermReader.ReadString(StructuredCashFlowTermsResolver.EnumerateTermSources(security), "couponType");
+        return coupon?.Trim().ToUpperInvariant() is "FLOATING" or "STEP" or "INFLATIONLINKED"
+            ? new("BondCouponScheduleRequired",
+                $"A {coupon} coupon requires a supported schedule and rate evidence. No principal-only forecast was generated.")
+            : null;
+    }
+}
+
 /// <summary>Shared refusal for readers whose cash and posting models cannot represent signed interest.</summary>
 public static class SecurityInterestSupport
 {

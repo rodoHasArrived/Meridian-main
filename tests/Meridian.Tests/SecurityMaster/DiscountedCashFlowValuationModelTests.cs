@@ -24,6 +24,22 @@ public sealed class DiscountedCashFlowValuationModelTests
     private static readonly DateTimeOffset AsOf = ValuationTestSecurities.AsOf;
 
     [Fact]
+    public async Task ClosingValueExcludesTodaysCashButReportsIt()
+    {
+        var bond = ValuationTestSecurities.Bond();
+        var definition = ValuationTestSecurities.DiscountDefinition();
+        var version = ValuationTestSecurities.Version(definition, AsOfDate,
+            (AsOfDate, 1m), (AsOfDate.AddYears(2), 1m));
+        var model = Build(bond, Curves(definition, version));
+        var couponDate = AsOf.AddYears(1);
+        var onDate = await model.ValueAsync(new(bond.SecurityId, couponDate, Quantity: 1_000_000m), bond, default);
+        var after = await model.ValueAsync(new(bond.SecurityId, couponDate.AddDays(1), Quantity: 1_000_000m), bond, default);
+        onDate.PresentValue.Should().Be(1_050_000m);
+        after.PresentValue.Should().Be(onDate.PresentValue);
+        onDate.Diagnostics.Should().Contain(message => message.Contains("CashDueToday") && message.Contains("50000"));
+    }
+
+    [Fact]
     public async Task Bond_DiscountsTwoCouponsAndPrincipal_ToTheGoldenValue()
     {
         var bond = ValuationTestSecurities.Bond();
@@ -475,7 +491,7 @@ public sealed class DiscountedCashFlowValuationModelTests
     }
 
     /// <summary>A curve store with the given Discount definitions (and their latest versions, when supplied).</summary>
-    private static ISecurityCurveStore Curves(params object?[] definitionsAndVersions)
+    internal static ISecurityCurveStore Curves(params object?[] definitionsAndVersions)
     {
         var store = Substitute.For<ISecurityCurveStore>();
         var definitions = new List<SecurityCurveDefinitionDto>();

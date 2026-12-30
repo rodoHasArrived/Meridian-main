@@ -806,6 +806,24 @@ public sealed partial class SecurityMasterServiceSnapshotTests
     }
 
     [Fact]
+    public async Task CreateAndDryRunRejectCouponFieldsTheCodecWouldDrop()
+    {
+        foreach (var type in new[] { "Fixed", "Floating" })
+        {
+            var id = Guid.NewGuid();
+            var (_, service) = CreateBondCouponHarness(id, type);
+            var request = new CreateSecurityRequest(id, "Bond", JsonSerializer.SerializeToElement(new { }),
+                JsonSerializer.SerializeToElement(new { couponType = type, couponRate = 6.5m, floatingIndex = "SOFR", spreadBps = 100m }),
+                [], DateTimeOffset.UtcNow, "test", "operator", null, "fixed-to-reset");
+            var create = () => service.CreateAsync(request);
+            var validation = await service.DryRunCreateAsync(request);
+            var missing = type == "Fixed" ? "*floatingIndex*" : "*couponRate*";
+            await create.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage(missing);
+            validation.Refusal.Should().Match(missing);
+        }
+    }
+
+    [Fact]
     public async Task DeactivateAsync_BondWithOrphanedFlatCouponStructure_RefusesTheWrite()
     {
         // The same defect one step wider: no couponType at all, but a populated floatingIndex and

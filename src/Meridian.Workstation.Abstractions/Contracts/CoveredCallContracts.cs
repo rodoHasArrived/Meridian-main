@@ -37,6 +37,12 @@ public sealed record CoveredCallBacktestRequest(
     long InitialUnderlyingShares = 100,
     string? Label = null)
 {
+    /// <summary>Annual continuous dividend yield as a fraction, distinct from the discrete assignment filter.</summary>
+    public double DividendYield { get; init; }
+
+    /// <summary>Zero preserves the European approximation. Use 2–2048 steps for American contracts.</summary>
+    public int AmericanExerciseSteps { get; init; }
+
     private IReadOnlyList<string> _operatorAcceptanceCriteria = [];
     private IReadOnlyList<string> _retainedEvidenceReferences = [];
     private IReadOnlyList<string> _accountingRecordReferences = [];

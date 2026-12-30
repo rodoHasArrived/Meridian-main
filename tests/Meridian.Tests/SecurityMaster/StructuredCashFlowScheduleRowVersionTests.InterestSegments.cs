@@ -49,7 +49,7 @@ public sealed partial class StructuredCashFlowScheduleRowVersionTests
             var service = Service(new FileSecurityCashFlowReceiptStore(directory), security);
             var receipt = (await service.CaptureProjectionAsync(security.SecurityId, StructuredCashFlowScenario.Base,
                 new BondCalculationContext(AsOf)))!;
-            receipt.ModelVersion.Should().Be("bond-cash-flow-context-v5");
+            receipt.ModelVersion.Should().Be("bond-cash-flow-context-v8");
             receipt.Projection.BlockedReason.Should().BeNull();
             var coupon = receipt.Projection.Schedule.First(row => row.InterestAmount > 0m);
             coupon.InterestSegments.Should().HaveCount(2);

@@ -8,4 +8,8 @@ public sealed record SecurityMasterRevisionWorkflowAuthority(
 public interface ISecurityMasterRevisionWorkflowAuthority
 {
     Task<SecurityMasterRevisionWorkflowAuthority?> ResolveAsync(Guid revisionId, string actor, CancellationToken ct = default);
+
+    Task<SecurityMasterRevisionWorkflowAuthority?> ResolveDraftAsync(
+        Guid revisionId, SecurityMasterDraftScope accounting, string? submittingActor, CancellationToken ct = default)
+        => Task.FromResult<SecurityMasterRevisionWorkflowAuthority?>(null);
 }

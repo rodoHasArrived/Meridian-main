@@ -2,20 +2,26 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-01
+**Reviewed:** 2026-12-28
 
 ## What Meridian Is
 
-Meridian is a modular, configurable, self-hosted platform for financial operations, strategy
-formulation, order management, and governed strategy execution. Operators should be able to develop
-and validate investment strategies, manage orders and broker-confirmed executions, and reconcile
-their economic effects through portfolio records, accounting, close, reporting, and retained
-evidence.
+Meridian is the self-hosted operating system for a **principal-run investment office**. One person
+should be able to see everything owned across accounts and entities, keep books that can be relied
+on, record why each decision was made, and run strategies under control. It joins financial
+operations, strategy formulation, order management, and governed strategy execution so that one
+set of records supports all four.
+
+Work is ranked by four outcomes: reconciled holdings and returns, entity books and tax records,
+decision records, then a first bounded live strategy. Growth to a family office or outside
+investors happens in stages that open on real events. The charter's
+[operating direction](../product/meridian-design-document.md#012-operating-direction-a-principal-run-investment-office)
+owns the order, the stages and the paused work (`DEC-PRINCIPAL-OFFICE-001`).
 
 The shared model starts with organization, entity, portfolio, account, book, period, operational
 event, strategy definition and run, order, execution, evidence, approval, journal, report, and audit
 trail. Fund management, investor capital, and
-private-capital operations are first-class specializations of that model. Ordinary accounting,
+private-capital operations are specializations of that model, kept for later stages. Ordinary accounting,
 portfolio, and reporting workflows must work without requiring a fund.
 
 This vision summarizes the [design charter](../product/meridian-design-document.md) and
@@ -57,8 +63,8 @@ restricted, unsupported, or stale support must be visible without exposing unaut
 
 ## Three Questions, Three Connected Operator Outcomes
 
-Every surface answers one of three questions; each answer has a proof object and a test a buyer
-can run. The charter's [product promise](../product/meridian-design-document.md#12-the-product-promise)
+Every surface answers one of three questions; each answer has a proof object and a test the
+principal can run. The charter's [product promise](../product/meridian-design-document.md#12-the-product-promise)
 owns the full definitions, and the candidates named here are design proposals, not shipped
 capability.
 
@@ -144,7 +150,7 @@ directions deepen the common model. Their sequencing and completion remain regis
 
 ## Architectural Implication
 
-Every new feature should strengthen strategy formulation and validation, order lifecycle integrity,
+Every new feature should bring one of the four ranked outcomes closer. In doing so it should strengthen strategy formulation and validation, order lifecycle integrity,
 governed execution, data confidence, retained evidence, reconciliation, approvals, accounting
 records, multi-asset operational coverage, close support, or governed reporting.
 
@@ -190,12 +196,14 @@ These rules are detailed in the [domain model](meridian-domain-model.md),
 [accounting context](../ai/context/accounting-context.md), and
 [operational evidence context](../ai/context/operational-evidence-context.md).
 
-### Co-Equal Browser and Desktop Workstations
+### Browser-Led Workstation, Desktop Paused
 
-The browser workstation in `src/Meridian.Ui/dashboard/` and the WPF workstation in
-`src/Meridian.Wpf/` are active, co-equal operator surfaces. They consume shared domain services,
+The browser workstation in `src/Meridian.Ui/dashboard/` is where new operator workflows are
+delivered. The WPF workstation in `src/Meridian.Wpf/` is paused under `DEC-UI-LANE-004`: it keeps
+building, keeps its tests, and gets fixes, but no new surfaces. Both consume shared domain services,
 contracts, authorization, endpoint read models, calculations, identifiers, evidence links, and
-workflow states. Presentation can differ; financial results and authority must agree.
+workflow states, so the desktop can resume without a rewrite. Financial results and authority must
+agree wherever both show them.
 
 Shared API and read-model support belongs in `src/Meridian.Ui.Services/` and
 `src/Meridian.Ui.Shared/`. Keep visible root navigation to `Trading`, `Portfolio`, `Accounting`,
@@ -213,9 +221,9 @@ Meridian should not drift into being primarily:
 - a forecasting suite detached from operational records;
 - a marketplace that distributes third-party executable strategies;
 - an execution-management system or algorithmic execution venue;
-- a retail investing application. A self-directed principal is supported only through the
-  explicitly labeled single-principal attestation direction (`W14-ATTEST-001`), never as
-  independent review.
+- a mass-market retail investing application. The principal's own approvals use the explicitly
+  labeled single-principal attestation (`W14-ATTEST-001`) and are never presented as independent
+  review.
 
 There is no mobile development lane. Responsive browser validation supports the browser
 workstation; native mobile clients and mobile-first workflows require a separate explicit roadmap

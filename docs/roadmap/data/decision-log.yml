@@ -33,10 +33,11 @@ decisions:
       - W7-LIVE-001
   - id: DEC-UI-LANE-003
     title: Browser and WPF desktop workstations are active co-equal UI lanes
-    status: accepted
+    status: superseded
     decided_on: 2026-07-06
     owner_lane: Workstation Shell and UX
     summary: >-
+      Superseded by DEC-UI-LANE-004 on 2026-12-28.
       Recorded on 2026-11-25 to close a gap in this log. The WPF desktop workstation was reactivated
       on 2026-07-06 as a co-equal UI lane alongside the browser workstation, as already stated in
       the W8-WPF-PARITY-001 status detail, program-state.yml (active_ui_lane) and CLAUDE.md. The
@@ -806,3 +807,58 @@ decisions:
     related_roadmap_items:
       - W12-ICBOUND-001
       - W12-ICFLOAT-001
+  - id: DEC-PRINCIPAL-OFFICE-001
+    title: Reframe Meridian as the operating system of a principal-run investment office
+    status: accepted
+    decided_on: 2026-12-28
+    owner_lane: Core Team
+    summary: >-
+      Recorded on the repository owner's instruction of 2026-12-28. Meridian's objective is to run a
+      principal-run investment office, where one person owns the decisions, the records and the
+      result. The owner's own use decides priority. Selling Meridian to other firms is a possible
+      later option that ranks no work now. Four outcome rows are registered in this rank -
+      W15-HOLDINGS-001, W15-BOOKS-001, W15-DECIDE-001, W15-LIVE-001. Growth has three stages. The
+      own-capital stage, covering any number of accounts and entities, is open. The family-office
+      stage opens when capital belonging to family members is managed. The outside-investor stage
+      opens on a recorded decision to accept outside investors, after legal and compliance advice. Shared foundations are
+      preferred over work that serves only one later stage. In the first stage the principal may
+      approve their own eligible work only through the labeled attestation of W14-ATTEST-001. Live
+      trading waits until the holdings and books outcomes are met for the traded account, then
+      starts with one strategy and a small fixed limit. Eight rows are paused with a stated
+      restart event, and pursuit of commercial release certification is paused; the P0 release gate
+      itself is unchanged and no release claim is made. Security, backup, durability and
+      data-integrity work is not paused. Paused code, tests and evidence are kept. The decision
+      weakens no posting, risk or authorization control and grants no live or release authority. No
+      real account data or personal financial detail belongs in this public repository.
+    related_roadmap_items:
+      - W15-HOLDINGS-001
+      - W15-BOOKS-001
+      - W15-DECIDE-001
+      - W15-LIVE-001
+      - W14-ATTEST-001
+      - W10-CONSOL-001
+      - W11-STAKE-001
+      - W12-CAPITAL-001
+      - W12-CREDIT-001
+      - W12-ICAMEND-001
+      - W12-ICBOUND-001
+      - W12-ICSETTLE-001
+      - W12-EXTGL-001
+  - id: DEC-UI-LANE-004
+    title: Browser workstation leads and the WPF desktop workstation is paused
+    status: accepted
+    decided_on: 2026-12-28
+    owner_lane: Workstation Shell and UX
+    summary: >-
+      Recorded on the repository owner's instruction of 2026-12-28. Supersedes DEC-UI-LANE-003. New
+      operator workflows are delivered in the browser workstation only. The WPF desktop workstation
+      stays in the repository, keeps building, keeps its tests and existing CI, and receives fixes
+      for breakage, security and shared-contract changes, but no new surfaces or parity work until
+      W8-WPF-PARITY-001 resumes. Product state stays behind shared contracts and read models so the
+      desktop can resume without a rewrite. Where an active row asks for WPF delivery, that part is
+      recorded as open under W8-WPF-PARITY-001 and does not hold back a browser-scoped acceptance,
+      which must name its browser scope. Existing acceptance records and the declared release
+      envelope of ADR-019 are unchanged.
+    related_roadmap_items:
+      - W8-WPF-PARITY-001
+      - W8-UX-CONSOL-001

@@ -1,19 +1,11 @@
 #!/usr/bin/env python3
-"""Decide whether a pull request needs CodeQL analysis for one language.
+"""Keep the CodeQL language reports together for each pull request.
 
-Builds on detect-dotnet-changes.py: recognized documentation never requires analysis, and an
-empty diff or any path not positively known to be irrelevant to the language requires it.
-Paths under tests/ never require analysis: .github/codeql/codeql-config.yml excludes that tree
-from both languages with paths-ignore. Two narrow exclusions are added on top of these:
-
-* C# analysis is not required for paths under the browser dashboard source tree, which holds
-  no C# that CodeQL extracts.
-* JavaScript/TypeScript analysis is not required for .NET source and project files, which hold
-  no JavaScript or TypeScript.
-
-Everything else (workflows, CodeQL configuration, scripts, shared JSON, Razor/cshtml, unknown
-files) requires both languages. Only pull requests are classified; callers analyze every other
-event unconditionally.
+GitHub compares each upload with every configured language on the base branch.
+A green matrix job that omitted a language can still leave the aggregate neutral.
+Submit both categories whenever shipped code could have changed. Documentation
+and the tests/ tree excluded by the shared query configuration can skip both.
+Unknown paths, empty diffs and changes to the workflow itself analyze both.
 """
 from __future__ import annotations
 
@@ -24,12 +16,8 @@ from pathlib import Path, PurePosixPath
 
 DETECTOR_PATH = Path(__file__).resolve().parent / "detect-dotnet-changes.py"
 LANGUAGES = ("csharp", "javascript-typescript")
-DASHBOARD_PREFIX = ("src", "Meridian.Ui", "dashboard")
 # Mirrors the paths-ignore entry in .github/codeql/codeql-config.yml.
 TESTS_ROOT = "tests"
-DOTNET_ONLY_SUFFIXES = {".cs", ".fs", ".fsi", ".fsx", ".csproj", ".fsproj", ".props",
-                        ".targets", ".sln", ".slnf", ".slnx", ".xaml", ".resx"}
-DOTNET_ONLY_NAMES = {"packages.lock.json", "global.json", "NuGet.Config"}
 
 
 def _load_detector():
@@ -43,28 +31,14 @@ def _load_detector():
 DETECTOR = _load_detector()
 
 
-def _safe_parts(path: str) -> tuple[str, ...] | None:
-    parts = PurePosixPath(path).parts
-    if not parts or ".." in parts:
-        return None
-    return parts
-
-
 def irrelevant_to(language: str, path: str) -> bool:
-    """True only when the path is known not to affect the language's analysis."""
+    """All configured languages share the same comparison boundary."""
     if language not in LANGUAGES:
         raise ValueError(f"Unknown CodeQL language: {language}")
-    if DETECTOR.is_documentation(path):
-        return True
-    parts = _safe_parts(path)
-    if parts is None:
-        return False
-    if parts[0] == TESTS_ROOT and len(parts) > 1:
-        return True
-    if language == "csharp":
-        return parts[:3] == DASHBOARD_PREFIX and len(parts) > 3
-    name = PurePosixPath(path).name
-    return PurePosixPath(path).suffix in DOTNET_ONLY_SUFFIXES or name in DOTNET_ONLY_NAMES
+    parts = PurePosixPath(path).parts
+    return DETECTOR.is_documentation(path) or (
+        len(parts) > 1 and parts[0] == TESTS_ROOT and ".." not in parts
+    )
 
 
 def requires_analysis(language: str, paths: list[str]) -> bool:

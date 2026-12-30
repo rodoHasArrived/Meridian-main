@@ -933,11 +933,22 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
             "Resolved Security Master identity does not match the asset accounting event.");
         RequireAssertion(security.Version == source.Scope.ExpectedSecurityVersion,
             "Resolved Security Master version is stale relative to the asset accounting event.");
-        // A correction may project current identity before its inverse is drafted. Only a
-        // receipt-bound amortization reversal may use this exception at the drafting boundary.
-        RequireAssertion(security.Status == SecurityStatusDto.Active
+        // Retired instruments keep their versioned lots. Only reductions and the predecessor
+        // of a validated successor event may outlive retirement. Target checks remain active.
+        var retiredSource = security.Status == SecurityStatusDto.Inactive
+            && (source.EventKind == AssetAccountingEventKindDto.Disposal || source.CapitalReturn is not null
+                || source.FactorPaydown is not null || corporateAction is not null);
+        RequireAssertion(retiredSource || security.Status == SecurityStatusDto.Active
                          || (allowRetainedAmortizationCorrection && security.Status == SecurityStatusDto.Inactive),
             "Resolved Security Master record is not Active.");
+        if (source.EventKind == AssetAccountingEventKindDto.Acquisition && security.Version > 1)
+        {
+            var history = await _securityMasterQueryService.GetHistoryAsync(
+                new SecurityHistoryRequest(security.SecurityId, int.MaxValue), ct).ConfigureAwait(false);
+            RequireAssertion(!SecurityRetirementHistory.WasRetiredAtAcquisition(history, security.SecurityId,
+                security.Version, source.EconomicEvent.EffectiveDate, accountingAsOfUtc),
+                "The acquisition falls inside a Security Master retirement interval.");
+        }
         if (source.CapitalReturn is { } capitalReturn)
         {
             OpenLotCapitalReturn.Project(capitalReturn);
@@ -948,7 +959,7 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
                 && capitalReturn.ExpectedLot.Acquisition.FunctionalCurrency == source.Currency,
                 "Capital-return currency authority must bind the exact source security and canonical event.");
             RequireAssertion(DateOnly.FromDateTime(security.EffectiveFrom.UtcDateTime) <= source.EconomicEvent.EffectiveDate
-                && (security.EffectiveTo is null || source.EconomicEvent.EffectiveDate <= DateOnly.FromDateTime(security.EffectiveTo.Value.UtcDateTime)),
+                && (retiredSource || security.EffectiveTo is null || source.EconomicEvent.EffectiveDate <= DateOnly.FromDateTime(security.EffectiveTo.Value.UtcDateTime)),
                 "Source Security Master record is not effective on the capital-return date.");
         }
         if (source.FactorPaydown is { } factorPaydown)
@@ -962,7 +973,7 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
                 && string.Equals(factorPaydown.Currency, source.Currency, StringComparison.Ordinal),
                 "Factor-paydown currency authority must bind the exact source security and canonical event.");
             RequireAssertion(DateOnly.FromDateTime(security.EffectiveFrom.UtcDateTime) <= source.EconomicEvent.EffectiveDate
-                && (security.EffectiveTo is null || source.EconomicEvent.EffectiveDate <= DateOnly.FromDateTime(security.EffectiveTo.Value.UtcDateTime)),
+                && (retiredSource || security.EffectiveTo is null || source.EconomicEvent.EffectiveDate <= DateOnly.FromDateTime(security.EffectiveTo.Value.UtcDateTime)),
                 "Source Security Master record is not effective on the factor-paydown date.");
         }
         if (corporateAction is not null)
@@ -975,7 +986,7 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
                 && corporateAction.ExpectedLot.Acquisition.FunctionalCurrency == source.Currency,
                 "Successor currency authority must bind the exact source security and retained canonical event.");
             RequireAssertion(DateOnly.FromDateTime(security.EffectiveFrom.UtcDateTime) <= source.EconomicEvent.EffectiveDate
-                && (security.EffectiveTo is null
+                && (retiredSource || security.EffectiveTo is null
                     || source.EconomicEvent.EffectiveDate <= DateOnly.FromDateTime(security.EffectiveTo.Value.UtcDateTime)),
                 "Source Security Master record is not effective on the corporate-action date.");
             await ValidateSuccessorSecurityHashesAsync(corporateAction, ct).ConfigureAwait(false);
@@ -985,7 +996,7 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
                     ?? source.CapitalReturn?.ExpectedLot.Acquisition.AcquisitionCurrency ?? source.Currency, StringComparison.OrdinalIgnoreCase),
             "Foreign-currency asset accounting is not supported by this bounded spine unless Security Master, event, and ledger functional currency are identical; explicit FX rate/evidence is required before posting.");
         RequireAssertion(corporateAction is not null || allowRetainedAmortizationCorrection || (security.EffectiveFrom <= accountingAsOfUtc &&
-                         (security.EffectiveTo is null || accountingAsOfUtc <= security.EffectiveTo.Value)),
+                         (retiredSource || security.EffectiveTo is null || accountingAsOfUtc <= security.EffectiveTo.Value)),
             "Resolved Security Master record is not effective at the accounting timestamp.");
         return security;
     }

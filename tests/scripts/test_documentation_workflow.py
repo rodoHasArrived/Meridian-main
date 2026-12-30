@@ -13,6 +13,9 @@ from tests.scripts.workflow_assertions import assert_pinned_action
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# A nested scripts/ci.sh must not see the outer job's runner: it would write into that job's
+# step summary and temp directory (cicd-optimization-029).
+RUNNER_VARIABLES = ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "RUNNER_TEMP")
 DOCUMENTATION_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "documentation.yml"
 DASHBOARD = "docs/status/doc-health-dashboard.json"
 DASHBOARD_GATE_STEP = "Compare dashboard readiness deltas vs previous commit"
@@ -255,7 +258,8 @@ exit 0
                 result = subprocess.run(
                     ["bash", str(root / "scripts/ci.sh"), "--lane", "verify-docs"],
                     cwd=root, text=True, capture_output=True,
-                    env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                    env={**{k: v for k, v in os.environ.items() if k not in RUNNER_VARIABLES},
+                         "PATH": str(tools) + os.pathsep + os.environ["PATH"],
                          "CI_TEST_COMMAND_LOG": str(log), "CI_TEST_FAIL_COMMAND": failure},
                 )
                 self.assertEqual(19, result.returncode, result.stdout + result.stderr)

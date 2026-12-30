@@ -148,16 +148,16 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityMasterConflict["SecurityMasterConflict"] {
         +Guid ConflictId
         +string ConflictKind
+        +string? ContestedIdentifier
+        +string? ContestedProvider
         +DateTimeOffset DetectedAt
         +string FieldPath
         +bool? IsPolicyDeviation
+        +Guid? PendingRevisionId
         +string? PolicyRule
         +string? PolicyWinnerSource
         +string ProviderA
         +string ProviderB
-        +DateTimeOffset? ResolvedAt
-        +string? ResolvedBy
-        +string? ResolvedReason
     }
     class Meridian_Contracts_SecurityMaster_SecurityMasterConflictFieldCategories["SecurityMasterConflictFieldCategories"] {
     }
