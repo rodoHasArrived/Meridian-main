@@ -134,7 +134,7 @@ public sealed partial class BrokeragePortfolioSyncService
             }
             var journal = decision.Recognition;
             var review = decision.Review;
-            var movement = new ReturnMovement(row.TradeDate, row.CashMovement, currency, category, id,
+            var movement = new ReturnMovement(row.TradeDate, category == "Declaration" ? 0m : row.CashMovement, currency, category, id,
                 source.EconomicId, source.RevisionId, source.RunId, journal is not null && decision.Status == ClassificationStatus.Posted
                     ? $"Posted {journal.Treatment}" + (journal.RuleId is null ? "" : $" rule {journal.RuleId} v{journal.RuleRevision}")
                     : $"Approved exclusion {review?.CommandId}",
@@ -245,7 +245,7 @@ public sealed partial class BrokeragePortfolioSyncService
         var row = decision.Source.Record;
         static string Code(string? type) => BrokerCashTransferTypes.TryClassify(type, out var normalized)
             ? normalized! : type ?? string.Empty;
-        return StatementReturns.ExcludedCategory([Code(row.ActivityType), Code(row.ProviderActivityCode), Code(row.ActivitySubtype)],
-            row.CashMovement, row.Quantity != 0m || row.Price != 0m || row.SecurityId.HasValue || !string.IsNullOrWhiteSpace(row.Symbol));
+        return StatementReturns.ReviewedCategory(Code(row.ActivityType), Code(row.ProviderActivityCode), Code(row.ActivitySubtype),
+            row.CashMovement, row.Quantity, row.Price, row.SecurityId.HasValue, row.Symbol);
     }
 }

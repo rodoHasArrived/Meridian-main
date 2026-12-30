@@ -56,27 +56,55 @@ module StatementReturns =
     /// An exclusion resolves accounting scope only. Never infer economic purpose
     /// from an amount, a security name or a free-text description.
     let private activity (code: string) =
-        match (if isNull code then "" else code.Trim().ToUpperInvariant()) with
+        match (if isNull code then "" else code.Trim().Replace("-", "").Replace("_", "").ToUpperInvariant()) with
         | "" | "TRADE" | "TRANSACTION" | "OTHER" | "CASH" -> None
         | "DEPOSIT" | "CONTRIBUTION" | "CASHDEPOSIT" -> Some("Deposit", 1)
         | "WITHDRAWAL" | "CASHWITHDRAWAL" -> Some("Withdrawal", -1)
-        // A security trade requires a posted lot journal or a verified execution receipt.
-        | "BUY" | "PURCHASE" | "SELL" | "SALE" -> Some("", 0)
-        | "DIVIDEND" | "DIVIDEND-RECEIPT" | "CASHDIVIDEND" | "DIV" -> Some("Dividend", 1)
+        // An independently excluded trade can explain cash without authorizing a lot posting.
+        | "BUY" | "PURCHASE" -> Some("Purchase", -1)
+        | "SELL" | "SALE" -> Some("Sale", 1)
+        | "DIVIDEND" | "DIVIDENDRECEIPT" | "CASHDIVIDEND" | "DIV" -> Some("Dividend", 1)
         | "INTEREST" | "CREDITINTEREST" | "INT" -> Some("Interest", 1)
         | "FEE" | "COMMISSION" -> Some("Fee", -1)
-        | "TAX" | "WITHHOLDING" | "WITHHOLDING-TAX" | "WITHHOLDINGTAX" -> Some("Withholding Tax", -1)
-        | "MARGININTEREST" | "BORROWFEE" | "BORROW-FEE" | "PAYMENT-IN-LIEU" | "FINANCING" -> Some("Financing", -1)
+        | "TAX" | "WITHHOLDING" | "WITHHOLDINGTAX" | "TAXWITHHOLDING" | "DIVIDENDWITHHOLDING" -> Some("Withholding Tax", -1)
+        | "MARGININTEREST" | "BORROWFEE" | "PAYMENTINLIEU" | "FINANCING" -> Some("Financing", -1)
         | _ -> Some("", 0)
 
     /// Generic transaction/trade labels occur on serialized cash rows. Preserve
     /// explicit provider and subtype evidence, refusing conflicts and unknown codes.
     [<CompiledName("ExcludedCategory")>]
     let excludedCategory (codes: string array) (amount: decimal) (security: bool) =
-        match codes |> Array.choose activity |> Array.distinct with
+        let labels = codes |> Array.map activity
+        // The canonical CSV renderer has only "fee" and "dividend" for several
+        // more specific provider codes. Preserve the specific, signed evidence.
+        let retained =
+            match labels with
+            | [| Some("Fee", _); Some(("Financing" | "Withholding Tax"), _); _ |]
+            | [| Some("Dividend", _); Some("Financing", _); _ |] -> labels[1..]
+            | _ -> labels
+        match retained |> Array.choose id |> Array.distinct with
         | [| (category, sign) |] when sign <> 0 && Math.Sign(amount) = sign
                                      && not (isCapital category && security) -> category
         | _ -> null
+
+    /// The provider's "FILL" code carries no side. Require signed units,
+    /// symbol and price as well as an independently approved cash disposition.
+    [<CompiledName("ReviewedCategory")>]
+    let reviewedCategory (kind: string) (provider: string) (subtype: string) amount quantity price hasSecurity (symbol: string) =
+        let isCode text (expected: string) = String.Equals(text, expected, StringComparison.OrdinalIgnoreCase)
+        let hasSymbol = not (String.IsNullOrWhiteSpace symbol)
+        let security = quantity <> 0m || price <> 0m || hasSecurity || hasSymbol
+        let category =
+            if isCode subtype "TradeFill" then
+                if quantity = 0m || price <= 0m || not hasSymbol then null
+                else
+                    let code = if isCode provider "FILL" then "" else provider
+                    excludedCategory [| kind; code; (if quantity > 0m then "Purchase" else "Sale") |] amount security
+            else excludedCategory [| kind; provider; subtype |] amount security
+        match category with
+        | "Purchase" when quantity < 0m -> null
+        | "Sale" when quantity > 0m -> null
+        | _ -> category
 
     /// A part-day sync never attests to the whole UTC day.
     [<CompiledName("CompleteDays")>]

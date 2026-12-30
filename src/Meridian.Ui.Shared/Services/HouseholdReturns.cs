@@ -81,6 +81,11 @@ internal sealed class HouseholdReturns(
         var dates = new Dictionary<Guid, IReadOnlyList<DateOnly>>();
         foreach (var account in accounts)
             dates[account.Id] = await source.ReadValuationDatesAsync(account.Id, from, to, ct).ConfigureAwait(false);
+        var requested = new[] { from, to }.OfType<DateOnly>().Distinct().ToArray();
+        var missingDates = accounts.SelectMany(account => requested.Where(day => !dates[account.Id].Contains(day))
+            .Select(day => $"{account.Name}: supply a balance including securities for {Iso(day)}.")).ToArray();
+        if (missingDates.Length > 0)
+            return Withheld(missingDates);
         var tooFew = accounts.Where(account => dates[account.Id].Count < 2)
             .Select(account => dates[account.Id] is [var only]
                 ? $"{account.Name}: only one recorded balance with a securities value, on {Iso(only)}. Two dates are needed."
@@ -93,12 +98,6 @@ internal sealed class HouseholdReturns(
             return Withheld([.. accounts.Select(account =>
                 $"{account.Name}: balances from {Iso(dates[account.Id][0])} to {Iso(dates[account.Id][^1])}, but fewer than two dates are shared by every account.")]);
 
-        foreach (var requested in new[] { from, to }.OfType<DateOnly>())
-        {
-            if (!common.Contains(requested))
-                return Withheld([.. accounts.Where(a => !dates[a.Id].Contains(requested))
-                    .Select(a => $"{a.Name}: supply a balance including securities for {Iso(requested)}.")]);
-        }
         var (opening, closing, notes) = await FindPeriodAsync(accounts, common, ct).ConfigureAwait(false);
         if (opening < 0)
             return Withheld(notes);

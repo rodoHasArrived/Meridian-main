@@ -168,7 +168,7 @@ public sealed class StatementReturnHistoryTests
     {
         var dividend = Posted("Dividend", 15, StatementTreatment.DividendReceipt);
         var history = Project(110, [dividend, Posted("Fee", -2, StatementTreatment.Commission),
-            Posted("Tax", -3, StatementTreatment.WithholdingTax)]);
+            Posted("Tax", -3, StatementTreatment.WithholdingTax), Reviewed("Buy", -20, "buy"), Reviewed("Sell", 20, "sell")]);
         history.Blockers.Should().BeEmpty();
         history.Flows.Should().BeEmpty();
         history.Movements.Should().Contain(m => m.Journal == dividend.Recognition!.JournalEntryId);
@@ -178,9 +178,11 @@ public sealed class StatementReturnHistoryTests
     }
 
     [Fact]
-    public async Task EvenOffsettingBuysAndSalesNeedVerifiedLotEvidence()
+    public async Task EvenOffsettingBuysAndSalesNeedPostingOrIndependentExclusion()
     {
-        var history = Project(100, [Reviewed("Buy", -20, "buy"), Reviewed("Sell", 20, "sell")]);
+        var history = Project(100, [
+            Reviewed("Buy", -20, "buy") with { Status = ClassificationStatus.ExclusionPending },
+            Reviewed("Sell", 20, "sell") with { Status = ClassificationStatus.Unsupported }]);
         history.Blockers.Should().Contain(b => b.Contains("unresolved"));
         (await Measure(history)).Figures.Should().BeEmpty();
     }
@@ -346,6 +348,114 @@ public sealed class StatementReturnHistoryTests
         Read("preparer", "v1").Blockers.Should().NotBeEmpty();
         Read("controller", "v1").Blockers.Should().BeEmpty();
         Read("controller", "v2").Blockers.Should().NotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("deposit", 50, "Deposit")]
+    [InlineData("withdrawal", -50, "Withdrawal")]
+    [InlineData("buy", -50, "Purchase")]
+    [InlineData("sell", 50, "Sale")]
+    [InlineData("withholding-tax", -5, "Withholding Tax")]
+    [InlineData("borrow-fee", -5, "Financing")]
+    [InlineData("payment-in-lieu", -5, "Financing")]
+    [InlineData("dividend-receipt", 10, "Dividend")]
+    public async Task ClassifiedCsv_UsesRetainedTypeAndDirection(string code, int amount, string expected)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var connector = new CsvStatementConnector(new StatementMappingProfileCatalog(
+                new FileStatementMappingProfileStore(directory.FullName)));
+            var bytes = System.Text.Encoding.UTF8.GetBytes(
+                "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description\n" +
+                $"one,,0,0,{amount},{code},2026-01-11,USD,id,Activity");
+            var parsed = await connector.ParseAsync(new("activity.csv", bytes, StatementBuiltInProfiles.ClassifiedCsvV1ProfileId));
+            parsed.HasErrors.Should().BeFalse();
+            var original = Reviewed(code, amount);
+            var source = original.Source with { Record = parsed.Records.Single() };
+            var row = original with
+            {
+                Source = source,
+                Review = original.Review! with
+                {
+                    Review = original.Review!.Review! with { Source = source }
+                }
+            };
+            var history = Project(100 + amount, [row]);
+            history.Blockers.Should().BeEmpty();
+            history.Movements.Single().Category.Should().Be(expected);
+            if (expected is "Deposit" or "Withdrawal")
+                (await Measure(history)).NetPaidIn.Should().Be(amount);
+            else
+                history.Flows.Should().BeEmpty();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void StatementAccrualIsValuedOnceAndDeclarationDoesNotMoveCash()
+    {
+        var declaration = Posted("Dividend", 5, StatementTreatment.DividendDeclaration);
+        var history = BrokeragePortfolioSyncService.ProjectHistory(Account, "USD",
+            [Balance(Start, 100) with { AccruedInterest = 2 }, Balance(End, 100) with { AccruedInterest = 7 }],
+            [], new("Incomplete", null, null, [], []), new([Month], [declaration], []));
+        history.Blockers.Should().BeEmpty();
+        history.Valuations.Select(v => v.Value).Should().Equal(1002m, 1007m);
+        history.Movements.Single().Amount.Should().Be(0);
+    }
+
+    [Fact]
+    public void UnconfirmedBrokerActivityCannotChangeCapitalEvenWhenCashBalances()
+    {
+        var unexplained = new[] { Broker("Deposit", 50, "cash"), Broker("Fee", -50, "fee") };
+        var result = Project(100, [], unexplained);
+        result.Blockers.Should().HaveCount(2);
+        result.Flows.Should().BeEmpty();
+        var interval = new BrokerageActivityIntervalDto(new(2026, 1, 11, 0, 0, 0, TimeSpan.Zero),
+            new(2026, 1, 12, 0, 0, 0, TimeSpan.Zero));
+        // The broker day is usable on its own. When a complete statement also
+        // covers this day its omission of capital needs reconciliation.
+        Project(100, [], unexplained, intervals: [interval]).Blockers.Should().Contain(b => b.Contains("omits"));
+        var confirmed = BrokeragePortfolioSyncService.ProjectHistory(Account, "USD",
+            [Balance(Start, 100), Balance(End, 100)], unexplained, new("Gaps", null, null, [interval], []),
+            new([Month with { End = Start.AddDays(9) }, Month with { Start = Start.AddDays(11) }], [], []));
+        confirmed.Blockers.Should().BeEmpty();
+        confirmed.Flows.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void TypedBrokerActivity_RejectsContradictionsAndAmbiguousTrades()
+    {
+        var original = Reviewed("trade", 50);
+        var typed = original.Source.Record with { ActivitySubtype = "CashDeposit", ProviderActivityCode = "CSD" };
+        AccountReturnHistory Read(StatementCanonicalRecord row)
+        {
+            var source = original.Source with { Record = row };
+            return Project(150, [original with { Source = source, Review = original.Review! with
+            {
+                Review = original.Review!.Review! with { Source = source }
+            } }]);
+        }
+        Read(typed).Flows.Single().Amount.Should().Be(50m);
+        Read(typed with { ActivitySubtype = "CashWithdrawal" }).Blockers.Should().NotBeEmpty();
+        Read(original.Source.Record).Blockers.Should().NotBeEmpty();
+        var sale = original.Source.Record with
+        {
+            Symbol = "XYZ",
+            Quantity = -1m,
+            Price = 50m,
+            ActivitySubtype = "TradeFill",
+            ProviderActivityCode = "FILL"
+        };
+        var history = Read(sale);
+        history.Blockers.Should().BeEmpty();
+        history.Movements.Single().Category.Should().Be("Sale");
+        history.Flows.Should().BeEmpty();
+        Read(sale with { Quantity = 1m }).Blockers.Should().NotBeEmpty();
+        Read(sale with { Quantity = 0m }).Blockers.Should().NotBeEmpty();
     }
 
     private sealed class Source(AccountReturnHistory history) : IAccountReturnHistorySource
