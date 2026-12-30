@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage.Archival;
@@ -213,6 +214,22 @@ internal static class JsonlArchiveFiles
     }
 
     private static FileStream Open(string path, FileShare share) => new(
-        path, FileMode.Open, FileAccess.Read, share,
-        64 * 1024, useAsync: true);
+        path, FileMode.Open, FileAccess.Read, share, ReadBufferSize(path, share), useAsync: true);
+
+    // Strict replay opens thousands of single-session files per study. A session can still
+    // contain multiple observations, so this hint only sizes the buffer, never limits the read.
+    // Keep large refills for bulk, compressed and shared reads.
+    internal static int ReadBufferSize(string path, FileShare share)
+    {
+        const string prefix = "bar_daily_";
+        const string suffix = ".jsonl";
+        var name = Path.GetFileName(path.AsSpan());
+        return share == FileShare.None &&
+            name.Length == prefix.Length + 10 + suffix.Length &&
+            name.StartsWith(prefix, StringComparison.Ordinal) &&
+            name.EndsWith(suffix, StringComparison.Ordinal) &&
+            DateOnly.TryParseExact(name[prefix.Length..^suffix.Length], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            ? 4096
+            : 64 * 1024;
+    }
 }

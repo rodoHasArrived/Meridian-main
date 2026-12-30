@@ -193,6 +193,14 @@ internal sealed class BacktestInputEvidence(
             var key = (item.EffectiveSymbol.ToUpperInvariant(), reason);
             _otherVersions[key] = _otherVersions.GetValueOrDefault(key) + 1;
         }, ct).ConfigureAwait(false);
+        // A daily session often has just one bar. After version selection, a lone bar
+        // without a batch receipt has neither a receipt to verify nor a duplicate to resolve.
+        if (window.Count == 1 && window[0] is { Payload: HistoricalBar, BackfillRevisionId: null } bar)
+        {
+            yield return bar;
+            yield break;
+        }
+
         var selected = new Dictionary<(string Source, string Feed, string Instrument, string Hash), MarketEvent>();
         var order = new List<(MarketEvent Item, (string Source, string Feed, string Instrument, string Hash)? Key)>();
         var streaming = window.Where(AggregateRevision.IsStreaming).ToArray();
