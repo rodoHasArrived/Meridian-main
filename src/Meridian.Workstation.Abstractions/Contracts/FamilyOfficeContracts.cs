@@ -250,10 +250,16 @@ public sealed record FamilyAssetSummaryDto(
     string EvidenceCompleteness,
     string ReconciliationStatus,
     string? LastReviewedBy,
-    DateTimeOffset? LastReviewedAtUtc);
+    DateTimeOffset? LastReviewedAtUtc,
+    /// <summary>Interest earned but not yet paid. It is part of net worth and not of the market value.</summary>
+    decimal? AccruedInterest = null);
 
 /// <summary>
 /// Summary for assets that require valuation evidence instead of exchange-traded marks.
+/// </summary>
+/// <summary>
+/// An asset no institution reports on. <paramref name="CurrentValue"/> is only a value when
+/// <paramref name="ValuationState"/> is Current or Stale; otherwise it is unknown, not zero.
 /// </summary>
 public sealed record PrivateAssetSummaryDto(
     string PrivateAssetId,
@@ -273,7 +279,10 @@ public sealed record PrivateAssetSummaryDto(
     string EvidenceCompleteness,
     string ReconciliationStatus,
     string? LastReviewedBy,
-    DateTimeOffset? LastReviewedAtUtc);
+    DateTimeOffset? LastReviewedAtUtc,
+    string? ValuationState = null,
+    bool IsInTotal = false,
+    int? ValuationAgeDays = null);
 
 public sealed record CapitalCommitmentDto(
     string CommitmentId,

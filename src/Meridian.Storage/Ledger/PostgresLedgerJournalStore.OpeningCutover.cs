@@ -38,11 +38,20 @@ public sealed partial class PostgresLedgerJournalStore
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.Parameters.AddWithValue("book", bookId);
-        command.Parameters.AddWithValue("journal", write.Entry.JournalEntryId);
+        command.Parameters.AddWithValue("journals", OpeningJournalsOf(transaction).Append(write.Entry.JournalEntryId).ToArray());
         command.Parameters.AddWithValue("effective_date", effectiveDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
         if (isOpening)
         {
+            // An opening taken from a closing statement includes nothing from its own effective date.
+            if (write.Entry.Metadata.Tags?.GetValueOrDefault(LedgerAccountOpeningMetadata.StatementDateTag) is { } closing)
+            {
+                if (!DateOnly.TryParseExact(closing, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var statementDate)
+                    || statementDate.AddDays(1) != effectiveDate)
+                    throw new LedgerValidationException("An opening from a closing statement takes effect on the day after the statement date.");
+                command.Parameters["effective_date"].Value = closing;
+            }
+
             var parts = key!.Split(':');
             if (parts.Length != 3 || !Guid.TryParseExact(parts[1], "D", out var claimedBook) || claimedBook != bookId
                 || !Guid.TryParseExact(parts[2], "D", out var claimedAccount) || claimedAccount == Guid.Empty)
@@ -57,7 +66,7 @@ public sealed partial class PostgresLedgerJournalStore
                 select exists (
                     select 1 from {Qualified("journal_entries")} je
                     join {Qualified("accounting_periods")} p on p.period_id = je.period_id
-                    where p.ledger_book_id = @book and je.journal_entry_id <> @journal
+                    where p.ledger_book_id = @book and je.journal_entry_id <> all(@journals)
                       and (
                         lower(je.metadata ->> 'idempotencyKey') = lower(@opening_key)
                         or (
@@ -84,10 +93,11 @@ public sealed partial class PostgresLedgerJournalStore
             select exists (
                 select 1 from {Qualified("journal_entries")} je
                 join {Qualified("accounting_periods")} p on p.period_id = je.period_id
-                where p.ledger_book_id = @book and je.journal_entry_id <> @journal
+                where p.ledger_book_id = @book and je.journal_entry_id <> all(@journals)
                   and lower(je.metadata ->> 'idempotencyKey') like @prefix
                   and (@unscoped or lower(split_part(je.metadata ->> 'idempotencyKey', ':', 3)) = any(@accounts))
-                  and coalesce(nullif(btrim(je.metadata ->> 'effectiveDate'), ''),
+                  and coalesce(je.metadata -> 'tags' ->> '{LedgerAccountOpeningMetadata.StatementDateTag}',
+                      nullif(btrim(je.metadata ->> 'effectiveDate'), ''),
                       to_char(je.occurred_at at time zone 'UTC', 'YYYY-MM-DD')) >= @effective_date);
             """;
         if ((bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!)

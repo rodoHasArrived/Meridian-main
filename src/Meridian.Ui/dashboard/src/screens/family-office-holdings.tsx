@@ -7,6 +7,7 @@ const UNMATCHED_VALUE = "UnmatchedValue";
 const ASSET_CLASS_LABELS: Record<string, string> = {
   [UNMATCHED_VALUE]: "Not matched to a position",
   MarketableSecurities: "Securities, positions not listed",
+  TreasuryBill: "Treasury bill",
   PublicSecurity: "Security, type not recorded"
 };
 
@@ -30,6 +31,9 @@ export function FamilyOfficeHoldings({ holdings, accounts, scopeKey }: { holding
     { id: "owner", label: "Owner", wrap: true, priority: "medium", render: row => ownerName(row) || "No owner recorded", exportValue: ownerName, sortValue: ownerName },
     { id: "quantity", label: "Quantity", align: "right", render: row => formatQuantity(quantityOf(row), { maxDecimals: 8, fallback: "None" }), exportValue: quantityOf, sortValue: quantityOf },
     { id: "value", label: "Value", align: "right", render: row => amount(row.marketValue, row), exportValue: row => row.marketValue ?? null, sortValue: row => row.marketValue ?? null },
+    ...(holdings.some(row => row.accruedInterest != null) ? [{ id: "accrued", label: "Accrued interest", align: "right", priority: "medium",
+      render: row => formatAmountWithCode(row.accruedInterest, row.currency, { fallback: "None listed" }),
+      exportValue: row => row.accruedInterest ?? null, sortValue: row => row.accruedInterest ?? null } satisfies TableWorkbenchColumn<FamilyAssetSummary>] : []),
     { id: "gain", label: "Unrealized gain", align: "right", priority: "medium", render: row => amount(row.unrealizedGainLoss, row), exportValue: row => row.unrealizedGainLoss ?? null, sortValue: row => row.unrealizedGainLoss ?? null },
     { id: "share", label: "Share of net worth", align: "right", render: row => row.percentOfNetWorth == null ? "Not counted" : formatPercent(row.percentOfNetWorth), exportValue: row => row.percentOfNetWorth ?? null, sortValue: row => row.percentOfNetWorth ?? null },
     { id: "class", label: "Asset class", priority: "medium", render: assetClassLabel, exportValue: assetClassLabel, sortValue: assetClassLabel },
@@ -43,6 +47,7 @@ export function FamilyOfficeHoldings({ holdings, accounts, scopeKey }: { holding
     <p className="text-sm text-muted-foreground">
       Positions as each institution reported them with the account balance. Cash is not listed here.
       {unmatched > 0 ? " Where an account's positions do not add up to its securities value, the difference has its own line." : ""}
+      {holdings.some(row => row.accruedInterest != null) ? " Accrued interest is counted in net worth and is not part of the value." : ""}
     </p>
     <TableWorkbench workbenchId="family-office-holdings" sourceKey={scopeKey}
       columns={columns} rows={holdings} getRowId={row => row.assetId}

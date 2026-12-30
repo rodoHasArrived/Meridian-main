@@ -71,11 +71,23 @@ export function StatementHoldings({ runId, validationReady }: { runId: string; v
   );
 }
 
-const COLUMNS: DenseDataTableColumn<StatementHoldingPosition & { id: string }>[] = [
-  { id: "symbol", label: "Symbol", render: row => row.symbol },
+type HoldingRow = StatementHoldingPosition & { id: string };
+
+const COLUMNS: DenseDataTableColumn<HoldingRow>[] = [
+  { id: "symbol", label: "Symbol", render: row => (
+    <>
+      {row.symbol}
+      {row.name && row.name !== row.symbol && <span className="block text-xs text-muted-foreground">{row.name}</span>}
+    </>
+  ) },
   { id: "quantity", label: "Quantity", numeric: true, render: row => exactDecimal(row.quantity) },
   { id: "value", label: "Market value", numeric: true, render: row => exactDecimal(row.marketValue, 2) }
 ];
+const CONTRACT_SIZE: DenseDataTableColumn<HoldingRow> = { id: "contract", label: "Contract size", numeric: true,
+  render: row => row.contractMultiplier != null ? exactDecimal(row.contractMultiplier) : row.assetClass === "Option" ? "Not stated" : "" };
+const ACCRUED: DenseDataTableColumn<HoldingRow> = { id: "accrued", label: "Accrued interest", numeric: true,
+  render: row => row.accruedInterest != null ? exactDecimal(row.accruedInterest, 2)
+    : row.assetClass === "Bond" || row.assetClass === "TreasuryBill" ? "Not stated" : "" };
 
 function HoldingsReview({ holdings }: { holdings: StatementHoldingPromotion }) {
   const amount = (value: string | null | undefined) =>
@@ -83,10 +95,18 @@ function HoldingsReview({ holdings }: { holdings: StatementHoldingPromotion }) {
   const { current } = holdings;
   // A refused statement can list one symbol twice, so the symbol alone does not identify a row.
   const rows = holdings.positions.map((row, index) => ({ ...row, id: `${index}:${row.symbol}` }));
+  // Shares have neither, so a statement with only shares keeps its three columns.
+  const columns = [
+    ...COLUMNS.slice(0, 2),
+    ...(rows.some(row => row.assetClass === "Option") ? [CONTRACT_SIZE] : []),
+    COLUMNS[2],
+    ...(rows.some(row => row.accruedInterest != null) ? [ACCRUED] : [])
+  ];
   const facts: [string, string][] = [
     ["Balance date", holdings.asOfDate ?? VALUE_STATE_LABELS.unavailable],
     ["Closing cash", amount(holdings.cash)],
     ["Positions", amount(holdings.securities)],
+    ...(holdings.accruedInterest != null ? [["Accrued interest", amount(holdings.accruedInterest)] as [string, string]] : []),
     ["Total", amount(holdings.total)],
     ["Account value on the statement", holdings.statedEquity == null ? "Not stated" : amount(holdings.statedEquity)],
     ["Balance now", current ? `${exactAmount(current.total, current.currency)} on ${current.asOfDate}` : "None recorded"],
@@ -114,7 +134,7 @@ function HoldingsReview({ holdings }: { holdings: StatementHoldingPromotion }) {
           </div>
         ))}
       </dl>
-      <DenseDataTable columns={COLUMNS} rows={rows} getRowId={row => row.id} ariaLabel="Statement positions"
+      <DenseDataTable columns={columns} rows={rows} getRowId={row => row.id} ariaLabel="Statement positions"
         caption={`Positions for ${holdings.accountName} as the statement reports them, in ${holdings.currency}.`}
         emptyText="The statement lists no positions." />
       <p className="text-xs text-muted-foreground">{holdings.attestation}</p>
