@@ -4358,11 +4358,11 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 | Priority | critical |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-12-29 |
+| Last reviewed | 2026-12-30 |
 
 ### Current Summary
 
-W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 slices are implemented, the last being options and bonds; none is accepted against a real statement yet. Accounts known only from statements or read-only connections are not measurable for returns, and accounts in several currencies are refused.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All eight slices are implemented. Synthetic cases cover consolidated transfers and returns backed by complete reviewed statement activity. Balances alone remain insufficient and multi-currency returns remain out of scope. Real statement acceptance is pending.
 
 ### Status References
 
@@ -4375,6 +4375,10 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 sl
 - Evidence: [tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs](../../../tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs](../../../tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs](../../../tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs)
+- Evidence: [src/Meridian.FSharp.Ledger/StatementReturns.fs](../../../src/Meridian.FSharp.Ledger/StatementReturns.fs)
+- Evidence: [src/Meridian.FSharp.Ledger/TransferMatching.fs](../../../src/Meridian.FSharp.Ledger/TransferMatching.fs)
+- Evidence: [tests/Meridian.Tests/Ui/StatementReturnHistoryTests.cs](../../../tests/Meridian.Tests/Ui/StatementReturnHistoryTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/StatementReturnAdapterTests.cs](../../../tests/Meridian.Tests/Ui/StatementReturnAdapterTests.cs)
 - Evidence: [src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs](../../../src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs](../../../tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs)
@@ -4396,6 +4400,7 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 sl
 
 ### Source Modules
 
+- `SRC-FSHARP-LEDGER`
 - `SRC-UI-SHARED`
 - `SRC-UI-DASHBOARD`
 - `SRC-INFRASTRUCTURE`
