@@ -1,3 +1,4 @@
+using static Meridian.Tests.Infrastructure.Providers.FredFixedIncomeFixture;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -26,16 +27,13 @@ public sealed class FredHistoricalDataProviderTests
         {
             paths.Add(request.RequestUri!.PathAndQuery);
             return request.RequestUri.AbsolutePath.EndsWith("/series", StringComparison.Ordinal)
-                ? JsonResponse("""{ "seriess": [{ "units": "Percent" }] }""")
-                : JsonResponse("""
-                  { "observations": [
-                    { "date": "2024-01-02", "value": "5.12345678901234567890123456", "realtime_start": "2024-01-03", "realtime_end": "9999-12-31" },
-                    { "date": "2024-01-03", "value": ".", "realtime_start": "2024-01-04", "realtime_end": "9999-12-31" }
-                  ] }
-                  """);
+                ? JsonResponse(Metadata("2024-01-04"))
+                : JsonResponse(Page("2024-01-04", "2024-01-02", "2024-01-03",
+                    Row("2024-01-02", "5.12345678901234567890123456", "2024-01-03"),
+                    Row("2024-01-03", ".", "2024-01-04")));
         });
         using var httpClient = new HttpClient(handler);
-        using var provider = new FredHistoricalDataProvider(ApiKey, httpClient);
+        using var provider = new FredHistoricalDataProvider(ApiKey, httpClient) { RateClock = OnDay("2024-01-04") };
         var rows = await provider.GetRateObservationsAsync("SOFR", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3));
         rows.Should().ContainSingle();
         rows[0].Value.Should().Be(5.12345678901234567890123456m);
@@ -52,9 +50,9 @@ public sealed class FredHistoricalDataProviderTests
     [Fact]
     public async Task GetRateObservationsAsync_RefusesUnrecognizedEconomicUnits()
     {
-        using var handler = new StubHttpMessageHandler(_ => JsonResponse("""{ "seriess": [{ "units": "Billions of Dollars" }] }"""));
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(Metadata("2024-01-04", "GDP", "Billions of Dollars")));
         using var httpClient = new HttpClient(handler);
-        using var provider = new FredHistoricalDataProvider(ApiKey, httpClient);
+        using var provider = new FredHistoricalDataProvider(ApiKey, httpClient) { RateClock = OnDay("2024-01-04") };
         Func<Task> act = () => provider.GetRateObservationsAsync("GDP", null, null);
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*units*not a supported rate*");
         handler.CallCount.Should().Be(1);

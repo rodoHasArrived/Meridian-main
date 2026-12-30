@@ -90,10 +90,11 @@ public sealed class ProviderSimulationContractTests
     public async Task Fred_ContractualRate_SeparatesMissingValueAndVintage()
     {
         using var sim = new ProviderSimulation(new("fred-rate", 1, "api.stlouisfed.org",
-            [Get("/fred/series", """{"seriess":[{"units":"Percent"}]}""", "series_id", "SOFR"),
-             Get("/fred/series/observations", """{"observations":[{"date":"2024-01-02","value":"5.12345","realtime_start":"2024-01-03","realtime_end":"9999-12-31"},{"date":"2024-01-03","value":".","realtime_start":"2024-01-04","realtime_end":"9999-12-31"}]}""", "units", "lin")]));
+            [Get("/fred/series", FredFixedIncomeFixture.Metadata("2024-01-04"), "series_id", "SOFR"),
+             Get("/fred/series/observations", FredFixedIncomeFixture.Page("2024-01-04", "2024-01-02", "2024-01-03",
+                 FredFixedIncomeFixture.Row("2024-01-02", "5.12345", "2024-01-03"), FredFixedIncomeFixture.Row("2024-01-03", ".", "2024-01-04")), "units", "lin")]));
         using var client = sim.CreateClient();
-        using var provider = new FredHistoricalDataProvider(Secret, client);
+        using var provider = new FredHistoricalDataProvider(Secret, client) { RateClock = FredFixedIncomeFixture.OnDay("2024-01-04") };
         var rows = await provider.GetRateObservationsAsync("SOFR", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3));
         OfflineProviderCertification.Check("fred-rate", sim, rows.Count == 1 && rows[0].Value == 5.12345m
             && rows[0].Unit == SecurityRateUnit.Percent && rows[0].VintageDate == new DateOnly(2024, 1, 3)

@@ -117,9 +117,18 @@ public sealed partial class RequestPlanCertificationTests
 
     private static async Task Fred(Assessment plan, CancellationToken ct)
     {
-        const string body = """
-            {"count":1,"observations":[{"date":"2024-01-02","realtime_start":"2024-01-03","value":"5.25"}]}
-            """;
+        const string day = "2024-01-02";
+        const string asOf = "2024-01-03";
+        var body = FredFixedIncomeFixture.Page(asOf, day, day, FredFixedIncomeFixture.Row(day, "5.25", asOf));
+        var metadata = new SimulationStep("GET", "/fred/series", 200, FredFixedIncomeFixture.Metadata(asOf),
+            Query: new Dictionary<string, string>
+            {
+                ["series_id"] = "SOFR",
+                ["api_key"] = Key,
+                ["file_type"] = "json",
+                ["realtime_start"] = asOf,
+                ["realtime_end"] = asOf
+            });
         var step = new SimulationStep("GET", "/fred/series/observations", 200, body, Query: new Dictionary<string, string>
         {
             ["series_id"] = "SOFR",
@@ -130,11 +139,15 @@ public sealed partial class RequestPlanCertificationTests
             ["observation_end"] = "2024-01-02",
             ["realtime_start"] = "2024-01-03",
             ["realtime_end"] = "2024-01-03",
+            ["units"] = "lin",
+            ["output_type"] = "1",
+            ["offset"] = "0",
             ["limit"] = "100000"
         });
         using var sim = new ProviderSimulation(new("fred-vintage-request", 1, "api.stlouisfed.org",
-            [step, step with { Body = body.Replace("\"count\":1", "\"count\":2", StringComparison.Ordinal) },
-             step with { Body = body.Replace("2024-01-03", "2024-01-04", StringComparison.Ordinal) }, step]));
+            [metadata, step, metadata, step with { Body = body.Replace("\"count\":1", "\"count\":2", StringComparison.Ordinal) },
+             metadata, step with { Body = FredFixedIncomeFixture.Page(asOf, day, day,
+                 FredFixedIncomeFixture.Row(day, "5.25", "2024-01-04")) }, metadata]));
         var wire = new Dispatch(sim);
         using var client = new HttpClient(wire);
         using var provider = new FredHistoricalDataProvider(Key, client);
