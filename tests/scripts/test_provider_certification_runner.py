@@ -76,7 +76,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
 
     def test_plan_cannot_drop_controls_or_assert_live_entitlement(self):
         for defect in ("missing", "optional", "entitlement", "wrong-provider", "no-artifact"):
-            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as directory:
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                 def corrupt(packet):
                     self.plan_fixture(packet, "fred")
                     report = packet["Report"]
@@ -95,7 +95,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
                     RUNNER.packet_summary(path, REVISION)
 
     def test_plan_packets_are_required(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             self.roster_packets(directory, ("ibkr-request-plan-v1",))
             with self.assertRaisesRegex(ValueError, "missing: ibkr-request-plan-v1"):
                 RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
