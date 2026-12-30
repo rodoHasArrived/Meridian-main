@@ -2197,6 +2197,15 @@
       "sha256": "b82c81c08e49b4993d26083a9d6ec2666149473a1f704b1c6cfd3ebbf1c0fa31"
     },
     {
+      "filename": "025_account_state_codes.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/025_account_state_codes.sql",
+      "schema": "fund_accounts",
+      "sha256": "c62d33be985d76241bc012a890839bfff22f8da64a83ae0b14074875d9168947"
+    },
+    {
       "filename": "001_banking.sql",
       "immutable": true,
       "migration_set_id": "banking",
@@ -2606,7 +2615,7 @@
       ],
       "directory": "src/Meridian.Storage/FundStructure/Migrations",
       "display_name": "Fund Structure",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "fund-structure",
       "immutable": true,

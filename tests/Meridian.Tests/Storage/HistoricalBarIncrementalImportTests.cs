@@ -1,7 +1,12 @@
+using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Serialization;
+using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Storage;
 using Meridian.Storage.Backfill;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 using Xunit;
 
@@ -84,6 +89,58 @@ public sealed class HistoricalBarIncrementalImportTests : IDisposable
         plan.LastNewSession.Should().Be(D(9));
         receipt.WrittenSessions.Should().Be(2);
         (await StoredSessionsAsync()).Should().Equal(D(3), D(4), D(5), D(8), D(9));
+    }
+
+    [Fact]
+    public async Task SameWholeVolume_DifferentQuantity_IsAnUnappliedRevisionWithEvidence()
+    {
+        var bar = new HistoricalBar(Symbol, D(3), 10m, 10.6m, 9.9m, 10.5m, 1200, "fixture",
+            PriceBasis: HistoricalPriceBasis.Raw)
+        {
+            ExactVolume = 1200.0000000000000000001m
+        };
+        var path = await StoreFixtureAsync(bar);
+        var retainedBytes = await File.ReadAllBytesAsync(path);
+        var csv = WriteCsv(Month1);
+
+        var plan = await PlanAsync(csv);
+        plan.IdenticalSessions.Should().Be(0);
+        plan.Revisions.Should().ContainSingle().Which.SessionDate.Should().Be(D(3));
+        plan.Blockers.Should().Contain(HistoricalBarImportBlocker.UnresolvedRevisions);
+        var apply = () => ApplyAsync(csv, plan.PlanHash);
+        await apply.Should().ThrowAsync<InvalidOperationException>().WithMessage("*UnresolvedRevisions*");
+
+        var limited = await PlanAsync(csv, newSessionsOnly: true);
+        var receipt = await ApplyAsync(csv, limited.PlanHash, newSessionsOnly: true);
+        receipt.WrittenSessions.Should().Be(2);
+        var retained = (await HistoricalBarIncrementalImport.ReadReceiptsAsync(DataRoot, Symbol)).Should().ContainSingle().Which;
+        retained.Plan.Warnings.Should().Contain(message => message.Contains("1200.0000000000000000001") && message.Contains("1200 in the file"));
+        (await File.ReadAllBytesAsync(path)).Should().Equal(retainedBytes);
+        (await StoredBarsAsync()).Single(b => b.SessionDate == D(3)).Quantity.Should().Be(bar.Quantity);
+    }
+
+    [Fact]
+    public async Task FractionalOnlyRevision_DoesNotHideAnAdjustedPriceRebase()
+    {
+        await StoreFixtureAsync(new HistoricalBar(Symbol, D(3), 100m, 100m, 100m, 100m, 1000, "fixture",
+            PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+        await StoreFixtureAsync(new HistoricalBar(Symbol, D(4), 40m, 40m, 40m, 40m, 1200, "fixture",
+            PriceBasis: HistoricalPriceBasis.SplitAdjusted)
+        { ExactVolume = 1200.5m });
+        var csv = WriteCsv("""
+            date,open,high,low,close,volume
+            2024-01-03,50,50,50,50,1000
+            2024-01-04,40,40,40,40,1200
+            2024-01-05,41,41,41,41,200
+            """);
+
+        var plan = await PlanAsync(csv, HistoricalPriceBasis.SplitAdjusted, newSessionsOnly: true);
+        plan.Revisions.Should().HaveCount(2);
+        plan.CommonRevisionCloseRatio.Should().Be(0.5m);
+        plan.Blockers.Should().Contain(HistoricalBarImportBlocker.ProbableAdjustmentRebase);
+        var apply = () => ApplyAsync(csv, plan.PlanHash, HistoricalPriceBasis.SplitAdjusted, newSessionsOnly: true);
+        await apply.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ProbableAdjustmentRebase*");
+        (await StoredSessionsAsync()).Should().Equal(D(3), D(4));
     }
 
     [Fact]
@@ -277,6 +334,22 @@ public sealed class HistoricalBarIncrementalImportTests : IDisposable
     {
         var plan = await PlanAsync(csv, basis);
         return await ApplyAsync(csv, plan.PlanHash, basis);
+    }
+
+    private async Task<string> StoreFixtureAsync(HistoricalBar bar)
+    {
+        var stored = MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, bar.Source);
+        var policy = new JsonlStoragePolicy(new StorageOptions
+        {
+            RootPath = DataRoot,
+            NamingConvention = FileNamingConvention.BySymbol,
+            DatePartition = DatePartition.Daily,
+            FilePrefix = "bars_csv"
+        });
+        var path = policy.GetPath(stored);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(stored, MarketDataJsonContext.HighPerformanceOptions) + "\n");
+        return path;
     }
 
     private async Task<List<HistoricalBar>> StoredBarsAsync()

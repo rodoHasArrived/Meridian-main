@@ -23,7 +23,9 @@ public sealed class FundStructureMigrationRunner
             // Feature-prefixed ledger so a shared schema can never collide with another
             // feature's migration table layout.
             LedgerTableName = "fund_structure_schema_migrations",
-            DriftPolicy = MigrationDriftPolicy.Reapply,
+            DriftPolicy = MigrationDriftPolicy.Throw,
+            EarlierScriptChecksums = FundStructureEarlierMigrationVersions.Checksums,
+            UpgradeTargetChecksums = FundStructureEarlierMigrationVersions.Targets,
         });
     }
 
