@@ -28,7 +28,7 @@ public sealed partial class FamilyOfficeReadService
                 && batch.Authority?.SourceEvidenceId == StatementBalanceSource.EvidenceFor(snapshot.ExternalReference)
                     ? [.. statement.Lines.Select(static line => new HeldPosition(line.Identifier, line.Identifier,
                         line.SecurityName ?? line.Identifier, line.AssetClass, line.Currency, line.Quantity, line.MarketValue,
-                        line.CostBasis is { } cost ? line.MarketValue - cost : null))]
+                        line.CostBasis is { } cost ? line.MarketValue - cost : null, line.Bond?.AccruedInterest ?? line.AccruedInterest))]
                     : [];
         }
 
@@ -37,14 +37,14 @@ public sealed partial class FamilyOfficeReadService
             var observed = _observedPositions is null ? null : await _observedPositions(account.AccountId, snapshot, ct).ConfigureAwait(false);
             return observed is null ? [] : [.. observed.Positions.Select(static row => new HeldPosition(
                 row.PositionId ?? row.Symbol, row.Symbol, row.Name ?? row.Symbol, row.AssetClass, row.Currency,
-                row.Quantity, row.MarketValue, row.UnrealizedGain))];
+                row.Quantity, row.MarketValue, row.UnrealizedGain, null))];
         }
 
         return brokerage.Accounts[account.AccountId].Any(row => ReportedTogether(row, snapshot))
             ? [.. brokerage.Positions[account.AccountId].Where(static row => row.ComparisonAsOf is null).Select(static row => new HeldPosition(
                 row.PositionId ?? row.Symbol, row.Symbol, row.Security?.DisplayName ?? row.Description ?? row.Symbol,
                 row.Security?.AssetClass ?? BrokeragePortfolioSyncService.CatalogAssetClass(row.ProviderId, row.AssetClass),
-                row.Currency, row.Quantity, Amount(row.MarketValueAmount), Amount(row.UnrealizedPnlValue)))]
+                row.Currency, row.Quantity, Amount(row.MarketValueAmount), Amount(row.UnrealizedPnlValue), row.AccruedInterest))]
             : [];
     }
 
@@ -83,7 +83,11 @@ public sealed partial class FamilyOfficeReadService
                 id = $"holding:{summary.AccountId}:{held.Id}#{copy}";
             yield return Line(id, held.Name, held.AssetClass ?? "PublicSecurity", held.Symbol, heldCurrency, held.Quantity,
                 held.MarketValue, held.UnrealizedGainLoss,
-                held.MarketValue is null && summary.EvidenceCompleteness == "Complete" ? "Partial" : summary.EvidenceCompleteness);
+                held.MarketValue is null && summary.EvidenceCompleteness == "Complete" ? "Partial" : summary.EvidenceCompleteness) with
+            {
+                // Listed only when the balance keeps it apart; otherwise it is already inside the securities value.
+                AccruedInterest = account.Snapshot?.AccruedInterest is null ? null : held.AccruedInterest
+            };
         }
 
         // Institutions round each position, so a cent per line is rounding rather than a difference.
@@ -109,5 +113,5 @@ public sealed partial class FamilyOfficeReadService
     }
 
     private sealed record HeldPosition(string Id, string Symbol, string Name, string? AssetClass, string? Currency,
-        decimal Quantity, decimal? MarketValue, decimal? UnrealizedGainLoss);
+        decimal Quantity, decimal? MarketValue, decimal? UnrealizedGainLoss, decimal? AccruedInterest);
 }

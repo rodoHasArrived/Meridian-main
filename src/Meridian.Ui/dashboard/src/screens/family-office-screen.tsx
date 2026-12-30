@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/data/empty-state";
 import { OperationalTrustSummary } from "@/components/meridian/operational-trust-summary";
 import { FamilyOfficeAccountCoverage } from "@/screens/family-office-account-coverage";
 import { FamilyOfficeHoldings } from "@/screens/family-office-holdings";
+import { FamilyOfficePrivateAssets } from "@/screens/family-office-private-assets";
 import { FamilyOfficeReturns } from "@/screens/family-office-returns";
 import { FamilyOfficeStatementCheck } from "@/screens/family-office-statement-check";
 import { FamilyOwnershipGraph } from "@/screens/family-ownership-graph";
@@ -296,6 +297,10 @@ export function FamilyOfficeScreen({ entityStructure }: { entityStructure?: Fami
 
       {resolvedStructure?.holdings ? (
         <FamilyOfficeHoldings holdings={resolvedStructure.holdings} accounts={resolvedStructure.accountCoverage ?? []} scopeKey={resolvedStructure.familyOfficeId} />
+      ) : null}
+
+      {resolvedStructure?.accountCoverage ? (
+        <FamilyOfficePrivateAssets key={resolvedStructure.familyOfficeId} familyOfficeId={resolvedStructure.familyOfficeId} onRecorded={refreshAfterCheck} />
       ) : null}
 
       {!vm.notConnected ? (
