@@ -219,6 +219,20 @@ class CheckLedgerDimensionCoverageTests(unittest.TestCase):
         self.assertIn("BuildDimensionFields", completed.stderr)
         self.assertIn("ProjectId", completed.stderr)
 
+    def test_text_and_version_members_must_reach_every_surface(self) -> None:
+        canonical = CANONICAL.replace(
+            "    public Guid? PositionId",
+            "    public string? IntercompanyTransactionId { get; init; }\n"
+            "    public int? IntercompanyAgreementVersion { get; init; }\n"
+            "    public Guid? PositionId",
+        )
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            gaps = guard.find_gaps(build_tree(Path(temp_dir), canonical=canonical))
+
+        self.assertEqual(len(gaps), len(guard.SURFACES))
+        for _, _, missing, _ in gaps:
+            self.assertEqual(missing, ["IntercompanyTransactionId", "IntercompanyAgreementVersion"])
+
     def test_guard_exits_zero_on_the_repository(self) -> None:
         completed = subprocess.run(
             [sys.executable, str(SCRIPT_PATH)], capture_output=True, text=True, check=False
