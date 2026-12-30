@@ -341,7 +341,7 @@ public sealed class CompositeSinkBacklogTests : IDisposable
     }
 
     [Fact]
-    public async Task WhenJsonlCannotConfirmAWrite_TheEventsStayRecorded_AlthoughTheNextSyncSucceeds()
+    public async Task WhenJsonlCannotConfirmAWrite_TheEventsStayRecordedAcrossCircuitRetries()
     {
         var options = new StorageOptions { RootPath = Path.Combine(_root, "data") };
         var failures = 1;
@@ -359,6 +359,12 @@ public sealed class CompositeSinkBacklogTests : IDisposable
         await composite.FlushAsync();
 
         composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(2, "the disk may have dropped them");
+
+        _clock.Advance(CircuitReset);
+        await composite.FlushAsync();
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(2);
+        failures.Should().Be(0, "the unconfirmed writer must not be retried");
+        jsonl.GetStatistics().OpenWriterHandles.Should().Be(0);
     }
 
     [Fact]

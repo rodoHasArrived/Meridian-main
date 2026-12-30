@@ -758,6 +758,42 @@
       "typescript_interface": "LedgerDisposalTaxParcel"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradesDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTrades"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradesPeriodDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTradesPeriod"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradesReviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTradesReview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradeDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTrade"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradeLotDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTradeLot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "PostLedgerStatementTradesRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "PostLedgerStatementTradesRequest"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
       "csharp_record": "LedgerAccountOpeningDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",

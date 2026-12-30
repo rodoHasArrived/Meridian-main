@@ -193,6 +193,10 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
 
     private static AlmAlternativeStressDto[] CompareStresses(AssetLiabilityAnalysisResult baseline, AssetLiabilityAnalysisResult changed, List<string> notes)
     {
+        // Use the engine's native, rounded increment. A missing path is not a zero requirement.
+        static decimal? InitialFunding(AlmRetainedFundingDto? path)
+            => path is { RequiredFunding: 0m } ? 0m : path?.Observations.FirstOrDefault(o => o.Increment > 0m)?.Increment;
+
         // First attainment of the rounded requirement can precede the lowest raw balance.
         static DateOnly? FirstFullFunding(AlmRetainedFundingDto? path)
             => path is { RequiredFunding: > 0m }
@@ -214,6 +218,8 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
                 var right = after.Currencies.SingleOrDefault(c => c.Currency == currency);
                 var complete = left is { IsComplete: true, ClosingLiquidity: not null }
                     && right is { IsComplete: true, ClosingLiquidity: not null };
+                var basePath = complete ? left?.RetainedFunding : null;
+                var alternativePath = complete ? right?.RetainedFunding : null;
                 rows.Add(new(before.MethodologyVersion, before.Definition, currency,
                     left?.IsComplete == true ? left.ClosingLiquidity : null,
                     right?.IsComplete == true ? right.ClosingLiquidity : null,
@@ -222,10 +228,12 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
                     complete, [.. left?.Issues ?? [], .. right?.Issues ?? [],
                         .. complete ? Array.Empty<string>() : new[] { "A complete stressed ladder is required for both portfolios." }])
                 {
-                    BaseRequiredFunding = left?.RetainedFunding?.RequiredFunding,
-                    AlternativeRequiredFunding = right?.RetainedFunding?.RequiredFunding,
-                    BaseFullFundingDate = complete ? FirstFullFunding(left?.RetainedFunding) : null,
-                    AlternativeFullFundingDate = complete ? FirstFullFunding(right?.RetainedFunding) : null
+                    BaseInitialFunding = InitialFunding(basePath),
+                    AlternativeInitialFunding = InitialFunding(alternativePath),
+                    BaseRequiredFunding = basePath?.RequiredFunding,
+                    AlternativeRequiredFunding = alternativePath?.RequiredFunding,
+                    BaseFullFundingDate = FirstFullFunding(basePath),
+                    AlternativeFullFundingDate = FirstFullFunding(alternativePath)
                 });
             }
         }

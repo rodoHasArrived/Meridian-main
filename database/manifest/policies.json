@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 326,
-    "warning": 326
+    "total": 323,
+    "warning": 323
   },
   "failed": false,
   "findings": [
@@ -3341,42 +3341,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Storage/DirectLending/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "direct-lending",
-        "schema": "security_master"
-      },
-      "message": "Migration set direct-lending uses legacy reapply-on-drift behavior.",
-      "object": "direct-lending",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "directory": "src/Meridian.Storage/FundAccounts/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "fund-accounts",
-        "schema": "fund_accounts"
-      },
-      "message": "Migration set fund-accounts uses legacy reapply-on-drift behavior.",
-      "object": "fund-accounts",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "directory": "src/Meridian.Identity/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "identity-access",
-        "schema": "identity_access"
-      },
-      "message": "Migration set identity-access uses legacy reapply-on-drift behavior.",
-      "object": "identity-access",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "schema": "identity_access",
         "table": "identity_access_schema_migrations"
       },
@@ -3586,5 +3550,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "cd35c75a47d12f414d1c762d82fc7bab09fc41d002e721aae2fe96b529c8f185"
+  "fingerprint": "efb8524652382b0747cac59296056789d3a7a45b03ab968aea90e5494986081a"
 }
