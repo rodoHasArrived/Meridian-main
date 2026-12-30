@@ -9,7 +9,7 @@ namespace Meridian.Backtesting.Engine;
 /// </summary>
 internal sealed class BarParticipationTally
 {
-    private readonly Dictionary<(string Symbol, DateTimeOffset Timestamp), (long Filled, long Volume)> _bars = new();
+    private readonly Dictionary<(string Symbol, DateTimeOffset Timestamp), (long Filled, decimal Volume)> _bars = new();
 
     public void Record(HistoricalBar bar, DateTimeOffset timestamp, long filledQuantity)
     {
@@ -19,7 +19,7 @@ internal sealed class BarParticipationTally
 
         var key = (bar.Symbol.ToUpperInvariant(), timestamp);
         var filled = _bars.TryGetValue(key, out var existing) ? existing.Filled : 0L;
-        _bars[key] = (filled + Math.Abs(filledQuantity), Math.Max(bar.Volume, 0L));
+        _bars[key] = (filled + Math.Abs(filledQuantity), bar.Quantity);
     }
 
     public BarParticipationSummary Summarize(decimal threshold)

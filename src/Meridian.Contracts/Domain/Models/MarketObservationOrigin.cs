@@ -26,7 +26,15 @@ public sealed record TradeOrigin(string Feed, DateOnly TradingDate, string? Trad
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ProviderReceivedTime { get; init; }
 
-    public bool? IsOffExchange => ReportingFacilityId.HasValue || Exchange?.IsReportingFacility is true
+    /// <summary>Native SIP facility code. A single space denotes FINRA ADF.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReportingFacilityCode { get; init; }
+
+    /// <summary>Nanoseconds after the 100 ns timestamp tick. An absent clock differs from a reported zero.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public byte? NanosecondRemainder { get; init; }
+
+    public bool? IsOffExchange => ReportingFacilityId.HasValue || ReportingFacilityCode is not null || Exchange?.IsReportingFacility is true
         ? true : Exchange?.Type == "exchange" ? false : null;
 }
 
@@ -85,6 +93,10 @@ public static class UsEquityTradeDate
 
     public static DateOnly CalendarDate(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Eastern).Date);
+
+    /// <summary>Alpaca stock daily bars are labelled at New York midnight, independently of the overnight trade date.</summary>
+    public static DateTimeOffset CalendarStartUtc(DateOnly date) =>
+        TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), Eastern);
 
     /// <summary>Massive's consolidated session begins at 21:00 Eastern.</summary>
     public static DateOnly Resolve(DateTimeOffset instant) => Resolve(instant, 21);

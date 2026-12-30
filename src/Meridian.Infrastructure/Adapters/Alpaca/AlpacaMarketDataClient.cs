@@ -862,7 +862,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
 
             // Reject events with unparseable timestamps rather than recording the wrong time.
             // Substituting UtcNow silently corrupts time-series integrity.
-            if (!TryReadSourceTime(el, out var dto))
+            if (!AlpacaObservationTime.TryRead(el, out var dto, out var remainder))
             {
                 RecordParseFailure();
                 Log.Warning("Alpaca trade message for {Symbol} has an invalid source time", sym);
@@ -870,7 +870,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             }
 
             var conditions = ReadConditions(el);
-            var origin = TradeProvenance(el, dto, tradeId);
+            var origin = TradeProvenance(el, dto, tradeId, remainder);
             var update = new MarketTradeUpdate(
                 Timestamp: dto,
                 Symbol: sym!,
@@ -921,7 +921,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             var exactAsk = CryptoQuantity(el, "as");
             var askSize = exactAsk.HasValue ? (long)exactAsk.Value : el.GetProperty("as").GetInt64();
             // Reject events with unparseable timestamps rather than recording the wrong time.
-            if (!TryReadSourceTime(el, out var dto))
+            if (!AlpacaObservationTime.TryRead(el, out var dto, out var remainder))
             {
                 RecordParseFailure();
                 Log.Warning("Alpaca quote message for {Symbol} has an invalid source time", sym);
@@ -941,7 +941,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 Source: MarketDataSources.Alpaca
             )
             {
-                Origin = QuoteProvenance(el, exactBid, exactAsk)
+                Origin = QuoteProvenance(el, exactBid, exactAsk, remainder)
             };
 
             var issues = ProviderDataQualityValidator.ValidateQuote(ProviderId, quoteUpdate, profile: _validationProfile);

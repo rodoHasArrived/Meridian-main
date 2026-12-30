@@ -52,7 +52,7 @@ public sealed class OptionDataCollector
         var key = BuildContractKey(quote.Contract);
         _latestQuotes.AddOrUpdate(key, quote, (_, current) => LatestComparableQuote(current, quote));
 
-        _publisher.TryPublish(MarketEvent.OptionQuote(quote.Timestamp, quote.Symbol, quote, quote.Source));
+        _publisher.TryPublish(MarketEvent.OptionQuote(quote.Timestamp, quote.Symbol, quote, quote.Source).StampReceiveTime());
     }
 
     /// <summary>
@@ -99,7 +99,7 @@ public sealed class OptionDataCollector
         var key = BuildChainKey(chain.UnderlyingSymbol, chain.Expiration);
         _latestChains[key] = new(chain, strikeRange);
 
-        _publisher.TryPublish(MarketEvent.OptionChain(chain.Timestamp, chain.UnderlyingSymbol, chain, chain.Source));
+        _publisher.TryPublish(MarketEvent.OptionChain(chain.Timestamp, chain.UnderlyingSymbol, chain, chain.Source).StampReceiveTime());
     }
 
     /// <summary>

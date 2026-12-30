@@ -25,4 +25,15 @@ public interface IBackfillBarWriter
         IReadOnlyList<HistoricalBar> bars,
         string fallbackSource,
         CancellationToken ct = default) => Task.CompletedTask;
+
+    /// <summary>Links receipts across the different sessions written by one refresh.</summary>
+    Task RecordDownloadAsync(
+        string downloadId, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
+        IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default)
+        => RecordDownloadAsync(downloadId, from, to, bars, fallbackSource, ct);
+
+    /// <summary>Disqualifies a partial request from establishing a whole adjusted series for this symbol and job.</summary>
+    Task RecordIncompleteDownloadAsync(
+        string downloadId, string symbol, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
+        IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default) => Task.CompletedTask;
 }

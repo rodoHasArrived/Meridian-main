@@ -102,8 +102,8 @@ public sealed partial class JsonlReplayer
 
     private static SpoolKey ParseSpoolKey(ReadOnlySpan<byte> line, string path, out int jsonStart)
     {
-        // Seven tab-separated key fields, then the event JSON (which never contains a raw tab).
-        Span<Range> fields = stackalloc Range[7];
+        // Eight tab-separated key fields in the temporary run, followed by the event JSON.
+        Span<Range> fields = stackalloc Range[8];
         var position = 0;
         for (var field = 0; field < fields.Length; field++)
         {
@@ -115,12 +115,13 @@ public sealed partial class JsonlReplayer
         }
 
         if (!long.TryParse(line[fields[0]], NumberStyles.None, CultureInfo.InvariantCulture, out var utcTicks) ||
-            !int.TryParse(line[fields[1]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var rank) ||
-            !long.TryParse(line[fields[2]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var sequence) ||
-            !long.TryParse(line[fields[3]], NumberStyles.None, CultureInfo.InvariantCulture, out var receiptTicks) ||
-            !long.TryParse(line[fields[4]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var monotonic) ||
-            !int.TryParse(line[fields[5]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
-            !long.TryParse(line[fields[6]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
+            !byte.TryParse(line[fields[1]], NumberStyles.None, CultureInfo.InvariantCulture, out var remainder) || remainder > 99 ||
+            !int.TryParse(line[fields[2]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var rank) ||
+            !long.TryParse(line[fields[3]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var sequence) ||
+            !long.TryParse(line[fields[4]], NumberStyles.None, CultureInfo.InvariantCulture, out var receiptTicks) ||
+            !long.TryParse(line[fields[5]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var monotonic) ||
+            !int.TryParse(line[fields[6]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
+            !long.TryParse(line[fields[7]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
             fileIndex < 0 ||
             lineNumber <= 0)
         {
@@ -128,7 +129,7 @@ public sealed partial class JsonlReplayer
         }
 
         jsonStart = position;
-        return new SpoolKey(utcTicks, rank, (sequence, receiptTicks, monotonic), fileIndex, lineNumber);
+        return new SpoolKey(utcTicks, remainder, rank, (sequence, receiptTicks, monotonic), fileIndex, lineNumber);
     }
 
     private static MarketEvent ParseSpoolEvent(ReadOnlySpan<byte> json, string path)
@@ -154,13 +155,16 @@ public sealed partial class JsonlReplayer
     private sealed record SpoolFile(string Path, IReadOnlyList<SpoolSegment> Segments, int LongestLine);
 
     /// <summary>Execution ties can span sort runs. Retain their full ordering through every merge pass.</summary>
-    private readonly record struct SpoolKey(long UtcTicks, int SymbolRank,
+    private readonly record struct SpoolKey(long UtcTicks, byte NanosecondRemainder, int SymbolRank,
         (long Sequence, long ReceiptTicks, long Monotonic) Order, int FileIndex, long LineNumber)
         : IComparable<SpoolKey>
     {
         public int CompareTo(SpoolKey other)
         {
             var comparison = UtcTicks.CompareTo(other.UtcTicks);
+            if (comparison != 0)
+                return comparison;
+            comparison = NanosecondRemainder.CompareTo(other.NanosecondRemainder);
             if (comparison != 0)
                 return comparison;
             comparison = SymbolRank.CompareTo(other.SymbolRank);
@@ -264,6 +268,7 @@ public sealed partial class JsonlReplayer
         {
             var start = BeginLine(key);
             WriteKeyField(key.UtcTicks);
+            WriteKeyField(key.NanosecondRemainder);
             WriteKeyField(key.SymbolRank);
             WriteKeyField(key.Order.Sequence);
             WriteKeyField(key.Order.ReceiptTicks);
@@ -380,9 +385,18 @@ public sealed partial class JsonlReplayer
     /// </summary>
     private sealed class SpoolPageReader(SpoolFile spool, int bufferSize, bool retainBuffers) : IDisposable
     {
-        private readonly SegmentMerge _merge = new(spool.Path, spool.Segments, bufferSize);
+        private SegmentMerge _merge = new(spool.Path, spool.Segments, bufferSize);
         private bool _started;
         private bool _disposed;
+
+        // The same bounded reader and reservation are reused after the
+        // adjusted-series check. The source files are never opened twice.
+        public void Rewind()
+        {
+            _merge.Dispose();
+            _merge = new SegmentMerge(spool.Path, spool.Segments, bufferSize);
+            _started = false;
+        }
 
         public async Task<IReadOnlyList<MarketEvent>> ReadPageAsync(CancellationToken ct)
         {

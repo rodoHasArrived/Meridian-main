@@ -279,9 +279,13 @@ public sealed partial class TradeDataCollector
             // A crossed or locked book cannot distinguish the two initiating sides.
             var executedAt = update.Origin?.ParticipantTime ?? update.Timestamp;
             var quoteAge = executedAt - bbo.Timestamp;
-            // A quote later in this tick cannot establish the book at the trade.
-            if (executedAt <= update.Timestamp && quoteAge >= TimeSpan.Zero && quoteAge <= QuoteFreshnessThreshold
-                && (quoteAge != TimeSpan.Zero || bbo.Origin?.NanosecondRemainder is null or 0)
+            // At either boundary the last two digits can put the quote outside the
+            // window. Never apply the report clock's remainder to a participant clock.
+            var tradeNs = update.Origin?.ParticipantTime is null ? update.Origin?.NanosecondRemainder ?? 0 : 0;
+            var quoteNs = bbo.Origin?.NanosecondRemainder ?? 0;
+            if (executedAt <= update.Timestamp
+                && (quoteAge > TimeSpan.Zero || quoteAge == TimeSpan.Zero && quoteNs <= tradeNs)
+                && (quoteAge < QuoteFreshnessThreshold || quoteAge == QuoteFreshnessThreshold && quoteNs >= tradeNs)
                 && (bbo.AskPrice == 0m || bbo.BidPrice < bbo.AskPrice))
             {
                 if (bbo.AskPrice > 0m && update.Price >= bbo.AskPrice)
