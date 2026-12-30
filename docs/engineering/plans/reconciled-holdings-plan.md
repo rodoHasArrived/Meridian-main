@@ -249,7 +249,10 @@ are left out, and the answer names any investment account that is not counted.
 For incomplete sync histories, use accepted cash-controlled batches or complete enrolled statement activity
 linked to accepted holdings. Recheck the active selection, classification and posted journals on each request.
 An independently approved accounting exclusion can supply an explicit activity type. An approved duplicate
-contributes no cash and must reference the retained revision. Unknown movements, conflicting identities,
+contributes no cash and must reference the retained revision. A broker row bearing the copy's ID can confirm
+the original after matching its date, amount, currency and activity. A partial broker day can confirm an existing
+movement. Only complete broker days can introduce new cash. A purchase or sale needs a posted lot
+journal or a verified fill. An accounting exclusion alone cannot establish a trade. Unknown movements, conflicting identities,
 unsupported currencies and gaps withhold the affected period. A holdings snapshot alone cannot establish cash coverage.
 
 Reconcile cash between each pair of closing balances after merging broker and statement transactions by

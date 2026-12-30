@@ -23,6 +23,7 @@ type CashTreatment =
     | ConflictingIdentity = 3
     | PossibleDuplicate = 4
     | MissingFromOtherSource = 5
+    | IncompleteBrokerDay = 6
 
 [<Struct>]
 type ReturnCashBalance = { Date: DateOnly; Cash: decimal; Invested: decimal }
@@ -59,13 +60,13 @@ module StatementReturns =
         | "" | "TRADE" | "TRANSACTION" | "OTHER" | "CASH" -> None
         | "DEPOSIT" | "CONTRIBUTION" | "CASHDEPOSIT" -> Some("Deposit", 1)
         | "WITHDRAWAL" | "CASHWITHDRAWAL" -> Some("Withdrawal", -1)
-        | "BUY" | "PURCHASE" -> Some("Purchase", -1)
-        | "SELL" | "SALE" -> Some("Sale", 1)
-        | "DIVIDEND" | "CASHDIVIDEND" | "DIV" -> Some("Dividend", 1)
+        // A security trade requires a posted lot journal or a verified execution receipt.
+        | "BUY" | "PURCHASE" | "SELL" | "SALE" -> Some("", 0)
+        | "DIVIDEND" | "DIVIDEND-RECEIPT" | "CASHDIVIDEND" | "DIV" -> Some("Dividend", 1)
         | "INTEREST" | "CREDITINTEREST" | "INT" -> Some("Interest", 1)
         | "FEE" | "COMMISSION" -> Some("Fee", -1)
         | "TAX" | "WITHHOLDING" | "WITHHOLDING-TAX" | "WITHHOLDINGTAX" -> Some("Withholding Tax", -1)
-        | "MARGININTEREST" | "BORROWFEE" | "BORROW-FEE" | "FINANCING" -> Some("Financing", -1)
+        | "MARGININTEREST" | "BORROWFEE" | "BORROW-FEE" | "PAYMENT-IN-LIEU" | "FINANCING" -> Some("Financing", -1)
         | _ -> Some("", 0)
 
     /// Generic transaction/trade labels occur on serialized cash rows. Preserve
@@ -140,6 +141,10 @@ module StatementReturns =
                     if i <> chosen then result[i] <- CashTreatment.ConfirmingCopy
                 if not row.Statement && amounts.Contains(struct (row.Date, row.Amount)) then
                     result[chosen] <- CashTreatment.PossibleDuplicate
+                // An incomplete read may confirm a statement identity. It cannot
+                // independently add cash, even if two unverified rows net to zero.
+                elif not row.Statement && not (covered row.Date broker) then
+                    result[chosen] <- CashTreatment.IncompleteBrokerDay
                 elif isCapital row.Category
                      && ((row.Statement && covered row.Date broker && indices |> Array.forall (fun i -> rows[i].Statement))
                          || (not row.Statement && covered row.Date statement)) then

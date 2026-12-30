@@ -250,3 +250,16 @@ let ``Statement and broker order cannot change the surviving cash identity`` () 
         result |> Array.filter ((=) CashTreatment.ConfirmingCopy) |> Array.length |> should equal 1
     StatementReturns.classify "USD" [||] [||] [| statement; { broker with Amount = 101m } |]
     |> Array.forall ((=) CashTreatment.ConflictingIdentity) |> should equal true
+
+[<Fact>]
+let ``A broker row only adds new cash when its entire day is covered`` () =
+    let day = d 2026 7 10
+    let covered = [| { First = day; Last = day } |]
+    let broker = { TransactionId = "credit"; Date = day; Amount = 100m
+                   Currency = "USD"; Category = "Dividend"; Statement = false }
+    StatementReturns.classify "USD" covered [||] [| broker |]
+    |> should equal [| CashTreatment.IncompleteBrokerDay |]
+    StatementReturns.classify "USD" covered covered [| broker |]
+    |> should equal [| CashTreatment.Include |]
+    StatementReturns.classify "USD" covered [||] [| broker; { broker with Statement = true } |]
+    |> should equal [| CashTreatment.ConfirmingCopy; CashTreatment.Include |]

@@ -142,7 +142,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 review?.EvidenceId ?? journal?.Key, review?.Review?.CounterpartyAccountId,
                 review?.Review?.CounterpartyEconomicId, review?.Review?.CounterpartyRevisionId, source.BatchId);
 
-            if (category == "Duplicate")
+            if (decision.Status == ClassificationStatus.Excluded && review?.Review?.CounterpartyEconomicId is not null)
                 duplicates.Add(movement);
             else if (events.TryGetValue(source.EconomicId, out var prior) || transactions.TryGetValue(id, out prior))
             {
@@ -156,14 +156,30 @@ public sealed partial class BrokeragePortfolioSyncService
             }
         }
 
+        // An independently approved copy may carry the ID that the broker kept.
+        // Bind that ID only to the exact surviving event and revision. The F# rule
+        // still checks the provider's date, category, amount and currency.
+        foreach (var copy in duplicates)
+        {
+            if (copy.OtherEconomicId is null || !events.TryGetValue(copy.OtherEconomicId, out var kept)
+                || kept.Revision != copy.OtherRevision || kept.Amount != copy.Amount || kept.Date != copy.Date
+                || copy.EconomicId == kept.EconomicId || copy.Category != kept.Category
+                || (transactions.TryGetValue(copy.TransactionId, out var existing) && existing != kept))
+                issues.Add($"Verify the retained transaction and revision for duplicate {copy.TransactionId}.");
+            else
+                transactions[copy.TransactionId] = kept;
+        }
+
         var candidates = events.Values.ToList();
         foreach (var entry in synced)
         {
             var date = DateOnly.FromDateTime(entry.PostedAt.UtcDateTime);
             if (date <= from || date > to)
                 continue;
+            var identity = !string.IsNullOrWhiteSpace(entry.TransactionId) && transactions.TryGetValue(entry.TransactionId, out var retained)
+                ? retained.TransactionId : entry.TransactionId;
             candidates.Add(new ReturnMovement(date, entry.Amount, CashCurrency(entry.Currency) ?? string.Empty,
-                entry.Category, entry.TransactionId, null, null, null, "Synchronized", null, entry.TransactionId)
+                entry.Category, identity, null, null, null, "Synchronized", null, entry.TransactionId)
             { TransferUnconfirmed = UnconfirmedTransfer(entry, coverage) });
         }
 
@@ -179,6 +195,9 @@ public sealed partial class BrokeragePortfolioSyncService
                     break;
                 case CashTreatment.ConfirmingCopy:
                     break;
+                case CashTreatment.IncompleteBrokerDay:
+                    issues.Add($"Verify broker row {movement.TransactionId} against the statement or sync all of {movement.Date:yyyy-MM-dd}.");
+                    break;
                 case CashTreatment.PossibleDuplicate:
                     issues.Add($"Confirm whether broker row {movement.TransactionId} duplicates statement activity on {movement.Date:yyyy-MM-dd}.");
                     break;
@@ -191,13 +210,7 @@ public sealed partial class BrokeragePortfolioSyncService
             }
         }
         foreach (var copy in duplicates)
-        {
-            if (copy.OtherEconomicId is null || !events.TryGetValue(copy.OtherEconomicId, out var kept)
-                || kept.Revision != copy.OtherRevision || kept.Amount != copy.Amount || kept.Date != copy.Date
-                || copy.EconomicId == kept.EconomicId)
-                issues.Add($"Verify the retained transaction and revision for duplicate {copy.TransactionId}.");
-            accepted.Add(copy with { Amount = 0m });
-        }
+            accepted.Add(copy with { Amount = 0m, Category = "Duplicate" });
 
         return ([.. accepted.OrderBy(m => m.Date).ThenBy(m => m.TransactionId, StringComparer.Ordinal)],
             [.. issues.Distinct(StringComparer.Ordinal)]);
@@ -227,9 +240,8 @@ public sealed partial class BrokeragePortfolioSyncService
             }
             || string.IsNullOrWhiteSpace(change.EvidenceId) || !TransactionClassifier.SameRevision(review.Source, decision.Source))
             return null;
-        if (review.CounterpartyEconomicId is not null)
-            return "Duplicate";
-
+        // The review names a possible duplicate. Its own economic category must
+        // independently agree with the survivor before its ID can confirm that row.
         var row = decision.Source.Record;
         static string Code(string? type) => BrokerCashTransferTypes.TryClassify(type, out var normalized)
             ? normalized! : type ?? string.Empty;
