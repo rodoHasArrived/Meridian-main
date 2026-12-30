@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 328,
-    "warning": 328
+    "total": 327,
+    "warning": 327
   },
   "failed": false,
   "findings": [
@@ -3379,18 +3379,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Storage/FundStructure/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "fund-structure",
-        "schema": "fund_structure"
-      },
-      "message": "Migration set fund-structure uses legacy reapply-on-drift behavior.",
-      "object": "fund-structure",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "directory": "src/Meridian.Identity/Migrations",
         "drift_policy": "reapply",
         "migration_set": "identity-access",
@@ -3612,5 +3600,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "d0caebaa61198c753ae920ea4e2eef92722ddf147d553005d8d1dd280e131f8b"
+  "fingerprint": "bd8b4c9649855b07fa2d5775e33fc6900274be8a1f8db7dfc0ec9efa6622dd0a"
 }
