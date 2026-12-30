@@ -157,9 +157,9 @@ describe("Retained stress comparisons", () => {
     expect(screen.getByRole("table", { name: "Extend maximum retained funding" }).textContent).toContain("Check funding evidence for Incomplete");
   });
 
-  it("reopens both hypothetical installments and their dates in native currency", async () => {
+  it("reopens initial and full hypothetical funding under their respective headings", async () => {
     const pair = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Delayed receipts", assetReceiptDelayDays: 10 },
-      currency: "USD", baseClosing: "-140.002", alternativeClosing: "-45.002", isComplete: true, issues: [],
+      currency: "USD", baseClosing: "-140.00", alternativeClosing: "-45.00", isComplete: true, issues: [],
       baseFirstShortfall: "2027-01-01", alternativeFirstShortfall: "2027-01-01",
       baseInitialFunding: "140.01", alternativeInitialFunding: "40.01",
       baseRequiredFunding: "140.01", alternativeRequiredFunding: "45.01",
@@ -172,14 +172,22 @@ describe("Retained stress comparisons", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load retained evaluations" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     const table = within(await screen.findByRole("table", { name: "Extend funding stresses" }));
-    const row = within(table.getByText("Delayed receipts").closest("tr")!);
-    expect(row.getByText("USD")).toBeTruthy();
-    expect(row.getAllByText("Base 2027-01-01")).toHaveLength(2);
-    expect(row.getAllByText("Base 140.01")).toHaveLength(2);
-    expect(row.getByText("Alternative 2027-01-01")).toBeTruthy();
-    expect(row.getByText("Alternative 40.01")).toBeTruthy();
-    expect(row.getByText("Alternative 45.01")).toBeTruthy();
-    expect(row.getByText("Alternative 2028-01-01")).toBeTruthy();
+    const row = table.getByText("Delayed receipts").closest("tr")!;
+    const cell = (name: string) => {
+      const header = table.getByRole("columnheader", { name }) as HTMLTableCellElement;
+      return within(row.cells[header.cellIndex]);
+    };
+    expect(cell("Currency").getByText("USD")).toBeTruthy();
+    for (const [heading, baseValue, alternativeValue] of [
+      ["First shortfall", "2027-01-01", "2027-01-01"],
+      ["Initial top-up", "140.01", "40.01"],
+      ["Full requirement", "140.01", "45.01"],
+      ["Full amount by", "2027-01-01", "2028-01-01"]
+    ]) {
+      const values = cell(heading);
+      expect(values.getByText(`Base ${baseValue}`)).toBeTruthy();
+      expect(values.getByText(`Alternative ${alternativeValue}`)).toBeTruthy();
+    }
     expect(evaluate).not.toHaveBeenCalled();
   });
 
