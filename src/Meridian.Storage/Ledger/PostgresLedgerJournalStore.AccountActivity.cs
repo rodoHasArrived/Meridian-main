@@ -49,7 +49,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAccountActivityR
                 reader.IsDBNull(3) ? null : reader.GetGuid(3));
             if (retained == account)
                 total = new(total.LineCount + reader.GetInt64(4), total.UnprovenCurrencyLineCount + reader.GetInt64(5),
-                    total.Balance + reader.GetDecimal(6));
+                    total.Balance + reader.ReadLedgerDecimal(6));
         }
         return total;
     }

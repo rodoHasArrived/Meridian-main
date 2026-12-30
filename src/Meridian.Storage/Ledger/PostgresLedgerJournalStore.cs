@@ -1284,8 +1284,8 @@ public sealed partial class PostgresLedgerJournalStore :
                 journalEntryId,
                 ReadUtcDateTimeOffset(reader, 27),
                 account,
-                reader.GetDecimal(24),
-                reader.GetDecimal(25),
+                reader.ReadLedgerDecimal(24),
+                reader.ReadLedgerDecimal(25),
                 reader.GetString(26),
                 reader.IsDBNull(28) ? null : DeserializeLineDimensions(reader.GetString(28)),
                 ReadLegCurrency(reader, 29, 30, 31, 32, 33))
@@ -1379,7 +1379,7 @@ public sealed partial class PostgresLedgerJournalStore :
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            residuals.Add((reader.GetString(0), reader.GetDecimal(1)));
+            residuals.Add((reader.GetString(0), reader.ReadLedgerDecimal(1)));
         }
 
         if (residuals.Count == 0)
