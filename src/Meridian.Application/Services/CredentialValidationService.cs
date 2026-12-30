@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Text.Json;
 using Meridian.Core.Config;
 using Meridian.Core.Diagnostics;
@@ -251,14 +250,9 @@ public sealed class CredentialValidationService : IAsyncDisposable
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, PolygonTickerProbe.Endpoint);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(_httpClient.Timeout);
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            var valid = await PolygonTickerProbe.IsAnswerAsync(response, timeout.Token);
+            var (valid, status) = await PolygonTickerProbe.CheckAsync(_httpClient, key, ct);
             var message = valid ? "Ticker reference request succeeded. Streaming access remains unverified."
-                : response.IsSuccessStatusCode ? "Invalid ticker reference response" : $"HTTP {(int)response.StatusCode}";
+                : (int)status is >= 200 and < 300 ? "Invalid ticker reference response" : $"HTTP {(int)status}";
             return new(provider, valid, message, null, sw.Elapsed);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

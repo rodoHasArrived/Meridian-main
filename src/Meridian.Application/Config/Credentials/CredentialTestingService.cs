@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Meridian.Core.Logging;
 using Meridian.Core.Config;
+using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Infrastructure.Http;
 using Meridian.Storage.Archival;
 using Serilog;
@@ -294,22 +295,27 @@ public sealed class CredentialTestingService : IAsyncDisposable
     private async Task<(CredentialAuthStatus status, string message, DateTimeOffset? expiresAt)>
         TestPolygonCredentialsAsync(string apiKey, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.polygon.io/v3/reference/tickers?limit=1");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-
-        using var response = await _httpClient.SendAsync(request, ct);
-
-        if (response.IsSuccessStatusCode)
+        try
         {
-            return (CredentialAuthStatus.Valid, "Polygon credentials are valid", null);
+            var (valid, status) = await PolygonTickerProbe.CheckAsync(_httpClient, apiKey, ct).ConfigureAwait(false);
+            if (valid)
+                return (CredentialAuthStatus.Valid, "Polygon answered the ticker reference request. Streaming access remains unverified.", null);
+
+            return status switch
+            {
+                System.Net.HttpStatusCode.Unauthorized => (CredentialAuthStatus.Invalid, "Invalid API key", null),
+                System.Net.HttpStatusCode.Forbidden => (CredentialAuthStatus.Invalid, "Polygon refused the ticker reference request.", null),
+                _ => (CredentialAuthStatus.TestFailed, $"Invalid ticker reference response (HTTP {(int)status})", null)
+            };
         }
-
-        return response.StatusCode switch
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            System.Net.HttpStatusCode.Unauthorized => (CredentialAuthStatus.Invalid, "Invalid API key", null),
-            System.Net.HttpStatusCode.Forbidden => (CredentialAuthStatus.Invalid, "Access forbidden - check subscription tier", null),
-            _ => (CredentialAuthStatus.TestFailed, $"Unexpected response: {response.StatusCode}", null)
-        };
+            return (CredentialAuthStatus.TestFailed, "Request timed out", null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (CredentialAuthStatus.TestFailed, "Network error during the Polygon reference request.", null);
+        }
     }
 
     private async Task<(CredentialAuthStatus status, string message, DateTimeOffset? expiresAt)>

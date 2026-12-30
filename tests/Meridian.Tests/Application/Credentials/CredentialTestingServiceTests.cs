@@ -313,7 +313,7 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
         // Arrange
         var response = new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent("{\"results\": []}")
+            Content = new StringContent("""{"status":"OK","results":{"ticker":"AAPL"}}""")
         };
         _respond = r => r.RequestUri!.Host.Contains("polygon") ? response : null!;
 
@@ -323,6 +323,55 @@ public class CredentialTestingServiceWithMockedHttpTests : IAsyncLifetime
         // Assert
         result.Status.Should().Be(CredentialAuthStatus.Valid);
     }
+
+    [Theory]
+    [InlineData("""{"results": []}""")]
+    [InlineData("""{"status":"OK","results":[]}""")]
+    [InlineData("""{"status":"OK","results":{"ticker":"MSFT"}}""")]
+    [InlineData("""{"status":"ERROR","results":{"ticker":"AAPL"}}""")]
+    [InlineData("""{"status":"OK","error":"synthetic-detail","results":{"ticker":"AAPL"}}""")]
+    [InlineData("""{"status":"ERROR","status":"OK","results":{"ticker":"AAPL"}}""")]
+    [InlineData("not JSON")]
+    public async Task PolygonNeedsAConfirmedTickerRead(string body)
+    {
+        _respond = _ => new(HttpStatusCode.OK) { Content = new StringContent(body) };
+        var result = await _service!.TestCredentialAsync("Polygon", "fixture");
+        result.Status.Should().Be(CredentialAuthStatus.TestFailed);
+        result.Message.Should().NotContain("synthetic-detail");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, CredentialAuthStatus.Valid)]
+    [InlineData(HttpStatusCode.Accepted, CredentialAuthStatus.TestFailed)]
+    [InlineData(HttpStatusCode.PartialContent, CredentialAuthStatus.TestFailed)]
+    [InlineData(HttpStatusCode.Unauthorized, CredentialAuthStatus.Invalid)]
+    [InlineData(HttpStatusCode.Forbidden, CredentialAuthStatus.Invalid)]
+    [InlineData(HttpStatusCode.TooManyRequests, CredentialAuthStatus.TestFailed)]
+    public async Task PolygonConfirmsOnlyACompleteReferenceRead(HttpStatusCode status, CredentialAuthStatus expected)
+    {
+        _respond = request =>
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            request.RequestUri!.AbsoluteUri.Should().Be("https://api.polygon.io/v3/reference/tickers/AAPL");
+            request.Headers.Authorization!.ToString().Should().Be("Bearer fixture");
+            return new(status) { Content = new StringContent("""{"status":"OK","results":{"ticker":"AAPL"}}""") };
+        };
+        var result = await _service!.TestCredentialAsync("Polygon", "fixture");
+        result.Status.Should().Be(expected);
+        result.Message.Should().NotContain("fixture");
+        if (expected == CredentialAuthStatus.Valid)
+            result.Message.Should().ContainEquivalentOf("reference");
+    }
+
+    [Fact]
+    public async Task PolygonFailureOmitsPrivateHttpText()
+    {
+        _respond = _ => throw new HttpRequestException("synthetic-detail");
+        var result = await _service!.TestCredentialAsync("Polygon", "fixture");
+        result.Status.Should().Be(CredentialAuthStatus.TestFailed);
+        result.Message.Should().NotContain("synthetic-detail");
+    }
+
 
     [Fact]
     public async Task TestTiingoCredentials_ValidCredentials_ReturnsValid()

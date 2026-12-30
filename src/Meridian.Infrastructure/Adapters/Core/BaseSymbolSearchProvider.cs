@@ -161,6 +161,9 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         Http.DefaultRequestHeaders.Add("User-Agent", "Meridian/1.0");
     }
 
+    /// <summary>Apply provider-specific authorization to one request without modifying a shared client.</summary>
+    protected virtual HttpRequestMessage CreateLookupRequest(string url) => new(HttpMethod.Get, url);
+
     /// <summary>
     /// Check if the provider has valid credentials configured.
     /// </summary>
@@ -262,7 +265,7 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         try
         {
             var url = BuildSearchUrl(query, assetType, exchange);
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = CreateLookupRequest(url);
             if (OwnsHttpRetries)
                 request.Options.Set(SharedResiliencePolicies.ProviderOwnsRetries, true);
             using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
@@ -280,10 +283,13 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
                 return ([], false);
             }
 
-            if (failOnProviderError && (response.StatusCode is HttpStatusCode.PartialContent or HttpStatusCode.Accepted
-                || response.Content.Headers.ContentRange is not null))
+            if (IsPartial(response))
+            {
+                if (!failOnProviderError)
+                    return ([], false);
                 throw new ProviderSearchException(ProviderSearchFailure.IncompleteResponse,
                     "Provider search returned a partial response.");
+            }
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (CreateQuotaLimitException(json, query) is { } quotaLimit)
@@ -340,13 +346,13 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         try
         {
             var url = BuildDetailsUrl(symbolValue);
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = CreateLookupRequest(url);
             if (OwnsHttpRetries)
                 request.Options.Set(SharedResiliencePolicies.ProviderOwnsRetries, true);
             using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
             ApplyResponseCooldown(response);
 
-            if (!response.IsSuccessStatusCode)
+            if (!response.IsSuccessStatusCode || IsPartial(response))
             {
                 if (CreateRateLimitException(response, symbolValue) is { } rateLimit)
                     throw rateLimit;
@@ -377,6 +383,10 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         }
     }
 
+
+    private static bool IsPartial(HttpResponseMessage response)
+        => response.StatusCode is HttpStatusCode.PartialContent or HttpStatusCode.Accepted ||
+            response.Content.Headers.Contains("Content-Range");
 
     /// <summary>
     /// Build the URL for a search request.

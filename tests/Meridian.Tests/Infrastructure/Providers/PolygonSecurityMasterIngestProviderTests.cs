@@ -15,6 +15,30 @@ namespace Meridian.Tests.Infrastructure.Providers;
 [Collection("Sequential")]
 public sealed class PolygonSecurityMasterIngestProviderTests
 {
+    [Theory]
+    [InlineData(HttpStatusCode.Accepted, """{"status":"OK","results":[]}""")]
+    [InlineData(HttpStatusCode.PartialContent, """{"status":"OK","results":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","error":"restricted","results":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","errors":["restricted"],"results":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"ERROR","status":"OK","results":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","count":1,"results":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","count":0,"results":[{"ticker":"XYZ"}]}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","count":null,"results":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","results":[{"ticker":"ABC","ticker":"XYZ"}]}""")]
+    public async Task InvalidFinalPageCannotCertifyAnEarlierPage(HttpStatusCode status, string lastPage)
+    {
+        using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", "synthetic-key");
+        using var handler = new StubHandler((_, index) => index == 1
+            ? Json("""{"status":"OK","results":[{"ticker":"ABC"}],"next_url":"https://api.polygon.io/v3/reference/tickers?cursor=next"}""")
+            : new HttpResponseMessage(status) { Content = new StringContent(lastPage) });
+        using var client = new HttpClient(handler);
+        using var limiter = new RateLimiter(1000, TimeSpan.FromHours(1));
+        using var provider = new PolygonSecurityMasterIngestProvider(NullLogger<PolygonSecurityMasterIngestProvider>.Instance, client, limiter);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => provider.FetchAllAsync());
+        failure.Message.Should().NotContain("synthetic-key").And.NotContain("restricted");
+    }
+
     [Fact]
     public async Task MixedBatch_ComparesAdmissionBeforeWrites_AndRetainsStagedEvidence()
     {

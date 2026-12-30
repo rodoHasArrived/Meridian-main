@@ -921,7 +921,7 @@ public sealed class ProviderConnectionEndpointsTests
             .UpsertForTenantAsync(new Meridian.Contracts.Api.CreateProviderConnectionRequest(id, provider, id, ExternalAccountId: account), tenant, environment);
 
     [Theory]
-    [InlineData("polygon", "api.polygon.io", "Authorization", "{\"status\":\"OK\"}")]
+    [InlineData("polygon", "api.polygon.io", "Authorization", """{"status":"OK","results":{"ticker":"AAPL"}}""")]
     [InlineData("tiingo", "api.tiingo.com", "Authorization", "{\"message\":\"You successfully sent a request\"}")]
     [InlineData("finnhub", "finnhub.io", "X-Finnhub-Token", "{\"c\":100}")]
     public async Task DraftVerification_UsesReadOnlyVendorProbeAndLeavesTheVaultUntouched(
@@ -1022,10 +1022,12 @@ public sealed class ProviderConnectionEndpointsTests
 
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, false, HttpStatusCode.UnprocessableEntity)]
+    [InlineData(HttpStatusCode.OK, false, HttpStatusCode.UnprocessableEntity, """{"trade":{"t":"2026-11-20T15:00:00Z"}}""")]
+    [InlineData(HttpStatusCode.PartialContent, false, HttpStatusCode.UnprocessableEntity)]
     [InlineData(HttpStatusCode.OK, true, HttpStatusCode.Conflict)]
     [InlineData(HttpStatusCode.OK, false, HttpStatusCode.OK)]
     public async Task AlpacaFeed_SaveRequiresPositiveSipEvidenceForTheSelectedCredentialGeneration(
-        HttpStatusCode probeStatus, bool rotateDuringProbe, HttpStatusCode expectedStatus)
+        HttpStatusCode probeStatus, bool rotateDuringProbe, HttpStatusCode expectedStatus, string? overrideBody = null)
     {
         const string account = "example-sip-account";
         var scope = new ProviderCredentialScope("provider-tenant", "owned-alpaca", account, "paper");
@@ -1042,9 +1044,9 @@ public sealed class ProviderConnectionEndpointsTests
                         new Dictionary<string, string?> { ["KeyId"] = "fixture-rotated", ["SecretKey"] = "fixture-rotated-secret" }, "paper"), scope, ct);
                 return new HttpResponseMessage(probeStatus)
                 {
-                    Content = new StringContent(probeStatus == HttpStatusCode.OK
-                        ? "{\"trade\":{\"t\":\"2026-11-20T15:00:00Z\"}}"
-                        : "{\"message\":\"fixture-secret\"}")
+                    Content = new StringContent(overrideBody ?? (probeStatus is HttpStatusCode.OK or HttpStatusCode.PartialContent
+                        ? """{"symbol":"AAPL","trade":{"t":"2026-11-20T15:00:00Z","i":1,"x":"P","p":25,"s":100,"c":["@"],"z":"C"}}"""
+                        : "{\"message\":\"fixture-secret\"}"))
                 };
             }))), UserPermission.ManageCredentials | UserPermission.ModifyConfig, includeConfigEndpoints: true);
         await RetainConnectionAsync(app, scope.ConnectionId, scope.TenantId, "alpaca", account, "paper");

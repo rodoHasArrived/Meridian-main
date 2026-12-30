@@ -1145,6 +1145,17 @@ export TIINGO__TOKEN=your-token
 - Polygon setup and historical availability check the [ticker overview](https://massive.com/docs/rest/stocks/tickers/ticker-overview)
   response for AAPL. Alpaca historical availability checks its AAPL bar response. A successful reference
   lookup or availability check cannot clear a refusal for a historical request.
+- Before saving SIP through the connection settings, Meridian checks the selected account and its
+  [single-symbol latest trade](https://docs.alpaca.markets/us/reference/stocklatesttradesingle-1)
+  response for AAPL. The trade can be old when the market is closed or quiet. A timestamp alone,
+  a different symbol or an incomplete response leaves access unverified. This checks one REST read.
+  Check WebSocket authentication, channel acknowledgments and delivery separately.
+- For Polygon symbol details, `RetrievedAt` records when Meridian read the response. `LastUpdated`
+  stays empty when the source supplies no update time. A current response can contain stale
+  fundamentals. Verify the effective share count independently before using market capitalization
+  across a split. See [Massive's ticker-data notice](https://massive-status.com/incidents/w65t0jlgttdr).
+  `SharesOutstanding` holds the share-class count. `WeightedSharesOutstanding` is reported separately.
+  The issuer's `Cik` cannot supply a CUSIP. Share-class and composite FIGIs have separate fields.
 - `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
   report, the institution view and connection templates agree.
 - `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside

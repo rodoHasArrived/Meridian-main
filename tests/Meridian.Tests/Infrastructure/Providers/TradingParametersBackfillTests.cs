@@ -136,6 +136,8 @@ public sealed class TradingParametersBackfillTests
     [InlineData("stocks", "crypto", Outcome.Conflict)]
     [InlineData("true", "false", Outcome.Conflict)]
     [InlineData("OK", "ERROR", Outcome.InvalidData)]
+    [InlineData("\"OK\"", "\"OK\",\"error\":\"restricted\"", Outcome.InvalidData)]
+    [InlineData("\"OK\"", "\"OK\",\"errors\":[\"denied\"]", Outcome.InvalidData)]
     public async Task IneligibleEvidence_DoesNotAmend(string from, string to, Outcome expected)
     {
         using var service = Service(Overview.Replace(from, to, StringComparison.Ordinal));
@@ -152,6 +154,16 @@ public sealed class TradingParametersBackfillTests
     {
         using var service = Service(body);
         (await Run(service)).Outcome.Should().Be(Outcome.InvalidData);
+        NoWrites();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.PartialContent)]
+    [InlineData(HttpStatusCode.Accepted)]
+    public async Task AnIncompleteLookupCannotSetTheRoundLot(HttpStatusCode status)
+    {
+        using var service = Service(status: status);
+        (await Run(service)).Outcome.Should().Be(Outcome.Unavailable);
         NoWrites();
     }
 
