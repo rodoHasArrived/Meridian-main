@@ -209,6 +209,62 @@ must be set explicitly in the recovery shell even when the host gets its databas
 unit is one database: a deployment that splits domains across several `MERIDIAN_*_CONNECTION_STRING`
 databases needs one backup per database, and this script does not coordinate them.
 
+### Verify function privileges before reconnecting services
+
+Keep application logins and background jobs out of the target. The recovery command omits
+ownership and privileges. A verified data fingerprint can therefore coexist with PostgreSQL's
+default `PUBLIC EXECUTE` on functions whose migrations revoked it. Schema usage, the function's
+security mode and table permissions still matter. This finding alone does not establish access
+to tenant data.
+
+Have the backup administrator verify coverage of tables with forced row security. A table owner
+can be refused a full dump. Never disable row security to make a backup succeed. On the isolated
+target, compare owners, default privileges, role memberships and explicit grants with the
+independently retained access inventory. Restore only trusted owners and verify function bodies
+before allowing any schema usage by application roles.
+
+Run the [function check](../../database/operations/restore_routine_privileges.sql) in a fresh
+`psql -X` session for **each installed module below**, using its actual PostgreSQL schema. The
+example service name denotes the isolated recovery target. Confirm the destination and signed-in
+role before running it. Stop on any nonzero exit code.
+
+| Module | Installed migrations | Functions expected to deny PUBLIC execution |
+| --- | --- | --- |
+| `identity-access` | 002 onward | `require_assignment_service()`, `activate_assignment_service_isolation()` |
+| `reporting` | 017 onward | `activate_reporting_login_isolation()` |
+| `fund-accounts-023` | 023 only | `backfill_balance_snapshot_amounts(uuid, integer)` |
+| `fund-accounts` | 024 onward | `activate_exact_balance_writes()`, `backfill_balance_snapshot_amounts(uuid, integer)` |
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$check = 'database/operations/restore_routine_privileges.sql'
+psql -X -d 'service=isolated_restore' -v module=identity-access -v schema=identity_access -f $check
+if ($LASTEXITCODE -ne 0) { throw 'identity-access privilege check failed' }
+psql -X -d 'service=isolated_restore' -v module=reporting -v schema=reporting -f $check
+if ($LASTEXITCODE -ne 0) { throw 'reporting privilege check failed' }
+psql -X -d 'service=isolated_restore' -v module=fund-accounts -v schema=fund_accounts -f $check
+if ($LASTEXITCODE -ne 0) { throw 'fund-accounts privilege check failed' }
+```
+
+For a restore paused after Fund Accounts 023, replace `module=fund-accounts` in the last command
+with `module=fund-accounts-023` for both checking and repair. Verify that version against the
+retained migration history. Never select it to work around a failed 024 check.
+
+The default is read-only. For a confirmed missing revocation, repeat that module's command as
+its function owner with `-v repair=1` before `-f`. This revokes only the listed PUBLIC rights.
+Run the read-only check again. The transaction updates privilege metadata and can wait on DDL.
+The lock timeout is capped at two seconds per acquisition. A failure rolls back that module.
+Keep the target isolated and investigate missing, unexpected or overloaded functions against
+the installed release. For an earlier or customized release, check its own revocations.
+If a committed change was inappropriate, reconcile with the trusted access inventory before
+restoring specific grants. Keep existing backups and the original database intact.
+
+The check does not recreate named grants, owner defaults, login mappings or activation state.
+A deployment that revoked additional rights needs its own review. Confirm login names and role
+OIDs against the target cluster. Rehearse both allowed and denied reads, privileged reporting and
+replay separately. Use `bash database/tests/restore_routine_privileges.sh` to exercise these five
+revocations on a disposable PostgreSQL instance.
+
 After restore, start the host against the recovery database/root and verify `/startupz`, audit-chain
 integrity, ledger totals, open reconciliation cases, report-pack hashes, strategy/promotion lineage,
 and the operator inbox before approving traffic.
