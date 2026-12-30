@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 327,
-    "warning": 327
+    "total": 326,
+    "warning": 326
   },
   "failed": false,
   "findings": [
@@ -3353,18 +3353,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Storage/EntityMaster/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "entity-master",
-        "schema": "entity_master"
-      },
-      "message": "Migration set entity-master uses legacy reapply-on-drift behavior.",
-      "object": "entity-master",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "directory": "src/Meridian.Storage/FundAccounts/Migrations",
         "drift_policy": "reapply",
         "migration_set": "fund-accounts",
@@ -3598,5 +3586,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "e12a47e77c08590b78d944d379f276c9c1dc890e0a8041a4d21f09261c3213d3"
+  "fingerprint": "cd35c75a47d12f414d1c762d82fc7bab09fc41d002e721aae2fe96b529c8f185"
 }

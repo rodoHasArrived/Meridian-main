@@ -48,13 +48,23 @@ public sealed partial class PostgresLedgerJournalStore
         command.CommandText = $"""
             select checkpoint_id,close_event_id,ledger_book_id,period_id,period_version,tenant_id,
                    schema_version,as_of_utc,source_sequence,future_audit_sequence,journal_count,line_count,content_hash,created_at_utc
-            from {Qualified("ledger_balance_checkpoints")}
+            from {Qualified("ledger_balance_checkpoints")} bc
             where checkpoint_id=@checkpoint and ledger_book_id=@book and as_of_utc<=@asof
             """;
         command.Parameters.AddWithValue("checkpoint", expectedId);
         command.Parameters.AddWithValue("book", bookId);
         command.Parameters.AddWithValue("asof", asOfUtc.ToUniversalTime());
-        ApplyTenantReadFilter(command, "tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "bc", ResolveCallerTenant());
+        if (_tenantScope.IsFailClosed)
+        {
+            // The audited claim already exists. Reject a moved or unscoped
+            // period as a missing valid checkpoint, never as legacy history.
+            command.CommandText += $"""
+                 and exists (select 1 from {Qualified("accounting_periods")} cp
+                    where cp.period_id = bc.period_id and cp.ledger_book_id = bc.ledger_book_id
+                      and lower(trim(cp.tenant_id)) = lower(trim(@caller_tenant)))
+                """;
+        }
         command.CommandText += " order by as_of_utc desc,source_sequence desc,checkpoint_id desc limit 1;";
         LedgerBalanceCheckpointContent? content;
         string hash;

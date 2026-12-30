@@ -73,6 +73,63 @@ public sealed class ContractualLoanTests
     }
 
     [Fact]
+    public void RepeatedDayCounts_UseTheCurrentBalanceAfterInterestOnly()
+    {
+        var terms = Terms with
+        {
+            MaturityDate = Start.AddMonths(12),
+            AmortizationType = AmortizationType.StraightLine,
+            InterestOnlyMonths = 3,
+            DayCountBasis = DayCountBasis.Thirty360,
+            BaseCurrency = CurrencyCode.JPY
+        };
+
+        var payments = ContractualLoan.Project(terms, Drawn(90_000m), Start);
+
+        payments.Should().HaveCount(12);
+        for (int i = 0; i < payments.Length; i++)
+        {
+            var expectedBasis = 90_000m - 10_000m * Math.Max(0, i - 3);
+            payments[i].Basis.Should().Be(expectedBasis);
+            payments[i].Interest.Should().Be(decimal.Round(expectedBasis / 120m, 0, MidpointRounding.AwayFromZero));
+            payments[i].YearFraction.Should().Be(30m / 360m);
+        }
+
+        var resumed = ContractualLoan.Project(terms, Drawn(70_000m), Start.AddMonths(5));
+        resumed.Should().Equal(payments.Skip(5));
+    }
+
+    [Fact]
+    public void SameCalendarLength_AcrossLeapBoundary_UsesWeightedDays()
+    {
+        var terms = Terms with
+        {
+            OriginationDate = new DateOnly(2023, 10, 1),
+            MaturityDate = new DateOnly(2024, 2, 1),
+            DayCountBasis = DayCountBasis.ActualActualISDA
+        };
+        var payments = ContractualLoan.Project(terms, Drawn(1_000_000m), terms.OriginationDate);
+
+        payments.Select(p => p.YearFraction).Should().Equal(31m / 365, 30m / 365, 31m / 365, 31m / 366);
+        payments.Select(p => p.Interest).Should().Equal(8493.15m, 8219.18m, 8493.15m, 8469.95m);
+    }
+
+    [Fact]
+    public void PartialThirty360Coupon_UsesTheOriginalAnchorAndDoesNotAlterLaterCoupons()
+    {
+        var terms = Terms with
+        {
+            OriginationDate = new DateOnly(2025, 12, 31),
+            MaturityDate = new DateOnly(2026, 4, 12),
+            DayCountBasis = DayCountBasis.Thirty360
+        };
+        var payments = ContractualLoan.Project(terms, Drawn(36_000m), new DateOnly(2026, 1, 15));
+
+        // The first coupon has 30 contractual days less 15 elapsed, despite 16 calendar days left.
+        payments.Select(p => p.Interest).Should().Equal(150m, 280m, 330m, 120m);
+    }
+
+    [Fact]
     public void HalfCentTies_RoundOnceAfterMultiplyingByDayCount()
     {
         var state = Drawn(18.25m);

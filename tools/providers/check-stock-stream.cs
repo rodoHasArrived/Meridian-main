@@ -85,7 +85,7 @@ try
     if (!Covers(proof))
         throw new InvalidOperationException();
     stage = "delivery";
-    await Task.WhenAny(evidence.Complete.Task, Task.Delay(TimeSpan.FromSeconds(bars ? 75 : 15), deadline.Token));
+    var delivered = await evidence.ObserveAsync(TimeSpan.FromSeconds(bars ? 75 : 15), deadline.Token);
     stage = "recheck";
     proof = await readiness.WaitForSubscriptionsAsync(required, deadline.Token);
     var snapshot = client.GetConnectionDiagnosticsSnapshot();
@@ -101,17 +101,20 @@ try
         snapshot.IsConnected,
         proof.Authenticated,
         acknowledged,
+        delivered,
         rejection = stream.LastControlRejection.ToString(),
         expected,
         delay,
         receipt,
         snapshot.ParseFailures,
+        snapshot.DataQualityRejections,
         snapshot.OversizedMessages
     }));
-    if (!acknowledged || snapshot.ParseFailures != 0 || snapshot.OversizedMessages != 0 || receipt.Mismatches != 0)
+    if (!acknowledged || snapshot.ParseFailures != 0 || snapshot.DataQualityRejections != 0 ||
+        snapshot.OversizedMessages != 0 || receipt.Mismatches != 0)
         return 1;
     // Quiet intervals and old snapshots are inconclusive for current delivery.
-    return expected.SetEquals(receipt.ObservedWithinWindow) ? 0 : 3;
+    return delivered && expected.SetEquals(receipt.ObservedWithinWindow) ? 0 : 3;
 }
 catch (Exception error)
 {
@@ -137,7 +140,18 @@ sealed class Evidence(string source, string feed, HashSet<string> expected,
     private readonly Dictionary<string, DateTimeOffset> _latest = [];
     private readonly HashSet<string> _observed = [];
     private int _mismatches;
-    public TaskCompletionSource Complete { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<Task> _delivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<bool> ObserveAsync(TimeSpan window, CancellationToken ct)
+    {
+        // The first usable observation can precede a rejected row in the same message.
+        // Finish that message before sampling the connection and its rejection counts.
+        if (await Task.WhenAny(_delivery.Task, Task.Delay(window, ct)) != _delivery.Task)
+            return false;
+        var dispatched = await _delivery.Task;
+        await dispatched.WaitAsync(ct);
+        return true;
+    }
 
     public bool TryPublish(in MarketEvent evt)
     {
@@ -165,8 +179,8 @@ sealed class Evidence(string source, string feed, HashSet<string> expected,
                 if (timestamp >= started - delay && timestamp <= DateTimeOffset.UtcNow - delay)
                     _observed.Add(channel);
             }
-            if (expected.SetEquals(_observed))
-                Complete.TrySetResult();
+            if (!_delivery.Task.IsCompleted && expected.SetEquals(_observed))
+                _delivery.TrySetResult(ReceiveTimeScope.CurrentMessageCompletion);
         }
         return true;
     }

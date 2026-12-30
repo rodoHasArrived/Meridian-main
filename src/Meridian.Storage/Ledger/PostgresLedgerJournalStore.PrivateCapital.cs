@@ -126,9 +126,9 @@ public sealed partial class PostgresLedgerJournalStore
             totals.Parameters.AddWithValue("date", authority.EffectiveDate);
             await using var reader = await totals.ExecuteReaderAsync(ct).ConfigureAwait(false);
             await reader.ReadAsync(ct).ConfigureAwait(false);
-            called = reader.GetDecimal(0);
-            issued = reader.GetDecimal(1);
-            funded = reader.GetDecimal(2);
+            called = reader.ReadLedgerDecimal(0);
+            issued = reader.ReadLedgerDecimal(1);
+            funded = reader.ReadLedgerDecimal(2);
         }
         if (authority.Kind == "Issuance")
         {
@@ -217,7 +217,7 @@ public sealed partial class PostgresLedgerJournalStore
         var result = new List<(DateOnly EffectiveDate, decimal Amount)>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            result.Add((reader.GetFieldValue<DateOnly>(0), reader.GetDecimal(1)));
+            result.Add((reader.GetFieldValue<DateOnly>(0), reader.ReadLedgerDecimal(1)));
         return result;
     }
 
@@ -342,7 +342,7 @@ public sealed partial class PostgresLedgerJournalStore
     private static BankTransactionDto ReadCapitalBankTransaction(NpgsqlDataReader reader)
         => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2),
             reader.GetFieldValue<DateOnly>(3), reader.GetFieldValue<DateOnly>(4), reader.GetFieldValue<DateOnly>(5),
-            reader.GetDecimal(6), reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetString(8),
+            reader.ReadLedgerDecimal(6), reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetString(8),
             reader.GetFieldValue<DateTimeOffset>(9), reader.GetBoolean(10), reader.IsDBNull(11) ? null : reader.GetString(11),
             reader.IsDBNull(12) ? null : reader.GetGuid(12), reader.IsDBNull(13) ? null : reader.GetString(13),
             reader.IsDBNull(14) ? null : reader.GetString(14));

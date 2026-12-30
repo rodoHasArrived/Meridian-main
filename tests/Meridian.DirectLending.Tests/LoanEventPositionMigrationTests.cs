@@ -9,6 +9,7 @@ namespace Meridian.DirectLending.Tests;
 /// Databases that held loan events before migration 005 numbered new events from 1 again, so every
 /// new event collided with a stored one. Migration 014 moves the sequence past the stored events.
 /// </summary>
+[Trait("Category", "Integration")]
 public sealed class LoanEventPositionMigrationTests
 {
     private const string Receipts = "direct_lending_schema_migrations";

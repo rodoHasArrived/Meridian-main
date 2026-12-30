@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Policies;
 
 namespace Meridian.Storage.Lifecycle;
@@ -202,6 +203,10 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
             .Order(StringComparer.Ordinal)
             .ToArray();
 
+        var sealedAt = _time.GetUtcNow();
+        var daily = entries.Where(static entry => entry.EventType is null || entry.EventType.Equals("HistoricalBar", StringComparison.OrdinalIgnoreCase));
+        var downloads = await new SeriesDownloads(_root, sealedAt).SnapshotAsync(
+            daily.Select(static entry => entry.Symbol), request.From, request.To, ct).ConfigureAwait(false);
         var unsigned = new ResearchWorkingSetManifest(
             SchemaVersion,
             WorkingSetId: $"ws-{Guid.NewGuid():N}",
@@ -212,7 +217,7 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
             To: request.To,
             EventTypes: eventTypes,
             Layout: layout,
-            DatasetIdentity: ComputeDatasetIdentity(layout, entries),
+            DatasetIdentity: ComputeDatasetIdentity(layout, entries, downloads),
             TotalBytes: entries.Sum(static entry => entry.SizeBytes),
             Entries: entries,
             Coverage: coverage,
@@ -222,11 +227,12 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
             UsageRights: ResearchWorkingSetUsageRights.NotEstablished,
             UsageRightsExplanation: UsageRightsText,
             SealedBy: actor.Trim(),
-            SealedAtUtc: _time.GetUtcNow(),
+            SealedAtUtc: sealedAt,
             RetiredBy: null,
             RetiredAtUtc: null,
             RetireReason: null,
-            ContentHash: string.Empty);
+            ContentHash: string.Empty)
+        { DailyDownloads = downloads };
         var manifest = unsigned with { ContentHash = ComputeContentHash(unsigned) };
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -661,7 +667,8 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
         return new ResearchWorkingSetSymbolCoverage(symbol, expected, covered, missing, truncated, types);
     }
 
-    internal static string ComputeDatasetIdentity(ResearchWorkingSetLayout layout, IEnumerable<ResearchWorkingSetEntry> entries)
+    internal static string ComputeDatasetIdentity(ResearchWorkingSetLayout layout, IEnumerable<ResearchWorkingSetEntry> entries,
+        IReadOnlyList<SeriesDownloadPart>? downloads = null)
     {
         var builder = new StringBuilder("meridian-research-working-set/v1\n");
         builder.Append(layout.NamingConvention).Append('|').Append(layout.DatePartition).Append('\n');
@@ -672,6 +679,13 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
                 .Append(entry.Sha256).Append('\n');
         }
 
+        if (downloads is not null)
+            builder.Append("daily-downloads:v1\n");
+        foreach (var part in downloads ?? [])
+        {
+            var json = JsonSerializer.Serialize(part, BackfillStatusStoreJsonContext.Default.SeriesDownloadPart);
+            builder.Append("download:v1|").Append(Sha256Digest.ComputeUtf8(json)).Append('\n');
+        }
         return Sha256Digest.ComputeUtf8(builder.ToString());
     }
 
@@ -720,7 +734,7 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
         if (!Sha256Digest.FixedEquals(manifest.ContentHash, ComputeContentHash(manifest)))
             throw new InvalidDataException("The working-set manifest failed its content hash.");
-        if (!Sha256Digest.FixedEquals(manifest.DatasetIdentity, ComputeDatasetIdentity(manifest.Layout, manifest.Entries)))
+        if (!Sha256Digest.FixedEquals(manifest.DatasetIdentity, ComputeDatasetIdentity(manifest.Layout, manifest.Entries, manifest.DailyDownloads)))
             throw new InvalidDataException("The working-set manifest's dataset identity does not match its entries.");
 
         return manifest;
