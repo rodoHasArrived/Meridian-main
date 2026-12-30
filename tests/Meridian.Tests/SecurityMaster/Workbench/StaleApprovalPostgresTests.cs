@@ -1,10 +1,12 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
+using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
 using Meridian.Tests.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -35,7 +37,7 @@ public sealed class StaleApprovalPostgresTests(SecurityMasterDatabaseFixture fix
     private async Task VerifyAsync(LedgerPostgresTestDatabase ledger, string directory, bool strict, bool transitioned)
     {
         var id = Guid.NewGuid();
-        var workflowId = Guid.NewGuid();
+        var closeId = Guid.NewGuid();
         var start = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var effective = start.AddMonths(14);
         var until = start.AddMonths(18);
@@ -74,19 +76,35 @@ public sealed class StaleApprovalPostgresTests(SecurityMasterDatabaseFixture fix
         var scope = new SecurityMasterImpactScope("synthetic");
         var accessor = Substitute.For<ISecurityMasterImpactScopeAccessor>();
         accessor.GetRequired().Returns(scope);
+        var registry = new PostgresFundProfileTenancyRegistry(ledger.Options);
+        var fund = $"review-{id:N}";
+        var book = Guid.NewGuid();
+        var period = Guid.NewGuid();
+        await registry.BindAsync(fund, scope.TenantId, scope.CompanyId);
+        await ledger.JournalStore.SaveLedgerBookAsync(new LedgerBookRecord(book, fund, Guid.NewGuid(),
+            FundStructureNodeKindDto.Fund, "Review book", "USD", start, start));
+        await ledger.JournalStore.SavePeriodAsync(new LedgerAccountingPeriod(period, book, 2026, 3, "March",
+            new(2026, 3, 1), new(2026, 3, 31), "Open", start, null, 0), 0);
+        var close = OperationsContinuityWorkflow.Start(closeId, Guid.NewGuid(), period.ToString("D"), null, "synthetic", start, book);
+        await ledger.OperationsStore.SaveAsync(close);
         SecurityMasterImpactPreviewService Preview() => new(new PostgresSecurityMasterRevisionStore(options),
             new PostgresSecurityMasterStore(options), query, books, Substitute.For<ISecurityMasterCashFlowService>(),
             new FileSecurityMasterImpactPreviewStore(directory), Substitute.For<IFundProfileTenancyRegistry>());
 
+        OperationsContinuityWorkflowService Workflow(PostgresOperationsContinuityStore repository, PostgresSecurityMasterRevisionStore records)
+            => new(repository, repository, ledger.StatusDerivation, ledger.JournalStore, repository,
+                revisionWorkflowAuthority: new SecurityRateRepairWorkflowAuthority(records, null, accessor, ledger.JournalStore, registry),
+                tenancyRegistry: registry);
+
         SecurityMasterWorkbenchCommandService Restart()
         {
             var repository = new PostgresOperationsContinuityStore(ledger.Options, ledger.JournalStore, ledger.StatusDerivation);
-            var workflow = new OperationsContinuityWorkflowService(repository, repository, ledger.StatusDerivation);
             var history = new PostgresSecurityMasterEventStore(options);
             var records = new PostgresSecurityMasterRevisionStore(options);
+            var workflow = Workflow(repository, records);
             var store = new PostgresSecurityMasterStore(options);
             var time = new SecurityMasterValidTimeQuery(history);
-            // The fixture has no tenant books. Only the dependency lease is substituted.
+            // The synthetic review book has no affected positions.
             var impact = Substitute.For<ISecurityMasterImpactPreviewService>();
             impact.AcquireFinalizationLeaseAsync(Arg.Any<SecurityMasterRevisionRecord>(), scope, Arg.Any<CancellationToken>())
                 .Returns(_ => new EmptyLease());
@@ -105,8 +123,10 @@ public sealed class StaleApprovalPostgresTests(SecurityMasterDatabaseFixture fix
         var staged = await before.UpdateSecurityFieldAsync(new(id, 2, "assetSpecificTerms.couponOrIndex", "5.5%", effective,
             "maker", "Trustee notice"));
         var revision = staged.RevisionId;
-        await revisions.TransitionAsync(revision, SecurityMasterRevisionStateDto.Draft,
-            SecurityMasterRevisionStateDto.Submitted, "maker", workflowIdForSubmit: workflowId);
+        await before.SubmitForApprovalAsync(new(id, revision, "maker", "Review", WorkflowId: closeId,
+            ExpectedWorkflowVersion: close.Version, Reviewer: "reviewer", ReportPackId: "rp"));
+        var workflowId = revision;
+        (await revisions.GetAsync(revision))!.WorkflowId.Should().Be(workflowId);
         (await before.GetCorrectionWindowAsync(id, revision)).GovernsUntil.Should().Be(until);
         string? digest = null;
         var rationale = $"Reviewed {SecurityCorrectionWindow.Marker(until)}";
@@ -117,12 +137,12 @@ public sealed class StaleApprovalPostgresTests(SecurityMasterDatabaseFixture fix
             await revisions.BindImpactPreviewAsync(revision, id, SecurityMasterRevisionStateDto.Submitted, digest, 2, default);
             rationale += $" [security-master-impact:{digest}]";
         }
-        // Seed the gate's durable decision independently of the workbench transition.
-        var gate = OperationsContinuityWorkflow.Start(workflowId, Guid.NewGuid(), "2026-03", null, "synthetic", start);
-        gate.SubmitForApproval(new(gate.Version, "maker", "reviewer", "Review", "rp"), [], effective);
-        gate.Approve(new(gate.Version, "reviewer", "reviewer", rationale, "rp"), [], effective.AddDays(1));
-        await ledger.OperationsStore.SaveAsync(gate);
-        var retry = new ApproveSecurityMasterRevisionRequest(id, revision, workflowId, gate.Version, "retry", "retry", "Retry", "rp")
+        // Commit the gate decision without advancing the workbench revision.
+        var gate = (await ledger.OperationsStore.GetAsync(workflowId))!;
+        var approval = await Workflow(ledger.OperationsStore, revisions).ApproveWorkflowAsync(workflowId,
+            new(gate.Version, "reviewer", "reviewer", rationale, $"security-master-revision:{revision:D}"));
+        approval.Success.Should().BeTrue(approval.ErrorMessage);
+        var retry = new ApproveSecurityMasterRevisionRequest(id, revision, workflowId, approval.NewVersion!.Value, "retry", "retry", "Retry", "rp")
         { AcknowledgedGovernsUntil = until, ImpactReceiptId = digest };
         if (transitioned)
         {

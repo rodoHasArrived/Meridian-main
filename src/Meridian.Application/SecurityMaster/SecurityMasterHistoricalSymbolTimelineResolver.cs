@@ -28,9 +28,13 @@ public sealed class SecurityMasterHistoricalSymbolTimelineResolver : IHistorical
     }
 
     public async Task<string> ResolveTickerForDateAsync(string symbol, DateOnly date, CancellationToken ct = default)
-        => (await ResolveWindowAsync(symbol, date, date, ct).ConfigureAwait(false))?.Ticker ?? symbol;
+        => (await ResolveWindowCoreAsync(symbol, date, date, allowMissingHistory: true, ct).ConfigureAwait(false))?.Ticker ?? symbol;
 
-    public async Task<BackfillTickerWindow?> ResolveWindowAsync(string symbol, DateOnly date, DateOnly through, CancellationToken ct = default)
+    public Task<BackfillTickerWindow?> ResolveWindowAsync(string symbol, DateOnly date, DateOnly through, CancellationToken ct = default)
+        => ResolveWindowCoreAsync(symbol, date, through, allowMissingHistory: false, ct);
+
+    private async Task<BackfillTickerWindow?> ResolveWindowCoreAsync(
+        string symbol, DateOnly date, DateOnly through, bool allowMissingHistory, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(symbol))
         {
@@ -62,6 +66,9 @@ public sealed class SecurityMasterHistoricalSymbolTimelineResolver : IHistorical
             ?? throw new InvalidOperationException($"The security for {normalized} is unavailable.");
         var windows = projection.Identifiers.Where(i => i.Kind == SecurityIdentifierKind.Ticker
             && i.ValidFrom <= end && (i.ValidTo is null || i.ValidTo > asOf)).ToArray();
+        // A point lookup passes through an unmapped date. Acquisition still requires full coverage.
+        if (allowMissingHistory && windows.Length == 0)
+            return null;
         if (windows.Length != 1 || windows[0].ValidFrom > asOf || windows[0].ValidTo <= end
             || string.IsNullOrWhiteSpace(windows[0].Value))
             throw new InvalidOperationException($"No single unambiguous ticker window covers {normalized} during {date} to {through}.");

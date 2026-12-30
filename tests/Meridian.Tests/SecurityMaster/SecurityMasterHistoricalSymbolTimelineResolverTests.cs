@@ -69,6 +69,17 @@ public sealed class SecurityMasterHistoricalSymbolTimelineResolverTests
     }
 
     [Fact]
+    public async Task BeforeListing_PointLookupPassesThroughButAcquisitionRefuses()
+    {
+        var resolver = CreateResolver(Guid.NewGuid());
+        var day = new DateOnly(2012, 5, 17);
+
+        (await resolver.ResolveTickerForDateAsync("META", day)).Should().Be("META");
+        var acquire = () => resolver.ResolveWindowAsync("META", day, day);
+        await acquire.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ticker window*");
+    }
+
+    [Fact]
     public async Task WindowSpanningARename_RefusesRatherThanSelectingTheFirstTicker()
     {
         var resolver = CreateResolver(Guid.NewGuid());
