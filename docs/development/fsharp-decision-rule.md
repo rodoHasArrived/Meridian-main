@@ -142,8 +142,11 @@ Best-fit boundaries:
 
 - `CompletenessScoreCalculator` — done: `Calculations/Completeness.fs` holds the score, session-window, and
   calibration rules; the C# class keeps state, locking, cleanup, and logging
-- `GapAnalyzer`
-- `SequenceErrorTracker`
+- `GapAnalyzer` uses `LiquidityProfileProvider` to look up the profile threshold in C#.
+  `Calculations/DataQualityRules.fs` classifies severity from that threshold and the gap duration.
+- `SequenceErrorTracker` passes the previous and current sequence numbers, history membership and
+  configured thresholds to `Calculations/DataQualityRules.fs`. The tracker applies the resulting
+  cursor and history changes under the stream lock and publishes errors in C#.
 
 Scope guidance:
 
