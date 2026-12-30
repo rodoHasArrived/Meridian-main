@@ -4362,7 +4362,7 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 
 ### Current Summary
 
-W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 6 of 8 are implemented: account coverage, statement promotion, position detail, statement checks, returns, and accepting single read-only observations. Accounts known only from statements or read-only connections are not measurable for returns yet. Private valuations are next.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All 8 slices are implemented, the last being options and bonds; none is accepted against a real statement yet. Accounts known only from statements or read-only connections are not measurable for returns, and accounts in several currencies are refused.
 
 ### Status References
 
@@ -4378,6 +4378,10 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1
 - Evidence: [src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs](../../../src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs](../../../tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs)
+- Evidence: [src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs](../../../src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs)
+- Evidence: [tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs](../../../tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs)
+- Evidence: [src/Meridian.Application/Integrations/StatementHoldingValuation.cs](../../../src/Meridian.Application/Integrations/StatementHoldingValuation.cs)
+- Evidence: [tests/Meridian.Tests/Ui/StatementHoldingInstrumentTests.cs](../../../tests/Meridian.Tests/Ui/StatementHoldingInstrumentTests.cs)
 
 
 ### Exit Criteria
@@ -4403,21 +4407,26 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1
 | Field | Value |
 | --- | --- |
 | Wave | W15 |
-| Status | planned |
+| Status | in_progress |
 | Health | green |
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-12-28 |
+| Last reviewed | 2026-12-29 |
 
 ### Current Summary
 
-W15-BOOKS-001: planned; health green; evidence planned_evidence. Registered 2026-12-28. Ledger, lots, reconciliation, close and report packs exist. Depends on lot convergence (W10-LOT-002), the tax surface (W10-TAX-001) and labeled self-approval (W14-ATTEST-001).
+W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slices 1 and 2 of 8, the year-to-date tax record and account opening balances, are implemented and not yet used on a real book. Statement trades and labeled one-person approval of the close are not built, so no month can close from statements yet.
 
 ### Status References
 
 - Decisions: DEC-PRINCIPAL-OFFICE-001
 - PR references (not inferred acceptance): none recorded
+- Evidence: [docs/engineering/plans/entity-books-plan.md](../../engineering/plans/entity-books-plan.md)
+- Evidence: [src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs](../../../src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs)
+- Evidence: [tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs](../../../tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs)
+- Evidence: [src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs](../../../src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs)
+- Evidence: [tests/Meridian.Tests/Storage/AccountOpeningTests.cs](../../../tests/Meridian.Tests/Storage/AccountOpeningTests.cs)
 - Evidence: [src/Meridian.FinancialOperations/README.md](../../../src/Meridian.FinancialOperations/README.md)
 - Evidence: [src/Meridian.Reporting/README.md](../../../src/Meridian.Reporting/README.md)
 

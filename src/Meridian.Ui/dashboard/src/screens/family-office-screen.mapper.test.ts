@@ -52,11 +52,28 @@ describe("mapFamilyOfficeOverview", () => {
       .toBe("See relationships");
   });
 
-  it("escalates a private mark without complete valuation evidence", () => {
+  it("counts only the private values the server counted", () => {
+    const overview = buildFamilyOfficeOverviewFixture();
+    const asset = overview.privateAssets[0];
+    const structure = mapFamilyOfficeOverview({ ...overview, privateAssets: [
+      { ...asset, privateAssetId: "current", valuationState: "Current", currentValue: 10 },
+      { ...asset, privateAssetId: "euro", valuationState: "Current", currentValue: 20, currency: "EUR", isInTotal: false },
+      { ...asset, privateAssetId: "unknown", valuationState: "NoValuation", currentValue: 0, isInTotal: false }
+    ] });
+
+    expect(structure?.privateAssets.map((row) => [row.valuationStatus, row.value, row.otherCurrencyValue?.amount])).toEqual([
+      ["current", 10, undefined], ["current", 0, 20], ["missing-evidence", 0, undefined]
+    ]);
+    const nodes = buildFamilyOfficeScreenViewModel("euro", structure).ownershipGraph.nodes;
+    expect(nodes.find((node) => node.id === "euro")?.value).toBe("EUR 20");
+    expect(nodes.find((node) => node.id === "unknown")?.value).toBe("Value needs evidence");
+  });
+
+  it("escalates a private mark past its age limit", () => {
     const structure = mapFamilyOfficeOverview(buildFamilyOfficeOverviewFixture());
 
     expect(structure?.privateAssets).toEqual([
-      expect.objectContaining({ assetId: "private-fund-vii", valuationStatus: "missing-evidence" })
+      expect.objectContaining({ assetId: "private-fund-vii", valuationStatus: "stale" })
     ]);
     expect(structure?.entities.find((entity) => entity.entityId === FAMILY_OFFICE_FIXTURE_IDS.trust)
       ?.staleValuationWarningCount).toBe(1);

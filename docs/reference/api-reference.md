@@ -547,6 +547,29 @@ or plan hash. Requires a ledger read permission (`ViewLedgerReports`, `ManageLed
 atomic period-close store returns `503`. Readiness rules, plan sections and remaining scope are in
 [Fiscal-year close](../domain/fiscal-year-close.md).
 
+### Year-to-date tax record
+
+`GET /api/ledger/books/{ledgerBookId:guid}/tax-record/{year:int}` returns a read-only
+`LedgerYearTaxRecordDto` (`W15-BOOKS-001`): gains by holding period, closed and open lots, income and
+expenses by type with their postings, a check against the realized gain and loss accounts, open items
+and limits. Amounts and quantities are plain decimal text. Optional `through=yyyy-MM-dd` ends the
+range earlier than today or year end. It supports preparation by a tax professional and is not tax
+advice. Requires a ledger read permission and access to the book. A year or date outside the range
+returns `400`, an inaccessible book `404`, evidence that cannot be read consistently `409`, and a
+host without a consistent ledger snapshot `501`.
+
+### Account opening balances
+
+`GET /api/ledger/books/{ledgerBookId:guid}/account-opening` returns a `LedgerAccountOpeningDto`
+(`W15-BOOKS-001`): the accounts of the book's owner and, with `accountId`, the opening that would post.
+Optional `statementDate=yyyy-MM-dd` picks an accepted statement (default: the latest) and `lotFileId` a
+retained lot file. Reading needs a ledger read permission. `POST` to the same route takes the
+`accountId`, `statementDate`, `lotFileId` and `reviewToken` of the review and posts the cash journal and
+every lot in one transaction. Posting needs `AdminMaintenance` and a signed-in session. Repeating a
+posted opening returns it unchanged. An inaccessible book or account returns `404`; an opening that is
+blocked, or that changed after its review, `409`; a host without a PostgreSQL ledger and Security
+Master `501`. See the [operator guide](../operators/account-opening.md).
+
 ### Ledger account oversight (`/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/*`)
 
 These bounded shared routes require an authenticated workstation session with tenant and company

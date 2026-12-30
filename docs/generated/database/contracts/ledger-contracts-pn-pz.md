@@ -7,6 +7,12 @@ Contracts whose names start with these letters. References to other pages remain
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PostLedgerAccountOpeningRequest["PostLedgerAccountOpeningRequest"] {
+        +Guid AccountId
+        +string? LotFileId
+        +string ReviewToken
+        +DateOnly StatementDate
+    }
     class Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto["PostPostingRuleJournalCandidateRequestDto"] {
         +AssetAcquisitionTermsCompletionDto? AcquisitionTermsCompletion
         +OperationsActionOriginDto ActionOrigin

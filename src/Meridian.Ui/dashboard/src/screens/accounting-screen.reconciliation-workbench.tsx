@@ -220,8 +220,8 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
     : null;
   const triage = useReconciliationBulkTriage({
     visibleBreakIds: visibleRows.map((row) => row.breakId),
-    visibleCases: visibleRows,
-    visibleVersions: new Map(visibleRows.map((row) => [row.breakId, row.version])),
+    queueCases: reconciliation.rows,
+    queueVersions: new Map(reconciliation.rows.map((row) => [row.breakId, row.version])),
     beginItemsUpdate: reconciliation.beginBreakQueueUpdate,
     receiptKey,
     services: bulkServices

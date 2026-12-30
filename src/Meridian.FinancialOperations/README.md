@@ -108,7 +108,8 @@ proves a valid prefix cannot make a malformed tail complete and that a corrected
 source bytes and remains idempotent after service restart.
 
 `StatementHoldingEvidenceReader` proves whether an import holds the whole statement by reading the
-retained file again and comparing the rows. The IB Flex reader skips `BASE_SUMMARY` cash rows, which
+retained file again and comparing the rows. The rows it reads also carry `StatementInstrumentTerms` (asset class,
+contract size, accrued interest), which are never written to retained evidence. The IB Flex reader skips `BASE_SUMMARY` cash rows, which
 restate the currency rows as one converted total.
 
 Statement transaction reconciliation pairs retained external IDs first within the authorized account
