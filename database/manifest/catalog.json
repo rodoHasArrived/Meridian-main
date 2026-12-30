@@ -745,6 +745,30 @@
       "target_schema": "entity_master"
     },
     {
+      "fingerprint": "ab03a51e45b8314fff4a953f10865e3628a5a4ab498c10a91fdae713d67bf797",
+      "kind": "normal",
+      "source": "fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot.snapshot_id",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "8f1477944117198b7e76f7503989dea71e86cc42d15a3a05a9c585efdbd0d4e7",
+      "kind": "normal",
+      "source": "fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_pkey",
+      "target_kind": "index",
+      "target_name": "account_balance_snapshot_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
       "fingerprint": "f720a04031bbc20f69afb33bf7298ff7c700c867f418515a0fd17eaf2178a993",
       "kind": "normal",
       "source": "fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot",
@@ -766,6 +790,42 @@
       "target": "fund_accounts.account_definition_pkey",
       "target_kind": "index",
       "target_name": "account_definition_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "7b3a4b8a53e79a469909d8e43dea11d57942bd51d11a7b8a1e1c977bf0405b28",
+      "kind": "normal",
+      "source": "fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_amounts.provenance",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot_amounts",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "635f038bc56fabc21d630ac4253560eabb2a8833e52ad8c6fa7fa60aa2eaa4b5",
+      "kind": "normal",
+      "source": "fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot.snapshot_id",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "f96a9014f7e9527ded4d88ffa033598286ab7d7eb53e846f070b48623b44415c",
+      "kind": "normal",
+      "source": "fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_pkey",
+      "target_kind": "index",
+      "target_name": "account_balance_snapshot_pkey",
       "target_schema": "fund_accounts"
     },
     {
@@ -910,6 +970,150 @@
       "target": "fund_accounts.account_sync_history_pkey",
       "target_kind": "index",
       "target_name": "account_sync_history_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "4db42800c6c763cba3d2dfe739ae97e8ef8e2aede4ecb265562ee16f4db8c08f",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_precision_exceptions.accrued_interest",
+      "target_kind": "table column",
+      "target_name": "account_balance_precision_exceptions",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "51a8b5d23f579c27ec9797dcc2297bb60cb9672c48f7de6684aa2a8cc24c76bc",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_precision_exceptions.cash_balance",
+      "target_kind": "table column",
+      "target_name": "account_balance_precision_exceptions",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "fee70504ee5d10d5b9fe6ea09eabecd26189e6bb6c48908a1667e8d952bccbe5",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_precision_exceptions.pending_settlement",
+      "target_kind": "table column",
+      "target_name": "account_balance_precision_exceptions",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "fb1e29816bdf971a251146609429d44ae4ea9facd8fe9d5355b912212b803667",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_precision_exceptions.realized_pnl",
+      "target_kind": "table column",
+      "target_name": "account_balance_precision_exceptions",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "b3a6a643652893c42206887fa6758304ea97bf98387980bb25e1a20b7a3e18c2",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_precision_exceptions.securities_market_value",
+      "target_kind": "table column",
+      "target_name": "account_balance_precision_exceptions",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "26a2a70c04208fc1242880d2a9f7e72b59c2a7349aa2bd341454bbaafa0b6b73",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_precision_exceptions.unrealized_pnl",
+      "target_kind": "table column",
+      "target_name": "account_balance_precision_exceptions",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "b30b46385700df8e047ba366334693c6eff58a089bb3d1c2be14943ed78df51d",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_amounts.accrued_interest",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot_amounts",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "d609a4adea8dc7e368428ca2d6f4506416df42c0e07fe07c84e26daadf9f3824",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_amounts.cash_balance",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot_amounts",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "a9a557f8508970c102e22e288656984c92b156747723a1eb6ee743d440ddf941",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_amounts.pending_settlement",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot_amounts",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "541ed2c12d982a7bdc06daddead687cea600984f38ee9657fbbfa921da10d051",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_amounts.realized_pnl",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot_amounts",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "a93450a1322e4437eff52ea42e0aaf43fa15848ccf3b9fd16548fd58318a7e25",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_amounts.securities_market_value",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot_amounts",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "a9804fb9db48d9feaea9ee5db692d2749a9b9e84b60351830318578b548b01fb",
+      "kind": "normal",
+      "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_balance_snapshot_amounts.unrealized_pnl",
+      "target_kind": "table column",
+      "target_name": "account_balance_snapshot_amounts",
       "target_schema": "fund_accounts"
     },
     {
@@ -12121,6 +12325,18 @@
       "target_schema": "reporting"
     },
     {
+      "fingerprint": "53688e13ab03001a988b23009744f8bc2ea06049fb85115c68c2f2312aa9f110",
+      "kind": "normal",
+      "source": "reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_database_principals.access_kind",
+      "target_kind": "table column",
+      "target_name": "reporting_database_principals",
+      "target_schema": "reporting"
+    },
+    {
       "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
       "kind": "normal",
       "source": "reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies",
@@ -12298,6 +12514,30 @@
       "target": "reporting.reporting_financial_impact_revisions.version",
       "target_kind": "table column",
       "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "af42e1764e3277479d57ea429c12004908278c8248f60cac5d7446ea263dde23",
+      "kind": "normal",
+      "source": "reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_database_principals.access_kind",
+      "target_kind": "table column",
+      "target_name": "reporting_database_principals",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "f7795bd41bed87b476d5f5e06a8ab216069451f036d6a7e082cf3fd0be03035e",
+      "kind": "normal",
+      "source": "reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_database_principals.tenant_id",
+      "target_kind": "table column",
+      "target_name": "reporting_database_principals",
       "target_schema": "reporting"
     },
     {
@@ -18622,6 +18862,34 @@
       "object": "column:entity_master.security_issuer_links.valid_to"
     },
     {
+      "fingerprint": "f5b47309d0d30c9668e9c8446b12af2d0e61e138125fc3eb7fa5f4ba92c94004",
+      "object": "column:fund_accounts.account_balance_precision_exceptions.accrued_interest"
+    },
+    {
+      "fingerprint": "93bf6db047075000536782269c1c90bdf59b673c073d3367528982f85f62d2d6",
+      "object": "column:fund_accounts.account_balance_precision_exceptions.cash_balance"
+    },
+    {
+      "fingerprint": "1caaeb1cfaee5662cbd45e7e0a88e6afed7c76ccb9ac60622710282cfd549cfc",
+      "object": "column:fund_accounts.account_balance_precision_exceptions.pending_settlement"
+    },
+    {
+      "fingerprint": "e4030a45e82d8df425e8a394ad17310ff06dc49631d97c63cbdc30071f61f1e1",
+      "object": "column:fund_accounts.account_balance_precision_exceptions.realized_pnl"
+    },
+    {
+      "fingerprint": "28faf02ae4840699384a6a6fd1b2e36fb1c7f826578d9551f869ff6acaf1be85",
+      "object": "column:fund_accounts.account_balance_precision_exceptions.securities_market_value"
+    },
+    {
+      "fingerprint": "7256eff2661d6edd1103e9ac7251e3d0d723da7491690afd7689bef95a68ac2d",
+      "object": "column:fund_accounts.account_balance_precision_exceptions.snapshot_id"
+    },
+    {
+      "fingerprint": "e0e3dfd57273c1481aac2ee59b22e2437e36fb0538f1bc7b908a6f2b7540eba1",
+      "object": "column:fund_accounts.account_balance_precision_exceptions.unrealized_pnl"
+    },
+    {
       "fingerprint": "3a3b30edaba6861a4dfd671904739ef241fcbcd883a5b0f69f7ec79df5703c98",
       "object": "column:fund_accounts.account_balance_snapshot.account_id"
     },
@@ -18684,6 +18952,42 @@
     {
       "fingerprint": "f28b7fb7a7cf08551cc8ce5433ae49de265fb716bfd35bc1c9536eee0a51e112",
       "object": "column:fund_accounts.account_balance_snapshot.unrealized_pnl"
+    },
+    {
+      "fingerprint": "833f5cfde6c5ddbcb28d8e516ccf709b4ee94517806efd0b7b7881359566bade",
+      "object": "column:fund_accounts.account_balance_snapshot.use_exact_amounts"
+    },
+    {
+      "fingerprint": "4b15c6ff3f1cd73e4e782da242d169d9e877cfa3ee22eafea0b59be64fae282d",
+      "object": "column:fund_accounts.account_balance_snapshot_amounts.accrued_interest"
+    },
+    {
+      "fingerprint": "ea5b371e4272872965201f5d5965c93afd8061298b880e8fd3f393827baabc15",
+      "object": "column:fund_accounts.account_balance_snapshot_amounts.cash_balance"
+    },
+    {
+      "fingerprint": "72517748cfca816d367be8fef592c8c76790f124d7fb7ef19101201256926ef8",
+      "object": "column:fund_accounts.account_balance_snapshot_amounts.pending_settlement"
+    },
+    {
+      "fingerprint": "8b76bacdf1fd2fde7c4239dbe3791b0d586eaa351d037e3aa89407502c17f7bc",
+      "object": "column:fund_accounts.account_balance_snapshot_amounts.provenance"
+    },
+    {
+      "fingerprint": "a6017ad334f1474ece3abcd619b67bb2eb810ceedc25db58cd75c38efd87bc1a",
+      "object": "column:fund_accounts.account_balance_snapshot_amounts.realized_pnl"
+    },
+    {
+      "fingerprint": "2435b59165d701c3a68a64f921d260ee04b93c25326297df3a05fa05f0845613",
+      "object": "column:fund_accounts.account_balance_snapshot_amounts.securities_market_value"
+    },
+    {
+      "fingerprint": "7256eff2661d6edd1103e9ac7251e3d0d723da7491690afd7689bef95a68ac2d",
+      "object": "column:fund_accounts.account_balance_snapshot_amounts.snapshot_id"
+    },
+    {
+      "fingerprint": "01f0adaa464bc08596e2a35f2ea01ba7c44cb810ca40fbf16ce821919929eb40",
+      "object": "column:fund_accounts.account_balance_snapshot_amounts.unrealized_pnl"
     },
     {
       "fingerprint": "505ebeaecec38dc27e195d355636dfa54921a755dcca4ff09727acd44a9ce993",
@@ -20948,6 +21252,14 @@
     {
       "fingerprint": "73963dc5431cb5d6a99fa484b7a14333043002a7c44e344c3c644539bca438a8",
       "object": "column:fund_structure.vehicle.vehicle_id"
+    },
+    {
+      "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+      "object": "column:identity_access.assignment_service_logins.login_name"
+    },
+    {
+      "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+      "object": "column:identity_access.assignment_service_logins.login_oid"
     },
     {
       "fingerprint": "29facb20b76133be943985242d7b19bcaa7d0cb23f86d5af8406b658c7d7426c",
@@ -24956,6 +25268,22 @@
     {
       "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
       "object": "column:reporting.reporting_artifact_packages.tenant_id"
+    },
+    {
+      "fingerprint": "2fd911a69c2de9f8ea07250ca6850ecb3a5e1b3a99c1422759019e6e81eaff7b",
+      "object": "column:reporting.reporting_database_principals.access_kind"
+    },
+    {
+      "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+      "object": "column:reporting.reporting_database_principals.login_name"
+    },
+    {
+      "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+      "object": "column:reporting.reporting_database_principals.login_oid"
+    },
+    {
+      "fingerprint": "1292a91a2aac1f5672190bb8470dd16969d81e402acbfbe9802555cc4c80f2b3",
+      "object": "column:reporting.reporting_database_principals.tenant_id"
     },
     {
       "fingerprint": "e53d541131af4cde54c48925537b2b0596bb7785ce1678d63aeae9f186d04119",
@@ -32410,6 +32738,10 @@
       "object": "comment:column:fund_accounts.account_balance_snapshot.provider_balance_at"
     },
     {
+      "fingerprint": "509f9634acf78b35ce4f863fc9f2d65ae796bc8eacbf870b81a32c35ca499ef8",
+      "object": "comment:column:fund_accounts.account_balance_snapshot.use_exact_amounts"
+    },
+    {
       "fingerprint": "6e1646a139ffa15f394c7a70259c8595d3b0b2d868c4a90979849777a7b6d5e6",
       "object": "comment:column:ledger.atomic_tax_lot_posting_batches.proceeds_decimals"
     },
@@ -32508,6 +32840,14 @@
     {
       "fingerprint": "6956f2f0c32942d97e56b5d39fcd055616c5911e9538a1746dfa61d5c368b5bd",
       "object": "comment:table:entity_master.security_issuer_links"
+    },
+    {
+      "fingerprint": "4aff8432e300602f9efd597093ffd3821062739b1ef5290681d2074a7b0570a6",
+      "object": "comment:table:fund_accounts.account_balance_precision_exceptions"
+    },
+    {
+      "fingerprint": "e53d5c99143740dd7b7fb058026d73c1b05d416b5adcb0ed1e165864254dcf7a",
+      "object": "comment:table:fund_accounts.account_balance_snapshot_amounts"
     },
     {
       "fingerprint": "7173db0829dbac4b3b9f24b0ee7d4bf9f094d318a6b20ae0d409ec7be170018e",
@@ -32634,6 +32974,10 @@
       "object": "comment:table:fund_structure.intercompany_agreement_snapshot"
     },
     {
+      "fingerprint": "ca4bc42506446e4299fad4bc99445603326b5c408c31f5ffcb80f34454278c28",
+      "object": "comment:table:identity_access.assignment_service_logins"
+    },
+    {
       "fingerprint": "2559e9695ea90341f1cd97f7f81d9851a9d587bec525d982fecbe6b33bb2b332",
       "object": "comment:table:ledger.accounting_action_audit_chain_head"
     },
@@ -32720,6 +33064,10 @@
     {
       "fingerprint": "5a6b237e71cd269a206bcf03115bc71a5501beb5ac7ff8540a1ac744159b4865",
       "object": "comment:table:reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "fingerprint": "b5d3a2f5ac3655a646da28044eaf33164f65c7dccd8e39c7ccf65edec514da0c",
+      "object": "comment:table:reporting.reporting_database_principals"
     },
     {
       "fingerprint": "f18d891764aecf7838980cfe1f5b458c5fdf09ca2360ed65b2994eb53d180b0f",
@@ -33170,12 +33518,40 @@
       "object": "constraint:entity_master.security_issuer_links.security_issuer_links_pkey"
     },
     {
+      "fingerprint": "ec2576179fab4f9e2faf16fc6924da882d3a0d04c5430009c44a9a451820c423",
+      "object": "constraint:fund_accounts.account_balance_precision_exceptions.account_balance_precision_exceptions_pkey"
+    },
+    {
+      "fingerprint": "46fbeb126f464325d0c209883f932998ffdbf89570dcf8673ac3ac26aa64ddfa",
+      "object": "constraint:fund_accounts.account_balance_precision_exceptions.account_balance_precision_exceptions_snapshot_id_fkey"
+    },
+    {
+      "fingerprint": "05323f847602c3460e585f61497513aa270e09f8253ebeb0e1f9775cc27d2737",
+      "object": "constraint:fund_accounts.account_balance_precision_exceptions.balance_amounts_exceed_scale"
+    },
+    {
       "fingerprint": "ae0d2d874811e8a68c4ef7b5b175180dd61f74ee64a18b2f7487fa3987c8c11f",
       "object": "constraint:fund_accounts.account_balance_snapshot.account_balance_snapshot_account_id_fkey"
     },
     {
       "fingerprint": "b7cc282ec634954c47a926c409344668a82c3931f302e8e01e03dabe8682afa1",
       "object": "constraint:fund_accounts.account_balance_snapshot.account_balance_snapshot_pkey"
+    },
+    {
+      "fingerprint": "7cae10e046bfac15fb0802d0e4860f1c7bd6fcc3ad1f744232b45667b4f5071c",
+      "object": "constraint:fund_accounts.account_balance_snapshot_amounts.account_balance_snapshot_amounts_pkey"
+    },
+    {
+      "fingerprint": "29501e01717556c69ae51cdbcc068dce7ff61deb23315c82dc9ed2018123b3bd",
+      "object": "constraint:fund_accounts.account_balance_snapshot_amounts.account_balance_snapshot_amounts_provenance_check"
+    },
+    {
+      "fingerprint": "071e56fd51fdee88ce8709af33d9d3e4c1b0ff64b9c86845f3ff455637afe30b",
+      "object": "constraint:fund_accounts.account_balance_snapshot_amounts.account_balance_snapshot_amounts_snapshot_id_fkey"
+    },
+    {
+      "fingerprint": "83f4e88e95a48cd9e88b4420e74f3d7300b0e69f4a3faa971c3bc07ca38024f0",
+      "object": "constraint:fund_accounts.account_balance_snapshot_amounts.balance_amounts_mirror_range"
     },
     {
       "fingerprint": "49787175d62823c27d9a13a508fba17e1c3c03e47d99ec30ed82a9c199076325",
@@ -33924,6 +34300,14 @@
     {
       "fingerprint": "e615c7de5b4b508183c60ff7993aa5f739ee5e5e107d474347839d95f2fd8fc5",
       "object": "constraint:fund_structure.vehicle.vehicle_pkey"
+    },
+    {
+      "fingerprint": "ad874973b2def4f9781655478d8b05f4f7102957616426faced922d03fed7997",
+      "object": "constraint:identity_access.assignment_service_logins.assignment_service_logins_login_name_key"
+    },
+    {
+      "fingerprint": "439f08b9021f88d9091682663c91ae0f35d0fae446940eafc77d27086e54a777",
+      "object": "constraint:identity_access.assignment_service_logins.assignment_service_logins_pkey"
     },
     {
       "fingerprint": "d3f553de91c65ac9a1cc9a04d82b1d59e60c274fce5de0f120e77e1f35abb5d5",
@@ -35800,6 +36184,22 @@
     {
       "fingerprint": "356786295c1ee216567d5f2d848d830a7f0045208da7d8d855c142d269d0e60e",
       "object": "constraint:reporting.reporting_artifact_packages.reporting_artifact_packages_pkey"
+    },
+    {
+      "fingerprint": "a04ce2e3c66012b6310483a3dd1ab0752cabb9bfa307b6e8a4f8f7221a321f89",
+      "object": "constraint:reporting.reporting_database_principals.reporting_database_principals_access_kind_check"
+    },
+    {
+      "fingerprint": "f8edde425267cadd42d9f5a3e021614b7ac1c5a48b4102aed95f552a7c5d709c",
+      "object": "constraint:reporting.reporting_database_principals.reporting_database_principals_login_name_key"
+    },
+    {
+      "fingerprint": "84f2579e58dfd467ba75bba4e882ff45d279b8724839e16b51117387ce8a2aaf",
+      "object": "constraint:reporting.reporting_database_principals.reporting_database_principals_pkey"
+    },
+    {
+      "fingerprint": "7b5231d7d0c54f8f051b33f4dac55ba3fda205dd8f4487792bff21e040d59c6f",
+      "object": "constraint:reporting.reporting_database_principals.reporting_principal_scope"
     },
     {
       "fingerprint": "4d24e5ed17d2042301193cbe4a468866f22c176a74c44016e1d808a34cc55fd4",
@@ -38302,12 +38702,32 @@
       "object": "dependency:entity_master.security_issuer_links_issuer_entity_id_fkey on entity_master.security_issuer_links->entity_master.legal_entities_pkey:normal"
     },
     {
+      "fingerprint": "ab03a51e45b8314fff4a953f10865e3628a5a4ab498c10a91fdae713d67bf797",
+      "object": "dependency:fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions->fund_accounts.account_balance_snapshot.snapshot_id:normal"
+    },
+    {
+      "fingerprint": "8f1477944117198b7e76f7503989dea71e86cc42d15a3a05a9c585efdbd0d4e7",
+      "object": "dependency:fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions->fund_accounts.account_balance_snapshot_pkey:normal"
+    },
+    {
       "fingerprint": "f720a04031bbc20f69afb33bf7298ff7c700c867f418515a0fd17eaf2178a993",
       "object": "dependency:fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot->fund_accounts.account_definition.account_id:normal"
     },
     {
       "fingerprint": "175ef15fdfd588944a67d1eb033a0b5cf8f07fbadd0914a539d0749e2717e388",
       "object": "dependency:fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot->fund_accounts.account_definition_pkey:normal"
+    },
+    {
+      "fingerprint": "7b3a4b8a53e79a469909d8e43dea11d57942bd51d11a7b8a1e1c977bf0405b28",
+      "object": "dependency:fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot_amounts.provenance:normal"
+    },
+    {
+      "fingerprint": "635f038bc56fabc21d630ac4253560eabb2a8833e52ad8c6fa7fa60aa2eaa4b5",
+      "object": "dependency:fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot.snapshot_id:normal"
+    },
+    {
+      "fingerprint": "f96a9014f7e9527ded4d88ffa033598286ab7d7eb53e846f070b48623b44415c",
+      "object": "dependency:fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot_pkey:normal"
     },
     {
       "fingerprint": "517b4e315fc15f236c2c83d406692e17093ffe4dd85f4e6272c499185ae676f8",
@@ -38356,6 +38776,54 @@
     {
       "fingerprint": "27f1bb8b1368f49685e5ea4891b0abff4f0aa46f0ec8476956f1b53e4749aa30",
       "object": "dependency:fund_accounts.account_sync_history_superseded_by_sync_history_id_fkey on fund_accounts.account_sync_history->fund_accounts.account_sync_history_pkey:normal"
+    },
+    {
+      "fingerprint": "4db42800c6c763cba3d2dfe739ae97e8ef8e2aede4ecb265562ee16f4db8c08f",
+      "object": "dependency:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions->fund_accounts.account_balance_precision_exceptions.accrued_interest:normal"
+    },
+    {
+      "fingerprint": "51a8b5d23f579c27ec9797dcc2297bb60cb9672c48f7de6684aa2a8cc24c76bc",
+      "object": "dependency:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions->fund_accounts.account_balance_precision_exceptions.cash_balance:normal"
+    },
+    {
+      "fingerprint": "fee70504ee5d10d5b9fe6ea09eabecd26189e6bb6c48908a1667e8d952bccbe5",
+      "object": "dependency:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions->fund_accounts.account_balance_precision_exceptions.pending_settlement:normal"
+    },
+    {
+      "fingerprint": "fb1e29816bdf971a251146609429d44ae4ea9facd8fe9d5355b912212b803667",
+      "object": "dependency:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions->fund_accounts.account_balance_precision_exceptions.realized_pnl:normal"
+    },
+    {
+      "fingerprint": "b3a6a643652893c42206887fa6758304ea97bf98387980bb25e1a20b7a3e18c2",
+      "object": "dependency:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions->fund_accounts.account_balance_precision_exceptions.securities_market_value:normal"
+    },
+    {
+      "fingerprint": "26a2a70c04208fc1242880d2a9f7e72b59c2a7349aa2bd341454bbaafa0b6b73",
+      "object": "dependency:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions->fund_accounts.account_balance_precision_exceptions.unrealized_pnl:normal"
+    },
+    {
+      "fingerprint": "b30b46385700df8e047ba366334693c6eff58a089bb3d1c2be14943ed78df51d",
+      "object": "dependency:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot_amounts.accrued_interest:normal"
+    },
+    {
+      "fingerprint": "d609a4adea8dc7e368428ca2d6f4506416df42c0e07fe07c84e26daadf9f3824",
+      "object": "dependency:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot_amounts.cash_balance:normal"
+    },
+    {
+      "fingerprint": "a9a557f8508970c102e22e288656984c92b156747723a1eb6ee743d440ddf941",
+      "object": "dependency:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot_amounts.pending_settlement:normal"
+    },
+    {
+      "fingerprint": "541ed2c12d982a7bdc06daddead687cea600984f38ee9657fbbfa921da10d051",
+      "object": "dependency:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot_amounts.realized_pnl:normal"
+    },
+    {
+      "fingerprint": "a93450a1322e4437eff52ea42e0aaf43fa15848ccf3b9fd16548fd58318a7e25",
+      "object": "dependency:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot_amounts.securities_market_value:normal"
+    },
+    {
+      "fingerprint": "a9804fb9db48d9feaea9ee5db692d2749a9b9e84b60351830318578b548b01fb",
+      "object": "dependency:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts->fund_accounts.account_balance_snapshot_amounts.unrealized_pnl:normal"
     },
     {
       "fingerprint": "ca6cc411a6f0fb51574c17daa6b094258941819b129fbe60ef69ff9570b72e2e",
@@ -42094,6 +42562,10 @@
       "object": "dependency:reporting.fk_reporting_statement_revision_previous_blob on reporting.reporting_statement_reconciliation_document_revisions->reporting.reporting_artifact_blobs_pkey:normal"
     },
     {
+      "fingerprint": "53688e13ab03001a988b23009744f8bc2ea06049fb85115c68c2f2312aa9f110",
+      "object": "dependency:reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals->reporting.reporting_database_principals.access_kind:normal"
+    },
+    {
       "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
       "object": "dependency:reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies->reporting.reporting_financial_dependencies.link_count:normal"
     },
@@ -42152,6 +42624,14 @@
     {
       "fingerprint": "c538b40940962e069d1c6316b98f8b11cb09de481190833631248e710f57f321",
       "object": "dependency:reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.version:normal"
+    },
+    {
+      "fingerprint": "af42e1764e3277479d57ea429c12004908278c8248f60cac5d7446ea263dde23",
+      "object": "dependency:reporting.reporting_principal_scope on reporting.reporting_database_principals->reporting.reporting_database_principals.access_kind:normal"
+    },
+    {
+      "fingerprint": "f7795bd41bed87b476d5f5e06a8ab216069451f036d6a7e082cf3fd0be03035e",
+      "object": "dependency:reporting.reporting_principal_scope on reporting.reporting_database_principals->reporting.reporting_database_principals.tenant_id:normal"
     },
     {
       "fingerprint": "caf418184b811124c825b6128cdca4813e7d2fd79c38635c87cb8404db2f5e10",
@@ -43938,6 +44418,22 @@
       "object": "function:banking.refuse_bank_transaction_rewrite()"
     },
     {
+      "fingerprint": "815e816cad4020a25702a4936b049613bce99ea867f78c23924e4741dfe2e93e",
+      "object": "function:fund_accounts.activate_exact_balance_writes()"
+    },
+    {
+      "fingerprint": "2c171224cf5c4e1e431b89e7bacd5bc96e3bcf082ae1b87da9b7e90b7af0fa06",
+      "object": "function:fund_accounts.backfill_balance_snapshot_amounts(after_id uuid, batch_size integer)"
+    },
+    {
+      "fingerprint": "6bc38c63ba4bd7b21bdd79689dfa5245c4442d7ac4a71b766fb858b1234c3ee1",
+      "object": "function:fund_accounts.check_exact_snapshot_amounts()"
+    },
+    {
+      "fingerprint": "e1ea1473e8553ce4491f64874281cd0a69df0e1de44e842363a950ada7d159b7",
+      "object": "function:fund_accounts.reject_snapshot_amount_mutation()"
+    },
+    {
       "fingerprint": "9654d7dc96eae642ef269230e7a11402835679f7b8cc6ccbf54d9640f0a28ae0",
       "object": "function:fund_structure.guard_intercompany_agreement_head()"
     },
@@ -43964,6 +44460,14 @@
     {
       "fingerprint": "03d592d1bf9dc640987bceed7724230c10cf4fc3db2a226e2e392fe591fb9deb",
       "object": "function:fund_structure.reject_tenant_backfill_receipt_rewrite()"
+    },
+    {
+      "fingerprint": "2069af67be37d5234b2949ed29a7697348b9add9e3e5c49db86ef10557d05112",
+      "object": "function:identity_access.activate_assignment_service_isolation()"
+    },
+    {
+      "fingerprint": "1fc22189f73927b2bd6fe1720b6600eede67e3b1ebdc193928ed5ad0742fcd1b",
+      "object": "function:identity_access.require_assignment_service()"
     },
     {
       "fingerprint": "7c6113cba8d3e0020c219f0b76598e6cf873090ff45b7b2b44d085be5522eea6",
@@ -44170,6 +44674,10 @@
       "object": "function:reconciliation_casework.reject_reconciliation_break_audit_change()"
     },
     {
+      "fingerprint": "960876c6ee2ddb526f53f4982a0e5f02ab34d4e643ce9ca65e37d0c4baae65a2",
+      "object": "function:reporting.activate_reporting_login_isolation()"
+    },
+    {
       "fingerprint": "e3f5581e1f70e5d262784ddecd85580b407383845b3a1eeafcdb2387c2a9097f",
       "object": "function:reporting.enforce_reporting_artifact_audit_append()"
     },
@@ -44232,6 +44740,14 @@
     {
       "fingerprint": "4f869706fd9ece2758b89ebf3604f2e2ac5ddf8079e5a387bcf2c3f7478ee9b4",
       "object": "function:reporting.reject_reporting_statement_revision_truncate()"
+    },
+    {
+      "fingerprint": "5161ac203de90fd42cd377bee6278a43deb18dd51a84b36a9240dbf629207a9b",
+      "object": "function:reporting.reporting_reader_tenant()"
+    },
+    {
+      "fingerprint": "df6e56c87e87b8f0e58a02a4f465debab3f437b26b9257aa737c5b2fbf0e7da1",
+      "object": "function:reporting.reporting_service_login()"
     },
     {
       "fingerprint": "e86cbce430a1afe855258536dc97ce956bab8ba6c06f389f1f2b7444a527745c",
@@ -44600,6 +45116,14 @@
     {
       "fingerprint": "47fa4d2baaab7a0d5dd21428c5b2ef873c41798067a6b84a05d38a3c6aa372a7",
       "object": "index:entity_master.ux_legal_entities_lei"
+    },
+    {
+      "fingerprint": "1df77176ade38f54ce6706b2bb80d82ccc5e7ef7cf5e230fa93d779c78a7e5dd",
+      "object": "index:fund_accounts.account_balance_precision_exceptions_pkey"
+    },
+    {
+      "fingerprint": "9d52c865d11d0fa8a6e91e4ed7767822502a0f1088b658e9c81555874ab9a3e7",
+      "object": "index:fund_accounts.account_balance_snapshot_amounts_pkey"
     },
     {
       "fingerprint": "6b73ac1cb5ea6bcec44a3e9ae169868e279f3613c4d2a623078a3bfc360fabaa",
@@ -45160,6 +45684,14 @@
     {
       "fingerprint": "797db22877f5a5a8250a546266dafbd4c140f61da08dfa8ee9b4f2f00c4ee4fa",
       "object": "index:fund_structure.vehicle_pkey"
+    },
+    {
+      "fingerprint": "5311cef2ca8fe5d5886244c5352ba3d99bde57f2fd2ad298eb938fce115a6221",
+      "object": "index:identity_access.assignment_service_logins_login_name_key"
+    },
+    {
+      "fingerprint": "a35c83342634ad18c9f58465dedec38ca1e8faf77fac87d8f2f76cc56e8c82ca",
+      "object": "index:identity_access.assignment_service_logins_pkey"
     },
     {
       "fingerprint": "d9ff2db0975865a32b4e012e69eb27c69d5311f62d5819a5077018b122ffc513",
@@ -46338,6 +46870,14 @@
       "object": "index:reporting.reporting_artifact_packages_pkey"
     },
     {
+      "fingerprint": "820a93745288ee10fe38e09358b14879a2d5b689df11142899a7cad85b70025d",
+      "object": "index:reporting.reporting_database_principals_login_name_key"
+    },
+    {
+      "fingerprint": "ba3ef0d8965bb60d2aeb0c9b3a8bfaf0e85db0855fd732a929658969b8872778",
+      "object": "index:reporting.reporting_database_principals_pkey"
+    },
+    {
       "fingerprint": "f1039eab7849e41bd3933facea789c8d0de6b5e1f0dde74b3855efc655940ef4",
       "object": "index:reporting.reporting_delivery_jobs_idempotency_key_key"
     },
@@ -46932,6 +47472,10 @@
     {
       "fingerprint": "2d65579b05ae923b557ecac13507947e5a3f74ec99ca233ecb98b06aa7939ae8",
       "object": "index:security_master.ix_option_contract_projection_underlying_expiry"
+    },
+    {
+      "fingerprint": "2e2d7ba6febad712a7d5759266131d2776727d8d6cdf27569b9be40d7087cca9",
+      "object": "index:security_master.ix_option_series_projection_contract_symbol"
     },
     {
       "fingerprint": "835aefa039d8b5ce24437bce756ded82121217b57839d1594cfe7660c6d72a90",
@@ -47962,8 +48506,16 @@
       "object": "rls:entity_master.security_issuer_links"
     },
     {
+      "fingerprint": "ed8ed1e984e4073a2d318b8c2c4a85dae535794cc1be73d7b6bbeb8e07c22ad0",
+      "object": "rls:fund_accounts.account_balance_precision_exceptions"
+    },
+    {
       "fingerprint": "202a0ae34d5fa63c592492ea4673ac5b517053defc248e1d8094eac75a488f65",
       "object": "rls:fund_accounts.account_balance_snapshot"
+    },
+    {
+      "fingerprint": "e62671510d87db1472592beb7d0960d43543dd050a806b9ba7c5c4feec5d8d18",
+      "object": "rls:fund_accounts.account_balance_snapshot_amounts"
     },
     {
       "fingerprint": "d4ec72e546ad5882ccd36cb26313c880e1c034203b801b140b24d263b74fa8b3",
@@ -48220,6 +48772,10 @@
     {
       "fingerprint": "3a0bd780a603c2352cc2514d1165d2f372039597b3ef57cf2bef6610dc2af4cd",
       "object": "rls:fund_structure.vehicle"
+    },
+    {
+      "fingerprint": "8cf9cacafd6fe6d486577331fe40ad8bcc18d2392d69820c3899341c7fade61f",
+      "object": "rls:identity_access.assignment_service_logins"
     },
     {
       "fingerprint": "9e4b1c94e5a18eec8d3ebf0138c6cda3f5dd1216df9cb250448174acc75532c2",
@@ -48628,6 +49184,10 @@
     {
       "fingerprint": "915a6eda1e13b5586c278c906f1497f3e91d12ccb8ca6f3a0d499174e180cc0d",
       "object": "rls:reporting.reporting_artifact_packages"
+    },
+    {
+      "fingerprint": "c90f02997256e50efc0a805043a98b09f53224cad3d2c2ad0dfd381b172f8d3c",
+      "object": "rls:reporting.reporting_database_principals"
     },
     {
       "fingerprint": "09ac19d46b30677448e406ffd8709fd408f505e31f6c2a9e2b2627a6284f4201",
@@ -49418,8 +49978,16 @@
       "object": "table:entity_master.security_issuer_links"
     },
     {
-      "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
+      "fingerprint": "294e3ebcaeb721111776ab9772e6e89f1e1cdc8ad337b4c558ff86342ad90be3",
+      "object": "table:fund_accounts.account_balance_precision_exceptions"
+    },
+    {
+      "fingerprint": "1ea31bd988eac3a90f7c93e201101af92f4faff48099e66bfd24a24ea528e382",
       "object": "table:fund_accounts.account_balance_snapshot"
+    },
+    {
+      "fingerprint": "a616176ff7fa0c28eeb246b04af58ab8a84fe663f804accfabfa1d0bbea39349",
+      "object": "table:fund_accounts.account_balance_snapshot_amounts"
     },
     {
       "fingerprint": "1aa9e095432a066e6ff7f7e6287c1a04a009db885f4f250b4081cc8878ae1cae",
@@ -49676,6 +50244,10 @@
     {
       "fingerprint": "4b2084f2aa38f10b782e80ebe4c31e3ca1ba9078a278ab3515b0d7913b1fcb30",
       "object": "table:fund_structure.vehicle"
+    },
+    {
+      "fingerprint": "cc1f3d0842f089ca08429d75e2b2d4d728e01df15739484bcc58d3690967d93e",
+      "object": "table:identity_access.assignment_service_logins"
     },
     {
       "fingerprint": "99061075ec4fbd98478a7d556315bfde447ac4451b51cfed99d747598e386a1d",
@@ -50086,6 +50658,10 @@
       "object": "table:reporting.reporting_artifact_packages"
     },
     {
+      "fingerprint": "daa0fa1a96559ffac5fcb02529b97d42ed3f8d4f8d768ac5d0c844ac299b5a45",
+      "object": "table:reporting.reporting_database_principals"
+    },
+    {
       "fingerprint": "4fb5b45ba20e4c862adaf8cd3728c2d34d0671fa6cfb0ba14f254cd5bef266bf",
       "object": "table:reporting.reporting_delivery_jobs"
     },
@@ -50414,7 +50990,7 @@
       "object": "table:security_master.option_lifecycle_projection"
     },
     {
-      "fingerprint": "97610bcd5ed72458805258ac53784c2b50c3e2cacdb8eca6a19a6f39ba987eaf",
+      "fingerprint": "cbfb5c190af2423b598bac794662b79c6e76760c81f3c2af685b926b57483c0e",
       "object": "table:security_master.option_series_projection"
     },
     {
@@ -50760,6 +51336,22 @@
     {
       "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
       "object": "trigger:banking.bank_transactions.tr_bank_transactions_no_truncate"
+    },
+    {
+      "fingerprint": "20a25ae94f647c9f4d7e32e097a2fcca5a2fbb310caebce6bc5a88c37ed51fcf",
+      "object": "trigger:fund_accounts.account_balance_precision_exceptions.keep_snapshot_precision_exceptions"
+    },
+    {
+      "fingerprint": "7748720a531231df7fd9d136883de8b1b4a15ab427720f6e57a443f2d1c3ada4",
+      "object": "trigger:fund_accounts.account_balance_snapshot.check_exact_snapshot_amounts"
+    },
+    {
+      "fingerprint": "7bfd32501c19eed8b096f81cfa9dd92aa4d5077dcf3fb856a748398d900877eb",
+      "object": "trigger:fund_accounts.account_balance_snapshot.retain_exact_snapshot_amounts"
+    },
+    {
+      "fingerprint": "ca238497b92acb72352b0a7d1b465588e4194c3a4f22ccad00e141cb5cfeb603",
+      "object": "trigger:fund_accounts.account_balance_snapshot_amounts.keep_snapshot_amounts"
     },
     {
       "fingerprint": "bd41c4705741cd7ead2ee7b8c5e5d5270f609bf55f1cb1dc20bd62973554222d",
@@ -69847,6 +70439,24 @@
           "object_type": "column"
         },
         {
+          "comment": "Set only by the exact writer at insertion. An earlier snapshot always retains its six-place result.",
+          "fingerprint": "509f9634acf78b35ce4f863fc9f2d65ae796bc8eacbf870b81a32c35ca499ef8",
+          "object": "fund_accounts.account_balance_snapshot.use_exact_amounts",
+          "object_type": "column"
+        },
+        {
+          "comment": "Exact source observations that exceed the money scale. Any exception blocks the balance read cutover.",
+          "fingerprint": "4aff8432e300602f9efd597093ffd3821062739b1ef5290681d2074a7b0570a6",
+          "object": "fund_accounts.account_balance_precision_exceptions",
+          "object_type": "table"
+        },
+        {
+          "comment": "Append-only balance observations keyed to an account snapshot. Legacy6 copies only the digits retained before cutover. Observed retains up to ten places from the source.",
+          "fingerprint": "e53d5c99143740dd7b7fb058026d73c1b05d416b5adcb0ed1e165864254dcf7a",
+          "object": "fund_accounts.account_balance_snapshot_amounts",
+          "object_type": "table"
+        },
+        {
           "comment": "Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery.",
           "fingerprint": "7173db0829dbac4b3b9f24b0ee7d4bf9f094d318a6b20ae0d409ec7be170018e",
           "object": "fund_accounts.bank_statement_import",
@@ -70012,6 +70622,30 @@
       "composite_types": [],
       "dependencies": [
         {
+          "fingerprint": "ab03a51e45b8314fff4a953f10865e3628a5a4ab498c10a91fdae713d67bf797",
+          "kind": "normal",
+          "source": "fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot.snapshot_id",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "8f1477944117198b7e76f7503989dea71e86cc42d15a3a05a9c585efdbd0d4e7",
+          "kind": "normal",
+          "source": "fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_pkey",
+          "target_kind": "index",
+          "target_name": "account_balance_snapshot_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
           "fingerprint": "f720a04031bbc20f69afb33bf7298ff7c700c867f418515a0fd17eaf2178a993",
           "kind": "normal",
           "source": "fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot",
@@ -70033,6 +70667,42 @@
           "target": "fund_accounts.account_definition_pkey",
           "target_kind": "index",
           "target_name": "account_definition_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "7b3a4b8a53e79a469909d8e43dea11d57942bd51d11a7b8a1e1c977bf0405b28",
+          "kind": "normal",
+          "source": "fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_amounts.provenance",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot_amounts",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "635f038bc56fabc21d630ac4253560eabb2a8833e52ad8c6fa7fa60aa2eaa4b5",
+          "kind": "normal",
+          "source": "fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot.snapshot_id",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "f96a9014f7e9527ded4d88ffa033598286ab7d7eb53e846f070b48623b44415c",
+          "kind": "normal",
+          "source": "fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_pkey",
+          "target_kind": "index",
+          "target_name": "account_balance_snapshot_pkey",
           "target_schema": "fund_accounts"
         },
         {
@@ -70177,6 +70847,150 @@
           "target": "fund_accounts.account_sync_history_pkey",
           "target_kind": "index",
           "target_name": "account_sync_history_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "4db42800c6c763cba3d2dfe739ae97e8ef8e2aede4ecb265562ee16f4db8c08f",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_precision_exceptions.accrued_interest",
+          "target_kind": "table column",
+          "target_name": "account_balance_precision_exceptions",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "51a8b5d23f579c27ec9797dcc2297bb60cb9672c48f7de6684aa2a8cc24c76bc",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_precision_exceptions.cash_balance",
+          "target_kind": "table column",
+          "target_name": "account_balance_precision_exceptions",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "fee70504ee5d10d5b9fe6ea09eabecd26189e6bb6c48908a1667e8d952bccbe5",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_precision_exceptions.pending_settlement",
+          "target_kind": "table column",
+          "target_name": "account_balance_precision_exceptions",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "fb1e29816bdf971a251146609429d44ae4ea9facd8fe9d5355b912212b803667",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_precision_exceptions.realized_pnl",
+          "target_kind": "table column",
+          "target_name": "account_balance_precision_exceptions",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "b3a6a643652893c42206887fa6758304ea97bf98387980bb25e1a20b7a3e18c2",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_precision_exceptions.securities_market_value",
+          "target_kind": "table column",
+          "target_name": "account_balance_precision_exceptions",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "26a2a70c04208fc1242880d2a9f7e72b59c2a7349aa2bd341454bbaafa0b6b73",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_precision_exceptions.unrealized_pnl",
+          "target_kind": "table column",
+          "target_name": "account_balance_precision_exceptions",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "b30b46385700df8e047ba366334693c6eff58a089bb3d1c2be14943ed78df51d",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_amounts.accrued_interest",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot_amounts",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "d609a4adea8dc7e368428ca2d6f4506416df42c0e07fe07c84e26daadf9f3824",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_amounts.cash_balance",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot_amounts",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "a9a557f8508970c102e22e288656984c92b156747723a1eb6ee743d440ddf941",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_amounts.pending_settlement",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot_amounts",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "541ed2c12d982a7bdc06daddead687cea600984f38ee9657fbbfa921da10d051",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_amounts.realized_pnl",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot_amounts",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "a93450a1322e4437eff52ea42e0aaf43fa15848ccf3b9fd16548fd58318a7e25",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_amounts.securities_market_value",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot_amounts",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "a9804fb9db48d9feaea9ee5db692d2749a9b9e84b60351830318578b548b01fb",
+          "kind": "normal",
+          "source": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_balance_snapshot_amounts.unrealized_pnl",
+          "target_kind": "table column",
+          "target_name": "account_balance_snapshot_amounts",
           "target_schema": "fund_accounts"
         },
         {
@@ -71745,7 +72559,120 @@
       "exists": true,
       "extensions": [],
       "foreign_tables": [],
-      "functions": [],
+      "functions": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "392419d31b1e6a8be0aa04d229551fe9956edcc3d910afe7f8c460aa90eb5ae7",
+          "fingerprint": "815e816cad4020a25702a4936b049613bce99ea867f78c23924e4741dfe2e93e",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "activate_exact_balance_writes",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "void",
+          "schema": "fund_accounts",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "activate_exact_balance_writes()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "936be8cd68f162fe108e5ba2c930b5c0c563ec8131a0fe55ad4f1f77ab1865c3",
+          "fingerprint": "2c171224cf5c4e1e431b89e7bacd5bc96e3bcf082ae1b87da9b7e90b7af0fa06",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "backfill_balance_snapshot_amounts",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "TABLE(through_id uuid, examined bigint, copied bigint)",
+          "schema": "fund_accounts",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "backfill_balance_snapshot_amounts(after_id uuid, batch_size integer)",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "55be29feb628de022f2851f17868fcc2d5055916f6f634f09fe061f0e2bbc193",
+          "fingerprint": "6bc38c63ba4bd7b21bdd79689dfa5245c4442d7ac4a71b766fb858b1234c3ee1",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "check_exact_snapshot_amounts",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "fund_accounts",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "check_exact_snapshot_amounts()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "4f2109cbe8ffb1556ab0460a9cde92f190233e0cbb298c392cd0db5b18b55da8",
+          "fingerprint": "e1ea1473e8553ce4491f64874281cd0a69df0e1de44e842363a950ada7d159b7",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "reject_snapshot_amount_mutation",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "fund_accounts",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "reject_snapshot_amount_mutation()",
+          "strict": false,
+          "volatility": "volatile"
+        }
+      ],
       "logical_modules": [
         "fund-accounts"
       ],
@@ -71756,6 +72683,299 @@
       "policies": [],
       "procedures": [],
       "relations": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "7256eff2661d6edd1103e9ac7251e3d0d723da7491690afd7689bef95a68ac2d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "snapshot_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "93bf6db047075000536782269c1c90bdf59b673c073d3367528982f85f62d2d6",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "cash_balance",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "28faf02ae4840699384a6a6fd1b2e36fb1c7f826578d9551f869ff6acaf1be85",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "securities_market_value",
+              "nullable": true,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "f5b47309d0d30c9668e9c8446b12af2d0e61e138125fc3eb7fa5f4ba92c94004",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "accrued_interest",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "1caaeb1cfaee5662cbd45e7e0a88e6afed7c76ccb9ac60622710282cfd549cfc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "pending_settlement",
+              "nullable": true,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "e0e3dfd57273c1481aac2ee59b22e2437e36fb0538f1bc7b908a6f2b7540eba1",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "unrealized_pnl",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "e4030a45e82d8df425e8a394ad17310ff06dc49631d97c63cbdc30071f61f1e1",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "realized_pnl",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Exact source observations that exceed the money scale. Any exception blocks the balance read cutover.",
+          "constraints": [
+            {
+              "columns": [
+                "cash_balance",
+                "securities_market_value",
+                "accrued_interest",
+                "pending_settlement",
+                "unrealized_pnl",
+                "realized_pnl"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (cash_balance IS DISTINCT FROM round(cash_balance, 10) OR securities_market_value IS DISTINCT FROM round(securities_market_value, 10) OR accrued_interest IS DISTINCT FROM round(accrued_interest, 10) OR pending_settlement IS DISTINCT FROM round(pending_settlement, 10) OR unrealized_pnl IS DISTINCT FROM round(unrealized_pnl, 10) OR realized_pnl IS DISTINCT FROM round(realized_pnl, 10))",
+              "delete_action": null,
+              "fingerprint": "05323f847602c3460e585f61497513aa270e09f8253ebeb0e1f9775cc27d2737",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "balance_amounts_exceed_scale",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "snapshot_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (snapshot_id) REFERENCES fund_accounts.account_balance_snapshot(snapshot_id)",
+              "delete_action": "no_action",
+              "fingerprint": "46fbeb126f464325d0c209883f932998ffdbf89570dcf8673ac3ac26aa64ddfa",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "account_balance_precision_exceptions_snapshot_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "snapshot_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "account_balance_snapshot",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "snapshot_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (snapshot_id)",
+              "delete_action": null,
+              "fingerprint": "ec2576179fab4f9e2faf16fc6924da882d3a0d04c5430009c44a9a451820c423",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "account_balance_precision_exceptions_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "294e3ebcaeb721111776ab9772e6e89f1e1cdc8ad337b4c558ff86342ad90be3",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX account_balance_precision_exceptions_pkey ON fund_accounts.account_balance_precision_exceptions USING btree (snapshot_id)",
+              "expression": null,
+              "fingerprint": "1df77176ade38f54ce6706b2bb80d82ccc5e7ef7cf5e230fa93d779c78a7e5dd",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "snapshot_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "account_balance_precision_exceptions_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "account_balance_precision_exceptions",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER keep_snapshot_precision_exceptions BEFORE DELETE OR UPDATE OR TRUNCATE ON fund_accounts.account_balance_precision_exceptions FOR EACH STATEMENT EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+              "definition_hash": "fe42da1fdd412a2991561014d3c83d2840cff2d931dc8983c846e66593e50c73",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update",
+                "truncate"
+              ],
+              "fingerprint": "20a25ae94f647c9f4d7e32e097a2fcca5a2fbb310caebce6bc5a88c37ed51fcf",
+              "function_schema": "fund_accounts",
+              "function_signature": "reject_snapshot_amount_mutation()",
+              "level": "statement",
+              "name": "keep_snapshot_precision_exceptions",
+              "relation": "account_balance_precision_exceptions",
+              "schema": "fund_accounts",
+              "timing": "before"
+            }
+          ]
+        },
         {
           "acl": [
             {
@@ -72057,6 +73277,22 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Set only by the exact writer at insertion. An earlier snapshot always retains its six-place result.",
+              "data_type": "boolean",
+              "default": "false",
+              "fingerprint": "833f5cfde6c5ddbcb28d8e516ccf709b4ee94517806efd0b7b7881359566bade",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "use_exact_amounts",
+              "nullable": false,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "bool",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -72106,7 +73342,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
+          "fingerprint": "1ea31bd988eac3a90f7c93e201101af92f4faff48099e66bfd24a24ea528e382",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -72169,7 +73405,371 @@
           "schema": "fund_accounts",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE CONSTRAINT TRIGGER check_exact_snapshot_amounts AFTER INSERT ON fund_accounts.account_balance_snapshot DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.check_exact_snapshot_amounts()",
+              "definition_hash": "8ad2ffe16ecce58041ac9a457ea623967db68a8b2dfb814b57b6f6cdb54e180b",
+              "enabled": "origin",
+              "events": [
+                "insert"
+              ],
+              "fingerprint": "7748720a531231df7fd9d136883de8b1b4a15ab427720f6e57a443f2d1c3ada4",
+              "function_schema": "fund_accounts",
+              "function_signature": "check_exact_snapshot_amounts()",
+              "level": "row",
+              "name": "check_exact_snapshot_amounts",
+              "relation": "account_balance_snapshot",
+              "schema": "fund_accounts",
+              "timing": "after"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER retain_exact_snapshot_amounts BEFORE UPDATE ON fund_accounts.account_balance_snapshot FOR EACH ROW WHEN (old.use_exact_amounts OR old.use_exact_amounts IS DISTINCT FROM new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+              "definition_hash": "6ec3e51353a494ed408f16a4a92bf68acc65665888dd48cfa074b2d9447ad05e",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "7bfd32501c19eed8b096f81cfa9dd92aa4d5077dcf3fb856a748398d900877eb",
+              "function_schema": "fund_accounts",
+              "function_signature": "reject_snapshot_amount_mutation()",
+              "level": "row",
+              "name": "retain_exact_snapshot_amounts",
+              "relation": "account_balance_snapshot",
+              "schema": "fund_accounts",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "7256eff2661d6edd1103e9ac7251e3d0d723da7491690afd7689bef95a68ac2d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "snapshot_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": "'Observed'::text",
+              "fingerprint": "8b76bacdf1fd2fde7c4239dbe3791b0d586eaa351d037e3aa89407502c17f7bc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "provenance",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "ea5b371e4272872965201f5d5965c93afd8061298b880e8fd3f393827baabc15",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "cash_balance",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "2435b59165d701c3a68a64f921d260ee04b93c25326297df3a05fa05f0845613",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "securities_market_value",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "4b15c6ff3f1cd73e4e782da242d169d9e877cfa3ee22eafea0b59be64fae282d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "accrued_interest",
+              "nullable": true,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "72517748cfca816d367be8fef592c8c76790f124d7fb7ef19101201256926ef8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "pending_settlement",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "01f0adaa464bc08596e2a35f2ea01ba7c44cb810ca40fbf16ce821919929eb40",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "unrealized_pnl",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "a6017ad334f1474ece3abcd619b67bb2eb810ceedc25db58cd75c38efd87bc1a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "realized_pnl",
+              "nullable": true,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Append-only balance observations keyed to an account snapshot. Legacy6 copies only the digits retained before cutover. Observed retains up to ten places from the source.",
+          "constraints": [
+            {
+              "columns": [
+                "provenance"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (provenance = ANY (ARRAY['Legacy6'::text, 'Observed'::text]))",
+              "delete_action": null,
+              "fingerprint": "29501e01717556c69ae51cdbcc068dce7ff61deb23315c82dc9ed2018123b3bd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "account_balance_snapshot_amounts_provenance_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "cash_balance",
+                "securities_market_value",
+                "accrued_interest",
+                "pending_settlement",
+                "unrealized_pnl",
+                "realized_pnl"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (GREATEST(abs(cash_balance), abs(securities_market_value), abs(accrued_interest), abs(pending_settlement), abs(unrealized_pnl), abs(realized_pnl)) < 999999999999999999.9999995)",
+              "delete_action": null,
+              "fingerprint": "83f4e88e95a48cd9e88b4420e74f3d7300b0e69f4a3faa971c3bc07ca38024f0",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "balance_amounts_mirror_range",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "snapshot_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (snapshot_id) REFERENCES fund_accounts.account_balance_snapshot(snapshot_id)",
+              "delete_action": "no_action",
+              "fingerprint": "071e56fd51fdee88ce8709af33d9d3e4c1b0ff64b9c86845f3ff455637afe30b",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "account_balance_snapshot_amounts_snapshot_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "snapshot_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "account_balance_snapshot",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "snapshot_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (snapshot_id)",
+              "delete_action": null,
+              "fingerprint": "7cae10e046bfac15fb0802d0e4860f1c7bd6fcc3ad1f744232b45667b4f5071c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "account_balance_snapshot_amounts_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "a616176ff7fa0c28eeb246b04af58ab8a84fe663f804accfabfa1d0bbea39349",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX account_balance_snapshot_amounts_pkey ON fund_accounts.account_balance_snapshot_amounts USING btree (snapshot_id)",
+              "expression": null,
+              "fingerprint": "9d52c865d11d0fa8a6e91e4ed7767822502a0f1088b658e9c81555874ab9a3e7",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "snapshot_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "account_balance_snapshot_amounts_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "account_balance_snapshot_amounts",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER keep_snapshot_amounts BEFORE DELETE OR UPDATE OR TRUNCATE ON fund_accounts.account_balance_snapshot_amounts FOR EACH STATEMENT EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+              "definition_hash": "0fbcd261132c12dc25461dd604cb0e7187dc7e6406cf0e66eaf57efd0e017794",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update",
+                "truncate"
+              ],
+              "fingerprint": "ca238497b92acb72352b0a7d1b465588e4194c3a4f22ccad00e141cb5cfeb603",
+              "function_schema": "fund_accounts",
+              "function_signature": "reject_snapshot_amount_mutation()",
+              "level": "statement",
+              "name": "keep_snapshot_amounts",
+              "relation": "account_balance_snapshot_amounts",
+              "schema": "fund_accounts",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -85255,10 +86855,26 @@
       "row_level_security": [
         {
           "enabled": false,
+          "fingerprint": "ed8ed1e984e4073a2d318b8c2c4a85dae535794cc1be73d7b6bbeb8e07c22ad0",
+          "forced": false,
+          "policies": [],
+          "relation": "account_balance_precision_exceptions",
+          "schema": "fund_accounts"
+        },
+        {
+          "enabled": false,
           "fingerprint": "202a0ae34d5fa63c592492ea4673ac5b517053defc248e1d8094eac75a488f65",
           "forced": false,
           "policies": [],
           "relation": "account_balance_snapshot",
+          "schema": "fund_accounts"
+        },
+        {
+          "enabled": false,
+          "fingerprint": "e62671510d87db1472592beb7d0960d43543dd050a806b9ba7c5c4feec5d8d18",
+          "forced": false,
+          "policies": [],
+          "relation": "account_balance_snapshot_amounts",
           "schema": "fund_accounts"
         },
         {
@@ -85634,6 +87250,299 @@
             {
               "collation": null,
               "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "93bf6db047075000536782269c1c90bdf59b673c073d3367528982f85f62d2d6",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "cash_balance",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "28faf02ae4840699384a6a6fd1b2e36fb1c7f826578d9551f869ff6acaf1be85",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "securities_market_value",
+              "nullable": true,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "f5b47309d0d30c9668e9c8446b12af2d0e61e138125fc3eb7fa5f4ba92c94004",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "accrued_interest",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "1caaeb1cfaee5662cbd45e7e0a88e6afed7c76ccb9ac60622710282cfd549cfc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "pending_settlement",
+              "nullable": true,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "e0e3dfd57273c1481aac2ee59b22e2437e36fb0538f1bc7b908a6f2b7540eba1",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "unrealized_pnl",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric",
+              "default": null,
+              "fingerprint": "e4030a45e82d8df425e8a394ad17310ff06dc49631d97c63cbdc30071f61f1e1",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "realized_pnl",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Exact source observations that exceed the money scale. Any exception blocks the balance read cutover.",
+          "constraints": [
+            {
+              "columns": [
+                "cash_balance",
+                "securities_market_value",
+                "accrued_interest",
+                "pending_settlement",
+                "unrealized_pnl",
+                "realized_pnl"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (cash_balance IS DISTINCT FROM round(cash_balance, 10) OR securities_market_value IS DISTINCT FROM round(securities_market_value, 10) OR accrued_interest IS DISTINCT FROM round(accrued_interest, 10) OR pending_settlement IS DISTINCT FROM round(pending_settlement, 10) OR unrealized_pnl IS DISTINCT FROM round(unrealized_pnl, 10) OR realized_pnl IS DISTINCT FROM round(realized_pnl, 10))",
+              "delete_action": null,
+              "fingerprint": "05323f847602c3460e585f61497513aa270e09f8253ebeb0e1f9775cc27d2737",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "balance_amounts_exceed_scale",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "snapshot_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (snapshot_id) REFERENCES fund_accounts.account_balance_snapshot(snapshot_id)",
+              "delete_action": "no_action",
+              "fingerprint": "46fbeb126f464325d0c209883f932998ffdbf89570dcf8673ac3ac26aa64ddfa",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "account_balance_precision_exceptions_snapshot_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "snapshot_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "account_balance_snapshot",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "snapshot_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (snapshot_id)",
+              "delete_action": null,
+              "fingerprint": "ec2576179fab4f9e2faf16fc6924da882d3a0d04c5430009c44a9a451820c423",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "account_balance_precision_exceptions_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "294e3ebcaeb721111776ab9772e6e89f1e1cdc8ad337b4c558ff86342ad90be3",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX account_balance_precision_exceptions_pkey ON fund_accounts.account_balance_precision_exceptions USING btree (snapshot_id)",
+              "expression": null,
+              "fingerprint": "1df77176ade38f54ce6706b2bb80d82ccc5e7ef7cf5e230fa93d779c78a7e5dd",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "snapshot_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "account_balance_precision_exceptions_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "account_balance_precision_exceptions",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER keep_snapshot_precision_exceptions BEFORE DELETE OR UPDATE OR TRUNCATE ON fund_accounts.account_balance_precision_exceptions FOR EACH STATEMENT EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+              "definition_hash": "fe42da1fdd412a2991561014d3c83d2840cff2d931dc8983c846e66593e50c73",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update",
+                "truncate"
+              ],
+              "fingerprint": "20a25ae94f647c9f4d7e32e097a2fcca5a2fbb310caebce6bc5a88c37ed51fcf",
+              "function_schema": "fund_accounts",
+              "function_signature": "reject_snapshot_amount_mutation()",
+              "level": "statement",
+              "name": "keep_snapshot_precision_exceptions",
+              "relation": "account_balance_precision_exceptions",
+              "schema": "fund_accounts",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "7256eff2661d6edd1103e9ac7251e3d0d723da7491690afd7689bef95a68ac2d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "snapshot_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
               "data_type": "uuid",
               "default": null,
               "fingerprint": "3a3b30edaba6861a4dfd671904739ef241fcbcd883a5b0f69f7ec79df5703c98",
@@ -85870,6 +87779,22 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Set only by the exact writer at insertion. An earlier snapshot always retains its six-place result.",
+              "data_type": "boolean",
+              "default": "false",
+              "fingerprint": "833f5cfde6c5ddbcb28d8e516ccf709b4ee94517806efd0b7b7881359566bade",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "use_exact_amounts",
+              "nullable": false,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "bool",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -85919,7 +87844,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
+          "fingerprint": "1ea31bd988eac3a90f7c93e201101af92f4faff48099e66bfd24a24ea528e382",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -85982,7 +87907,371 @@
           "schema": "fund_accounts",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE CONSTRAINT TRIGGER check_exact_snapshot_amounts AFTER INSERT ON fund_accounts.account_balance_snapshot DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.check_exact_snapshot_amounts()",
+              "definition_hash": "8ad2ffe16ecce58041ac9a457ea623967db68a8b2dfb814b57b6f6cdb54e180b",
+              "enabled": "origin",
+              "events": [
+                "insert"
+              ],
+              "fingerprint": "7748720a531231df7fd9d136883de8b1b4a15ab427720f6e57a443f2d1c3ada4",
+              "function_schema": "fund_accounts",
+              "function_signature": "check_exact_snapshot_amounts()",
+              "level": "row",
+              "name": "check_exact_snapshot_amounts",
+              "relation": "account_balance_snapshot",
+              "schema": "fund_accounts",
+              "timing": "after"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER retain_exact_snapshot_amounts BEFORE UPDATE ON fund_accounts.account_balance_snapshot FOR EACH ROW WHEN (old.use_exact_amounts OR old.use_exact_amounts IS DISTINCT FROM new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+              "definition_hash": "6ec3e51353a494ed408f16a4a92bf68acc65665888dd48cfa074b2d9447ad05e",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "7bfd32501c19eed8b096f81cfa9dd92aa4d5077dcf3fb856a748398d900877eb",
+              "function_schema": "fund_accounts",
+              "function_signature": "reject_snapshot_amount_mutation()",
+              "level": "row",
+              "name": "retain_exact_snapshot_amounts",
+              "relation": "account_balance_snapshot",
+              "schema": "fund_accounts",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "7256eff2661d6edd1103e9ac7251e3d0d723da7491690afd7689bef95a68ac2d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "snapshot_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": "'Observed'::text",
+              "fingerprint": "8b76bacdf1fd2fde7c4239dbe3791b0d586eaa351d037e3aa89407502c17f7bc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "provenance",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "ea5b371e4272872965201f5d5965c93afd8061298b880e8fd3f393827baabc15",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "cash_balance",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "2435b59165d701c3a68a64f921d260ee04b93c25326297df3a05fa05f0845613",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "securities_market_value",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "4b15c6ff3f1cd73e4e782da242d169d9e877cfa3ee22eafea0b59be64fae282d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "accrued_interest",
+              "nullable": true,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "72517748cfca816d367be8fef592c8c76790f124d7fb7ef19101201256926ef8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "pending_settlement",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "01f0adaa464bc08596e2a35f2ea01ba7c44cb810ca40fbf16ce821919929eb40",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "unrealized_pnl",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(38,10)",
+              "default": null,
+              "fingerprint": "a6017ad334f1474ece3abcd619b67bb2eb810ceedc25db58cd75c38efd87bc1a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "realized_pnl",
+              "nullable": true,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Append-only balance observations keyed to an account snapshot. Legacy6 copies only the digits retained before cutover. Observed retains up to ten places from the source.",
+          "constraints": [
+            {
+              "columns": [
+                "provenance"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (provenance = ANY (ARRAY['Legacy6'::text, 'Observed'::text]))",
+              "delete_action": null,
+              "fingerprint": "29501e01717556c69ae51cdbcc068dce7ff61deb23315c82dc9ed2018123b3bd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "account_balance_snapshot_amounts_provenance_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "cash_balance",
+                "securities_market_value",
+                "accrued_interest",
+                "pending_settlement",
+                "unrealized_pnl",
+                "realized_pnl"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (GREATEST(abs(cash_balance), abs(securities_market_value), abs(accrued_interest), abs(pending_settlement), abs(unrealized_pnl), abs(realized_pnl)) < 999999999999999999.9999995)",
+              "delete_action": null,
+              "fingerprint": "83f4e88e95a48cd9e88b4420e74f3d7300b0e69f4a3faa971c3bc07ca38024f0",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "balance_amounts_mirror_range",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "snapshot_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (snapshot_id) REFERENCES fund_accounts.account_balance_snapshot(snapshot_id)",
+              "delete_action": "no_action",
+              "fingerprint": "071e56fd51fdee88ce8709af33d9d3e4c1b0ff64b9c86845f3ff455637afe30b",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "account_balance_snapshot_amounts_snapshot_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "snapshot_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "account_balance_snapshot",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "snapshot_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (snapshot_id)",
+              "delete_action": null,
+              "fingerprint": "7cae10e046bfac15fb0802d0e4860f1c7bd6fcc3ad1f744232b45667b4f5071c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "account_balance_snapshot_amounts_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "a616176ff7fa0c28eeb246b04af58ab8a84fe663f804accfabfa1d0bbea39349",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX account_balance_snapshot_amounts_pkey ON fund_accounts.account_balance_snapshot_amounts USING btree (snapshot_id)",
+              "expression": null,
+              "fingerprint": "9d52c865d11d0fa8a6e91e4ed7767822502a0f1088b658e9c81555874ab9a3e7",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "snapshot_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "account_balance_snapshot_amounts_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "account_balance_snapshot_amounts",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER keep_snapshot_amounts BEFORE DELETE OR UPDATE OR TRUNCATE ON fund_accounts.account_balance_snapshot_amounts FOR EACH STATEMENT EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+              "definition_hash": "0fbcd261132c12dc25461dd604cb0e7187dc7e6406cf0e66eaf57efd0e017794",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update",
+                "truncate"
+              ],
+              "fingerprint": "ca238497b92acb72352b0a7d1b465588e4194c3a4f22ccad00e141cb5cfeb603",
+              "function_schema": "fund_accounts",
+              "function_signature": "reject_snapshot_amount_mutation()",
+              "level": "statement",
+              "name": "keep_snapshot_amounts",
+              "relation": "account_balance_snapshot_amounts",
+              "schema": "fund_accounts",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -99065,7 +101354,80 @@
           "triggers": []
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER keep_snapshot_precision_exceptions BEFORE DELETE OR UPDATE OR TRUNCATE ON fund_accounts.account_balance_precision_exceptions FOR EACH STATEMENT EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+          "definition_hash": "fe42da1fdd412a2991561014d3c83d2840cff2d931dc8983c846e66593e50c73",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update",
+            "truncate"
+          ],
+          "fingerprint": "20a25ae94f647c9f4d7e32e097a2fcca5a2fbb310caebce6bc5a88c37ed51fcf",
+          "function_schema": "fund_accounts",
+          "function_signature": "reject_snapshot_amount_mutation()",
+          "level": "statement",
+          "name": "keep_snapshot_precision_exceptions",
+          "relation": "account_balance_precision_exceptions",
+          "schema": "fund_accounts",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE CONSTRAINT TRIGGER check_exact_snapshot_amounts AFTER INSERT ON fund_accounts.account_balance_snapshot DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.check_exact_snapshot_amounts()",
+          "definition_hash": "8ad2ffe16ecce58041ac9a457ea623967db68a8b2dfb814b57b6f6cdb54e180b",
+          "enabled": "origin",
+          "events": [
+            "insert"
+          ],
+          "fingerprint": "7748720a531231df7fd9d136883de8b1b4a15ab427720f6e57a443f2d1c3ada4",
+          "function_schema": "fund_accounts",
+          "function_signature": "check_exact_snapshot_amounts()",
+          "level": "row",
+          "name": "check_exact_snapshot_amounts",
+          "relation": "account_balance_snapshot",
+          "schema": "fund_accounts",
+          "timing": "after"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER retain_exact_snapshot_amounts BEFORE UPDATE ON fund_accounts.account_balance_snapshot FOR EACH ROW WHEN (old.use_exact_amounts OR old.use_exact_amounts IS DISTINCT FROM new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+          "definition_hash": "6ec3e51353a494ed408f16a4a92bf68acc65665888dd48cfa074b2d9447ad05e",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "7bfd32501c19eed8b096f81cfa9dd92aa4d5077dcf3fb856a748398d900877eb",
+          "function_schema": "fund_accounts",
+          "function_signature": "reject_snapshot_amount_mutation()",
+          "level": "row",
+          "name": "retain_exact_snapshot_amounts",
+          "relation": "account_balance_snapshot",
+          "schema": "fund_accounts",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER keep_snapshot_amounts BEFORE DELETE OR UPDATE OR TRUNCATE ON fund_accounts.account_balance_snapshot_amounts FOR EACH STATEMENT EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+          "definition_hash": "0fbcd261132c12dc25461dd604cb0e7187dc7e6406cf0e66eaf57efd0e017794",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update",
+            "truncate"
+          ],
+          "fingerprint": "ca238497b92acb72352b0a7d1b465588e4194c3a4f22ccad00e141cb5cfeb603",
+          "function_schema": "fund_accounts",
+          "function_signature": "reject_snapshot_amount_mutation()",
+          "level": "statement",
+          "name": "keep_snapshot_amounts",
+          "relation": "account_balance_snapshot_amounts",
+          "schema": "fund_accounts",
+          "timing": "before"
+        }
+      ],
       "views": []
     },
     {
@@ -116814,7 +119176,14 @@
         }
       ],
       "comment": null,
-      "comments": [],
+      "comments": [
+        {
+          "comment": "Owner-managed authenticated PostgreSQL service logins allowed to use the cross-scope identity directory after cutover.",
+          "fingerprint": "ca4bc42506446e4299fad4bc99445603326b5c408c31f5ffcb80f34454278c28",
+          "object": "identity_access.assignment_service_logins",
+          "object_type": "table"
+        }
+      ],
       "composite_types": [],
       "dependencies": [],
       "domains": [],
@@ -116822,7 +119191,58 @@
       "exists": true,
       "extensions": [],
       "foreign_tables": [],
-      "functions": [],
+      "functions": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "5fed2845b9a9dd15aad8890aec81a473fd22a168a777939d81df354c906d3c3d",
+          "fingerprint": "2069af67be37d5234b2949ed29a7697348b9add9e3e5c49db86ef10557d05112",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "activate_assignment_service_isolation",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "void",
+          "schema": "identity_access",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "activate_assignment_service_isolation()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "d719f49cb87e809dd230e2ab167ab7d832a981e374792cde82e48159120bb07f",
+          "fingerprint": "1fc22189f73927b2bd6fe1720b6600eede67e3b1ebdc193928ed5ad0742fcd1b",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "require_assignment_service",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "boolean",
+          "schema": "identity_access",
+          "security_definer": true,
+          "security_labels": [],
+          "signature": "require_assignment_service()",
+          "strict": false,
+          "volatility": "stable"
+        }
+      ],
       "logical_modules": [
         "identity-access"
       ],
@@ -116833,6 +119253,194 @@
       "policies": [],
       "procedures": [],
       "relations": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "oid",
+              "default": null,
+              "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_oid",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "oid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.C",
+              "comment": null,
+              "data_type": "name",
+              "default": null,
+              "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_name",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "name",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Owner-managed authenticated PostgreSQL service logins allowed to use the cross-scope identity directory after cutover.",
+          "constraints": [
+            {
+              "columns": [
+                "login_oid"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (login_oid)",
+              "delete_action": null,
+              "fingerprint": "439f08b9021f88d9091682663c91ae0f35d0fae446940eafc77d27086e54a777",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "assignment_service_logins_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_name"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (login_name)",
+              "delete_action": null,
+              "fingerprint": "ad874973b2def4f9781655478d8b05f4f7102957616426faced922d03fed7997",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "assignment_service_logins_login_name_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "cc1f3d0842f089ca08429d75e2b2d4d728e01df15739484bcc58d3690967d93e",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX assignment_service_logins_login_name_key ON identity_access.assignment_service_logins USING btree (login_name)",
+              "expression": null,
+              "fingerprint": "5311cef2ca8fe5d5886244c5352ba3d99bde57f2fd2ad298eb938fce115a6221",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_name"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "assignment_service_logins_login_name_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX assignment_service_logins_pkey ON identity_access.assignment_service_logins USING btree (login_oid)",
+              "expression": null,
+              "fingerprint": "a35c83342634ad18c9f58465dedec38ca1e8faf77fac87d8f2f76cc56e8c82ca",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_oid"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "assignment_service_logins_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "assignment_service_logins",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": false,
+          "schema": "identity_access",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
         {
           "acl": [
             {
@@ -117520,6 +120128,14 @@
       ],
       "row_level_security": [
         {
+          "enabled": true,
+          "fingerprint": "8cf9cacafd6fe6d486577331fe40ad8bcc18d2392d69820c3899341c7fade61f",
+          "forced": false,
+          "policies": [],
+          "relation": "assignment_service_logins",
+          "schema": "identity_access"
+        },
+        {
           "enabled": false,
           "fingerprint": "9e4b1c94e5a18eec8d3ebf0138c6cda3f5dd1216df9cb250448174acc75532c2",
           "forced": false,
@@ -117539,6 +120155,194 @@
       "security_labels": [],
       "sequences": [],
       "tables": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "oid",
+              "default": null,
+              "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_oid",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "oid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.C",
+              "comment": null,
+              "data_type": "name",
+              "default": null,
+              "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_name",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "name",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Owner-managed authenticated PostgreSQL service logins allowed to use the cross-scope identity directory after cutover.",
+          "constraints": [
+            {
+              "columns": [
+                "login_oid"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (login_oid)",
+              "delete_action": null,
+              "fingerprint": "439f08b9021f88d9091682663c91ae0f35d0fae446940eafc77d27086e54a777",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "assignment_service_logins_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_name"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (login_name)",
+              "delete_action": null,
+              "fingerprint": "ad874973b2def4f9781655478d8b05f4f7102957616426faced922d03fed7997",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "assignment_service_logins_login_name_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "cc1f3d0842f089ca08429d75e2b2d4d728e01df15739484bcc58d3690967d93e",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX assignment_service_logins_login_name_key ON identity_access.assignment_service_logins USING btree (login_name)",
+              "expression": null,
+              "fingerprint": "5311cef2ca8fe5d5886244c5352ba3d99bde57f2fd2ad298eb938fce115a6221",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_name"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "assignment_service_logins_login_name_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX assignment_service_logins_pkey ON identity_access.assignment_service_logins USING btree (login_oid)",
+              "expression": null,
+              "fingerprint": "a35c83342634ad18c9f58465dedec38ca1e8faf77fac87d8f2f76cc56e8c82ca",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_oid"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "assignment_service_logins_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "assignment_service_logins",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": false,
+          "schema": "identity_access",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
         {
           "acl": [
             {
@@ -206414,6 +209218,12 @@
       "comment": null,
       "comments": [
         {
+          "comment": "Owner-managed login bindings for the opt-in reporting database boundary. The role name and OID must both match the authenticated PostgreSQL session.",
+          "fingerprint": "b5d3a2f5ac3655a646da28044eaf33164f65c7dccd8e39c7ccf65edec514da0c",
+          "object": "reporting.reporting_database_principals",
+          "object_type": "table"
+        },
+        {
           "comment": "Rebuildable, scoped membership index for retained financial report dependencies.",
           "fingerprint": "f18d891764aecf7838980cfe1f5b458c5fdf09ca2360ed65b2994eb53d180b0f",
           "object": "reporting.reporting_financial_dependencies",
@@ -209129,6 +211939,18 @@
           "target_schema": "reporting"
         },
         {
+          "fingerprint": "53688e13ab03001a988b23009744f8bc2ea06049fb85115c68c2f2312aa9f110",
+          "kind": "normal",
+          "source": "reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_database_principals.access_kind",
+          "target_kind": "table column",
+          "target_name": "reporting_database_principals",
+          "target_schema": "reporting"
+        },
+        {
           "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
           "kind": "normal",
           "source": "reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies",
@@ -209307,6 +212129,30 @@
           "target_kind": "table column",
           "target_name": "reporting_financial_impact_revisions",
           "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "af42e1764e3277479d57ea429c12004908278c8248f60cac5d7446ea263dde23",
+          "kind": "normal",
+          "source": "reporting.reporting_principal_scope on reporting.reporting_database_principals",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_database_principals.access_kind",
+          "target_kind": "table column",
+          "target_name": "reporting_database_principals",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "f7795bd41bed87b476d5f5e06a8ab216069451f036d6a7e082cf3fd0be03035e",
+          "kind": "normal",
+          "source": "reporting.reporting_principal_scope on reporting.reporting_database_principals",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_database_principals.tenant_id",
+          "target_kind": "table column",
+          "target_name": "reporting_database_principals",
+          "target_schema": "reporting"
         }
       ],
       "domains": [],
@@ -209315,6 +212161,31 @@
       "extensions": [],
       "foreign_tables": [],
       "functions": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "1ae7daafadaa6490a6e5f9cf51f35df3222a50f6550c732e383e25f9e23b1330",
+          "fingerprint": "960876c6ee2ddb526f53f4982a0e5f02ab34d4e643ce9ca65e37d0c4baae65a2",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "activate_reporting_login_isolation",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "void",
+          "schema": "reporting",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "activate_reporting_login_isolation()",
+          "strict": false,
+          "volatility": "volatile"
+        },
         {
           "acl": [
             {
@@ -209810,6 +212681,68 @@
           "signature": "reject_reporting_statement_revision_truncate()",
           "strict": false,
           "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "a7b0a96bd734113ba0ddc3c6ccb947cc62ed1eea3de4820debd11d4654f650c3",
+          "fingerprint": "5161ac203de90fd42cd377bee6278a43deb18dd51a84b36a9240dbf629207a9b",
+          "kind": "function",
+          "language": "sql",
+          "name": "reporting_reader_tenant",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "text",
+          "schema": "reporting",
+          "security_definer": true,
+          "security_labels": [],
+          "signature": "reporting_reader_tenant()",
+          "strict": false,
+          "volatility": "stable"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "d03d8bdd2604a8cfe34b8bf1e187ba867d2dcf644ee1b65828935bec96937a87",
+          "fingerprint": "df6e56c87e87b8f0e58a02a4f465debab3f437b26b9257aa737c5b2fbf0e7da1",
+          "kind": "function",
+          "language": "sql",
+          "name": "reporting_service_login",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "boolean",
+          "schema": "reporting",
+          "security_definer": true,
+          "security_labels": [],
+          "signature": "reporting_service_login()",
+          "strict": false,
+          "volatility": "stable"
         },
         {
           "acl": [
@@ -212595,6 +215528,267 @@
               "timing": "before"
             }
           ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "oid",
+              "default": null,
+              "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_oid",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "oid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.C",
+              "comment": null,
+              "data_type": "name",
+              "default": null,
+              "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_name",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "name",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "2fd911a69c2de9f8ea07250ca6850ecb3a5e1b3a99c1422759019e6e81eaff7b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "access_kind",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "1292a91a2aac1f5672190bb8470dd16969d81e402acbfbe9802555cc4c80f2b3",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Owner-managed login bindings for the opt-in reporting database boundary. The role name and OID must both match the authenticated PostgreSQL session.",
+          "constraints": [
+            {
+              "columns": [
+                "access_kind"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (access_kind = ANY (ARRAY['TenantReader'::text, 'Service'::text]))",
+              "delete_action": null,
+              "fingerprint": "a04ce2e3c66012b6310483a3dd1ab0752cabb9bfa307b6e8a4f8f7221a321f89",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_access_kind_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "access_kind",
+                "tenant_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (access_kind = 'Service'::text AND tenant_id IS NULL OR access_kind = 'TenantReader'::text AND tenant_id IS NOT NULL AND length(tenant_id) >= 1 AND length(tenant_id) <= 256 AND tenant_id = btrim(tenant_id) AND lower(tenant_id) <> 'all'::text)",
+              "delete_action": null,
+              "fingerprint": "7b5231d7d0c54f8f051b33f4dac55ba3fda205dd8f4487792bff21e040d59c6f",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_principal_scope",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_oid"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (login_oid)",
+              "delete_action": null,
+              "fingerprint": "84f2579e58dfd467ba75bba4e882ff45d279b8724839e16b51117387ce8a2aaf",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_name"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (login_name)",
+              "delete_action": null,
+              "fingerprint": "f8edde425267cadd42d9f5a3e021614b7ac1c5a48b4102aed95f552a7c5d709c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_login_name_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "daa0fa1a96559ffac5fcb02529b97d42ed3f8d4f8d768ac5d0c844ac299b5a45",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_database_principals_login_name_key ON reporting.reporting_database_principals USING btree (login_name)",
+              "expression": null,
+              "fingerprint": "820a93745288ee10fe38e09358b14879a2d5b689df11142899a7cad85b70025d",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_name"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_database_principals_login_name_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_database_principals_pkey ON reporting.reporting_database_principals USING btree (login_oid)",
+              "expression": null,
+              "fingerprint": "ba3ef0d8965bb60d2aeb0c9b3a8bfaf0e85db0855fd732a929658969b8872778",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_oid"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_database_principals_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "reporting_database_principals",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": false,
+          "schema": "reporting",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
         },
         {
           "acl": [
@@ -220756,6 +223950,14 @@
           "schema": "reporting"
         },
         {
+          "enabled": true,
+          "fingerprint": "c90f02997256e50efc0a805043a98b09f53224cad3d2c2ad0dfd381b172f8d3c",
+          "forced": false,
+          "policies": [],
+          "relation": "reporting_database_principals",
+          "schema": "reporting"
+        },
+        {
           "enabled": false,
           "fingerprint": "09ac19d46b30677448e406ffd8709fd408f505e31f6c2a9e2b2627a6284f4201",
           "forced": false,
@@ -223590,6 +226792,267 @@
               "timing": "before"
             }
           ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "oid",
+              "default": null,
+              "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_oid",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "oid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.C",
+              "comment": null,
+              "data_type": "name",
+              "default": null,
+              "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_name",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "name",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "2fd911a69c2de9f8ea07250ca6850ecb3a5e1b3a99c1422759019e6e81eaff7b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "access_kind",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "1292a91a2aac1f5672190bb8470dd16969d81e402acbfbe9802555cc4c80f2b3",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Owner-managed login bindings for the opt-in reporting database boundary. The role name and OID must both match the authenticated PostgreSQL session.",
+          "constraints": [
+            {
+              "columns": [
+                "access_kind"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (access_kind = ANY (ARRAY['TenantReader'::text, 'Service'::text]))",
+              "delete_action": null,
+              "fingerprint": "a04ce2e3c66012b6310483a3dd1ab0752cabb9bfa307b6e8a4f8f7221a321f89",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_access_kind_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "access_kind",
+                "tenant_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (access_kind = 'Service'::text AND tenant_id IS NULL OR access_kind = 'TenantReader'::text AND tenant_id IS NOT NULL AND length(tenant_id) >= 1 AND length(tenant_id) <= 256 AND tenant_id = btrim(tenant_id) AND lower(tenant_id) <> 'all'::text)",
+              "delete_action": null,
+              "fingerprint": "7b5231d7d0c54f8f051b33f4dac55ba3fda205dd8f4487792bff21e040d59c6f",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_principal_scope",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_oid"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (login_oid)",
+              "delete_action": null,
+              "fingerprint": "84f2579e58dfd467ba75bba4e882ff45d279b8724839e16b51117387ce8a2aaf",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_name"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (login_name)",
+              "delete_action": null,
+              "fingerprint": "f8edde425267cadd42d9f5a3e021614b7ac1c5a48b4102aed95f552a7c5d709c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_login_name_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "daa0fa1a96559ffac5fcb02529b97d42ed3f8d4f8d768ac5d0c844ac299b5a45",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_database_principals_login_name_key ON reporting.reporting_database_principals USING btree (login_name)",
+              "expression": null,
+              "fingerprint": "820a93745288ee10fe38e09358b14879a2d5b689df11142899a7cad85b70025d",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_name"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_database_principals_login_name_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_database_principals_pkey ON reporting.reporting_database_principals USING btree (login_oid)",
+              "expression": null,
+              "fingerprint": "ba3ef0d8965bb60d2aeb0c9b3a8bfaf0e85db0855fd732a929658969b8872778",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_oid"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_database_principals_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "reporting_database_principals",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": false,
+          "schema": "reporting",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
         },
         {
           "acl": [
@@ -264764,10 +268227,32 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "97610bcd5ed72458805258ac53784c2b50c3e2cacdb8eca6a19a6f39ba987eaf",
+          "fingerprint": "cbfb5c190af2423b598bac794662b79c6e76760c81f3c2af685b926b57483c0e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_option_series_projection_contract_symbol ON security_master.option_series_projection USING btree (contract_symbol)",
+              "expression": null,
+              "fingerprint": "2e2d7ba6febad712a7d5759266131d2776727d8d6cdf27569b9be40d7087cca9",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "contract_symbol"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_option_series_projection_contract_symbol",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE UNIQUE INDEX option_series_projection_pkey ON security_master.option_series_projection USING btree (option_chain_id, contract_symbol)",
@@ -321869,10 +325354,32 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "97610bcd5ed72458805258ac53784c2b50c3e2cacdb8eca6a19a6f39ba987eaf",
+          "fingerprint": "cbfb5c190af2423b598bac794662b79c6e76760c81f3c2af685b926b57483c0e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_option_series_projection_contract_symbol ON security_master.option_series_projection USING btree (contract_symbol)",
+              "expression": null,
+              "fingerprint": "2e2d7ba6febad712a7d5759266131d2776727d8d6cdf27569b9be40d7087cca9",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "contract_symbol"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_option_series_projection_contract_symbol",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE UNIQUE INDEX option_series_projection_pkey ON security_master.option_series_projection USING btree (option_chain_id, contract_symbol)",
