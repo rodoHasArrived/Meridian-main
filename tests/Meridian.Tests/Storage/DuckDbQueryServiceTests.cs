@@ -364,6 +364,22 @@ public sealed class DuckDbQueryServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_EquityPriceReportsRequireCatalogEvidence()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_EquityPriceReportsRequireCatalogEvidence));
+        var root = artifacts.RootPath;
+        var catalog = new StubCatalogService();
+        var service = MakeService(catalog, root);
+        var entry = WriteFixture(root, "SPY/EquityPriceReport/2026-12-07.jsonl", "EquityPriceReport");
+        var read = $"SELECT price FROM read_json_auto({SqlPath(root, entry)})";
+        (await service.ExecuteAsync(read, new())).Success.Should().BeFalse();
+        catalog.Files.Add(entry);
+        var result = await service.ExecuteAsync(read, new());
+        result.Success.Should().BeTrue(result.Error);
+        result.Rows.Single().Should().Equal("400");
+    }
+
+    [Fact]
     public async Task ExecuteAsync_AllowsOnlyCurrentCataloguedMarketFiles()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_AllowsOnlyCurrentCataloguedMarketFiles));

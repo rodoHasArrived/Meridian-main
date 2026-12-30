@@ -65,6 +65,26 @@ let ``Decimal extremes either align exactly or return a reason without wrapping`
         FillPricing.Paper(true, PriceConstraint.Market, 100.03m, 0.05m, Nullable 100m, Nullable 100.04m))
 
 [<Fact>]
+let ``A rounded decimal product cannot add a share to an exact participation limit`` () =
+    let below, at, above = 1.9999999999999999999999999999m, 2m, 2.0000000000000000000000000001m
+    for volume, capacity in [ below, 0L; at, 1L; above, 1L ] do
+        Assert.Equal(capacity, FillLiquidity.ParticipationCapacity(volume, 0.5m))
+        Assert.Equal(capacity, FillLiquidity.BarQuantityExact(1L, volume, 1L, 0.5m, true))
+    let tiny = FillLiquidity.PlanImpactExact(10L, 0.0000000000000000000000000001m, 0.1m, 4)
+    Assert.Equal(4, tiny.Slices)
+    Assert.Equal(0.5m, tiny.Fraction)
+
+[<Fact>]
+let ``Fractional volume affects participation and impact before whole share conversion`` () =
+    Assert.Equal(1L, FillLiquidity.BarQuantityExact(3L, 1.75m, 3L, 0.6m, true))
+    Assert.Equal(0L, FillLiquidity.BarQuantityExact(3L, 1.75m, 3L, 0.6m, false))
+    Assert.Equal(0L, FillLiquidity.BarQuantityExact(1L, 0.75m, 1L, 0m, true))
+    Assert.Equal(Int64.MaxValue, FillLiquidity.ParticipationCapacity(Decimal.MaxValue, 1m))
+    let plan = FillLiquidity.PlanImpactExact(1L, 6.25m, 0.1m, 10)
+    Assert.Equal(0.04m, plan.Fraction)
+    Assert.Equal(2, plan.Slices)
+
+[<Fact>]
 let ``Participation and sliced impact conserve available quantity and worsen monotonically`` () =
     let property (requested: int) (liquidity: int) (available: int) (slices: int) =
         let requested, volume = int64 (positive requested), int64 (positive liquidity)

@@ -46,8 +46,11 @@ assembly. `LedgerMigrationRunner` applies them through the shared `PostgresMigra
 - **Changed scripts are refused.** The ledger set uses `MigrationDriftPolicy.Throw`: startup stops
   when an applied script no longer matches its recorded checksum, because running an old script again
   can restore a posting guard that a later one replaced. Put every change in a new migration. Two
-  cases are not refused: a script that differs only in line endings is skipped, and content shipped
-  before this rule (`LedgerEarlierMigrationVersions`) is still upgraded. That list is closed.
+  exceptions apply to recorded content. Line-ending differences alone are skipped. When a database has content
+  from before this rule, `LedgerEarlierMigrationVersions` must recognize both the recorded checksum
+  and the bundled replacement for that filename. The lists are closed and cover LF and CRLF.
+  Inventory any null checksums and verify the installed schema against a known backup before startup.
+  For pre-checksum receipts the runner records the bundled checksum without replaying the script.
   `V_ledger_038__audit_safe_tenant_attribution.sql` is the one script that runs on every start.
 - **If startup reports a changed script,** start a build that contains the original file. Never edit
   the recorded checksum to get past the check.

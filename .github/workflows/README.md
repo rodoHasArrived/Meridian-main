@@ -214,7 +214,11 @@ ordinary commits plus two-parent merge resolutions (`--diff-merges=remerge`), oc
 against every parent, and every merge against its first parent with rename detection off (so
 content a clean merge moves out of an allowlisted path is scanned at its new path). Diffing
 every merge against every parent (`-m`) did not finish inside the job's timeout
-(cicd-optimization-005); the commit-scanner events get 60 minutes.
+(cicd-optimization-005); the commit-scanner events get 60 minutes. The first-parent pass sets
+aside a finding only when `.gitleaksignore` already clears the same path, rule and byte-identical
+line text under another commit, which is what each "merge main into a branch" re-shows. The SARIF
+run keeps those findings in `meridianReshownClearedFindings` beside the fingerprint that clears
+each, and the step summary lists them; every other finding still fails (cicd-optimization-030).
 
 `verify-browser` sets `MERIDIAN_CI_BROWSER_SHARD=1/1`, runs install, UI contract generation,
 then the production bundle (`npm run build`, which includes the governance scan and a typecheck),

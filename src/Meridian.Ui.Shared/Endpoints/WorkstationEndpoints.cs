@@ -117,6 +117,7 @@ public static partial class WorkstationEndpoints
         MapWorkstationChartEvidenceEndpoints(group, jsonOptions);
         MapRunLedgerQueryEndpoints(group);
         MapFamilyOfficeEndpoints(group);
+        MapPrivateAssetEndpoints(group);
         MapDataUploadEndpoints(group, jsonOptions);
         MapDataOperationsAssuranceEndpoints(group);
         ReconciliationWorkstationEndpoints.MapStatementOperations(group, jsonOptions);

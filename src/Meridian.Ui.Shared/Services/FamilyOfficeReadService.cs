@@ -27,6 +27,7 @@ public sealed partial class FamilyOfficeReadService
     private readonly HouseholdBrokerageAccountReader? _brokerageAccounts;
     private readonly IAccountReturnHistorySource? _returnHistory;
     private readonly RecordedPositionReader? _observedPositions;
+    private readonly PrivateAssetValuationReader? _privateValuations;
 
     public FamilyOfficeReadService(
         IFundStructureService? fundStructureService,
@@ -36,7 +37,8 @@ public sealed partial class FamilyOfficeReadService
         IPrivateCapitalLifecycleSource? privateCapitalSource = null,
         HouseholdBrokerageAccountReader? brokerageAccounts = null,
         IAccountReturnHistorySource? returnHistory = null,
-        RecordedPositionReader? observedPositions = null)
+        RecordedPositionReader? observedPositions = null,
+        PrivateAssetValuationReader? privateValuations = null)
     {
         _fundStructureService = fundStructureService;
         _fundAccountService = fundAccountService;
@@ -46,6 +48,7 @@ public sealed partial class FamilyOfficeReadService
         _brokerageAccounts = brokerageAccounts;
         _returnHistory = returnHistory;
         _observedPositions = observedPositions;
+        _privateValuations = privateValuations;
     }
 
     public async Task<FamilyOfficeOverviewDto> GetOverviewAsync(CancellationToken ct = default, Guid? familyOfficeId = null,
@@ -124,8 +127,9 @@ public sealed partial class FamilyOfficeReadService
         }
 
         var accounts = accountContexts.Select(static context => context.Summary).ToArray();
-        var publicAssets = BuildPublicAssets(accountContexts, familyClient.BaseCurrency, warnings);
-        var privateAssets = BuildPrivateAssets(relevant, asOfDate, warnings);
+        var privateAssets = await BuildPrivateAssetsAsync(relevant, asOfDate, warnings, ct).ConfigureAwait(false);
+        var publicAssets = BuildPublicAssets(accountContexts, familyClient.BaseCurrency, warnings,
+            privateAssets.Where(static asset => asset.IsInTotal).Sum(static asset => asset.CurrentValue));
         var source = _privateCapitalSource is null
             ? new PrivateCapitalLifecycleRead([], [], ["No retained private-capital lifecycle source is registered; balances are unavailable."], IsAvailable: false)
             : await _privateCapitalSource.ReadAsync(familyClient.ClientId.ToString("D"),
@@ -524,11 +528,12 @@ public sealed partial class FamilyOfficeReadService
     private static IReadOnlyList<FamilyAssetSummaryDto> BuildPublicAssets(
         IReadOnlyList<AccountContext> accounts,
         string baseCurrency,
-        List<string> warnings)
+        List<string> warnings,
+        decimal privateValue)
     {
         var assets = new List<FamilyAssetSummaryDto>();
         var netWorth = ReportingCurrencyScope.Split(accounts.Where(static account => !account.IsLeftOut), baseCurrency, static account => account.Summary.Currency)
-            .Included.Sum(static account => account.Summary.TotalEquity);
+            .Included.Sum(static account => account.Summary.TotalEquity) + privateValue;
         decimal? ShareOfNetWorth(decimal marketValue, string currency)
             => netWorth > 0m && TreasuryCashBasis.NormalizeCurrency(currency) == TreasuryCashBasis.NormalizeCurrency(baseCurrency)
                 ? Percent(marketValue, netWorth)
@@ -643,38 +648,6 @@ public sealed partial class FamilyOfficeReadService
                 : quantity * position.AverageCostBasis;
     }
 
-    private static IReadOnlyList<PrivateAssetSummaryDto> BuildPrivateAssets(RelevantFamilyGraph graph, DateOnly asOfDate, List<string> warnings)
-    {
-        var privateAssignments = graph.Assignments
-            .Where(static assignment => assignment.AssignmentType.Equals("PrivateAssetMark", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        if (privateAssignments.Length == 0)
-        {
-            warnings.Add("No private asset marks are configured for the family-office entity graph.");
-            return [];
-        }
-
-        return privateAssignments.Select(assignment => new PrivateAssetSummaryDto(
-            PrivateAssetId: assignment.AssignmentId.ToString("D"),
-            EntityId: assignment.NodeId.ToString("D"),
-            DisplayName: assignment.AssignmentReference,
-            AssetType: "PrivateAsset",
-            Currency: graph.Client.BaseCurrency,
-            CurrentValue: 0m,
-            CommitmentAmount: null,
-            CalledCapital: null,
-            DistributedCapital: null,
-            ValuationMethod: "AssignmentReference",
-            SourceSystem: "fund-structure-assignment",
-            SourceDocumentId: assignment.AssignmentReference,
-            AsOfDate: asOfDate,
-            ValuationDate: null,
-            EvidenceCompleteness: "Partial",
-            ReconciliationStatus: "NotReconciled",
-            LastReviewedBy: null,
-            LastReviewedAtUtc: null)).ToArray();
-    }
-
     private static IReadOnlyList<CapitalCommitmentDto> BuildCommitments(RelevantFamilyGraph graph, DateOnly asOfDate,
         IReadOnlyList<CapitalCommitmentDto> retained, List<string> warnings)
     {
@@ -726,7 +699,7 @@ public sealed partial class FamilyOfficeReadService
     {
         if (accounts.Any(static account => !account.ReconciliationStatus.Equals("Reconciled", StringComparison.OrdinalIgnoreCase))
             || publicAssets.Any(static asset => !asset.ReconciliationStatus.Equals("Reconciled", StringComparison.OrdinalIgnoreCase))
-            || privateAssets.Any(static asset => !asset.ReconciliationStatus.Equals("Reconciled", StringComparison.OrdinalIgnoreCase))
+            || privateAssets.Any(static asset => !IsReconciledOrDocumented(asset))
             || commitments.Any(static commitment => !commitment.ReconciliationStatus.Equals("Reconciled", StringComparison.OrdinalIgnoreCase)))
         {
             warnings.Add("One or more family-office values are unreconciled or have open reconciliation breaks.");
@@ -814,7 +787,7 @@ public sealed partial class FamilyOfficeReadService
             warnings.Add("Private-capital balances in other currencies are excluded from household scalar totals; inspect currency-separated lifecycle rows.");
         if (hasUnmappedLifecycleBalances)
             warnings.Add("Retained private-capital lifecycle balances remain outside consolidated totals until explicit reconciliation and representation mapping prevents duplicate counting; inspect the separately reported lifecycle rows.");
-        var privateValue = privateAssets.Sum(static asset => asset.CurrentValue);
+        var privateValue = privateAssets.Where(static asset => asset.IsInTotal).Sum(static asset => asset.CurrentValue);
         var liabilities = liabilityScope.Included.Sum(Liability);
         var totalAssets = cash + securities + included.Sum(static account => account.Summary.AccruedIncome) + privateValue;
         var latestAsOf = countable.Select(static account => account.Summary.AsOfDate).DefaultIfEmpty(asOfDate).Max();
@@ -842,12 +815,12 @@ public sealed partial class FamilyOfficeReadService
             ValuationDate: latestAsOf == FallbackAsOfDate ? null : latestAsOf,
             EvidenceCompleteness: coversEveryAccount && privateCapitalSourceAvailable && !hasUnmappedLifecycleBalances
                 && accounts.All(static account => account.IsPaper || account.Summary.EvidenceCompleteness == "Complete")
-                && privateAssets.All(static asset => asset.EvidenceCompleteness == "Complete")
+                && privateAssets.All(static asset => asset.IsInTotal && asset.EvidenceCompleteness == "Complete")
                 && commitments.All(commitment => commitment.BalancesAvailable && commitment.EvidenceCompleteness == "Complete"
                     && commitment.Currency.Equals(familyClient.BaseCurrency, StringComparison.Ordinal)) ? "Complete" : "Partial",
             ReconciliationStatus: privateCapitalSourceAvailable && !hasUnmappedLifecycleBalances
                 && accounts.All(static account => account.IsPaper || account.Summary.ReconciliationStatus == "Reconciled")
-                && privateAssets.All(static asset => asset.ReconciliationStatus == "Reconciled")
+                && privateAssets.All(IsReconciledOrDocumented)
                 && commitments.All(static commitment => commitment.BalancesAvailable && commitment.ReconciliationStatus == "Reconciled") ? "Reconciled" : "NeedsReview",
             LastReviewedBy: null,
             LastReviewedAtUtc: null,

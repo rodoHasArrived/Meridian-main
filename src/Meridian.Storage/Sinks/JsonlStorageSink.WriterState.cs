@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.IO.Compression;
 using System.Text.Json;
-using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage.Archival;
 using Microsoft.Extensions.Logging;
@@ -580,7 +579,7 @@ public sealed partial class JsonlStorageSink
         private static async Task WriteEventToTargetStreamAsync(Stream stream, MarketEvent evt, CancellationToken ct)
         {
             using var writer = new Utf8JsonWriter(stream, JsonWriterOptions);
-            HighPerformanceJson.WriteTo(writer, evt);
+            StoredMarketEventWriter.WriteTo(writer, evt);
             await writer.FlushAsync(ct).ConfigureAwait(false);
             await stream.WriteAsync(NewlineBytes, ct).ConfigureAwait(false);
         }
@@ -599,7 +598,7 @@ public sealed partial class JsonlStorageSink
             for (var i = 0; i < events.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                HighPerformanceJson.WriteTo(writer, events[i]);
+                StoredMarketEventWriter.WriteTo(writer, events[i]);
                 if (line is null)
                 {
                     await writer.FlushAsync(ct).ConfigureAwait(false);

@@ -25,11 +25,19 @@ public sealed class LedgerMigrationDriftTests
     public void EarlierVersions_NameBundledScriptsAndNeverTheirCurrentContent()
     {
         LedgerEarlierMigrationVersions.Checksums.Should().NotBeEmpty();
+        LedgerEarlierMigrationVersions.Targets.Keys.Should().BeEquivalentTo(LedgerEarlierMigrationVersions.Checksums.Keys);
         foreach (var (fileName, checksums) in LedgerEarlierMigrationVersions.Checksums)
         {
             File.Exists(ScriptPath(fileName)).Should().BeTrue(fileName);
             checksums.Should().OnlyContain(checksum => checksum.Length == 64);
-            checksums.Should().NotContain(Sha256Digest.ComputeUtf8(File.ReadAllText(ScriptPath(fileName))), fileName);
+            var sql = File.ReadAllText(ScriptPath(fileName));
+            var targets = LedgerEarlierMigrationVersions.Targets[fileName];
+            targets.Should().BeEquivalentTo(new[]
+            {
+                Sha256Digest.ComputeUtf8(sql.ReplaceLineEndings("\n")),
+                Sha256Digest.ComputeUtf8(sql.ReplaceLineEndings("\r\n"))
+            }, fileName);
+            checksums.Should().NotIntersectWith(targets, fileName);
         }
     }
 

@@ -39,7 +39,7 @@ public sealed partial class PolygonHistoricalDataProvider
         var lo = checked((start.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100L);
         var hi = checked((end.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100L);
         var budget = new PageBudget();
-        var trades = new List<HistoricalTrade>();
+        var trades = new List<HistoricalTradeRow>();
         var totals = new Dictionary<string, int>(StringComparer.Ordinal);
         var incomplete = new HashSet<string>(StringComparer.Ordinal);
         foreach (var symbol in requested)
@@ -63,7 +63,7 @@ public sealed partial class PolygonHistoricalDataProvider
                     try
                     {
                         var trade = ReadTrade(row, symbol, lo, hi, digest);
-                        if (!seen.Add((trade.Origin!.TradingDate, trade.SequenceNumber)))
+                        if (!seen.Add((trade.Origin!.TradingDate, trade.SequenceNumber!.Value)))
                             throw new PolygonRejectedException("repeated-trade-sequence", symbol);
                         trades.Add(trade);
                         count++;
@@ -86,10 +86,10 @@ public sealed partial class PolygonHistoricalDataProvider
         var coverage = requested.Select(symbol => new HistoricalInstrumentCoverage(symbol, counts.GetValueOrDefault(symbol),
             incomplete.Contains(symbol) || counts.GetValueOrDefault(symbol) != totals[symbol]
                 ? HistoricalInstrumentCoverageStatus.Truncated : HistoricalInstrumentCoverageStatus.Complete)).ToArray();
-        return new(selected, TotalCount: selected.Length, Coverage: coverage);
+        return HistoricalTradeRow.Split(selected, null, coverage);
     }
 
-    private static HistoricalTrade ReadTrade(JsonElement row, string symbol, long lo, long hi, string digest)
+    private static HistoricalTradeRow ReadTrade(JsonElement row, string symbol, long lo, long hi, string digest)
     {
         static DateTimeOffset? Time(long? ns) => ns is null ? null :
             ns > 0 ? DateTimeOffset.UnixEpoch.AddTicks(ns.Value / 100) : throw new JsonException();
@@ -108,13 +108,19 @@ public sealed partial class PolygonHistoricalDataProvider
         var exchange = PolygonExchangeDirectory.Offline.Resolve(code, PolygonFeeds.Stocks);
         var venue = facility.HasValue ? "FINRA_TRF" : PolygonExchangeDirectory.Label(exchange)!;
         var conditions = PolygonObservations.Codes(row, "conditions")?.Select(c => c.ToString(CultureInfo.InvariantCulture)).ToArray();
-        return new HistoricalTrade(symbol, timestamp, venue, row.GetProperty("price").GetDecimal(),
-            row.GetProperty("size").GetInt64(), id, conditions, tape, "polygon", sequence,
-            HistoricalTradeIdSource.ProviderNative, PolygonObservations.Exact(row, "decimal_size"))
+        var origin = new TradeOrigin("stocks:rest", UsEquityTradeDate.Resolve(timestamp), id, tape, exchange, facility,
+            Time(participant), Time(report), sip, participant, report)
+        { RetrievalDigest = digest };
+        var price = row.GetProperty("price").GetDecimal();
+        var size = row.GetProperty("size").GetInt64();
+        var exact = PolygonObservations.Exact(row, "decimal_size");
+        if (PolygonObservations.PriceReport(symbol, timestamp, venue, origin, sequence,
+            conditions, price, size, exact, historical: true) is { } priceReport)
+            return new(priceReport);
+        return new(new HistoricalTrade(symbol, timestamp, venue, price, size, id, conditions, tape, "polygon", sequence,
+            HistoricalTradeIdSource.ProviderNative, exact)
         {
-            Origin = new TradeOrigin("stocks:rest", UsEquityTradeDate.Resolve(timestamp), id, tape, exchange, facility,
-                Time(participant), Time(report), sip, participant, report)
-            { RetrievalDigest = digest }
-        };
+            Origin = origin
+        });
     }
 }

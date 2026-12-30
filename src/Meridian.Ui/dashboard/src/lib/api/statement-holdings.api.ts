@@ -10,8 +10,9 @@ function checked(holdings: StatementHoldingPromotion, runId: string): StatementH
   const acceptable = holdings?.status === "Ready" || holdings?.status === "Unfinished";
   if (holdings?.runId !== runId || !holdings.fundAccountId || !Array.isArray(holdings.positions) ||
       !Array.isArray(holdings.refusals) || !Array.isArray(holdings.cautions) ||
-      ![holdings.cash, holdings.securities, holdings.total, holdings.statedEquity, holdings.change, holdings.current?.total].every(optionalAmount) ||
-      !holdings.positions.every(row => row.symbol && isExactDecimal(row.quantity) && isExactDecimal(row.marketValue)) ||
+      ![holdings.cash, holdings.securities, holdings.accruedInterest, holdings.total, holdings.statedEquity, holdings.change, holdings.current?.total].every(optionalAmount) ||
+      !holdings.positions.every(row => row.symbol && isExactDecimal(row.quantity) && isExactDecimal(row.marketValue) &&
+        optionalAmount(row.contractMultiplier) && optionalAmount(row.accruedInterest)) ||
       (acceptable && (!holdings.reviewToken || !holdings.asOfDate || holdings.total == null)) ||
       (holdings.status === "Refused" && holdings.refusals.length === 0)) {
     throw new Error("Meridian returned incomplete or mismatched statement holdings. Reload this statement run.");

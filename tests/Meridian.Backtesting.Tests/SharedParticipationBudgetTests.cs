@@ -86,6 +86,20 @@ public sealed class SharedParticipationBudgetTests : IDisposable
     }
 
     [Fact]
+    public void FractionalVolume_FloorsOnlyTheFinalCapacity_AndRetainsTheActualParticipation()
+    {
+        var original = BarEvent(Day1, 1);
+        var bar = ((HistoricalBar)original.Payload) with { ExactVolume = 1.75m };
+        var observation = original with { Payload = bar };
+        ParticipationBudget.ForEvent(observation, 0.6m)!.Remaining.Should().Be(1);
+        var tally = new BarParticipationTally();
+        tally.Record(bar, observation.Timestamp, 1);
+        var summary = tally.Summarize(0.6m);
+        summary.BarsAboveThreshold.Should().Be(0);
+        summary.LargestParticipation.Should().Be(1m / 1.75m);
+    }
+
+    [Fact]
     public async Task NominatedLot_IsStampedOnEveryFillOfTheOrder()
     {
         var strategy = new NominatingStrategy();

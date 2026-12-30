@@ -9,17 +9,17 @@ public sealed partial class BrokerFillLotBook : IBrokerLotHoldingsSource
     public Guid LedgerBookId { get; init; }
 
     /// <inheritdoc />
-    public DateTimeOffset? DeclaredAsOf(Guid ledgerBookId, string financialAccountId)
+    public async Task<DateTimeOffset?> DeclaredAsOfAsync(Guid ledgerBookId, string financialAccountId, CancellationToken ct = default)
         => ledgerBookId != Guid.Empty && ledgerBookId == LedgerBookId
-            && _accounts.TryGetValue(financialAccountId.Trim(), out var opening) ? opening.AsOf : null;
+            ? (await OpeningLotsAsync(financialAccountId, ct).ConfigureAwait(false))?.AsOf : null;
 
     /// <inheritdoc />
     public async Task<BrokerLotHoldings> ReadHoldingsAsync(
         string financialAccountId, DateTimeOffset asOf, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(financialAccountId);
-        if (!_accounts.TryGetValue(financialAccountId.Trim(), out var opening))
-            return new([], ["The account has no broker lot declaration."]);
+        if (await OpeningLotsAsync(financialAccountId, ct).ConfigureAwait(false) is not { } opening)
+            return new([], ["The account has no opening lots."]);
         if (asOf < opening.AsOf)
             return new([], [$"The account's broker lots are declared as of {opening.AsOf:O}, after the requested time."]);
 
@@ -82,6 +82,14 @@ public sealed partial class BrokerFillLotBook : IBrokerLotHoldingsSource
         var owners = new Dictionary<string, Guid?>(StringComparer.Ordinal);
         foreach (var lot in opening.Lots.OrderBy(static lot => lot.AcquiredAt))
         {
+            if (lot.SecurityId is { } stated)
+            {
+                if (!declared.TryGetValue(stated, out var known))
+                    declared[stated] = known = [];
+                known.Add(new BrokerLot(lot.AcquiredAt, declaredOn, lot.Quantity, lot.CostBasis));
+                continue;
+            }
+
             var ticker = Ticker(lot.Symbol);
             if (!owners.TryGetValue(ticker, out var owner))
             {

@@ -171,7 +171,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
     [InlineData(125, "manual:disjoint-components-v2")]
     [InlineData(-125, "manual:disjoint-components-v2")]
     [InlineData(125, "brokerage-sync::disjoint-components-v2")]
-    public async Task RunSyncAsync_SeparatesNativeAccrualWithoutChangingProviderEquityOrPositionEvidence(int accrued, string legacySource)
+    [InlineData(125, "statement:csv-mapped", 125)]
+    public async Task RunSyncAsync_SeparatesNativeAccrualWithoutChangingProviderEquityOrPositionEvidence(int accrued, string legacySource, int separatelyStated = 0)
     {
         var root = CreateTempRoot();
         try
@@ -219,9 +220,10 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             }
 
             var performance = await service.GetPerformanceAsync(accountId, null, null);
-            performance.BeginningEquity.Should().Be(125_000m, "existing source rows retain their prior cash-plus-securities performance arithmetic");
+            performance.BeginningEquity.Should().Be(125_000m + separatelyStated,
+                "existing source rows retain their prior cash-plus-securities performance arithmetic, and only a statement keeps interest apart");
             performance.EndingEquity.Should().Be(125_000m);
-            performance.CashAdjustedReturn.Should().Be(0m, "separating an existing accrual is not an economic return");
+            performance.CashAdjustedReturn.Should().Be(-separatelyStated, "separating an existing accrual is not an economic return");
             (await accounts.GetBalanceHistoryAsync(accountId)).Single(row => row.SnapshotId == legacy.SnapshotId)
                 .Should().Be(legacy, "legacy retained component and source bytes are not rewritten");
             // The synced row is the broker's own balance, so reconciliation needs an independent one.

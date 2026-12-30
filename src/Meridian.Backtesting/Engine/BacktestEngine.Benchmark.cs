@@ -1,6 +1,7 @@
 using System.Globalization;
 using Meridian.Backtesting.Metrics;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Platform.Scheduling;
 using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Backtesting.Engine;
@@ -55,6 +56,7 @@ public sealed partial class BacktestEngine
         BacktestRequest request,
         IReadOnlyList<PortfolioSnapshot> snapshots,
         BenchmarkActionBasis basis,
+        DateOnly? replayFrom,
         CancellationToken ct)
     {
         if (NormalizeBenchmarkSymbol(request.BenchmarkSymbol) is not { } symbol)
@@ -101,6 +103,7 @@ public sealed partial class BacktestEngine
                 actions = await ResolveBenchmarkActionsAsync(symbol, request, basis, identities, ct).ConfigureAwait(false);
 
             IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null;
+            ResearchWorkingSetManifest? workingSet = null;
             if (request.ResearchWorkingSetId is { } workingSetId)
             {
                 var decision = await FileResearchWorkingSetStore
@@ -109,6 +112,7 @@ public sealed partial class BacktestEngine
                 if (!decision.Permitted)
                     return Unavailable($"The research working set does not permit reading the benchmark: {decision.Reason}");
                 verifiedPartitions = decision.VerifiedPartitions;
+                workingSet = decision.Manifest;
             }
 
             var benchmarkRequest = request with
@@ -117,16 +121,17 @@ public sealed partial class BacktestEngine
                 CorporateActionMode = BacktestCorporateActionMode.Legacy,
                 AdjustForCorporateActions = adjustedByService
             };
-            var streams = await BuildSymbolStreamsAsync([symbol], benchmarkRequest, ct, verifiedPartitions: verifiedPartitions, identities: identities)
+            var benchmarkEvidence = new BacktestInputEvidence(request.DataRoot, new HistoricalSessionScheduleResolver(_securityIdentity),
+                request.DataReceivedThroughUtc, workingSet)
+            { ReplayFrom = replayFrom ?? request.From };
+            var streams = await BuildSymbolStreamsAsync([symbol], benchmarkRequest, ct, inputEvidence: benchmarkEvidence,
+                verifiedPartitions: verifiedPartitions, identities: identities)
                 .ConfigureAwait(false);
             foreach (var stream in streams)
             {
                 await foreach (var evt in stream.WithCancellation(ct).ConfigureAwait(false))
                 {
                     if (evt.Payload is not HistoricalBar bar)
-                        continue;
-                    // The run's data cutoff applies to its benchmark too, so a repeated run reads the same bars.
-                    if (request.DataReceivedThroughUtc is { } receivedThrough && evt.ReceivedAtUtc > receivedThrough)
                         continue;
                     if (priceBasis is { } observed && observed != bar.PriceBasis)
                         return Unavailable($"The {symbol} bars mix {observed} and {bar.PriceBasis} price bases.", observed.ToString());
@@ -136,6 +141,11 @@ public sealed partial class BacktestEngine
                     bars.Add((DateOnly.FromDateTime(evt.Timestamp.UtcDateTime), bar));
                 }
             }
+
+            // The comparison cannot distinguish a raw correction from a
+            // partial rescaling of an adjusted series with undeclared terms.
+            if (benchmarkEvidence.HasUnresolvedPriceBasis)
+                return Unavailable($"The {symbol} benchmark has conflicting revisions on an unknown price basis.", priceBasis?.ToString());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
