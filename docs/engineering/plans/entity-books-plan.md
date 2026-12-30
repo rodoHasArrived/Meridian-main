@@ -87,10 +87,13 @@ account and period. The browser shows them under **Accounting → Close → Purc
 
 - **One matching rule.** `StatementTradeLedger` decides whether a trade is posted, matched to an order fill,
   excluded, held or open. The review and the period close both use it, so they cannot disagree.
-- **Never twice.** A fill matches by the broker's activity ID, or by date, side, quantity and price. A trade the
-  posted fills do not explain is blocked, because it may be a near-duplicate.
-- **One source per security.** Order fills keep their lots outside the ledger. A security in one account therefore
-  takes its trades from fills or from statements, not both. Each side refuses once the other has posted.
+- **Never twice.** `StatementTradeRules` checks identifiers, date, instrument, side, signed quantity,
+  consideration and fees. One statement can explain a unique set of fills. Competing matches, unexplained
+  charges and inconsistent identifiers require review. Both writers check again under the ledger lock.
+- **One source per security.** Each account and security has one source of trades. For a statement or an
+  automated order, verify the journal, atomic lot records and cost. For a broker-owned lot book, verify
+  the posted fills and charges and retain the broker as lot authority. Reconciliation uses each source
+  only for the positions it owns.
 - **Dates decide.** Trades post in date order. A trade that cannot post holds later trades of that security, and an
   earlier month is finished first, so every sale takes the lots it should.
 - **Sale method.** First in, first out unless the reviewer picks another before the account's first sale, which
@@ -101,7 +104,8 @@ account and period. The browser shows them under **Accounting → Close → Purc
 - **Labeled.** When the poster also imported the statement, the journals carry "self-attested, not independently
   reviewed".
 
-Accepted statements keep no broker-reported gain, so comparing gains with the broker is a manual step until slice 7.
+When present, the broker's net realized gain must agree with proceeds less relieved basis. Missing gain
+evidence still calls for a manual comparison. The journal workbench links the trade to the posted evidence.
 Options, bonds, short sales, share transfers and other currencies are listed with the reason and block the close.
 
 ### 3.4 Approval by one person

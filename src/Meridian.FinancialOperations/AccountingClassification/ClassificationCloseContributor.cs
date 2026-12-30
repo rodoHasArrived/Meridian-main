@@ -56,6 +56,7 @@ public sealed class ClassificationCloseContributor(
                 FinancialAccountIds = [s.FundAccountId.ToString("D")]
             }, ct).ConfigureAwait(false);
             var disposition = new ClassificationDisposition(population, retained, posted);
+            await disposition.Trades.VerifyAsync(population, posted, ledger, ct).ConfigureAwait(false);
             var decisions = population.Transactions.Select(disposition.Evaluate).ToArray();
             var unresolved = decisions.Where(d => d.Status is not (ClassificationStatus.Posted or ClassificationStatus.Excluded)).ToArray();
             var excluded = decisions.Count(d => d.Status == ClassificationStatus.Excluded);
@@ -87,7 +88,12 @@ public sealed class ClassificationCloseContributor(
                     Sequence = d.Recognition is { } p ? disposition.Journal(p.JournalEntryId)?.GlobalSequence : null
                 })
             }));
+            // Unchanged cash-only periods retain their existing close fingerprint.
+            var trades = decisions.Where(d => d.Trade is not null).Select(d => new { d.Source.EconomicId, d.Trade }).ToArray();
+            if (trades.Length > 0)
+                digest = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new { digest, trades }));
             var ids = new[] { $"classification:{digest}" }
+                .Concat(decisions.SelectMany(d => d.Trade?.Journals ?? []).Select(j => $"journal:{j.JournalId:D}"))
                 .Concat(unresolved.Take(25).Select(d => $"event:{d.Source.EconomicId}")).ToArray();
             var message = $"{decisions.Length} governed activities, {decisions.Length - unresolved.Length - excluded} posted, " +
                 $"{excluded} independently excluded, {unresolved.Length} unresolved, {population.CoverageIssues.Count} coverage issues. " +

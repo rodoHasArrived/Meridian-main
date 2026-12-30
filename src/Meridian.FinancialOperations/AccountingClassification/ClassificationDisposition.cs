@@ -53,6 +53,18 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
         { Action: ClassificationReviewAction.ApproveExclusion, CounterpartyEconomicId: not null } &&
         EvaluateEvent(source).Status == ClassificationStatus.Excluded;
 
+    internal static bool Approved(AcceptedFinancialTransaction source, IEnumerable<ClassificationChange> reviews,
+        ClassificationChange last, ClassificationReview review)
+    {
+        var request = reviews.SkipLast(1).LastOrDefault();
+        return review.Action == ClassificationReviewAction.ApproveExclusion &&
+            request?.Review is { Action: ClassificationReviewAction.RequestExclusion } pending &&
+            TransactionClassifier.SameRevision(pending.Source, source) && pending.PolicyId == review.PolicyId &&
+            pending.CounterpartyEconomicId == review.CounterpartyEconomicId &&
+            pending.CounterpartyRevisionId == review.CounterpartyRevisionId &&
+            !string.Equals(request.Actor.Trim(), last.Actor.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
     private ClassificationDecision EvaluateEvent(AcceptedFinancialTransaction source)
     {
         // A posted journal is a fact, whatever was requested about the activity afterwards.
@@ -70,23 +82,20 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
             var kept = review.CounterpartyEconomicId is null ? null : population.Transactions.FirstOrDefault(t =>
                 t.EconomicId == review.CounterpartyEconomicId && t.RevisionId == review.CounterpartyRevisionId);
             // Excluding a copy is only sound while the activity it repeats is still accounted for.
-            if (review.CounterpartyEconomicId is not null && kept is null)
+            if (review.CounterpartyEconomicId is not null && (kept is null || !StatementTradeLedger.CanRepeat(source, kept)))
                 return new(source, ClassificationStatus.CorrectionRequired,
                     "The activity this row repeats changed or left the population. Review this activity again.",
                     Review: last, Recognition: claim);
-            var request = reviews.SkipLast(1).LastOrDefault();
-            var approved = review.Action == ClassificationReviewAction.ApproveExclusion &&
-                request?.Review is { Action: ClassificationReviewAction.RequestExclusion } pending &&
-                TransactionClassifier.SameRevision(pending.Source, source) && pending.PolicyId == review.PolicyId &&
-                pending.CounterpartyEconomicId == review.CounterpartyEconomicId &&
-                pending.CounterpartyRevisionId == review.CounterpartyRevisionId &&
-                !string.Equals(request.Actor.Trim(), last.Actor.Trim(), StringComparison.OrdinalIgnoreCase);
+            var approved = Approved(source, reviews, last, review);
             return new(source, approved ? ClassificationStatus.Excluded : ClassificationStatus.ExclusionPending,
                 kept is null ? last.Rationale : $"Copy of {Label(kept)}. {last.Rationale}", Review: last, Recognition: claim);
         }
         if (trade is not null)
             return trade;
-        if (claim is null && decision.Review is null && Trades.Matched(source) is { } order)
+        if ((claim?.Treatment ?? decision.Treatment) == StatementTreatment.Commission && Trades.IncludesCharge(source))
+            return decision with { Status = ClassificationStatus.CorrectionRequired, Explanation = StatementTradeLedger.ChargeConflict };
+        if (claim is null && decision.Review is null && decision.Status == ClassificationStatus.Unsupported &&
+            Trades.Matched(source) is { } order)
             return order;
         if (claim is null || decision.Status == ClassificationStatus.CorrectionRequired)
             return decision;

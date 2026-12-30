@@ -156,6 +156,8 @@ public sealed partial class PostgresLedgerJournalStore :
 
     private static void RejectJournalOnlySuccessorPosting(LedgerJournalEntryWrite entry)
     {
+        if (IsStatementTrade(entry) && entry.PostingKind == LedgerPostingKindDto.Originating)
+            throw new LedgerValidationException("Statement trades require an atomic journal and lot posting.");
         if (entry.PostingCommand?.LotAmortization?.BondIncome is not null)
             throw new LedgerValidationException("Bond income carrying-value journals require the atomic journal/lot posting boundary.");
         if (entry.PostingCommand is
@@ -287,6 +289,7 @@ public sealed partial class PostgresLedgerJournalStore :
         var auditHead = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
         await ValidatePostingDateNotHardClosedElsewhereAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidateOpeningCutoverAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
+        await ValidateTradeRecognitionAsync(connection, transaction, period, entry, ct).ConfigureAwait(false);
         await ValidateAgreementReversalNotAlreadyPostedAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         await ValidateNotAlreadyReversedAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidateCurrentConsolidationSourcesAsync(connection, transaction, entry, ct).ConfigureAwait(false);
@@ -393,7 +396,8 @@ public sealed partial class PostgresLedgerJournalStore :
         LedgerJournalEntryQuery query,
         string? lineDimensionsJson,
         string? callerTenantId,
-        [EnumeratorCancellation] CancellationToken ct)
+        [EnumeratorCancellation] CancellationToken ct,
+        Action<NpgsqlCommand>? narrowCandidates = null)
     {
         var legacy = AppContext.TryGetSwitch("Meridian.Storage.UseLegacyJournalQuery", out var enabled) && enabled;
         await using var command = CreateJournalEntryReadCommand(connection, includeSource: legacy);
@@ -506,6 +510,7 @@ public sealed partial class PostgresLedgerJournalStore :
             command.Parameters.AddWithValue("line_dimensions", lineDimensionsJson);
         }
 
+        narrowCandidates?.Invoke(command);
         var (executionSql, executionParameters) = BuildExecutionLineageFilter(query);
         command.CommandText += executionSql;
         foreach (var (name, value) in executionParameters)

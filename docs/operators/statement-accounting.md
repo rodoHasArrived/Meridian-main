@@ -92,6 +92,12 @@ block the close, until they are posted there, matched to a broker order or exclu
 settlement, bank cases, reversals, FX and adjustments in their originating workflows. A rule cannot override missing evidence, unsupported currency precision, a sign
 conflict, an ambiguous chart path or a prior posting.
 
+For posted purchases and sales, check **Posted tax lots** or **Broker lot evidence**. Follow **Posted journal**
+links to the entries for this scope. Expand the lot record IDs to trace a statement purchase or disposal.
+A matching order can have separate journals for the fill and charges. Verify a second commission on the
+trade or settlement date before approving it. Resolve a missing receipt or a disputed gain in the source
+workflow. This screen cannot post a trade again.
+
 ## Reuse reviewed decisions
 
 In **Rules**, choose the institution, provider transaction type, cash direction, currency,

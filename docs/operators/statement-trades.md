@@ -26,12 +26,34 @@ You need the PostgreSQL ledger. Posting needs an administrator.
 3. Check **Sales use**. Oldest lots first is the default. Choose the method the broker uses for this account
    before the first sale posts, because that sale fixes it.
 4. Read each trade. A sale shows the lots it takes, their cost and the gain or loss.
-5. Compare the gains with the broker's own page. Statements do not carry the broker's gain, so Meridian cannot
-   compare it for you.
+5. Compare sale proceeds, cost and gain with your broker. If you supplied `reportedRealizedGain`, a
+   difference holds the trade for review. If you left it blank, compare the gain yourself.
 6. Select **Post trades**. Trades post one at a time, in date order.
 
 You can accept the statement and post its trades yourself. The journals are then labeled "self-attested, not
 independently reviewed", and the [tax record](./tax-record.md) shows that label.
+
+## Check the evidence
+
+For a CSV import, use `orderId` for an optional broker order reference. Keep the transaction ID distinct.
+Use `reportedRealizedGain` only for the gain or loss on the sale, after costs, in the book currency.
+Enter a loss as a negative amount. A blank field means the broker supplied no figure. Enter zero for a
+confirmed break-even sale. A tax-adjusted figure or a gross figure can disagree with the book calculation.
+Investigate the difference before accepting a correction.
+
+A purchase adds its fees to cost. A sale subtracts its fees from proceeds. For example, buying ten shares at
+100 with a fee of 2 creates 1,002 of basis. Selling four at 130 with a fee of 1 gives net proceeds of 519,
+relieves 400.80 of basis and realizes a gain of 118.20. The other six shares retain 601.20 of basis.
+
+In **Accounting → Journal entries**, open [Statement accounting](./statement-accounting.md) for the same
+book, account and period. Select the posted transaction to see its cash, basis, lot allocations and journal
+links. For fills whose lot book is maintained by the broker, the evidence identifies that source and links
+to the posted journals. A matching statement does not open another lot.
+
+An order summary can confirm several fills if the records identify the same complete order. A broker
+sync can list the cash and fees separately. Missing or disputed charges, competing fills or an older
+journal without enough evidence to verify its lots and charges require review. Check the original
+execution and journal history before making a correction. Do not post the statement as a second trade.
 
 ## What each status means
 
@@ -50,6 +72,9 @@ independently reviewed", and the [tax record](./tax-record.md) shows that label.
 | Reason | What to do |
 | --- | --- |
 | No price or no cash, or they disagree | Correct the statement file and import it again. Quantity, price, fees and cash must explain each other |
+| Reported gain differs | Compare net proceeds and the basis of each lot, including fees and the relief method |
+| Several fills could explain a trade | Check the order and transaction IDs. Resolve the competing evidence before posting |
+| A commission may be counted twice | Compare the separate charge with trade and settlement dates and the fee on the trade |
 | Not matched to exactly one security | Add or correct the security in the Security Master |
 | More shares sold than the books hold | Check the opening lots and look for a missing purchase or transfer |
 | Orders already posted trades of this security | Use one source for a security in an account. Post the missing fill, or exclude the row with evidence |

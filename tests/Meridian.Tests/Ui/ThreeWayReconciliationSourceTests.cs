@@ -7,6 +7,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.Events;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
@@ -106,6 +107,90 @@ public sealed class ThreeWayReconciliationSourceTests : IDisposable
         // Decimal strings preserve exact values for inspection without browser-number conversion.
         var json = JsonSerializer.Serialize(result, JsonOptions);
         json.Should().Contain("\"cash\":\"999\"");
+    }
+
+    [Theory]
+    [InlineData("cash only")]
+    [InlineData("separate security")]
+    [InlineData("same security")]
+    [InlineData("broker sale pending")]
+    [InlineData("ledger opening sold")]
+    [InlineData("missing canonical basis")]
+    public async Task DeclaredAccounts_ReconcileEachSecurityAgainstItsOwnLotHistory(string scenario)
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var now = DateTimeOffset.UtcNow;
+        var ledger = Ledger(now, out var captured);
+        var original = await captured.CaptureOpenPositionReportingSnapshotAsync(new(LedgerBookId: _book, OccurredTo: now), _period);
+        var journals = original.Journals.ToList();
+        var account = _account.ToString("D");
+        var positions = original.OpenPositions!;
+        var lot = positions.Lots.Single();
+        var other = Guid.NewGuid();
+        var cash = LedgerAccounts.CashFor(account);
+        var holdings = new List<BrokerLotHolding>();
+        var copied = new HashSet<Guid>();
+        var purchase = journals[1].Entry;
+        journals[1] = journals[1] with
+        {
+            Entry = new(purchase.JournalEntryId, purchase.Timestamp, purchase.Description, purchase.Lines,
+                purchase.Metadata with
+                {
+                    ActivityType = scenario is "ledger opening sold" or "broker sale pending"
+                    ? LedgerAccountOpeningMetadata.ActivityType : LedgerStatementTradeMetadata.ActivityType
+                })
+        };
+        switch (scenario)
+        {
+            case "separate security":
+                var carrying = LedgerAccounts.Securities(LedgerSecurityKey.Resolved(other, "OTHER"), account);
+                journals.Add(Journal(4, now, carrying, 80m, cash, other));
+                holdings.Add(new(other, 2m, 80m));
+                positions = positions with { CoverageBlockers = [new(carrying, "Covered by retained broker lots.")] };
+                break;
+            case "same security":
+                holdings.Add(new(_security, 10m, 1_000m));
+                break;
+            case "ledger opening sold":
+                copied.Add(_security);
+                holdings.Add(new(_security, 10m, 1_000m));
+                journals.Add(Journal(4, now, cash, 1_000m, lot.Account, _security, LedgerStatementTradeMetadata.ActivityType));
+                positions = positions with { Lots = [], ClosedLots = [lot with { OpenQuantity = 0m }] };
+                break;
+            case "missing canonical basis":
+                positions = positions with { CoverageBlockers = [new(lot.Account, "Incomplete canonical history.")] };
+                break;
+        }
+        captured.CaptureOpenPositionReportingSnapshotAsync(Arg.Any<LedgerJournalEntryQuery>(), _period, Arg.Any<CancellationToken>())
+            .Returns(original with { Journals = journals, OpenPositions = positions });
+        var source = Substitute.For<IBrokerLotHoldingsSource>();
+        source.DeclaredAsOfAsync(_book, account, Arg.Any<CancellationToken>()).Returns(now.AddMinutes(-1));
+        source.ReadHoldingsAsync(account, now, Arg.Any<CancellationToken>())
+            .Returns(new BrokerLotHoldings(holdings, [])
+            {
+                LedgerOpeningOnly = copied,
+                ResolvedSecurities = scenario == "broker sale pending" ? new HashSet<Guid> { _security } : new HashSet<Guid>()
+            });
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync("profile", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("profile", "tenant", "company"));
+        var options = new ThreeWayReconciliationOptions { RootDirectory = Path.Combine(_root, "evidence") };
+        var reader = new ThreeWayReconciliationSourceReader(await BrokerAsync(services, now),
+            new FileThreeWayReconciliationEvidenceStore(options), options, Accounts(now), ledger, tenancy, brokerLots: source);
+        var scope = await reader.AuthorizeAsync(_account, new("tenant", "company"), _book, _period);
+        var snapshot = (await reader.ReadAsync(scope, now)).Single(s => s.Source == "ledger");
+
+        if (scenario is "same security" or "broker sale pending")
+            snapshot.CoverageFailures.Should().Contain(reason => reason.Contains("two authorities"));
+        else if (scenario == "missing canonical basis")
+            snapshot.CoverageFailures.Should().Contain("Incomplete canonical history.");
+        else
+            snapshot.CoverageFailures.Should().BeEmpty();
+        if (scenario == "ledger opening sold")
+            snapshot.Positions.Should().BeEmpty();
+        else
+            snapshot.Positions.Single(p => p.SecurityId == _security).CostBasis.Should().Be(1_000m);
+        if (scenario == "separate security")
+            snapshot.Positions.Single(p => p.SecurityId == other).CostBasis.Should().Be(80m);
     }
 
     [Fact]
@@ -299,16 +384,17 @@ public sealed class ThreeWayReconciliationSourceTests : IDisposable
         return ledger;
     }
 
-    private LedgerJournalEntryRecord Journal(long sequence, DateTimeOffset time, LedgerAccount debit, decimal amount, LedgerAccount credit)
+    private LedgerJournalEntryRecord Journal(long sequence, DateTimeOffset time, LedgerAccount debit, decimal amount, LedgerAccount credit,
+        Guid? security = null, string? activityType = null)
     {
         var id = Guid.NewGuid();
         const string description = "Synthetic accounting source";
-        var dimensions = new LedgerLineDimensionSet(InstrumentId: _security, AccountId: _account.ToString("D")) { PositionId = _position };
+        var dimensions = new LedgerLineDimensionSet(InstrumentId: security ?? _security, AccountId: _account.ToString("D")) { PositionId = _position };
         var entry = new JournalEntry(id, time, description,
         [
             new(Guid.NewGuid(), id, time, debit, amount, 0m, description, dimensions, new("USD", "USD", amount, 0m, 1m)),
             new(Guid.NewGuid(), id, time, credit, 0m, amount, description, dimensions, new("USD", "USD", 0m, amount, 1m))
-        ], new(FinancialAccountId: _account.ToString("D"), SecurityId: _security,
+        ], new(FinancialAccountId: _account.ToString("D"), SecurityId: security ?? _security, ActivityType: activityType,
             Tags: new Dictionary<string, string> { ["dataProvenance"] = "SEEDED" }));
         return new(entry, _book, _period, null, null, sequence, time);
     }

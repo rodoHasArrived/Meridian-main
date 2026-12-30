@@ -5,7 +5,10 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
+using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Ledger;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using NSubstitute;
@@ -63,6 +66,55 @@ public sealed partial class AutomatedPostingGrantTests
                 CashBalance(await store.ReadTrialBalanceAsOfAsync(period.LedgerBookId!.Value, MonthEndWeekendFill.AddDays(2))).Should().Be(94_397.75m);
             });
 
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public Task AStatementCanConfirmAutomatedFillsOnlyWithAllTheirLotsAndCharges()
+    {
+        var account = Guid.NewGuid();
+        return RunSyntheticFillWorkflowAsync(Timestamp, new(2026, 5, 1), linkedAccount: account, verify: async (database, scope, period) =>
+        {
+            var store = database.RestartJournalStore();
+            var book = (await store.GetLedgerBookAsync(scope.LedgerBookId))!;
+            var posted = (await store.GetByPeriodAsync(period.PeriodId)).ToArray();
+            var subject = new ClassificationSubject(TenantId, "synthetic", book.FundProfileId, book.LedgerBookId,
+                account, book.FundStructureNodeId);
+            var date = DateOnly.FromDateTime(Timestamp.UtcDateTime);
+            AcceptedFinancialTransaction Trade(string order, decimal units, decimal price, decimal amount, decimal fees, decimal? gain)
+            {
+                var fill = posted.Single(j => j.Entry.Metadata.ActivityType == "execution.trade-fill" &&
+                    j.Entry.Metadata.Tags!["source.orderId"] == order).Entry.Metadata;
+                return new(order, "v1", "run", "Synthetic", Guid.NewGuid(),
+                    new(StatementRecordKind.Transaction, scope.FinancialAccountId, "AAPL", units, price, amount,
+                        units > 0 ? "Buy" : "Sell", date, Currency: "USD", FeesCommission: fees,
+                        ExternalTransactionId: fill.FillId!.Value.ToString("D"), OrderId: order)
+                    { SecurityId = fill.SecurityId, ReportedRealizedGain = gain });
+            }
+            var buy = Trade("synthetic-buy", 100m, 100m, -10001.25m, 1.25m, null);
+            var sell = Trade("synthetic-sell", -40m, 110m, 4399m, 1m, 399m);
+            var population = new ClassificationPopulation(new(subject, []), book, period, [buy, sell], 0, false, []);
+            async Task<ClassificationDecision> Read(AcceptedFinancialTransaction row, LedgerJournalEntryRecord[] journals)
+            {
+                var disposition = new ClassificationDisposition(population, [], journals);
+                await disposition.Trades.VerifyAsync(population, journals, store, default);
+                return disposition.Evaluate(row);
+            }
+
+            var purchased = await Read(buy, posted);
+            purchased.Status.Should().Be(ClassificationStatus.Posted, purchased.Explanation);
+            purchased.Trade.Should().BeEquivalentTo(new { FromOrder = true, Cash = -10001.25m, Basis = 10000m, Fees = 1.25m });
+            purchased.Trade!.Journals.Should().HaveCount(3);
+            var sale = await Read(sell, posted);
+            sale.Status.Should().Be(ClassificationStatus.Posted, sale.Explanation);
+            sale.Trade.Should().BeEquivalentTo(new { FromOrder = true, Cash = 4399m, Basis = 4000m, NetGain = 399m });
+            sale.Trade!.Lots.Single().LotId.Should().Be(purchased.Trade.Lots.Single().LotId);
+            sale.Trade.Lots.Single().Quantity.Should().Be(40m);
+            foreach (var charge in purchased.Trade.Journals.Where(j => j.MutationBatchId is null))
+                (await Read(buy, posted.Where(j => j.Entry.JournalEntryId != charge.JournalId).ToArray()))
+                    .Status.Should().Be(ClassificationStatus.CorrectionRequired);
+            (await store.GetByPeriodAsync(period.PeriodId)).Should().HaveCount(6);
+        });
+    }
+
     private static readonly DateTimeOffset DecemberEnd = new(2026, 12, 31, 23, 59, 59, TimeSpan.Zero);
 
     private static decimal CashBalance(IReadOnlyDictionary<LedgerAccount, decimal> balances)
@@ -70,14 +122,18 @@ public sealed partial class AutomatedPostingGrantTests
 
     private static async Task RunSyntheticFillWorkflowAsync(DateTimeOffset at, DateOnly periodStart,
         DateOnly? hardClosedOpeningMonth = null,
-        Func<LedgerPostgresTestDatabase, AutomatedPostingGrantReferenceDto, LedgerAccountingPeriod, Task>? verify = null)
+        Func<LedgerPostgresTestDatabase, AutomatedPostingGrantReferenceDto, LedgerAccountingPeriod, Task>? verify = null,
+        Guid? linkedAccount = null)
     {
         await using var database = await LedgerPostgresTestDatabase.CreateAsync();
         var scope = await CreateScopeAsync(database, periodStart: periodStart);
+        if (linkedAccount.HasValue)
+            scope.Reference = scope.Reference with { FinancialAccountId = linkedAccount.Value.ToString("D") };
+        var accountId = scope.Reference.FinancialAccountId;
         var securityId = Guid.NewGuid();
         var positionId = Guid.NewGuid();
         var authority = await database.SeedLotReferenceAuthorityAsync(scope.Reference.LedgerBookId, securityId, positionId,
-            financialAccountId: AccountId);
+            financialAccountId: accountId);
         var chart = new[]
         {
             new ChartOfAccountsNodeDto("cash", "Assets:Cash", "Cash", "Asset"),
@@ -91,7 +147,7 @@ public sealed partial class AutomatedPostingGrantTests
         await database.AccountingConfigurationStore.SaveAsync(workspace);
         // Fills post to the SecurityId-keyed carrying account (Security Master review F2); the FIFO policy
         // and the lot reads use that same account, with the ticker kept as its display symbol.
-        var carrying = new LedgerAccount("Securities", LedgerAccountType.Asset, "AAPL", AccountId, securityId);
+        var carrying = new LedgerAccount("Securities", LedgerAccountType.Asset, "AAPL", accountId, securityId);
         await database.JournalStore.SaveTaxLotPolicyAsync(new LedgerAccountTaxLotPolicyRecord(Guid.NewGuid(),
             scope.Reference.LedgerBookId, carrying, LedgerTaxLotReliefMethod.Fifo, "fifo-v1", periodStart, Timestamp, Timestamp));
         var config = Substitute.For<IAccountingConfigurationService>();
@@ -151,7 +207,7 @@ public sealed partial class AutomatedPostingGrantTests
         AutomatedTradeFillAccountingService Create() => new(options, root, database.JournalStore, database.JournalStore,
             target, new ConfiguredLedgerAccountResolver(config), new AccountingAutomaticPostingPolicyValidator(new AccountingPolicyService()), securities, positions);
         var buy = new TradeExecutedEvent(Guid.NewGuid(), "synthetic-buy", "AAPL", OrderSide.Buy,
-            100m, 100m, 1m, 0m, 0m, at, AccountId)
+            100m, 100m, 1m, 0m, 0m, at, accountId)
         { SourceMode = "Synthetic", SettlementCurrency = "USD", Fees = [new("fee-1", "Exchange", 0.25m, "USD")] };
         try
         {

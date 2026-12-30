@@ -262,7 +262,9 @@ securities and accruals to opening equity. Trading cash offsets changes in holdi
 by amount, currency and date. Explicit endpoints require matching valuations and confirmed intervening activity.
 Compare accepted cash controls at the start and end of the batch, including boundaries between balance dates.
 A disagreement between a selected balance and an accepted statement for that day requires reconciliation.
-Keep journal and review references on the internal history. The family view reports financial amounts and reasons.
+For posted trades, verify the execution or statement receipt and use the signed net cash once, including fees.
+A matched broker fill and a statement cannot both contribute the same cash. Missing or disputed receipt evidence
+withholds the affected figure. Keep journal and review references on the internal history. The family view reports financial amounts and reasons.
 
 ### 3.5 Balances between entities
 

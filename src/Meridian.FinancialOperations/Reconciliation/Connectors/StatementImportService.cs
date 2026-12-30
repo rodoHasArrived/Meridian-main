@@ -1093,7 +1093,12 @@ public sealed partial class StatementImportService(
                         record.RelatedTransactionId,
                         record.OrderId,
                         record.Description)
-                    { JournalPreview = record.JournalPreview, BankSource = record.BankSource })
+                    {
+                        SecurityId = record.SecurityId,
+                        ReportedRealizedGain = record.ReportedRealizedGain,
+                        JournalPreview = record.JournalPreview,
+                        BankSource = record.BankSource
+                    })
                     .ToArray()))
             .ToArray();
 
@@ -1108,7 +1113,8 @@ public sealed partial class StatementImportService(
     internal static string RenderCanonicalArtifact(IReadOnlyList<StatementCanonicalRecord> records, string? statementSelector = null)
     {
         var builder = new StringBuilder();
-        var measured = records.Any(record => record.JournalPreview is not null);
+        var gain = records.Any(record => record.ReportedRealizedGain.HasValue);
+        var measured = gain || records.Any(record => record.JournalPreview is not null);
         var receiptMetadata = measured || statementSelector is not null || records.Any(record => record.SecurityId.HasValue || record.ReceiptAllocations is not null
             || record.ObligationKey is not null || record.ProjectedCashFlowId.HasValue);
         builder.Append(string.Join(',', CanonicalArtifactHeader));
@@ -1118,6 +1124,8 @@ public sealed partial class StatementImportService(
             builder.Append(",statementSelector");
         if (measured)
             builder.Append(",purchaseComponents");
+        if (gain)
+            builder.Append(",reportedRealizedGain");
         builder.Append('\n');
         foreach (var record in records)
         {
@@ -1149,6 +1157,8 @@ public sealed partial class StatementImportService(
             if (measured)
                 builder.Append(',').Append(record.JournalPreview is { } preview
                     ? EncodeArtifactValue(JsonSerializer.Serialize(preview.Components)) : string.Empty);
+            if (gain)
+                builder.Append(',').Append(record.ReportedRealizedGain?.ToString(CultureInfo.InvariantCulture));
             builder.Append('\n');
         }
 

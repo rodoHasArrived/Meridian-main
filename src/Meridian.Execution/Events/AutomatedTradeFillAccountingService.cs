@@ -398,6 +398,17 @@ public sealed partial class AutomatedTradeFillAccountingService(
             tags["tradeFill.side"] = fill.Side.ToString();
             tags["quantity"] = fill.FilledQuantity.ToString(System.Globalization.CultureInfo.InvariantCulture);
             tags["externalTransactionId"] = fill.FillId.ToString("D");
+            if (!string.IsNullOrWhiteSpace(fill.BrokerActivityId))
+                tags["brokerActivityId"] = fill.BrokerActivityId.Trim();
+            if (!string.IsNullOrWhiteSpace(fill.OrderId))
+                tags.TryAdd("source.orderId", fill.OrderId.Trim());
+            var charges = (fill.Fees ?? []).Select(f => (Identity(context, fill.FillId, $"fee:{f.FeeId}:journal"),
+                "execution.trade-fee", f.Amount)).ToList();
+            if (fill.Commission > 0m)
+                charges.Add((Identity(context, fill.FillId, "commission:journal"), "execution.trade-commission", fill.Commission));
+            tags["tradeFill.commission"] = fill.Commission.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            tags["tradeFill.charges"] = charges.Sum(static charge => charge.Item3).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            tags[SecurityTradeIdentity.ChargeTag] = SecurityTradeIdentity.ChargeFingerprint(charges);
         }
         if (activity.StartsWith("fee:", StringComparison.Ordinal))
         {

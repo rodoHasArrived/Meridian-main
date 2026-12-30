@@ -25,6 +25,12 @@ public sealed partial class StatementAccountingService
             {
                 var transaction = selection.Resolve(population);
                 var decision = disposition.Evaluate(transaction);
+                if (decision is { Status: ClassificationStatus.Posted, Trade: { } trade })
+                {
+                    outcomes[selection.EconomicId] = new(selection.EconomicId,
+                        trade.PrincipalJournalId, decision.Status.ToString(), decision.Explanation);
+                    continue;
+                }
                 if (decision.Recognition is { } claim)
                 {
                     // A restart can leave a durable reservation without a draft. Only the outflow

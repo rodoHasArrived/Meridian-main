@@ -16,7 +16,7 @@ using static Meridian.Tests.FinancialOperations.AccountingClassification.Transac
 
 namespace Meridian.Tests.FinancialOperations.AccountingClassification;
 
-public sealed class StatementAccountingWorkflowTests
+public sealed partial class StatementAccountingWorkflowTests
 {
     [Fact]
     public async Task PreparationNeedsAnAuthoritativeReportingOrganization()
@@ -266,6 +266,10 @@ public sealed class StatementAccountingWorkflowTests
             [LedgerStatementTradeMetadata.RevisionTag] = purchase.RevisionId
         }) with
         { RuleId = LedgerStatementTradeMetadata.RuleId };
+        // A matching event tag alone does not prove that the purchase acquired its lots.
+        Post(journal);
+        (await fixture.CloseAsync()).Status.Should().Be("Blocked");
+        journal = VerifiedPurchase(fixture, purchase, fromOrder: false);
         Post(journal);
         (await ReadAsync()).Should().BeEquivalentTo(new { State = StatementTradeState.Posted, Journals = new[] { journal } });
         (await fixture.CloseAsync()).Status.Should().Be("Ready");
@@ -300,7 +304,13 @@ public sealed class StatementAccountingWorkflowTests
             [LedgerStatementTradeMetadata.PriceTag] = "10"
         })]);
 
+        // An unverified legacy journal cannot clear the period, even with a single candidate.
+        fixture.Accept(purchase);
+        (await fixture.CloseAsync()).Status.Should().Be("Blocked");
+        var verified = VerifiedPurchase(fixture, purchase, fromOrder: true);
+        fixture.Ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns([verified]);
         // One fill explains one of two equal purchases, never both.
+        fixture.Accept(purchase, purchase with { EconomicId = "second", Record = purchase.Record with { ExternalTransactionId = "T-2" } });
         (await fixture.CloseAsync()).Status.Should().Be("Blocked");
         fixture.Accept(purchase);
         (await fixture.CloseAsync()).Status.Should().Be("Ready");

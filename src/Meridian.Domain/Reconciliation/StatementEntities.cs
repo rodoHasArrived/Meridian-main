@@ -153,6 +153,10 @@ public sealed record CanonicalStatementRow(
     /// <summary>Settlement date when the source provides one; otherwise null.</summary>
     public DateOnly? SettlementDate { get; init; }
 
+    /// <summary>Broker-reported net realized gain after acquisition and selling costs, in statement currency.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ReportedRealizedGain { get; init; }
+
     /// <summary>Fees or commission carried on the row, when present.</summary>
     public decimal? FeesCommission { get; init; }
 

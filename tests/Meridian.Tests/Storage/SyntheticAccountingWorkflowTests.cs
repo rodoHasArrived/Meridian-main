@@ -10,6 +10,9 @@ using Meridian.Contracts.Workstation;
 using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Ledger;
+using Meridian.FinancialOperations.AccountingClassification;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
@@ -98,20 +101,42 @@ public sealed partial class AutomatedPostingGrantTests
             target, new ConfiguredLedgerAccountResolver(config), new AccountingAutomaticPostingPolicyValidator(policies), securities, positions);
         var buy = new TradeExecutedEvent(Guid.NewGuid(), "synthetic-buy", "AAPL", OrderSide.Buy,
             100m, 100m, 1m, 0m, 0m, Timestamp, account)
-        { SourceMode = "Synthetic", SettlementCurrency = "USD", Fees = [new("exchange-fee", "Exchange", 0.25m, "USD")] };
+        {
+            SourceMode = "Synthetic",
+            SettlementCurrency = "USD",
+            BrokerActivityId = "broker-purchase-01",
+            Fees = [new("exchange-fee", "Exchange", 0.25m, "USD")]
+        };
         try
         {
+            // Retain the real principal and interrupt the handoff before the first charge.
+            var offline = Substitute.For<IGovernedLedgerPostingTarget>();
+            offline.PostAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromException<GovernedLedgerPostingResult>(new IOException("Fee writer interrupted")));
+            using var interrupted = new AutomatedTradeFillAccountingService(options, root, database.JournalStore, database.JournalStore,
+                offline, new ConfiguredLedgerAccountResolver(config), new AccountingAutomaticPostingPolicyValidator(policies), securities, positions);
+            var attempt = () => interrupted.PostAsync(buy, context, securityId);
+            await attempt.Should().ThrowAsync<IOException>().WithMessage("Fee writer interrupted");
+            (await database.JournalStore.GetByPeriodAsync(setup.Period.PeriodId))
+                .Where(r => r.Entry.Metadata.FillId == buy.FillId).Should().ContainSingle();
+            await VerifyStatementRecognitionAsync(database, config, book, setup.Period, company, accountId, securityId,
+                buy.FillId, null);
             await service.PostAsync(buy, context, securityId);
+            var saleId = Guid.NewGuid();
             await service.PostAsync(buy with
             {
-                FillId = Guid.NewGuid(),
+                FillId = saleId,
                 OrderId = "synthetic-sale",
+                BrokerActivityId = null,
                 Side = OrderSide.Sell,
                 FilledQuantity = 40m,
                 FillPrice = 110m,
                 RealizedPnl = 987654m,
                 Fees = null
             }, context, securityId);
+
+            await VerifyStatementRecognitionAsync(database, config, book, setup.Period, company, accountId, securityId,
+                buy.FillId, saleId);
 
             // Supported instrument receivables and a separate financial account's loan are not
             // equity lot carrying cost. They share this book without changing brokerage cash.
@@ -166,6 +191,95 @@ public sealed partial class AutomatedPostingGrantTests
             if (Directory.Exists(root))
                 Directory.Delete(root, true);
         }
+    }
+
+    private static async Task VerifyStatementRecognitionAsync(LedgerPostgresTestDatabase database,
+        IAccountingConfigurationService config, LedgerBookRecord book, LedgerAccountingPeriod period, string company,
+        Guid account, Guid security, Guid buy, Guid? sale)
+    {
+        var subject = new ClassificationSubject(TenantId, company, book.FundProfileId, book.LedgerBookId, account, Guid.NewGuid());
+        var scope = subject.ForPeriod(period.PeriodId);
+        var source = Substitute.For<IClassificationPopulationSource>();
+        var drafts = new InMemoryManualJournalEntryDraftStore();
+        var store = new PostgresClassificationStore(database.Options);
+        var ledger = database.JournalStore;
+        var projector = new ClassificationProjectionService(ledger, config, drafts, source, Substitute.For<IStatementJournalPreview>());
+        var service = new StatementAccountingService(source, store, projector, new(source, projector, TimeProvider.System),
+            Substitute.For<IStatementDraftIntake>(), TimeProvider.System);
+        var batch = Guid.NewGuid();
+        var date = DateOnly.FromDateTime(Timestamp.UtcDateTime);
+        AcceptedFinancialTransaction Trade(Guid id, string side, decimal quantity, decimal price, decimal fee, decimal? gain)
+        {
+            var record = new StatementCanonicalRecord(StatementRecordKind.Transaction, "synthetic", "AAPL", quantity, price,
+                -quantity * price - fee, "trade", date, date.AddDays(1), Currency: "USD", FeesCommission: fee,
+                ExternalTransactionId: id == buy ? "broker-purchase-01" : id.ToString("D"), ProviderActivityCode: side)
+            { SecurityId = security, ReportedRealizedGain = gain };
+            return new(id.ToString("N"), FinancialEventIdentity.Revision(record), "synthetic", "Broker", batch, record);
+        }
+        var purchase = Trade(buy, "BUY", 100m, 100m, 1.25m, null);
+        var population = new ClassificationPopulation(new(subject, []), book, period, [], 0, false, [], Guid.NewGuid());
+        source.LoadAsync(subject, period.PeriodId, Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(population));
+        var close = new ClassificationCloseContributor(source, ledger, drafts, null, null, true, TimeProvider.System);
+        if (sale is null)
+        {
+            population = population with { Transactions = [purchase] };
+            (await close.EvaluateAsync(scope, TenantId, company, default))!.Status.Should().Be("Blocked");
+            (await service.GetAsync(scope, TenantId, company, default)).Rows.Single().Status.Should().Be(ClassificationStatus.CorrectionRequired);
+            return;
+        }
+        var disposal = Trade(sale.Value, "SELL", -40m, 110m, 1m, 399m);
+        population = population with { Transactions = [disposal, purchase] };
+        var original = (await ledger.GetByPeriodAsync(period.PeriodId)).Count;
+        var rows = (await service.GetAsync(scope, TenantId, company, default)).Rows;
+        rows.Should().OnlyContain(r => r.Status == ClassificationStatus.Posted);
+        rows[1].Trade!.JournalIds.Should().HaveCount(3);
+        rows[1].Trade!.Basis.Should().Be("10000");
+        rows[0].Trade!.NetGain.Should().Be("399");
+        rows[0].Trade!.ReliefMethod.Should().Be("Fifo");
+        rows[0].Trade!.PolicyRevision.Should().Be("fifo-v1");
+        rows[0].Trade!.Lots.Single().RecordId.Should().Be(rows[1].Trade!.Lots.Single().RecordId);
+        var repeated = await service.ExecuteAsync(new(scope, Guid.NewGuid(), 0, StatementAccountingAction.Prepare,
+            "Retained statement", "verified", Events: rows.Select(r => r.Event).ToArray()), TenantId, company, "preparer", default);
+        repeated.Outcomes.Should().OnlyContain(o => o.Status == "Posted");
+        (await store.ReadAsync(subject, default)).Version.Should().Be(0);
+        (await ledger.GetByPeriodAsync(period.PeriodId)).Should().HaveCount(original);
+        (await close.EvaluateAsync(scope, TenantId, company, default))!.Status.Should().Be("Ready");
+        var matched = population;
+        foreach (var amount in new[] { 1.25m, 1m, 0.25m })
+        {
+            var feeRow = new StatementCanonicalRecord(StatementRecordKind.Fee, "synthetic", "", 0, 0, -amount, "fee",
+                date.AddDays(1), Currency: "USD", ExternalTransactionId: "settlement-fee", ProviderActivityCode: "COMMISSION");
+            var charge = new AcceptedFinancialTransaction("settlement-fee", FinancialEventIdentity.Revision(feeRow),
+                "synthetic", "Broker", batch, feeRow);
+            var review = new ClassificationReview(period.PeriodId, charge, book.AccountingPolicyId,
+                ClassificationReviewAction.Adjudicate, StatementTreatment.Commission);
+            population = matched with
+            {
+                History = new(subject, [new(Guid.NewGuid(), "digest", "analyst", Timestamp,
+                    "Separate charge", "statement", Review: review)]),
+                Transactions = [disposal, purchase, charge]
+            };
+            var conflict = (await service.GetAsync(scope, TenantId, company, default)).Rows.Last();
+            conflict.Status.Should().Be(ClassificationStatus.CorrectionRequired, conflict.Explanation);
+            conflict.Explanation.Should().Contain("same charge");
+            (await close.EvaluateAsync(scope, TenantId, company, default))!.Status.Should().Be("Blocked");
+        }
+        population = matched;
+        foreach (var row in new[] {
+            purchase.Record with { ExternalTransactionId = "conflicting", OrderId = "synthetic-buy" },
+            purchase.Record with { ExternalTransactionId = "different", TradeDate = date.AddDays(3), SettlementDate = date.AddDays(4) } })
+        {
+            population = population with
+            {
+                Transactions = [disposal,
+                purchase with { Record = row, RevisionId = FinancialEventIdentity.Revision(row) }]
+            };
+            (await service.GetAsync(scope, TenantId, company, default)).Rows[1].Status.Should().NotBe(ClassificationStatus.Posted);
+            (await close.EvaluateAsync(scope, TenantId, company, default))!.Status.Should().Be("Blocked");
+        }
+        population = population with { Transactions = [disposal, Trade(buy, "BUY", 100m, 100m, 1m, null)] };
+        (await close.EvaluateAsync(scope, TenantId, company, default))!.Status.Should().Be("Blocked");
+        (await service.GetAsync(scope, TenantId, company, default)).Rows[1].Status.Should().Be(ClassificationStatus.CorrectionRequired);
     }
 
     private static LedgerJournalEntryWrite IntegrationOpening(LedgerBookRecord book, LedgerAccountingPeriod period, string account, decimal amount = 100000m)

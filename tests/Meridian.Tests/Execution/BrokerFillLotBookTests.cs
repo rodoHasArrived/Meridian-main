@@ -939,9 +939,18 @@ public sealed class BrokerFillLotBookTests
         };
         var resolved = await book.ResolveAsync(sale, host.SecurityId);
 
+        (await book.ReadHoldingsAsync(Account, Start)).LedgerOpeningOnly.Should().BeEquivalentTo([host.SecurityId]);
+        (await book.ReadHoldingsAsync(Account, Start.AddHours(2))).LedgerOpeningOnly.Should().BeEmpty();
         resolved.AccountingEvidence!.Closing!.CarryingValue.Should().Be(400m);
         (await book.DeclaredAsOfAsync(host.LedgerBookId, Account)).Should().Be(asOf);
         (await book.ReadHoldingsAsync(Account, Start.AddHours(2))).Holdings.Should().Equal(new BrokerLotHolding(host.SecurityId, 6m, 600m));
+        // The last six shares have broker relief even if neither journal has arrived yet.
+        await book.ResolveAsync(Fill(OrderSide.Sell, 6m, 110m, 3), host.SecurityId);
+        var closed = await book.ReadHoldingsAsync(Account, Start.AddHours(3));
+        closed.Holdings.Should().BeEmpty();
+        closed.LedgerOpeningOnly.Should().BeEmpty();
+        closed.ResolvedSecurities.Should().Contain(host.SecurityId);
+        (await book.ReadHoldingsAsync(Account, Start)).ResolvedSecurities.Should().BeEmpty();
         reads.Should().Be(2, "a posted opening never changes");
     }
 

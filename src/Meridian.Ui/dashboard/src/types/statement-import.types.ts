@@ -17,7 +17,13 @@ export interface StatementImportReviewRow {
   rowId: string;
   normalizedIndex: number;
   sourceRowNumber: number | null;
-  record: StatementRecordPreview & { quantityExact?: string; priceExact?: string; cashAmountExact?: string };
+  record: StatementRecordPreview & {
+    quantityExact?: string;
+    priceExact?: string;
+    cashAmountExact?: string;
+    securityId?: string | null;
+    reportedRealizedGain?: string | null;
+  };
   issues: StatementImportIssue[];
   canExclude: boolean;
   exclusionDisabledReason?: string | null;

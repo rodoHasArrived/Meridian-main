@@ -1,4 +1,4 @@
-using Meridian.Contracts.Integrity;
+using Meridian.Ledger;
 
 namespace Meridian.Execution.Events;
 
@@ -6,5 +6,5 @@ namespace Meridian.Execution.Events;
 internal static class TradeFillAccountingIdentity
 {
     internal static Guid Create(string postingScope, Guid fillId, string component)
-        => new(Sha256Digest.ComputeBytesUtf8($"{postingScope}|{fillId:D}|{component}")[..16]);
+        => SecurityTradeIdentity.ForFill(postingScope, fillId, component);
 }

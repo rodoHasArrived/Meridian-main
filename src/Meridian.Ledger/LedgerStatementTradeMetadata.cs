@@ -1,3 +1,5 @@
+using Meridian.Contracts.Integrity;
+
 namespace Meridian.Ledger;
 
 /// <summary>What the journals of a purchase or sale posted from an accepted statement record about themselves.</summary>
@@ -6,6 +8,11 @@ public static class LedgerStatementTradeMetadata
     public const string ActivityType = "statement-trade";
     public const string RuleId = "statement-trade";
     public const string RuleVersion = "1";
+
+    public static Guid Identity(Guid book, Guid account, string economicId, string part)
+        => new(Sha256Digest.ComputeBytesUtf8($"statement-trade/{book:D}/{account:D}/{economicId}/{part}").AsSpan(0, 16));
+
+    public static string Part(int index, string name) => index == 0 ? name : $"{name}/{index}";
 
     /// <summary>Identity of the accepted statement activity. A purchase kept as several lots repeats it on each journal.</summary>
     public const string EventTag = "statementTrade.event";

@@ -161,18 +161,21 @@ public sealed class StatementTradeService(
         var subject = new ClassificationSubject(tenantId, companyId, book.FundProfileId, book.LedgerBookId, account.AccountId, entityId);
         var retained = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: book.LedgerBookId) { FinancialAccountIds = [accountKey] }, ct).ConfigureAwait(false);
         var population = await statements.LoadAsync(subject, period.PeriodId, ct).ConfigureAwait(false);
-        var trades = StatementTradeLedger.Read(population, retained);
+        var trades = await StatementTradeLedger.ReadAsync(population, retained, journals, ct).ConfigureAwait(false);
 
         var blockers = new List<string>();
         var notes = new List<string>();
         if (!IsOpen(period))
             blockers.Add($"The accounting period {period.Label} is {period.Status.ToLowerInvariant()}. Trades need an open period.");
         blockers.AddRange(population.CoverageIssues);
+        blockers.AddRange(trades.Where(static t => t.NeedsReview).Select(static t => t.Reason!).Distinct());
         // A trade in an earlier month changes the lots that later sales take.
         foreach (var earlier in periods.Where(other => other.StartDate < period.StartDate && IsOpen(other)))
         {
             var before = await statements.LoadAsync(subject, earlier.PeriodId, ct).ConfigureAwait(false);
-            if (before.CoverageIssues.Count == 0 && StatementTradeLedger.Read(before, retained).All(static trade => trade.State is not (StatementTradeState.Open or StatementTradeState.Held)))
+            if (before.CoverageIssues.Count == 0 &&
+                (await StatementTradeLedger.ReadAsync(before, retained, journals, ct).ConfigureAwait(false))
+                    .All(static trade => !trade.NeedsReview && trade.State is not (StatementTradeState.Open or StatementTradeState.Held)))
                 continue;
             blockers.Add($"{earlier.Label} still has trades to post or resolve. Finish it first, because its trades change which lots are sold later.");
             break;

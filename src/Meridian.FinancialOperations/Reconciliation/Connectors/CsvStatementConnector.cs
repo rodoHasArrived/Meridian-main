@@ -354,8 +354,19 @@ public sealed class CsvStatementConnector(
                 if (total != Math.Abs(record.CashAmount))
                     throw new InvalidDataException("Receipt allocations must conserve the entire source payment.");
             }
+            decimal? reportedGain = null;
+            if (Read("reportedRealizedGain") is { } reported)
+            {
+                if (!decimal.TryParse(reported, System.Globalization.NumberStyles.AllowLeadingSign |
+                        System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture,
+                        out var value) || record.Kind != StatementRecordKind.Transaction)
+                    throw new InvalidDataException("reportedRealizedGain requires a signed decimal amount on a transaction.");
+                reportedGain = value;
+            }
             return record with
             {
+                ReportedRealizedGain = reportedGain,
+                OrderId = record.Kind == StatementRecordKind.Transaction ? Read("orderId") ?? record.OrderId : record.OrderId,
                 RelatedTransactionId = related ?? reverses ?? record.RelatedTransactionId,
                 SecurityId = Identity("securityId"),
                 ReceiptAllocations = allocations,

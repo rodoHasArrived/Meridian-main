@@ -49,6 +49,27 @@ public sealed class StatementRunMatcherGroupTests
             .Which.Record.SourceReference.Should().Be("IMP-1:3");
     }
 
+    [Theory]
+    [InlineData(5, -1000, -1002)]
+    [InlineData(5, -1002, -1002)]
+    [InlineData(-5, 1000, 998)]
+    [InlineData(-5, 998, 998)]
+    public void Match_ComparesSignedCashAfterChargingTheCommissionExactlyOnce(decimal quantity, decimal cash, decimal net)
+    {
+        var row = Rows()[1] with { Quantity = quantity, Price = 200m, CashAmount = cash, FeesCommission = 2m };
+        var ledger = Populations().LedgerTransactions[^1] with { Quantity = quantity, NetAmount = net, Price = 200m };
+        StatementRunMatchResult Compare(decimal amount) => StatementRunMatcher.Match(Import(), [row],
+            new([], [], [ledger with { NetAmount = amount }]), StatementToleranceProfile.Default,
+            IdentityReconciliationFxRateProvider.Instance, "USD", CreatedAt);
+        var matched = Compare(net);
+        matched.Breaks.Should().BeEmpty();
+        var evidence = matched.GroupAllocations[matched.MatchGroups.Single().MatchGroupId];
+        var balance = evidence.Residuals.Single(item => item.Measure == "Net amount");
+        balance.SourceTotal.Should().Be(net.ToString(CultureInfo.InvariantCulture));
+        balance.LedgerTotal.Should().Be(balance.SourceTotal);
+        Compare(net - 2m).Breaks.Should().NotBeEmpty();
+    }
+
     [Fact]
     public void Match_PreservesExactSignedGroupContributionsBeyondBinaryFloatPrecision()
     {

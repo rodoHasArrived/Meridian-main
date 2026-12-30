@@ -35,6 +35,50 @@ public sealed class ClassificationDuplicateTests
     }
 
     [Fact]
+    public async Task MatchingGrossAndNetTradeCopiesNeedTheSameUnitsChargesOrderAndReportedGain()
+    {
+        var fixture = new Fixture();
+        var sale = Credit with
+        {
+            Record = Credit.Record with
+            {
+                Symbol = "XYZ",
+                Quantity = -10m,
+                Price = 10m,
+                CashAmount = 100m,
+                ActivityType = "trade",
+                FeesCommission = 1m,
+                OrderId = "order",
+                ReportedRealizedGain = 0m,
+                SecurityId = Guid.NewGuid()
+            }
+        };
+        var copy = Copy with { Record = sale.Record with { ExternalTransactionId = "copy", CashAmount = 99m } };
+        var request = fixture.Command(StatementAccountingAction.RequestExclusion, 0, copy) with { CounterpartyEconomicId = sale.EconomicId };
+        foreach (var candidate in new[]
+        {
+            sale.Record with { OrderId = "other" }, sale.Record with { ReportedRealizedGain = null },
+            sale.Record with { Quantity = -5m, Price = 20m },
+            sale.Record with { ActivityType = "buy" }, sale.Record with { FeesCommission = 0m, CashAmount = 99m },
+            sale.Record with { SecurityId = null, Symbol = "", ActivityType = "deposit", CashAmount = 99m, Quantity = 0m, Price = 0m }
+        })
+        {
+            fixture.Accept(sale with { Record = candidate }, copy);
+            var conflict = () => fixture.ExecuteAsync(request);
+            await conflict.Should().ThrowAsync<InvalidOperationException>().WithMessage("*same security*");
+        }
+        fixture.Accept(sale, copy);
+        (await RowAsync(fixture, copy)).DuplicateCount.Should().Be(1);
+        await fixture.ExecuteAsync(request);
+        await fixture.ExecuteAsync(fixture.Command(StatementAccountingAction.ApproveExclusion, 1, copy), "controller");
+        (await RowAsync(fixture, copy)).Status.Should().Be(ClassificationStatus.Excluded);
+        (await RowAsync(fixture, sale)).DuplicateCount.Should().Be(0);
+
+        fixture.Accept(sale with { Record = sale.Record with { OrderId = "replacement" } }, copy);
+        (await RowAsync(fixture, copy)).Status.Should().Be(ClassificationStatus.CorrectionRequired);
+    }
+
+    [Fact]
     public void OnlyMatchingEconomicsFromAnotherImportAreFlagged()
     {
         Flagged(Copy).Should().BeTrue();

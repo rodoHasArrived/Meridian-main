@@ -318,7 +318,7 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
         var lots = await ApplySplitsAsync(reason => Refuse(fill, reason), fill.OccurredAt, securityId, identities.Keys, position, tradeDate, ct).ConfigureAwait(false);
         // Journal amounts are stored at this scale; a fractional-share value beyond it would not
         // read back equal to what was posted.
-        var gross = decimal.Round(fill.FilledQuantity * fill.FillPrice, LedgerScale, MidpointRounding.AwayFromZero);
+        var gross = StatementTradeRules.BrokerGross(fill.FilledQuantity, fill.FillPrice);
         if (gross <= 0m)
             throw Refuse(fill, "its value is below the ledger's precision");
 
