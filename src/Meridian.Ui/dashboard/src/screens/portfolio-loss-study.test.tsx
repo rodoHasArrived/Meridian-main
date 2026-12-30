@@ -184,6 +184,16 @@ describe("daily loss distribution", () => {
     change: { ...current, meanLoss: value(-1e-14), standardDeviation: value(-Math.sqrt(3)), skewness: flat, excessKurtosis: flat }, comparisonUnavailable: null
   };
 
+  it("hides a stale delta when the proposed statistic is unavailable", async () => {
+    const change = { ...distribution.change, skewness: value(42) };
+    api.mockResolvedValue(study({ distribution: { ...distribution, change }, proposed: measure(0) }));
+    open();
+    run();
+    const table = await screen.findByRole("table", { name: "Daily loss distribution" });
+    expect(within(table).getAllByText("Zero variance")).toHaveLength(4);
+    expect(table).not.toHaveTextContent("42.000");
+  });
+
   it("labels the loss sign, reads supplied deltas and distinguishes zero from unavailable", async () => {
     api.mockResolvedValue(study({ distribution, proposed: measure(0) }));
     const { container } = open();

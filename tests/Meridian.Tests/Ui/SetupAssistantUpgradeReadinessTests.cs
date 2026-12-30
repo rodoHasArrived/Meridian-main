@@ -156,7 +156,7 @@ public sealed class SetupAssistantUpgradeReadinessTests
     }
 
     [Fact]
-    public void CompareWithLedger_NullChecksumIsAdoptedAndRepeatableScriptsAreExpectedToChange()
+    public void CompareWithLedger_MissingEvidenceIsUnverifiedEvenWhenStartupCanAdoptIt()
     {
         var runner = Runner(MigrationDriftPolicy.Reapply, repeatable: ["002_b.sql"]);
         var bundled = new[] { ("001_a.sql", "aaa", 1), ("002_b.sql", "bbb", 2) };
@@ -165,7 +165,10 @@ public sealed class SetupAssistantUpgradeReadinessTests
         var inspection = runner.CompareWithLedger(bundled, applied, ledgerExists: true);
 
         inspection.ChangedScripts.Should().BeEmpty();
-        inspection.IsCurrent.Should().BeTrue();
+        inspection.MissingChecksums.Should().Equal("001_a.sql");
+        inspection.IsCurrent.Should().BeFalse();
+        PostgresMigrationRunner.ResolveAppliedMigrationAction(null, "aaa", MigrationDriftPolicy.Reapply)
+            .Should().Be(PostgresMigrationRunner.AppliedMigrationAction.UpdateChecksum);
     }
 
     [Fact]
