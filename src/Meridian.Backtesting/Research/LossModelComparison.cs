@@ -93,7 +93,9 @@ public static class LossModelComparison
             return Stop("InvalidInput", "Stream outside numerical range.");
 
         double v = m2 / seen;
-        if (varied && (v == 0 || m4 <= 0))
+        // A subnormal fourth average can lose precision, even with a normal sum.
+        // If it rounds to zero the reported excess would be an impossible -3.
+        if (varied && (v == 0 || m4 <= 0 || !double.IsNormal(m4 / seen)))
             return Stop("InvalidInput", "Nonconstant stream lost dispersion in accumulation.");
         var theory = model.Theory;
         double variance = theory.Cumulants[1].Value!.Value;

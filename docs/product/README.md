@@ -26,7 +26,7 @@ owns the order and the stages.
 | What can I try, and what does the workflow demonstrate? | [Common Workflows](../start/common-workflows.md) and the [Validation and Evidence Map](../testing/validation-evidence-map.md) |
 | What has been delivered, accepted, or planned? | [Generated Roadmap Summary](../roadmap/generated/ROADMAP_SUMMARY.md) and [Roadmap Register](../roadmap/generated/roadmap-register.md) |
 | What blocks a production release? | [Implementation and Readiness Tracker](implementation-todo-list.md) |
-| Which financial decisions could Meridian improve? | [Workflow investigation](financial-workflow-investigation.md), [60 opportunities](financial-opportunities.md) and [receipt dependency analysis](receipt-dependency-review.md) |
+| Which financial decisions could Meridian improve? | [Workflow investigation](financial-workflow-investigation.md), [60 opportunities](financial-opportunities.md), [receipt dependency analysis](receipt-dependency-review.md) and [payment timing assessment](reviews/payment-timing/README.md) |
 | What should we work on next? | The [operating direction](meridian-design-document.md#012-operating-direction-a-principal-run-investment-office) and the [roadmap registry](../roadmap/README.md). The latest [next-work determination](plans/README.md#next-work-determinations) predates this direction |
 | What work follows from the strategy and OMS scope expansion? | [Expanded strategy and order-management objectives](history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives) |
 | Why was a direction chosen, or what did a review find? | [Product Review and Decision History](review-history.md) |
