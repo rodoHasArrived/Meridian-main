@@ -46018,6 +46018,10 @@
       "object": "index:ledger.ix_intercompany_obligation_horizon_tenant"
     },
     {
+      "fingerprint": "85e53396db86e581b34baa4a8f1415ee80adef41e0fdff618d27277d6b07242a",
+      "object": "index:ledger.ix_intercompany_proposal_links_latest"
+    },
+    {
       "fingerprint": "a6d55f5d1298610d2483cdf30c7a50edbb2346f52860c526b08f0baeda48943a",
       "object": "index:ledger.ix_intercompany_proposals_book"
     },
@@ -50370,7 +50374,7 @@
       "object": "table:ledger.intercompany_obligation_horizon_settings"
     },
     {
-      "fingerprint": "284eb4fc5697629aaa16d84fbdf424306d2eaad228ba27748eca82860e6ac555",
+      "fingerprint": "4cbe9444c02eb3b0dad1ad1f64065d0a82514e13417909174f978d79a70fc6f7",
       "object": "table:ledger.intercompany_proposal_links"
     },
     {
@@ -143739,7 +143743,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "284eb4fc5697629aaa16d84fbdf424306d2eaad228ba27748eca82860e6ac555",
+          "fingerprint": "4cbe9444c02eb3b0dad1ad1f64065d0a82514e13417909174f978d79a70fc6f7",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -143764,6 +143768,31 @@
               "ready": true,
               "security_labels": [],
               "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_intercompany_proposal_links_latest ON ledger.intercompany_proposal_links USING btree (proposal_id, tenant_id, recorded_at DESC, request_id DESC)",
+              "expression": null,
+              "fingerprint": "85e53396db86e581b34baa4a8f1415ee80adef41e0fdff618d27277d6b07242a",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "proposal_id",
+                "tenant_id",
+                "recorded_at",
+                "request_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_intercompany_proposal_links_latest",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
               "valid": true
             }
           ],
@@ -179314,7 +179343,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "284eb4fc5697629aaa16d84fbdf424306d2eaad228ba27748eca82860e6ac555",
+          "fingerprint": "4cbe9444c02eb3b0dad1ad1f64065d0a82514e13417909174f978d79a70fc6f7",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -179339,6 +179368,31 @@
               "ready": true,
               "security_labels": [],
               "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_intercompany_proposal_links_latest ON ledger.intercompany_proposal_links USING btree (proposal_id, tenant_id, recorded_at DESC, request_id DESC)",
+              "expression": null,
+              "fingerprint": "85e53396db86e581b34baa4a8f1415ee80adef41e0fdff618d27277d6b07242a",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "proposal_id",
+                "tenant_id",
+                "recorded_at",
+                "request_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_intercompany_proposal_links_latest",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
               "valid": true
             }
           ],

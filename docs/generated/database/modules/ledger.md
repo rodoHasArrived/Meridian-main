@@ -1145,7 +1145,7 @@ erDiagram
 | `intercompany_confirmation_close_policies` | table | 8 | `policy_id`, `version` | 0 | 3 | - |
 | `intercompany_counterpart_reservations` | table | 5 | `tenant_id`, `target_book_id`, `target_journal_id` | 1 | 1 | - |
 | `intercompany_obligation_horizon_settings` | table | 8 | `setting_id`, `version` | 0 | 3 | - |
-| `intercompany_proposal_links` | table | 10 | `tenant_id`, `request_id` | 1 | 1 | - |
+| `intercompany_proposal_links` | table | 10 | `tenant_id`, `request_id` | 1 | 2 | - |
 | `intercompany_proposal_retries` | table | 6 | `tenant_id`, `request_id` | 1 | 1 | - |
 | `intercompany_proposals` | table | 15 | `proposal_id` | 2 | 4 | - |
 | `intercompany_settlement_records` | table | 11 | `record_kind`, `record_id`, `version` | 0 | 3 | - |
