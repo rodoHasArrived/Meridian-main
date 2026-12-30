@@ -189,7 +189,57 @@ public sealed class PostgresScopedAccessAssignmentStore : IScopedAccessAssignmen
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
-    public Task EnsureMigratedAsync(CancellationToken ct = default) => MigrationRunner().EnsureMigratedAsync(ct);
+    public Task EnsureMigratedAsync(CancellationToken ct = default) =>
+        AppContext.TryGetSwitch("Meridian.Identity.UseProvisionedAssignmentService", out var provisioned) && provisioned
+            ? VerifyProvisionedServiceAsync(ct)
+            : MigrationRunner().EnsureMigratedAsync(ct);
+
+    // Both hosts use this store during startup. A restricted service must never
+    // try the owner's DDL or silently proceed if the policy rollout is incomplete.
+    private async Task VerifyProvisionedServiceAsync(CancellationToken ct)
+    {
+        var inspection = await InspectMigrationsAsync(ct).ConfigureAwait(false);
+        if (!inspection.IsCurrent)
+        {
+            throw new InvalidOperationException(
+                "The identity directory needs owner migration or checksum review before startup.");
+        }
+
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            select session_user = current_user
+               and {Q("require_assignment_service")}()
+               and not exists (select 1 from {Q("identity_access_schema_migrations")} where checksum is null)
+               and not exists (select 1 from pg_catalog.pg_auth_members m
+                               join pg_catalog.pg_roles u on u.oid in (m.roleid, m.member)
+                               where u.rolname = session_user)
+               and pg_catalog.row_security_active(c.oid)
+               and pg_catalog.has_table_privilege(c.oid, 'SELECT')
+               and pg_catalog.has_table_privilege(c.oid, 'INSERT')
+               and pg_catalog.has_table_privilege(c.oid, 'UPDATE')
+               and not pg_catalog.has_table_privilege(c.oid, 'DELETE, TRUNCATE, TRIGGER')
+               and not pg_catalog.has_schema_privilege(n.oid, 'CREATE')
+               and (select count(*) from pg_catalog.pg_policy p where p.polrelid = c.oid) = 2
+               and exists (select 1 from pg_catalog.pg_policy p
+                           where p.polrelid = c.oid and p.polname = 'assignment_directory_boundary'
+                             and not p.polpermissive and p.polcmd = '*' and p.polroles = array[0::oid]
+                             and p.polqual is not null and p.polwithcheck is not null)
+               and exists (select 1 from pg_catalog.pg_policy p
+                           where p.polrelid = c.oid and p.polname = 'assignment_directory_service'
+                             and p.polpermissive and p.polcmd = '*' and p.polroles = array[0::oid]
+                             and p.polqual is not null and p.polwithcheck is not null)
+            from pg_catalog.pg_class c
+            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = @schema and c.relname = 'user_access_assignment'
+            """;
+        command.Parameters.AddWithValue("schema", _options.Schema);
+        if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is not true)
+        {
+            throw new InvalidOperationException(
+                "The scoped assignment login, checksums, privileges or row policies are not ready for service.");
+        }
+    }
 
     /// <summary>Reads only the migration ledger, never the access assignments.</summary>
     public Task<PostgresMigrationInspection> InspectMigrationsAsync(CancellationToken ct = default) =>
@@ -197,7 +247,7 @@ public sealed class PostgresScopedAccessAssignmentStore : IScopedAccessAssignmen
 
     private PostgresMigrationRunner MigrationRunner()
     {
-        // The DDL lives in Migrations/001_user_access_assignment.sql (copied to
+        // The DDL lives in Migrations/*.sql (copied to
         // IdentityAccess/Migrations in the output) and runs through the shared runner:
         // one transaction, advisory-lock serialization, and a checksum ledger. Reapply
         // drift policy preserves the historical re-run-every-startup semantics.

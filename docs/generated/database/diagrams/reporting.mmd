@@ -62,6 +62,12 @@ erDiagram
         integer artifact_count
         timestamp_with_time_zone stored_at_utc
     }
+    reporting_reporting_database_principals {
+        oid login_oid PK
+        name login_name
+        text access_kind
+        text tenant_id
+    }
     reporting_reporting_delivery_jobs {
         text job_id PK
         text tenant_id
