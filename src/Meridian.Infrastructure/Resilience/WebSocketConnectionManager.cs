@@ -56,6 +56,7 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     private DateTimeOffset? _lastMessageReceivedAt;
     private DateTimeOffset? _lastHeartbeatReceivedAt;
     private long _parseFailures;
+    private long _dataQualityRejections;
     private long _oversizedMessages;
     private int _lastPublishedLifecycleState = (int)ProviderConnectionLifecycleState.Configured;
     private int _disposed;
@@ -153,7 +154,10 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             ConnectionAge: supervisor.ConnectionAge,
             IdleDuration: lastActivity.HasValue ? now - lastActivity.Value : null,
             ParseFailures: Interlocked.Read(ref _parseFailures),
-            OversizedMessages: Interlocked.Read(ref _oversizedMessages));
+            OversizedMessages: Interlocked.Read(ref _oversizedMessages))
+        {
+            DataQualityRejections = Interlocked.Read(ref _dataQualityRejections)
+        };
     }
 
     /// <summary>
@@ -675,6 +679,9 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     /// error themselves call this; one that reaches the receive loop is counted there.
     /// </summary>
     internal void RecordParseFailure() => Interlocked.Increment(ref _parseFailures);
+
+    /// <summary>Count one decoded observation refused by the shared validation checks.</summary>
+    internal void RecordDataQualityRejection() => Interlocked.Increment(ref _dataQualityRejections);
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()

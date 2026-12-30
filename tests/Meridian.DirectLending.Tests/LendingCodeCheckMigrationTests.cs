@@ -6,6 +6,7 @@ using Npgsql;
 namespace Meridian.DirectLending.Tests;
 
 /// <summary>DL-33: a misspelt status or currency was stored, and failed only when the loan was read.</summary>
+[Trait("Category", "Integration")]
 public sealed class LendingCodeCheckMigrationTests
 {
     private const string Script = "017_lending_code_checks.sql";

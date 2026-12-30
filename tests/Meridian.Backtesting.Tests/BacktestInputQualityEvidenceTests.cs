@@ -34,6 +34,20 @@ public sealed class BacktestInputQualityEvidenceTests : IDisposable
     }
 
     [Fact]
+    public async Task DailyBars_DifferentFeedsCannotShareAPriceInputEvenAtIdenticalOhlcv()
+    {
+        var row = Bar("SPY", Date, 100m);
+        var bar = (HistoricalBar)row.Payload;
+        MarketEvent On(string feed) => row with
+        {
+            Payload = bar with { AggregateWindow = new(row.Timestamp, "1Day", TimeSpan.FromDays(1), "daily", false) { Feed = feed } }
+        };
+        var act = () => Read(NewEvidence(), [On("iex"), On("sip")]);
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*feeds*");
+        (await Read(NewEvidence(), [On("iex"), On("iex")])).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task VerifiedRepairAndAssessmentTravelWithTheActualPriceInput()
     {
         var item = Bar("SPY", Date, 100m);

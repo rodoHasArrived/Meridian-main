@@ -123,15 +123,19 @@ public sealed class AlpacaProviderModule : ConfigurableProviderModuleBase, IProv
             });
 
             services.AddSingleton<IMarketDataClient>(sp =>
-                sp.GetRequiredService<AlpacaMarketDataClient>());
+                AlpacaCryptoMarketDataClient.RequestedBy(sp.GetService<AppConfig>())
+                    ? sp.GetRequiredService<AlpacaCryptoMarketDataClient>()
+                    : sp.GetRequiredService<AlpacaMarketDataClient>());
 
-            // Keep asset classes independently connectable. The host still selects the equities
-            // adapter as its compatibility default; operators and future routing can resolve the
-            // other streams without treating their entitlements as equivalent.
+            // Keep each asset class independently connectable, with its own channel acknowledgments.
             services.AddSingleton<AlpacaOptionsMarketDataClient>(sp => new(
                 sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), StreamOptions(sp)));
             services.AddSingleton<AlpacaCryptoMarketDataClient>(sp => new(
-                sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), StreamOptions(sp)));
+                sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), StreamOptions(sp),
+                ProviderValidationProfile.Resolve(sp.GetService<AppConfig>()?.Backfill, "alpaca"),
+                sp.GetService<AppConfig>()?.DataSources?.MaxReconnectAttempts
+                    ?? Resilience.ProviderConnectionSupervisor.UnlimitedReconnectAttempts,
+                requireExplicitAsset: AlpacaCryptoMarketDataClient.RequestedBy(sp.GetService<AppConfig>())));
             services.AddSingleton<AlpacaNewsEventBuffer>();
             services.AddSingleton<IAlpacaNewsEventSink>(sp => sp.GetRequiredService<AlpacaNewsEventBuffer>());
             services.AddSingleton<AlpacaNewsMarketDataClient>(sp => new(

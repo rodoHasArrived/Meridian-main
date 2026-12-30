@@ -46,17 +46,9 @@ public sealed partial class PolygonMarketDataClient
         var rejection = StreamControlRejection.None;
         foreach (var element in frame.EnumerateArray())
         {
-            if (!IsNegativeStatus(element))
+            var status = ReadRejection(element);
+            if (status == StreamControlRejection.None)
                 continue;
-            var status = element.TryGetProperty("status", out var code) && code.ValueKind == JsonValueKind.String
-                ? code.GetString() switch
-                {
-                    "auth_failed" => StreamControlRejection.AuthenticationFailed,
-                    "not_authorized" => StreamControlRejection.NotAuthorized,
-                    "max_connections" => StreamControlRejection.ConnectionLimit,
-                    _ => StreamControlRejection.Other
-                }
-                : StreamControlRejection.Other;
             // A generic or rate-limit error must never mask a terminal refusal.
             if (status == StreamControlRejection.AuthenticationFailed ||
                 rejection is StreamControlRejection.None or StreamControlRejection.Other ||
@@ -75,7 +67,16 @@ public sealed partial class PolygonMarketDataClient
             !status.ValueEquals("success") || !element.TryGetProperty("message", out var text) ||
             text.ValueKind != JsonValueKind.String)
             return true;
-        var message = text.GetString()!;
+        string message;
+        try
+        {
+            message = text.GetString()!;
+        }
+        catch (InvalidOperationException)
+        {
+            RecordParseFailure();
+            return false;
+        }
         if (message.StartsWith("subscribed to:", StringComparison.OrdinalIgnoreCase))
             _acknowledgments.Confirm(_channels.Acknowledgment(message["subscribed to:".Length..]));
         else if (message.StartsWith("unsubscribed from:", StringComparison.OrdinalIgnoreCase))

@@ -301,6 +301,12 @@ public sealed partial class PromotionServiceLiveGovernanceTests
 
         result.IsEligible.Should().Be(expectEligible);
         result.RequiresManualOverride.Should().Be(expectManualOverride);
+        if (expectManualOverride)
+        {
+            result.RequiresHumanApproval.Should().BeTrue();
+            result.RequiredManualOverrideKind.Should().Be(ExecutionManualOverrideKinds.AllowLivePromotion);
+            result.Reason.Should().Be("Promotion requires a manual override.");
+        }
         result.BlockingReasons.Should().NotBeNull();
         result.BlockingReasons!.Should().Contain(reason => reason.Contains(expectedBlockingReason, StringComparison.OrdinalIgnoreCase));
     }

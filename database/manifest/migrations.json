@@ -1891,6 +1891,15 @@
       "sha256": "e0ee74ec124f989145e4cf4596feb121e51f9d80dd2e1837f244998abc31f803"
     },
     {
+      "filename": "V_ledger_105__journal_accounting_date.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_105__journal_accounting_date.sql",
+      "schema": "ledger",
+      "sha256": "507bc76a1fd66412339e3bcc860c36978f63b2d8e5770dd371a3e701329cf45b"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2195,6 +2204,15 @@
       "path": "src/Meridian.Storage/FundAccounts/Migrations/024_exact_balance_reads.sql",
       "schema": "fund_accounts",
       "sha256": "b82c81c08e49b4993d26083a9d6ec2666149473a1f704b1c6cfd3ebbf1c0fa31"
+    },
+    {
+      "filename": "025_account_state_codes.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/025_account_state_codes.sql",
+      "schema": "fund_accounts",
+      "sha256": "c62d33be985d76241bc012a890839bfff22f8da64a83ae0b14074875d9168947"
     },
     {
       "filename": "001_banking.sql",
@@ -2792,7 +2810,7 @@
       ],
       "directory": "src/Meridian.Storage/EntityMaster/Migrations",
       "display_name": "Entity Master",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "entity-master",
       "immutable": true,

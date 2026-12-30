@@ -60,8 +60,8 @@ public sealed record BreadthConstituent(PriceSeries Series, DateOnly? From = nul
 /// <param name="Declining">Constituents whose close fell.</param>
 /// <param name="Unchanged">Constituents whose close did not change.</param>
 /// <param name="NotCompared">Constituents with a bar on this date but none on the previous universe date.</param>
-/// <param name="AdvancingVolume">Total volume of advancing constituents on this date.</param>
-/// <param name="DecliningVolume">Total volume of declining constituents on this date.</param>
+/// <param name="AdvancingVolume">Whole shares in the total advancing volume on this date.</param>
+/// <param name="DecliningVolume">Whole shares in the total declining volume on this date.</param>
 /// <param name="MissingSymbols">Expected constituents with no bar on this date; non-empty means not computed.</param>
 public sealed record BreadthObservation(
     DateOnly Date,
@@ -73,6 +73,12 @@ public sealed record BreadthObservation(
     long DecliningVolume,
     IReadOnlyList<string> MissingSymbols)
 {
+    /// <summary>Advancing volume with any fractional shares, summed before conversion.</summary>
+    public decimal AdvancingQuantity { get; init; } = AdvancingVolume;
+
+    /// <summary>Declining volume with any fractional shares, summed before conversion.</summary>
+    public decimal DecliningQuantity { get; init; } = DecliningVolume;
+
     /// <summary>True when every expected constituent had a bar and at least one could be compared.</summary>
     public bool IsComplete => MissingSymbols.Count == 0 && Advancing + Declining + Unchanged > 0;
 }
@@ -130,7 +136,7 @@ public static class MarketBreadth
             var date = dates[i];
             var missing = new List<string>();
             int advancing = 0, declining = 0, unchanged = 0, notCompared = 0;
-            long advancingVolume = 0, decliningVolume = 0;
+            decimal advancingVolume = 0, decliningVolume = 0;
             foreach (var member in members)
             {
                 var symbol = member.Series.Symbol;
@@ -153,12 +159,12 @@ public static class MarketBreadth
                 else if (bar.Close > previous.Close)
                 {
                     advancing++;
-                    advancingVolume += bar.Volume;
+                    advancingVolume += bar.Quantity;
                 }
                 else if (bar.Close < previous.Close)
                 {
                     declining++;
-                    decliningVolume += bar.Volume;
+                    decliningVolume += bar.Quantity;
                 }
                 else
                 {
@@ -168,7 +174,8 @@ public static class MarketBreadth
 
             result.Add(missing.Count > 0
                 ? new BreadthObservation(date, 0, 0, 0, 0, 0, 0, missing)
-                : new BreadthObservation(date, advancing, declining, unchanged, notCompared, advancingVolume, decliningVolume, []));
+                : new BreadthObservation(date, advancing, declining, unchanged, notCompared, (long)advancingVolume, (long)decliningVolume, [])
+                { AdvancingQuantity = advancingVolume, DecliningQuantity = decliningVolume });
         }
 
         return result;
@@ -187,7 +194,7 @@ public static class MarketBreadth
     /// <summary>Advancing over declining volume; null on an incomplete date or with no declining volume.</summary>
     public static IReadOnlyList<(DateOnly Date, double? Ratio)> AdvanceDeclineVolumeRatio(
         IReadOnlyList<BreadthObservation> observations) =>
-        Map(observations, static o => Ratio(o.AdvancingVolume, o.DecliningVolume));
+        Map(observations, static o => Ratio(o.AdvancingQuantity, o.DecliningQuantity));
 
     /// <summary>
     /// Arms Index (TRIN): the advance/decline ratio divided by the advance/decline volume ratio.
@@ -196,7 +203,7 @@ public static class MarketBreadth
     public static IReadOnlyList<(DateOnly Date, double? Trin)> ArmsIndex(
         IReadOnlyList<BreadthObservation> observations) =>
         Map(observations, static o =>
-            Ratio(o.Advancing, o.Declining) is { } ad && Ratio(o.AdvancingVolume, o.DecliningVolume) is { } volume && volume != 0m
+            Ratio(o.Advancing, o.Declining) is { } ad && Ratio(o.AdvancingQuantity, o.DecliningQuantity) is { } volume && volume != 0m
                 ? ad / volume
                 : null);
 

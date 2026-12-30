@@ -43,13 +43,14 @@ public sealed class ExternalGlReviewRunTests
     {
         using var f = new ExternalGlReviewFixture();
         var request = await f.DraftRequestAsync();
+        request = request with { Accounts = [.. request.Accounts, new("Bank", "100")], Groups = [new("100", "Cash reporting")] };
         await f.CertifyAsync(request);
         var january = f.Period(1);
         var february = f.Period(2);
         foreach (var period in f.Periods)
         {
             f.Journals[period.PeriodId].Add(ExternalGlReviewFixture.Entry(period, 3.67m, "Bank", "Capital", 2));
-            f.Journals[period.PeriodId].Add(ExternalGlReviewFixture.Entry(period, 3.67m, "Capital", "Cash", 3));
+            f.Journals[period.PeriodId].Add(ExternalGlReviewFixture.Entry(period, 3.67m, "Capital", "Cash", 3, Meridian.Ledger.LedgerAccountType.Asset));
         }
         var run = await f.Review.StartAsync(f.Scope, new("gross",
             [new(january.PeriodId, request.ChartRevisionId), new(february.PeriodId, FetchProvider: true)]), "operator");
