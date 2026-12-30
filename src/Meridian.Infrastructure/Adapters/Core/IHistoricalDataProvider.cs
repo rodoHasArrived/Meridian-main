@@ -33,6 +33,16 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
     /// </summary>
     string Name { get; }
 
+    /// <summary>Request typed observations over inclusive session dates. Inspect Capabilities.Measurements first.</summary>
+    Task<IReadOnlyList<HistoricalObservation>> GetDailyMeasurementsAsync(HistoricalMeasurementRequest request,
+        DateOnly from, DateOnly to, CancellationToken ct = default)
+        => throw new NotSupportedException($"{Name} does not support typed daily history.");
+
+    /// <summary>Request typed observations over an intraday interval.</summary>
+    Task<IReadOnlyList<HistoricalObservation>> GetIntradayMeasurementsAsync(HistoricalMeasurementRequest request,
+        DateTimeOffset start, DateTimeOffset end, string barSize, CancellationToken ct = default)
+        => throw new NotSupportedException($"{Name} does not support typed intraday history.");
+
     /// <summary>
     /// Human-readable display name.
     /// </summary>

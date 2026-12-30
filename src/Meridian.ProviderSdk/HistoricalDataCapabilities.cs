@@ -1,3 +1,5 @@
+using Meridian.ProviderSdk;
+
 namespace Meridian.Infrastructure.Adapters.Core;
 
 /// <summary>
@@ -12,6 +14,9 @@ namespace Meridian.Infrastructure.Adapters.Core;
 /// </remarks>
 public sealed record HistoricalDataCapabilities
 {
+    /// <summary>Typed measurements, separate from price bars and historical tick capabilities.</summary>
+    public IReadOnlyList<HistoricalMeasurementCapability> Measurements { get; init; } = [];
+
     /// <summary>Whether the provider returns split/dividend adjusted prices.</summary>
     public bool AdjustedPrices { get; init; }
 

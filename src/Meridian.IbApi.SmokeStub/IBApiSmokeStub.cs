@@ -5,6 +5,9 @@ namespace IBApi;
 /// </summary>
 public interface EWrapper { }
 
+/// <summary>Schedule callback fields exposed by the C# TWS API.</summary>
+public sealed record HistoricalSession(string StartDateTime, string EndDateTime, string RefDate);
+
 /// <summary>
 /// Defines the reader signal contract required by IB integration smoke tests.
 /// </summary>

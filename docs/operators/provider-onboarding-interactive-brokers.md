@@ -298,3 +298,45 @@ usage. Cancelling a queued request consumes no units.
 Rate-limit diagnostics show weighted units. Separate connection managers,
 other clients and other socket messages (including ticks and cancellations)
 can still consume Gateway capacity. Account for those when scheduling work.
+
+## Typed historical measurements
+
+On an IB-enabled build, inspect `IHistoricalDataProvider.Capabilities.Measurements`
+or `IProviderMetadata.ProviderCapabilities.HistoricalMeasurements`. The ordinary
+stock-bar methods retain their existing adjustment basis. The typed methods
+return `HistoricalObservation` records outside the price-bar backfill path.
+
+| TWS field | Supported security types | Interpretation |
+| --- | --- | --- |
+| BID, ASK, MIDPOINT | STK, CASH, CRYPTO | Reference quotes in the contract currency |
+| BID_ASK | STK, CASH, CRYPTO | Time-average bid, maximum ask, minimum bid and time-average ask |
+| YIELD_LAST, YIELD_BID, YIELD_ASK, YIELD_BID_ASK | Corporate BOND with ConId | Native yield ranges or combined yield sides |
+| HISTORICAL_VOLATILITY, OPTION_IMPLIED_VOLATILITY | STK, IND | Volatility on the underlying |
+| FEE_RATE | STK | Native borrow fee rate |
+| AGGTRADES | CRYPTO | Trade prices with exact decimal quantity |
+| SCHEDULE | STK, CASH, CRYPTO, IND, BOND | Reference date and zoned session intervals from the schedule callback |
+
+Daily requests use inclusive session dates within the trailing year and an
+empty end time. Only the four quote fields also support intraday requests.
+Use IDEALPRO for CASH and PAXOS or ZEROHASH for CRYPTO. Supply the contract's
+currency and venue explicitly. A ConId takes precedence over a caller's
+symbol label. For yields the caller must independently confirm corporate
+status before setting `CorporateBond: true`.
+
+```csharp
+var fx = new SymbolConfig("EUR", SecurityType: "CASH", Exchange: "IDEALPRO", Currency: "USD");
+var rows = await provider.GetIntradayMeasurementsAsync(
+    new HistoricalMeasurementRequest(fx, HistoricalMeasurement.Midpoint),
+    start, end, "1 min", ct);
+```
+
+Volume is inapplicable except for aggregate trades. Preserve the reported scale
+of yields, volatility and fees until the unit convention has been verified.
+Daily midnight timestamps label sessions. Quotes do not prove execution.
+An empty or duplicate-only window fails with unknown coverage. A successful
+read alone cannot certify every expected session or entitlement.
+
+Before operational use, compare the [TWS field definitions](https://www.interactivebrokers.com/docs/tws-api/doc/md/historical-bars)
+and each intended route against an entitled Gateway. Check the session time
+zone and bounds on TWS 10.12 or newer, units, contract identity and trading
+hours. Synthetic callbacks only establish adapter behavior.
