@@ -11,6 +11,7 @@ using Meridian.Core.Logging;
 using Meridian.Core.Performance;
 using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Resilience;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
 using Serilog;
 
@@ -50,6 +51,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     // and re-issued during subscription replay; cancellation, rejection, and a failed
     // submission retire it.
     private readonly ConcurrentDictionary<int, IBScannerRequest> _scannerSubscriptions = new();
+
+    internal IBHistoricalAdmission HistoricalAdmission { get; init; } = new(TimeProvider.System);
 
     private int _nextHistoricalReqId = 40_000;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<List<IBApi.Bar>>> _historicalDataRequests = new();
@@ -702,7 +705,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     /// <param name="useRTH">True = Regular Trading Hours only.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>List of historical bars.</returns>
-    public async Task<List<IBApi.Bar>> RequestHistoricalDataAsync(
+    public Task<List<IBApi.Bar>> RequestHistoricalDataAsync(
         SymbolConfig cfg,
         string endDateTime,
         string durationStr,
@@ -710,11 +713,55 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         string whatToShow,
         bool useRTH = true,
         CancellationToken ct = default)
-    {
-        if (cfg is null) throw new ArgumentNullException(nameof(cfg));
-        if (!IsConnected) throw new InvalidOperationException("Not connected to IB Gateway/TWS");
+        => RequestHistoricalBarsAsync(cfg, endDateTime, durationStr, barSizeSetting, whatToShow,
+            useRTH, 0, null, ct);
 
+    internal async Task<List<IBApi.Bar>> RequestHistoricalBarsAsync(SymbolConfig cfg, string endDateTime,
+        string durationStr, string barSizeSetting, string whatToShow, bool useRTH, int headroomPercent,
+        HistoricalBackfillRequestScope? observation, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(cfg);
+        ct.ThrowIfCancellationRequested();
+        var connection = _cts;
+        if (connection is null || !IsConnected)
+            throw new InvalidOperationException("Not connected to IB Gateway/TWS");
+
+        CancellationToken connectionToken;
+        try
+        {
+            connectionToken = connection.Token;
+        }
+        catch (ObjectDisposedException ex)
+        {
+            throw new OperationCanceledException("IBKR disconnected during historical admission.", ex);
+        }
+
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, connectionToken);
         var contract = ContractFactory.Create(cfg);
+        var request = HistoricalRequestKey(contract, endDateTime, durationStr, barSizeSetting, whatToShow, useRTH);
+        return await HistoricalAdmission.RunAsync(request, headroomPercent,
+            observation is null ? null : delay => observation.Throttled("ibkr", "quota-admission", delay),
+            () => SendHistoricalBarsAsync(contract, endDateTime, durationStr, barSizeSetting, whatToShow,
+                useRTH, observation, lifetime.Token), lifetime.Token).ConfigureAwait(false);
+    }
+
+    private static IBHistoricalRequest HistoricalRequestKey(Contract contract, string end, string duration,
+        string size, string measurement, bool regularHours)
+    {
+        // Key the resolved wire contract, including preferreds and derivative terms.
+        var identity = contract.ConId > 0
+            ? FormattableString.Invariant($"id:{contract.ConId}")
+            : FormattableString.Invariant($"{contract.SecType}|{contract.Currency}|{contract.Symbol}|{contract.LocalSymbol}|{contract.PrimaryExch}|{contract.TradingClass}|{contract.LastTradeDateOrContractMonth}|{contract.Strike:R}|{contract.Right}|{contract.Multiplier}");
+        var normalizedSize = size.Trim().ToLowerInvariant();
+        return new IBHistoricalRequest(identity.ToUpperInvariant(), contract.Exchange.Trim().ToUpperInvariant(),
+            measurement.Trim().ToUpperInvariant(), normalizedSize == "1 sec" ? IBBarSizes.Secs1 : normalizedSize, end.Trim(),
+            duration.Trim().ToUpperInvariant(), regularHours);
+    }
+
+    private async Task<List<IBApi.Bar>> SendHistoricalBarsAsync(Contract contract, string endDateTime,
+        string durationStr, string barSizeSetting, string whatToShow, bool useRTH,
+        HistoricalBackfillRequestScope? observation, CancellationToken ct)
+    {
         var id = Interlocked.Increment(ref _nextHistoricalReqId);
 
         var tcs = new TaskCompletionSource<List<IBApi.Bar>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -723,6 +770,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
         try
         {
+            ct.ThrowIfCancellationRequested();
+            observation?.RequestStarted("ibkr");
             ct.ThrowIfCancellationRequested();
             _clientSocket.reqHistoricalData(
                 id,
@@ -1251,14 +1300,20 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     public void error(Exception e)
     {
         if (IsPacingViolation(-1, e.Message))
+        {
+            HistoricalAdmission.NotifyViolation();
             PacingViolation?.Invoke(this, -1);
+        }
         ErrorOccurred?.Invoke(this, new IBApiError(-1, -1, e.Message, null));
     }
 
     public void error(string str)
     {
         if (IsPacingViolation(-1, str))
+        {
+            HistoricalAdmission.NotifyViolation();
             PacingViolation?.Invoke(this, -1);
+        }
         ErrorOccurred?.Invoke(this, new IBApiError(-1, -1, str, null));
     }
 
@@ -1269,11 +1324,9 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         if (IsTransportConnected)
             RecordMessageReceived();
 
-        // Handle pacing violations
-        if (IsPacingViolation(errorCode, errorMsg))
-        {
-            PacingViolation?.Invoke(this, id);
-        }
+        var pacing = IsPacingViolation(errorCode, errorMsg);
+        if (pacing && (id < 0 || errorCode == IBApiLimits.ErrorMaxMessageRateExceeded || _historicalDataRequests.ContainsKey(id)))
+            HistoricalAdmission.NotifyViolation();
 
         // Handle historical data errors - complete the request with error
         if (_historicalDataRequests.TryRemove(id, out var tcs))
@@ -1281,7 +1334,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
             _historicalDataBuffers.TryRemove(id, out _);
 
             // For pacing violations, throw specific exception
-            if (IsPacingViolation(errorCode, errorMsg))
+            if (pacing)
             {
                 tcs.TrySetException(new IBPacingViolationException(errorCode, errorMsg));
             }
@@ -1300,6 +1353,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
             }
         }
 
+        if (pacing)
+            PacingViolation?.Invoke(this, id);
         ErrorOccurred?.Invoke(this, new IBApiError(id, errorCode, errorMsg, advancedOrderRejectJson));
         // Forward a rejection only for ids the data-service transport issued: error() also carries
         // order and other non-data-service ids, and a colliding id must not reject an unrelated

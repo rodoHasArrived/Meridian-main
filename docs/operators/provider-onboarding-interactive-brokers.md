@@ -278,3 +278,23 @@ For a controlled Gateway check, use an entitled test connection and compare a
 past trading day against the same session in TWS. Verify the empty end time,
 regular hours and adjusted OHLC, then cancel a multi-window intraday read
 and confirm that the caller publishes no partial result.
+
+### Historical bar pacing
+
+Direct bar requests, provider reads and backfill retries share one budget per
+connection manager across reconnects. Meridian allows 50 open requests, up to
+50 bar submissions per second and 60 weighted units per rolling ten minutes.
+The ten-minute ceiling is a conservative local policy for all bar sizes.
+Each `BID_ASK` submission costs two units. Backfill headroom reserves a portion
+of the ten-minute budget for other callers.
+
+For bars of 30 seconds or less, the
+[TWS pacing rules](https://interactivebrokers.github.io/tws-api/historical_limitations.html)
+also require 15 seconds between identical requests and fewer than six units
+per two seconds for the same contract, exchange and tick type. A pacing
+rejection pauses bar admission for 30 seconds. Failed attempts count toward
+usage. Cancelling a queued request consumes no units.
+
+Rate-limit diagnostics show weighted units. Separate connection managers,
+other clients and other socket messages (including ticks and cancellations)
+can still consume Gateway capacity. Account for those when scheduling work.
