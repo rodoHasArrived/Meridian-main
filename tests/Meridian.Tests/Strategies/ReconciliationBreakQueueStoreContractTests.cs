@@ -206,6 +206,90 @@ public abstract class ReconciliationBreakQueueStoreContractTests
         (await OpenRepository().GetByIdAsync(Scope, item.BreakId))!.AssignedTo.Should().Be(winner.Item.AssignedTo);
     }
 
+    /// <summary>One call for many cases must leave what one call per case leaves, including retries and refusals.</summary>
+    protected async Task Create_many_matches_one_at_a_time_scenario()
+    {
+        var detected = DateTimeOffset.UtcNow;
+        var repo = OpenRepository();
+        await repo.CreateIfMissingAsync(Scope, Statement("many-old", "source-moved"));
+        await repo.ApplyCaseworkCommandAsync(Scope, Assign("many-old", "many-assign", (await repo.GetByIdAsync(Scope, "many-old"))!.Version, "bob"));
+        ReconciliationBreakQueueAdmission[] batch =
+        [
+            new(Statement("many-a", "source-a")),
+            new(Statement("many-new", "source-moved"), "many-old"),
+            new(Statement("many-b", "source-b"), "many-absent"),
+            new(Statement("many-a", "source-a"))
+        ];
+
+        await repo.CreateOrMigrateManyAsync(Scope, batch);
+
+        var reopened = OpenRepository();
+        (await reopened.GetAllAsync(Scope)).Select(static item => item.BreakId).Should().BeEquivalentTo("many-a", "many-new", "many-b");
+        (await reopened.GetByIdAsync(Scope, "many-new"))!.AssignedTo.Should().Be("bob", "a re-keyed case keeps its casework");
+        (await EventsAsync(reopened, "many-a")).Should().Equal(["CaseCreated", "CreateReplayAccepted"], "a repeat inside the call is a replay");
+        (await EventsAsync(reopened, "many-new")).Should().Equal("CaseCreated", "Assigned", "BreakIdMigrated");
+        (await EventsAsync(reopened, "many-b")).Should().Equal("CaseCreated");
+
+        await reopened.CreateOrMigrateManyAsync(Scope, batch);
+        (await reopened.GetAllAsync(Scope)).Should().HaveCount(3);
+        (await EventsAsync(reopened, "many-new")).Should().Equal("CaseCreated", "Assigned", "BreakIdMigrated", "CreateReplayAccepted");
+
+        // A changed amount under a retained id is refused: earlier items and the conflict stay, later ones are not read.
+        var refused = () => reopened.CreateOrMigrateManyAsync(Scope,
+        [
+            new(Statement("many-c", "source-c")),
+            new(Statement("many-b", "source-b") with { Variance = 11m }),
+            new(Statement("many-d", "source-d"))
+        ]);
+        await refused.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'many-b' is already bound*");
+        var afterRefusal = OpenRepository();
+        (await afterRefusal.GetByIdAsync(Scope, "many-c")).Should().NotBeNull();
+        (await afterRefusal.GetByIdAsync(Scope, "many-b"))!.Variance.Should().Be(10.50m);
+        (await EventsAsync(afterRefusal, "many-b")).Should().Equal("CaseCreated", "CreateReplayAccepted", "CreateConflict");
+        (await afterRefusal.GetByIdAsync(Scope, "many-d")).Should().BeNull();
+
+        var foreign = () => afterRefusal.CreateOrMigrateManyAsync(OtherScope, [new(Statement("many-e", "source-e"))]);
+        await foreign.Should().ThrowAsync<InvalidOperationException>().WithMessage("*tenant and company scope*");
+        (await afterRefusal.GetByIdAsync("many-e")).Should().BeNull();
+
+        ReconciliationBreakQueueItem Statement(string breakId, string sourceBreakId) => CreateItem(breakId) with
+        {
+            SourceType = "statement",
+            SourceSystem = "statement-reconciliation",
+            SourceBreakId = sourceBreakId,
+            SourceFingerprint = breakId,
+            DetectedAt = detected,
+            LastUpdatedAt = detected
+        };
+
+        static async Task<string[]> EventsAsync(IReconciliationBreakQueueRepository queue, string breakId)
+            => (await queue.GetAuditHistoryAsync(Scope, breakId)).Select(static entry => entry.EventType).ToArray();
+    }
+
+    protected async Task Create_many_survives_a_concurrent_update_to_another_break_scenario()
+    {
+        var seed = OpenRepository();
+        await seed.CreateIfMissingAsync(Scope, CreateItem("many-other"));
+        var version = (await seed.GetByIdAsync(Scope, "many-other"))!.Version;
+        var first = OpenRepository();
+        var second = OpenRepository();
+        RendezvousBeforeNextCommit(first, second);
+
+        var assign = second.ApplyCaseworkCommandAsync(Scope, Assign("many-other", "many-parallel", version, "carol"));
+        await Task.WhenAll(
+            first.CreateOrMigrateManyAsync(Scope, [new(CreateItem("many-1")), new(CreateItem("many-2"))]),
+            assign);
+
+        (await assign).Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success);
+        var reopened = OpenRepository();
+        (await reopened.GetAllAsync(Scope)).Should().HaveCount(3);
+        (await reopened.GetByIdAsync(Scope, "many-other"))!.AssignedTo.Should().Be("carol");
+        var sequences = new List<long>();
+        foreach (var id in new[] { "many-other", "many-1", "many-2" })
+            sequences.AddRange((await reopened.GetAuditHistoryAsync(Scope, id)).Select(static entry => entry.Sequence));
+        sequences.Order().Should().Equal(1, 2, 3, 4);
+    }
+
     protected static ReconciliationCaseworkCommand Assign(string breakId, string commandId, long expectedVersion, string assignee)
         => new(breakId, ReconciliationCaseworkAction.Assign, "alice", commandId, commandId, "contract-test",
             expectedVersion, Reason: "Owner", Assignee: assignee);
@@ -266,6 +350,40 @@ public sealed class FileReconciliationBreakQueueStoreContractTests : Reconciliat
 
     [Fact]
     public Task Concurrent_stale_update_to_the_same_break_conflicts() => Concurrent_stale_update_to_the_same_break_conflicts_scenario();
+
+    [Fact]
+    public Task Create_many_matches_one_at_a_time() => Create_many_matches_one_at_a_time_scenario();
+
+    [Fact]
+    public Task Create_many_survives_a_concurrent_update_to_another_break() => Create_many_survives_a_concurrent_update_to_another_break_scenario();
+
+    [Fact]
+    public async Task Create_many_writes_the_snapshot_once_and_retains_nothing_when_it_cannot()
+    {
+        var writes = 0;
+        Func<string, string, CancellationToken, Task>? fail = (_, _, _) => throw new IOException("injected");
+        var repo = new FileReconciliationBreakQueueRepository(_root, NullLogger<FileReconciliationBreakQueueRepository>.Instance,
+            stateWriter: async (path, content, ct) =>
+            {
+                writes++;
+                await (fail?.Invoke(path, content, ct) ?? File.WriteAllTextAsync(path, content, ct));
+            });
+        var batch = Enumerable.Range(0, 60).Select(static index => new ReconciliationBreakQueueAdmission(CreateItem($"many-{index}"))).ToArray();
+
+        await ((Func<Task>)(() => repo.CreateOrMigrateManyAsync(Scope, batch))).Should().ThrowAsync<IOException>();
+        (await repo.GetAllAsync(Scope)).Should().BeEmpty();
+        using var cancelled = new CancellationTokenSource();
+        fail = (_, _, _) => { cancelled.Cancel(); throw new OperationCanceledException(cancelled.Token); };
+        await ((Func<Task>)(() => repo.CreateOrMigrateManyAsync(Scope, batch, cancelled.Token))).Should().ThrowAsync<OperationCanceledException>();
+        (await OpenRepository().GetAllAsync(Scope)).Should().BeEmpty();
+
+        (fail, writes) = (null, 0);
+        await repo.CreateOrMigrateManyAsync(Scope, batch);
+        await repo.CreateOrMigrateManyAsync(Scope, []);
+
+        writes.Should().Be(1, "each write serializes, hashes and replaces the whole queue file");
+        (await OpenRepository().GetAllAsync(Scope)).Should().HaveCount(60);
+    }
 }
 
 [Trait("Category", "Integration")]
@@ -341,4 +459,10 @@ public sealed partial class PostgresReconciliationBreakQueueStoreContractTests :
 
     [LedgerDatabaseFact]
     public Task Concurrent_stale_update_to_the_same_break_conflicts() => Concurrent_stale_update_to_the_same_break_conflicts_scenario();
+
+    [LedgerDatabaseFact]
+    public Task Create_many_matches_one_at_a_time() => Create_many_matches_one_at_a_time_scenario();
+
+    [LedgerDatabaseFact]
+    public Task Create_many_survives_a_concurrent_update_to_another_break() => Create_many_survives_a_concurrent_update_to_another_break_scenario();
 }

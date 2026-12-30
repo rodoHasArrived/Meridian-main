@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-29
+**Date:** 2026-03-04 | **Updated:** 2026-12-30
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -1588,3 +1588,26 @@ Output hashes were identical. Evidence, limits and the ranked opportunity list:
 [results/conflict-queue-2026-12-29](results/conflict-queue-2026-12-29/README.md).
 
 **Still open, not changed here.** A projection write still sends about 14 commands per security.
+
+---
+
+## Opening Reconciliation Cases Together (2026-12-30)
+
+**Scope:** the cases opened when a statement is published and when a broker sync finds breaks.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Publishing 400 breaks took 17.5 s and allocated 9.7 GB | Each case loaded, verified and rewrote the whole queue | One load and one write for all of them, with the same rules and audit events |
+| Every load hashed the file in two forms | The older form was computed even when the current one matched | It is computed only when needed |
+
+| Workload | Before | After |
+|---|---:|---:|
+| Publish 100, file queue | 2,759–3,235 ms, 788 MB | 40–43 ms, 12 MB |
+| Publish 400, file queue | 17,488 ms, 9,747 MB | 112 ms, 34 MB |
+| Publish 100, PostgreSQL queue | 1,302–1,389 ms, 177 MB | 58–71 ms, 6 MB |
+
+Retained cases and audit events were identical. Evidence, limits and the ranked opportunity list:
+[results/break-queue-batch-2026-12-30](results/break-queue-batch-2026-12-30/README.md).
+
+**Still open, not changed here.** One command still loads and rewrites the whole file queue. Three-way reconciliation
+and the expected receipts queue still open cases one at a time.

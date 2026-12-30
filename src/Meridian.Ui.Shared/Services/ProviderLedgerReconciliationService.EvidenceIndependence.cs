@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -115,6 +116,28 @@ public sealed partial class ProviderLedgerReconciliationService
         var retainedCaseIds = new List<string>(items.Count);
         IReadOnlyList<ReconciliationBreakQueueItem>? allCases = null;
         string? conflict = null;
+        if (items.Count > 1)
+        {
+            // Open the cases no earlier run has in one write. The loop below reads each one back and
+            // decides everything that depends on retained cases, including ids that occur twice.
+            var known = (await repository.GetAllAsync(accessScope, status: null, ct).ConfigureAwait(false))
+                .Select(static retained => retained.BreakId)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var absent = items.GroupBy(static item => item.BreakId, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() == 1 && !known.Contains(group.Key))
+                .Select(static group => new ReconciliationBreakQueueAdmission(group.Single()))
+                .ToArray();
+            try
+            {
+                await repository.CreateOrMigrateManyAsync(accessScope, absent, ct).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // The loop meets the same refusal in its own place, after the items before it.
+                _logger.LogDebug(ex, "Opening {CaseCount} provider-ledger cases together was refused; opening them one at a time", absent.Length);
+            }
+        }
+
         foreach (var item in items)
         {
             ct.ThrowIfCancellationRequested();

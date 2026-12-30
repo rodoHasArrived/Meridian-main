@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 
@@ -1472,6 +1473,40 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
                 line.InternalAmount == 900m &&
                 line.ProviderAmount == 925m &&
                 line.Variance == 25m);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Scenario_ProviderLedgerReconciliation_WritesTheQueueOnceForAllNewCases()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var writes = 0;
+            var queue = new FileReconciliationBreakQueueRepository(
+                Path.Combine(root, "counted-casework"),
+                NullLogger<FileReconciliationBreakQueueRepository>.Instance,
+                stateWriter: (path, content, ct) =>
+                {
+                    writes++;
+                    return File.WriteAllTextAsync(path, content, ct);
+                });
+            await using var fixture = await CreateFixtureAsync(
+                root,
+                includeSecurityLookup: true,
+                internalCash: 49_900m,
+                breakQueueRepository: queue);
+            var request = new ProviderLedgerReconciliationRequestDto(RequestedBy: "ops-user");
+
+            await fixture.RunReconciliationAsync(fixture.AccountId, request);
+
+            var cases = await queue.GetAllAsync(fixture.QueueScope);
+            cases.Count.Should().BeGreaterThan(1);
+            writes.Should().Be(1, "one write per case makes a wide sync grow with the square of its breaks");
         }
         finally
         {
