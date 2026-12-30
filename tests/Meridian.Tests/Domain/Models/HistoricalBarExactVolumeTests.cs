@@ -13,6 +13,30 @@ namespace Meridian.Tests.Models;
 [Trait("Category", "Unit")]
 public sealed class HistoricalBarExactVolumeTests
 {
+    [Fact]
+    public void AvailabilitySurvivesReplayAndDistinguishesZeroInReceipts()
+    {
+        var zero = new HistoricalBar("ABC", new(2024, 1, 2), 10, 10, 10, 10, 0);
+        Assert.Equal(0m, zero.TradedQuantity);
+        Assert.Equal(0m, zero.Notional);
+        var legacy = JsonSerializer.Serialize(Event(zero), MarketDataJsonContext.Default.MarketEvent);
+        Assert.DoesNotContain("volumeStatus", legacy, StringComparison.OrdinalIgnoreCase);
+        var bars = new[] { zero, zero with { VolumeStatus = VolumeAvailability.Unavailable },
+            zero with { VolumeStatus = VolumeAvailability.NotApplicable } };
+        foreach (var bar in bars.Skip(1))
+        {
+            var line = JsonSerializer.Serialize(Event(bar), MarketDataJsonContext.Default.MarketEvent);
+            var read = (HistoricalBar)JsonSerializer.Deserialize(line, MarketDataJsonContext.Default.MarketEvent)!.Payload;
+            Assert.Equal(bar.VolumeStatus, read.VolumeStatus);
+            Assert.Null(read.TradedQuantity);
+            Assert.Null(read.Notional);
+            Assert.Throws<InvalidOperationException>(() => read.Quantity);
+        }
+        Assert.Equal(3, bars.Select(b => BackfillBatchRevision.HashRow(Event(b))).Distinct().Count());
+        Assert.Equal(3, bars.Select(b => DeclarativeConnectorEvidence.ComputeBarsDigest([b])).Distinct().Count());
+        Assert.Throws<ArgumentOutOfRangeException>(() => zero with { VolumeStatus = (VolumeAvailability)255 });
+    }
+
     private static readonly HistoricalBar Whole = new("NVDA", new DateOnly(2024, 6, 7), 100m, 101m, 99m, 100m, 1_234,
         "tiingo", 7, PriceBasis: HistoricalPriceBasis.FullyAdjusted);
 

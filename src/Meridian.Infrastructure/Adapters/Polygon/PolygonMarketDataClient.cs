@@ -1017,6 +1017,9 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 VwapUnavailable = !hasVwap,
                 TradeCountUnavailable = !hasCount,
                 ExactVolume = exact,
+                VolumeStatus = quoteActivity.HasValue
+                    ? Meridian.Contracts.Domain.Models.VolumeAvailability.NotApplicable
+                    : Meridian.Contracts.Domain.Models.VolumeAvailability.Available,
                 QuoteActivity = quoteActivity,
                 EndTimeDerived = deriveEnd,
                 ExactAccumulatedVolume = stocks ? PolygonObservations.Exact(elem, "dav") : null,

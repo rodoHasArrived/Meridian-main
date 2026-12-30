@@ -478,6 +478,10 @@ public sealed record IntradayBar(
 
     [System.Text.Json.Serialization.JsonIgnore]
     public decimal Quantity => ExactVolume ?? Volume;
+
+    // Only trade bars are admitted by the current IBKR intraday planner.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? TradedQuantity => Quantity;
 }
 #else
 

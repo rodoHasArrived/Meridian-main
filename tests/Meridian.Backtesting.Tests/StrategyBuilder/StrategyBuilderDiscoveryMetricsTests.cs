@@ -9,6 +9,19 @@ namespace Meridian.Backtesting.Tests.StrategyBuilder;
 /// </summary>
 public sealed class StrategyBuilderDiscoveryMetricsTests
 {
+    [Fact]
+    public void MissingTradeVolumeCannotEstablishIlliquidity()
+    {
+        var bars = Bars([100, 110, 120], [1, 0, 2]);
+        bars[1] = bars[1] with { VolumeStatus = Meridian.Contracts.Domain.Models.VolumeAvailability.Unavailable };
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.MedianDollarVolume, bars, 3)
+            .Value.Should().BeNull();
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.TradedDayShare, bars, 3)
+            .Value.Should().BeNull();
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.LastClose, bars, 3)
+            .Value.Should().Be(120);
+    }
+
     private static readonly DateOnly Monday = new(2016, 1, 4);
 
     /// <summary>Consecutive weekdays from <see cref="Monday"/> with the given closes and volumes.</summary>

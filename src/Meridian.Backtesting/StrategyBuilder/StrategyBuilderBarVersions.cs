@@ -15,6 +15,9 @@ namespace Meridian.Backtesting.StrategyBuilder;
 public sealed record StrategyBuilderBarVersion(
     decimal Open, decimal High, decimal Low, decimal Close, long Volume, DateTimeOffset? ReceivedAtUtc, bool Used, bool AfterCutoff)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VolumeAvailability VolumeStatus { get; init; }
+
     // The browser must be able to distinguish revisions beyond double precision.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
@@ -100,12 +103,12 @@ public sealed class StrategyBuilderBarVersionService(string dataRoot)
                 [.. group.OrderBy(static item => item.ReceivedAtUtc)
                     .Select(item => new StrategyBuilderBarVersion(Bar(item).Open, Bar(item).High, Bar(item).Low, Bar(item).Close, Bar(item).Volume,
                         item.ReceivedAtUtc == default ? null : item.ReceivedAtUtc, used.Contains(item), !Known(item))
-                    { ExactVolume = Bar(item).ExactVolume })
+                    { ExactVolume = Bar(item).ExactVolume, VolumeStatus = Bar(item).VolumeStatus })
                     .Distinct()]));
     }
 
     private static HistoricalBar Bar(MarketEvent item) => (HistoricalBar)item.Payload;
 
-    private static (decimal, decimal, decimal, decimal, decimal) Values(MarketEvent item) =>
-        (Bar(item).Open, Bar(item).High, Bar(item).Low, Bar(item).Close, Bar(item).Quantity);
+    private static (decimal, decimal, decimal, decimal, decimal?, VolumeAvailability) Values(MarketEvent item) =>
+        (Bar(item).Open, Bar(item).High, Bar(item).Low, Bar(item).Close, Bar(item).TradedQuantity, Bar(item).VolumeStatus);
 }

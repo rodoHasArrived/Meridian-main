@@ -18,7 +18,7 @@ const listing: StrategyBuilderBarVersions = {
   bars: [{
     symbol: "AAPL", session: "2024-01-02", source: "STOOQ", priceBasis: "Raw",
     versions: [
-      { open: 184, high: 186, low: 183, close: 185, volume: 1000, receivedAtUtc: null, used: false, afterCutoff: false },
+      { open: 184, high: 186, low: 183, close: 185, volume: 0, volumeStatus: "Unavailable", receivedAtUtc: null, used: false, afterCutoff: false },
       { open: 184, high: 187, low: 183, close: 186.5, volume: 1200, exactVolume: "1200.0000000000000001", receivedAtUtc: "2026-12-24T10:00:00Z", used: true, afterCutoff: false }
     ]
   }]
@@ -92,6 +92,7 @@ describe("Changed prices", () => {
     expect(old).toHaveTextContent("Receipt time not recorded");
     expect(within(old).queryByText("Used")).not.toBeInTheDocument();
     expect(latest).toHaveTextContent("Close 186.50");
+    expect(screen.getByText(/volume unavailable/i)).toBeInTheDocument();
     expect(latest).toHaveTextContent("volume 1200.0000000000000001");
     expect(within(latest).getByText("Used")).toBeInTheDocument();
     expect(within(table).getByText("As traded")).toBeInTheDocument();
