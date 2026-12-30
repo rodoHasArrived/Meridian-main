@@ -140,7 +140,7 @@ public record ProviderComparisonResponse(
     int TotalProviders,
     int HealthyProviders);
 
-/// <summary>Response containing provider connection status.</summary>
+/// <summary>Stream configuration and optional subscription evidence for the observed connection.</summary>
 public record ProviderStreamStatusResponse(
     string AssetClass,
     string Feed,
@@ -148,7 +148,12 @@ public record ProviderStreamStatusResponse(
     string LifecycleState,
     bool IsConnected,
     bool IsDegraded,
-    string? DegradationReason);
+    string? DegradationReason)
+{
+    public int? RequestedSubscriptions { get; init; }
+    public int? AcknowledgedSubscriptions { get; init; }
+    public string? LastControlRejection { get; init; }
+}
 
 /// <summary>Response containing provider connection status.</summary>
 public record ProviderStatusResponse(

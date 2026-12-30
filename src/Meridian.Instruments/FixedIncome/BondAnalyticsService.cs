@@ -136,6 +136,8 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
             return Refuse("UnsupportedAssetClass", "This analytics model supports canonical Bond securities only.");
         if (Meridian.Contracts.CashFlows.SecurityContractualCashFlowTerms.IsDeclared(security.AssetClass, security.AssetSpecificTerms))
             return Refuse("UnsupportedCashFlowContract", model.CompanionRefusal);
+        if (SecurityBondCalculationSupport.UnsupportedStructure(security) is { } unsupportedBond)
+            return Refuse(unsupportedBond.Code, unsupportedBond.Reason);
         if (request.SelectionReceiptId is null && (request.CleanPrice is null) == (request.Yield is null))
             return Refuse("PriceOrYieldRequired", "Supply exactly one clean price per 100 face or annual yield fraction.");
         if (request.SelectionReceiptId is not null && (request.CleanPrice is not null || request.Yield is not null))
@@ -163,6 +165,8 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
                 || quote.Status == SecurityQuoteStatus.Unspecified || !Enum.IsDefined(quote.Status)
                 || string.IsNullOrWhiteSpace(quote.SettlementBasis))
                 return Refuse("PriceQuotationRequired", "Review conventions: a retained quote requires explicit per-100 clean/dirty basis, status and settlement basis.");
+            if (SecurityPriceCurrency.Differs(observation.QuoteCurrency, security.Currency))
+                return Refuse(SecurityPriceCurrency.MismatchCode, "The retained observation is quoted in a different currency from the bond; no FX conversion is applied.");
             if (quote.SettlementDate != settlement)
                 return Refuse("PriceSettlementMismatch", "Use the observation settlement date or select an observation on the calculation settlement basis.");
             inputs.Add(new("PriceSelectionReceipt", receipt.ToString("D"),

@@ -28,6 +28,7 @@ import {
 } from "@/app-shell.operating-scope";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
+import { ConfirmationHost } from "@/components/meridian/confirmation-host";
 import { InvestigationsDialog } from "@/components/meridian/investigations-dialog";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
@@ -117,7 +118,7 @@ import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
 import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
-import { useInvestigationsSource } from "@/lib/investigations-source";
+import { useInvestigationFigurePin, useInvestigationsSource } from "@/lib/investigations-source";
 import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
@@ -960,6 +961,7 @@ function AppShell({
   const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
   const investigations = useInvestigationsSource(investigationOwner, { localOperator: operator.isLocalOperator });
   const activeInvestigation = investigations.active;
+  const figurePin = useInvestigationFigurePin(investigations);
   // An investigation page reopens in the scope it was captured with, including none selected, so
   // the scope in use at that later moment cannot fill in what this one left empty.
   const investigationPageRoute = useMemo(
@@ -1135,7 +1137,7 @@ function AppShell({
     <ShellStatusSignalsProvider value={shellStatusSignals}>
     <WorkspaceFigureContextProvider value={workspaceFigureContext}>
     <PageTrustProvider registry={pageTrustRegistry}>
-    <AmountPassportProvider enabled={shell.canRenderRoutes} scopeKey={JSON.stringify(operatingScopeInput)} session={session}>
+    <AmountPassportProvider enabled={shell.canRenderRoutes} scopeKey={JSON.stringify(operatingScopeInput)} session={session} figurePin={figurePin}>
     <KpiProvider models={{ portfolio, trading, overview, strategy, data, accounting, crossScreenCounts }}>
     <div className="workstation-frame">
       <a className="skip-link" href="#workbench-content">Skip to workbench</a>
@@ -1304,7 +1306,7 @@ function AppShell({
                   <Route path="/accounting/reconciliation/trial-balance-file" element={<AccountingTrialBalanceFileScreen />} />
                   <Route path="/accounting/statement-import" element={<StatementImportScreen />} />
                   <Route path="/accounting/capital-calls" element={<CapitalCallIssuanceScreen session={session} />} />
-                  <Route path="/accounting/margin-control" element={<MarginControlCenterScreen />} />
+                  <Route path="/accounting/margin-control" element={<MarginControlCenterScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />
                   <Route path="/accounting/close-calendar" element={<CloseCalendarScreen data={accounting} />} />
                   <Route path="/accounting/approvals/inbox" element={<ApprovalInboxScreen data={accounting} />} />
                   <Route path="/accounting/security-master/detail" element={<AssetDetailScreen />} />
@@ -1324,7 +1326,7 @@ function AppShell({
                     ? <WorkspaceReadFailure workspace="Reporting" reason={workspaceErrors.reporting} onRetry={() => { void refreshWorkspace("reporting"); }} />
                     : <ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
                   <Route path="/strategy/covered-call" element={<CoveredCallScreen />} />
-                  <Route path="/strategy/builder" element={<StrategyBuilderScreen />} />
+                  <Route path="/strategy/builder" element={<StrategyBuilderScreen onRunAdded={refreshWorkspace} />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
@@ -1396,6 +1398,7 @@ function AppShell({
         operatingScope={operatingScopeInput}
         onPresetUsed={handleWorkflowPresetUsed}
       />
+      <ConfirmationHost />
       <OnboardingCoachMark controller={onboardingTour} />
       <ScopePicker
         scopeApplicability={scopeApplicability}

@@ -7,6 +7,8 @@ namespace Meridian.Application.Composition;
 /// </summary>
 public sealed class DatabaseMigrationReadinessReceipt
 {
+    private int _securityMasterSchemaReady;
+    private int _securityMasterTermsVerified;
     private int _ledgerReady;
     private int _fundAccountsReady;
     private int _fundStructureReady;
@@ -14,6 +16,11 @@ public sealed class DatabaseMigrationReadinessReceipt
     private int _bankingReady;
     private int _moneyMarketReady;
     private int _assetOperationsReady;
+
+    public bool SecurityMasterSchemaReady => Volatile.Read(ref _securityMasterSchemaReady) == 1;
+
+    /// <summary>Startup evidence for setup only. Writers still verify the current floor on every command.</summary>
+    public bool SecurityMasterTermsVerified => Volatile.Read(ref _securityMasterTermsVerified) == 1;
 
     public bool LedgerReady => Volatile.Read(ref _ledgerReady) == 1;
 
@@ -28,6 +35,10 @@ public sealed class DatabaseMigrationReadinessReceipt
     public bool MoneyMarketReady => Volatile.Read(ref _moneyMarketReady) == 1;
 
     public bool AssetOperationsReady => Volatile.Read(ref _assetOperationsReady) == 1;
+
+    internal void SetSecurityMasterSchemaReady(bool ready) => Volatile.Write(ref _securityMasterSchemaReady, ready ? 1 : 0);
+
+    internal void SetSecurityMasterTermsVerified(bool verified) => Volatile.Write(ref _securityMasterTermsVerified, verified ? 1 : 0);
 
     internal void MarkLedgerReady() => Volatile.Write(ref _ledgerReady, 1);
 

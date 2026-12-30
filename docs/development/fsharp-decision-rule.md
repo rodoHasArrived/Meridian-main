@@ -142,8 +142,11 @@ Best-fit boundaries:
 
 - `CompletenessScoreCalculator` — done: `Calculations/Completeness.fs` holds the score, session-window, and
   calibration rules; the C# class keeps state, locking, cleanup, and logging
-- `GapAnalyzer`
-- `SequenceErrorTracker`
+- `GapAnalyzer` uses `LiquidityProfileProvider` to look up the profile threshold in C#.
+  `Calculations/DataQualityRules.fs` classifies severity from that threshold and the gap duration.
+- `SequenceErrorTracker` passes the previous and current sequence numbers, history membership and
+  configured thresholds to `Calculations/DataQualityRules.fs`. The tracker applies the resulting
+  cursor and history changes under the stream lock and publishes errors in C#.
 
 Scope guidance:
 
@@ -177,14 +180,14 @@ Why second:
 
 ### 3) Promotion/governance policy matrix
 
-Current state:
+`PromotionPolicy.fs` evaluates run metrics, walk-forward evidence and live controls.
+`PromotionEligibility.fs` checks trust and override scope, assesses selection bias and combines
+the typed policy outcome with brokerage findings and retained reviews. Eligibility, approval
+requirements and ordered diagnostics are separate outputs. A diagnostic alone need not block a run.
 
-- Promotion already has an F# seam (`PromotionService` via `Interop.PromotionInterop.EvaluatePromotionPolicy`).
-
-Next boundary:
-
-- Consolidate eligibility and governance decision trees (manual overrides, live-gate policy, approval predicates) into F# decision kernels.
-- Keep `PromotionService` and surrounding workflow orchestration in C#.
+`PromotionService` gathers evidence in C# for evaluation, approval preview and approval. Snapshot
+eligibility never authorizes live execution. Approval still validates the requested override against
+current execution controls and enforces the existing authorization, checklist and audit requirements.
 
 ### 4) Export preflight rule engine
 

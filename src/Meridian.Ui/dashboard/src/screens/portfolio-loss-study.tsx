@@ -27,6 +27,7 @@ import {
 import { BASIS_CHOICE_LABELS, declaredBasis } from "@/screens/portfolio-price-basis";
 import { periodReplayHrefAfterDay } from "@/screens/portfolio-period-replay.form";
 import { useAddressedStudy } from "@/hooks/use-addressed-study";
+import { DailyLossDistribution } from "@/screens/portfolio-loss-distribution";
 import type { HoldingsLossDay, HoldingsLossHolding, HoldingsLossMeasure, HoldingsLossStudy } from "@/types/holdings-loss-study";
 
 const CHART_ROWS = 12;
@@ -93,12 +94,17 @@ function DailyChanges({ study }: { study: HoldingsLossStudy & { current: Holding
     ...(proposed ? [{ label: "After the trades", color: "var(--chart-crosshair)", dashed: true,
       points: series.map((point, index) => ({ index, value: point.proposedChange })) }] : [])
   ], [series, proposed]);
+  const accessibleData = useMemo(() => ({
+    columns: ["Past day", "Holdings now", ...(proposed ? ["After the trades"] : [])],
+    rows: series.map(point => [point.date, amounts(study.currency).signed(point.change), ...(proposed ? [amounts(study.currency).signed(point.proposedChange)] : [])])
+  }), [series, proposed, study.currency]);
   return (
     <ChartCard height={220} title="Change in value on each past day"
       subtitle={`Today's holdings, ${study.from} to ${study.to}. Look for losses that come in runs: they are harder to trade out of.${proposed ? " The dashed line is after the trades." : ""}`}>
       <TimeSeriesChart
         ariaLabel="Change in value on each past day"
         ariaDescription={`${pluralizeCount(series.length, "day")}. Largest loss ${money.loss(current.worstLoss)} on ${current.worstDate}. The worst days are listed in the table below.`}
+        accessibleData={accessibleData}
         labels={labels} series={lines} valueFmt={money.tick} rightGutter={120}
         thresholds={[{ label: "Average bad day", value: -current.expectedShortfall, color: "var(--chart-drawdown)" }]}
       />
@@ -118,7 +124,7 @@ function Contributions({ study }: { study: HoldingsLossStudy }) {
     <section aria-label="What drives the loss" className="grid min-w-0 gap-3">
       <ChartCard height={divergingBarsHeight(drawn.length, proposed ? 2 : 1) + (proposed ? LEGEND_HEIGHT : 0) + PLOT_PADDING} title="What drives the average bad day"
         subtitle={`Each holding's part; the parts add up to the average loss. A bar to the left softened the loss.${drawn.length < measured ? ` The ${drawn.length} largest of ${measured} are drawn.` : ""}`}>
-        <DivergingBars ariaLabel="Part of the average bad day by holding" ariaDescription="The same figures are in the holdings table that follows."
+        <DivergingBars ariaLabel="Part of the average bad day by holding" ariaDescription="The same figures are in the holdings table that follows." accessibleData="shown-in-page"
           series={[
             { label: "Holdings now", color: "var(--chart-primary)" },
             ...(proposed ? [{ label: "After the trades", color: "var(--chart-crosshair)" }] : [])
@@ -242,6 +248,7 @@ function Result({ study, form, busy, onChoose }: { study: HoldingsLossStudy; for
       {current ? (
         <>
           <Measures study={{ ...study, current }} />
+          <DailyLossDistribution study={study} />
           <DailyChanges study={{ ...study, current }} />
         </>
       ) : null}
@@ -259,7 +266,7 @@ function Result({ study, form, busy, onChoose }: { study: HoldingsLossStudy; for
       ) : null}
       <TechnicalDetails label="What this does and does not say">
         <ul className="list-disc space-y-1 pl-5 text-sm">{study.limitations.map(item => <li key={item}>{item}</li>)}</ul>
-        {study.inputDigest ? <p className="mt-2 break-all text-xs text-muted-foreground">Inputs SHA-256 {study.inputDigest}. Two studies with this value read the same holdings, values and price moves.</p> : null}
+        {study.inputDigest ? <p className="mt-2 break-all text-xs text-muted-foreground">Inputs SHA-256 {study.inputDigest}. This covers holding values, sources and price moves. Check the account and currency separately.</p> : null}
       </TechnicalDetails>
     </section>
   );

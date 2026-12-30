@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using Meridian.Application.Monitoring;
 using Meridian.Contracts.Configuration;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
@@ -11,6 +13,10 @@ public sealed class StreamingProviderActivation : IDisposable
 {
     private static readonly ConcurrentDictionary<string, StreamingProviderActivation> Registrations =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    // Keep one opaque counter identity across scrapes and reconnects. A replacement client starts
+    // its own totals, even if its first snapshot matches the previous client's last reading.
+    private static readonly ConditionalWeakTable<IMarketDataClient, object> CounterLifetimes = new();
 
     private readonly string _configPath;
     private readonly IReadOnlyDictionary<string, IMarketDataClient> _clients;
@@ -40,6 +46,38 @@ public sealed class StreamingProviderActivation : IDisposable
         => Registrations.TryGetValue(Path.GetFullPath(configPath), out var registration)
             ? registration.ReadEntries()
             : [];
+
+    /// <summary>
+    /// Current connection diagnostics of every streaming client the collector in this process owns,
+    /// by configured provider ID. Read on the metrics scrape.
+    /// </summary>
+    internal static IReadOnlyList<ProviderFeedReading> ReadFeeds()
+        => Registrations.Values.SelectMany(static registration => registration.ReadOwnFeeds()).ToArray();
+
+    private List<ProviderFeedReading> ReadOwnFeeds()
+    {
+        var readings = new List<ProviderFeedReading>(_clients.Count);
+        lock (_gate)
+        {
+            if (_disposed)
+                return readings;
+        }
+
+        foreach (var (id, client) in _clients)
+        {
+            try
+            {
+                readings.Add(new ProviderFeedReading(id, client.GetConnectionDiagnosticsSnapshot(),
+                    CounterLifetimes.GetOrCreateValue(client)));
+            }
+            catch (ObjectDisposedException)
+            {
+                // The collector is shutting down; a client without a reading has no series.
+            }
+        }
+
+        return readings;
+    }
 
     internal void MarkConnected()
     {

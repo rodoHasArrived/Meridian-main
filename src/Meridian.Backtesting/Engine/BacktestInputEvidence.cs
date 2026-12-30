@@ -8,19 +8,25 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Ledger;
 using Meridian.Platform.Scheduling;
 using Meridian.Storage.Backfill;
+using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Backtesting.Engine;
 
 /// <summary>Records replayed session dates and bar sources and verifies optional ingestion receipts.</summary>
 internal sealed class BacktestInputEvidence(
     string dataRoot, HistoricalSessionScheduleResolver scheduleResolver,
-    DateTimeOffset? receivedThrough = null, DateOnly? replayFrom = null)
+    DateTimeOffset? receivedThrough = null, ResearchWorkingSetManifest? workingSet = null)
 {
     private static readonly TimeZoneInfo UsEquitiesTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
-    /// <summary>First day <paramref name="request"/> reads, including its warm-up.</summary>
-    internal static DateOnly FirstDayRead(BacktestRequest request) =>
-        request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From;
+    /// <summary>
+    /// First day the run reads, including the warm-up it kept. A download of a whole adjusted series
+    /// replaces the stored bars only when it covers every session from this day.
+    /// </summary>
+    internal DateOnly? ReplayFrom { get; set; }
+
+    /// <summary>The selected range has a partial restatement on an undeclared price basis.</summary>
+    internal bool HasUnresolvedPriceBasis { get; private set; }
 
     /// <summary>
     /// The name a recorded source is counted and matched under: trimmed and upper-cased, with a
@@ -88,7 +94,7 @@ internal sealed class BacktestInputEvidence(
     }
 
     /// <summary>What the run's data reached. Bars downloaded while it was reading may fall on either side.</summary>
-    private DateTimeOffset ReceivedThrough()
+    internal DateTimeOffset ReceivedThrough()
     {
         if (receivedThrough is { } cutoff)
             return cutoff.ToUniversalTime();
@@ -122,6 +128,37 @@ internal sealed class BacktestInputEvidence(
         }
     }
 
+    // Only completed downloads can name values that this run could have captured.
+    private SeriesDownloads Downloads => _downloads ??= workingSet?.OpenSeriesDownloads(dataRoot, receivedThrough ?? ReadAt)
+        ?? new SeriesDownloads(dataRoot, receivedThrough ?? ReadAt);
+
+    // A new Monday can belong to the job that repriced Tuesday. Discover
+    // conflicts in the pinned observations before the strategy sees Monday.
+    // The normal pass records the exclusions and receipt counters exactly once.
+    internal async Task InspectAdjustedVersionsAsync(IAsyncEnumerable<MarketEvent> rows, CancellationToken ct)
+    {
+        var window = new List<MarketEvent>();
+        await foreach (var item in rows.WithCancellation(ct).ConfigureAwait(false))
+        {
+            if (!HistoricalBarVersions.RequiresSeriesEvidence(item)
+                || receivedThrough is { } cutoff && item.ReceivedAtUtc > cutoff)
+                continue;
+            if (window.Count > 0 && window[0].Timestamp != item.Timestamp)
+            {
+                await InspectWindowAsync().ConfigureAwait(false);
+                window.Clear();
+            }
+            window.Add(item);
+        }
+        await InspectWindowAsync().ConfigureAwait(false);
+
+        async Task InspectWindowAsync()
+        {
+            if (window.Count > 1)
+                await HistoricalBarVersions.SelectAsync(window, Downloads, ReplayFrom ?? DateOnly.MinValue, null, ct).ConfigureAwait(false);
+        }
+    }
+
     public async IAsyncEnumerable<MarketEvent> VerifyAsync(
         IAsyncEnumerable<MarketEvent> events, [EnumeratorCancellation] CancellationToken ct)
     {
@@ -148,11 +185,11 @@ internal sealed class BacktestInputEvidence(
     private async IAsyncEnumerable<MarketEvent> VerifyWindowAsync(IReadOnlyList<MarketEvent> window,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        // A download that finished after the bars were read names values this run does not have.
-        _downloads ??= new SeriesDownloads(dataRoot, receivedThrough ?? ReadAt);
         // Without a start date nothing shows that a download covers the whole replay.
-        window = await HistoricalBarVersions.SelectAsync(window, _downloads, replayFrom ?? DateOnly.MinValue, (item, reason) =>
+        window = await HistoricalBarVersions.SelectAsync(window, Downloads, ReplayFrom ?? DateOnly.MinValue, (item, reason) =>
         {
+            if (reason == BarVersionSetAside.PartialRestatement && item.Payload is HistoricalBar { PriceBasis: HistoricalPriceBasis.Unknown })
+                HasUnresolvedPriceBasis = true;
             var key = (item.EffectiveSymbol.ToUpperInvariant(), reason);
             _otherVersions[key] = _otherVersions.GetValueOrDefault(key) + 1;
         }, ct).ConfigureAwait(false);
@@ -198,6 +235,15 @@ internal sealed class BacktestInputEvidence(
         // An identical copy is one observation; different sources stay separate, because choosing
         // between them is the caller's decision. Versions of one bar were resolved above.
         var resolved = order.Select(item => item.Key is { } key ? selected[key] : item.Item).ToArray();
+        if (resolved.Length > 1)
+        {
+            foreach (var source in resolved.Where(static item => item.Payload is HistoricalBar)
+                .GroupBy(static item => (item.EffectiveSymbol.ToUpperInvariant(), SourceLabel(item.Source))))
+            {
+                if (HistoricalBarVersions.ProjectionProblem(source.Select(static item => (HistoricalBar)item.Payload)) is { } problem)
+                    throw new InvalidDataException(problem);
+            }
+        }
         var seen = resolved.Length > 1
             ? resolved.Where(static item => item.BackfillRevisionId is not null).Select(BarContent).OfType<BarIdentity>().ToHashSet()
             : [];
@@ -210,11 +256,11 @@ internal sealed class BacktestInputEvidence(
     }
 
     private sealed record BarIdentity(string Symbol, string Source, DateOnly Session, decimal Open, decimal High,
-        decimal Low, decimal Close, long Volume, HistoricalPriceBasis Basis, bool? IsAdjusted);
+        decimal Low, decimal Close, long Volume, HistoricalPriceBasis Basis, bool? IsAdjusted, string Measurements);
 
     private static BarIdentity? BarContent(MarketEvent item) => item.Payload is HistoricalBar bar
         ? new(item.EffectiveSymbol.ToUpperInvariant(), SourceLabel(item.Source), bar.SessionDate, bar.Open, bar.High,
-            bar.Low, bar.Close, bar.Volume, bar.PriceBasis, bar.IsAdjusted)
+            bar.Low, bar.Close, bar.Volume, bar.PriceBasis, bar.IsAdjusted, bar.MeasurementIdentitySuffix())
         : null;
 
     public void InvalidatePrice(string symbol)
@@ -235,7 +281,13 @@ internal sealed class BacktestInputEvidence(
         DateOnly? date = item.Payload switch
         {
             HistoricalBar bar => bar.SessionDate,
-            AggregateBarPayload bar when item.Source == MarketDataSources.Polygon => UsEquityTradeDate.Resolve(bar.StartTime),
+            AggregateBarPayload { Feed: "crypto:live" or "forex:live" } bar when item.Source == MarketDataSources.Polygon
+                => DateOnly.FromDateTime(bar.StartTime.UtcDateTime),
+            AggregateBarPayload { Feed: "stocks" or "stocks:live" or "stocks:delayed" or null } bar when item.Source == MarketDataSources.Polygon
+                => UsEquityTradeDate.Resolve(bar.StartTime),
+            AggregateBarPayload { Timeframe: AggregateTimeframe.Minute } bar when
+                item.Source == MarketDataSources.Alpaca && UsEquityTradeDate.IsAlpacaStockFeed(bar.Feed)
+                => UsEquityTradeDate.ResolveAlpaca(bar.StartTime),
             AggregateBarPayload bar => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(bar.StartTime, UsEquitiesTimeZone).DateTime),
             _ => null
         };

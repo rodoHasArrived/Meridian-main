@@ -90,7 +90,7 @@ public static class LedgerAccountRekeyRules
                 "Account re-key must move a legacy ticker-keyed per-security account onto the same account keyed by SecurityId.");
         if (!OpenLotCarryingAccounts.Matches(legacy, direction))
             throw new LedgerValidationException("Account re-key direction must match the carrying account (long: asset; short: liability).");
-        if (instruction.LegacyBalance <= 0m || decimal.Round(instruction.LegacyBalance, 10) != instruction.LegacyBalance)
+        if (instruction.LegacyBalance <= 0m || !LedgerDecimal.FitsJournal(instruction.LegacyBalance))
             throw new LedgerValidationException("Account re-key moves a positive legacy balance at durable precision.");
         if (instruction.Lots.Count == 0
             || instruction.Lots.Select(static lot => lot.TaxLotRecordId).Distinct().Count() != instruction.Lots.Count

@@ -25,6 +25,10 @@ public sealed record ReportLedgerAmountBindingDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ProofAvailable { get; init; }
 
+    /// <summary>Exact decimal for the response. Omitted from retained bindings.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AmountText { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AmountPassportReferenceDto? AmountPassport { get; init; }
 

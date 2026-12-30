@@ -135,10 +135,10 @@ public static partial class WorkstationEndpoints
             }
             BrokeragePortfolioSnapshotDto snapshot;
             IReadOnlyList<OrderState>? orders = null;
-            if (sync?.IsActive == true && provider.Equals("alpaca", StringComparison.OrdinalIgnoreCase))
+            if (sync?.IsActive == true && links.HasRecoveryLink(link) && sync.CanRecover(link))
             {
-                var status = request.Refresh ? await sync.SynchronizeAsync(id, external, ct) : sync.GetStatus(id);
-                if (!status.IsReady || status.Snapshot is null || status.ExternalAccountId != external)
+                var status = request.Refresh ? await sync.SynchronizeAsync(id, external, ct, provider) : sync.GetStatus(id);
+                if (!status.IsReady || status.Snapshot is null || status.Contract?.Supports(provider) != true || status.ExternalAccountId != external)
                     return Results.Conflict(new { error = "Synchronize and reconcile this account before evaluation." });
                 snapshot = status.Snapshot;
                 orders = sync.StudyOrders(id, snapshot);

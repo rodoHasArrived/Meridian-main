@@ -401,7 +401,7 @@ public sealed partial class QuotedPriceValuationModelTests
         opening.Input.ContentSha256.Should().HaveLength(64);
 
         var result = await QuoteAtPar(bond, cutoff, opening.OriginalFace, observations, knownAt);
-        result.ModelVersion.Should().Be("v2");
+        result.ModelVersion.Should().Be("v4");
         result.MarketValue.Should().Be(expected, "currency display precision must never round the holding");
         var input = result.Inputs.Should().ContainSingle(item => item.Kind == "OpeningPrincipal").Which;
         input.Should().Be(new SecurityValuationInputDto(opening.Input.Kind, opening.Input.Key, bond.SecurityId,
@@ -409,12 +409,15 @@ public sealed partial class QuotedPriceValuationModelTests
         return opening;
     }
 
-    private static Task<SecurityValuationResult> QuoteAtPar(SecurityDetailDto bond, DateTimeOffset cutoff, decimal quantity,
-        ISecurityFactorObservationStore? observations = null, DateTimeOffset? known = null)
+    internal static Task<SecurityValuationResult> QuoteAtPar(SecurityDetailDto bond, DateTimeOffset cutoff, decimal quantity,
+        ISecurityFactorObservationStore? observations = null, DateTimeOffset? known = null, string? quoteCurrency = null)
     {
         var knownAt = known ?? cutoff.AddHours(15);
         var pricing = Pricing(bond, new SecurityPriceGoldenCopyDto(bond.SecurityId, 100m, SecurityPriceKind.MarketGoldenCopy,
-            "DESK", cutoff, false, 0, [], SecurityPriceUnit.PercentOfPar, cutoff, cutoff, knownAt, Guid.NewGuid()));
+            "DESK", cutoff, false, 0, [], SecurityPriceUnit.PercentOfPar, cutoff, cutoff, knownAt, Guid.NewGuid())
+        {
+            QuoteCurrency = quoteCurrency
+        });
         return new QuotedPriceValuationModel(pricing, observations).ValueAsync(
             new SecurityValuationRequest(bond.SecurityId, cutoff, knownAt, Quantity: quantity), bond, CancellationToken.None);
     }

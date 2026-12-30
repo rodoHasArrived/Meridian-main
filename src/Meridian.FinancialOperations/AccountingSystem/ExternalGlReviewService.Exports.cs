@@ -29,6 +29,7 @@ public sealed partial class ExternalGlReviewService
         var comparison = review.Row.Comparison!;
         var selected = request.JournalIds.ToHashSet();
         var activity = comparison.LedgerActivity.Where(l => selected.Contains(l.JournalId)).ToArray();
+        RejectGroupedTransfer(review.Policy, activity);
         if (activity.Select(l => l.JournalId).Distinct().Count() != selected.Count
             || activity.Any(l => string.IsNullOrWhiteSpace(l.ExternalAccountId)) || comparison.Issues.Count > 0)
             throw new InvalidOperationException("Select complete mapped journal activity for the exact reviewed period.");
@@ -137,6 +138,8 @@ public sealed partial class ExternalGlReviewService
             throw new InvalidOperationException("The selected period needs a current completed review and approved mapping.");
         var import = Import(scope, row.ImportRevisionId);
         ValidatePolicy(policy, scope, book, await VerifyConnectionAsync(scope, import, ct).ConfigureAwait(false), import);
+        if (!SupportsAccrual(book) || !integration.HasJournalCoverage(scope, import, book.BaseCurrency))
+            throw new InvalidOperationException("Reimport the complete posting population from a connected ledger before close or export.");
         VerifyOpening(scope, period, policy, row);
         if (requireLatest && LatestImport(scope, period, policy)?.Revision.RevisionId != row.ImportRevisionId)
             throw new InvalidOperationException("A later provider import exists. Compare the current revision before export.");
@@ -150,6 +153,38 @@ public sealed partial class ExternalGlReviewService
         => integration.ImportEvidence(scope).FirstOrDefault(r => r.Revision.ConnectionId == policy.ConnectionId
             && r.Revision.PeriodStart == period.StartDate && r.Revision.PeriodEnd == period.EndDate);
 
+    private static void RejectGroupedTransfer(ExternalGlPolicyDto policy, IEnumerable<ExternalGlReviewLineDto> lines)
+    {
+        if (policy.Groups is not { Count: > 0 })
+            return;
+        var targets = policy.Groups.Select(g => g.ExternalAccountId).ToHashSet(StringComparer.Ordinal);
+        if (lines.Any(l => l.ExternalAccountId is { } target && targets.Contains(target)))
+            throw new InvalidOperationException("Reconciliation groups cannot authorize a journal transfer.");
+    }
+
+    // Recompute on approval and download as well, including packages prepared by older clients.
+    private static void ValidateProjectedActivity(ExternalGlReviewExportDto package, CurrentReview review)
+    {
+        var residual = new Dictionary<(string Account, string Dimensions), (decimal Debit, decimal Credit)>();
+        void Add(string? account, IReadOnlyDictionary<string, string>? dimensions, decimal debit, decimal credit)
+        {
+            if (string.IsNullOrWhiteSpace(account))
+                throw new InvalidOperationException("Every reviewed posting must have a mapped external account.");
+            var key = (account, DimensionKey(dimensions));
+            var amount = residual.GetValueOrDefault(key);
+            residual[key] = (amount.Debit + debit, amount.Credit + credit);
+        }
+
+        foreach (var line in review.Row.Comparison!.LedgerActivity)
+            Add(line.ExternalAccountId, line.Dimensions, line.Debit, line.Credit);
+        foreach (var line in review.Import.JournalEntries.SelectMany(j => j.Lines))
+            Add(line.ExternalAccountId, line.ProviderDimensions, -line.Debit, -line.Credit);
+        foreach (var line in package.Documents.SelectMany(doc => doc.Lines))
+            Add(line.ExternalAccountId, line.Dimensions, -line.Debit, -line.Credit);
+        if (residual.Values.Any(value => value.Debit != 0m || value.Credit != 0m))
+            throw new InvalidOperationException("The proposed transfer must reconcile gross debits and credits for each account and dimension.");
+    }
+
     private async Task ValidateTransferAsync(ExternalGlReviewExportDto package, CurrentReview review, CancellationToken ct)
     {
         var scope = package.Scope;
@@ -160,6 +195,8 @@ public sealed partial class ExternalGlReviewService
             || package.LedgerRevision != review.Row.LedgerRevision || package.Debits <= 0 || package.Debits != package.Credits
             || package.FileHash != Sha256Digest.Compute(ExportBytes(package, review.Import)))
             throw new InvalidOperationException("The approved transfer no longer agrees to its reviewed evidence.");
+        RejectGroupedTransfer(review.Policy, package.Documents.SelectMany(d => d.Lines));
+        ValidateProjectedActivity(package, review);
         await integration.ValidateReviewedTransferAsync(package, review.Import, ct).ConfigureAwait(false);
     }
 }

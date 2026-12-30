@@ -36,10 +36,37 @@ public abstract class WebSocketProviderBase :
     IMarketDataClient,
     IProviderConnectionDiagnosticsSource,
     IProviderRateLimitDiagnosticsSource,
-    IReconnectionGapSource
+    IReconnectionGapSource,
+    IFailedConnectRetry
 {
     private readonly WebSocketConnectionManager _connectionManager;
     private Uri? _wsUri;
+    private volatile StreamControlRejection _lastControlRejection;
+
+    /// <summary>Last classified refusal on this transport, without the provider's response text.</summary>
+    public StreamControlRejection LastControlRejection
+    {
+        get => _lastControlRejection;
+        protected set => _lastControlRejection = value;
+    }
+
+    /// <summary>Attach channel evidence only to the stream this adapter actually observes.</summary>
+    protected static WebSocketConnectionDiagnostics WithSubscriptionEvidence(
+        WebSocketConnectionDiagnostics snapshot, IReadOnlyList<ProviderStreamDiagnostics> streams,
+        MarketDataAssetClass observed, int requested, int acknowledged, StreamControlRejection rejection)
+    {
+        var active = snapshot.IsConnected && rejection == StreamControlRejection.None ? acknowledged : 0;
+        return snapshot with
+        {
+            ActiveSubscriptions = active,
+            Streams = streams.Select(stream => stream.AssetClass != observed ? stream : stream with
+            {
+                RequestedSubscriptions = requested,
+                AcknowledgedSubscriptions = active,
+                LastControlRejection = rejection == StreamControlRejection.None ? null : rejection.ToString()
+            }).ToArray()
+        };
+    }
 
     /// <summary>
     /// Logger instance for the derived provider.
@@ -90,7 +117,10 @@ public abstract class WebSocketProviderBase :
         _connectionManager = new WebSocketConnectionManager(
             providerName,
             config ?? WebSocketConnectionConfig.Default,
-            Log);
+            Log)
+        {
+            ExpectsData = () => Subscriptions.Count > 0
+        };
 
         _connectionManager.ConnectionLost += OnConnectionLostAsync;
     }
@@ -260,12 +290,36 @@ public abstract class WebSocketProviderBase :
     protected void RecordActivity()
         => _connectionManager.RecordPongReceived();
 
+    /// <summary>
+    /// Counts a received message the provider could not parse, for the parse-failure metric. Call it
+    /// where a parse error is caught; an error left to propagate is counted by the receive loop.
+    /// </summary>
+    protected void RecordParseFailure()
+        => _connectionManager.RecordParseFailure();
+
+    /// <summary>Count a decoded observation once, even when multiple checks fail. Warnings alone are admissible.</summary>
+    protected bool RejectForDataQuality(string kind, IReadOnlyList<ProviderDataQualityIssue> issues)
+    {
+        if (issues.Count == 0 || !issues.Any(static issue => issue.Severity == ProviderDataQualitySeverity.Error))
+            return false;
+
+        _connectionManager.RecordDataQualityRejection();
+        Log.Warning("Rejected {Provider} {Kind} for {Symbol}. Coverage uncertain. {Issues}",
+            ProviderId, kind, issues[0].Entity,
+            string.Join(", ", issues.Select(static issue => $"{issue.FieldPath} {issue.Message}")));
+        return true;
+    }
+
     private async Task InitializeConnectionAsync(CancellationToken ct)
     {
+        LastControlRejection = StreamControlRejection.None;
         await AuthenticateAsync(ct).ConfigureAwait(false);
         await ResubscribeAsync(ct).ConfigureAwait(false);
         _connectionManager.StartReceiveLoop(HandleMessageAsync);
     }
+
+    bool IFailedConnectRetry.TryReconnectAfterFailedConnect()
+        => _connectionManager.TryReconnectAfterFailedConnect();
 
     private async Task OnConnectionLostAsync()
     {

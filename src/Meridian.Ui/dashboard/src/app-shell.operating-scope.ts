@@ -2,6 +2,7 @@ import { WORKSTATION_ROUTE_CATALOG, workspaceForPath, type WorkstationRoutePath 
 import type { PortfolioWorkspaceResponse, StrategyWorkspaceResponse, TradingWorkspaceResponse } from "@/types";
 import { hasOperatingScopeWindow } from "@/lib/operating-scope/persistence";
 import { LocalDate } from "@/lib/local-date";
+import { normalizeSubjectSymbol } from "@/lib/market-symbol";
 import { matchesReadAccount, normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { splitContinuityRoute } from "@/app-shell.workflow-continuity";
 
@@ -110,11 +111,6 @@ function readSearchValue(search: string, key: string): string | null {
   } catch {
     return null;
   }
-}
-
-function normalizeSubjectSymbol(value: string | null): string | null {
-  const normalized = value?.trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "") ?? "";
-  return normalized.length > 0 ? normalized.slice(0, 16) : null;
 }
 
 // On these pages accountId is a fund-account alias. Elsewhere it may be a local ledger

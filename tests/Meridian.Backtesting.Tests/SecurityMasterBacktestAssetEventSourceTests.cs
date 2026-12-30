@@ -655,11 +655,11 @@ public sealed class SecurityMasterBacktestAssetEventSourceTests
         }
     }
 
-    private static CorporateActionDto Action(Guid security, string type, DateOnly date, decimal? cash = null, decimal? ratio = null) =>
+    internal static CorporateActionDto Action(Guid security, string type, DateOnly date, decimal? cash = null, decimal? ratio = null) =>
         new(Guid.NewGuid(), security, type, date, null, cash, "USD", ratio, null, null, null, null, null, null,
             LifecycleState: CorporateActionLifecycleStates.Confirmed);
 
-    private sealed class Queries : ISecurityMasterQueryService, ISecurityResolver
+    internal sealed class Queries : ISecurityMasterQueryService, ISecurityResolver
     {
         public Guid? Original { get; set; }
         public async Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)

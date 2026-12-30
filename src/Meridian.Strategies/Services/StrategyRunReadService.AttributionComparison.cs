@@ -1,3 +1,4 @@
+using Meridian.Strategies.Live;
 using System.Globalization;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
@@ -7,6 +8,8 @@ namespace Meridian.Strategies.Services;
 
 public sealed partial class StrategyRunReadService
 {
+    private const string AttributionBasis = "Run results from retained daily snapshots";
+
     /// <summary>
     /// Per-symbol P&amp;L for one calendar month of a run against the month before (UX Phase E). The month
     /// is the one containing <paramref name="periodEnd"/> (default: the run's last recorded day). Period
@@ -66,12 +69,25 @@ public sealed partial class StrategyRunReadService
         var current = MonthWindow(currentStart, end, isPartial: end < currentStart.AddMonths(1).AddDays(-1));
         var baseline = MonthWindow(baselineStart, baselineEnd, isPartial: firstDay > baselineStart);
 
+        // A restarted run whose book was continued has the capital it began with and no snapshots from
+        // before its latest activation, so neither says where an earlier month ended.
+        if (firstDay > baselineStart.AddDays(-1) &&
+            run.Metrics?.EngineMetadata?.CoverageWarnings?.Contains(LiveRunCoverage.ContinuedBookWarning, StringComparer.Ordinal) == true)
+        {
+            return new PeriodComparisonDto(
+                PeriodComparisonStatus.Unavailable,
+                $"The run was restarted, and its daily positions are retained from {firstDay.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)} only, so P&L cannot be split over these months.",
+                subject, null, current, baseline, [], notes, generatedAt)
+            { Basis = AttributionBasis };
+        }
+
         if (firstDay > baselineEnd)
         {
             return new PeriodComparisonDto(
                 PeriodComparisonStatus.Unavailable,
                 $"The run starts on {firstDay.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}, after the prior month ends, so there is no prior period to compare.",
-                subject, null, current, baseline, [], notes, generatedAt);
+                subject, null, current, baseline, [], notes, generatedAt)
+            { Basis = AttributionBasis };
         }
 
         // Cumulative P&L per symbol at the close of each boundary day.
@@ -118,7 +134,8 @@ public sealed partial class StrategyRunReadService
 
         notes.Add("Commissions, margin interest, short rebates and cash interest come from the run's fills and daily cash flows in each month.");
         notes.Add("Net P&L is the change in run equity over the month; Other is what the lines above do not explain, such as dividends and corporate-action cash.");
-        return new PeriodComparisonDto(PeriodComparisonStatus.Ready, null, subject, null, current, baseline, lines, notes, generatedAt);
+        return new PeriodComparisonDto(PeriodComparisonStatus.Ready, null, subject, null, current, baseline, lines, notes, generatedAt)
+        { Basis = AttributionBasis };
     }
 
     private static void AddIfNonZero(List<PeriodComparisonLineDto> lines, string key, string label, decimal current, decimal prior)

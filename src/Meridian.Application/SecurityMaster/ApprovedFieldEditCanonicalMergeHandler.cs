@@ -92,7 +92,7 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
             return;
         }
 
-        if (evt.ChangedFields.Any(SecurityMasterIdentifierChange.IsChangePath))
+        if (evt.ChangedFields.Any(SecurityMasterIdentifierChange.IsChangePath) || evt.ChangedFields.Any(SecurityLifecycleProposal.IsPath))
         {
             // ApprovedIdentifierChangeHandler applies and reports identifier-change proposals.
             return;
@@ -186,6 +186,8 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
                 fieldPath, evt.SecurityId);
             Record(evt, SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical,
                 "The canonical terms already hold the approved value.", projection.Version);
+            await PostgresSecurityMasterMutation.AfterCommitAsync(evt.SecurityId,
+                () => TryResolveAdoptedCandidateConflictAsync(evt, revision)).ConfigureAwait(false);
             return;
         }
 
@@ -269,21 +271,39 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
     /// </summary>
     private async Task TryResolveAdoptedCandidateConflictAsync(SecurityMasterRevisionPublishedEvent evt, SecurityMasterRevisionRecord revision)
     {
-        if (_conflictService is null
-            || !SecurityMasterWorkbenchCommandService.TryReadConflictCandidate(revision.FieldJustification, out var conflictId, out var source))
-        {
+        if (_conflictService is null)
             return;
+        var decision = revision.CandidateDecision;
+        Guid conflictId;
+        string source;
+        if (decision is not null)
+        {
+            conflictId = decision.ConflictId;
+            source = decision.Source;
         }
+        else if (!SecurityMasterWorkbenchCommandService.TryReadConflictCandidate(
+            revision.FieldJustification, out conflictId, out source))
+            return;
 
         try
         {
-            await _conflictService.ResolveAsync(
-                new ResolveConflictRequest(
-                    conflictId,
-                    Resolution: "Resolve",
-                    ResolvedBy: evt.Actor,
-                    Reason: $"Resolved by approved workbench revision {evt.RevisionId:D}, which adopted {source}'s value.",
-                    ChosenWinnerSource: source),
+            // A legacy marker alone is insufficient. Both the revision and the current open
+            // candidate must still name the same security, field, provider and reviewed value.
+            var conflict = await _conflictService.GetConflictAsync(conflictId, CancellationToken.None).ConfigureAwait(false);
+            if (conflict is not { Status: "Open" } || conflict.SecurityId != evt.SecurityId
+                || !string.Equals(SecurityMasterWorkbenchCommandService.WorkbenchPathForConflictField(conflict.FieldPath),
+                    revision.FieldPath, StringComparison.OrdinalIgnoreCase))
+                return;
+            var candidate = string.Equals(source, conflict.ProviderA.Trim(), StringComparison.OrdinalIgnoreCase)
+                ? conflict.ValueA
+                : string.Equals(source, conflict.ProviderB.Trim(), StringComparison.OrdinalIgnoreCase) ? conflict.ValueB : null;
+            if (candidate is null || candidate != revision.FieldValue)
+                return;
+            var reason = $"Resolved by approved workbench revision {evt.RevisionId:D}, which adopted {source}'s value.";
+            await _conflictService.ResolveAssessedAsync(conflict,
+                new ResolveConflictRequest(conflictId, "Resolve", evt.Actor,
+                    decision is null ? reason : $"{reason} {decision.Reason}", source,
+                    decision?.Winner, decision?.Rule, decision?.IsDeviation),
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

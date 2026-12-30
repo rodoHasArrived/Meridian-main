@@ -2,7 +2,6 @@ using System.Data.Common;
 using System.Text.Json;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
-using Meridian.Contracts.Plaid;
 using Meridian.DataIntegration.FinancialSync;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.FundAccounts;
@@ -10,13 +9,18 @@ using Meridian.Storage.FundAccounts;
 namespace Meridian.Application.Integrations;
 
 /// <summary>Coordinates the integration and accounting adapters without a storage dependency in the provider reader.</summary>
-public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAccountService accounts, IPlaidClient client)
+public sealed partial class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAccountService accounts)
 {
+    /// <summary>The failure code of a run the bank refused until someone signs in again.</summary>
+    public const string ConsentRequiredCode = "consent-required";
+
     public async Task<FinancialSyncRun> ExecuteAsync(FinancialSyncRequest request,
-        PlaidClientCredentials credentials, string token, Func<CancellationToken, Task<IDisposable>> reauthorize,
+        IFinancialActivitySource source, Func<CancellationToken, Task<IDisposable>> reauthorize,
         Func<CancellationToken, Task<IReadOnlyList<AccountBalanceSnapshotDto>>>? readBalances,
         FinancialRecovery? recovery, CancellationToken ct)
     {
+        if (source.Scope != request.Scope)
+            throw new UnauthorizedAccessException("The activity source belongs to a different connection or account stream.");
         var claim = await store.BeginAsync(request, recovery, ct).ConfigureAwait(false);
         if (claim.Lease is null)
             return claim.Run with { IsReplay = true };
@@ -25,7 +29,7 @@ public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAc
         {
             if (recovery?.Revalidate != true)
             {
-                await new PlaidTransactionSyncReader(client).ReadAsync(credentials, token, lease.Checkpoint, lease.Attempt,
+                await source.ReadAsync(lease.Checkpoint, lease.Attempt,
                     (page, cancellation) => store.StageAsync(lease, page, cancellation),
                     async cancellation =>
                     {
@@ -57,7 +61,7 @@ public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAc
                 var summary = await accounts.GetAccountAsync(account.AccountId, ct).ConfigureAwait(false);
                 if (summary is null || !summary.IsActive || summary.EntityId != account.EntityId || summary.BaseCurrency != account.Currency)
                     throw new UnauthorizedAccessException();
-                var batch = FinancialFeedProjection.Prepare(summary, lease.RunId, plan.Revisions, claim.Run.StartedAt, request.Actor);
+                var batch = FinancialFeedProjection.Prepare(summary, lease.RunId, plan.Revisions, claim.Run.StartedAt, request.Actor, request.Scope.SourceName);
                 if (batch is not null)
                     deliveries.Add(batch);
             }
@@ -87,10 +91,10 @@ public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAc
     private static (FinancialSyncStatus, string) Classify(Exception ex, CancellationToken ct) => ex switch
     {
         OperationCanceledException when ct.IsCancellationRequested => (FinancialSyncStatus.Cancelled, "cancelled"),
-        PlaidProviderException { Kind: PlaidFailureKind.ConsentRequired } => (FinancialSyncStatus.Blocked, "consent-required"),
-        PlaidProviderException { Kind: PlaidFailureKind.Rejected } => (FinancialSyncStatus.Blocked, "provider-rejected"),
-        PlaidProviderException { Kind: PlaidFailureKind.PaginationMutation } => (FinancialSyncStatus.Retryable, "pagination-mutated"),
-        PlaidProviderException { Kind: PlaidFailureKind.RateLimited } => (FinancialSyncStatus.Retryable, "rate-limited"),
+        FinancialActivityReadException { Failure: FinancialReadFailure.ConsentRequired } => (FinancialSyncStatus.Blocked, ConsentRequiredCode),
+        FinancialActivityReadException { Failure: FinancialReadFailure.Rejected } => (FinancialSyncStatus.Blocked, "provider-rejected"),
+        FinancialActivityReadException { Failure: FinancialReadFailure.PaginationMutation } => (FinancialSyncStatus.Retryable, "pagination-mutated"),
+        FinancialActivityReadException { Failure: FinancialReadFailure.RateLimited } => (FinancialSyncStatus.Retryable, "rate-limited"),
         UnauthorizedAccessException => (FinancialSyncStatus.Blocked, "ownership-changed"),
         InvalidDataException or JsonException or OverflowException => (FinancialSyncStatus.Blocked, "invalid-evidence"),
         DbException => (FinancialSyncStatus.Retryable, "storage-failure"),

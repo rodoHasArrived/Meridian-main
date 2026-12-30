@@ -11,6 +11,17 @@ namespace Meridian.Contracts.SecurityMaster;
 /// </summary>
 public static class SecurityIdentifierNormalizer
 {
+    /// <summary>Two ASCII asset codes with one literal separator, for example EUR/USD.</summary>
+    public static bool IsMarketPair(string? symbol)
+    {
+        if (string.IsNullOrEmpty(symbol))
+            return false;
+        var split = symbol.IndexOf('/');
+        return split is > 0 and <= 15 && symbol.Length - split - 1 is > 0 and <= 15 &&
+            symbol[..split].All(char.IsAsciiLetterOrDigit) &&
+            symbol[(split + 1)..].All(char.IsAsciiLetterOrDigit);
+    }
+
     private static readonly SearchValues<char> AsciiAlphaNumeric = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
 
     /// <summary>
@@ -22,6 +33,13 @@ public static class SecurityIdentifierNormalizer
     /// </summary>
     public static bool IsProviderScoped(SecurityIdentifierKind kind)
         => kind is SecurityIdentifierKind.ProviderSymbol;
+
+    /// <summary>
+    /// Kinds whose value passes from one security to another: an exchange gives a delisted ticker to a new
+    /// listing, and a provider reuses its symbols. Only the current active holder owns such a value.
+    /// </summary>
+    public static bool IsReassigned(SecurityIdentifierKind kind)
+        => kind is SecurityIdentifierKind.Ticker || IsProviderScoped(kind);
 
     /// <summary>
     /// Kinds that identify an issuer or legal entity rather than a standalone tradable security —

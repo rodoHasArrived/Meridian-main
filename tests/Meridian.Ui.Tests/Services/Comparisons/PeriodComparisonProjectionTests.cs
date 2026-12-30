@@ -43,6 +43,16 @@ public sealed class PeriodComparisonProjectionTests
         view.Notes.Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(PeriodComparisonStatus.Ready)]
+    [InlineData(PeriodComparisonStatus.Unavailable)]
+    public void StatesTheBasisAfterTheWindowsWhenTheServerGivesOne(string status)
+    {
+        var view = PeriodComparisonProjection.Project(Comparison(status) with { Basis = "Posted ledger, configured Primary projection" });
+
+        view.Windows.Should().Be("Current: As of Nov 17, 2026. Prior: As of Oct 31, 2026. Basis: Posted ledger, configured Primary projection.");
+    }
+
     [Fact]
     public void SaysWhyWhenThereIsNothingToCompare()
     {

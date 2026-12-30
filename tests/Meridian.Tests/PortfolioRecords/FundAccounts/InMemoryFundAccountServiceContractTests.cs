@@ -192,6 +192,10 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
     public Task IngestCustodianStatementAsync_InvalidLineLineageRejectsEntireBatch() => IngestCustodianStatementAsync_InvalidLineLineageRejectsEntireBatch_Core();
 
     [Fact]
+    public Task PenceStatedAsAnAccountAmount_IsRefusedAndNothingIsRetained() =>
+        PenceStatedAsAnAccountAmount_IsRefusedAndNothingIsRetained_Core();
+
+    [Fact]
     public Task IngestBankStatementAsync_InvalidLineLineageRejectsEntireBatch() => IngestBankStatementAsync_InvalidLineLineageRejectsEntireBatch_Core();
 
     [Fact]
@@ -236,6 +240,10 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
     [Fact]
     public Task Reconciliation_BatchedReadsKeepExactAccountScopeAndRetainedHistory()
         => Reconciliation_BatchedReadsKeepExactAccountScopeAndRetainedHistory_Core();
+
+    [Fact]
+    public Task RecordStatementTieOutAsync_KeepsBreaksOpenUntilTheSameDateAgrees()
+        => RecordStatementTieOutAsync_KeepsBreaksOpenUntilTheSameDateAgrees_Core();
 
     [Fact]
     public Task ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings()

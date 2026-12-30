@@ -25,6 +25,7 @@ view. A plotted point is an investigation target; it does not grant execution or
 | What happened to an order? | Trading → selected order | Explicitly linked audit events and fills, with expandable evidence and source availability. An unrecorded check is unknown; sequence jumps are not proof of missing order events. |
 | Through which entities is an asset held? | Portfolio → Family Office | Authorized legal ownership relationships at the selected structure date (current by default). Financial balances retain their own source dates. Account/custody association and economic exposure remain distinct. Multiple clients require explicit selection. |
 | What dates occur this week? | Corporate-action inbox → Calendar | Ex, record, payment and separately sourced election deadlines. The calendar describes retained events in scope; it does not promise a complete external market feed. |
+| Which accounts are in the household total? | Portfolio → Family Office → Account coverage | One row per account linked to the selected client, plus accounts linked to no client. Out-of-date balances stay in the total and are flagged after 2 days. Missing balances, read-only comparisons, other currencies and possible duplicate links are left out, each with its reason. |
 | Where is private capital committed and returned? | Portfolio → Family Office → Private-capital lifecycle | Separate source-reported commitment, called, unfunded, distributions and NAV amounts. No currency conversion or consolidated-total inclusion is inferred. |
 | Which option contracts and strategies warrant review? | Data → Market data → Options | Contract screening by DTE/delta and liquidity criteria, plus an explicit strategy basket and dated imported broker assessments. Contract filter results are distinct from whole-basket assessment. |
 
@@ -58,6 +59,32 @@ capital-call capacity, notices, funding intake and posted capital accounts. Call
 are not forced to partition commitment; source-reported recallable distributions may matter.
 Distributions and remaining NAV stay separate. Lifecycle values do not enter consolidated totals
 until explicit reconciliation and representation mapping prevents duplicate counting.
+
+## What a corporate-action proposal could affect
+
+Choose **Accept canonical fact** in the corporate-action queue. Before you confirm, the window lists
+what the proposal could affect. Reading it changes nothing, and accepting changes no lot and no
+journal. You need corporate-action and ledger report access to see the list.
+
+| Shown | Meaning |
+| --- | --- |
+| Replaces / Proposed | For a correction, a short summary of the accepted action beside the new one |
+| Changed terms | For a correction, each term that differs, such as the pay date. The screen says so if the event's detailed terms also differ but are not shown |
+| Lots | Long and short lots open at the end of the day before the ex-date. If the correction moves the ex-date, both days are listed; a lot held on both has two rows and counts once |
+| Cost on that date | The lot's cost at the end of the day shown, before any later change such as a return of capital. **Unknown** if the retained history cannot prove it |
+| Recorded link | The journal names this action: an automated dividend entry, the entry posted by a case, or a reversal or adjustment of either |
+| No recorded link: check | The journal touches the same security, or only the same ticker. A person must decide whether it belongs |
+
+For a correction, journals are searched by accounting date from the earliest ex-date in the chain. Only
+a journal posted by a corporate-action case can be older. A new action lists lots only.
+
+**The list is a starting point, not proof.** A lot saved with no security is never listed. If its ticker
+matches the security, or it has no ticker, its book is named and the list is marked **Incomplete**; a lot
+under any other ticker cannot be found. Manual and imported entries do not record the corporate
+action, and an entry with no security on any line cannot be found. Only books your company owns and
+you can read are searched. **Incomplete** means something could not be read or matched, and the message names it.
+**Unknown** never means zero or none. The preview is taken when the window opens, so do not keep it as
+approval evidence. If it cannot be read, you can still accept: the server checks are unchanged.
 
 ## Election-deadline evidence
 

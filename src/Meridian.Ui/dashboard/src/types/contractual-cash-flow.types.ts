@@ -107,6 +107,8 @@ export interface ContractualCashFlowEvent {
   closingBalance: BondDecimal;
   direction: "Receive" | "Pay" | 0 | 1;
   netCash?: BondDecimal;
+  /** Stated only when the projection's rows are in more than one currency (an FX forward). */
+  currency?: string;
 }
 
 export interface ContractualCashFlowEvidence {

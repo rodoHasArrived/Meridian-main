@@ -279,9 +279,7 @@ public sealed class SyntheticOptionsChainProvider : IOptionsChainProvider
 
         var terms = new OptionSpec(contract.Right == OptionRight.Call ? OptionKind.Call : OptionKind.Put,
             s, k, r, DividendYield, sigma, tYears);
-        var value = contract.Style == OptionStyle.European || AmericanExerciseSteps == 0
-            ? BlackScholes.European(terms)
-            : BinomialTree.American(terms, AmericanExerciseSteps);
+        var value = OptionPricing.Value(terms, OptionPricing.Steps(contract.Style, AmericanExerciseSteps));
         double mid = value.Price;
         double delta = value.Delta;
         double gamma = value.Gamma;

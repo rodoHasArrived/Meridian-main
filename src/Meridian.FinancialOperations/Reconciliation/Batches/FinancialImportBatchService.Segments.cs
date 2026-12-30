@@ -128,6 +128,9 @@ public sealed partial class FinancialImportBatchService
         if (reader is null)
             return [];
         var opening = await reader.ParseAsync(document, ct).ConfigureAwait(false);
+        // A statement may have no opening balance, but one that cannot be read must not be skipped silently.
+        if (opening.Issues.Any(static issue => issue.Code == Camt053StatementConnector.BalanceBadCurrencyCode))
+            throw new InvalidDataException("The statement's opening balance has no recognized currency. A minor unit such as GBp is not converted.");
         return opening.Records.Where(r => r.Kind == StatementRecordKind.CashBalance
             && string.Equals(r.Account, document.ExternalAccountId, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
@@ -156,9 +159,24 @@ public sealed partial class FinancialImportBatchService
     {
         var day = subject.Start;
         var mappings = new Dictionary<string, (string Revision, string Layout)>(StringComparer.OrdinalIgnoreCase);
+        var closings = segments.SelectMany(item => item.Evidence.Parse.Records
+            .Where(r => r.Kind == StatementRecordKind.CashBalance && r.TradeDate == item.Segment.End)
+            .Select(r => (Day: item.Segment.End, Currency: r.Currency!.Trim().ToUpperInvariant(), Row: r)))
+            .ToLookup(c => (c.Day, c.Currency));
         foreach (var item in segments)
         {
             var segment = item.Segment;
+            if (segment.Start > subject.Start)
+            {
+                foreach (var opening in item.Evidence.OpeningBalances ?? [])
+                {
+                    var key = (segment.Start.AddDays(-1), opening.Currency!.Trim().ToUpperInvariant());
+                    if (closings[key].FirstOrDefault(c => c.Row.CashAmount != opening.CashAmount).Row is { } prior)
+                        yield return new("SegmentContinuity",
+                            $"The {opening.Currency} opening for {segment.Name} differs from the preceding statement close.",
+                            SegmentId: segment.Id, Incoming: opening, Prior: prior);
+                }
+            }
             var mapping = (segment.MappingRevision, segment.Format);
             if (!mappings.TryAdd(segment.ConnectorId, mapping) && mappings[segment.ConnectorId] != mapping)
                 yield return new("MappingDrift", $"Review the changed layout or mapping in {segment.Name}.",

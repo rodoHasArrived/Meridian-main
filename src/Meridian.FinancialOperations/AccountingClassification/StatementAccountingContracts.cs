@@ -11,7 +11,7 @@ namespace Meridian.FinancialOperations.AccountingClassification;
 [JsonConverter(typeof(JsonStringEnumConverter<StatementAccountingAction>))]
 public enum StatementAccountingAction
 {
-    EnrollFiles = 1, SaveRule, ApproveRule, RetireRule, Adjudicate, Reject, RequestExclusion, ApproveExclusion, Prepare
+    EnrollFiles = 1, SaveRule, ApproveRule, RetireRule, Adjudicate, Reject, RequestExclusion, ApproveExclusion, Prepare, ConfirmSeparate
 }
 
 public sealed record StatementEventSelection(string EconomicId, string RevisionId, string Fingerprint)
@@ -48,7 +48,9 @@ public sealed record StatementAccountingCommand(
     AccountingRuleDefinition? Definition = null, DateOnly? RetireFrom = null,
     IReadOnlyList<StatementEventSelection>? Events = null, StatementTreatment? Treatment = null,
     StatementCarryTerms? ShortCarry = null, Guid? CounterpartyAccountId = null, string? CounterpartyEconomicId = null,
-    Guid? RelatedJournalEntryId = null, string? PositionRunId = null);
+    Guid? RelatedJournalEntryId = null, string? PositionRunId = null,
+    // Omitted when absent, so a command first sent before this field existed keeps its retry digest.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DuplicateFingerprint = null);
 
 /// <summary>Lender terms are exact decimal strings. Currency, lot direction and posting identity come from the selected source.</summary>
 public sealed record StatementCarryTerms(Guid TaxLotRecordId, string LotId, DateOnly AccrualStart, DateOnly AccrualEnd,
@@ -77,7 +79,18 @@ public sealed record StatementAccountingRow(
     StatementEventSelection Event, string Institution, string RunId, Guid? BatchId, string? ExternalTransactionId,
     DateOnly Date, string? Currency, string Amount, string TransactionType, string? Description,
     string Symbol, Guid? SecurityId, ClassificationStatus Status, string Explanation, StatementTreatment? Treatment,
-    Guid? RuleId, int? RuleRevision, Guid? JournalEntryId, string? JournalStatus, string? Reviewer, string? EvidenceId);
+    Guid? RuleId, int? RuleRevision, Guid? JournalEntryId, string? JournalStatus, string? Reviewer, string? EvidenceId)
+{
+    /// <summary>At most <see cref="MaxDuplicates"/> matches. The count and fingerprint cover all of them.</summary>
+    public IReadOnlyList<StatementDuplicate> Duplicates { get; init; } = [];
+    public int DuplicateCount { get; init; }
+    public string? DuplicateFingerprint { get; init; }
+    internal const int MaxDuplicates = 10;
+}
+
+/// <summary>Activity from another import with the same amount, currency and date.</summary>
+public sealed record StatementDuplicate(string EconomicId, string Institution, string RunId, Guid? BatchId,
+    string? ExternalTransactionId, DateOnly Date, string? Description, ClassificationStatus Status);
 
 public sealed record StatementAccountingAudit(
     Guid CommandId, DateTimeOffset At, string Actor, string Rationale, string EvidenceId, string Action,

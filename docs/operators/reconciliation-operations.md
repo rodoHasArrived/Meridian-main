@@ -15,7 +15,8 @@ This lane is the canonical operator procedure page for reconciliation exception 
 ## Broker cash against a statement
 
 Use this comparison to investigate a statement charge, late receipt or missing transaction.
-It has no effect on journal balances, statement-to-book cases or close readiness.
+The comparison has no effect on journal balances, statement-to-book cases or close readiness.
+A case you create from a finding is an ordinary reconciliation case, so it can hold a close.
 
 1. Explicitly link the brokerage account in Portfolio. Run a scoped sync that retrieves
    portfolio and activity together. Request activity covering the statement period, allowing
@@ -33,6 +34,14 @@ It has no effect on journal balances, statement-to-book cases or close readiness
    source row. Check both dates, currency, sign and source references. For example, a USD 2 fee
    debit on the statement and a USD 3.25 broker debit produce a difference of USD −1.25.
    **Claim investigation** records the signed-in operator and time. The difference stays open.
+   **Create case** opens one reconciliation case with the amounts, currency, account, dates and a link
+   to the finding. Each statement row has one open case, and so does each broker entry with no
+   statement row. A later review shows that case even when the other side has arrived or changed, and
+   says that the case keeps the earlier amounts. Close it before you create a case for the new
+   difference. Creating a case creates no journal. A difference between two amounts in one currency
+   can then take a linked draft journal.
+   A finding with one side missing, or in two currencies, records the difference as unavailable.
+   **Prepare a question for the broker or bank** previews the entry as text and CSV to copy or save.
 5. For missing or stale activity, verify the range and refresh the scoped sync separately.
    Compare again. Select **Retained review** to check the previous evidence and claimant.
    Retrying identical inputs reopens the original review. New evidence creates a separate
@@ -71,6 +80,137 @@ optional `reviewId`. POST compares the retained inputs. POST to the same path pl
 Keep the host-local `reconciliation/broker-statement-cash` directory with the retained
 statement and brokerage evidence in protected backups. Restore the complete partition
 if an index or comparison fails integrity verification. Never delete an index to retry.
+
+## Use a statement for the account balance
+
+Accepting a brokerage or custody statement records its closing cash and positions as the account's
+balance, so the account counts in the household total. It changes no tax lot, journal or period.
+
+1. Import the complete statement and check its validation. When you export it, include the cash report,
+   and open positions as a summary without tax lots.
+2. Open **Accounting → Reconciliation → Statement runs and import evidence**, select the run and open
+   **Positions**. Meridian shows the balance date, closing cash, positions, total, the balance now and
+   the change. Nothing is saved yet.
+3. Compare the figures with the statement, then choose **Accept statement holdings**. If the account or
+   the statement changed since the figures were loaded, reload and check them again.
+4. If accepting stops half way, the run says so. Choose **Finish accepting**. Accepting twice never
+   counts a statement twice.
+
+Meridian refuses the statement and says why when:
+
+- closing cash is missing, or more than one cash balance is given,
+- a position has no market value, or no positions are listed, and the statement gives no account value
+  that settles it,
+- one symbol is listed more than once,
+- an amount other than zero is in a currency other than the account's,
+- the amounts are dated on different days or outside the statement period,
+- rows were excluded in review, or the original file no longer reads to the same rows,
+- the parts do not add up to the account value the statement gives,
+- the value of an option or bond contradicts its quantity and price, or nothing shows whether a bond's value
+  already includes accrued interest,
+- it holds a future or a contract for difference, whose stated value is exposure and not wealth,
+- the account is a bank account, which has its own import.
+
+A statement without an account value can be accepted, with a note that the total could not be checked.
+A statement older than the current balance adds history and leaves the total alone. A second statement
+for the same date replaces the first one's positions, and the first is kept.
+A statement balance is marked out of date after 35 days; a synced balance after 2 days.
+Accepting a statement you imported yourself is labeled self-attested and not independently reviewed.
+An accepted statement never counts as Meridian's own books when they are compared with the institution.
+
+After you accept, **Portfolio → Family office → Holdings** lists the statement's positions with their
+account, value and share of net worth. Synced accounts list theirs too. If the positions do not add up to
+the account's securities value, the difference has its own line. Check it against the statement; accrued
+interest and holdings the institution could not price are common causes. An account whose positions cannot
+be tied to its current balance shows one summary line instead.
+
+### Options and bonds
+
+- **Options:** the panel shows the contract size. Value is contracts × size × price, and a position you sold is
+  negative. If the size is not stated, a standard contract is taken as 100 and an adjusted one is marked as unchecked.
+- **Bonds:** quantity is the face amount, and the price is a percentage of it. Accrued interest has its own line and
+  counts in the total, never in the bond's value. If the statement gives none, none is counted.
+- When you export an Interactive Brokers Flex query, include asset class, multiplier, expiry, description, CUSIP, ISIN,
+  accrued interest and principal adjust factor for open positions. Statements imported earlier use whatever
+  their original file contains; you do not need to import them again.
+
+Paper brokerage accounts and simulated strategy runs are listed in account coverage and never counted.
+
+### Check an account against its statement
+
+1. Accept the statement as described above.
+2. Open **Portfolio → Family office → Statement check** and choose the account. The latest accepted
+   statement date is filled in; choose another date if you need one, then **Compare**.
+3. Review cash and each position quantity. A difference in value alone is only a note, because prices are read at
+   different times. The page shows when the broker was read; a trade later that day shows as a difference.
+4. Choose **Record this check**. Each difference becomes an open break. It closes only when a later check
+   of the same date agrees. If a same-day trade explains the difference, choose another date instead of recording.
+
+A match needs a separate record for the same date, normally a completed sync or an [accepted read-only balance](brokerage-account-sync.md#accept-a-read-only-balance). For an account that is only
+imported, the check says there is nothing separate to compare. Account coverage shows the last recorded check and
+its date, and asks for a new check when a balance or statement for that date arrives later.
+
+GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTrades` and account-scoped
+`ManageDirectLending`, or administrative authority. Recording also needs a named session.
+
+### Value a private asset
+
+Use this for something no institution reports on, such as property or a share in a private company.
+
+1. Open **Portfolio**, then **Family Office**, and find **Private assets**.
+2. If the asset is not listed, enter its name, choose its owner and select **Add asset**.
+3. Select the button in the asset's **Valuations** column.
+4. Enter the valuation date, value, currency and method, and attach the document. Select **Record valuation**.
+
+Enter the value of the owner's own share. For a 40% share of a building worth 1,000,000, enter 400,000: Meridian
+does not apply ownership percentages. The document can be a PDF, PNG, JPEG, Word, Excel, text or CSV file up to 10 MB.
+Meridian refuses a value without one.
+
+| In total | Meaning | What to do |
+| --- | --- | --- |
+| Included | Documented and at most 100 days old | Nothing |
+| Included, out of date | More than 100 days since the valuation date; still counted | Record a newer value |
+| No valuation | The value is unknown and adds nothing | Record the first value |
+| Other currency, not counted | The value is not in the household's currency | Nothing; amounts are not converted |
+| Document unavailable, not counted | The kept document is missing or has changed | Restore it from a backup, or correct the valuation and attach it again |
+
+To fix a mistake, open the valuations, select **Correct**, attach the document and say what was wrong. The replaced value
+stays listed. Recording needs permission to manage private capital records and access to the asset's owner; adding an
+asset also needs permission to manage the fund structure.
+
+A private asset that is also a private fund commitment is counted only from this list.
+
+### Measure household returns
+
+1. Open **Portfolio → Family office → Returns**. Leave the dates empty for the longest measurable period, or
+   choose two dates on which every account has a balance.
+2. Choose **Measure returns**. Each line shows its own period, opening and closing value, net money paid in and both returns.
+3. Read **What limits these returns** first. It names the account and dates behind a short period or a withheld return.
+
+| Message | What to do |
+| --- | --- |
+| Cash activity is not confirmed for a period | Sync the account, then measure again. |
+| A transfer has no other side | Sync the other account, or choose dates that leave the transfer out. |
+| Balances come from statements | Nothing yet. Statement deposits are not read for returns, so the total stays withheld while this account is counted. |
+| Balances come from a read-only connection | Nothing yet. The connection reports no deposits, so the total stays withheld while this account is counted. |
+| Fewer than two dates are shared | Wait for more synced days, or accept statements for the missing dates. |
+
+`GET /api/workstation/family-office/returns` takes optional `familyOfficeId`, `from` and `to`. It needs a
+family-office read permission plus `ViewTrades` and account access for every investment account in the household.
+
+### Private asset API
+
+Under `/api/workstation/family-office/{familyOfficeId}/private-assets`: `GET` lists assets and valuations, `POST` adds an
+asset, `POST {privateAssetId}/valuations` records a value with its document, and
+`GET {privateAssetId}/valuations/{valuationId}/document` returns the document after checking it is unchanged.
+Repeating a request with the same `valuationId` records once.
+
+### Statement holdings API
+
+The workstation exposes GET and POST on
+`/api/workstation/reconciliation/statement-runs/{runId}/holdings`. Reading needs reconciliation
+visibility and `ViewTrades` on the account. Accepting also needs a named session and account-scoped
+`ManageDirectLending` or administrative authority.
 
 ## Reconciliation Triage Sequence
 
@@ -286,6 +426,120 @@ OFX/QFX import blocks invalid UTF-8 bytes and unsupported or ambiguous encoding 
 before producing statement rows. If blocked, obtain a UTF-8 export from the institution; Meridian
 does not convert legacy non-ASCII encodings automatically. ASCII-only OFX 1.x exports declaring
 `USASCII` and `1252` remain supported.
+
+### Review a scheduled file or a REST delivery
+
+Open **Accounting → Reconciliation → Import statement → File upload**. In **Statement inbox**,
+choose the account and check the last pickup, its owner and any missing or changed files.
+Select **Review**, enter the reporting period that covers every row and verify the account,
+dates, currency, signs and totals before you commit. Meridian binds the original bytes and
+account to that review. A pickup or REST handoff alone creates no run, portfolio change or
+journal. You need access to the active account and its company. Bank accounts also require
+the bank statement publication service.
+
+After a commit, **Open receipt** shows the run, evidence and any breaks. If the browser lost a response, refresh
+the inbox first. Use **Recover submission** to restore the original period and decisions.
+Verify them again before confirming the retry.
+A second period or excluding part of a retained delivery is refused. Ask for a revision if a
+source row needs correction. Keep earlier runs and their evidence. For publication or
+accounting conflicts follow the [statement recovery guide](statement-reconciliation-report-operations.md).
+
+#### REST statements and positions
+
+In provider integration settings, select a source run and check the destination before
+handing it off. **Delivery results** lists the operator, source run, approval and reviewed
+rows. Ordinary positions are read-only observations. A bond still needs the separate bond
+import. Historical approvals without a named destination cannot prove consumption.
+An unsupported kind or an incomplete cash statement cannot be handed off.
+
+Use **Booked bank statement** for a complete, single-account REST run. Set the HTTPS
+origin in the manifest's `auth.metadata.baseUrl` and configure a [scoped bearer token](provider-credentials.md#signing-in-to-a-custom-rest-source)
+for the same tenant and origin. Activate the connection and mapping through normal approval.
+Choose **Run due sync** to read the current statement under that version. The template is
+eligible once a day and expects the whole statement, with no rows from earlier statements. Its example endpoint
+is `GET /v1/statement` and its array is `transactions`. Each row must supply the account code,
+Meridian account ID, institution, unique transaction ID, type, booked or posted status,
+posting date, statement date, signed amount, currency and description. Use the account's base
+currency and one statement date. No inferred currency, partial pages, pending items or
+quarantined rows qualify. Deposits are positive, withdrawals and fees negative. Transfers
+and interest retain their signed amount.
+
+```json
+{
+  "transactions": [{
+    "account_id": "OPERATING",
+    "meridian_account_id": "764b85f7-df40-42a7-860d-00bd7dbdca8e",
+    "institution": "Example Bank",
+    "transaction_id": "D502",
+    "type": "deposit",
+    "status": "posted",
+    "posting_date": "2026-06-29",
+    "statement_date": "2026-06-30",
+    "signed_amount": "25.00",
+    "currency": "USD",
+    "description": "June deposit"
+  }]
+}
+```
+
+After approval, choose **Open bank statement review** to open the exact account and delivery.
+
+#### Configure file pickup on the host
+
+File pickup starts disabled. Configure a dedicated, read-only drop directory for each feed.
+Use the registered account code as `ExternalAccountId`. Verify the company owns the fund
+and name the responsible operator. For example, the following host configuration checks a
+local directory every 30 minutes and expects one named file per UTC day.
+
+```json
+{
+  "StatementPickup": {
+    "daily-bank": {
+      "Enabled": true,
+      "Owner": "treasury-operations",
+      "TenantId": "example",
+      "CompanyId": "sample-fund",
+      "AccountId": "764b85f7-df40-42a7-860d-00bd7dbdca8e",
+      "ExternalAccountId": "OPERATING",
+      "Institution": "Example Bank",
+      "Kind": "Local",
+      "Location": "/srv/bank/drop",
+      "ExpectedName": "closing-{yyyyMMdd}",
+      "IntervalMinutes": 30
+    }
+  }
+}
+```
+
+For SFTP, use a build with SFTP enabled. Set `Kind` to `Sftp`, `Location` to a URI such as
+`sftp://files.example.com/incoming`, `Username` to the reader, `SecretRef` to an environment
+variable reference such as `env:MERIDIAN_PICKUP_PASSWORD` and `HostKeySha256Fingerprint`
+to the independently verified host key fingerprint. Never put credentials in a URL. Restart
+the host after configuration changes. Check host logs if ownership cannot be established.
+
+Use the bank CSV profile for cash and the canonical CSV profile for custody positions.
+Include the account code and currency on every row. For example, a custody file can contain
+
+```csv
+account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency
+CUSTODY01,TEST,4,15,0,position,2026-06-30,USD
+```
+
+Have the sender write to a temporary file and only publish the completed bytes. Name the
+file `<label>.<lowercase SHA-256 of the file>.csv`. On the sending host, run
+
+```bash
+digest=$(sha256sum closing.part | cut -d' ' -f1)
+mv -- closing.part "closing-$(date -u +%Y%m%d).$digest.csv"
+```
+
+Omit `ExpectedName` to accept any completed label. Identical content appears once per
+account. A different digest for a used label is flagged. Use a new label for a revision,
+updating the expected name if necessary. A checksum verifies completeness, so still secure
+the directory and verify the sender. Meridian never moves or deletes source files.
+Archive them at the source after review to limit subsequent reads. Retained files, status
+and receipts live under the workstation data directory in `statement-inbox`. Apply the
+same restricted access, backup and retention rules as for uploaded statements.
 
 ### Selecting one statement from a camt.053 delivery
 
@@ -888,6 +1142,26 @@ Expected result: `status` is `Current`, `Partial` (with `warnings`) or `Unavaila
 0–3660 days returns `400`; an unknown loan returns `404`. Reading requires `ViewDirectLending` or
 `ManageDirectLending` and changes nothing.
 
+### Loans That Disagree With Their Security
+
+A loan journal is refused with `422` when the loan's currency differs from its linked Security Master
+security. Nothing is posted; correct the loan's security link, or whichever record is wrong, and submit the
+event again.
+
+`GET /api/loans/security-drift` lists every open loan that disagrees with its linked security, to find these
+before a posting fails. It compares currency, maturity, asset class and, for floating loans, the spread in
+basis points. Only a currency difference has `blocksPosting: true`. Coupon and fixed rates are not compared
+because the two records do not state one unit for them.
+
+- `loansCompared` counts loans that were checked; loans that agree are counted but not listed.
+- `PartlyCompared` loans showed no difference, but the security does not state every compared field. `reason` names
+  what is missing. They count under `loansNotCompared`, not as agreeing. A `Differs` loan can carry a `reason` too.
+- `NotCompared` loans have no security link, a missing security, or a record that could not be read. They are
+  not counted as agreeing.
+- One report covers 1,000 open loans; `truncated` says when there are more. It changes neither record.
+
+Reading requires `ViewDirectLending` or `ManageDirectLending`. A host without a Security Master returns `503`.
+
 ### Debt-Service Agenda Across The Loan Book
 
 `Portfolio → Loan book → Debt-service agenda` reads
@@ -1121,10 +1395,24 @@ holds **Resolve**, **Sign off** and **Waive** until it is posted or rejected.
 
 Reload the case and check the journal status and lines. The projected cash residual uses the
 signed statement difference and one identifiable cash leg in the same currency, period and
-date. If the projection is unavailable, verify the effect against the ledger. A projection never
+date. For a cash discrepancy, **Resolve** and **Sign off** require a zero projected residual
+when claiming a ledger adjustment through this journal. If the projection is unavailable,
+check the cash account and rerun the comparison. Equal debit and credit totals can prove an
+amount-only adjustment when each total matches the absolute difference. A projection never
 replaces a fresh comparison. For a ledger or accrual adjustment, the service checks the
 posted linked journal or a retained ledger event in the case's book and period. Pasting a
 journal reference in a note cannot establish a correction.
+
+After the linked journal is posted, an open statement or broker cash case offers **Check the match
+again**. Meridian compares the case's whole statement with the current books and keeps the counts on
+the case as evidence. The counts cover the statement, not only this case's difference, so check the
+difference itself before you resolve. The check never resolves or closes a case. If the books cannot
+be read, nothing is recorded.
+
+**Prepare a question for the broker or bank** on a case with a statement comparison previews what
+differs, with dates, amounts and the references on their statement. Copy it, or save it as text or
+CSV. It leaves out notes, names, reasons and record numbers, and shows at most the last four
+characters of the account. Meridian sends nothing.
 
 When a difference persists into a later run, the new run's case inherits the open
 prior case's owner, team and root cause, and links to it as `reconciliation-break://{priorId}`
@@ -1276,13 +1564,18 @@ withholding the broker reports. Each one effective in the period is checked agai
 
 | Leg | Booked when | Otherwise |
 |---|---|---|
-| Cash | A posted journal names the broker activity id, or has the same symbol, an amount within `CashTolerance` and a date within `CorporateActionDateToleranceDays` (default 5). A dividend and its withholding may be booked as one net journal. | `UnbookedCorporateAction` break |
+| Cash | A posted journal names the broker activity id, or has the same symbol, an amount within `CashTolerance` and a date within `CorporateActionDateToleranceDays` (default 5). A dividend and its withholding may be booked as one net journal, including one that names only the dividend's activity id. | `UnbookedCorporateAction` break |
 | Shares | Ledger and broker share counts agree, or a lot restatement for the symbol is posted within the same days. | `UnbookedCorporateAction` break |
 
-A reversed journal never counts as booked. A journal without a symbol is not matched on amount alone,
+A reversed journal never counts as booked, unless its reversal was itself reversed: the original then
+counts again. A journal without a symbol is not matched on amount alone,
 so a dividend posted that way is reported; record the broker activity id on it as `externalTransactionId`
 or repost it with its symbol. If one source has no corporate-action evidence, or the cash is not USD,
-the check is `NotCompared` and is not queued. Existing accounts gain this evidence at their next
+the check is `NotCompared` and is not queued. The same applies when the broker was read later than the ledger by
+more than `MaximumSourceDrift` (default five minutes): the ledger had no chance to book what the broker shows. When
+the broker sync is the older one, cash legs are still compared, because the later ledger read should already hold the
+journal. Share legs are not, because share counts read that far apart are not compared. Sync the broker and run the
+comparison again. Existing accounts gain this evidence at their next
 successful broker sync.
 
 An unbooked cash leg also adds a `ManualReview` suggestion with the amount, direction and evidence ids.
@@ -1329,3 +1622,17 @@ so a second comparison cannot create another monetary effect for the same fee. A
 response can retry the same request to recover the existing draft. Changed evidence for that same
 fee must be reviewed through the existing governed correction workflow. Independent journal
 approval and posting remain required, followed by another three-way comparison.
+
+## Strategy investigations
+
+The [strategy investigation](strategy-run-evidence.md#investigate-accounting-evidence)
+can inspect one selected statement run for current paper trade cash. Compare the
+original row, journal, native cash line and retained rule. The difference uses
+ledger minus statement, the opposite sign to the match artifact's source minus
+ledger variance. Review the original break and case in reconciliation for any
+later action. A three-way diagnostic
+match or a closed case alone does not establish settlement.
+
+The outstanding commission in a paper run measures an expected charge against its
+effective posting. It is independent of any statement variance. Keep the retained
+statement exception open for investigation until allocation evidence is available.

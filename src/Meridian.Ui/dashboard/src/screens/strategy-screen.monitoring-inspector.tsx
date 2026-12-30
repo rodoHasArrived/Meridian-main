@@ -19,7 +19,7 @@ function ObservationFacts({ row }: { row: StrategyRunObservation }) {
   const covered = valid && row.fillsWithReportedCommission === row.fillCount;
   return (
     <>
-      <p>Captured <time dateTime={row.observedAt}>{row.observedAt}</time> · Session {row.sessionDate}</p>
+      <p>Captured <time dateTime={row.observedAt}>{formatTimestamp(row.observedAt)}</time> · Session {row.sessionDate}</p>
       <p>Activation <code>{row.activationId}</code> · Observation {row.sequence} · {row.kind}</p>
       {row.resumesRun && <p className="text-warning">Restarted. The engine book may omit earlier holdings.</p>}
       {row.kind === "failed" && <p className="text-warning">The activation failed. Its last figures can be incomplete.</p>}
@@ -47,7 +47,7 @@ function Evidence({ title, reading, row }: {
       <h6 className="font-semibold">{title}</h6>
       {row ? <ObservationFacts row={row} /> : <p>No unique observation at this time. Select an individual record to inspect its counts.</p>}
       <div className="space-y-1 border-t border-border pt-2">
-        <p>Run evidence through {reading.asOf} · {pluralizeCount(reading.observationCount, "observation")}</p>
+        <p>Run evidence through {formatTimestamp(reading.asOf)} · {pluralizeCount(reading.observationCount, "observation")}</p>
         <p>Research · {researchRunId ? <><code>{researchRunId}</code> · {version}</> : unavailable}</p>
         <p>Cited draft · {tolerance.draftId ? <><code>{tolerance.draftId}</code> · Revision {tolerance.draftRevision ?? unavailable}</> : unavailable}</p>
         <p>Loss tolerance · {amount(tolerance.lossTolerance)} {tolerance.currency}</p>
@@ -137,7 +137,7 @@ export function MonitoringInspector({ latest }: { latest: StrategyRunMonitoring 
         </optgroup>}
         {latest.observations.length > 0 && <optgroup label="Retained observations">
           {latest.observations.map(row => <option key={row.observationId} value={"row:" + row.observationId}>
-            {row.sessionDate} · {row.kind} · {row.observedAt} · #{row.sequence}
+            {row.sessionDate} · {row.kind} · {formatTimestamp(row.observedAt)} · #{row.sequence}
           </option>)}
         </optgroup>}
       </Select>

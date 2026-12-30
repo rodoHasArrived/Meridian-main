@@ -54,6 +54,8 @@ public sealed class JournalFileImportEndpointsTests : IDisposable
             var client = app.GetTestClient();
             var layout = await SendAsync<LedgerFileLayoutDto>(client.PostAsJsonAsync(UiApiRoutes.LedgerJournalFileImportInspect, new InspectLedgerFileRequestDto(march)));
             layout.Columns.Should().Equal("Journal", "Date", "Account", "Net", "Ccy");
+            layout.Suggestions.Select(suggestion => (suggestion.Field, suggestion.Columns.Single())).Should().Equal(
+                ("journalIdColumn", "Journal"), ("accountingDateColumn", "Date"), ("accountColumn", "Account"), ("amountColumn", "Net"), ("currencyColumn", "Ccy"));
 
             var first = await SaveAsync(client, Profile(new JournalFileAccountMappingDto("1000", "Assets:Cash")), 0);
             (await PreviewAsync(client, first.Profile, march)).UnmappedAccounts.Should().Equal("1200");

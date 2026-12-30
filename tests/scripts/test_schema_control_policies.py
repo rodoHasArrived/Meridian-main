@@ -91,6 +91,27 @@ class SchemaControlPolicyTests(unittest.TestCase):
         )
         self.assertEqual(["instrument_id", "scope_id"], finding["details"]["columns"])
 
+    def test_partial_fk_index_must_cover_every_reference(self) -> None:
+        policies = {"rules": {"foreign-key-must-be-indexed": {"severity": "error"}}}
+        for options, errors in [
+            ({"predicate": "book_id IS NOT NULL"}, 0),
+            ({"is_partial": True, "where": "book_id IS NOT NULL"}, 0),
+            ({"predicate": "book_id IS NOT NULL", "valid": False}, 1),
+            ({"predicate": "book_id IS NOT NULL", "ready": False}, 1),
+            ({"predicate": "book_id IS NOT NULL", "live": False}, 1),
+            ({"predicate": "scope_id IS NOT NULL"}, 1),
+            ({"where": "book_id IS NOT NULL AND active"}, 1),
+            ({"is_partial": True}, 1),
+        ]:
+            with self.subTest(options=options):
+                catalog = {"tables": [{
+                    "schema": "positions", "name": "lot",
+                    "foreign_keys": [{"name": "fk_book", "columns": ["book_id"]}],
+                    "indexes": [{"name": "ix_book", "key_columns": ["book_id", "scope_id"], **options}],
+                }]}
+                result = evaluate_policies(catalog, {}, policies)
+                self.assertEqual(errors, result["counts"]["error"])
+
     def test_foreign_key_policy_honors_constraint_exclusion(self) -> None:
         catalog = {
             "tables": [

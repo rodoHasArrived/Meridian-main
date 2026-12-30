@@ -54,6 +54,18 @@ internal static class DeclarativeConnectorFixtures
         _ => value.ToString()!
     };
 
+    public static string ShippedDefinitionPath(string file)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "config", "connectors", file);
+            if (File.Exists(path))
+                return path;
+        }
+
+        throw new FileNotFoundException($"The definition {file} must ship under config/connectors.");
+    }
+
     public static DeclarativeConnectorInstanceConfig Instance(string id, string? secretReference = null, int priority = 60, bool enabled = true,
         string definitionPath = "acme.json", string environment = "production", string? baseUrlOverride = null)
         => new(id, definitionPath, enabled, priority, secretReference, environment, BaseUrlOverride: baseUrlOverride);

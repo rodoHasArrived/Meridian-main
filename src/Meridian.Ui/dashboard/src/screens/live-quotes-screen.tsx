@@ -163,7 +163,7 @@ export function LiveQuotesScreen({ fundAccountId: fundAccountOverride }: { fundA
             <EmptyState
               icon="search"
               title="Start a quote list"
-              detail="Add symbols to monitor quotes, spreads, provider health and latency here. Detail, order book, replay and ticket workflows open once a symbol is selected."
+              detail="Add symbols to monitor bid and ask prices, spreads and quote age. Select a symbol to inspect its trades, order book or replay."
               action="Add starter symbols"
               onAction={workspaceVm.loadStarterSet}
             />
@@ -505,7 +505,7 @@ const DiagnosticsCard = memo(function DiagnosticsCard({
   return (
     <Card id="latency-diagnostics">
       <CardHeader>
-        <CardTitle className="text-base">Latency and throughput diagnostics</CardTitle>
+        <CardTitle className="text-base">Quote and trade status</CardTitle>
         <CardDescription>{diagnostics.summary}</CardDescription>
       </CardHeader>
       <CardContent>
@@ -637,7 +637,7 @@ const quoteMatrixColumns: DenseDataTableColumn<LiveMarketDataWorkspaceViewModel[
   },
   {
     id: "latency",
-    label: "Latency",
+    label: "Quote age",
     className: "font-mono text-muted-foreground",
     render: (row) => row.quoteAgeLabel
   }

@@ -28,11 +28,41 @@ public sealed partial class PostgresLedgerJournalStore
             TenantReadPredicate.NormalizeParameter(callerTenantId!));
     }
 
+    // A legacy stamp may disagree with the current book or fund. In strict
+    // mode neither a stale stamp nor a known identifier confers authority.
+    // Use an IN subquery so an unqualified outer ledger_book_id cannot
+    // accidentally bind to the inner book. All expressions are store constants.
+    private string RetainedBookOwnership(string bookIdExpression) => $"""
+        {bookIdExpression} in (
+            select owned_book.ledger_book_id
+            from {Qualified("ledger_books")} owned_book
+            join {Qualified("fund_profile_tenancy")} owner_fund
+              on owner_fund.fund_profile_id = lower(trim(owned_book.fund_profile_id))
+            where lower(trim(owned_book.tenant_id)) = lower(trim(@{TenantReadPredicate.ParameterName}))
+              and lower(trim(owner_fund.tenant_id)) = lower(trim(@{TenantReadPredicate.ParameterName})))
+        """;
+
+    private void ApplyBookScopedReadFilter(NpgsqlCommand command, string? alias, string? callerTenantId)
+    {
+        var prefix = alias is null ? string.Empty : alias + ".";
+        ApplyTenantReadFilter(command, prefix + "tenant_id", callerTenantId);
+        if (_tenantScope.IsFailClosed)
+            command.CommandText += " and " + RetainedBookOwnership(prefix + "ledger_book_id");
+    }
+
     // SEC-005 slice 4c-ii: scope a journal-entry read (which has no period join in its main query) by
     // the tenant stamped on the entry's accounting period, via an EXISTS subquery.
     private void ApplyTenantPeriodReadFilter(NpgsqlCommand command, string periodIdColumnExpression, string? callerTenantId)
     {
         RejectUnscopedRead(callerTenantId, "ledger journal entries");
+        if (_tenantScope.IsFailClosed)
+        {
+            command.CommandText += $" and exists (select 1 from {Qualified("accounting_periods")} tenant_period"
+                + $" where tenant_period.period_id = {periodIdColumnExpression}";
+            ApplyBookScopedReadFilter(command, "tenant_period", callerTenantId);
+            command.CommandText += ")";
+            return;
+        }
 
         if (!TenantReadPredicate.ShouldFilter(callerTenantId))
         {

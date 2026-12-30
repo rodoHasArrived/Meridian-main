@@ -202,6 +202,17 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task DailyBars_ScreenCannotResolveTwoAlpacaFeedsByFileOrder()
+    {
+        await WriteAsync("DUAL", Rise, source: "alpaca", feed: "iex");
+        await WriteAsync("DUAL", _ => 25d, source: "alpaca", feed: "sip");
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies, UsdMaster("DUAL"));
+        var result = await ScreenAsync(app.GetTestClient(), TrendScreen() with { Symbols = ["DUAL"], BarSource = "alpaca" });
+        Row(result, "DUAL").Status.Should().Be(StrategyBuilderDiscoveryStatus.NoData);
+        Row(result, "DUAL").Quality.Findings.Single().Should().Contain("feeds");
+    }
+
+    [Fact]
     public async Task Screen_DoesNotChooseBetweenConflictingSources_UntilTheUserDoes()
     {
         await WriteAsync("DUAL", Rise);
@@ -305,7 +316,7 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
         await WriteAsync("XYZ", Rise);
         var master = new FakeSecurityMaster();
         var original = master.Add("XYZ", issuer: "Original Co");
-        var successor = master.Reassign("XYZ", _sessions[50], issuer: "Successor Co");
+        var successor = master.Reassign("XYZ", _sessions[42], issuer: "Successor Co");
         await using var app = await CreateAppAsync(UserPermission.ManageStrategies, master);
         var client = app.GetTestClient();
         var save = await client.PostAsJsonAsync($"{Base}/discovery/saved-screens",
@@ -313,7 +324,8 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
         var screenId = (await save.Content.ReadFromJsonAsync<StrategyBuilderDiscoverySavedScreen>(Json))!.ScreenId;
 
         var before = await RunSavedAsync(client, screenId, _sessions[40]);
-        var after = await RunSavedAsync(client, screenId, _sessions[60]);
+        // Far enough after the change that every bar the screen reads is the successor's.
+        var after = await RunSavedAsync(client, screenId, _sessions[^1]);
 
         before.Result.Shortlist.Should().Equal(original.ToString("N"));
         after.Result.Shortlist.Should().Equal(successor.ToString("N"));
@@ -494,13 +506,15 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
     /// <summary>Stores daily bars the way providers and imports do: market events under the symbol's folder.</summary>
     private async Task WriteAsync(
         string symbol, Func<int, double> close, int first = 0, string source = Source,
-        HistoricalPriceBasis basis = HistoricalPriceBasis.Raw, long sequenceBase = 0, string file = "bars")
+        HistoricalPriceBasis basis = HistoricalPriceBasis.Raw, long sequenceBase = 0, string file = "bars", string? feed = null)
     {
         var lines = new List<string>();
         for (var i = first; i < _sessions.Count; i++)
         {
             var price = Math.Round((decimal)close(i), 4);
             var bar = new HistoricalBar(symbol, _sessions[i], price, price, price, price, 5_000, source, sequenceBase + i + 1, PriceBasis: basis);
+            if (feed is not null)
+                bar = bar with { AggregateWindow = new(bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false) { Feed = feed } };
             lines.Add(JsonSerializer.Serialize(
                 MarketEvent.HistoricalBar(bar.ToTimestampUtc(), symbol, bar, source, bar.SequenceNumber),
                 MarketDataJsonContext.HighPerformanceOptions));

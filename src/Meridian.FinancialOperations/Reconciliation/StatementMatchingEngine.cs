@@ -344,7 +344,7 @@ public sealed record StatementMatchingRequest(
     public DateOnly? StatementPeriodEnd { get; init; }
 
     /// <summary>Rules to apply. Only replay of evidence retained by an earlier revision sets it.</summary>
-    internal StatementMatcherRevision Revision { get; init; }
+    internal StatementMatcherRevision Revision { get; init; } = StatementMatcherRevision.Current;
 }
 
 public sealed record StatementMatchingToleranceProfile(
@@ -482,6 +482,8 @@ public sealed record InternalLedgerTransaction(
 
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<Guid> LedgerEntryIds { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Meridian.Contracts.Reconciliation.StatementLedgerOperand? LedgerOperand { get; init; }
     internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => TransactionId;
 }

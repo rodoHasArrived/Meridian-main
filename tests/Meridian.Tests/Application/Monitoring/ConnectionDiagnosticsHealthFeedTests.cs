@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Application.Composition.Startup;
 using Meridian.Application.Monitoring;
 using Meridian.Application.UI;
 using Meridian.Contracts.Domain.Models;
@@ -64,6 +65,45 @@ public sealed class ConnectionDiagnosticsHealthFeedTests
 
         Status(monitor).IsConnected.Should().BeTrue(
             "reconnecting is transient; the monitor's heartbeat timeout reports one that lasts too long");
+    }
+
+    [Fact]
+    public void TheMetricsScrape_ReadsTheCollectorsClients_UntilItStops()
+    {
+        var client = new DiagnosticsClient(ProviderConnectionLifecycleState.Reconnecting);
+        var configPath = Path.Combine(Path.GetTempPath(), $"feed-{Guid.NewGuid():N}.json");
+        var id = $"feedtest-{Guid.NewGuid():N}";
+
+        using (new Meridian.Application.Composition.Startup.StreamingProviderActivation(
+            configPath, new Dictionary<string, IMarketDataClient> { [id] = client }, [], null, null))
+        {
+            Meridian.Application.Composition.Startup.StreamingProviderActivation.ReadFeeds()
+                .Should().ContainSingle(feed => feed.ProviderId == id)
+                .Which.Diagnostics.LifecycleState.Should().Be(ProviderConnectionLifecycleState.Reconnecting);
+        }
+
+        Meridian.Application.Composition.Startup.StreamingProviderActivation.ReadFeeds()
+            .Should().NotContain(feed => feed.ProviderId == id);
+    }
+
+    [Fact]
+    public void TheMetricsScrape_KeepsOneCounterIdentityUntilTheClientIsReplaced()
+    {
+        var configPath = Path.Combine(Path.GetTempPath(), $"feed-{Guid.NewGuid():N}.json");
+        var id = $"feedtest-{Guid.NewGuid():N}";
+        var client = new DiagnosticsClient(ProviderConnectionLifecycleState.Connected);
+        StreamingProviderActivation Register(IMarketDataClient source) =>
+            new(configPath, new Dictionary<string, IMarketDataClient> { [id] = source }, [], null, null);
+        object ReadIdentity() => StreamingProviderActivation.ReadFeeds().Single(f => f.ProviderId == id).CounterLifetime;
+
+        using var initial = Register(client);
+        var identity = ReadIdentity();
+        client.Raise(ProviderConnectionLifecycleState.Reconnecting);
+        ReadIdentity().Should().BeSameAs(identity);
+        using var refreshed = Register(client);
+        ReadIdentity().Should().BeSameAs(identity);
+        using var replacement = Register(new DiagnosticsClient(ProviderConnectionLifecycleState.Connected));
+        ReadIdentity().Should().NotBeSameAs(identity);
     }
 
     [Fact]

@@ -82,10 +82,14 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
     public bool AccountingChronologyKnown { get; private set; }
     private readonly HashSet<Guid> _accountingFillIds = [];
     public IReadOnlyCollection<Guid> AccountingFillIds => _accountingFillIds;
+    // Open lots alone lose disposed face. Capture both increases and reductions
+    // under the book lock, coalescing fills on a single UTC accrual boundary.
+    private Dictionary<DateOnly, decimal>? _faceChanges;
+    public IReadOnlyDictionary<DateOnly, decimal>? FaceChanges => _faceChanges;
 
     /// <summary>Preserves unknown or mixed attribution until the old exposure is genuinely closed.</summary>
     public void RetainAccountingIdentity(Guid? securityId, string? runId, Guid fillId,
-        DateTimeOffset occurredAt, bool opensNewHistory)
+        DateTimeOffset occurredAt, decimal quantityBefore, bool opensNewHistory)
     {
         securityId = securityId is { } id && id != Guid.Empty ? id : null;
         runId = string.IsNullOrWhiteSpace(runId) ? null : runId.Trim();
@@ -95,6 +99,7 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
             AccountingRunId = runId;
             AccountingChronologyKnown = occurredAt != default;
             _accountingFillIds.Clear();
+            _faceChanges = LotUnit == SecurityLotUnitKind.FaceValue ? [] : null;
         }
         else
         {
@@ -103,6 +108,12 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
             if (!string.Equals(AccountingRunId, runId, StringComparison.Ordinal))
                 AccountingRunId = null;
             AccountingChronologyKnown &= occurredAt != default;
+        }
+        if (_faceChanges is not null)
+        {
+            var day = DateOnly.FromDateTime(occurredAt.UtcDateTime);
+            var change = Math.Abs(Quantity) - (opensNewHistory ? 0m : Math.Abs(quantityBefore));
+            _faceChanges[day] = _faceChanges.GetValueOrDefault(day) + change;
         }
         if (fillId != Guid.Empty)
             _accountingFillIds.Add(fillId);

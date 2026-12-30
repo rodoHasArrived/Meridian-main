@@ -39,6 +39,7 @@ public sealed partial class WorkstationEndpointsTests
                 "template-manual-csv-upload-v1",
                 "template-custodian-positions-v1",
                 "template-brokerage-transactions-v1",
+                "template-booked-bank-statement-v1",
                 "template-fixed-income-security-master-v1",
                 "template-fixed-income-security-master-v2");
             templates.Should().Contain(template =>

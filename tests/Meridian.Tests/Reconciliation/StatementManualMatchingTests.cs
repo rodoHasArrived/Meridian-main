@@ -36,8 +36,8 @@ public sealed class StatementManualMatchingTests
         var import = new CanonicalStatementImport("run", "custodian", TradeDate, Now, "sample.csv", "source", 1, 1)
         { AccountingScope = scope, FundAccountId = "account", ExternalAccountId = "custody" };
         var match = new RetainedStatementMatchEvidence("Candidate", "Needs review", null, "Net amount", [],
-            [new("s", "run:1", null, TradeDate, TradeDate, "0", "120500", "USD", TransactionType: "settlement")],
-            [new("l", "internal:journal:a", null, TradeDate, TradeDate, "0", "120000", "USD", TransactionType: "settlement")], []);
+            [new("s", "run:1", null, TradeDate, TradeDate.AddDays(2), "0", "120500", "USD", TransactionType: "settlement", ExternalTransactionId: " BRK-778 ")],
+            [new("l", "internal:journal:a", null, TradeDate, null, "0", "120000", "USD", TransactionType: "settlement")], []);
         var run = new StatementRunWorkflowResult(import,
             [new("source", "run", "run", "run:1", "TRANSACTION_CANDIDATE", "settlement", 500, 0, true, Now, "Open")], [])
         {
@@ -56,6 +56,8 @@ public sealed class StatementManualMatchingTests
             [row, row with { BreakId = "other", FundAccountId = "another" }, row with { BreakId = "legacy", StatementEvidence = null }], true);
         workspace.Candidates.Select(item => item.Amount).Should().Equal("120500", "120000");
         workspace.Candidates.Should().OnlyContain(item => item.BreakId == "case");
+        workspace.Candidates.Select(item => item.SettlementDate).Should().Equal(TradeDate.AddDays(2), null);
+        workspace.Candidates.Select(item => item.ExternalTransactionId).Should().Equal("BRK-778", null);
         StatementManualMatching.Project(run with { MatchArtifactSha256 = "changed" }, [row], true).Candidates.Should().BeEmpty();
     }
 
@@ -70,6 +72,18 @@ public sealed class StatementManualMatchingTests
         Assert.Throws<InvalidOperationException>(() => StatementManualMatching.Prepare(saved, Select(rows), "another", Now));
         StatementManualMatching.Residual([Row("a", "10000000000000000", true), Row("b", "0.00000000000000000001", true),
             Row("c", "10000000000000000")], row => row.Amount).Should().Be("0.00000000000000000001");
+    }
+
+    [Fact]
+    public void One_security_named_differently_on_each_side_can_still_be_matched()
+    {
+        var statement = Row("statement", "-1000", true) with { Symbol = "037833100", ComparedAs = "AAPL" };
+        var ledger = Row("ledger", "-1000") with { Symbol = "AAPL" };
+
+        StatementManualMatching.Prepare(Workspace(statement, ledger), Select(statement, ledger), "analyst", Now)
+            .Members.Select(item => item.Symbol).Should().Equal("AAPL", "037833100");
+        JsonSerializer.Serialize(ledger).Should().NotContainAny(["ComparedAs", "SettlementDate", "ExternalTransactionId"],
+            "a match retained earlier keeps its bytes");
     }
 
     [Fact]

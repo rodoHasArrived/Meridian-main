@@ -1028,6 +1028,7 @@
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Instruments",
+        "Meridian.Optimization",
         "Meridian.Platform",
         "Meridian.ProcessIsolation",
         "Meridian.Storage",
@@ -1236,6 +1237,7 @@
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Ledger",
+        "Meridian.Risk",
         "Meridian.Storage",
         "Meridian.Storage.Accounting"
       ],
@@ -2669,6 +2671,7 @@
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Instruments",
+        "Meridian.Optimization",
         "Meridian.Platform",
         "Meridian.ProcessIsolation",
         "Meridian.Storage",
@@ -2790,6 +2793,7 @@
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Ledger",
+        "Meridian.Risk",
         "Meridian.Storage",
         "Meridian.Storage.Accounting"
       ]
@@ -5191,6 +5195,11 @@
     },
     {
       "from": "Meridian.Backtesting",
+      "to": "Meridian.Optimization",
+      "reason": "Meridian.Backtesting references Meridian.Optimization directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
       "to": "Meridian.Platform",
       "reason": "Meridian.Backtesting references Meridian.Platform directly via project reference."
     },
@@ -5348,6 +5357,11 @@
       "from": "Meridian.Execution",
       "to": "Meridian.Ledger",
       "reason": "Meridian.Execution references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Execution",
+      "to": "Meridian.Risk",
+      "reason": "Meridian.Execution references Meridian.Risk directly via project reference."
     },
     {
       "from": "Meridian.Execution",

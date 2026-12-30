@@ -2,7 +2,11 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-08-05
+**Reviewed:** 2026-12-28
+
+> **Paused 2026-12-28.** `DEC-UI-LANE-004` pauses `W8-WPF-PARITY-001`. Do not deliver items from this
+> plan until the row resumes. Keep recording browser changes that the desktop does not have, so the
+> gap is known when work restarts.
 
 ## Browser UX program delta — 2026-11-11
 
@@ -128,8 +132,8 @@ view-model tests (`SecurityMasterReviewQueueViewModelTests`, `SecurityPassportEd
 harness that compiles the view-model sources directly. The full WPF build (XAML included) and the WPF test project run
 on Windows CI only.
 
-This plan operationalizes the v0.25 design-charter decision to reactivate the WPF desktop
-workstation as an active, co-equal operator UI lane and bring it up to parity with the browser
+Before the pause, this plan operationalized the v0.25 design-charter decision to reactivate the WPF desktop
+workstation as an active operator UI lane and bring it up to parity with the browser
 workstation. It is the working companion to roadmap item `W8-WPF-PARITY-001`.
 
 - Charter decision: [current design charter](../../product/meridian-design-document.md) (decision originated in the Version 0.25 reactivation statement; consult the charter's active-surfaces policy and version history for the current wording).
@@ -212,6 +216,9 @@ and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation on
 | --- | --- | --- |
 | `GET /api/workstation/strategy/builder/definitions/{definitionId}/research` (`StrategyBuilderResearchFile`: thesis, evidence list and the readiness review computed by `StrategyBuilderEvidenceService.Review`) | `strategy-builder-evidence.tsx` (`StrategyBuilderEvidencePanel`) below the studies | Not ported. Show the server's requirement lines, statuses and details as given; do not recompute them or derive a score. |
 | `PUT …/research/thesis`, `POST …/research/evidence`, `POST …/research/evidence/{evidenceId}/reproduce` | Thesis form, record buttons and "Run again" in the same panel | Not ported. Send `expectedRevision` and never a definition; surface the 409 message and reload. |
+| `GET`/`POST …/research/evidence/{evidenceId}/strategy-run` (`StrategyBuilderPublication`) | "Strategy history" on a recorded backtest (`strategy-builder-history.tsx`) | Not ported. The run it adds appears in the desktop run browser like any other. Show the server's facts, refusal and promotion note as given. |
+| `POST …/builder/provider-sensitivity/days` (`StrategyBuilderDecisiveDaysResponse`): which disputed days changed the result (2026-12-25) | "Which days mattered?" in the source comparison (`strategy-builder-decisive-days.tsx`) | Not ported; the desktop has no source comparison. Show a null effect as unknown, and never call a source right. |
+| `GET`/`POST …/builder/study-runs` with `/{runId}`, `/{runId}/result` and `/{runId}/cancel` (`StrategyBuilderStudyRunList`): walk-forward studies that keep running when the page is left (2026-12-25) | "Background walk-forward studies" above the study tabs (`strategy-builder-study-runs.tsx`) | Not ported; the desktop has no Strategy Builder page. Show null progress as unknown and an interrupted study without a finish time. |
 
 ## Market-data lifecycle delta — 2026-12-14
 
@@ -260,7 +267,7 @@ are under `src/Meridian.Wpf/`. Assessment date: 2026-07-06; bond, cash-flow and 
 | Web screen (logical) | Closest WPF equivalent | Parity |
 | --- | --- | --- |
 | accounting-screen | `Views/AccountingWorkspaceShellPage.xaml` + `Views/AccountingClosePage.xaml` + `Views/FundLedgerPage.xaml` | Full |
-| data-screen | `Features/Data/Shell/DataWorkspaceShellPage.xaml` + `Views/DataBrowserPage.xaml` + `Views/SecurityMasterPage.xaml` | Full |
+| data-screen | `Features/Data/Shell/DataWorkspaceShellPage.xaml` + `Views/DataBrowserPage.xaml` + `Views/SecurityMasterPage.xaml` | **Partial** (corrected from Full 2026-12-24) — `DataBrowserPage` showed 240 generated rows. It now lists the host's stored files through `POST /api/workstation/data/query`, the browser's own route. Writing queries, saved queries, recipes and retained-result export remain browser-only |
 | data-operations-assurance-workstreams | shared contracts/endpoints only | **Gap** — browser Ingestion Operations Center and Storage & Data Assurance shipped first |
 | trading-screen | `Features/Trading/Shell/TradingWorkspaceShellPage.xaml` + `Views/PositionBlotterPage.xaml` + `Views/OrderBookPage.xaml` | Full |
 | trading-screen order authority (governed order command boundary, `W13-OMS-001`): working-order Origin column, order-ticket authority refusals (`OrderResult.authorityDecision`), and the live manual-entry verdict (`TradingWorkspaceResponse.manualOrderEntry`) | `Views/OrderBookPage.xaml` (no WPF order ticket exists) | **Gap** (2026-11-17) — the shared seams are in place: `WorkstationTradingOrderRow.Origin`, `WorkstationTradingPayload.ManualOrderEntry` and `OrderResult.AuthorityDecision`. Remaining: an Origin column on the desktop order book. A future WPF ticket must post to the shared `orders/submit` route, render `authorityDecision`, and disable itself from `manualOrderEntry`; it must not decide live availability locally |

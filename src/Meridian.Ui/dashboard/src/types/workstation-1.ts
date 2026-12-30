@@ -911,6 +911,8 @@ export interface PromotionEvaluationResult {
   citableEvidenceReferences?: string[] | null;
   /** Reasons the approval cannot go ahead whatever the reviewer enters. */
   approvalBlockers?: Array<{ code: string; message: string }> | null;
+  /** Whether the run reproduces in another engine; evidence only, never a gate. */
+  crossEngineReproduction?: import("./promotion-cross-engine.types").PromotionCrossEngineReproduction | null;
 }
 
 /** `id` changes with the text, so an acknowledgement names what was read. */
@@ -1396,6 +1398,8 @@ export type OperatorWorkItemKind =
   | "RunEvidenceGap"
   | "DiscoveryMembershipChange"
   | "StrategyRunReview"
+  | "RiskEscalationApproval"
+  | "PaymentApproval"
   | "BackupRecovery";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";
@@ -1825,6 +1829,8 @@ export interface OperationsApproverSeparation {
 }
 
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {
+  purpose?: "Close" | "SecurityMasterRevision";
+  subjectRevisionId?: string | null;
   closeSubject?: {
     scope: { fundProfileId: string; ledgerBookId: string; fundAccountId: string; entityId: string; periodId: string };
     accountName: string;

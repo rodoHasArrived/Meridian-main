@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
+import { renderWithRouter } from "@/test/render";
 import type { SecurityMasterExceptionCaseQueueItem } from "@/lib/api/security-master-review-queues.api";
 import { SecurityMasterExceptionQueuePanel } from "./security-master-exception-queue";
 
@@ -37,7 +38,7 @@ describe("SecurityMasterExceptionQueuePanel", () => {
   it("links a missing-coupon finding (MA002) to the passport editor on the coupon field", async () => {
     const missingCoupon = item("c3333333-3333-3333-3333-333333333333", "Missing coupon", false, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     missingCoupon.row.ruleCode = "MA002";
-    render(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([missingCoupon, breached])} loadSignedInUser={noSignedInUser} />);
+    renderWithRouter(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([missingCoupon, breached])} loadSignedInUser={noSignedInUser} />);
 
     const link = await screen.findByRole("link", { name: "Fix MA002 in the passport editor" });
     expect(link.getAttribute("href")).toBe(
@@ -149,6 +150,26 @@ describe("SecurityMasterExceptionQueuePanel", () => {
     expect(scan).toHaveBeenCalledTimes(1);
   });
 
+  it("shows Info findings after a scan, since they open no case", async () => {
+    const finding = {
+      ruleId: "IC001", ruleName: "Day Count Unlike Issuer's Others", category: "ValueConsistency", securityId: "sec-1", fieldPath: "assetSpecificTerms.dayCount",
+      message: "6 of this issuer's 6 other active USD Bond securities use day count 30/360; this one uses ACT/360.", severity: "Info", detectedAt: "2026-12-24T00:00:00Z"
+    };
+    const scan = vi.fn().mockResolvedValue({
+      runAt: "2026-12-24T00:00:00Z", securitiesScanned: 7, violationCount: 2,
+      violations: [finding, { ...finding, ruleId: "MA001", severity: "Error", message: "Bond securities require a maturity date." }]
+    });
+    renderWithRouter(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([])} scan={scan} loadSignedInUser={noSignedInUser} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Run quality scan" }));
+
+    const suggestions = await screen.findByRole("region", { name: "Worth a look" });
+    expect(suggestions).toHaveTextContent("use day count 30/360; this one uses ACT/360");
+    expect(suggestions).not.toHaveTextContent("maturity date");
+    expect(screen.getByRole("link", { name: /Check Day Count Unlike/ }))
+      .toHaveAttribute("href", "/portfolio/asset-detail?securityId=sec-1&tab=passport&field=assetSpecificTerms.dayCount");
+  });
+
   it("says when the operator may not run the scan", async () => {
     const scan = vi.fn().mockRejectedValue(new ApiError({ path: "/x", status: 403 }));
     render(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([])} scan={scan} loadSignedInUser={noSignedInUser} />);
@@ -157,4 +178,28 @@ describe("SecurityMasterExceptionQueuePanel", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("You don't have permission to run the Security Master quality scan.");
   });
+});
+
+it("reports delivery age and closes only the selected restatement prompt with a reason", async () => {
+  const user = userEvent.setup();
+  const review = vi.fn().mockResolvedValue(undefined);
+  const delivery = vi.fn().mockResolvedValue({ unprocessed: 8, pendingPublication: 2, undecided: 5, oldestUndecidedAgeSeconds: 90000 });
+  const prompt = item("change-1", "Review version 2", false, "security-1");
+  prompt.row.category = "TermRestatement";
+  prompt.row.ruleCode = "SM_RESTATEMENT_REQUIRED";
+  const load = vi.fn().mockResolvedValueOnce([breached, prompt]).mockResolvedValue([breached]);
+  render(<SecurityMasterExceptionQueuePanel load={load} review={review} delivery={delivery} defaultAssignee="reviewer" />);
+  await user.click(await screen.findByRole("radio", { name: "Select Conflicting coupon" }));
+  expect(screen.queryByText("Record review and close")).toBeNull();
+  expect(delivery).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Check change delivery" }));
+  expect(await screen.findByText(/8 undelivered/)).toHaveTextContent("5 awaiting a decision");
+  expect(screen.getByText(/oldest/)).toHaveClass("text-danger");
+  await user.click(screen.getByRole("radio", { name: "Select Review version 2" }));
+  expect(screen.getByRole("button", { name: "Record review and close" })).toBeDisabled();
+  await user.type(screen.getByLabelText("Review outcome for Review version 2"), "  Reviewed case 42  ");
+  await user.click(screen.getByRole("button", { name: "Record review and close" }));
+  await waitFor(() => expect(review).toHaveBeenCalledWith("change-1", "Reviewed case 42"));
+  expect(await screen.findByText(/Review recorded/)).toBeInTheDocument();
+  expect(screen.queryByText("Record review and close")).toBeNull();
 });

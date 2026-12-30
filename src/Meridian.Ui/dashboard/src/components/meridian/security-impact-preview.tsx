@@ -1,71 +1,111 @@
 import { useEffect, useRef, useState } from "react";
 import { SecurityResearchLineage } from "@/components/meridian/security-research-lineage";
 import { SecurityCashFlowDiff } from "@/components/meridian/security-cash-flow-diff";
+import { TechnicalDetails } from "@/components/ui/technical-details";
 import { getImpactReportReferences, type SecurityImpactReportReferences, getSecurityImpactPreview, type SecurityImpactPreviewReceipt, type SecurityImpactProjection } from "@/lib/api/security-impact-preview.api";
 import { TimeText } from "@/components/ui/time-text";
-import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
-import { AsOfText } from "@/components/ui/as-of-text";
+import { formatCount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { isOpaqueIdentifier } from "@/lib/identifiers";
+import { impactValueText, matchesImpactInstant } from "@/lib/security-impact-evidence";
+import { SecurityImpactReview } from "./security-impact-review";
 
-export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion }: {
+interface PreviewProps {
   receiptId: string;
   onInspected?: (receipt: SecurityImpactPreviewReceipt) => void;
   expectedSecurityId?: string;
   expectedRevisionId?: string;
   expectedCanonicalVersion?: number;
-}) {
+  expectedFundProfileId?: string | null;
+  /** Digest retained with an approval or a frozen batch on the server. */
+  boundReceiptId?: string | null;
+  expectedAsOf?: string;
+  onReadingChange?: (busy: boolean) => void;
+}
+
+export function SecurityImpactPreview(props: PreviewProps) {
+  // Drop the previous evidence and its filters before rendering under a different review scope.
+  const key = [props.receiptId, props.expectedSecurityId, props.expectedRevisionId, props.expectedCanonicalVersion, props.expectedFundProfileId,
+    props.expectedAsOf, props.boundReceiptId, Boolean(props.onInspected)];
+  return <RetainedImpact key={JSON.stringify(key)} {...props} />;
+}
+
+function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRevisionId,
+  expectedCanonicalVersion, expectedFundProfileId, expectedAsOf, boundReceiptId, onReadingChange }: PreviewProps) {
+  const review = Boolean(onInspected && (expectedSecurityId || expectedRevisionId || expectedFundProfileId !== undefined));
+  const hasFund = Boolean(expectedFundProfileId?.trim());
+  // Only the original server binding can authorize a legacy receipt without a retained fund.
+  const bound = Boolean(hasFund && expectedSecurityId && expectedRevisionId && boundReceiptId === receiptId);
   const inspected = useRef(onInspected);
   inspected.current = onInspected;
   const [receipt, setReceipt] = useState<SecurityImpactPreviewReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    setReceipt(null); setError(null);
+    onReadingChange?.(true);
     getSecurityImpactPreview(receiptId, controller.signal).then(value => {
       if (controller.signal.aborted) return;
-      if ((expectedSecurityId && value.securityId.toLowerCase() !== expectedSecurityId.toLowerCase()) ||
+      if (value.contentSha256 !== receiptId ||
+        (expectedSecurityId && value.securityId.toLowerCase() !== expectedSecurityId.toLowerCase()) ||
         (expectedRevisionId && value.revisionId.toLowerCase() !== expectedRevisionId.toLowerCase()) ||
+        (expectedFundProfileId !== undefined && value.fundProfileId != null && value.fundProfileId !== expectedFundProfileId) ||
+        (expectedAsOf !== undefined && !matchesImpactInstant(value.asOf, expectedAsOf)) ||
         (expectedCanonicalVersion !== undefined && value.canonicalVersion !== expectedCanonicalVersion)) {
         setError("The retained impact evidence does not match this correction.");
         return;
       }
       setReceipt(value);
-      inspected.current?.(value);
-    }).catch(() => { if (!controller.signal.aborted) setError("Impact evidence could not be loaded. Approval requires current evidence."); });
-    return () => controller.abort();
-  }, [receiptId, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion]);
+    }).catch(() => { if (!controller.signal.aborted) setError("Impact evidence could not be loaded. Approval requires current evidence."); })
+      .finally(() => { if (!controller.signal.aborted) onReadingChange?.(false); });
+    return () => { controller.abort(); onReadingChange?.(false); };
+  }, [receiptId, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion, expectedFundProfileId, expectedAsOf, onReadingChange]);
+  useEffect(() => {
+    if (!receipt || receipt.books.completeness === "Unavailable") return;
+    if (review && (!hasFund || (receipt.fundProfileId == null && !bound))) return;
+    inspected.current?.(receipt);
+  }, [receipt, review, hasFund, bound]);
   if (error) return <p role="alert">{error}</p>;
   if (!receipt || receipt.contentSha256 !== receiptId) return <p role="status">Loading retained impact evidence…</p>;
-  return <section aria-label="Retained edit impact" className="space-y-3 rounded border p-3 text-sm">
-    <p>Canonical version {receipt.canonicalVersion} · Economic date <AsOfText value={receipt.asOf} /> · Captured <TimeText value={receipt.capturedAt} precision="second" /></p>
-    <p>Retained fund profile: {receipt.fundProfileId ?? "Unavailable in this legacy receipt"}.</p>
+  const issues = [...receipt.books.issues, ...receipt.reports.issues, ...receipt.issues];
+  return <section aria-label="Retained edit impact" className="min-w-0 space-y-4 rounded border border-border p-3 text-sm">
+    <div className="space-y-1">
+      <h3 className="font-semibold">Retained correction impact</h3>
+      <p>
+        Canonical version {formatCount(receipt.canonicalVersion)} · Projection as of{" "}
+        <TimeText value={receipt.asOf} precision="second" fallback={VALUE_STATE_LABELS.unavailable} title={receipt.asOf} /> · Captured{" "}
+        <TimeText value={receipt.capturedAt} precision="second" fallback={VALUE_STATE_LABELS.unavailable} title={receipt.capturedAt} />
+      </p>
+      {receipt.proposedTerms?.effectiveFrom && <p>Proposed terms effective from {receipt.proposedTerms.effectiveFrom}</p>}
+      <p>Retained fund profile: {isOpaqueIdentifier(receipt.fundProfileId) ? "See evidence identity" : receipt.fundProfileId ?? "Unavailable in this legacy receipt"}.</p>
+    </div>
+    {review && !hasFund && <p role="status">This receipt is read-only. A named fund is required to complete the review.</p>}
+    {review && hasFund && receipt.fundProfileId == null && (
+      <p role="status">{bound
+        ? "This older receipt is linked to the retained revision. The server checks the revision’s fund before applying a decision."
+        : "This older receipt is read-only. Refresh the impact evidence to verify the fund before approving."}</p>
+    )}
+    {receipt.books.completeness === "Unavailable" && <p role="alert" className="text-danger">
+      Approval requires ledger book coverage. Restore the lookup and refresh the impact preview before review.
+    </p>}
     <p className="font-medium">Accounting owns restatement decisions. This preview changes no reports or postings.</p>
-    <p>Books: {receipt.books.completeness}. {receipt.books.basis}</p>
-    <p>{receipt.books.bookIds.length} candidate books.</p>
-    <div><p>Potentially affected retained periods</p><DenseDataTable
-      ariaLabel="Potentially affected retained periods"
-      emptyText="No affected retained periods"
-      maxVisibleRows={null}
-      rows={receipt.periods}
-      getRowId={period => `${period.bookId}:${period.periodId}`}
-      columns={[
-        { id: "book", label: "Book", render: period => period.bookId },
-        { id: "period", label: "Period", render: period => <>{period.startDate}–{period.endDate}</> },
-        { id: "status", label: "Status", render: period => period.status },
-        { id: "version", label: "Version", render: period => period.version }
-      ]}
-    /></div>
+    <SecurityImpactReview receipt={receipt} />
     <ImpactEvidence key={receipt.contentSha256} receipt={receipt} />
-    <details><summary>Inspect previous and proposed contractual terms</summary>
-      {receipt.previousTerms && receipt.proposedTerms ? <div className="grid grid-cols-2 gap-3">
-        <pre aria-label="Previous terms" className="max-h-64 overflow-auto">{JSON.stringify(receipt.previousTerms.assetSpecificTerms, null, 2)}</pre>
-        <pre aria-label="Proposed terms" className="max-h-64 overflow-auto">{JSON.stringify(receipt.proposedTerms.assetSpecificTerms, null, 2)}</pre>
-      </div> : <p>Full contractual term evidence is unavailable.</p>}
-    </details>
-    <SecurityResearchLineage key={receipt.contentSha256} receipt={receipt} />
+    {issues.length > 0 && <ul aria-label="Coverage and calculation limitations" className="list-inside list-disc space-y-1">
+      {issues.map((issue, index) => <li key={`${issue.code}:${index}`} className="break-words">{issue.reason}</li>)}
+    </ul>}
+    <SecurityResearchLineage key={`lineage:${receipt.contentSha256}`} receipt={receipt} />
+    <p className="border-t border-border pt-3">Projected cash flows use retained terms and inputs. Actual receipts, settlement and ledger postings remain unverified.</p>
     <SecurityCashFlowDiff receiptId={receipt.contentSha256} />
-    <div className="grid grid-cols-2 gap-3"><Projection label="Before" value={receipt.before} /><Projection label="Proposed" value={receipt.after} /></div>
+    <div className="grid gap-3 sm:grid-cols-2"><Projection label="Before" value={receipt.before} /><Projection label="Proposed" value={receipt.after} /></div>
     <p>If publication reports stale evidence after approval, create a fresh governed draft and approval workflow. The existing approval and receipt remain retained.</p>
-    <details><summary>Retained evidence identity</summary><p className="break-all">Receipt {receipt.contentSha256}</p><p className="break-all">Dependencies {receipt.dependencyFingerprint}</p></details>
+    <TechnicalDetails label="Retained evidence identity" contentClassName="space-y-1 break-all font-mono text-xs">
+      <p>Security {receipt.securityId} · revision {receipt.revisionId}</p>
+      {receipt.fundProfileId && <p>Fund profile {receipt.fundProfileId}</p>}
+      <p>Receipt {receipt.contentSha256}</p>
+      <p>Dependencies {receipt.dependencyFingerprint}</p>
+      {receipt.before?.contentSha256 && <p>Before calculation {receipt.before.contentSha256}</p>}
+      {receipt.after?.contentSha256 && <p>Proposed calculation {receipt.after.contentSha256}</p>}
+      {issues.map((issue, index) => <p key={index}>{issue.code} · {issue.reason}</p>)}
+    </TechnicalDetails>
   </section>;
 }
 
@@ -78,8 +118,16 @@ function projectionGap(value: SecurityImpactProjection | null) {
 
 function Projection({ label, value }: { label: string; value: SecurityImpactProjection | null }) {
   const reason = projectionGap(value);
-  return <section aria-label={`${label} cash flows`}><h4>{label} cash flows</h4>
-    {!value || reason ? <p>{reason ?? "Unavailable; no zero delta is implied."}</p> : <><p>{value.projection.schedule.length} scheduled entries · {value.modelVersion}</p><details><summary>Inspect scheduled values</summary><pre className="max-h-64 overflow-auto">{JSON.stringify(value.projection.schedule, null, 2)}</pre></details></>}
+  return <section className="min-w-0 space-y-1" aria-label={`${label} cash flows`}><h4 className="font-semibold">{label} cash flows</h4>
+    {!value || reason ? <p>{reason ?? "No projection available. The change is unknown."}</p> : <>
+      <p>{pluralizeCount(value.projection.schedule.length, "scheduled entry", { plural: "scheduled entries", localizeCount: true })}
+        {value.projection.isNormalizedPer100 && " per 100 units"} · {value.modelVersion} · Currency · {value.security?.currency ?? VALUE_STATE_LABELS.unavailable}</p>
+      <TechnicalDetails label={`Inspect ${label.toLowerCase()} scheduled values`}>
+        <pre tabIndex={0} aria-label={`${label} projected schedule`} className="max-h-64 overflow-auto">
+          {impactValueText(value.projection.schedule) ?? "Exact scheduled values are unavailable in this browser."}
+        </pre>
+      </TechnicalDetails>
+    </>}
   </section>;
 }
 
@@ -122,7 +170,7 @@ function ImpactEvidence({ receipt }: { receipt: SecurityImpactPreviewReceipt }) 
         {!receipt.fundProfileId && <li>Current report lines require a retained fund profile.</li>}
         {failed && <li>Current report lines could not be verified. Reporting access is required.</li>}
         {current?.unknownImpact.map(gap => <li key={gap}>{gap}</li>)}
-        {uncertain && <li>Released report coverage is incomplete, so a zero-impact conclusion is unavailable.</li>}
+        {uncertain && <li>Released report coverage is incomplete. Check the current report lines.</li>}
         {books.completeness !== "Complete" && <li>Additional books and accounting periods may be affected.</li>}
         {!issues.some(issue => issue.code === "LotImpactUnverified") && <li>Exact live lot and cross-fund exposure is unverified.</li>}
         {(projectionGap(receipt.before) || projectionGap(receipt.after)) &&

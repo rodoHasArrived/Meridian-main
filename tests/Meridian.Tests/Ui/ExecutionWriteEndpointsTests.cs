@@ -50,6 +50,20 @@ public sealed partial class ExecutionWriteEndpointsTests
     private const string ApprovedLiveRunId = "run-live-approved";
 
     [Fact]
+    public void PaperReceipt_ExposesInterruptionWithoutRequiringTheClientToDecodeAnEnumOrdinal()
+    {
+        var options = UiEndpoints.CreateEndpointJsonOptions();
+        var state = CreateOrderState("simulated", "ABC", 5m);
+        var receipt = new OrderResult { Success = true, OrderId = state.OrderId, OrderState = state };
+        JsonSerializer.SerializeToElement(receipt, options).TryGetProperty("paperOrderInterrupted", out _).Should().BeFalse();
+        var previous = receipt with { OrderState = state with { Status = Meridian.Execution.Sdk.OrderStatus.Interrupted, FilledQuantity = 2m } };
+        var response = JsonSerializer.SerializeToElement(previous, options);
+        response.GetProperty("success").GetBoolean().Should().BeTrue();
+        response.GetProperty("paperOrderInterrupted").GetBoolean().Should().BeTrue();
+        response.GetProperty("orderState").GetProperty("filledQuantity").GetDecimal().Should().Be(2m);
+    }
+
+    [Fact]
     public async Task GetBlotterPositions_WhenServicesNotRegistered_Returns503()
     {
         await using var app = await CreateAppAsync(_ => { });
@@ -1846,7 +1860,8 @@ public sealed partial class ExecutionWriteEndpointsTests
                         ["runId"] = ApprovedLiveRunId
                     })], Clock.Now,
                 new("alpaca", accountId, Clock.Now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                    1000m, 750m, 800m, TradingBlocked: false),
+                    1000m, 750m, 800m, TradingBlocked: false,
+                SourceAttributes: new Dictionary<string, string> { [BrokerageReadinessContract.AccountBlockReportedAttribute] = "true" }),
                 IsComplete: true);
         }
 
@@ -2343,8 +2358,13 @@ file sealed class RecordingOrderManager(params OrderState[] openOrders) : IOrder
     public IReadOnlyList<OrderState> GetCompletedOrders(int take = 20) => Array.Empty<OrderState>();
 }
 
-sealed class RecordingBrokerageGateway(params BrokerPosition[] positions) : IBrokerageGateway, IBrokeragePortfolioSync
+sealed class RecordingBrokerageGateway(params BrokerPosition[] positions) : IBrokerageGateway, IBrokerageReadinessSource, IBrokerageConnectionState
 {
+    public bool IsExecutionStreamHealthy => IsConnected;
+    public long ConnectionGeneration { get; private set; }
+    public string? VerifiedDispatchAccountId => PortfolioSnapshot?.Account.AccountId;
+    public string? ScopeIdentity => VerifiedDispatchAccountId is null ? null : "paper:" + VerifiedDispatchAccountId;
+
     private readonly IReadOnlyList<BrokerPosition> _positions = positions;
 
     public List<ExecutionOrderRequest> SubmittedRequests { get; } = new();
@@ -2354,6 +2374,8 @@ sealed class RecordingBrokerageGateway(params BrokerPosition[] positions) : IBro
     public int UnscopedPositionReads { get; private set; }
     public BrokeragePortfolioSnapshotDto? PortfolioSnapshot { get; set; }
     string IBrokeragePortfolioSync.ProviderId => GatewayId;
+    public BrokerageReadinessContract? ReadinessContract => GatewayId == "alpaca"
+        ? Meridian.Infrastructure.Adapters.Alpaca.AlpacaBrokerageGateway.PortfolioEvidence : null;
 
     public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string accountId, CancellationToken ct = default) =>
         Task.FromResult(PortfolioSnapshot is { } snapshot && snapshot.Account.AccountId == accountId
@@ -2363,6 +2385,7 @@ sealed class RecordingBrokerageGateway(params BrokerPosition[] positions) : IBro
 
     public Task ConnectAsync(CancellationToken ct = default)
     {
+        ConnectionGeneration++;
         IsConnected = true;
         return Task.CompletedTask;
     }

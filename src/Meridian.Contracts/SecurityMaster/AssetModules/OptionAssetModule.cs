@@ -40,7 +40,7 @@ internal static class OptionAssetModule
                 // — the vocabulary constrains new writes, it does not make old rows unwritable.
                 ReqOneOf("putCall", "Put", "Call").WithVerbatimUndeclaredValue(),
                 Req("strike", SecurityAssetTermFieldType.Decimal),
-                Req("expiry", SecurityAssetTermFieldType.Date),
+                Req("expiry", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.Expiry),
                 Req("multiplier", SecurityAssetTermFieldType.Decimal),
                 Opt("optChainId", SecurityAssetTermFieldType.String),
                 // ExerciseStyle has no "other" case: an unrecognized style decodes to None, so the
@@ -48,7 +48,7 @@ internal static class OptionAssetModule
                 OptOneOf("exerciseStyle", "American", "European", "Bermudan"),
                 Opt("settlementType", SecurityAssetTermFieldType.String).WithConvention(SecurityTermConventionKind.SettlementMethod),
                 Req("isAdjusted", SecurityAssetTermFieldType.Boolean).ReadsAbsentAs("false"),
-                Opt("lastTradingDt", SecurityAssetTermFieldType.Date)
+                Opt("lastTradingDt", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.LastTrade)
             ],
             SchemaOrder: 1,
             ElementShapes: [])

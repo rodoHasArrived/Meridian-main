@@ -10,7 +10,7 @@ namespace Meridian.FinancialOperations.AccountingClassification;
 public enum ClassificationStatus
 {
     Unmatched, Ambiguous, MissingEvidence, Unsupported, Classified, Rejected,
-    ExclusionPending, Excluded, CorrectionRequired, Reserved, AwaitingApproval, Posted
+    ExclusionPending, Excluded, CorrectionRequired, Reserved, AwaitingApproval, Posted, PossibleDuplicate
 }
 
 /// <summary>One reproducible decision. Source values remain as received, including the sign of cash.</summary>
@@ -78,6 +78,12 @@ public sealed class TransactionClassifier
 
     public ClassificationDecision Evaluate(AcceptedFinancialTransaction source, bool revalidate = false)
     {
+        // An exact re-delivery preserves the original approval links. A different receipt,
+        // changed selection or unverified predecessor still requires a fresh review.
+        if (revalidate && _claims.TryGetValue(source.EconomicId, out var reserved) &&
+            source.IdenticalPredecessors?.Contains(reserved.Source.BatchId) == true &&
+            reserved.Source.RunId == source.RunId && reserved.PeriodId == _periodId && SameRevision(reserved.Source, source))
+            source = source with { BatchId = reserved.Source.BatchId };
         if (!revalidate && _claims.TryGetValue(source.EconomicId, out var claim))
         {
             if (!SameRevision(claim.Source, source) || claim.PeriodId != _periodId)
@@ -188,6 +194,9 @@ public sealed class TransactionClassifier
             "INTEREST" => StatementTreatment.CashInterest,
             _ => (StatementTreatment?)null
         };
+        if (source.BatchId != Guid.Empty && treatment == StatementTreatment.DividendDeclaration && !row.IsDividendDeclaration)
+            return new(source, ClassificationStatus.MissingEvidence,
+                "Use an explicit dividend-declaration source row so cash controls exclude the receivable.");
         if (!Enum.IsDefined(treatment) || (explicitTreatment.HasValue && explicitTreatment != treatment) ||
             (treatment != StatementTreatment.InternalTransfer && (row.CashAmount > 0) != (treatment is
                 StatementTreatment.CashInterest or StatementTreatment.DividendReceipt or StatementTreatment.DividendDeclaration)) ||

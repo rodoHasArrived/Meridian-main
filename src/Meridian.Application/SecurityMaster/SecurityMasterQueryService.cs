@@ -10,22 +10,43 @@ namespace Meridian.Application.SecurityMaster;
 public sealed partial class SecurityMasterQueryService :
     ISecurityMasterQueryService,
     ISecurityMasterReportingQueryService,
+    ISecurityResolver,
+    ISecurityMasterRedirectReader,
     ISecurityTradingParameterHistory,
     ICurrentSecurityBatchReader
 {
+    private readonly SecurityResolver _resolver;
     private readonly ISecurityMasterEventStore _eventStore;
     private readonly ISecurityMasterStore _store;
+    private readonly ISecurityMasterRedirectStore? _redirects;
+
+    Task<SecurityMasterRedirect?> ISecurityMasterRedirectReader.GetAsync(Guid retiredSecurityId, CancellationToken ct)
+        => _redirects?.GetAsync(retiredSecurityId, ct) ?? Task.FromResult<SecurityMasterRedirect?>(null);
     private readonly SecurityMasterAggregateRebuilder _rebuilder;
 
     public SecurityMasterQueryService(
         ISecurityMasterEventStore eventStore,
         ISecurityMasterStore store,
-        SecurityMasterAggregateRebuilder rebuilder)
+        SecurityMasterAggregateRebuilder rebuilder,
+        ISecurityMasterRedirectStore? redirects = null)
     {
+        _resolver = new SecurityResolver(store, redirects);
+        _redirects = redirects;
         _eventStore = eventStore;
         _store = store;
         _rebuilder = rebuilder ?? throw new ArgumentNullException(nameof(rebuilder));
     }
+
+    // An aggregate query reader may be the only dependency supplied to a legacy consumer.
+    // Preserve ambiguous and inactive outcomes, which a nullable detail alone cannot express.
+    Task<Guid?> ISecurityResolver.ResolveAsync(ResolveSecurityRequest request, CancellationToken ct)
+        => _resolver.ResolveAsync(request, ct);
+
+    Task<SecurityCanonicalResolution> ISecurityResolver.ResolveCanonicalAsync(ResolveSecurityRequest request, CancellationToken ct)
+        => _resolver.ResolveCanonicalAsync(request, ct);
+
+    Task<CanonicalSecurityResolution> ISecurityResolver.ResolveCanonicalAsync(ResolveCanonicalSecurityRequest request, CancellationToken ct)
+        => _resolver.ResolveCanonicalAsync(request, ct);
 
     public Task<SecurityDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default)
         => _store.GetDetailAsync(securityId, ct);
@@ -76,6 +97,11 @@ public sealed partial class SecurityMasterQueryService :
     public Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
         string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
         => _store.FindTickerOwnersAsync(ticker, from, through, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, CancellationToken ct = default)
+        => _store.FindIdentityClaimWindowsAsync(kind, value, provider: null, ct);
 
     public async Task<SecurityDetailDto?> GetByIdentifierAsync(SecurityIdentifierKind identifierKind, string identifierValue, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null)
     {
@@ -330,6 +356,10 @@ public sealed partial class SecurityMasterQueryService :
     public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionRevisionsAsync(Guid securityId, CancellationToken ct = default)
         => _eventStore.LoadCorporateActionRevisionsAsync(securityId, ct);
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<Guid>> FindMergedSecurityIdsAsync(Guid securityId, CancellationToken ct = default)
+        => _store.FindMergedSecurityIdsAsync(securityId, ct);
+
     public async Task<PreferredEquityTermsDto?> GetPreferredEquityTermsAsync(Guid securityId, CancellationToken ct = default)
     {
         var projection = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
@@ -412,6 +442,11 @@ public sealed partial class SecurityMasterQueryService :
         bool allowIdentityFallback,
         CancellationToken ct)
     {
+        // An indexed lookup considers every identifier and enabled alias in the requested scope.
+        if (_store.HasCompleteIdentityClaims)
+            return await LookupCompleteClaimsAsync(identifierKind, identifierValue, provider, asOf, allowIdentityFallback, ct)
+                .ConfigureAwait(false);
+
         var providerCandidates = BuildLookupCandidates(provider, SecurityIdentifierNormalizer.NormalizeProvider);
         foreach (var valueCandidate in BuildLookupCandidates(identifierValue, value => SecurityIdentifierNormalizer.NormalizeValue(identifierKind, value)).Where(static candidate => candidate is not null))
         {
@@ -439,11 +474,7 @@ public sealed partial class SecurityMasterQueryService :
             return null;
         }
 
-        // Canonical claims first: provider is identity only for provider-scoped kinds, so a
-        // provider-less lookup finds a ticker a provider ingest mastered. A claim is accepted only
-        // when it is unique; an identifier claimed by several securities resolves to none.
-        var claims = await _store.FindIdentityClaimsAsync(identifierKind, identifierValue, provider, asOf, ignoreValidityWindow: false, ct)
-            .ConfigureAwait(false);
+        var claims = await LookupDatedClaimsAsync(identifierKind, identifierValue, provider, asOf, ct).ConfigureAwait(false);
         if (claims.Count > 0)
         {
             return await ProjectionForUniqueClaimAsync(claims, ct).ConfigureAwait(false);
@@ -463,24 +494,58 @@ public sealed partial class SecurityMasterQueryService :
             return asOfMatch.Record;
         }
 
-        // As-of fallback: an identifier row's recorded validity window is frequently its
-        // data-entry time rather than the real-world assignment time, so a point-in-time lookup
-        // can miss a security whose identity is genuinely stable. When nothing is active at the
-        // requested as-of, resolve by identity while ignoring the temporal window. The caller's
-        // as-of term rebuild still governs which economic terms are returned, so this only
-        // restores identity resolution — it never hands back today's terms under yesterday's
-        // identity. Only a UNIQUE claimant is returned: a recycled ticker whose window-free
-        // history names several securities must not resolve to whichever loaded first.
-        var windowFreeClaims = await _store.FindIdentityClaimsAsync(identifierKind, identifierValue, provider, asOf, ignoreValidityWindow: true, ct)
-            .ConfigureAwait(false);
-        if (windowFreeClaims.Count > 0)
-        {
-            return await ProjectionForUniqueClaimAsync(windowFreeClaims, ct).ConfigureAwait(false);
-        }
+        // Incomplete stores can supply only part of the claim history. Check uniqueness across
+        // the whole universe, including retired owners and claims from other feeds for global keys.
+        var scope = SecurityIdentifierNormalizer.IsProviderScoped(identifierKind) ? normalizedProvider : AnyProvider;
+        var owners = universe.Where(candidate =>
+                AssignmentStarts(candidate, identifierKind, normalizedValue, scope).Any())
+            .DistinctBy(static candidate => candidate.SecurityId).Take(2).ToArray();
+        return owners.Length == 1 && AllowsBackfill(owners[0], identifierKind, normalizedValue, normalizedProvider, asOf)
+            ? owners[0] : null;
+    }
 
-        var identifierKindText = identifierKind.ToString();
-        return SelectUnique(universe.Where(candidate =>
-            MatchesIdentifierIgnoringWindow(candidate, identifierKind, identifierKindText, normalizedValue, normalizedProvider))).Record;
+    private Task<IReadOnlyList<SecurityIdentityClaim>> LookupDatedClaimsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset at, CancellationToken ct)
+        => string.IsNullOrWhiteSpace(provider)
+            ? _store.FindIdentityClaimsAsync(kind, value, provider, at, ct: ct)
+            : _store.FindExactIdentityClaimsAsync(kind, value, provider, at, ct: ct);
+
+    private async Task<SecurityProjectionRecord?> LookupCompleteClaimsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset at, bool allowIdentityFallback, CancellationToken ct)
+    {
+        var claims = await LookupDatedClaimsAsync(kind, value, provider, at, ct).ConfigureAwait(false);
+        if (claims.Count != 0)
+            return await ProjectionForUniqueClaimAsync(claims, ct).ConfigureAwait(false);
+        if (!allowIdentityFallback)
+            return null;
+
+        // The compatibility lookup can backfill a late entry only for one owner across all
+        // recorded assignments. The current active owner cannot break a historical tie.
+        var windows = await _store.FindIdentityClaimWindowsAsync(kind, value, provider, ct).ConfigureAwait(false);
+        if (windows is null)
+            claims = await _store.FindIdentityClaimsAsync(kind, value, provider, at, ignoreValidityWindow: true, ct)
+                .ConfigureAwait(false);
+        else
+        {
+            // A retired id with an open assignment can still be read directly by date.
+            // An explicit feed must have its own assignment even when another feed matches.
+            if (string.IsNullOrWhiteSpace(provider))
+            {
+                var assigned = SecurityIdentityClaims.AtAnyTime(windows.Where(window =>
+                    (window.ValidFrom is null || window.ValidFrom <= at)
+                    && (window.ValidTo is null || window.ValidTo > at)).ToArray());
+                if (assigned.Count != 0)
+                    return assigned.Count == 1 ? await ProjectionForUniqueClaimAsync(assigned, ct).ConfigureAwait(false) : null;
+            }
+            claims = SecurityIdentityClaims.AtAnyTime(windows);
+        }
+        if (claims.Count != 1)
+            return null;
+        var owner = await _store.GetProjectionAsync(claims[0].SecurityId, ct).ConfigureAwait(false);
+        var scope = string.IsNullOrWhiteSpace(provider) && !SecurityIdentifierNormalizer.IsProviderScoped(kind)
+            ? AnyProvider : SecurityIdentifierNormalizer.NormalizeProvider(provider);
+        return owner is not null && AllowsBackfill(owner, kind, SecurityIdentifierNormalizer.NormalizeValue(kind, value), scope, at)
+            ? owner : null;
     }
 
     /// <summary>Sentinel provider meaning "provider is provenance here; match any".</summary>
@@ -585,36 +650,37 @@ public sealed partial class SecurityMasterQueryService :
             normalizedProvider);
     }
 
-    private static bool MatchesIdentifierIgnoringWindow(
-        SecurityProjectionRecord candidate,
-        SecurityIdentifierKind identifierKind,
-        string identifierKindText,
-        string normalizedValue,
-        string normalizedProvider)
+    private static bool AllowsBackfill(SecurityProjectionRecord owner, SecurityIdentifierKind kind,
+        string normalizedValue, string normalizedProvider, DateTimeOffset at)
     {
-        if (candidate.Identifiers.Any(identifier =>
-                identifier.Kind == identifierKind
+        // Before the first entry only. Never bridge an expiry, a gap between two assignments,
+        // a missing feed or an assignment whose start is still in the future.
+        var first = AssignmentStarts(owner, kind, normalizedValue, normalizedProvider).Min();
+        return first > at && first <= DateTimeOffset.UtcNow;
+    }
+
+    private static IEnumerable<DateTimeOffset?> AssignmentStarts(SecurityProjectionRecord candidate,
+        SecurityIdentifierKind kind, string normalizedValue, string normalizedProvider)
+    {
+        foreach (var identifier in candidate.Identifiers)
+        {
+            if (identifier.Kind == kind
                 && SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(identifier).Equals(normalizedValue, StringComparison.Ordinal)
-                && ProviderMatches(identifier.Provider, identifier.NormalizedProvider, normalizedProvider)))
-        {
-            return true;
+                && ProviderMatches(identifier.Provider, identifier.NormalizedProvider, normalizedProvider))
+                yield return identifier.ValidFrom;
         }
 
-        if (candidate.Aliases.Any(alias =>
-                string.Equals(alias.AliasKind, identifierKindText, StringComparison.OrdinalIgnoreCase)
-                && alias.IsEnabled
-                && SecurityIdentifierNormalizer.NormalizeValue(identifierKind, alias.AliasValue).Equals(normalizedValue, StringComparison.Ordinal)
-                && ProviderMatches(alias.Provider, normalizedProvider)))
+        var kindText = kind.ToString();
+        foreach (var alias in candidate.Aliases)
         {
-            return true;
+            if (alias.IsEnabled && string.Equals(alias.AliasKind, kindText, StringComparison.OrdinalIgnoreCase)
+                && SecurityIdentifierNormalizer.NormalizeValue(kind, alias.AliasValue).Equals(normalizedValue, StringComparison.Ordinal)
+                && ProviderMatches(alias.Provider, normalizedProvider))
+                yield return alias.ValidFrom;
         }
 
-        return MatchesLegacyPrimaryIdentifier(
-            candidate,
-            identifierKind,
-            identifierKindText,
-            normalizedValue,
-            normalizedProvider);
+        if (MatchesLegacyPrimaryIdentifier(candidate, kind, kindText, normalizedValue, normalizedProvider))
+            yield return DateTimeOffset.MinValue;
     }
 
     private static bool ProviderMatches(string? provider, string normalizedProvider)

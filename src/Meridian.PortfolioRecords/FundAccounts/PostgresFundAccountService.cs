@@ -132,6 +132,7 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
+        FundAccountStatementValidation.RequireMajorUnit(request.Currency, nameof(request.Currency));
         var account = await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
         EnsureAllowed(account, "record-balance-snapshot", request.IsBackfill);
 
@@ -201,6 +202,9 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         FundAccountStatementValidation.Validate(request);
         var account = await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
         EnsureAllowed(account, "ingest-bank-statement", request.IsBackfill, allowSuspended: true);
+        if (FundAccountStatementValidation.StatesMinorUnit(request))
+            FundAccountStatementValidation.RequireMajorUnits(request,
+                await _store.GetBankStatementLinesAsync(request.AccountId, null, null, ct).ConfigureAwait(false));
 
         var batch = new BankStatementBatchDto(
             request.BatchId,
@@ -292,6 +296,19 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         var run = AccountReconciliationChecks.BuildRunSummary(
             runId, request.AccountId, request.AsOfDate, request.RequestedBy, now, results);
 
+        await _store.InsertReconciliationRunAsync(run, results, ct).ConfigureAwait(false);
+        return run;
+    }
+
+    public async Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(
+        RecordStatementTieOutRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
+        var runId = Guid.NewGuid();
+        var results = AccountReconciliationChecks.BuildStatementTieOut(runId, request);
+        var run = AccountReconciliationChecks.BuildRunSummary(
+            runId, request.AccountId, request.StatementDate, request.RequestedBy, DateTimeOffset.UtcNow, results);
         await _store.InsertReconciliationRunAsync(run, results, ct).ConfigureAwait(false);
         return run;
     }
@@ -432,7 +449,8 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
-        var currency = RequireText(request.Currency, nameof(request.Currency)).ToUpperInvariant();
+        var currency = FundAccountStatementValidation.RequireMajorUnit(
+            RequireText(request.Currency, nameof(request.Currency)), nameof(request.Currency)).ToUpperInvariant();
         await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
         var correlationId = NormalizeOptional(request.CorrelationId);
         // Resolve ID: re-use if same (accountId, correlationId) so upsert on (account_id, effective_at) works correctly
@@ -518,8 +536,27 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
             : new AccountStructureQuery();
         var accounts = await _store.QueryAccountsAsync(query, ct).ConfigureAwait(false);
 
-        var activeResults = await _store.GetReconciliationResultsForAccountsAsync(
-            accounts.Select(account => account.AccountId).ToArray(), openOnly: true, ct).ConfigureAwait(false);
+        var ids = accounts.Select(static account => account.AccountId).ToArray();
+        if (_store is PostgresFundAccountStore postgres &&
+            !(AppContext.TryGetSwitch("Meridian.PortfolioRecords.UseLegacyOpenBreakLookup", out var legacy) && legacy))
+        {
+            var rows = await postgres.ReadOpenBreaksAsync(ids, ct).ConfigureAwait(false);
+            var byAccount = rows.ToLookup(static row => row.AccountId, static row => row.Result);
+            var open = new List<AccountOpenBreakView>(rows.Count);
+            foreach (var account in accounts)
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var result in byAccount[account.AccountId])
+                {
+                    if (result.IsOpenBreak)
+                        open.Add(ToBreakView(account.AccountId, result));
+                }
+            }
+            return OrderOpenBreaks(open);
+        }
+
+        var activeResults = await _store.GetReconciliationResultsForAccountsAsync(ids, openOnly: true, ct)
+            .ConfigureAwait(false);
         var resultsByRun = activeResults.ToLookup(result => result.ReconciliationRunId);
         var runsToPlace = resultsByRun.Count;
         var views = new List<AccountOpenBreakView>();
@@ -536,17 +573,21 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
                     runsToPlace--;
                 views.AddRange(results
                     .Where(static r => r.IsOpenBreak)
-                    .Select(r => new AccountOpenBreakView(
-                        account.AccountId, r.ReconciliationRunId, r.ResultId,
-                        r.CheckLabel, r.Category, r.Variance, r.Reason)));
+                    .Select(r => ToBreakView(account.AccountId, r)));
             }
         }
 
-        return views
-            .OrderByDescending(static r => r.Variance ?? 0m)
+        return OrderOpenBreaks(views);
+    }
+
+    private static AccountOpenBreakView ToBreakView(Guid accountId, AccountReconciliationResultDto result) =>
+        new(accountId, result.ReconciliationRunId, result.ResultId,
+            result.CheckLabel, result.Category, result.Variance, result.Reason);
+
+    private static List<AccountOpenBreakView> OrderOpenBreaks(List<AccountOpenBreakView> views) =>
+        views.OrderByDescending(static r => r.Variance ?? 0m)
             .ThenBy(static r => r.CheckLabel, StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
 
     // ── Private helpers ───────────────────────────────────────────────────────
 

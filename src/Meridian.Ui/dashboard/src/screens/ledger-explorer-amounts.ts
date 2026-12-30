@@ -103,12 +103,52 @@ export function ledgerGroup(journal: PostedLedgerJournalLine, scope: LedgerScope
 type LedgerGroup = ReturnType<typeof ledgerGroup>;
 
 export function sortLedgerAmounts(groups: LedgerGroup[], side: Side, direction: "asc" | "desc") {
-  return [...groups].sort((a, b) => {
-    const left = a.header[side];
-    const right = b.header[side];
-    if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1;
-    const delta = parseExactDecimal(subtractExactDecimals(left, right))?.coefficient;
-    return !delta ? 0 : (delta > 0n ? 1 : -1) * (direction === "asc" ? 1 : -1);
+  // Headers from ledgerGroup are validated decimal text or unavailable. Align
+  // once per entry so comparisons need neither subtraction nor a text round trip.
+  const entries = groups.map(group => ({ group, amount: parseExactDecimal(group.header[side]) }));
+  const scale = entries.reduce((max, entry) => Math.max(max, entry.amount?.scale ?? 0), 0);
+  const keyed = entries.map(({ group, amount }) => ({
+    group, key: amount ? amount.coefficient * 10n ** BigInt(scale - amount.scale) : null
+  }));
+  const order = direction === "asc" ? 1 : -1;
+  keyed.sort(({ key: a }, { key: b }) => {
+    if (a === b) return 0;
+    if (a === null || b === null) return a === null ? 1 : -1;
+    return a < b ? -order : order;
+  });
+  return keyed.map(entry => entry.group);
+}
+
+export function filterLedgerGroups(groups: LedgerGroup[], searchText: string, currency: string | null) {
+  const needle = searchText.trim().toLowerCase();
+  if (!needle) return groups;
+  const matches = (value: unknown) => String(value ?? "").toLowerCase().includes(needle);
+
+  return groups.filter(line => {
+    // Retained dimensions can differ from the display names.
+    if (matches(line.journalEntryId) || matches(line.description) || matches(line.accountScopeDisplayName)
+      || matches(line.entityScopeDisplayName) || matches(line.dimensions?.entityId)
+      || matches(line.dimensions?.fundId) || matches(line.dimensions?.instrumentId)) return true;
+
+    for (const { posting } of line.rows) {
+      if (posting && (matches(posting.accountName) || matches(posting.symbol) || matches(posting.dimensions?.entityId)
+        || matches(posting.dimensions?.fundId) || matches(posting.dimensions?.instrumentId)
+        || matches(posting.description))) return true;
+    }
+
+    // Subtotals, opposing postings and zero sides often repeat. Keep null
+    // distinct from zero and preserve G29 text as well as both display forms.
+    const amounts = new Set<string | null>();
+    for (const row of line.rows) {
+      amounts.add(row.debit);
+      amounts.add(row.credit);
+    }
+    for (const value of amounts) {
+      if (matches(value)) return true;
+      const display = ledgerMoney(value, currency);
+      if (matches(display) || matches(display.replaceAll(",", ""))) return true;
+    }
+    return false;
   });
 }
 
@@ -125,17 +165,26 @@ export function ledgerFooter(groups: LedgerGroup[], currency: string | null) {
   const debit = sumSide(totals, "debit");
   const credit = sumSide(totals, "credit");
   const difference = currencyCode(currency) ? subtractExactDecimals(debit, credit) : null;
-  const agrees = groups.every(group => group.isBalanced !== false
-    && equalExactDecimals(group.header.debit, group.totals.debit)
-    && equalExactDecimals(group.header.credit, group.totals.credit));
-  const source = difference === null ? "Balance unavailable"
-    : parseExactDecimal(difference)?.coefficient !== 0n ? `Difference ${ledgerMoney(difference, currency)}`
-    : groups.some(group => !equalExactDecimals(group.totals.debit, group.totals.credit)) ? "Offsetting journal differences"
-    : agrees ? "Balanced" : "Journal totals disagree";
+  function balanceSource() {
+    if (difference === null) return "Balance unavailable";
+    if (parseExactDecimal(difference)?.coefficient !== 0n) return `Difference ${ledgerMoney(difference, currency)}`;
+
+    // Both sums validated every total. Identical text needs no second parse,
+    // but different scales can still represent the same exact amount.
+    const matchesTotal = (value: string | null, total: string | null) =>
+      total !== null && (value === total || equalExactDecimals(value, total));
+    let agrees = true;
+    for (const { header, totals, isBalanced } of groups) {
+      if (!matchesTotal(totals.debit, totals.credit)) return "Offsetting journal differences";
+      agrees = agrees && isBalanced !== false
+        && matchesTotal(header.debit, totals.debit) && matchesTotal(header.credit, totals.credit);
+    }
+    return agrees ? "Balanced" : "Journal totals disagree";
+  }
   return {
     debit: { value: debit, display: ledgerMoney(debit, currency) },
     credit: { value: credit, display: ledgerMoney(credit, currency) },
-    source
+    source: balanceSource()
   };
 }
 

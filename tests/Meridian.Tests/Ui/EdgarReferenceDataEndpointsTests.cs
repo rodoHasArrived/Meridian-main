@@ -185,6 +185,7 @@ public sealed class EdgarReferenceDataEndpointsTests
         app.Use((context, next) =>
         {
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
+            context.Items[LoginSessionMiddleware.CurrentUserKey] = "ops.edgar";
             return next();
         });
         app.MapEdgarReferenceDataEndpoints(new JsonSerializerOptions
@@ -199,6 +200,10 @@ public sealed class EdgarReferenceDataEndpointsTests
     private sealed class FakeEdgarIngestOrchestrator : IEdgarIngestOrchestrator
     {
         public EdgarIngestRequest? LastRequest { get; private set; }
+
+        public Task<EdgarIngestResult> IngestAsync(
+            EdgarIngestRequest request, Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft, CancellationToken ct)
+            => IngestAsync(request, ct);
 
         public Task<EdgarIngestResult> IngestAsync(EdgarIngestRequest request, CancellationToken ct = default)
         {

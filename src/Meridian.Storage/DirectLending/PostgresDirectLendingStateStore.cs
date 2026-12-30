@@ -765,7 +765,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                     effective_rate_cap,
                     prepayment_penalty_rate,
                     pik_capitalization_json,
-                    rate_reset_schedule_json)
+                    rate_reset_schedule_json, projection_version, accrual_formula_version)
                 values (
                     @loan_id,
                     @terms_version,
@@ -796,7 +796,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                     @effective_rate_cap,
                     @prepayment_penalty_rate,
                     cast(@pik_capitalization_json as jsonb),
-                    cast(@rate_reset_schedule_json as jsonb));
+                    cast(@rate_reset_schedule_json as jsonb), @projection_version, @accrual_formula_version);
                 """;
             insert.Parameters.AddWithValue("loan_id", loanId);
             insert.Parameters.AddWithValue("terms_version", termsVersion.VersionNumber);
@@ -830,6 +830,8 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
             {
                 Value = termsVersion.Terms.PikCapitalization is { } pikPolicy ? JsonSerializer.Serialize(pikPolicy, JsonOptions) : DBNull.Value
             });
+            insert.Parameters.AddWithValue("projection_version", (object?)termsVersion.Terms.ProjectionVersion ?? DBNull.Value);
+            insert.Parameters.AddWithValue("accrual_formula_version", (object?)termsVersion.Terms.AccrualFormulaVersion ?? DBNull.Value);
             insert.Parameters.Add(new NpgsqlParameter("rate_reset_schedule_json", NpgsqlTypes.NpgsqlDbType.Text)
             {
                 Value = termsVersion.Terms.RateResetSchedule is { } resetSchedule ? JsonSerializer.Serialize(resetSchedule, JsonOptions) : DBNull.Value
@@ -1059,15 +1061,16 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    recorded_at,
                    pik_interest_amount::numeric(24,8) as pik_interest_amount,
                    pik_capitalization_deferred,
+                   period_totals::jsonb as period_totals,
                    row_number() over (partition by accrual_entry_id) as occurrence
             from unnest(
                 @accrual_entry_ids, @accrual_dates, @interest_amounts, @commitment_fee_amounts,
                 @penalty_amounts, @annual_rates_applied, @recorded_ats, @pik_interest_amounts,
-                @pik_capitalizations_deferred)
+                @pik_capitalizations_deferred, @period_totals::text[])
                 as source(
                     accrual_entry_id, accrual_date, interest_amount, commitment_fee_amount,
                     penalty_amount, annual_rate_applied, recorded_at, pik_interest_amount,
-                    pik_capitalization_deferred)
+                    pik_capitalization_deferred, period_totals)
             """;
 
         await using (var delete = connection.CreateCommand())
@@ -1088,7 +1091,8 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                         and incoming.annual_rate_applied = retained.annual_rate_applied
                         and incoming.recorded_at = retained.recorded_at
                         and incoming.pik_interest_amount = retained.pik_interest_amount
-                        and incoming.pik_capitalization_deferred = retained.pik_capitalization_deferred);
+                        and incoming.pik_capitalization_deferred = retained.pik_capitalization_deferred
+                        and incoming.period_totals is not distinct from retained.period_totals);
                 """;
             AddAccrualParameters(delete);
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -1116,7 +1120,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                 annual_rate_applied,
                 recorded_at,
                 pik_interest_amount,
-                pik_capitalization_deferred)
+                pik_capitalization_deferred, period_totals)
             select incoming.accrual_entry_id,
                    @loan_id,
                    incoming.accrual_date,
@@ -1126,7 +1130,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    incoming.annual_rate_applied,
                    incoming.recorded_at,
                    incoming.pik_interest_amount,
-                   incoming.pik_capitalization_deferred
+                   incoming.pik_capitalization_deferred, incoming.period_totals
             from ({incoming}) incoming
             where incoming.occurrence > 1
                or not exists (
@@ -1149,6 +1153,8 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
             command.Parameters.AddWithValue("annual_rates_applied", accrualEntries.Select(static entry => entry.AnnualRateApplied).ToArray());
             command.Parameters.AddWithValue("recorded_ats", accrualEntries.Select(static entry => entry.RecordedAt.UtcDateTime).ToArray());
             command.Parameters.AddWithValue("pik_interest_amounts", accrualEntries.Select(static entry => entry.PikInterestAmount).ToArray());
+            command.Parameters.AddWithValue("period_totals", accrualEntries.Select(static entry =>
+                entry.PeriodTotals is null ? null : JsonSerializer.Serialize(entry.PeriodTotals, JsonOptions)).ToArray());
             command.Parameters.AddWithValue("pik_capitalizations_deferred", accrualEntries.Select(static entry => entry.PikCapitalizationDeferred).ToArray());
         }
     }
@@ -1397,7 +1403,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    prepayment_penalty_rate,
                    pik_capitalization_json::text,
                    rate_reset_schedule_json::text,
-                   loan_id
+                   loan_id, projection_version, accrual_formula_version
             from {Qualified("loan_terms_version")}
             where loan_id = any(@loan_ids)
             order by terms_version desc;
@@ -1430,7 +1436,9 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                     reader.IsDBNull(26) ? null : reader.GetDecimal(26))
                 {
                     PikCapitalization = ParseNullableJson<PikCapitalizationPolicy>(reader.IsDBNull(27) ? null : reader.GetString(27)),
-                    RateResetSchedule = ParseNullableJson<FloatingRateResetSchedule>(reader.IsDBNull(28) ? null : reader.GetString(28))
+                    RateResetSchedule = ParseNullableJson<FloatingRateResetSchedule>(reader.IsDBNull(28) ? null : reader.GetString(28)),
+                    ProjectionVersion = reader.IsDBNull(30) ? null : reader.GetInt32(30),
+                    AccrualFormulaVersion = reader.IsDBNull(31) ? null : reader.GetInt32(31)
                 };
 
                 return new LoanTermsVersionDto(
@@ -1516,7 +1524,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    recorded_at,
                    pik_interest_amount,
                    pik_capitalization_deferred,
-                   loan_id
+                   loan_id, period_totals
             from {Qualified("accrual_entry_projection")}
             where loan_id = any(@loan_ids)
             order by accrual_date desc, accrual_entry_id;
@@ -1531,7 +1539,11 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                 reader.GetDecimal(5),
                 new DateTimeOffset(reader.GetDateTime(6), TimeSpan.Zero),
                 reader.GetDecimal(7),
-                reader.GetBoolean(8)), ct).ConfigureAwait(false);
+                reader.GetBoolean(8))
+            {
+                PeriodTotals = reader.IsDBNull(10) ? null : JsonSerializer.Deserialize<AccrualPeriodTotals>(reader.GetString(10), JsonOptions)
+                    ?? throw new InvalidDataException("Missing contractual accrual totals.")
+            }, ct).ConfigureAwait(false);
     }
 
     private async Task<long> LoadCurrentVersionAsync(

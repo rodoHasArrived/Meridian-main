@@ -445,6 +445,7 @@ public static class AssetLiabilityEngine
                 removed.GetValueOrDefault(currency), pushed.GetValueOrDefault(currency), changed.GetValueOrDefault(currency), ladder.Issues)
             {
                 ReserveBreachEpisodes = ladder.ReserveBreachEpisodes,
+                RetainedFunding = ladder.RetainedFunding,
                 Movements = evidence.Where(m => m.Currency == currency)
                     .OrderBy(m => m.StressedEffectiveDate is { } date && date < m.OriginalEffectiveDate ? date : m.OriginalEffectiveDate)
                     .ThenBy(m => m.FlowId, StringComparer.Ordinal).ToArray()
@@ -628,6 +629,7 @@ public static class AssetLiabilityEngine
         DateOnly? firstShortfall = null;
         DateOnly? firstShortfallBucketEnd = null;
         decimal? largest = null;
+        var observed = new List<(DateOnly Date, decimal Slack)>(movements.Length);
         var episodes = new List<AlmReserveBreachEpisodeDto>();
         AlmReserveBreachEpisodeDto? active = null;
 
@@ -680,6 +682,8 @@ public static class AssetLiabilityEngine
                 known += movement.KnownPayments;
                 unavailable += movement.MissingPayments;
                 closing = movement.MissingPayments == 0 ? closing + movement.Contractual + movement.Forecast - movement.KnownPayments : null;
+                if (closing is { } knownBalance)
+                    observed.Add((movement.Date, knownBalance - minimum));
                 if (closing is { } balance && balance < minimum)
                 {
                     firstShortfall ??= movement.Date;
@@ -728,6 +732,7 @@ public static class AssetLiabilityEngine
         {
             FirstShortfallDate = firstShortfall,
             ReserveBreachEpisodes = episodes.ToArray(),
+            RetainedFunding = complete ? RetainedFunding(currency, minimum, observed, assets, start, inputs.HorizonEnd) : null,
             Reinvestment = reinvestment is null ? null : new(reinvestment.Label, reinvestment.AnnualEffectiveRate,
                 reinvested is null ? null : Money(reinvestmentIncome, currency), Money(reinvested, currency),
                 reinvestedFirstShortfall, Money(reinvestedLargest, currency),
@@ -787,6 +792,41 @@ public static class AssetLiabilityEngine
                 reinvestedLargest = Math.Max(reinvestedLargest ?? 0m, minimum - balance);
             }
         }
+    }
+
+    private static AlmRetainedFundingDto RetainedFunding(string currency, decimal reserve,
+        List<(DateOnly Date, decimal Slack)> observed, AlmAssetPositionDto[] assets, DateOnly start, DateOnly horizon)
+    {
+        var precision = CurrencyMinorUnits.GetPrecision(currency);
+        decimal Required(decimal slack) => decimal.Round(Math.Max(0m, -slack), precision, MidpointRounding.ToPositiveInfinity);
+
+        var path = new AlmFundingObservationDto[observed.Count];
+        var retained = 0m;
+        for (var i = 0; i < observed.Count; i++)
+        {
+            var (date, slack) = observed[i];
+            var next = Math.Max(retained, Required(slack));
+            path[i] = new(date, slack, next - retained, next);
+            retained = next;
+        }
+
+        // Omitting a receipt reduces every balance from its payment date onward.
+        // A suffix minimum gives each counterfactual in constant time after one pass.
+        var future = new Dictionary<DateOnly, decimal>(observed.Count);
+        var low = decimal.MaxValue;
+        for (var i = observed.Count - 1; i >= 0; i--)
+        {
+            low = Math.Min(low, observed[i].Slack);
+            future.Add(observed[i].Date, low);
+        }
+        var receipts = assets.SelectMany(a => a.CashFlows)
+            .Where(f => f.Currency == currency && f.PaymentDate > start && f.PaymentDate <= horizon && f.Total > 0m)
+            .Select(f =>
+            {
+                var without = Math.Max(retained, Required(future[f.PaymentDate] - f.Total));
+                return new AlmReceiptDependenceDto(f.SecurityId, f.PaymentDate, f.Total, f.IsForecast, without, without - retained);
+            }).ToArray();
+        return new(currency, reserve, retained, path, receipts);
     }
 
     private sealed record LadderMovement(DateOnly Date, decimal Contractual, decimal Forecast, decimal KnownPayments, int MissingPayments);

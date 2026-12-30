@@ -42,7 +42,11 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             || quote.SettlementDate == default || string.IsNullOrWhiteSpace(quote.SettlementBasis)
             || (quote.Convention == SecurityQuotationConvention.Per100Face) != (request.Unit == SecurityPriceUnit.PercentOfPar)))
             throw new ArgumentException("Quotation evidence requires explicit basis, convention, status and settlement facts consistent with quote units.");
-        return _store.RecordRawPriceAsync(request with { SourceId = request.SourceId.Trim() }, ct);
+        return _store.RecordRawPriceAsync(request with
+        {
+            SourceId = request.SourceId.Trim(),
+            QuoteCurrency = SecurityPriceCurrency.ToRetainedCode(request.QuoteCurrency)
+        }, ct);
     }
 
     public Task<SecurityPriceGoldenCopyDto?> GetGoldenCopyPriceAsync(
@@ -75,6 +79,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
         ct.ThrowIfCancellationRequested();
         if (await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false) is null)
             return null;
+        var securityCurrency = await SecurityCurrencyAsync(securityId, asOf, ct).ConfigureAwait(false);
 
         // No asset-class shortcuts: par, stable NAV and straight-line accretion require actual
         // economic evidence. They cannot silently override a configured market hierarchy.
@@ -111,15 +116,15 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             .Where(p => !string.Equals(p.SourceId, selected.SourceId, StringComparison.OrdinalIgnoreCase))
             .OrderBy(p => p.SourceId, StringComparer.Ordinal)
             .Select(p => new SecurityComparisonPriceDto(p.SourceId, p.Price, p.PriceAsOf,
-                p.Unit == selected.Unit && SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation) && selected.Price != 0m
+                p.Unit == selected.Unit && (p.QuoteCurrency ?? securityCurrency) == (selected.QuoteCurrency ?? securityCurrency) && SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation) && selected.Price != 0m
                     ? CalculateComparisonPercentage(p.Price, selected.Price) : null,
                 p.Unit)
-            { Quotation = p.Quotation }).ToArray();
+            { Quotation = p.Quotation, QuoteCurrency = p.QuoteCurrency }).ToArray();
         return new SecurityPriceGoldenCopyDto(securityId, selected.Price, SecurityPriceKind.MarketGoldenCopy,
             selected.SourceId, selected.PriceAsOf, freshness.Outcome == MarkFreshness.Stale, freshness.AgeDays,
             comparisons, selected.Unit, asOf, hierarchy.AsOf,
             knowledgeAsOf, null, hierarchy)
-        { Quotation = selected.Quotation, Freshness = freshness };
+        { Quotation = selected.Quotation, QuoteCurrency = selected.QuoteCurrency, Freshness = freshness };
     }
 
     public Task<SecurityPriceGoldenCopyDto?> GetGoldenCopySelectionAsync(
@@ -151,12 +156,17 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             var selection = new SecurityPriceGoldenCopyDto(securityId, price.Price, SecurityPriceKind.Raw,
                 price.SourceId, price.PriceAsOf, assessment.Outcome == MarkFreshness.Stale, assessment.AgeDays, [], price.Unit,
                 asOf, hierarchy.AsOf, knowledgeAsOf, Guid.NewGuid(), hierarchy)
-            { Quotation = price.Quotation, Freshness = assessment };
+            { Quotation = price.Quotation, QuoteCurrency = price.QuoteCurrency, Freshness = assessment };
             await _store.RetainPriceSelectionAsync(selection, accountId, ct).ConfigureAwait(false);
             result.Add(selection);
         }
         return result;
     }
+
+    /// <summary>The currency a price that states none is read in: the security's own, as recorded at the cutoff.</summary>
+    private async Task<string?> SecurityCurrencyAsync(Guid securityId, DateTimeOffset asOf, CancellationToken ct)
+        => ProviderCurrencyCodes.Canonicalize((await _queryService.GetByIdAsOfAsync(securityId, asOf, ct).ConfigureAwait(false)
+            ?? await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false))?.Currency);
 
     private static decimal? CalculateComparisonPercentage(decimal comparisonPrice, decimal selectedPrice)
     {
@@ -178,7 +188,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
         var asOf = DateTimeOffset.UtcNow;
         var prices = LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct).ConfigureAwait(false), asOf);
         return prices.Values.OrderBy(p => p.SourceId, StringComparer.Ordinal)
-            .Select(p => new SecurityComparisonPriceDto(p.SourceId, p.Price, p.PriceAsOf, null, p.Unit) { Quotation = p.Quotation }).ToArray();
+            .Select(p => new SecurityComparisonPriceDto(p.SourceId, p.Price, p.PriceAsOf, null, p.Unit) { Quotation = p.Quotation, QuoteCurrency = p.QuoteCurrency }).ToArray();
     }
 
     private static Dictionary<string, SecurityRawPriceDto> LatestEligible(
@@ -187,7 +197,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             .GroupBy(p => p.SourceId.Trim(), StringComparer.OrdinalIgnoreCase)
             // A same-time legacy case-variant conflict is ambiguous and cannot drive valuation.
             .Select(g => g.Where(p => p.PriceAsOf == g.Max(v => v.PriceAsOf)).ToArray())
-            .Where(latest => latest.Select(p => (p.Price, p.Unit, p.Quotation)).Distinct().Count() == 1)
+            .Where(latest => latest.Select(p => (p.Price, p.Unit, p.Quotation, p.QuoteCurrency)).Distinct().Count() == 1)
             .Select(latest => latest.OrderBy(p => p.SourceId, StringComparer.Ordinal).First())
             .ToDictionary(p => p.SourceId.Trim(), StringComparer.OrdinalIgnoreCase);
 }

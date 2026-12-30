@@ -77,6 +77,11 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions.Should().ContainKey(tableId);
 
     [Fact]
+    public void NavKnownOnViews_UseTheNavComparisonPermissions()
+        => WorkstationEndpoints.WorkstationTablePermissions["portfolio-nav-known-on"]
+            .Should().BeEquivalentTo(WorkstationEndpoints.WorkstationTablePermissions["portfolio-nav-comparison"]);
+
+    [Fact]
     public void CapitalCurrencySavedViews_UseOnlyTheCapitalAccountWorkbenchPermissions()
     {
         WorkstationEndpoints.WorkstationTablePermissions["capital-account-currency-roll-forward"]
@@ -108,10 +113,13 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions[tableId].Should().BeEquivalentTo(
             [UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster]);
 
-    [Fact]
-    public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
+    [Theory]
+    [InlineData("family-office-account-coverage")]
+    [InlineData("family-office-holdings")]
+    [InlineData("family-office-relationship-evidence")]
+    public void FamilyOfficeSavedViews_UseTheOverviewReadPermissions(string workbenchId)
     {
-        WorkstationEndpoints.WorkstationTablePermissions["family-office-relationship-evidence"]
+        WorkstationEndpoints.WorkstationTablePermissions[workbenchId]
             .Should().BeEquivalentTo(new[]
             {
                 UserPermission.ViewDirectLending,

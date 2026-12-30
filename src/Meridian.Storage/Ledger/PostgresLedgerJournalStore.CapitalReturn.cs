@@ -57,7 +57,7 @@ public sealed partial class PostgresLedgerJournalStore
                 || line.Currency is not { } currency || currency.FunctionalCurrency != lot.Acquisition.FunctionalCurrency
                 || currency.TransactionCurrency != lot.Acquisition.FunctionalCurrency || currency.FxRateToFunctional != 1m
                 || currency.TransactionDebit != line.Debit || currency.TransactionCredit != line.Credit)
-            || decimal.Round(amount, 10) != amount)
+            || !LedgerDecimal.FitsJournal(amount))
             throw new LedgerValidationException("Capital return requires the reviewed functional cash debit and carrying-account credit at durable precision.");
     }
 
@@ -76,9 +76,9 @@ public sealed partial class PostgresLedgerJournalStore
         var security = await securities.LockForLotPostingAsync(connection, transaction, lot.SecurityId, ct).ConfigureAwait(false);
         if (security is null || security.Version != instruction.ExpectedSecurityVersion
             || !OpenLotAmortization.AcceptedSecurityHashes(security).Contains(instruction.ExpectedSecurityHash)
-            || security.Currency != lot.Acquisition.AcquisitionCurrency || security.Status != SecurityStatusDto.Active
+            || security.Currency != lot.Acquisition.AcquisitionCurrency || security.Status is not (SecurityStatusDto.Active or SecurityStatusDto.Inactive)
             || DateOnly.FromDateTime(security.EffectiveFrom.UtcDateTime) > effectiveDate
-            || security.EffectiveTo is { } securityEnd && DateOnly.FromDateTime(securityEnd.UtcDateTime) < effectiveDate)
+            || security.Status == SecurityStatusDto.Active && security.EffectiveTo is { } securityEnd && DateOnly.FromDateTime(securityEnd.UtcDateTime) < effectiveDate)
             throw new LedgerValidationException("Capital-return Security Master identity, terms or effective date is stale.");
         var position = await positions.LockForLotPostingAsync(connection, transaction, lot.BookPositionId, ct).ConfigureAwait(false);
         var book = await LoadLedgerBookAsync(connection, transaction, command.LedgerBookId, ct).ConfigureAwait(false);
@@ -105,7 +105,7 @@ public sealed partial class PostgresLedgerJournalStore
             throw new LedgerValidationException("Capital return cannot precede retained lot mutations or use unproved holdings.");
         await CorporateActionSuccessorAncestry.ValidateCapitalReturnAsync(before, instruction, async batchId =>
         {
-            var batch = await LoadAtomicTaxLotBatchAsync(connection, transaction, batchId, ct).ConfigureAwait(false);
+            var batch = await _lotReader.LoadBatchAsync(connection, transaction, new LedgerMutationBatchId(batchId), ct).ConfigureAwait(false);
             if (batch is null)
                 return null;
             if (batch.LedgerBookId != command.LedgerBookId)

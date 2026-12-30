@@ -4,6 +4,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Plaid;
+using Meridian.Contracts.Tenancy;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Plaid;
@@ -17,6 +18,8 @@ namespace Meridian.Application.Integrations;
 public interface IFinancialSyncCaller
 {
     (string TenantId, string CompanyId, string Actor) RequireIdentity();
+    bool CanManageLinks => false;
+    Task<bool> CanViewHoldingsAsync(Guid id) => Task.FromResult(false);
     Task<bool> CanAccessAsync(Guid id, CancellationToken ct, bool mutation = false);
 }
 
@@ -46,7 +49,8 @@ internal enum PlaidConnectionAuthority : byte
     NotNamed = 0,
     /// <summary>A binding names it, but the two disagree or the connection is unusable.</summary>
     Mismatched = 1,
-    Authorized = 2
+    Authorized = 2,
+    LinkOnly = 3
 }
 
 internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, ProviderCredentialScope credentialScope,
@@ -63,11 +67,20 @@ internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, Provider
     internal string Version => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
         new { binding.Scope.Key, credentialScope.ExternalAccountId, read.CredentialGeneration, Accounts = accounts }));
 
-    internal string AccessToken(PlaidItemDto item)
+    internal string AccessToken(PlaidItemDto item) =>
+        item.Status == PlaidItemStatusDto.Linked && !(item.ConsentExpiresAt <= DateTimeOffset.UtcNow)
+            ? RenewalToken(item)
+            : throw new UnauthorizedAccessException("The financial connection is unavailable or requires new consent.");
+
+    /// <summary>
+    /// The token of an item whose access has lapsed, for renewing that same item only. Reading bank
+    /// data always goes through <see cref="AccessToken"/>. Ownership is checked the same way for both.
+    /// </summary>
+    internal string RenewalToken(PlaidItemDto item)
     {
         var key = FilePlaidConnectionRepository.BuildAccessTokenKey(binding.ItemId);
         if (item.ItemId != binding.ItemId || item.AccessTokenKey != key || item.Environment != credentials.Environment ||
-            item.Status != PlaidItemStatusDto.Linked || item.ConsentExpiresAt <= DateTimeOffset.UtcNow ||
+            item.PendingExternalAccountId is not null || item.InvestmentBindingKey is not null ||
             (item.FinancialOwnerKey is not null && item.FinancialOwnerKey != binding.Scope.Key) ||
             string.IsNullOrWhiteSpace(read.Get(key)))
             throw new UnauthorizedAccessException("The financial connection is unavailable or requires new consent.");
@@ -76,12 +89,24 @@ internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, Provider
 }
 
 /// <summary>Looks up retained authority on each use. A guarded connection never tries provider-wide credentials.</summary>
-public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCredentialStore vault,
+public sealed partial class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCredentialStore vault,
     IFinancialSyncCaller callerContext, IFundAccountService? accounts, PlaidOptions options, IReadOnlyList<PlaidConnectionBinding> bindings,
-    ProviderCredentialOwnershipPolicy? policy = null)
+    ProviderCredentialOwnershipPolicy? policy = null, IReadOnlyList<PlaidLinkTarget>? linkTargets = null,
+    IReadOnlyList<PlaidConfirmedRemoval>? confirmedRemovals = null,
+    IFundProfileTenancyRegistry? tenancy = null) : IFinancialActivityDelivery
 {
+    IReadOnlyList<FinancialSyncScope> IFinancialActivityDelivery.Streams => bindings.Select(b => b.Scope).ToArray();
+
+    Task<Meridian.Storage.FundAccounts.FinancialMonitorScope> IFinancialActivityDelivery.ResolveDeliveryAsync(
+        FinancialSyncScope stream, CancellationToken ct)
+    {
+        if (RequireBinding(stream.ItemId).Scope != stream)
+            throw Denied();
+        return DeliveryScopeAsync(stream.ItemId, ct);
+    }
+
     internal IReadOnlyList<PlaidConnectionBinding> Bindings => bindings;
-    internal bool Governed => bindings.Count != 0 ||
+    internal bool Governed => LinkTargets.Count != 0 || bindings.Count != 0 ||
         (policy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment()).ProhibitsLegacy("plaid") ||
         ProviderOwnershipRules.Evaluate(config.LoadRequired().ProviderConnections, "plaid").RequiresScopedOwnership;
 
@@ -148,16 +173,21 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
         }
 
         var scope = RequireCredentialScope(config.LoadRequired(), binding);
+        var (targets, names) = await ResolveAccountsAsync(binding, background, ct).ConfigureAwait(false);
+        var read = await ReadCredentialsAsync(scope, ct).ConfigureAwait(false);
+        return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets, names);
+    }
+
+    private async Task<ProviderCredentialReadResult> ReadCredentialsAsync(ProviderCredentialScope scope, CancellationToken ct)
+    {
         if (vault is not IScopedProviderCredentialStore scoped)
             throw Denied();
-
-        var (targets, names) = await ResolveAccountsAsync(binding, background, ct).ConfigureAwait(false);
         var read = await scoped.ReadScopedAsync("plaid", scope, ct).ConfigureAwait(false);
         if (read is null || read.Environment != scope.Environment || read.ExternalAccountId != scope.ExternalAccountId ||
             string.IsNullOrWhiteSpace(read.CredentialGeneration) || string.IsNullOrWhiteSpace(read.Get("ClientId")) ||
             string.IsNullOrWhiteSpace(read.Get("Secret")))
             throw Denied();
-        return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets, names);
+        return read;
     }
 
     private ProviderCredentialScope RequireCredentialScope(AppConfig current, PlaidConnectionBinding binding)
@@ -178,7 +208,20 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
     {
         var named = bindings.Where(b => b.TenantId == connection.TenantId && b.ConnectionId == connection.ConnectionId).ToArray();
         if (named.Length == 0)
-            return PlaidConnectionAuthority.NotNamed;
+        {
+            var target = LinkTargets.FirstOrDefault(t => t.TenantId == connection.TenantId && t.ConnectionId == connection.ConnectionId);
+            if (target is null)
+                return PlaidConnectionAuthority.NotNamed;
+            try
+            {
+                _ = RequireLinkScope(current, target);
+                return PlaidConnectionAuthority.LinkOnly;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
+            {
+                return PlaidConnectionAuthority.Mismatched;
+            }
+        }
         return named.Any(binding =>
         {
             try
@@ -218,6 +261,17 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
                 target.OperationalStatus != AccountOperationalStatusDto.Active || target.EntityId is not Guid entity ||
                 string.IsNullOrWhiteSpace(external))
                 throw Denied();
+            // Entity-only bank accounts retain their explicit host binding. A fund-owned
+            // account additionally requires a positive ownership check, including for admins
+            // and background jobs. An unavailable registry cannot authorize that fund.
+            if (target.FundId is { } fund)
+            {
+                if (tenancy is null || fund == Guid.Empty)
+                    throw Denied();
+                var owner = await tenancy.ResolveAsync(fund.ToString("D"), ct).ConfigureAwait(false);
+                if (owner is null || !owner.IsHeldBy(binding.TenantId) || owner.CompanyId != binding.CompanyId)
+                    throw Denied();
+            }
             targets.Add(new(external, id, entity, target.BaseCurrency));
             names[id] = target.DisplayName;
         }

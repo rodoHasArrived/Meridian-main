@@ -1,40 +1,121 @@
 using System.Text.Json;
 using Meridian.Application.ProviderRouting;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
+using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class BrokeragePortfolioSyncService
 {
+    public async Task<WorkstationBrokerageSyncStatusDto> GetStatusAsync(Guid fundAccountId, CancellationToken ct = default,
+        string? tenantId = null, string? companyId = null)
+    {
+        var projection = await LoadProjectionAsync(fundAccountId, ct, tenantId, companyId).ConfigureAwait(false);
+        if (projection is not null)
+        {
+            return RefreshStatus(projection.Status);
+        }
+
+        WorkstationBrokerageAccountLinkDto? link;
+        try
+        {
+            link = await ResolveLinkAsync(fundAccountId, request: null, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            return UnlinkedStatus(fundAccountId, "The brokerage account link could not be verified. Inspect the retained link before retrying.");
+        }
+        if (link is null || !MatchesLinkOwner(link, tenantId, companyId))
+        {
+            return UnlinkedStatus(fundAccountId, "Fund account is not linked to a brokerage account.");
+        }
+
+        return new WorkstationBrokerageSyncStatusDto(
+            FundAccountId: fundAccountId,
+            ProviderId: link.ProviderId,
+            ExternalAccountId: link.ExternalAccountId,
+            Health: WorkstationBrokerageSyncHealth.Stale,
+            IsLinked: true,
+            IsStale: true,
+            LastAttemptedSyncAt: null,
+            LastSuccessfulSyncAt: null,
+            LastError: null,
+            PositionCount: 0,
+            OpenOrderCount: 0,
+            FillCount: 0,
+            CashTransactionCount: 0,
+            SecurityMissingCount: 0,
+            Warnings: ["Brokerage account is linked, but no sync has been run."],
+            AccountKind: link.AccountKind)
+        { Environment = link.Environment, LinkId = link.LinkId };
+    }
+
+    private WorkstationBrokerageSyncStatusDto RefreshStatus(WorkstationBrokerageSyncStatusDto status)
+    {
+        if (!status.IsLinked || status.LastSuccessfulSyncAt is null)
+        {
+            return status;
+        }
+
+        var age = _timeProvider.GetUtcNow() - (status.ComparisonAsOf ?? status.LastSuccessfulSyncAt.Value);
+        if (age <= _options.StaleAfter)
+        {
+            return status;
+        }
+
+        var warnings = status.Warnings.Contains("Brokerage sync is stale.", StringComparer.OrdinalIgnoreCase)
+            ? status.Warnings
+            : status.Warnings.Concat(["Brokerage sync is stale."]).ToArray();
+
+        return status with
+        {
+            Health = status.Health == WorkstationBrokerageSyncHealth.Failed
+                ? WorkstationBrokerageSyncHealth.Failed
+                : WorkstationBrokerageSyncHealth.Stale,
+            IsStale = true,
+            Warnings = warnings
+        };
+    }
+
     public async Task<IReadOnlyList<WorkstationBrokerageAccountDto>> DiscoverAccountsAsync(
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
         bool includeUnlinkedAccounts = false,
         CancellationToken ct = default,
-        string? tenantId = null)
-        => (await DiscoverAsync(authorizeFundAccounts, includeUnlinkedAccounts, tenantId, ct).ConfigureAwait(false)).Accounts;
+        string? tenantId = null,
+        string? companyId = null)
+        => (await DiscoverAsync(authorizeFundAccounts, includeUnlinkedAccounts, tenantId, companyId, ct).ConfigureAwait(false)).Accounts;
 
     /// <summary>Read only the catalogs for the caller's authorized links, even for administrators.</summary>
     public Task<BrokerageAccountDiscoveryDto> DiscoverAccountDiagnosticsAsync(
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
         string? tenantId = null,
-        CancellationToken ct = default)
-        => DiscoverAsync(authorizeFundAccounts, false, tenantId, ct);
+        CancellationToken ct = default,
+        string? companyId = null)
+        => DiscoverAsync(authorizeFundAccounts, false, tenantId, companyId, ct);
 
     private async Task<BrokerageAccountDiscoveryDto> DiscoverAsync(
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
         bool includeUnlinkedAccounts,
         string? tenantId,
+        string? companyId,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(authorizeFundAccounts);
         ct.ThrowIfCancellationRequested();
         var scope = includeUnlinkedAccounts
             ? new DiscoveryScope()
-            : await ResolveDiscoveryScopeAsync(authorizeFundAccounts, ct).ConfigureAwait(false);
+            : await ResolveDiscoveryScopeAsync(authorizeFundAccounts, tenantId, companyId, ct).ConfigureAwait(false);
         IEnumerable<string> providers = includeUnlinkedAccounts ? _catalogs.Keys : scope.Links.Keys;
+        if (includeUnlinkedAccounts && _services.GetService<IConnectionBrokerageSyncSource>() is { } readers)
+        {
+            var scoped = ProviderCredentialCatalog.All.Where(entry => entry.SnapshotOnly && readers.Supports(entry.ProviderId));
+            providers = providers.Union(scoped.Select(static entry => entry.ProviderId), StringComparer.OrdinalIgnoreCase);
+        }
         var outcomes = new List<BrokerageCatalogOutcomeDto>();
         var accounts = new List<WorkstationBrokerageAccountDto>();
         foreach (var providerId in providers.Order(StringComparer.OrdinalIgnoreCase))
@@ -47,7 +128,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 var (status, readConnectionId) = await ReadCatalogAsync(providerId, connectionId, links, tenantId, accounts, ct).ConfigureAwait(false);
                 outcomes.Add(new(providerId, status, accounts.Count - before,
                     connectionId is not null || _portfolioAdapters.ContainsKey(providerId),
-                    connectionId is not null || _activityAdapters.ContainsKey(providerId))
+                    connectionId is not null ? ProviderCredentialCatalog.Find(providerId)?.SnapshotOnly != true
+                        : _activityAdapters.ContainsKey(providerId))
                 { ConnectionId = readConnectionId });
             }
         }
@@ -82,12 +164,12 @@ public sealed partial class BrokeragePortfolioSyncService
             return [(null, links)];
         if (links is null)
         {
-            return (config.ProviderConnections?.Connections ?? [])
+            var reads = (config.ProviderConnections?.Connections ?? [])
                 .Where(connection => !ConnectionBrokerageSyncRules.IsHostSelected(config, providerId, connection.ConnectionId)
                     && MayReadOwnLogin(config, providerId, connection.ConnectionId, tenantId))
                 .OrderBy(static connection => connection.ConnectionId, StringComparer.Ordinal)
-                .Select(static connection => ((string?)connection.ConnectionId, (List<WorkstationBrokerageAccountLinkDto>?)null))
-                .Prepend((null, null)).ToArray();
+                .Select(static connection => ((string?)connection.ConnectionId, (List<WorkstationBrokerageAccountLinkDto>?)null));
+            return (_catalogs.ContainsKey(providerId) ? reads.Prepend((null, null)) : reads).ToArray();
         }
 
         return links
@@ -154,6 +236,8 @@ public sealed partial class BrokeragePortfolioSyncService
         // A null set is reserved for the existing administrator-only unlinked account list.
         // Empty scoped results must never fall back to that path.
         var listed = runtime.ListedAccounts?.Split('\n');
+        if (listed is null && runtime.OwnLogin is { } ownScope && ProviderCredentialCatalog.Find(providerId) is { SnapshotOnly: true })
+            listed = [ownScope.ExternalAccountId];
         var eligible = links?.Where(link =>
             string.Equals(link.ConnectionId, runtime.ConnectionId, StringComparison.Ordinal)
             && link.Environment == runtime.Environment
@@ -259,7 +343,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
     private async Task<DiscoveryScope> ResolveDiscoveryScopeAsync(
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
-        CancellationToken ct)
+        string? tenantId, string? companyId, CancellationToken ct)
     {
         // Candidates are the fund accounts themselves as well as the persisted link files, because a
         // link need not be persisted to exist: ResolveLinkAsync falls back to the account's Institution
@@ -324,6 +408,8 @@ public sealed partial class BrokeragePortfolioSyncService
                     scope.UnverifiedLinks++;
                 continue;
             }
+            if (!MatchesLinkOwner(link, tenantId, companyId))
+                continue;
             var providerId = NormalizeProviderId(link.ProviderId);
             if (link.FundAccountId != fundAccountId || providerId is null ||
                 string.IsNullOrWhiteSpace(link.ExternalAccountId) || link.ExternalAccountId != link.ExternalAccountId.Trim())
@@ -384,7 +470,7 @@ public sealed partial class BrokeragePortfolioSyncService
             if (projection is null || projection.FundAccountId != candidate.FundAccountId)
                 continue;
 
-            if (!await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false))
+            if (!await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false) || IsComparison(projection.Status))
                 continue;
 
             var state = projection.AccountState ?? BrokerReportedAccountState.NotReported(
@@ -415,7 +501,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var projection = await ReadProjectionFileAsync(path, ct).ConfigureAwait(false);
         if (projection is null || projection.FundAccountId != fundAccountId
-            || !await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false))
+            || !await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false) || IsComparison(projection.Status))
             return null;
 
         // A view retained before the environment was recorded on the state still has it on its link.
@@ -457,6 +543,13 @@ public static class BrokerReportedAccountState
         if (portfolio is null)
             return NotReported(fundAccountId, link, syncedAt);
 
+        if (portfolio.ComparisonOnly)
+            return NotReported(fundAccountId, link, syncedAt) with
+            {
+                IsComplete = false,
+                CompletenessIssues = ["Comparison snapshots do not establish broker permissions or available collateral."]
+            };
+
         var issues = portfolio.CompletenessIssues ?? [];
         // Evidence about another account says nothing about this one.
         if (portfolio.AccountSnapshot is not { } account
@@ -486,7 +579,7 @@ public static class BrokerReportedAccountState
             OptionsApprovedLevel: account.OptionsApprovedLevel,
             OptionsTradingLevel: account.OptionsTradingLevel,
             Restrictions: account.Restrictions ?? [],
-            Currency: account.ReportedCurrency?.Trim().ToUpperInvariant(),
+            Currency: ProviderCurrencyCodes.Canonicalize(account.ReportedCurrency),
             Cash: account.ReportedCash,
             Equity: account.ReportedEquity,
             BuyingPower: account.ReportedBuyingPower,

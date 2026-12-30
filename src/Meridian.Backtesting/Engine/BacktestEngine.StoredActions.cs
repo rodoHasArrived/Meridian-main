@@ -17,6 +17,7 @@ public sealed partial class BacktestEngine
     private async Task<IReadOnlyList<AssetEvent>?> ResolveAssetEventsAsync(
         BacktestRequest request,
         IReadOnlyCollection<string> universe,
+        List<string> symbolChangesNotReplayed,
         CancellationToken ct)
     {
         if (request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents ||
@@ -39,9 +40,8 @@ public sealed partial class BacktestEngine
                 "PopulateAssetEventsFromSecurityMaster was requested but no Security Master asset-event source is configured on this host.");
         }
 
-        var assetEvents = await source
-            .GetAssetEventsAsync(universe, request.From, request.To, ct)
-            .ConfigureAwait(false);
+        var (assetEvents, notReplayed) = await StoredAssetEvents.LoadAsync(source, universe, request.From, request.To, ct).ConfigureAwait(false);
+        symbolChangesNotReplayed.AddRange(notReplayed);
         logger.LogInformation(
             "Populated {Count} asset events from the Security Master for {SymbolCount} symbols",
             assetEvents.Count,
@@ -125,13 +125,21 @@ public sealed partial class BacktestEngine
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions,
         BacktestInputEvidence? inputEvidence,
         StudyReplayInputs? studyInputs,
+        IReadOnlySet<string>? allowedSources,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        Task InspectAsync(IAsyncEnumerable<MarketEvent> rows, CancellationToken token) =>
+            inputEvidence?.InspectAdjustedVersionsAsync(
+                FilterBySymbolsAndDate(rows, symbols, from, to, allowedSources, studyInputs?.Substitution, token), token) ?? Task.CompletedTask;
+
         if (studyInputs is not null &&
             await studyInputs.FindAsync(root, symbols, from, to, verifiedPartitions, ct).ConfigureAwait(false) is { Bars: { } capture } shared)
         {
             inputEvidence?.RecordSharedRead(shared.ReadAt);
-            foreach (var evt in capture.Read(from, to))
+            var rows = capture.Read(from, to);
+            if (inputEvidence is not null)
+                await InspectAsync(rows.ToAsyncEnumerable(), ct).ConfigureAwait(false);
+            foreach (var evt in rows)
                 yield return evt;
             inputEvidence?.RecordExcluded(capture.Excluded(from, to));
             yield break;
@@ -140,6 +148,7 @@ public sealed partial class BacktestEngine
         var replayer = new JsonlReplayer(root, symbols, from, to)
         {
             OrderByReceipt = true,
+            InspectAdjustedVersionsAsync = inputEvidence is null ? null : InspectAsync,
             VerifiedPartitions = verifiedPartitions
         };
         await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))

@@ -255,6 +255,31 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         result.BiasDisclosure!.Items.Should().NotContain(item => item.Code == "short-financing");
     }
 
+    [Theory]
+    [InlineData(LotSelectionMethod.SpecificId, true)]
+    [InlineData(LotSelectionMethod.Fifo, false)]
+    public async Task RunAsync_SpecificIdCloseWithoutTargetLot_RelievesFifoAndDisclosesTheFallback(
+        LotSelectionMethod method, bool disclosed)
+    {
+        var from = new DateOnly(2024, 1, 2);
+        WriteBarJsonl("SPY", from, from.AddDays(3), basePrice: 100m, dailyGain: 1m);
+        var request = new BacktestRequest(from, from.AddDays(3), Symbols: ["SPY"],
+            DataRoot: _dataRoot, InitialCash: 10_000m, CommissionKind: BacktestCommissionKind.Free,
+            FillTiming: FillTiming.SameBar,
+            Accounts: [new FinancialAccount(BacktestDefaults.DefaultBrokerageAccountId, "Test brokerage",
+                FinancialAccountKind.Brokerage, InitialCash: 10_000m,
+                Rules: new FinancialAccountRules(LotSelection: method))]);
+
+        var result = await _engine.RunAsync(request, new BuyTwiceThenSellStrategy("SPY"));
+
+        result.Fills.Should().HaveCount(3);
+        var fallback = result.BiasDisclosure!.Items.Where(item => item.Code == "lot-specific-id-fallback-fifo").ToArray();
+        if (disclosed)
+            fallback.Should().ContainSingle().Which.Title.Should().Be("1 SpecificId close(s) relieved FIFO");
+        else
+            fallback.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task RunAsync_CashInterestAccruesOnWeekendUsingCalendarDayBasis()
     {
@@ -1273,6 +1298,11 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
     [InlineData("stocks", false, false, false)]
     [InlineData("stocks", true, true, false)]
     [InlineData("stocks", true, false, true)]
+    [InlineData("stocks:live", true, false, true)]
+    [InlineData("stocks:delayed", true, false, true)]
+    [InlineData("options:delayed", true, false, false)]
+    [InlineData("crypto:live", true, false, false)]
+    [InlineData("forex:live", true, false, false)]
     public async Task StreamingAggregates_OnlyAdmittedWindowsContributeToSessionCoverage(
         string? feed, bool received, bool partial, bool admitted)
     {
@@ -1306,6 +1336,52 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
             instrument.MissingSessions.Should().Equal(day);
             coverage.SourceMix.Should().BeNullOrEmpty();
         }
+    }
+
+    [Fact]
+    public async Task Alpaca_PriceReportsCannotAdvanceTheSimulationOrCoverAnEmptySession()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
+        var midnight = at.AddHours(10);
+        var trade = new Trade(at, "SPY", 25m, 100, AggressorSide.Unknown, 1, Venue: "P")
+        { Origin = new("sip", day, "1", "B") };
+        var report = new EquityPriceReport(midnight, "SPY", EquityPriceReportKind.CorrectedConsolidatedClose,
+            "sip", "P", "B", "2", 26m, 0, [" ", "9"], 11, false);
+        var legacy = new HistoricalTrade("SPY", midnight, "P", 26m, 500000, "3", [" ", "M"], "B",
+            Source: "alpaca")
+        { Origin = new("sip", day.AddDays(1), "3", "B") };
+        var dir = Directory.CreateDirectory(Path.Combine(_dataRoot, "SPY"));
+        var settings = MarketDataJsonContext.HighPerformanceOptions;
+        var item = MarketEvent.Trade(at, "SPY", trade, "ALPACA") with { ReceivedAtUtc = at };
+        await File.WriteAllLinesAsync(Path.Combine(dir.FullName, "SPY_trade_2026-12-07.jsonl"),
+            [JsonSerializer.Serialize(item, settings)]);
+        var request = new BacktestRequest(From: day, To: day.AddDays(1), DataRoot: _dataRoot,
+            Symbols: ["SPY"], AdjustForCorporateActions: false);
+        var baseline = await _engine.RunAsync(request, new NoOpStrategy());
+        var oldPrint = new Trade(midnight, "SPY", 26m, 500000, AggressorSide.Unknown, 3, Venue: "P",
+            RawConditions: [" ", "M"])
+        { Origin = legacy.Origin };
+        var oldFlow = new OrderFlowStatistics(midnight, "SPY", 0, 0, 500000m, 26m, 0, 1, 3)
+        {
+            CauseId = oldPrint.NativeIdentity()
+        };
+        var reports = new[]
+        {
+            MarketEvent.Trade(midnight, "SPY", oldPrint, "ALPACA") with { ReceivedAtUtc = midnight },
+            MarketEvent.OrderFlow(midnight, "SPY", oldFlow, "ALPACA") with { ReceivedAtUtc = midnight.AddSeconds(1) },
+            new MarketEvent(midnight, "SPY", MarketEventType.EquityPriceReport, report, Source: "ALPACA", ReceivedAtUtc: midnight),
+            new MarketEvent(midnight, "SPY", MarketEventType.HistoricalTrade, legacy, Source: "alpaca", ReceivedAtUtc: midnight)
+        };
+        await File.WriteAllLinesAsync(Path.Combine(dir.FullName, "SPY_trade_2026-12-08.jsonl"),
+            reports.Select(r => JsonSerializer.Serialize(r, settings)));
+
+        var actual = await _engine.RunAsync(request, new NoOpStrategy());
+        baseline.TotalEventsProcessed.Should().Be(1);
+        actual.TotalEventsProcessed.Should().Be(baseline.TotalEventsProcessed);
+        actual.Snapshots.Select(s => (s.Date, s.Cash)).Should().Equal(baseline.Snapshots.Select(s => (s.Date, s.Cash)));
+        actual.EngineMetadata!.InputCoverage!.SourceMix.Should().BeEquivalentTo(baseline.EngineMetadata!.InputCoverage!.SourceMix);
+        actual.EngineMetadata.InputCoverage.Instruments.Should().BeEquivalentTo(baseline.EngineMetadata.InputCoverage.Instruments);
     }
 
     [Fact]
@@ -1391,6 +1467,37 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
             File.WriteAllLines(Path.Combine(dir.FullName, $"{symbol}_trade_2026-12-07.jsonl"),
                 events.Select(e => JsonSerializer.Serialize(e, MarketDataJsonContext.HighPerformanceOptions)));
         }
+    }
+
+    [Fact]
+    public async Task ReceiptOrder_ClockTieRedeliveryCannotRestoreAnEarlierMidpoint()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var first = BboQuotePayload.FromUpdate(at, "PREF", 24, 100, 26, 100, 1) with
+        {
+            Origin = new("sip", QuoteSizeUnit.RoundLots, null, null, null, null, null, null)
+        };
+        var changed = first with { BidPrice = 25m, MidPrice = 25.5m, Spread = 1m, SequenceNumber = 2 };
+        var quotes = new[] { first, changed, first with { SequenceNumber = 3 } };
+        var directory = Directory.CreateDirectory(Path.Combine(_dataRoot, "PREF"));
+        var events = quotes.Select((item, i) => MarketEvent.BboQuote(at, "PREF", item, "ALPACA") with
+        { ReceivedAtUtc = at.AddSeconds(i + 1) });
+        File.WriteAllLines(Path.Combine(directory.FullName, "PREF_trade_2026-12-07.jsonl"),
+            events.Select(e => JsonSerializer.Serialize(e, MarketDataJsonContext.HighPerformanceOptions)));
+        var checkTime = at.AddSeconds(4);
+        var probe = MarketEvent.BboQuote(checkTime, "CLOCK",
+            BboQuotePayload.FromUpdate(checkTime, "CLOCK", 1, 1, 2, 1, 1), "test") with
+        { ReceivedAtUtc = checkTime };
+        var clock = Directory.CreateDirectory(Path.Combine(_dataRoot, "CLOCK"));
+        File.WriteAllText(Path.Combine(clock.FullName, "CLOCK_trade_2026-12-07.jsonl"),
+            JsonSerializer.Serialize(probe, MarketDataJsonContext.HighPerformanceOptions) + Environment.NewLine);
+
+        var strategy = new ReceiptStrategy();
+        var result = await _engine.RunAsync(new BacktestRequest(From: day, To: day, DataRoot: _dataRoot,
+            Symbols: ["PREF", "CLOCK"]), strategy);
+        strategy.Observed.Should().Equal(25.5m);
+        result.TotalEventsProcessed.Should().Be(3);
     }
 
     [Fact]
@@ -1678,6 +1785,35 @@ file sealed class BuyFirstBarStrategy(string symbol, long quantity) : IBacktestS
             ctx.PlaceMarketOrder(symbol, quantity);
             _bought = true;
         }
+    }
+
+    public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
+    public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
+    public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
+    public void OnFinished(IBacktestContext ctx) { }
+}
+
+/// <summary>Opens two lots on the first two bars and closes one on the third without naming it.</summary>
+file sealed class BuyTwiceThenSellStrategy(string symbol) : IBacktestStrategy
+{
+    private int _bars;
+
+    public string Name => "BuyTwiceThenSell";
+
+    public void Initialize(IBacktestContext ctx) { }
+    public void OnTrade(Trade trade, IBacktestContext ctx) { }
+    public void OnQuote(BboQuotePayload quote, IBacktestContext ctx) { }
+
+    public void OnBar(HistoricalBar bar, IBacktestContext ctx)
+    {
+        if (!bar.Symbol.Equals(symbol, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _bars++;
+        if (_bars <= 2)
+            ctx.PlaceMarketOrder(symbol, 5);
+        else if (_bars == 3)
+            ctx.PlaceMarketOrder(symbol, -5);
     }
 
     public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }

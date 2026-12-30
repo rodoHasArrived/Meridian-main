@@ -78,11 +78,16 @@ public sealed partial class ExternalGlReviewService(
         var book = await BookAsync(scope, ct).ConfigureAwait(false);
         if (draft.EffectiveFrom == default || draft.EffectiveFrom > draft.EffectiveThrough)
             throw new ArgumentException("Provide a complete effective period for the mapping.");
-        if (draft.RequiredForClose)
-            await ValidateRequiredCoverageAsync(scope, draft.EffectiveFrom, draft.EffectiveThrough, ct).ConfigureAwait(false);
+        if (draft.RequiredForClose && string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("A trial balance file alone cannot prove journal completeness for close.");
         var chart = Import(scope, draft.ChartRevisionId);
+        if (draft.RequiredForClose)
+            await ValidateRequiredCoverageAsync(scope, chart, book, draft.EffectiveFrom, draft.EffectiveThrough, ct).ConfigureAwait(false);
         var connection = await VerifyConnectionAsync(scope, chart, ct).ConfigureAwait(false);
         var rules = NormalizeAccounts(draft.Accounts, chart, book.BaseCurrency);
+        var groups = NormalizeGroups(draft.Groups, rules, chart);
+        if (groups != null && !draft.RequiredForClose)
+            await ValidatePeriodBoundariesAsync(scope, draft.EffectiveFrom, draft.EffectiveThrough, ct).ConfigureAwait(false);
         var dimensions = NormalizeDimensions(scope.ProviderId, draft.Dimensions);
         var key = ScopeKey(scope);
         var rows = Read<ExternalGlPolicyDto[]>(Policies);
@@ -97,6 +102,7 @@ public sealed partial class ExternalGlReviewService(
             draft.EffectiveThrough,
             draft.RequiredForClose,
             rules,
+            groups,
             dimensions,
             actor,
             draft.SupersedesId,
@@ -110,7 +116,7 @@ public sealed partial class ExternalGlReviewService(
         var profile = new ExternalGlMappingProfileDto(id, scope.ProviderId, draft.DisplayName.Trim(), now, dimensions, rules);
         var policy = new ExternalGlPolicyDto(id, scope, connection, draft.EffectiveFrom, draft.EffectiveThrough,
             draft.RequiredForClose, draft.ChartRevisionId, ChartHash(chart), book.BaseCurrency, book.AccountingBasis,
-            book.AccountingPolicyId, book.AccountingPolicyVersion, profile, actor, now, draft.SupersedesId);
+            book.AccountingPolicyId, book.AccountingPolicyVersion, profile, actor, now, draft.SupersedesId, Groups: groups);
         CheckOverlap(policy, prior);
         await store.RetainAsync<ExternalGlPolicyDto[]>(Policies, rows, key, [.. prior, policy], Options, ct).ConfigureAwait(false);
         return policy;
@@ -137,9 +143,11 @@ public sealed partial class ExternalGlReviewService(
             throw new InvalidOperationException("The selected mapping is no longer a draft.");
         }
         CheckOverlap(policy, prior);
-        if (policy.RequiredForClose)
-            await ValidateRequiredCoverageAsync(scope, policy.EffectiveFrom, policy.EffectiveThrough, ct).ConfigureAwait(false);
         var import = Import(scope, policy.ChartRevisionId);
+        if (policy.RequiredForClose)
+            await ValidateRequiredCoverageAsync(scope, import, book, policy.EffectiveFrom, policy.EffectiveThrough, ct).ConfigureAwait(false);
+        else if (policy.Groups is { Count: > 0 })
+            await ValidatePeriodBoundariesAsync(scope, policy.EffectiveFrom, policy.EffectiveThrough, ct).ConfigureAwait(false);
         var connection = await VerifyConnectionAsync(scope, import, ct).ConfigureAwait(false);
         ValidatePolicy(policy, scope, book, connection, import);
         var now = DateTimeOffset.UtcNow;
@@ -166,13 +174,25 @@ public sealed partial class ExternalGlReviewService(
         return certified;
     }
 
-    private async Task ValidateRequiredCoverageAsync(ExternalGlReviewScope scope, DateOnly start, DateOnly end, CancellationToken ct)
+    // Every currently supported complete posting feed attests accrual accounting only.
+    private static bool SupportsAccrual(LedgerBookRecord book)
+        => book.AccountingBasis is AccountingBasisKindDto.Primary or AccountingBasisKindDto.Gaap;
+
+    private async Task ValidateRequiredCoverageAsync(ExternalGlReviewScope scope, AccountingSystemImportDetailDto import,
+        LedgerBookRecord book, DateOnly start, DateOnly end, CancellationToken ct)
     {
-        if (string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("A trial balance file alone cannot prove journal completeness for close.");
+        if (!SupportsAccrual(book))
+            throw new ArgumentException("A required accrual ledger comparison needs a primary or GAAP accounting book.");
+        if (!integration.HasJournalCoverage(scope, import, book.BaseCurrency))
+            throw new ArgumentException("Import the complete journal population from a connected ledger before requiring close. Samples, previews and a trial balance file alone cannot prove journal completeness.");
+        await ValidatePeriodBoundariesAsync(scope, start, end, ct).ConfigureAwait(false);
+    }
+
+    private async Task ValidatePeriodBoundariesAsync(ExternalGlReviewScope scope, DateOnly start, DateOnly end, CancellationToken ct)
+    {
         var periods = await PeriodsAsync(scope, ct).ConfigureAwait(false);
         if (periods.Any(p => p.EndDate >= start && p.StartDate <= end && (p.StartDate < start || p.EndDate > end)))
-            throw new ArgumentException("A required mapping must cover every affected accounting period in full.");
+            throw new ArgumentException("The mapping must cover every affected accounting period in full.");
     }
 
     private static bool IsCertified(ExternalGlPolicyDto policy)
@@ -213,6 +233,21 @@ public sealed partial class ExternalGlReviewService(
             || policy.Currency != book.BaseCurrency || policy.ConnectionId != connection
             || import.Summary.SourceConnectionId != connection || policy.ChartHash != ChartHash(import))
             throw new InvalidOperationException("The book, provider company or chart changed. Review the mapping before proceeding.");
+
+        // A shared target from an older draft cannot acquire certified terms by implication.
+        var mappings = policy.Profile.AccountMappings;
+        if (policy.Groups is null)
+        {
+            if (mappings.Values.Distinct(StringComparer.Ordinal).Count() != mappings.Count)
+                throw new InvalidOperationException("Replace the shared mapping with explicitly certified reconciliation groups.");
+            return;
+        }
+        var rules = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in mappings)
+            rules.Add(pair.Key, pair.Value);
+        var requests = policy.Groups.Select(g => new ExternalGlGroupRequestDto(g.ExternalAccountId, g.ReportingPurpose)).ToArray();
+        if (Digest(NormalizeGroups(requests, rules, import)) != Digest(policy.Groups))
+            throw new InvalidOperationException("Review and certify the complete group membership and accounting terms.");
     }
 
     private static SortedDictionary<string, string> NormalizeAccounts(IReadOnlyList<ExternalGlAccountRuleDto>? accounts,

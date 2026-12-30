@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultLoadPassport, SecurityPassportEditorLauncher } from "@/components/meridian/security-passport-editor-launcher";
@@ -10,6 +10,11 @@ vi.mock("@/lib/api/security-impact-preview.api", () => ({ getImpactReportReferen
 const SECURITY_ID = "11111111-1111-1111-1111-111111111111";
 
 describe("SecurityPassportEditorLauncher", () => {
+  afterEach(() => {
+    vi.mocked(createSecurityImpactPreview).mockReset();
+    vi.mocked(getSecurityImpactPreview).mockReset();
+  });
+
   it("shows a loading state, then mounts the editor with the fetched version", async () => {
     let resolve: (v: number) => void = () => {};
     const loadVersion = vi.fn().mockReturnValue(new Promise<number>((r) => { resolve = r; }));
@@ -35,7 +40,11 @@ describe("SecurityPassportEditorLauncher", () => {
     expect(screen.queryByTestId("security-passport-editor")).not.toBeInTheDocument();
   });
 
-  it("shows a conflict that already waits on a Use B draft after reload, and continues that draft", async () => {
+  it.each([
+    [true, "Restatement required."],
+    [false, "No restatement required."],
+    [null, "Restatement status unavailable."]
+  ] as const)("continues a conflict draft and shows the publish decision (%s)", async (required, message) => {
     const user = userEvent.setup();
     const loadPassport = vi.fn().mockResolvedValue({
       version: 7,
@@ -52,6 +61,13 @@ describe("SecurityPassportEditorLauncher", () => {
       ]
     });
     const approve = vi.fn().mockResolvedValue({ securityId: SECURITY_ID, revisionId: "rev-staged-1", newVersion: 2, state: "Approved", changeEntry: {} });
+    let finishPublish!: () => void;
+    const pending = new Promise<void>((resolve) => { finishPublish = resolve; });
+    const publish = vi.fn(async () => {
+      await pending;
+      return { securityId: SECURITY_ID, revisionId: "rev-staged-1", newVersion: 8,
+        restatementRequired: required, restatementCandidates: [], invalidatedProjections: [] };
+    });
 
     const receipt: SecurityImpactPreviewReceipt = {
       contentSha256: "d".repeat(64), dependencyFingerprint: "e".repeat(64), securityId: SECURITY_ID, revisionId: "rev-staged-1", canonicalVersion: 7,
@@ -62,7 +78,8 @@ describe("SecurityPassportEditorLauncher", () => {
     vi.mocked(createSecurityImpactPreview).mockResolvedValue(receipt);
     vi.mocked(getSecurityImpactPreview).mockResolvedValue(receipt);
 
-    render(<SecurityPassportEditorLauncher securityId={SECURITY_ID} symbol="ACME" fundProfileId="reviewed-fund" loadPassport={loadPassport} service={{ approve }} />);
+    const { rerender } = render(<SecurityPassportEditorLauncher securityId={SECURITY_ID} symbol="ACME" fundProfileId="reviewed-fund"
+      loadPassport={loadPassport} service={{ approve, publish }} />);
 
     expect(await screen.findByText("Awaiting draft rev-staged-1 — resolves when it is published")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^accept$/i })).toBeDisabled();
@@ -71,12 +88,71 @@ describe("SecurityPassportEditorLauncher", () => {
     await user.click(screen.getByRole("button", { name: "Continue draft" }));
     expect(screen.queryByRole("button", { name: "Continue draft" })).not.toBeInTheDocument();
     // Approval of the continued draft goes through main's retained impact review (#3806).
+    fireEvent.change(screen.getByLabelText("Impact economic date (UTC)"), { target: { value: "2026-11-14" } });
     await user.click(screen.getByRole("button", { name: "Refresh impact preview" }));
     expect(createSecurityImpactPreview).toHaveBeenCalledWith(SECURITY_ID, "rev-staged-1", expect.any(String), "reviewed-fund");
     await waitFor(() => expect(screen.getByRole("button", { name: /^approve/i })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: /^approve/i }));
     await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
     expect(approve.mock.calls[0][1]).toMatchObject({ revisionId: "rev-staged-1", impactReceiptId: receipt.contentSha256 });
+    const publishButton = screen.getByRole("button", { name: /^publish/i });
+    await waitFor(() => expect(publishButton).toBeEnabled());
+    publish.mockRejectedValueOnce(new Error("Publication refused"));
+    await user.click(publishButton);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Publication refused");
+    expect(screen.queryByText(/restatement required|Published as version/i)).not.toBeInTheDocument();
+    await user.click(publishButton);
+    expect(screen.getByRole("button", { name: "Start a fresh governed draft" })).toBeDisabled();
+    await act(async () => { finishPublish(); });
+    const status = (await screen.findByText(message)).closest('[role="status"]');
+    expect(status).toHaveFocus();
+    expect(status).toHaveTextContent("Published as version 8.");
+    expect(status).not.toHaveTextContent("0 report");
+    expect(publish).toHaveBeenLastCalledWith(SECURITY_ID, { revisionId: "rev-staged-1", impactReceiptId: receipt.contentSha256 });
+    expect(publishButton).toBeDisabled();
+    rerender(<SecurityPassportEditorLauncher securityId="22222222-2222-2222-2222-222222222222" symbol="BETA" loadVersion={async () => 4} />);
+    expect(await screen.findByText("v4")).toBeInTheDocument();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+  });
+
+  it("discards delayed evidence on a failed refresh and when the economic date changes", async () => {
+    const user = userEvent.setup();
+    const loadPassport = vi.fn().mockResolvedValue({
+      version: 7, conflicts: [{
+        conflictId: "k1", fieldLabel: "EconomicDefinition.Coupon", policyWinnerSource: "a", challengerSource: "b",
+        severity: "High", pendingRevisionId: "rev-1", pendingRevisionState: "Submitted"
+      }]
+    });
+    const receipt: SecurityImpactPreviewReceipt = {
+      contentSha256: "d".repeat(64), dependencyFingerprint: "e".repeat(64), securityId: SECURITY_ID, revisionId: "rev-1", canonicalVersion: 7,
+      fundProfileId: "reviewed-fund", asOf: "2026-11-14T00:00:00Z", capturedAt: "2026-11-14T00:00:00Z",
+      books: { completeness: "Complete", bookIds: [], basis: "Fund books", issues: [] }, periods: [],
+      reports: { completeness: "Complete", runIds: [], issues: [] }, before: null, after: null, issues: []
+    };
+    let deliver!: (item: SecurityImpactPreviewReceipt) => void;
+    let reject!: (reason: Error) => void;
+    vi.mocked(getSecurityImpactPreview).mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }))
+      .mockResolvedValue(receipt);
+    vi.mocked(createSecurityImpactPreview).mockResolvedValueOnce(receipt)
+      .mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; })).mockResolvedValue(receipt);
+    render(<SecurityPassportEditorLauncher securityId={SECURITY_ID} symbol="ACME" fundProfileId="reviewed-fund" loadPassport={loadPassport} />);
+    await user.click(await screen.findByRole("button", { name: "Continue draft" }));
+    const refresh = screen.getByRole("button", { name: "Refresh impact preview" });
+    const approve = () => screen.getByRole("button", { name: /^approve/i });
+    const date = screen.getByLabelText("Impact economic date (UTC)");
+    fireEvent.change(date, { target: { value: "2026-11-14" } });
+    await user.click(refresh);
+    await screen.findByText(/Loading retained impact evidence/);
+    await user.click(refresh);
+    await act(async () => deliver(receipt));
+    await act(async () => reject(new Error("Unavailable")));
+    expect(approve()).toBeDisabled();
+    expect(screen.queryByText("Retained fund profile: reviewed-fund.")).not.toBeInTheDocument();
+    await user.click(refresh);
+    await waitFor(() => expect(approve()).toBeEnabled());
+    fireEvent.change(date, { target: { value: "2026-12-01" } });
+    expect(approve()).toBeDisabled();
+    expect(screen.queryByText("Retained fund profile: reviewed-fund.")).not.toBeInTheDocument();
   });
 
   describe("defaultLoadPassport", () => {
@@ -147,7 +223,7 @@ describe("SecurityPassportEditorLauncher", () => {
     const hash = "a".repeat(64);
     const result = (state: "Draft" | "Submitted" | "Approved") => ({ securityId: SECURITY_ID, revisionId: "revision-1", newVersion: 7, state, changeEntry: {} });
     const updateField = vi.fn().mockResolvedValue(result("Draft"));
-    const submit = vi.fn().mockResolvedValue(result("Submitted"));
+    const submit = vi.fn().mockResolvedValue({ ...result("Submitted"), workflowId: "revision-review", newVersion: 2 });
     const approve = vi.fn().mockResolvedValue(result("Approved"));
     const receipt: SecurityImpactPreviewReceipt = {
       contentSha256: hash, dependencyFingerprint: "b".repeat(64), securityId: SECURITY_ID, revisionId: "revision-1", canonicalVersion: 7,
@@ -173,6 +249,8 @@ describe("SecurityPassportEditorLauncher", () => {
     await user.click(screen.getByRole("button", { name: /submit for approval/i }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith(SECURITY_ID, expect.objectContaining({ fundProfileId: "reviewed-fund" })));
     expect(screen.getByRole("button", { name: /^approve/i })).toBeDisabled();
+    const date = screen.getByLabelText("Impact economic date (UTC)");
+    fireEvent.change(date, { target: { value: "2026-11-14" } });
     await user.click(screen.getByRole("button", { name: "Refresh impact preview" }));
     await screen.findByRole("alert");
     expect(createSecurityImpactPreview).toHaveBeenCalledWith(SECURITY_ID, "revision-1", expect.any(String), "reviewed-fund");
@@ -185,10 +263,37 @@ describe("SecurityPassportEditorLauncher", () => {
     await user.click(screen.getByRole("button", { name: "Refresh impact preview" }));
     await screen.findByText("Retained fund profile: reviewed-fund.");
     await waitFor(() => expect(screen.getByRole("button", { name: /^approve/i })).toBeEnabled());
+    fireEvent.change(date, { target: { value: "2026-11-15" } });
+    expect(screen.queryByText("Retained correction impact")).toBeNull();
+    expect(screen.getByRole("button", { name: /^approve/i })).toBeDisabled();
+
+    // A failed refresh must leave neither the previous date nor a late read eligible for approval.
+    const replacement = { ...refreshed, asOf: "2026-11-15T00:00:00Z", contentSha256: "e".repeat(64) };
+    let finishRead: (value: SecurityImpactPreviewReceipt) => void;
+    vi.mocked(createSecurityImpactPreview).mockResolvedValue(replacement);
+    vi.mocked(getSecurityImpactPreview).mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+    await user.click(screen.getByRole("button", { name: "Refresh impact preview" }));
+    await screen.findByText("Loading retained impact evidence…");
+    expect(date).toBeDisabled();
+    const pending = vi.mocked(getSecurityImpactPreview).mock.calls.at(-1)?.[1];
+    vi.mocked(createSecurityImpactPreview).mockRejectedValueOnce(new Error("Preview unavailable"));
+    await user.click(screen.getByRole("button", { name: "Refresh impact preview" }));
+    await screen.findByRole("alert");
+    expect(pending?.aborted).toBe(true);
+    await act(async () => finishRead(replacement));
+    expect(screen.getByRole("button", { name: /^approve/i })).toBeDisabled();
+    expect(approve).not.toHaveBeenCalled();
+    vi.mocked(getSecurityImpactPreview).mockResolvedValue(replacement);
+    await user.click(screen.getByRole("button", { name: "Refresh impact preview" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^approve/i })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: /^approve/i }));
-    await waitFor(() => expect(approve).toHaveBeenCalledWith(SECURITY_ID, expect.objectContaining({ impactReceiptId: refreshed.contentSha256 })));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith(SECURITY_ID, expect.objectContaining({ impactReceiptId: replacement.contentSha256 })));
     expect(fund).toBeDisabled();
+    expect(date).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh impact preview" })).toBeDisabled();
+    expect(approve).toHaveBeenCalledExactlyOnceWith(SECURITY_ID, expect.objectContaining({
+      workflowId: "revision-review", expectedWorkflowVersion: 2
+    }));
   });
 });
 

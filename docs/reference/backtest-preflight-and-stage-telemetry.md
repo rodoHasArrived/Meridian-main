@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-24
 
 This document defines the contract surfaces used to validate a backtest run before replay and to report stage-aware progress during replay.
 
@@ -27,7 +27,7 @@ This document defines the contract surfaces used to validate a backtest run befo
 Namespace: `Meridian.Contracts.Backtesting`
 
 - `BacktestPreflightRequestDto`
-  - `From`, `To`, `DataRoot`, optional `Symbols`
+  - `From`, `To`, `DataRoot`, optional `Symbols`, optional `RequireTermsRecordedByEnd`
 - `BacktestPreflightReportV2Dto`
   - `IsReadyToRun`, `HasWarnings`, `Checks`, `TotalDurationMs`, `CheckedAt`, optional `SummaryMessage`
 - `BacktestPreflightCheckResultDto`
@@ -89,6 +89,42 @@ Ask before a run with any of these:
   whether a coded strategy could replay it.
 
 A symbol missing from the Security Master is replayed as plain USD shares, and the answer says so.
+
+### Securities loaded after the period
+
+A replay of 2020 can use a security that was loaded in 2026. Preflight and the engine then follow one rule:
+
+| The ticker in the replay window | Terms on the last day | Result |
+| --- | --- | --- |
+| One owner, recorded by the last day | As recorded by then | Runs |
+| One owner, recorded only later | Those that applied on that day, as known now | Runs. Preflight lists the symbol in `termsRecordedLaterSymbols`, and the run discloses `security-terms-recorded-later` |
+| One owner, whose terms all start later | Its earliest recorded definition | Runs, listed and disclosed the same way. The evidence says `EarliestRecorded` |
+| No owner, but only one security was ever recorded with the ticker, from a later day | As for one owner | Runs, listed and disclosed the same way. The evidence also gives `TickerRecordedFrom` |
+| No certain owner, and one of the securities recorded with the ticker is not a share or fund | — | Refused |
+| No certain owner, and all of them are shares or funds | — | Replayed as plain shares, disclosed as `security-owner-unknown` |
+| Several owners | — | Refused |
+| Never recorded | — | Replayed as plain shares |
+
+The two `EarliestRecorded` rows are the normal case for imported securities. A bulk import and every provider
+feed date a security and its identifiers from the load, so nothing recorded reaches back to the replay. The
+one claimant is not assumed when a rename brought it the ticker, or when it gave the ticker up before the
+replay. If that one claimant was itself recorded by the last day, its ticker dates contradict the run, and the
+run is refused until they are corrected. To replace an assumption with a record, approve a
+[historical identifier window](../operators/security-master-governed-edit-rollout.md).
+
+A retired security stops owning its ticker on the day it ended. It is still named afterwards while no other
+security is recorded with the ticker past that day. Once another is, the days between the two have no certain
+owner, even if the later record starts only at its load. Duplicates that were merged count as one owner, the
+survivor, and the actions stored under every merged id apply, each once. A correction or cancellation made on the
+security the run uses also settles the other id's copy of that action. The run is refused when those ids state
+different terms for one action.
+
+An import knows only a security's present ticker. A stored symbol change to that ticker inside the run then needs
+no event, and the run discloses `symbol-change-not-replayed`.
+
+If the host cannot read dated terms, today's definition is used only when it was already effective on that
+day. The run evidence then says `CurrentDefinition`. Set `RequireTermsRecordedByEnd` to refuse every security
+that was recorded only later.
 Support does not mean that price history is stored.
 
 ## Engine wiring

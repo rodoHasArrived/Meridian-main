@@ -2,7 +2,7 @@
 
 **Status:** active guidance
 **Owner:** core-team
-**Reviewed:** 2026-10-28
+**Reviewed:** 2026-12-24
 
 The asset-pack registry participates in canonical Security Master create and amend commands.
 `SecurityAssetPackAdmission` first resolves a modeled class to its registered packs. Every matching
@@ -28,6 +28,12 @@ shared schedule write-rule helper after supplied shape validation.
 `OptionalAttributes` lists remain descriptive compatibility metadata. They do not validate a record.
 Likewise, prose accounting policies and journal-template descriptions do not authorize posting,
 certify evidence or grant approval. Those operations retain their own accounting and governance gates.
+
+These descriptive lists, `ValidationRules`, `ReportingTaxonomy`, `AdmissionPolicy` and the other prose
+policies are deprecated (2026-12-24): add no readers or phrases. They stay only because planned roadmap
+item `W11-PACK-001` names this registry as the first source for a runtime pack's schema, validations
+and reporting taxonomy. What a class is and does (derivative, tradeable, lot tracked, coupon-paying,
+multiplier) is answered by `SecurityAssetClassBehavior`, derived from the asset-class catalog.
 
 The operational coverage response explicitly reports `admissionEnforcement` as
 `CanonicalCreateAndAmend` and `admissionSchemaSource` as `SecurityAssetTermsSchema`. Existing metadata

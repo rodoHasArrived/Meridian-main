@@ -9,7 +9,7 @@ namespace Meridian.PortfolioRecords.FundAccounts;
 public static class FinancialFeedProjection
 {
     public static FinancialFeedDelivery? Prepare(AccountSummaryDto account, Guid runId,
-        IReadOnlyList<FinancialTransactionRevision> revisions, DateTimeOffset observedAt, string actor)
+        IReadOnlyList<FinancialTransactionRevision> revisions, DateTimeOffset observedAt, string actor, string sourceName)
     {
         AccountOperationRules.EnsureAllowed(account, "ingest-bank-statement", true);
         var final = revisions.Where(r => r.AccountId == account.AccountId).GroupBy(r => r.SourceKey)
@@ -27,14 +27,14 @@ public static class FinancialFeedProjection
                 continue;
             }
             var date = row.BookingDate!.Value;
-            // Plaid positive means money out. A pending authorization date is lineage, never the posted cash date.
+            // Positive provider amounts represent debits. A pending authorization date is lineage, never the posted cash date.
             lines.Add(new(revision.LineId, batchId, account.AccountId, date, date, -row.ProviderAmount!.Value,
-                row.Currency!, row.Kind ?? "PlaidTransaction", row.Description ?? "Plaid", row.TransactionId, null));
+                row.Currency!, row.Kind ?? sourceName + "Transaction", row.Description ?? sourceName, row.TransactionId, null));
         }
         if (lines.Count == 0 && removed.Count == 0)
             return null;
         var through = lines.Count == 0 ? DateOnly.FromDateTime(observedAt.UtcDateTime) : lines.Max(l => l.TransactionDate);
-        var request = new IngestBankStatementRequest(batchId, account.AccountId, through, "Plaid", null, lines, actor,
+        var request = new IngestBankStatementRequest(batchId, account.AccountId, through, sourceName, null, lines, actor,
             IsBackfill: true, IsTransactionFeed: true, RemovedFeedLineIds: removed);
         FundAccountStatementValidation.Validate(request);
         var batch = new BankStatementBatchDto(batchId, account.AccountId, through, request.BankName, lines.Count,

@@ -21,7 +21,8 @@ inbox items you see and in what order.
 The host applies every worklist. It builds the same permission- and account-filtered inbox as
 `GET /api/workstation/operator/inbox` and then narrows it. Each contribution is still gated by its own
 permission, so naming a kind does not reveal items of that kind. For example, a ledger-book
-period-close item still needs `ManageDirectLending`.
+period-close item still needs `ManageDirectLending`, and [pending bank payments](payment-approvals.md)
+need both `ViewDirectLending` and `ManageDirectLending`.
 
 ## Browser workstation
 

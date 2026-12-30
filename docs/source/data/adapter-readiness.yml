@@ -598,9 +598,11 @@ adapters:
   requirements:
     credentials: Authenticated TWS or IB Gateway session, configured host/port/client ID, account access and relevant
       market-data subscriptions; Flex reconciliation has separate credentials and identity.
+      The separate ibkr-web comparison requires a trusted local Client Portal Gateway and an explicit host assignment.
     optional_sdk: Official IBApi DLL/project for real TWS/Gateway connectivity with EnableIbApiVendor=true; EnableIbApiSmoke=true
       provides local-stub compile and reconnect verification, not the vendor runtime.
   risks:
+  - Client Portal requires manual sign-in. Its account reader cannot supply TWS trading readiness or order recovery.
   - Historical pacing is 60 requests/10 minutes with 15-second minimum spacing in the guidance surface.
   - Vendor version, local socket reachability, account permissions and live/frozen/delayed entitlements determine
     usable runtime behavior.
@@ -614,7 +616,15 @@ adapters:
     symbol: ProviderCapabilityDescriptorCatalog
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.Runtime.cs
     symbol: ProviderFactory
+  - path: src/Meridian/HostedConnectionBrokerageSyncSource.cs
+    symbol: HostedConnectionBrokerageSyncSource
   evidence:
+  - path: src/Meridian.Infrastructure/Adapters/InteractiveBrokers/ClientPortalSnapshotReader.cs
+    symbol: ClientPortalSnapshotReader
+    kind: source
+  - path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs
+    symbol: HostedSnapshotBrokerageTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/IBMarketDataClientContractTests.cs
     symbol: IBMarketDataClientContractTests
     kind: test
@@ -1114,6 +1124,92 @@ adapters:
   owner: Data Confidence and Validation
   next_action: Keep experimental opt-in posture and retain token/endpoint, options and brokerage reconciliation
     evidence before any promotion.
+- folder: Schwab
+  provider_id: null
+  aliases: []
+  state: experimental
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: Externally managed Trader API OAuth access token on the schwab connection for one confirmed USD account.
+    optional_sdk: None. Meridian reads balances and equity positions over HTTPS for comparison.
+  risks:
+  - The operator confirms USD because Schwab can omit currency. A conflicting currency blocks the read.
+  - Access and data quality depend on the external grant. Synthetic tests do not establish live access.
+  degradation: A failed read keeps the original date on retained amounts. No order gateway or alternate login is used.
+  registration:
+  - path: src/Meridian/HostedConnectionBrokerageSyncSource.cs
+    symbol: HostedConnectionBrokerageSyncSource
+  evidence:
+  - path: src/Meridian.Infrastructure/Adapters/Schwab/SchwabSnapshotReader.cs
+    symbol: SchwabSnapshotReader
+    kind: source
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Brokerage/BrokerageSnapshotReaderTests.cs
+    symbol: BrokerageSnapshotReaderTests
+    kind: test
+  - path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs
+    symbol: HostedSnapshotBrokerageTests
+    kind: test
+  owner: Brokerage account sync
+  next_action: Validate account identity, denomination and token expiry with authorized read access.
+- folder: SnapTrade
+  provider_id: null
+  aliases: []
+  state: experimental
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: Externally managed OAuth token with read access on the snaptrade connection.
+    optional_sdk: None. Meridian reads balances and equity positions over HTTPS for comparison.
+  risks:
+  - Broker data can be delayed. The older balance or position date determines comparison freshness.
+  - Access and data quality depend on the external grant. Synthetic tests do not establish live access.
+  degradation: A failed read keeps the original date on retained amounts. No order gateway or alternate login is used.
+  registration:
+  - path: src/Meridian/HostedConnectionBrokerageSyncSource.cs
+    symbol: HostedConnectionBrokerageSyncSource
+  evidence:
+  - path: src/Meridian.Infrastructure/Adapters/SnapTrade/SnapTradeSnapshotReader.cs
+    symbol: SnapTradeSnapshotReader
+    kind: source
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Brokerage/BrokerageSnapshotReaderTests.cs
+    symbol: BrokerageSnapshotReaderTests
+    kind: test
+  - path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs
+    symbol: HostedSnapshotBrokerageTests
+    kind: test
+  owner: Brokerage account sync
+  next_action: Validate read consent, account discovery and freshness against an authorized brokerage connection.
 - folder: Stooq
   provider_id: stooq
   aliases: []

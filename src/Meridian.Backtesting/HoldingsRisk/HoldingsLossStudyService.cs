@@ -179,7 +179,7 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
                 : dto;
         }).ToArray();
 
-        return new HoldingsLossStudyDto(
+        var study = new HoldingsLossStudyDto(
             left.Length == 0 ? Tokens.StatusStudied : Tokens.StatusPartial,
             Summarize(held.Length > 0 ? current.Dto : proposed?.Dto ?? current.Dto, window, request.Confidence, book.Currency, held.Length, left.Length),
             now,
@@ -205,6 +205,8 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
             Checks(included, window, asOf),
             Limitations(request, lines),
             Digest(lines, included, window, request));
+        ct.ThrowIfCancellationRequested();
+        return study with { Distribution = HoldingsLossDistribution.Create(study, current.Changes, proposed?.Changes) };
     }
 
     // ------------------------------------------------------------------ //
@@ -293,9 +295,7 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
                 exclude(member, $"It has a stored close on {stored} of the window's {calendar.Length} dates; {Percent((decimal)MinimumCoverage)} is needed. A shorter window may include it.");
         }
 
-        var steps = Enumerable.Range(1, Math.Max(0, calendar.Length - 1))
-            .Where(t => included.Count > 0 && included.All(member => prices(member).ContainsKey(calendar[t - 1]) && prices(member).ContainsKey(calendar[t])))
-            .ToArray();
+        var steps = CommonReturnIntervals.EndIndices<double>(calendar, [.. included.Select(prices)]);
         var returns = new double[steps.Length, included.Count];
         for (var row = 0; row < steps.Length; row++)
         {

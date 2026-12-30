@@ -71,6 +71,15 @@ public sealed record StrategyDefinition
     /// <summary>Trades that may be open at once across all rules.</summary>
     public int MaxOpenTrades { get; set; } = 1;
 
+    /// <summary>
+    /// Which evaluation rules the expressions follow: <c>builder-v1</c> or <c>aligned-v2</c>
+    /// (see <see cref="StrategyExpressionSemantics"/>). Absent means <c>builder-v1</c>, so a
+    /// definition written before the version existed keeps its results and its revision. The
+    /// version is part of the definition's content, so its revision and research identity
+    /// differ between versions and runs under one are never counted as runs of the other.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpressionSemantics { get; set; }
     // The members below are written only when used, so a definition without them keeps the
     // revision, research identity and evidence it had before they existed.
 

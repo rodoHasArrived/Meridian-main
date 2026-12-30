@@ -1,3 +1,4 @@
+import { AccountingEvidence } from "./strategy-screen.accounting-evidence";
 import { useEffect, useState } from "react";
 import { FinancialValue } from "@/components/meridian/financial-value";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -39,7 +40,7 @@ const amount = (value: number) => formatNumber(value, { minimumFractionDigits: 2
 
 const columns: DenseDataTableColumn<StrategyRunObservation>[] = [
   { id: "date", label: "Date", rowHeader: true, render: (row) => <>{row.sessionDate}<p className="text-muted-foreground">{OBSERVATION_KINDS[row.kind] ?? row.kind}</p></> },
-  { id: "equity", label: "Equity", numeric: true, render: (row) => <>{amount(row.equity)}{row.describesWholeAccount ? <p className="text-muted-foreground">Whole account</p> : null}</> },
+  { id: "equity", label: "Equity", numeric: true, render: (row) => <>{amount(row.equity)}{row.describesWholeAccount ? <p className="text-muted-foreground">Whole account</p> : row.runBookGap ? <p className="text-muted-foreground">Without earlier holdings</p> : null}</> },
   { id: "fall", label: "Largest fall so far", numeric: true, render: (row) => `${amount(row.maxDrawdown)} (${formatRatioAsPercent(row.maxDrawdownFraction, { maximumFractionDigits: 2 })})` },
   { id: "fills", label: "Fills so far", numeric: true, render: (row) => formatNumber(row.fillCount) },
   { id: "refused", label: "Orders refused", numeric: true, render: (row) => `${formatNumber(row.ordersRefused)} of ${formatNumber(row.ordersPlaced)}` },
@@ -79,7 +80,7 @@ function RunReading({ runId }: { runId: string }) {
     const controller = new AbortController();
     const { signal } = controller;
     setBusy(true);
-    void apiGetJson<unknown>(workstationRunMonitoringEndpoint(runId), { signal, requireCompleteResponse: true })
+    void apiGetJson<unknown>(workstationRunMonitoringEndpoint(runId), { signal, requireCompleteResponse: true, allowDevelopmentFallback: false })
       .then((next) => {
         if (signal.aborted) return;
         if (isMonitoring(next, runId)) { setMonitoring(next); setError(null); }
@@ -127,7 +128,8 @@ function RunReading({ runId }: { runId: string }) {
         ) : null}
         <Tolerance reading={monitoring.tolerance} />
         <p className="text-muted-foreground">Read {formatTimestamp(monitoring.asOf)} · {monitoring.runMode} run {monitoring.runId}</p>
-        <MonitoringInspector latest={monitoring} />
+        {monitoring.runId === runId ? <MonitoringInspector key={runId} latest={monitoring} /> : null}
+        {monitoring.runId === runId ? <AccountingEvidence key={runId + monitoring.asOf} run={monitoring} /> : null}
         {!ended && monitoring.measures.length > 0
           ? <ul aria-label="Behaviour so far compared with the backtest" className="space-y-2">{monitoring.measures.map((measure) => <MeasureItem key={measure.code} measure={measure} />)}</ul>
           : null}
@@ -137,7 +139,7 @@ function RunReading({ runId }: { runId: string }) {
             getRowId={(row) => row.observationId} emptyText="No observation is retained." />
           {monitoring.observationCount > monitoring.observations.length
             ? <p>Showing the latest {monitoring.observations.length} of {monitoring.observationCount} observations.</p> : null}
-          <p className="text-muted-foreground">Figures add up from the start of each activation. A host restart begins a new one.</p>
+          <p className="text-muted-foreground">Figures add up from the start of each activation. A host restart begins a new one. When the restart continued the run's own book, the largest fall is the whole run's.</p>
         </> : null}
         <TechnicalDetails label="How this is measured"><p className="leading-5">{monitoring.method}</p></TechnicalDetails>
         <p className="text-muted-foreground">{monitoring.authorityStatement}</p>

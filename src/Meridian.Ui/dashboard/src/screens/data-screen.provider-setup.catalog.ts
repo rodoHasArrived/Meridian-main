@@ -78,7 +78,7 @@ export const ALL_CAPABILITIES: Array<{ id: string; label: string; description: s
   { id: "brokerage", label: "Brokerage / order routing", description: "Order submission and fill feed" },
   { id: "banking", label: "Bank account evidence", description: "Balances, transactions, and bank-link evidence" },
   { id: "identity", label: "Identity verification", description: "Account-owner identity and verification evidence" },
-  { id: "investments", label: "Investment holdings", description: "Investment account holdings and activity" },
+  { id: "investments", label: "Investment holdings", description: "Review holdings for one account. Confirm each read to retain the latest snapshot." },
   { id: "transfers", label: "Sandbox transfers", description: "Sandbox transfer authorization and payment evidence" }
 ];
 

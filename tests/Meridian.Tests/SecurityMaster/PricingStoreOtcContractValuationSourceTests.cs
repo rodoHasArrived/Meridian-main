@@ -114,6 +114,24 @@ public sealed class PricingStoreOtcContractValuationSourceTests
         await pricing.DidNotReceiveWithAnyArgs().GetGoldenCopyPriceAsOfAsync(default, default, default, default, default);
     }
 
+    [Theory]
+    [InlineData("USD", true)]
+    [InlineData("EUR", false)]
+    public async Task APriceStatedInAnotherCurrency_IsACurrencyMismatch(string quoteCurrency, bool valued)
+    {
+        var source = new PricingStoreOtcContractValuationSource(
+            Pricing(Price(1.25m, SecurityPriceUnit.PercentOfPar) with { QuoteCurrency = quoteCurrency }));
+
+        var valuation = await source.ValueAsync(new OtcContractValuationRequest(Contract(OtcContractDirection.Buy, 10_000_000m), AsOf, "USD"));
+
+        valuation.MarkToMarket.Should().Be(valued ? 125_000m : null);
+        valuation.Inputs.Should().ContainSingle();
+        if (valued)
+            valuation.Blockers.Should().BeEmpty();
+        else
+            valuation.Blockers.Should().ContainSingle(b => b.Code == OtcValuationBlockerCodes.CurrencyMismatch && b.Reason.Contains("EUR"));
+    }
+
     [Fact]
     public async Task ASimulatedSource_IsReported_NotHidden()
     {

@@ -1,6 +1,6 @@
 schema:
   id: meridian.roadmap-items
-  version: "2.0.0"
+  version: "2.1.0"
   minimum_renderer_version: "3.0.0"
 
 registry:
@@ -8,7 +8,7 @@ registry:
   title: Meridian Roadmap Items
   owner: Core Team
   # Inventory snapshot only; individual rows retain their own evidence review dates.
-  snapshot_date: 2026-12-23
+  snapshot_date: 2026-12-28
 
 items:
   - id: W1-DATA-001
@@ -878,12 +878,14 @@ items:
       - Data
       - Settings
     owner_lane: Desktop Workstation
-    status: in_progress
+    status: paused
     health: on_track
     priority: high
     evidence_posture: in_progress
-    status_note: "WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: acceptance matrix and parity gaps in book comparison, account activity, tax lots, asset-liability and walk-forward evidence."
-    decision_ids: []
+    resume_when: "The owner resumes desktop delivery, for example because a workflow in daily use needs a native Windows client."
+    status_note: "Paused 2026-12-28. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: acceptance matrix and parity gaps in book comparison, account activity, tax lots, asset-liability and walk-forward evidence."
+    decision_ids:
+      - DEC-UI-LANE-004
     pr_references:
     - 3854
     - 3894
@@ -894,7 +896,7 @@ items:
     - 4443
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W8-WPF-PARITY-001.md
     exit_criteria:
-      - The WPF lane is documented as active and co-equal with the browser workstation across the design charter, product README, CLAUDE.md, and desktop policy.
+      - The WPF lane state is documented consistently across the design charter, product README, CLAUDE.md, and desktop policy.
       - Every browser workstation screen has a WPF equivalent page/view-model or an explicitly sequenced parity item, recorded in the WPF web-UI alignment plan.
       - New WPF parity surfaces consume shared contracts, read models, and workstation endpoints rather than inventing desktop-local product state.
       - Desktop parity work preserves existing WPF behavior, MVVM boundaries, cancellation flow, and shared-contract usage, validated through the desktop build and desktop-focused service tests.
@@ -925,7 +927,7 @@ items:
         path: tests/Meridian.Ui.Tests/Services/LoanObligationAgendaPresentationTests.cs
       - type: test
         path: tests/Meridian.Wpf.Tests/Features/Reporting/ReportingGovernanceWorkbenchViewModelTests.cs
-    last_reviewed: 2026-12-24
+    last_reviewed: 2026-12-28
 
   - id: W8-UX-CONSOL-001
     title: Browser workstation screen consolidation
@@ -2311,12 +2313,14 @@ items:
       - Accounting
       - Reporting
     owner_lane: Accounting and Ledger
-    status: in_progress
+    status: paused
     health: green
     priority: medium
     evidence_posture: in_progress
+    resume_when: "Two entities in the operation lend to, trade with or charge each other, so consolidated figures need eliminations."
     status_note: Retained consolidation slices are bounded implementation; exact versioned policy, participating entities and acceptance requirements remain in the linked detail.
     decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
       - DEC-CONSOL-MAJORITY-001
     pr_references:
       - 4684
@@ -2380,7 +2384,7 @@ items:
         path: tests/Meridian.Tests/Integration/IntercompanyAgreementStorePostgresTests.StructuredTerms.cs
       - type: test
         path: tests/Meridian.Tests/FinancialOperations/Consolidation/ConsolidationArrangementMatchingTests.cs
-    last_reviewed: 2026-12-24
+    last_reviewed: 2026-12-28
 
   - id: W10-LOT-002
     title: Security-identified open-lot convergence
@@ -2784,12 +2788,14 @@ items:
       - Reporting
       - Settings
     owner_lane: Platform Security and Governance
-    status: planned
+    status: paused
     health: green
     priority: medium
     evidence_posture: planned_evidence
+    resume_when: "Someone outside the operation, such as an auditor, investor or adviser, has to verify a delivered package themselves."
     status_note: Planned read-only package evidence drill-through for recipients; retained authority and acceptance boundaries apply.
     decision_ids:
+    - DEC-PRINCIPAL-OFFICE-001
     - DEC-CHARTER-DIRECTION-001
     pr_references: []
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W11-STAKE-001.md
@@ -2810,7 +2816,7 @@ items:
     evidence:
       - type: reference
         path: docs/product/meridian-design-document.md
-    last_reviewed: 2026-10-16
+    last_reviewed: 2026-12-28
 
   - id: W11-SHADOW-001
     title: Shadow-mode onboarding with opening-balance reconciliation
@@ -3069,12 +3075,14 @@ items:
       - Accounting
       - Reporting
     owner_lane: Accounting and Ledger
-    status: in_progress
+    status: paused
     health: green
     priority: medium
     evidence_posture: in_progress
+    resume_when: "The outside-investor stage of DEC-PRINCIPAL-OFFICE-001 opens."
     status_note: "Deepens capital-account and share-class seams with retained controls. Unit dealing priced only on a complete valuation, largest-remainder allocation and protected sleeve reservations merged (#3985). Operator workflow and acceptance remain open."
     decision_ids:
+    - DEC-PRINCIPAL-OFFICE-001
     - DEC-FUND-OPERATIONS-DIRECTION-001
     pr_references:
     - 3985
@@ -3112,7 +3120,7 @@ items:
         path: tests/Meridian.Tests/FinancialOperations/PrivateCapital/FundUnitRegisterServiceTests.cs
       - type: test
         path: tests/Meridian.Tests/Storage/FundAccounts/PostgresFundUnitRegisterTests.cs
-    last_reviewed: 2026-12-23
+    last_reviewed: 2026-12-28
 
   - id: W12-YEND-001
     title: Fiscal year-end close and opening-balance roll-forward
@@ -3219,12 +3227,14 @@ items:
       - Portfolio
       - Accounting
     owner_lane: Accounting and Ledger
-    status: in_progress
+    status: paused
     health: green
     priority: medium
     evidence_posture: in_progress
+    resume_when: "The operation holds a loan that needs servicing records."
     status_note: "Direct lending shows what each obligation expected, what receipts covered and what is outstanding (#3986), and servicer statements are imported and applied once (#3966). Cutover snapshot, PIK, covenant review and acceptance remain open."
     decision_ids:
+    - DEC-PRINCIPAL-OFFICE-001
     - DEC-FUND-OPERATIONS-DIRECTION-001
     pr_references:
     - 3966
@@ -3256,7 +3266,7 @@ items:
         path: docs/product/meridian-design-document.md
       - type: reference
         path: docs/engineering/blueprints/direct-lending-pik-capitalization-and-rate-resets.md
-    last_reviewed: 2026-12-11
+    last_reviewed: 2026-12-28
 
   - id: W13-STRAT-001
     title: Governed strategy formulation and execution lifecycle
@@ -3864,12 +3874,14 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: in_progress
+    status: paused
     health: green
     priority: medium
     evidence_posture: partial
+    resume_when: "Two entities in the operation have an intercompany agreement to amend or renew."
     status_note: "First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 was accepted by the owner on 2026-12-01. Synthetic evidence only."
     decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
       - DEC-IC-AMEND-001
     pr_references:
       - 3870
@@ -3908,7 +3920,7 @@ items:
         path: tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyAmendmentServiceTests.cs
       - type: test
         path: tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Amendments.cs
-    last_reviewed: 2026-11-30
+    last_reviewed: 2026-12-28
   - id: W12-ICFLOAT-001
     title: Floating-rate intercompany loan interest from reviewed fixings
     wave: W12
@@ -4150,12 +4162,14 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: in_progress
+    status: paused
     health: green
     priority: medium
     evidence_posture: partial
+    resume_when: "Two entities in the operation have a floating-rate loan with a floor or cap."
     status_note: "Implemented under DEC-IC-FLOAT-002 (rule intercompany-accrual-v4): declared floors and caps in both workstations' term editors, the bounded rate in the accrual kernel and its evidence guard. Synthetic evidence only; hosted lanes and the Windows WPF lane passed on PR 4727."
     decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
       - DEC-IC-FLOAT-002
     pr_references:
       - 4727
@@ -4191,7 +4205,7 @@ items:
         path: src/Meridian.Ui/dashboard/src/components/accounting/intercompany-structured-terms-editor.tsx
       - type: source
         path: src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml
-    last_reviewed: 2026-12-24
+    last_reviewed: 2026-12-28
   - id: W12-ICSETTLE-001
     title: Governed intercompany settlement and netting from confirmed balances
     wave: W12
@@ -4200,12 +4214,14 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: in_progress
+    status: paused
     health: green
     priority: high
     evidence_posture: partial
+    resume_when: "Two entities in the operation have confirmed balances to settle or net."
     status_note: "Implemented under DEC-IC-SETTLE-001 and ADR-039: maker-checker settlement instructions, draft-only journals, opt-in netting runs and a settled-awaiting-confirmation close finding. Netting permissions and runs are API-only. Synthetic evidence; hosted lanes and the Windows WPF lane passed on PR 4727."
     decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
       - DEC-IC-SETTLE-001
     pr_references:
       - 4727
@@ -4257,7 +4273,7 @@ items:
         path: tests/Meridian.Tests/Storage/IntercompanySettlementStoreTests.cs
       - type: test
         path: tests/Meridian.Ui.Tests/Services/IntercompanyBalanceConfirmationWorkspaceTests.Settlements.cs
-    last_reviewed: 2026-12-24
+    last_reviewed: 2026-12-28
   - id: W12-ENTMASTER-001
     title: Entity master adoption for OTC counterparties and fund-structure legal entities
     wave: W12
@@ -4329,12 +4345,14 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: in_progress
+    status: paused
     health: yellow
     priority: medium
     evidence_posture: in_progress
+    resume_when: "An accountant or a reporting duty needs Meridian journals in an external general ledger."
     status_note: Registered 2026-11-25 after PR 3703 merged without a roadmap anchor. First write path from Meridian to a third-party ledger; supported envelope, failure recovery evidence and owner acceptance remain open. Implementation presence confers no acceptance.
-    decision_ids: []
+    decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
     pr_references:
     - 3703
     exit_criteria:
@@ -4358,7 +4376,7 @@ items:
         path: tests/Meridian.Tests/Storage/ExternalGlPostingPostgresTests.cs
       - type: reference
         path: docs/operators/external-gl-providers.md
-    last_reviewed: 2026-11-25
+    last_reviewed: 2026-12-28
 
   - id: W1-DATA-PROVCFG-001
     title: Provider configuration, connection templates and quota-aware backfill
@@ -5070,3 +5088,182 @@ items:
       - type: test
         path: tests/Meridian.Tests/Platform/Scheduling/ExchangeHoursCheckTests.cs
     last_reviewed: 2026-12-24
+  - id: W15-HOLDINGS-001
+    title: One reconciled view of every account and entity with true returns
+    wave: W15
+    sequence: 1
+    stage_gates:
+      - PortfolioLedgerReview
+    workspace:
+      - Portfolio
+      - Data
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: green
+    priority: critical
+    evidence_posture: planned_evidence
+    status_note: "All 8 slices are implemented, the last being options and bonds; none is accepted against a real statement yet. Accounts known only from statements or read-only connections are not measurable for returns, and accounts in several currencies are refused."
+    decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
+    pr_references: []
+    exit_criteria:
+      - "Every in-scope account appears once in the household view with its owner entity, source, as-of date and reconciliation state; an account that cannot be read is listed as missing and never left out silently."
+      - "An account with no complete live connection can enter totals through a reviewed statement import, and a read-only comparison enters totals only through a reviewed, recorded promotion."
+      - "Positions and cash agree with the source statement for each account at a declared date, or each difference is an open break."
+      - "Balances between two in-scope entities are not counted twice, and any balance that cannot be classified is shown as unresolved."
+      - "Money-weighted and time-weighted returns are shown per account, per entity and in total, with external cash flows identified and missing history named."
+      - "Privately held assets carry a dated valuation, its method and a retained document, and a valuation past its declared age is flagged."
+      - "Listed equities, funds and cash are accepted first; options and bonds are accepted as separate slices."
+    source_modules:
+      - SRC-UI-SHARED
+      - SRC-UI-DASHBOARD
+      - SRC-INFRASTRUCTURE
+      - SRC-DESIGN-PORTFOLIO-RECORDS
+      - SRC-DESIGN-FINANCIAL-OPERATIONS
+      - SRC-CONTRACTS
+    evidence:
+      - type: reference
+        path: docs/engineering/plans/reconciled-holdings-plan.md
+      - type: source
+        path: src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs
+      - type: source
+        path: src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx
+      - type: source
+        path: src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs
+      - type: source
+        path: src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs
+      - type: test
+        path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs
+      - type: source
+        path: src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs
+      - type: source
+        path: src/Meridian.Application/Integrations/StatementHoldingValuation.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementHoldingInstrumentTests.cs
+    last_reviewed: 2026-12-29
+  - id: W15-BOOKS-001
+    title: Monthly entity close and accountant-ready tax package
+    wave: W15
+    sequence: 2
+    stage_gates:
+      - AccountingRecords
+    workspace:
+      - Accounting
+      - Reporting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: green
+    priority: high
+    evidence_posture: planned_evidence
+    status_note: "Slices 1 and 2 of 8, the year-to-date tax record and account opening balances, are implemented and not yet used on a real book. Statement trades and labeled one-person approval of the close are not built, so no month can close from statements yet."
+    decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
+    pr_references: []
+    exit_criteria:
+      - "One entity completes three consecutive monthly closes on durable storage, from source statements to a tied trial balance, without editing stored data by hand."
+      - "Self-approved steps show the attested, not independently reviewed label in the close and in every exported package."
+      - "A year-to-date package lists open and closed lots, realized gains by holding period, wash-sale flags, income by type and the source document for each figure, and names every unsupported case."
+      - "Package totals agree with the posted ledger and with broker year-end tax statements, or each difference is listed."
+      - "The package states that it supports preparation by a tax professional and is not tax advice."
+    source_modules:
+      - SRC-LEDGER
+      - SRC-DESIGN-FINANCIAL-OPERATIONS
+      - SRC-DESIGN-REPORTING
+      - SRC-UI-SHARED
+      - SRC-UI-DASHBOARD
+      - SRC-CONTRACTS
+    evidence:
+      - type: reference
+        path: docs/engineering/plans/entity-books-plan.md
+      - type: source
+        path: src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs
+      - type: source
+        path: src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs
+      - type: test
+        path: tests/Meridian.Tests/Storage/AccountOpeningTests.cs
+      - type: source
+        path: src/Meridian.FinancialOperations/README.md
+      - type: source
+        path: src/Meridian.Reporting/README.md
+    last_reviewed: 2026-12-29
+  - id: W15-DECIDE-001
+    title: Decision record for every meaningful position
+    wave: W15
+    sequence: 3
+    stage_gates:
+      - PortfolioLedgerReview
+    workspace:
+      - Portfolio
+      - Strategy
+    owner_lane: Strategy Analytics
+    status: planned
+    health: green
+    priority: high
+    evidence_posture: planned_evidence
+    status_note: "Registered 2026-12-28. Investment theses with review and retirement exist for strategies. Positions chosen directly by the operator have no equivalent record."
+    decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
+    pr_references: []
+    exit_criteria:
+      - "A position chosen by the operator can carry a thesis, intended size, risk limit, exit conditions and review date before or after the order, and a record added after the trade is labeled as such."
+      - "The record is versioned; later edits never change what was written at the time of the decision."
+      - "The portfolio lists positions with no decision record and reviews that are overdue."
+      - "A review compares the recorded reasoning with the realized result and its cost, and keeps the outcome with the original record."
+      - "The existing thesis service is extended; no second thesis store is created, and a decision record never places an order."
+    source_modules:
+      - SRC-STRATEGIES
+      - SRC-DESIGN-PORTFOLIO-RECORDS
+      - SRC-UI-SHARED
+      - SRC-UI-DASHBOARD
+      - SRC-CONTRACTS
+    evidence:
+      - type: source
+        path: src/Meridian.Strategies/Services/InvestmentThesisService.cs
+    last_reviewed: 2026-12-28
+  - id: W15-LIVE-001
+    title: First bounded live strategy that reconciles to the books
+    wave: W15
+    sequence: 4
+    stage_gates:
+      - LiveReadiness
+    workspace:
+      - Trading
+      - Strategy
+    owner_lane: Execution and Fund Accounts
+    status: planned
+    health: green
+    priority: medium
+    evidence_posture: planned_evidence
+    status_note: "Registered 2026-12-28. Starts only after W15-HOLDINGS-001 and W15-BOOKS-001 are met for the account being traded. This row grants no live authority."
+    decision_ids:
+      - DEC-PRINCIPAL-OFFICE-001
+    pr_references: []
+    exit_criteria:
+      - "The account being traded meets the W15-HOLDINGS-001 criteria and has completed the W15-BOOKS-001 closes before the first live order."
+      - "One strategy, one account and one fixed capital limit are recorded in a dated owner decision before activation, and orders outside them are refused."
+      - "The same strategy version has retained backtest and paper results, and the paper results are compared with its assumptions."
+      - "Loss limit, kill switch, cancel-all and recovery after a lost connection are rehearsed on paper for that account and strategy."
+      - "Every live fill reconciles to the broker statement and the ledger, and live results are compared with paper results before the limit is raised."
+    source_modules:
+      - SRC-EXECUTION
+      - SRC-RISK
+      - SRC-STRATEGIES
+      - SRC-UI-SHARED
+      - SRC-UI-DASHBOARD
+      - SRC-CONTRACTS
+    evidence:
+      - type: source
+        path: src/Meridian.Execution/Services/ExecutionOperatorControlService.cs
+    last_reviewed: 2026-12-28

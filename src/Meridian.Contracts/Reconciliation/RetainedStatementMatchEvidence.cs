@@ -24,6 +24,7 @@ public sealed record StatementVarianceDecision(
     StatementVarianceOutcome Outcome, string Reason, string? BreakCode);
 
 /// <summary>One source or ledger record's signed contribution in the units supplied to the matcher.</summary>
+/// <param name="Instrument">The instrument identifier the record itself states.</param>
 public sealed record StatementMatchAllocation(
     string RecordId,
     string EvidenceReference,
@@ -37,10 +38,26 @@ public sealed record StatementMatchAllocation(
     string? TransactionType = null,
     string? ExternalTransactionId = null)
 {
+    /// <summary>Exact native cash operand supplied by the authorized ledger projection; absent on legacy artifacts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementLedgerOperand? LedgerOperand { get; init; }
+
     /// <summary>How the amount was converted; null when the record was already in the comparison currency.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public StatementFxConversion? FxConversion { get; init; }
+
+    /// <summary>
+    /// The shared label the instrument was compared under, when the Security Master resolved
+    /// <see cref="Instrument"/> to a security the other side names differently. Null when it was
+    /// compared as stated.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComparedAs { get; init; }
 }
+
+/// <summary>Native ledger contribution before any comparison FX. This is group membership, not a per-fill allocation.</summary>
+public sealed record StatementLedgerOperand(Guid BookId, Guid PeriodId, Guid AccountId, Guid JournalId,
+    IReadOnlyList<Guid> CashLineIds, string NativeCurrency, string NativeAmount);
 
 /// <summary>
 /// The conversion behind an allocation amount: <paramref name="SourceAmount"/> times <paramref name="Rate"/>,

@@ -103,8 +103,7 @@ public sealed class FundAccountCloseReadinessService
             .ToArray();
 
         _logger.LogDebug(
-            "Computed close readiness for fund account {AccountId}: {Status} score {Score}",
-            accountId,
+            "Computed fund account close readiness with status {Status} and score {Score}",
             status,
             score);
 

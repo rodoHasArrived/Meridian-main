@@ -40,6 +40,11 @@ public sealed class AppConfigValidator : AbstractValidator<AppConfig>
             .IsInEnum()
             .WithMessage("DataSource must be IB, Alpaca, Polygon, Yahoo, NYSE, or Synthetic");
 
+        RuleFor(x => x.DataSources!.MaxReconnectAttempts)
+            .GreaterThanOrEqualTo(-1)
+            .When(x => x.DataSources is not null)
+            .WithMessage("DataSources.MaxReconnectAttempts must be -1 (no limit), 0 (never reconnect) or a positive number");
+
         When(x => x.DataSource == DataSourceKind.Alpaca, () =>
         {
             RuleFor(x => x.Alpaca)
@@ -131,8 +136,8 @@ public sealed class AlpacaOptionsValidator : AbstractValidator<AlpacaOptions>
         RuleFor(x => x.Feed)
             .NotEmpty()
             .WithMessage("Alpaca Feed must be specified (e.g., 'iex', 'sip')")
-            .Must(feed => feed == "iex" || feed == "sip")
-            .WithMessage("Alpaca Feed must be either 'iex' or 'sip'");
+            .Must(AlpacaOptions.IsEquityMarketFeed)
+            .WithMessage("Alpaca Feed must be 'iex', 'sip', 'delayed_sip', 'boats' or 'overnight'");
 
         RuleFor(x => x.OptionsFeed)
             .Must(feed => feed is null or "indicative" or "opra")

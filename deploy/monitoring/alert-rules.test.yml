@@ -105,6 +105,66 @@ tests:
         alertname: MeridianStorageWriteErrors
         exp_alerts: []
 
+  # --- MeridianCheckpointOverdue --------------------------------------------
+  - interval: 1m
+    name: MeridianCheckpointOverdue requires a full minute above 30 seconds and clears on recovery
+    input_series:
+      - series: 'mdc_checkpoint_oldest_pending_seconds{pipeline="live"}'
+        values: "30 31 91 0"
+      - series: 'mdc_checkpoint_oldest_pending_seconds{pipeline="healthy"}'
+        values: "30+0x3"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: MeridianCheckpointOverdue
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: MeridianCheckpointOverdue
+        exp_alerts:
+          - exp_labels:
+              pipeline: live
+              severity: critical
+              incident_priority: P1
+            exp_annotations:
+              summary: "Pipeline live checkpoint overdue"
+              description: "The oldest stored batch has waited 91 seconds for a checkpoint."
+              runbook_url: "docs/operators/operator-runbook.md#pipeline-consumer-failing"
+              probable_causes: "Slow disk, blocked sink flush, or unavailable dedup ledger"
+              immediate_mitigation: "Check disk space, sink failures and checkpoint logs. Preserve the WAL."
+              rollback_criteria: "Checkpoint age returns below 30 seconds and pending events drain."
+      - eval_time: 3m
+        alertname: MeridianCheckpointOverdue
+        exp_alerts: []
+
+  # --- MeridianSinkUndelivered ----------------------------------------------
+  - interval: 1m
+    name: MeridianSinkUndelivered fires only for a persistent backlog and clears after redelivery
+    input_series:
+      - series: 'mdc_sink_undelivered_events{sink="parquet"}'
+        values: "3 3 3 2 2 2 0"
+      - series: 'mdc_sink_undelivered_events{sink="jsonl"}'
+        values: "1 1 1 1 0 0 0"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MeridianSinkUndelivered
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MeridianSinkUndelivered
+        exp_alerts:
+          - exp_labels:
+              sink: parquet
+              severity: warning
+              incident_priority: P2
+            exp_annotations:
+              summary: "Storage sink parquet has undelivered events"
+              description: "The backlog has persisted for five minutes with 2 events still pending."
+              runbook_url: "docs/operators/operator-runbook.md#sink-write-failures"
+              probable_causes: "Open sink circuit, permission failure or unavailable disk"
+              immediate_mitigation: "Restore sink access and monitor redelivery. Preserve the backlog files."
+              rollback_criteria: "Undelivered events return to zero."
+      - eval_time: 6m
+        alertname: MeridianSinkUndelivered
+        exp_alerts: []
+
   # --- MeridianDirectoryFsyncFailures ---------------------------------------
   # AtomicFileWriter counts real failures as operation="open"|"fsync" and
   # filesystems that cannot fsync a directory at all as "fsync_unsupported".
@@ -137,6 +197,78 @@ tests:
     alert_rule_test:
       - eval_time: 20m
         alertname: MeridianDirectoryFsyncFailures
+        exp_alerts: []
+
+  # --- MeridianFeedDown -----------------------------------------------------
+  - interval: 1m
+    name: MeridianFeedDown fires after two minutes and clears when the feed is back
+    input_series:
+      - series: 'mdc_provider_connection_expected{provider="alpaca"}'
+        values: "1+0x30"
+      - series: 'mdc_provider_connection_up{provider="alpaca"}'
+        values: "1+0x4 0+0x15 1+0x9"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: MeridianFeedDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              incident_priority: P2
+              provider: alpaca
+            exp_annotations:
+              summary: "Feed alpaca is down"
+              description: "The alpaca streaming connection has been down for 2 minutes. Meridian keeps reconnecting unless the credentials or configuration were rejected."
+              runbook_url: "docs/operators/operator-runbook.md#feed-down"
+              probable_causes: "Provider outage, network or proxy failure, TWS or Gateway not running, credentials rejected, connection limit reached"
+              immediate_mitigation: "1. Read lastFailureKind and isReconnecting on /api/providers/status. 2. If isReconnecting is false, fix the credentials or configuration and restart. 3. Otherwise check the provider status page and network path. 4. Fail over if a backup is configured and has not taken over."
+              rollback_criteria: "mdc_provider_connection_up is 1 for the provider and the gap has been backfilled"
+      # Longer than the old reconnect limit of about 3.5 minutes; it must not go quiet.
+      - eval_time: 20m
+        alertname: MeridianFeedDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              incident_priority: P2
+              provider: alpaca
+            exp_annotations:
+              summary: "Feed alpaca is down"
+              description: "The alpaca streaming connection has been down for 2 minutes. Meridian keeps reconnecting unless the credentials or configuration were rejected."
+              runbook_url: "docs/operators/operator-runbook.md#feed-down"
+              probable_causes: "Provider outage, network or proxy failure, TWS or Gateway not running, credentials rejected, connection limit reached"
+              immediate_mitigation: "1. Read lastFailureKind and isReconnecting on /api/providers/status. 2. If isReconnecting is false, fix the credentials or configuration and restart. 3. Otherwise check the provider status page and network path. 4. Fail over if a backup is configured and has not taken over."
+              rollback_criteria: "mdc_provider_connection_up is 1 for the provider and the gap has been backfilled"
+      - eval_time: 25m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+
+  - interval: 1m
+    name: MeridianFeedDown ignores a provider that was configured but never started
+    input_series:
+      - series: 'mdc_provider_connection_expected{provider="polygon"}'
+        values: "0+0x30"
+      - series: 'mdc_provider_connection_up{provider="polygon"}'
+        values: "0+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+
+  - interval: 1m
+    name: MeridianFeedDown ignores a short reconnect
+    input_series:
+      - series: 'mdc_provider_connection_expected{provider="alpaca"}'
+        values: "1+0x20"
+      - series: 'mdc_provider_connection_up{provider="alpaca"}'
+        values: "1+0x4 0 1+0x14"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: MeridianFeedDown
         exp_alerts: []
 
   # --- MeridianProviderDisconnected -----------------------------------------

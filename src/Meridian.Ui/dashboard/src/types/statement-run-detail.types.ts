@@ -121,7 +121,8 @@ export interface StatementRunReconcileAcknowledgement {
   matchingPreview?: { matchCount: number; breakCount: number; agreesWithRetainedRun: boolean } | null;
   runId?: string | null;
   /** `StatementRunStatus` ordinal. */
-  status?: number | null;
+  /** The host writes the name; older payloads held the number. */
+  status?: number | string | null;
   completedAtUtc?: string | null;
 }
 
@@ -135,8 +136,14 @@ export interface StatementMatchCandidate {
   activity: string;
   tradeDate: string;
   symbol?: string | null;
+  /** The label the instrument was compared under when the two sides name one security differently. */
+  comparedAs?: string | null;
   quantity: string;
   recordId: string;
+  /** Absent when the source states none, and on matches retained before it was recorded. */
+  settlementDate?: string | null;
+  /** The source's own ID for the transaction. Absent under the same conditions. */
+  externalTransactionId?: string | null;
 }
 
 export interface StatementManualMatchGroup {

@@ -25,13 +25,9 @@ namespace Meridian.Storage.Sinks;
 /// Apache Parquet storage sink for high-performance columnar storage.
 /// Provides 10-20x better compression than JSONL and optimized for analytics.
 ///
-/// Every write is still copy-on-write (temp file plus atomic rename), never a persistently open
-/// writer: Parquet's footer-at-end format means an open writer leaves an unreadable, footerless
-/// file after a crash. To keep that copy small, flushes append to an hourly part file
-/// (<c>{day file}.h{HH}.{instance}-{seq}.parquet-part</c>) instead of the day file; the pipeline
-/// flushes every few seconds, so appending to the day file copied the whole day's file on each
-/// flush and left thousands of tiny row groups. When the hour closes (or the sink is disposed)
-/// each part is merged into the one-file-per-day <c>*.parquet</c> file as a single row group.
+/// The WAL-backed JSONL composite publishes one immutable part per populated file per
+/// checkpoint. Standalone writers still append to an hourly part. Both publish a complete
+/// footer by atomic rename. Hourly compaction and disposal merge the parts into the day file.
 /// Part files use a non-<c>.parquet</c> extension, so query, export, retention and tier services
 /// see only day files; a day file therefore trails the newest rows by up to about an hour, while
 /// JSONL stays the real-time copy. See <c>ParquetStorageSink.Compaction.cs</c>.
@@ -41,12 +37,13 @@ namespace Meridian.Storage.Sinks;
 /// </summary>
 [StorageSink("parquet", "Apache Parquet Storage",
     Description = "Writes market events to columnar Parquet files for high-performance analytics.")]
-public sealed partial class ParquetStorageSink : IReclaimableStorageSink
+public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecoveredEventSink
 {
     private readonly ILogger _log = LoggingSetup.ForContext<ParquetStorageSink>();
     private readonly StorageOptions _options;
     private readonly ResearchWorkingSetSealedPartitions _seals;
     private readonly ParquetStorageOptions _parquetOptions;
+    private readonly int _initialStandaloneCapacity;
     private readonly IStoragePolicy _policy;
     private readonly Func<string, Func<Stream, Task>, CancellationToken, Task> _writeAtomicallyAsync;
     private readonly ConcurrentDictionary<string, MarketEventBuffer> _buffers = new(StringComparer.OrdinalIgnoreCase);
@@ -132,6 +129,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _seals = new(options);
         _parquetOptions = parquetOptions ?? ParquetStorageOptions.Default;
+        _initialStandaloneCapacity = InitialStandaloneCapacity(_parquetOptions.BufferSize);
         // Directory layout is owned by the shared storage policy so a composite JSONL + Parquet sink
         // converges on one directory tree for every naming convention. Falling back to a policy built
         // from the same options keeps existing single-argument construction (and tests) working.
@@ -145,6 +143,16 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
             _parquetOptions.BufferSize, _parquetOptions.FlushInterval.TotalSeconds);
     }
 
+    private static int InitialStandaloneCapacity(int threshold)
+    {
+        // Each path reserves two lists and retires them after an emptying flush.
+        // Round up at each halving so List<T> doubling grows a dense path close to
+        // its target. A fixed 256 would grow to 16,384 slots for 10,000 events.
+        while (threshold > 256)
+            threshold = 1 + (threshold - 1) / 2;
+        return threshold;
+    }
+
     public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
     {
         if (Volatile.Read(ref _disposed) != 0)
@@ -156,12 +164,15 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
         MarketEventBuffer buffer;
         do
         {
-            buffer = _buffers.GetOrAdd(bufferKey, _ => new MarketEventBuffer(_parquetOptions.BufferSize));
+            // A checkpoint retires each drained buffer. Avoid reserving two full
+            // 10,000-row lists per symbol for windows with only a few dozen rows.
+            var capacity = _windowId is null ? _initialStandaloneCapacity : Math.Min(128, _parquetOptions.BufferSize);
+            buffer = _buffers.GetOrAdd(bufferKey, static (_, size) => new MarketEventBuffer(size), capacity);
         }
         while (!buffer.TryAdd(evt));
 
         // Flush if buffer is full
-        if (buffer.ShouldFlush(_parquetOptions.BufferSize))
+        if (_windowId is null && buffer.ShouldFlush(_parquetOptions.BufferSize))
         {
             try
             {
@@ -226,7 +237,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
         {
             while (await periodicTimer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
-                await FlushAllBuffersSafelyAsync(ct).ConfigureAwait(false);
+                if (_windowId is null)
+                    await FlushAllBuffersSafelyAsync(ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -324,8 +336,16 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
             // directly, where the bar schema's legacy-file handling applies.
             var eventType = events[0].Type;
             var dayPath = GetFilePath(events[0]);
-            var path = eventType == MarketEventType.HistoricalBar ? dayPath : GetPartPath(dayPath);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var appendToDay = eventType == MarketEventType.HistoricalBar;
+            Directory.CreateDirectory(Path.GetDirectoryName(dayPath)!);
+            // Take the logical day lock before the seal lease. A concurrent seal can redirect
+            // both writers to a new destination while they are waiting for the day.
+            await using var partition = appendToDay
+                ? await ArchiveAppendLock.AcquireAsync(dayPath, TimeSpan.FromMinutes(5), ct).ConfigureAwait(false)
+                : null;
+            var path = _windowId is not null
+                ? PrepareWindowWrite(dayPath, events, appendToDay)
+                : appendToDay ? dayPath : GetPartPath(dayPath);
 
             switch (eventType)
             {
@@ -353,6 +373,9 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
                     await WriteGenericEventsAsync(path, events, ct);
                     break;
             }
+
+            if (_windowId is not null && !appendToDay)
+                _windowParts.Enqueue((CurrentHourKey(), path, dayPath));
 
             _log.Debug("Flushed {Count} events to Parquet part file: {Path}", events.Count, path);
             if (buffer.TryRetireWhenEmpty())
@@ -579,7 +602,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
             highs[idx] = bar.High;
             lows[idx] = bar.Low;
             closes[idx] = bar.Close;
-            volumes[idx] = bar.Volume;
+            // RetainEnvelope already checked the scale and range of every bar in this buffer.
+            volumes[idx] = bar.Quantity;
             sequences[idx] = bar.SequenceNumber;
             sources[idx] = evt.Source;
             priceBases[idx] = bar.PriceBasis.ToString();
@@ -629,7 +653,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
             timestamps[i] = e.Timestamp.UtcDateTime;
             symbols[i] = e.EffectiveSymbol;
             types[i] = e.Type.ToString();
-            payloads[i] = JsonSerializer.Serialize(e, MarketDataJsonContext.Default.MarketEvent);
+            payloads[i] = StoredMarketEventWriter.Serialize(e);
             sequences[i] = e.Sequence;
             sources[i] = e.Source;
         }
@@ -656,11 +680,9 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
     }
 
     /// <summary>
-    /// Appends one row group to the current hour's part file. Flushes in the same hour share the
-    /// part path, so the existing part's bytes are copied into the atomic temp file and the new
-    /// row group is appended — replacing the file outright would erase the hour's earlier flushes.
-    /// An existing file that is unreadable or has an incompatible schema is quarantined (never
-    /// overwritten) and a fresh file is written in its place.
+    /// Publishes one row group. A checkpoint part always has a new path. Only standalone
+    /// hourly parts and historical day files can require copying an existing file.
+    /// A readable incompatible file stays in place. The batch remains queued for retry.
     /// </summary>
     private async Task WriteRowGroupAtomicallyAsync(
         string path,
@@ -670,6 +692,9 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
     {
         var appendToExisting = File.Exists(path) && await CanAppendToExistingFileAsync(path, schema, ct).ConfigureAwait(false);
 
+        var metadata = path.EndsWith(PartFileExtension, StringComparison.Ordinal)
+            ? _windowMetadata
+            : await DayMetadataAsync(path, appendToExisting, ct).ConfigureAwait(false);
         await _writeAtomicallyAsync(path, async tempStream =>
         {
             if (appendToExisting)
@@ -692,31 +717,31 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
                 schema,
                 tempStream,
                 new ParquetOptions { CompressionMethod = _parquetOptions.CompressionMethod },
-                append: appendToExisting).ConfigureAwait(false);
+                append: appendToExisting,
+                cancellationToken: ct).ConfigureAwait(false);
+            if (metadata is { Count: > 0 })
+                groupWriter.CustomMetadata = metadata;
             using var rowGroupWriter = groupWriter.CreateRowGroup();
 
             foreach (var column in columns)
             {
-                await rowGroupWriter.WriteColumnAsync(column).ConfigureAwait(false);
+                await rowGroupWriter.WriteColumnAsync(column, ct).ConfigureAwait(false);
             }
         }, ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Validates that the existing file at <paramref name="path"/> is a readable Parquet file
-    /// whose schema matches the row group about to be appended. On mismatch or corruption the
-    /// file is quarantined so its bytes are preserved for manual recovery.
+    /// whose schema matches the row group about to be appended. A different schema is valid history.
+    /// Only an unreadable file can enter the existing quarantine path.
     /// </summary>
     private async Task<bool> CanAppendToExistingFileAsync(string path, ParquetSchema schema, CancellationToken ct)
     {
+        ParquetSchema retained;
         try
         {
-            var retained = await ReadParquetFileAsync(
+            retained = await ReadParquetFileAsync(
                 path, static (reader, _) => Task.FromResult(reader.Schema), ct).ConfigureAwait(false);
-            if (retained.Equals(schema))
-                return true;
-
-            _log.Warning("Existing Parquet file {Path} has an incompatible schema; quarantining it before writing a fresh file", path);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -729,10 +754,14 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
         catch (Exception ex)
         {
             _log.Warning(ex, "Existing Parquet file {Path} is unreadable; quarantining it before writing a fresh file", path);
+            QuarantineExistingFile(path);
+            return false;
         }
 
-        QuarantineExistingFile(path);
-        return false;
+        if (!retained.Equals(schema))
+            throw new InvalidDataException($"Parquet schema mismatch at '{path}'. Preserve the existing file and use a compatible writer or a versioned path.");
+
+        return true;
     }
 
     /// <summary>
@@ -838,7 +867,15 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
     // complete envelope, including decimal evidence, native clocks and venue rows.
     private static bool RetainEnvelope(MarketEvent evt) =>
         evt.Payload is Trade { Origin: not null } or Trade { ExactSize: not null } or BboQuotePayload { Origin: not null } ||
-        evt.Payload is HistoricalBar { AggregateWindow: { } window } && window.MeasurementIdentitySuffix().Length > 0;
+        evt.Payload is HistoricalBar bar &&
+            (bar.AggregateWindow is { } window && window.MeasurementIdentitySuffix().Length > 0 ||
+             !FitsBarColumn(bar.Open) || !FitsBarColumn(bar.High) || !FitsBarColumn(bar.Low) ||
+             !FitsBarColumn(bar.Close) || !FitsBarColumn(bar.Quantity));
+
+    // Parquet.Net writes the v2 bar amounts as DECIMAL(38,18). Choose the
+    // existing envelope file before buffering so mixed batches stay lossless.
+    private static bool FitsBarColumn(decimal value) =>
+        value is > -1e20m and < 1e20m && (value.Scale <= 18 || decimal.Round(value, 18) == value);
 
     private string GetFilePath(MarketEvent evt)
     {

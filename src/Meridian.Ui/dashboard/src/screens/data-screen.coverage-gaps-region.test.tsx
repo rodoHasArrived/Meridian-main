@@ -5,7 +5,9 @@ import type { CoverageGapsViewModel } from "./data-screen.coverage-gaps.view-mod
 
 vi.mock("@/lib/api/security-master-schema.api", () => ({
   getSecurityAssetClassDefinition: () =>
-    Promise.resolve({ assetClass: "Equity", termsVersion: 1, lotUnit: "Shares", cashFlowBehavior: "None", fields: [] })
+    Promise.resolve({ assetClass: "Equity", termsVersion: 1, lotUnit: "Shares", cashFlowBehavior: "None", fields: [] }),
+  listSecurityAssetClassDefinitions: () =>
+    Promise.resolve([{ assetClass: "Equity", termsVersion: 1, lotUnit: "Shares", cashFlowBehavior: "None", supportsSchemaDrivenCreate: true, fields: [] }])
 }));
 
 function panelWithDraft(): CoverageGapsViewModel {

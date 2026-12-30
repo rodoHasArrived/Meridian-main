@@ -112,6 +112,19 @@ public sealed class LatencyHistogram : IDisposable
         return tracker.GetPercentile(percentile);
     }
 
+    /// <summary>Unweighted mean of the same rounded tracker means as GetStatistics, without percentiles.</summary>
+    public double GlobalMeanMs()
+    {
+        double total = 0;
+        var count = 0;
+        foreach (var pair in _trackers)
+        {
+            total += pair.Value.Mean;
+            count++;
+        }
+        return count == 0 ? 0 : total / count;
+    }
+
     /// <summary>
     /// Gets overall latency statistics.
     /// </summary>
@@ -241,6 +254,15 @@ public sealed class LatencyHistogram : IDisposable
             _config = config;
             _samples = new BoundedHistory<LatencySample>(Math.Max(1, config.MaxSamples));
             _bucketCounts = new long[config.BucketBoundaries.Length + 1];
+        }
+
+        public double Mean
+        {
+            get
+            {
+                lock (_lock)
+                    return _samples.Count == 0 ? 0 : Math.Round(_sum / _count, 3);
+            }
         }
 
         public void Record(double latencyMs)

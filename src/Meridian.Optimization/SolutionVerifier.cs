@@ -58,9 +58,7 @@ public static class SolutionVerifier
 
         foreach (var row in problem.Constraints)
         {
-            var value = 0.0;
-            for (var j = 0; j < n; j++)
-                value += row.Coefficients[j] * candidate[j];
+            var value = CompensatedSum.Dot(row.Coefficients, candidate);
             var check = Check(row.Name, value, row.Lower, row.Upper, tolerances);
             checks.Add(check);
             maxViolation = Math.Max(maxViolation, check.ScaledViolation);

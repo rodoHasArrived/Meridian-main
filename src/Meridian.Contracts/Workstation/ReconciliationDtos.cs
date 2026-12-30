@@ -685,6 +685,14 @@ public sealed record ReconciliationBreakQueueItem(
     /// </summary>
     public string? FundProfileId { get; init; }
 
+    /// <summary>
+    /// When the queue first stored this case. The queue sets it; a supplied value is ignored.
+    /// <see cref="DetectedAt"/> may instead be a business date or a source event time. Null means unknown:
+    /// the case was stored before this time was kept.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RecordedAt { get; init; }
+
     /// <summary>Durable source comparison, distinct from case resolution and approval.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReconciliationBreakLineageDto? Lineage { get; init; }

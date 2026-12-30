@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using System.Text.Json.Serialization;
 
 namespace Meridian.Infrastructure.Resilience;
 
@@ -41,12 +42,13 @@ public enum MarketDataAssetClass
     Equities = 0,
     Options = 1,
     Crypto = 2,
-    News = 3
+    News = 3,
+    Forex = 4
 }
 
 /// <summary>
-/// Safe, operator-facing evidence for one provider stream. Feed and entitlement are deliberately
-/// explicit: a connected stream is not necessarily real-time consolidated market data.
+/// Safe, operator-facing evidence for one provider stream. Entitlement describes the product.
+/// A configured product name alone cannot establish a grant for this connection.
 /// </summary>
 public sealed record ProviderStreamDiagnostics(
     MarketDataAssetClass AssetClass,
@@ -55,7 +57,15 @@ public sealed record ProviderStreamDiagnostics(
     ProviderConnectionLifecycleState LifecycleState,
     bool IsConnected,
     bool IsDegraded,
-    string? DegradationReason);
+    string? DegradationReason)
+{
+    /// <summary>Local requests on the observed adapter. Null when this stream was not inspected.</summary>
+    public int? RequestedSubscriptions { get; init; }
+    /// <summary>Requests with current provider proof for every required channel, including automatic channels.</summary>
+    public int? AcknowledgedSubscriptions { get; init; }
+    /// <summary>Classified protocol refusal, without server text. Null does not establish access.</summary>
+    public string? LastControlRejection { get; init; }
+}
 
 /// <summary>
 /// Safe provider connection diagnostics. It intentionally excludes URIs, credentials,
@@ -64,6 +74,8 @@ public sealed record ProviderStreamDiagnostics(
 /// <remarks>
 /// The retained <see cref="WebSocketState"/> field is <see cref="WebSocketState.None"/> for
 /// polling, raw-socket, simulated, and default contract diagnostics.
+/// <para><see cref="ProviderConnectionLifecycleState.Failed"/> with <c>IsReconnecting</c> true means
+/// the feed has been down for the configured number of attempts and is still being retried.</para>
 /// </remarks>
 public sealed record WebSocketConnectionDiagnostics(
     string ProviderName,
@@ -85,4 +97,11 @@ public sealed record WebSocketConnectionDiagnostics(
     int FailedSubscriptions = 0,
     int RecoveringSubscriptions = 0,
     DateTimeOffset? LastSubscriptionMessageAt = null,
-    IReadOnlyList<ProviderStreamDiagnostics>? Streams = null);
+    IReadOnlyList<ProviderStreamDiagnostics>? Streams = null,
+    long ParseFailures = 0,
+    long OversizedMessages = 0)
+{
+    /// <summary>Decoded observations rejected by the provider validation profile. Counts each row once.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long DataQualityRejections { get; init; }
+}

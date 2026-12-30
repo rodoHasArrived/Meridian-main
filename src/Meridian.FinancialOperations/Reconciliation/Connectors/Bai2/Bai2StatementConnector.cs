@@ -23,7 +23,7 @@ public sealed class Bai2StatementConnector : IStatementConnector
 {
     public const string ConnectorId = "bai2";
     private const string ClosingLedgerStatusCode = "015";
-    private const string ClosingAvailableStatusCode = "045";
+    internal const string ClosingAvailableStatusCode = "045";
     private const string OpeningLedgerStatusCode = "010";
 
     private readonly StatementIngressLimits _limits;
@@ -195,7 +195,7 @@ public sealed class Bai2StatementConnector : IStatementConnector
                 case "02":
                     groupCount++;
                     asOfDate = ParseBaiDate(FieldAt(fields, 4)) ?? asOfDate;
-                    groupCurrency = NormalizeCurrency(FieldAt(fields, 6), string.Empty);
+                    groupCurrency = NormalizeCurrency(FieldAt(fields, 6), string.Empty, document.RetainedReplay);
                     accountCurrency = groupCurrency;
                     break;
 
@@ -213,7 +213,14 @@ public sealed class Bai2StatementConnector : IStatementConnector
                     }
 
                     account = string.IsNullOrWhiteSpace(accountId) ? null : accountId.Trim();
-                    accountCurrency = NormalizeCurrency(FieldAt(fields, 2), groupCurrency);
+                    accountCurrency = NormalizeCurrency(FieldAt(fields, 2), groupCurrency, document.RetainedReplay);
+                    // BAI2 amounts are integers in the currency's own minor unit. A code that is itself a
+                    // minor unit does not say whether they are pence or hundredths of a penny.
+                    if (!StatementCurrencyReading.TryMajor(accountCurrency, document.RetainedReplay, out _, out var refusal))
+                    {
+                        issues.Add(StatementParseIssue.Error("BAI2_INVALID_CURRENCY", refusal!));
+                        return Task.FromResult(EmptyResult(issues));
+                    }
                     if (!CurrencyCodeCatalog.IsRecognized(accountCurrency))
                     {
                         issues.Add(StatementParseIssue.Error("BAI2_INVALID_CURRENCY",
@@ -713,8 +720,8 @@ public sealed class Bai2StatementConnector : IStatementConnector
         }
     }
 
-    private static string NormalizeCurrency(string? value, string fallback)
-        => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim().ToUpperInvariant();
+    private static string NormalizeCurrency(string? value, string fallback, bool retainedReplay)
+        => StatementCurrencyReading.Label(value, retainedReplay) ?? fallback;
 
     private static string? FieldAt(string[] fields, int index) => index < fields.Length ? fields[index] : null;
 

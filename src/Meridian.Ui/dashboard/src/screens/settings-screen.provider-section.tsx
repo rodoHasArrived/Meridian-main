@@ -1,4 +1,5 @@
 // Provider connection center section of the Settings screen: its private state/handlers hook and
+import { snapshotBroker } from "@/lib/provider-credential-scope";
 import { ProviderIntegrationActorFlagsPanel } from "@/screens/settings-provider-integration-actor-flags";
 // presentational component.
 import { SeverityBadge } from "@/components/operations";
@@ -343,10 +344,10 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
       }));
     }
   };
-  const createProviderRuntimeHandoff = async (row: SettingsProviderConnectionRow) => {
+  const createProviderRuntimeHandoff = async (row: SettingsProviderConnectionRow, syncRunId: string) => {
     const stateKey = providerRuntimeStateKey(row);
     const currentState = providerRuntimeState[stateKey];
-    const readyRows = currentState?.promotion?.rows.filter((promotionRow) => promotionRow.status === "ReadyForReconciliation") ?? [];
+    const readyRows = currentState?.promotion?.rows.filter((promotionRow) => promotionRow.syncRunId === syncRunId && promotionRow.status === "ReadyForReconciliation") ?? [];
     const alreadyHandedOff = new Set((currentState?.handoff?.records ?? []).map((record) => record.stagingRecordId));
     const stagingRecordIds = readyRows
       .map((promotionRow) => promotionRow.stagingRecordId)
@@ -380,6 +381,9 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
       const result = await createProviderIntegrationReconciliationHandoff({
         connectionId: row.integrationConnectionId,
         stagingRecordIds,
+        reviewed: Object.fromEntries(readyRows.filter(r => r.destination && !alreadyHandedOff.has(r.stagingRecordId)).map(r => [
+          r.stagingRecordId, { sourceDigest: r.destination!.sourceDigest, accountId: r.internalAccountId, securityId: r.internalSecurityId }
+        ])),
         requestedAt: requestedAt.toISOString(),
         approvalEvidenceId: providerRuntimeHandoffEvidenceId(row.integrationConnectionId, requestedAt),
         note: "Approved from the Settings Provider Connection Center promotion readiness panel.",
@@ -391,11 +395,11 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
         [stateKey]: {
           ...(current[stateKey] ?? emptyProviderRuntimeEvidenceState),
           phase: "loaded",
-          message: `Reconciliation delivery ${result.accepted ? "created" : "reviewed"}: ${result.acceptedRecordCount} accepted / ${result.duplicateRecordCount} duplicate.`,
+          message: result.message ?? (result.accepted ? "Ready for review." : "No delivery created."),
           details: result.issues.map((issue) => issue.message)
         }
       }));
-      await loadProviderRuntimeEvidence(row);
+      if (result.accepted) await loadProviderRuntimeEvidence(row);
     } catch (error) {
       const display = describeApiError(error, "Provider integration reconciliation delivery failed.");
       setProviderRuntimeState((current) => ({
@@ -710,7 +714,7 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
                         onRefresh={async () => { await onRefresh?.(); await onProviderRoutingRefresh?.(); }} />
                     ) : null}
                     {/* The overview can describe another account in this provider family. */}
-                    {!scopedSetup && <>
+                    {!scopedSetup && !(activeTaskView === "provider-setup" && snapshotBroker(row.providerId)) && <>
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -738,7 +742,7 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
                             </Link>
                           </Button>
                         ) : null}
-                        {activeTaskView !== "provider-advanced" ? (
+                        {activeTaskView !== "provider-advanced" && !snapshotBroker(row.providerId) ? (
                           <Button asChild variant="outline" size="sm" className="shrink-0">
                             <Link to={settingsProviderAdvancedRoute(row.providerId)} aria-label={`Open advanced controls for ${row.displayName}`}>
                               Advanced
@@ -755,15 +759,17 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
                       <SettingsFieldRow label="Environment" value={row.environmentLabel} tone="muted" />
                       <SettingsFieldRow label="Masked key" value={row.maskedKeyPreviewLabel} tone="muted" />
                       <SettingsFieldRow label="Last good heartbeat" value={row.lastHeartbeatLabel} tone={row.lastHeartbeatTone} />
+                      {!snapshotBroker(row.providerId) ? <>
                       <SettingsFieldRow label="Failover" value={row.fallbackLabel} tone={row.fallbackLabel === "Fallback active" ? "warning" : "muted"} />
                       <SettingsFieldRow label="Routing bindings" value={row.routingBindingsLabel} tone="muted" />
                       <SettingsFieldRow label="Trust score" value={row.trustScoreLabel} tone={row.healthTone} />
                       <SettingsFieldRow label="Production gate" value={row.productionStateLabel} tone={row.productionStateTone} />
                       <SettingsFieldRow label="Readiness" value={row.readinessLabel} tone={row.readinessTone} />
+                      </> : null}
                       <SettingsFieldRow label="Affected workflows" value={row.affectedWorkflowsLabel} tone="default" />
                     </dl>
                     </>}
-                    {showProviderAdvancedControls ? (
+                    {showProviderAdvancedControls && !snapshotBroker(row.providerId) ? (
                     <ProviderIntegrationRuntimePanel
                       row={row}
                       state={providerRuntimeState[providerRuntimeStateKey(row)] ?? emptyProviderRuntimeEvidenceState}
@@ -779,13 +785,13 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
                         confirmAriaLabel: `Confirm due provider integration sync for ${row.displayName}`,
                         run: () => runProviderRuntimeDueSync(row)
                       })}
-                      onCreateHandoff={() => setMutationConfirmation({
+                      onCreateHandoff={(syncRunId) => setMutationConfirmation({
                         id: `provider-handoff-${row.providerId}`,
                         title: `Create reconciliation delivery for ${row.displayName}?`,
-                        description: "Create retained delivery evidence only for staging rows the shared promotion-readiness service marked ready.",
+                        description: "Send ready rows from " + syncRunId + " to the indicated reviews. No journal will be posted.",
                         confirmLabel: "Confirm delivery",
                         confirmAriaLabel: `Confirm reconciliation delivery for ${row.displayName}`,
-                        run: () => createProviderRuntimeHandoff(row)
+                        run: () => createProviderRuntimeHandoff(row, syncRunId)
                       })}
                       onReplayQuarantine={() => setMutationConfirmation({
                         id: `provider-replay-${row.providerId}`,

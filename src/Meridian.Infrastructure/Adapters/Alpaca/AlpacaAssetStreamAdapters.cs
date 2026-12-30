@@ -1,5 +1,7 @@
+using System.Net.WebSockets;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.Domain.Collectors;
 using Meridian.Infrastructure;
@@ -15,7 +17,7 @@ public interface IAlpacaAssetStream : IMarketDataClient
     bool IsSubscriptionAvailable { get; }
 }
 
-/// <summary>Resolves an Alpaca stream only when its own entitlement permits subscriptions.</summary>
+/// <summary>Resolves a configured stream. The server confirms access during subscription.</summary>
 public interface IAlpacaMarketDataRouter
 {
     IAlpacaAssetStream Resolve(MarketDataAssetClass assetClass);
@@ -33,7 +35,7 @@ public sealed class AlpacaMarketDataRouter(IEnumerable<IAlpacaAssetStream> strea
 
     public IAlpacaAssetStream Resolve(MarketDataAssetClass assetClass) => TryResolve(assetClass, out var stream)
         ? stream!
-        : throw new InvalidOperationException($"Alpaca {assetClass} streaming is not configured with a usable entitlement.");
+        : throw new InvalidOperationException($"Alpaca {assetClass} streaming has no usable feed configuration.");
 
     public bool TryResolve(MarketDataAssetClass assetClass, out IAlpacaAssetStream? stream)
     {
@@ -88,26 +90,48 @@ public interface IAlpacaNewsSubscriptionClient
 /// <summary>Dedicated Alpaca US options WebSocket adapter.</summary>
 public sealed class AlpacaOptionsMarketDataClient : AlpacaMarketDataClient
 {
-    public AlpacaOptionsMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options) : base(trades, quotes, options) { }
+    public AlpacaOptionsMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options)
+        : base(trades, quotes, options, WebSocketConnectionConfig.Default with { BinaryCodec = AlpacaOptionsCodec.Instance }) { }
     public override MarketDataAssetClass AssetClass => MarketDataAssetClass.Options;
     public override IReadOnlyList<InstrumentType> SupportedInstrumentTypes => [InstrumentType.EquityOption, InstrumentType.IndexOption];
     public override bool IsSubscriptionAvailable => string.Equals(Options.OptionsFeed, "opra", StringComparison.OrdinalIgnoreCase);
     public override string ProviderId => "alpaca-options-stream";
     public override string ProviderDisplayName => "Alpaca Options Streaming";
-    protected override Uri BuildWebSocketUri() => AlpacaEndpoints.OptionsWssUri(Host);
+    protected override Uri BuildWebSocketUri() => AlpacaEndpoints.OptionsWssUri(Host, Options.OptionsFeed);
+    protected override void ConfigureWebSocket(ClientWebSocket webSocket)
+    {
+        base.ConfigureWebSocket(webSocket);
+        webSocket.Options.SetRequestHeader("Content-Type", "application/msgpack");
+    }
     private string Host => Options.UseSandbox ? AlpacaEndpoints.SandboxHost : AlpacaEndpoints.LiveHost;
 }
 
 /// <summary>Dedicated Alpaca US crypto WebSocket adapter.</summary>
 public sealed class AlpacaCryptoMarketDataClient : AlpacaMarketDataClient
 {
+    private readonly bool _requireExplicitAsset;
+
     public AlpacaCryptoMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options) : base(trades, quotes, options) { }
+    internal AlpacaCryptoMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options,
+        ProviderValidationProfile profile, int maxReconnectAttempts, bool requireExplicitAsset = true)
+        : base(trades, quotes, options, profile, maxReconnectAttempts) => _requireExplicitAsset = requireExplicitAsset;
+
+    // A legacy equity/STK symbol, even with a slash in its name, cannot select a different feed.
+    internal static bool RequestedBy(AppConfig? config) => config?.Symbols is { Length: > 0 } symbols &&
+        symbols.All(s => s is { InstrumentType: InstrumentType.Crypto } &&
+            Core.StreamCapabilityProfiles.MatchesAsset(s, MarketDataAssetClass.Crypto));
+
+    /// <inheritdoc/>
+    protected override bool SupportsSymbol(SymbolConfig symbol) =>
+        (!_requireExplicitAsset || symbol.InstrumentType == InstrumentType.Crypto) &&
+        SecurityIdentifierNormalizer.IsMarketPair(symbol.Symbol) && base.SupportsSymbol(symbol);
+
     public override MarketDataAssetClass AssetClass => MarketDataAssetClass.Crypto;
     public override IReadOnlyList<InstrumentType> SupportedInstrumentTypes => [InstrumentType.Crypto];
-    public override bool IsSubscriptionAvailable => IsConfiguredFeed(Options.CryptoFeed);
+    public override bool IsSubscriptionAvailable => AlpacaEndpoints.IsCryptoFeed(Options.CryptoFeed);
     public override string ProviderId => "alpaca-crypto-stream";
     public override string ProviderDisplayName => "Alpaca Crypto Streaming";
-    protected override Uri BuildWebSocketUri() => AlpacaEndpoints.CryptoWssUri(Host);
+    protected override Uri BuildWebSocketUri() => AlpacaEndpoints.CryptoWssUri(Host, Options.CryptoFeed);
     private string Host => Options.UseSandbox ? AlpacaEndpoints.SandboxHost : AlpacaEndpoints.LiveHost;
 }
 

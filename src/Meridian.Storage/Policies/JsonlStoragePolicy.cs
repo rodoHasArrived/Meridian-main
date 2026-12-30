@@ -14,6 +14,9 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
     private readonly StorageOptions _options;
     private readonly ISourceRegistry? _sourceRegistry;
     private readonly string _filePrefix;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<PathKey, string> _paths = new();
+    private readonly record struct PathKey(string Symbol, MarketEventType Type, string? Source, long Hour,
+        System.Globalization.CultureInfo Culture);
 
     public JsonlStoragePolicy(StorageOptions options, ISourceRegistry? sourceRegistry = null)
     {
@@ -22,13 +25,46 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
         _filePrefix = ValidateAndFormatFilePrefix(options.FilePrefix);
     }
 
+    /// <summary>Returns the same single, safe path segment used by the event writer.</summary>
+    public static string SymbolPathSegment(string symbol) => StoragePathSegmentCodec.EncodeSymbol(symbol);
+
+    /// <summary>Two ASCII asset codes with one literal separator. Neither code is a path.</summary>
+    public static bool IsMarketPair(string symbol) =>
+        Meridian.Contracts.SecurityMaster.SecurityIdentifierNormalizer.IsMarketPair(symbol);
+
+    /// <summary>Only expose a pair if it round-trips to the exact directory the writer uses.</summary>
+    public static string DisplaySymbol(string segment)
+    {
+        var decoded = StoragePathSegmentCodec.Decode(segment);
+        return IsMarketPair(decoded) && SymbolPathSegment(decoded) == segment ? decoded : segment;
+    }
+
     /// <summary>
     /// Generates the file path for a market event based on configured naming convention.
     /// </summary>
     public string GetPath(MarketEvent evt)
     {
+        // Only reuse validated paths with immutable routing. A registry can change an
+        // asset class, and relative roots can resolve differently after a cwd change.
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        if (_sourceRegistry is not null || !culture.IsReadOnly || !Path.IsPathFullyQualified(_options.RootPath))
+            return BuildPath(evt);
+
+        var key = new PathKey(evt.EffectiveSymbol, evt.Type, evt.Source,
+            evt.Timestamp.UtcTicks / TimeSpan.TicksPerHour, culture);
+        if (_paths.TryGetValue(key, out var cached))
+            return cached;
+        var path = BuildPath(evt);
+        if (_paths.Count >= 4096)
+            _paths.Clear();
+        _paths.TryAdd(key, path);
+        return path;
+    }
+
+    private string BuildPath(MarketEvent evt)
+    {
         var root = string.IsNullOrWhiteSpace(_options.RootPath) ? "data" : _options.RootPath;
-        var symbol = StoragePathSegmentCodec.EncodeSymbol(evt.EffectiveSymbol);
+        var symbol = SymbolPathSegment(evt.EffectiveSymbol);
         var type = evt.Type.ToString();
         var dateStr = FormatDate(evt.Timestamp.UtcDateTime);
         var ext = GetExtension();

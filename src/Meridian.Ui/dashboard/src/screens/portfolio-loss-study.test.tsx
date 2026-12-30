@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -171,4 +171,77 @@ describe("PortfolioLossStudyPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("table", { name: "Loss figures" })).toBeInTheDocument();
   });
+});
+
+describe("daily loss distribution", () => {
+  const value = (x: number) => ({ value: x, unavailable: null });
+  const flat = { value: null, unavailable: "Zero variance" };
+  const current = { meanLoss: value(0), standardDeviation: value(Math.sqrt(3)), skewness: value(2 / Math.sqrt(3)), excessKurtosis: value(-2 / 3) };
+  const distribution = {
+    method: "distribution/1", convention: "Equal sessions, population moments (N)", sessions: 250, from: "2025-12-20", to: "2026-12-18",
+    currency: "USD", coveredGrossShare: 1, skippedSessions: 0, current,
+    proposed: { ...current, standardDeviation: value(0), skewness: flat, excessKurtosis: flat },
+    change: { ...current, meanLoss: value(-1e-14), standardDeviation: value(-Math.sqrt(3)), skewness: flat, excessKurtosis: flat }, comparisonUnavailable: null
+  };
+
+  it("labels the loss sign, reads supplied deltas and distinguishes zero from unavailable", async () => {
+    api.mockResolvedValue(study({ distribution, proposed: measure(0) }));
+    const { container } = open();
+    run();
+    const table = await screen.findByRole("table", { name: "Daily loss distribution" });
+    expect(table).toHaveTextContent("Proposed minus current");
+    expect(screen.getByRole("region", { name: "Daily loss distribution scroll area" })).toHaveAttribute("tabindex", "0");
+    expect(table).toHaveTextContent("0.00 USD");
+    expect(table).not.toHaveTextContent("-0.00 USD");
+    expect(table).toHaveTextContent("-1.73 USD");
+    expect(table).toHaveTextContent("1.155");
+    expect(table).toHaveTextContent("-0.667");
+    expect(within(table).getAllByText("Zero variance")).toHaveLength(4);
+    expect(screen.getByText(/Positive means loss/)).toHaveTextContent("250 stored sessions");
+    expect((await axe(container)).violations).toEqual([]);
+    api.mockRejectedValueOnce(new Error("Read failed"));
+    run();
+    await waitFor(() => expect(table).not.toBeInTheDocument());
+  });
+
+  it("discards a superseded response and keeps an absent proposal distinct from a sale to zero", async () => {
+    let finish!: (result: HoldingsLossStudy) => void;
+    const pending = new Promise<HoldingsLossStudy>(resolve => { finish = resolve; });
+    api.mockReturnValueOnce(pending).mockResolvedValueOnce(study({
+      sessions: 60, requestedSessions: 60,
+      distribution: { ...distribution, sessions: 60, proposed: null, change: null, comparisonUnavailable: "No proposal" }
+    }));
+    open("/portfolio?fundAccountId=abc&lossSessions=250");
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Another study" }));
+    const table = await screen.findByRole("table", { name: "Daily loss distribution" });
+    expect(table).not.toHaveTextContent("After the trades");
+    await act(async () => {
+      finish(study({ distribution, proposed: measure(0) }));
+      await pending;
+    });
+    expect(screen.getByText(/Positive means loss/)).toHaveTextContent("60 stored sessions");
+    expect(screen.getByRole("table", { name: "Daily loss distribution" })).not.toHaveTextContent("Proposed minus current");
+  });
+
+  it("shows why a delta is unavailable when the currency is unknown", async () => {
+    api.mockResolvedValueOnce(study({
+      currency: null, proposed: measure(0),
+      distribution: { ...distribution, currency: null, change: null, comparisonUnavailable: "Currency unknown" }
+    }));
+    open();
+    run();
+    const table = await screen.findByRole("table", { name: "Daily loss distribution" });
+    expect(table).not.toHaveTextContent("USD");
+    expect(within(table).getAllByText("Currency unknown")).toHaveLength(4);
+  });
+
+  it.each([undefined, null, { ...distribution, convention: "sample" }, { ...distribution, sessions: 249 }, { ...distribution, currency: "EUR" }])(
+    "withholds absent or mismatched diagnostics (%#)", async data => {
+      api.mockResolvedValue(study({ distribution: data }));
+      open();
+      run();
+      expect(await screen.findByText(/Daily loss distribution unavailable/)).toBeInTheDocument();
+      expect(screen.queryByRole("table", { name: "Daily loss distribution" })).toBeNull();
+    });
 });

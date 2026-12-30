@@ -52,6 +52,15 @@ The broker cash review in `Reconciliation/BrokerStatementCashDtos.cs` keeps sign
 amounts as strings on the wire. Each row retains nullable statement and broker legs, independent
 dates and a nullable broker-minus-statement difference. Claiming a row preserves its classification.
 
+`Reconciliation/StatementHoldingPromotionDtos.cs` does the same for a statement offered as an account
+balance: an amount the statement does not establish is null, never zero, and refusals say why.
+`Reconciliation/ObservedBalanceReviewDtos.cs` does it for one read-only observation.
+`FundStructure/StatementBalanceSource.cs` names balances taken from an accepted statement, and
+`FundStructure/ObservedBalanceSource.cs` those accepted from a read-only connection.
+`FundStructure/StatementTieOut.cs` names the retained checks of a statement comparison, whose outcome always
+comes from the two values; `Reconciliation/StatementTieOutDtos.cs` is its exact-decimal view.
+`PrivateCapital/PrivateAssetValuationDtos.cs` holds private asset valuations and the declared age of 100 days.
+
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent
 amounts indicate no observation on that basis. Summary-only JSON omits `Evidence`.
@@ -136,6 +145,9 @@ The field is omitted when absent to preserve historical manifest preimages.
 `HistoricalPriceBasis` declares Raw, SplitAdjusted, DividendAdjusted, FullyAdjusted or Unknown
 for a complete historical OHLC set. `HistoricalBar.PriceBasis` survives JSON as a readable enum;
 its default is omitted so retained legacy payloads remain unknown without rewriting their bytes.
+`HistoricalBar.ExactVolume` holds the reported volume when the whole-share `Volume` dropped a
+fraction, for example Tiingo's split-adjusted volume. It is omitted when null, and row hashes include
+it only when present, so evidence retained for whole volumes stays valid.
 `IsAdjusted` remains a compatibility flag and cannot establish precise basis by itself.
 `AdjustedHistoricalBar` declares primary and optional adjusted sets independently. Raw and exact-basis
 requests reject unavailable sets; partial adjusted OHLC never borrows primary components. See
@@ -675,6 +687,10 @@ the old request wire shape; historical spine snapshots and approval subjects are
 Completion does not grant posting authority without the original draft, independent approval,
 current period/position checks and atomic journal/lot commit.
 
+`Ledger/LedgerAccountOpeningDtos.cs` defines the review and posting of one account's opening balances and lots.
+
+`Ledger/LedgerYearTaxRecordDtos.cs` defines one book's tax record for a calendar year. Amounts are plain decimal text.
+
 `Ledger/LedgerDisposalTaxDtos.cs` defines shared, server-derived disposal and parcel tax results for
 the journal tax-results read route. It separates economic/recognized gain and deferred loss, exposes
 effective holding starts and exact retained policy revisions, and distinguishes settled, provisional,
@@ -812,7 +828,9 @@ return figure (W10-PERF-001): convention, status (`Reported`, `ProForma`, `Revie
 period, currency, source and reasons, with a null `Value` whenever no single number may be shown.
 `BrokeragePortfolioPerformanceDto` carries `ReturnFigures` alongside cash-adjusted change. Both
 require comparable amounts within one currency. `BrokerageCashFlowSummaryDto.CurrencyTotals`
-carries signed components and decimal-string amounts by currency. Read the nullable legacy
+carries signed components and decimal-string amounts by currency. `BrokerageValueBridgeDto` explains
+the change between two recorded balances; its opening value plus its lines equals its closing value,
+and no amount is given when an input is missing. Read the nullable legacy
 totals only when present. `FundAccountBrokerageBalanceSnapshotDto` distinguishes absent cash,
 equity and buying power from zero. See [brokerage sync](../../docs/operators/brokerage-account-sync.md)
 for link, discovery and activity coverage semantics.
@@ -2107,6 +2125,10 @@ carries `IssuerCallExercise`, `HolderPutExercise`, `IssuerCallNoticeDeadline` an
 then carries a `declaredExercise` object (`status` `Resolved` or `Blocked`, `blockers` with `code`
 and `reason`, `diagnostics`). `EngineVersion` is evidence to display, not a value to branch on.
 
+`Workstation/MarginLoanHistoryDtos.cs` carries the margin loan each broker last reported per recorded
+UTC day. A null loan means not reported, a missing day has no row, and amounts are exact JSON strings.
+It has no rate, average or cross-account total; clients must not derive one.
+
 Brokerage sync activity payloads are fund-account scoped under `Workstation/BrokerageSyncDtos.cs`.
 Keep readiness and work-item decisions on `WorkstationBrokerageSyncStatusDto` and reserve
 `FundAccountBrokerageSyncActivityDto` for durable account-level evidence, positions, orders, fills,
@@ -2573,7 +2595,8 @@ sign, served from `UiApiRoutes.LedgerPeriodAccountRunningBalance`
 
 ## Security Master governance controls (2026-11)
 
-- **Contract-multiplier requirement.** `InstrumentTypeDescriptorCatalog.RequiresContractMultiplier(assetClass)` is true only when a descriptor whose *primary* asset class matches declares `multiplier` among its required economic terms (listed options and futures; not swaps, warrants or FX forwards). Compatible-class lists are deliberately ignored. Clients call this instead of matching asset-class names, so they cannot diverge.
+- **Asset-class behaviour.** `SecurityAssetClassBehavior.For(assetClass)` is the one answer to what a class is and does: derivative, tradeable, requires an underlying, produces cash flows, pays a contractual coupon, lot tracked, needs a contract multiplier. Each flag derives from the class declaration (which generates the F# registry), its catalog descriptor or its term schema. `InstrumentTypeDescriptorCatalog` keeps provider routing (provider security type, capabilities) and must not be asked these questions: a Treasury bill routes as a bond but pays no coupon. Required underlying and multiplier flags say what a record must carry, so a class with an optional reference (CFD, swap leg index) reports no required underlying.
+- **Contract notices.** `SecurityAssetTermField.GivesNotice(role)` marks a schema date a holder must act before. `ISecurityContractNoticeService` lists those dates; `UiApiRoutes.SecurityMasterContractNotices` is its route.
 - **Canonical-merge outcome.** `SecurityMasterPublishResultDto.CanonicalMerge` (`SecurityMasterCanonicalMergeOutcomeDto`) reports `Merged`, `AlreadyCanonical`, `OverlayOnly` or `NotApplicable`. It is null when no handler reports.
 - **Historical identifier window proposal.** `ProposeHistoricalIdentifierWindowRequest` (`Contracts/Workstation`) carries a proposed identifier window (`SecurityIdentifierKind`, value, optional provider, `ValidFrom`, optional `ValidTo`), its Evidence Vault reference and justification, the expected passport version and an optional fund profile. `Actor` is server-derived; clients send it empty. `UiApiRoutes.SecurityMasterWorkbenchHistoricalIdentifierWindow` is its workbench route.
 - **Identifier change proposal.** `ProposeSecurityIdentifierChangeRequest` (`Contracts/Workstation`) carries a governed identifier rename (`SecurityIdentifierKind`, old and new value, optional provider, `EffectiveAt`), its Evidence Vault reference or `CorporateActionId`, the justification, the expected passport version and an optional fund profile. `UiApiRoutes.SecurityMasterWorkbenchIdentifierChange` is its workbench route. `PositionRecord.SecurityId` (omitted when null) lets valuation key a snapshot position by Security Master identity across a rename.
@@ -2913,6 +2936,14 @@ Added by the Security Master review backlog (PR #3736):
 - `ISecurityResolver.ResolveCanonicalAsync` (a default interface method), `SecurityResolutionStatus`,
   `SecurityCanonicalResolution` and `SecurityIdentityClaim`. `ISecurityMasterStore` gains a default
   `FindIdentityClaimsAsync`.
+- `SecurityIdentityClaimWindow` lists the recorded periods of one identifier, and `SecurityIdentityClaims` is
+  the one rule for reading them: a retired security's claim ends when the security did, unless no other
+  security is recorded with the identifier past that end, and merged duplicates count once, as the survivor. The store's dated,
+  period and date-free lookups all use it. `ISecurityResolver.FindClaimWindowsAsync` and
+  `ISecurityIdentityQueryService.FindClaimWindowsAsync` (default interface methods) return the windows.
+- `ISecurityCorporateActionsQueryService.FindMergedSecurityIdsAsync` (a default interface method) lists the other
+  ids of a merged security. `GetCorporateActionsIncludingMergedAsync` reads the actions stored under all of them
+  as one security's and refuses when they disagree. Replays use it, because a merge moves no stored history.
 - `SecurityEconomicDispositions` (`SecurityMaster/SecurityEconomicDisposition.cs`) declares, for each
   consumer and coupon structure, whether the economics are supported, not applicable or blocked, with
   a typed issue code. `SM_COUPON_STRUCTURE_UNSUPPORTED` is the code for unlisted structures.
@@ -3023,6 +3054,9 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
 - `SecurityMaster/SecurityTermsValidTime.cs`: `ISecurityTermsValidTimeReader`,
   `SecurityTermsValidTimeSegment`, `SecurityValidTimeAssertion`, and the shared rule
   (`ReadValidFrom`, `Assign`, `EconomicallyEqual`).
+- `SecurityMaster/SecurityClocks.cs`: `AppliedOn` and `KnownOn`, an experiment used only by the reads added
+  with it: `ISecurityAppliedTermsReader` (`SecurityAppliedTerms.cs`, with the replay fallback
+  `SecurityReplayTerms`) and `ISecurityUniverseReader` (`SecurityUniverse.cs`).
 - `StructuredCashFlowProjectionDto.TermsPeriods` with `StructuredCashFlowTermsPeriod`: the valid-time
   periods a period-correct schedule used; null when the terms never changed in valid time.
 - `SecurityMasterChangeHistoryItemDto` gains `ValidFromUtc`, `ValidToUtc` and

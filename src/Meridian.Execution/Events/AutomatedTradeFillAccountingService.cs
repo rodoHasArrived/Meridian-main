@@ -41,7 +41,7 @@ public interface IAutomatedTradeFillAccountingService
 /// Application adapter for synthetic, long USD fills. Its retained intent owns lot selection;
 /// accounting receipts, never OMS P&amp;L, prove completion. This is not a human-approved Asset Spine event.
 /// </summary>
-public sealed class AutomatedTradeFillAccountingService(
+public sealed partial class AutomatedTradeFillAccountingService(
     AutomatedTradeFillAccountingOptions options, string intentRoot,
     ILedgerJournalStore journals, IAtomicTaxLotJournalStore atomicLots,
     IGovernedLedgerPostingTarget journalTarget, IConfiguredLedgerAccountResolver accounts,
@@ -376,6 +376,13 @@ public sealed class AutomatedTradeFillAccountingService(
             ["securityMasterProvenance"] = $"security-master:{securityId:N};server-resolved:true;status:{security.Status};version:{security.Version}",
             ["securityMasterLineage"] = $"{fill.Symbol}:{securityId:N}:ledger-map:execution:{fill.Symbol}:{securityId:N}:book-position:{position.PositionId:N}:version:{position.Version}:chart-revision:{options.Grant!.MappingRevision}:sm-approval:security-master-active:{securityId:N}:security-status:{security.Status}"
         };
+        if (fill.Origin is { } origin && origin.Matches(fill))
+        {
+            tags["source.executionScope"] = origin.ExecutionScope;
+            tags["source.attemptId"] = origin.AttemptId.ToString("N");
+            tags["source.reportHash"] = origin.ReportHash;
+            tags["source.orderId"] = origin.OrderId;
+        }
         if (!string.IsNullOrWhiteSpace(fill.RunId))
             tags[TradeFillCashFlowReplayCompatibility.StrategyRunIdTag] = fill.RunId.Trim();
         if (fill.GetValidatedAccountingRunId() is { } accountingRunId)

@@ -214,16 +214,44 @@ function defaultIdempotencyKey() {
 
 function Harness({
   fetchInbox = defaultFetchInbox,
-  acceptProposal = defaultAcceptProposal
+  acceptProposal = defaultAcceptProposal,
+  rejectProposal
 }: {
   fetchInbox?: () => Promise<CorporateActionInboxResponse>;
+  rejectProposal?: typeof import("@/lib/api").rejectCorporateActionInboxProposal;
   acceptProposal?: (request: CorporateActionInboxAcceptRequest) => Promise<CorporateActionInboxAcceptResult>;
 }) {
-  const panel = useCorporateActionInboxPanel(fetchInbox, acceptProposal, defaultIdempotencyKey);
+  const panel = useCorporateActionInboxPanel(fetchInbox, acceptProposal, defaultIdempotencyKey, rejectProposal);
   return <CorporateActionInboxRegion panel={panel} />;
 }
 
 describe("CorporateActionInboxRegion", () => {
+  it("requires an audited reason, reuses the retry key and refreshes after rejection", async () => {
+    const user = userEvent.setup();
+    const open = { ...inbox(), staged: [proposal()], stagedCount: 1, cases: [], errors: [] };
+    const fetchInbox = vi.fn().mockResolvedValueOnce(open).mockResolvedValue({ ...open, staged: [], stagedCount: 0 });
+    const rejectProposal = vi.fn().mockRejectedValueOnce(new Error("Timeout")).mockResolvedValue({
+      proposal: { proposalId: "proposal-aapl-dividend-v3", state: "Rejected", version: 4 }, replayed: true
+    });
+    const acceptProposal = vi.fn();
+    render(<Harness fetchInbox={fetchInbox} acceptProposal={acceptProposal} rejectProposal={rejectProposal} />);
+    await user.click(await screen.findByRole("button", { name: "Reject proposal" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reject Dividend for AAPL?" });
+    const confirm = within(dialog).getByRole("button", { name: "Confirm rejection" });
+    expect(confirm).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Reason for rejection"), "  Incorrect date  ");
+    await user.click(confirm);
+    await within(dialog).findByRole("alert");
+    await user.click(confirm);
+    await screen.findByText("Proposal rejected");
+    expect(rejectProposal.mock.calls).toEqual(Array(2).fill([{
+      proposalId: "proposal-aapl-dividend-v3", expectedVersion: 3, reason: "Incorrect date", idempotencyKey: "test-a"
+    }]));
+    expect(acceptProposal).not.toHaveBeenCalled();
+    expect(fetchInbox).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Reject proposal" })).not.toBeInTheDocument();
+  });
+
   it("preserves source and case review while the server locks source decisions", async () => {
     const user = userEvent.setup();
     const acceptProposal = vi.fn().mockResolvedValue(acceptResult());
@@ -309,6 +337,22 @@ describe("CorporateActionInboxRegion", () => {
         companyId: "company-alpha"
       }
     });
+  });
+
+  it("asks for the pending proposal's impact, and a failed preview leaves acceptance available", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    const acceptProposal = vi.fn().mockResolvedValue(acceptResult());
+    render(<Harness acceptProposal={acceptProposal} />);
+    await screen.findAllByText("case-aapl-dividend");
+    await user.click(screen.getByRole("button", { name: "Accept canonical fact" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Accept Dividend as a canonical fact?" });
+    expect(await within(dialog).findByText("Affected lots and journals are unknown")).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith("/source-proposals/proposal-aapl-dividend-v3/impact"))).toBe(true);
+    await user.click(within(dialog).getByRole("button", { name: /Accept Dividend for AAPL/ }));
+    expect(acceptProposal).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
   });
 
   it("re-reads the queue on a header refresh but never under an open acceptance confirmation", async () => {

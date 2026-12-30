@@ -2,17 +2,19 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-24
+**Reviewed:** 2026-12-28
 
 Use this guide to connect a broker or bank account, attach it to a Meridian fund account, pull its
 positions, cash and activity, and judge whether the result is current. It also explains what the
 synchronized data can and cannot be used for. Each provider has its own setup guide; this page
 links to them and does not repeat their procedures.
 
+To check provider access without saving a report, use the [opt-in account read](verify-financial-connections.md).
+
 ## Purpose and scope
 
-Brokerage sync is a **read-only, operator-triggered** pull of broker-reported state into a retained
-workstation projection. It does not place orders, move money, post ledger journals, or decide
+Brokerage sync reads account reports from a broker and retains a **read-only** view in the
+workstation. A refresh cannot place orders, move money, post ledger journals or decide
 whether an account is ready for live trading. Execution readiness uses separate, short-lived
 evidence. See [What the synchronized data establishes](#what-the-synchronized-data-establishes).
 
@@ -34,14 +36,106 @@ never repairs an earlier one.
 | Alpaca | Yes | Yes | Default sync provider. Connections are paper unless live is chosen explicitly. See [Alpaca onboarding](provider-onboarding-alpaca.md). |
 | Interactive Brokers (`ib`, `ibkr`) | Only in builds compiled with the vendor SDK | Orders and fills; no cash transactions | Without the SDK build, account, position and open-order requests fail with a guidance message and health reports unhealthy. See [Interactive Brokers onboarding](provider-onboarding-interactive-brokers.md). |
 | Robinhood | Yes, read-only | Yes | Uses an authorization-code connection. It does not call trading endpoints or store passwords. |
+| SnapTrade (`snaptrade`) | [Read-only comparison](#read-only-brokerage-comparisons) | Unavailable | Investment accounts with OAuth read access. |
+| Charles Schwab (`schwab`) | [Read-only comparison](#read-only-brokerage-comparisons) | Unavailable | One confirmed USD account with externally managed OAuth access. |
+| IBKR Client Portal (`ibkr-web`) | [Read-only comparison](#read-only-brokerage-comparisons) | Unavailable | Host-assigned local HTTPS gateway. Separate from TWS. |
 | FIX drop copy | Account list only | Orders and fills only | Activity source. It provides no portfolio snapshot. |
-| Plaid (banks and investment accounts) | Through its own sync, not the brokerage sync | Balances and transactions | Investment sync is on by default, and each sync request asks for it unless it sets `syncInvestments` to `false`. Turn it off for the host with `Plaid:DisableInvestments` or `PLAID_DISABLE_INVESTMENTS`. Holdings are counted, not kept: see [Plaid investment holdings](plaid-provider-operations.md#investment-holdings). |
+| Plaid bank accounts | [Bank sync](plaid-provider-operations.md#sync-procedure) reads deposit balances | Bank transactions | Bank sync skips investments. A new item needs an approved bank mapping before sync. |
+| Plaid investment accounts | [Holdings review](plaid-provider-operations.md#investment-holdings) for one separately mapped account | No investment transactions | Confirm each read to retain the latest snapshot for comparison. It stays out of portfolio totals. |
 
 Interfaces: `IBrokerageAccountCatalog`, `IBrokeragePortfolioSync` and `IBrokerageActivitySync` in
 `src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs`. Registrations are in
 `src/Meridian/HostedBrokerageGatewayServiceCollectionExtensions.cs`. A registered adapter has
 passed only its source tests. Use the [Provider Validation Matrix](../reference/provider-validation-matrix.md)
 to see which rows are synthetic-verified and which have recorded live evidence.
+
+### Read-only brokerage comparisons
+
+**Evidence scope.** These readers have tests with synthetic HTTP responses. An authenticated account at the provider has not been verified. They are optional and require no changes to existing Alpaca or TWS connections.
+
+Use a comparison to inspect balances and equity positions at one account. The reader issues GET requests for accounts, balances and positions only. It supplies no activity, entitlements, order gateway, transfers or journal entries. Meridian keeps these figures out of household totals and balance history until you [accept one read](#accept-a-read-only-balance), and always out of collateral, onboarding balances and trading readiness. The dates, identifiers and amounts in a retained comparison are sensitive account data. Apply your usual access and retention rules to the sync directory.
+
+#### Choose a source
+
+| Provider | Account identity and access | Limits of this reader |
+| --- | --- | --- |
+| [SnapTrade](https://docs.snaptrade.com/docs/oauth-apps) | Use the UUID of an open, non-paper investment account and an OAuth access token obtained outside Meridian with the `read` scope. Do not request `trade`. | The login can return multiple accounts. Only accounts selected and enabled on this connection can sync. Holdings must be stocks or ETFs without granted units. The single-currency balance and holdings responses must carry source dates. |
+| [Charles Schwab](https://developer.schwab.com/products/trader-api--individual) | Use the account number and an externally issued Trader API access token. Confirm the account is denominated in US dollars before entering `USD` in **Confirmed account currency**. | One cash or margin account per connection. The reader resolves the provider's account hash and verifies the returned number. Only equities are supported. A daily change cannot establish open profit or loss. |
+| [IBKR Client Portal](https://interactivebrokers.com/docs/web-api/api-reference/trading/trading-portfolio/get-all-accounts) | Use the assigned account ID. The host administrator must set the gateway assignment below. Sign in through the local gateway, including any additional checks required by IBKR. No password, token or browser cookie is entered in Meridian. | One gateway account per host. Stock positions must use the account currency. The consolidated BASE ledger supplies cash and net liquidation value. The reader rejects demo and unsupported account types. It cannot establish production trading access. |
+
+An authorized operator links the comparison to a fund account under the current tenant and company. That scope stays on the link and its reports. Visibility of a local account alone does not give access to another company's comparison. A failed first read shows an error without a balance or date. Later failures preserve the last successful observation and its original date.
+
+The comparison date for SnapTrade uses the earlier of the balance and position reports. For IBKR the oldest available ledger or position timestamp limits freshness. Schwab uses the read time. A read time never guarantees a real-time price.
+
+For OAuth readers Meridian accepts only an access token. Keep client secrets, refresh tokens, authorization codes and passwords out of this form. Arrange consent and token renewal with the issuer. The reader cannot determine every privilege attached to an opaque token. Limit the upstream grant and use a trusted host.
+
+#### Set up and verify
+
+1. Open **Settings → Provider Connections → Your connections → + Connect** and choose a provider under **Broker comparison · read only**. You can also use `/settings/providers/snaptrade/setup`, `/settings/providers/schwab/setup` or `/settings/providers/ibkr-web/setup`.
+2. Create an owned connection with a unique identifier, display name and the exact provider account identity. The server takes the tenant from your session. The environment is fixed to `live` for the OAuth readers and `gateway` for Client Portal. There is no host-wide credential fallback or migration.
+3. Select that connection. For OAuth, choose **Edit**, enter the fields above, acknowledge the live credential change and save. For IBKR, complete the host assignment and gateway sign-in. Select **Re-verify**. This checks only that the account can be found. It does not check position coverage. A gateway check applies to the current session.
+4. For SnapTrade, use **Accounts behind this login** to review the other accounts. Enable only those you intend to read. Discovery still needs the original account. A change to account selection or login during a read can invalidate the response.
+5. Open **Portfolio → Brokerage sync → Link a broker account**. Choose the broker account and a distinct fund account for the comparison, then review the link before running the sync. Replacing a link changes the active account and its history. Keep existing operational links intact.
+6. Use **Review comparison positions** on the result. Verify the source account, currency, quantities, date, and warnings. A provider-reported zero is distinct from an unavailable amount. A stale comparison stays stale after a new pull of the same old evidence.
+
+#### Accept a read-only balance
+
+Accepting makes one read the account's balance for its date, so it counts in **Portfolio → Family office**.
+
+1. Sync the account, then select it in **Portfolio → Brokerage sync** and choose **Review this balance**.
+2. Compare cash, positions and total with the provider's own page. Read the cautions, and the change to the current balance.
+3. Choose **Accept this balance**. If a newer read or balance arrived meanwhile, review again.
+
+Each read is accepted separately. A later sync does not change the total until you accept that read too, and
+an accepted balance is marked out of date after 2 days. The review records nothing.
+
+| Refusal | What to do |
+| --- | --- |
+| The read describes a day more than 2 days ago | Sync again. If the date stays the same, the provider has no newer data; import a statement instead. |
+| Cash, total or currency was not reported | Import a statement instead. Missing amounts are never treated as zero. |
+| The balance is in another currency | Link the provider account to a fund account in that currency. |
+| The retained read could not be verified | Sync again. The stored read is missing or was altered. |
+
+Accepting a balance from an account you linked yourself is labeled self-attested and not independently
+reviewed. It changes no tax lot, journal or accounting period. These connections report no deposits, so
+returns are not measured for the account, and the household return is withheld while it is counted.
+
+GET and POST on `/api/fund-accounts/{accountId}/brokerage-sync/observed-balance` need `ViewTrades` and
+account-scoped `ManageDirectLending`, or administrative authority. Accepting also needs a named session.
+
+#### Assign the IBKR gateway
+
+The **host administrator** sets `IBClientPortal` in the host configuration after creating the connection. Only the local HTTPS endpoint below is supported. Install a certificate that this host trusts for `localhost`. Keep certificate verification enabled. The workstation configuration editor cannot assign or replace a gateway session.
+
+An assignment reserves this gateway for comparisons. While it exists the general portfolio importer cannot list the gateway, read any account summary or use its positions for opening balances. Disable `IBClientPortal.Enabled` before removing the assignment to keep the general importer off.
+
+```json
+{
+  "IBClientPortal": {
+    "Enabled": true,
+    "BaseUrl": "https://localhost:5000",
+    "AllowSelfSignedCertificates": false,
+    "AccountSyncBinding": {
+      "ProviderId": "ibkr-web",
+      "TenantId": "example-tenant",
+      "ConnectionId": "example-comparison",
+      "ExternalAccountId": "U1234567",
+      "Environment": "gateway",
+      "SelectionId": "example-assignment-001"
+    }
+  }
+}
+```
+
+Replace all example identities with the exact retained values. Choose a new, unique non-secret `SelectionId` for each assignment. Reload host configuration and sign in locally. The reader requests the account list before [positions](https://interactivebrokers.com/docs/web-api/api-reference/trading/trading-portfolio/get-uncached-positions) and checks the account again on the [ledger](https://interactivebrokers.com/docs/web-api/api-reference/trading/trading-portfolio/get-portfolio-ledger). It cannot sign in, renew a session or accept an untrusted certificate on the operator's behalf.
+
+#### Recover or disconnect
+
+If a token expires, replace it on the exact connection and re-verify. If the gateway session ends, sign in locally and verify the assignment again. If a report is refused, check currency, timestamps, instrument coverage and account selection. An unsupported or ambiguous report cannot replace the last good holdings. Use a statement for independent review when these limits prevent a read.
+
+To stop further reads, disable the connection and its refresh schedules. Clear a stored token and revoke the external authorization with its issuer, or remove the host assignment and end the gateway session. These actions leave prior evidence subject to its existing retention policy.
+
+For a credential-free local check, run `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~BrokerageSnapshotReaderTests|FullyQualifiedName~HostedSnapshotBrokerageTests"`. The hosted tests use an isolated vault and simulated transport.
 
 ## Prerequisites
 
@@ -179,6 +273,7 @@ A brokerage run answers with the sync status even when the provider read fails. 
 - retains the raw snapshot with its scope;
 - rebuilds the projection, and carries the last good state forward if the portfolio or activity read failed;
 - appends activity history and captures accounting position history;
+- records the loan figure of each new account report;
 - records a shared balance only when this attempt supplied cash and equity in one recognized
   currency. Buying power cannot substitute for cash. The source is
   `brokerage-sync:{provider}:{scope}:disjoint-components-v2` with the external account as its
@@ -187,6 +282,47 @@ A brokerage run answers with the sync status even when the provider read fails. 
 
 A Plaid sync refuses an item that is not linked, belongs to another identity, is in a different
 environment from the credentials, or has expired consent. Provider or parse failures return `502`.
+
+Use **Filter connections by status** to isolate a reported problem when the overview
+contains several statuses. Reloading shows all connections again, including new issues.
+
+#### Schedule a daily read
+
+Open **Settings → Providers → Your connections → Review broker links**. Match the
+account, masked suffix, connection and environment. Under **Set daily time**, pick
+a UTC time and choose **Save time**. Check the owner and next attempt. Saving a
+change makes you the owner. **Stop daily refresh** leaves the link and its history
+in place. An authorized manager can stop a schedule after its owner loses access.
+
+Only explicitly linked, active accounts with a verified fund, tenant and company
+can have a schedule. Saving requires the same account access as a manual refresh,
+a current local user and permission to manage the account. Each run verifies the
+owner and link again. Relinking leaves the old schedule inactive. Review the new
+link and save a new time to resume.
+
+The host checks for due reads while running. A missed time can run later that UTC
+day. It never replays previous days. The host records an attempt before contacting
+the provider. If completion is uncertain, check the last sync before making a
+manual request. A daily read can become stale between attempts. Use the normal
+refresh action when you need current evidence.
+
+#### Check dependencies and compare terms
+
+The last column shows which reads and schedules depend on each link. Operators
+with credential access also see binding counts for the connection as a whole.
+Check those bindings and other accounts on the same connection before retiring it.
+
+Choose **Compare terms for** to check a type of order against retained broker reports.
+A missing block flag, an old report, or an account whose link changed leaves a gap.
+When a broker reports both options levels, the lower level applies. Closing an
+option requires level one, buying to open requires level two and a spread requires
+level three. A consistent report does not authorize a trade. Use order preflight
+to check the actual instrument, quantity, account grants, risk and route.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/fund-accounts/brokerage-sync/review?intent=equity` | Read visible links. Other choices are `short`, `open-option`, `close-option` and `spread`. |
+| PUT | `/api/fund-accounts/{accountId}/brokerage-sync/refresh-schedule` | Supply the reviewed `linkId`, `expectedRevision` (initially null) and `utcTime` as `HH:mm` or null to stop. Reload after a conflict. |
 
 ### 4. Read the result
 
@@ -198,8 +334,10 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/portfolio/broker-reported-accounts` | What each linked broker last reported, from retained views. No broker is contacted. |
 | `GET` | `/api/portfolio/broker-financing-capacity` | Each linked account's reported borrowing, cash and margin room, with borrowing totalled per environment and currency. Retained views only. |
 | `GET` | `/api/portfolio/broker-account-changes` | What changed in each linked account's reported permissions, restrictions, reported figures and margin condition between retained syncs, newest first. Retained evidence only. |
+| `GET` | `/api/portfolio/margin-loan-history` | The loan each linked account last reported on each recorded day. Missing days stay missing. No rate, average or total. |
 | `GET` | `/api/fund-accounts/{accountId}/cash-flow` | Native amounts and retained transactions by UTC posting date. |
 | `GET` | `/api/fund-accounts/{accountId}/performance` | Cash-adjusted change and labeled return conventions where comparable. |
+| `GET` | `/api/fund-accounts/{accountId}/value-bridge` | What moved the account's value between two recorded balance dates, in one currency. |
 
 ### Read borrowing and margin room across accounts
 
@@ -284,6 +422,82 @@ Read it with these rules:
 The flag marks a row for reading. It blocks nothing and authorizes nothing: order admission and the
 risk rules apply their own checks and do not read this history.
 
+### Read recorded loan balances
+
+Each sync that reads a new account report saves the loan figure in it. **Margin Control Center** shows
+the result as **Recorded loan balances**: the latest loan with its notes and report time, the first
+recorded day, how many days have a report and the longest gap between reports. When some reports had no
+loan figure, it also says how many days had one. When one broker account is linked to two fund accounts,
+each row names its fund account. Choose **Show** to list an account's days.
+
+`GET /api/portfolio/margin-loan-history` (trade-view permission and a company scope) returns the same
+figures. Optional `from` and `to` are `yyyy-MM-dd`; the default is the last 92 days and the most is 366.
+
+| Shown | Meaning |
+| --- | --- |
+| `0.00` | The broker's figures showed no loan |
+| No loan figure | A report arrived without a usable loan figure |
+| No report | No report was saved that day |
+| Unknown | Part of the record could not be read, so the day cannot be judged |
+
+Read it with these rules:
+
+- **Check the unit beside the amount.** Meridian withholds loan amounts in unknown or
+  ambiguous units. For example, a report in pence (`GBp`) cannot establish an amount in
+  pounds. Check the source statement if a financing charge or collateral amount was withheld.
+- **History alone cannot establish a rate.** A charge needs a confirmed billing period and a
+  loan report for every day of that period.
+- **A figure is the last report that day, not a closing balance.** Days are UTC dates, so an evening
+  sync can fall on the next date.
+- **Only syncs add days.** This record starts no sync of its own. An account that is not synced has a gap.
+- **Short sales can hide a loan.** Alpaca and Interactive Brokers loans come from net cash, and cash
+  from short sales raises it. The account and the day say so when the report had a short market value,
+  or gave none. The Interactive Brokers account summary gives none, even when the sync reads short positions.
+- **Cash in another currency can hide a loan.** Interactive Brokers gives one net cash figure in the base
+  currency, so cash in one currency can hide a debt in another. When net cash is not negative, Meridian
+  shows no loan figure for it.
+- **Accounts are not added together.** One broker account can be linked to two fund accounts.
+- **A failed, repeated, older or future-dated report adds nothing.** Future-dated means more than five
+  minutes ahead of its own sync.
+
+The record is kept in `margin-loan-history/<fund account>/<link>/<yyyy-MM>.jsonl` under the brokerage
+sync folder, one line per report. Lines are never rewritten. A damaged line stays in place, later
+reports are still added, and the page says that part of the record is unknown. Writers take a lock per
+link across all months. A late report for an earlier month cannot backfill the history after a newer
+report has been recorded. Replacing a link starts
+a new record; the old one stays on disk and is not shown.
+
+### Compare one margin charge with SOFR
+
+In **Recorded loan balances**, choose **Show** for a live account. This read requires
+trade viewing, permission to view or modify Security Master, the tenant and company scope, and
+access to the active fund account. The external identifier must also belong to that fund account.
+
+1. Enter the charge date in UTC and choose **Find statement charges**. This searches committed
+   broker imports for the current link. A bounded Alpaca activity statement can qualify without a
+   balance section when its canonical rows identify one account. A sidecar alone is insufficient.
+2. Check the event ID, signed USD debit and retained statement reference. Confirm that the statement
+   belongs to this live account. Enter the first and last UTC calendar days covered by this **one**
+   debit, including both ends. Check the lender's day-count convention before confirming ACT/360.
+   Leave the comparison unused if the charge includes other costs or the period is uncertain.
+3. Choose **Compare with SOFR**. Only the first date and the day after the last date go to the
+   New York Fed's public SOFR Index endpoint. No account identifier or amount leaves Meridian.
+4. Open **Calculation and sources** to review the exact index levels, retrieval times and loan
+   reports. The maximum period is 366 completed days. A missing date, a changed link or charge,
+   an incomplete report, uncertain short exposure or mixed currencies can block the comparison.
+   A weekend or holiday can lack a boundary level. Never shift a date to obtain a result.
+
+The annualized charge in percent is the absolute USD debit times 36,000 divided by the sum of
+daily loans. The benchmark in percent is the closing index divided by the opening index, less
+one, times 36,000 divided by calendar days. The displayed difference in basis points uses the
+unrounded rates. The benchmark assumes constant principal while the charge uses the observed
+daily balances. Those balances can differ from billable amounts. Use the result to investigate
+a discrepancy. It establishes no contractual term and creates no journal.
+
+The read-only endpoints under `/api/portfolio/margin-loan-history` are `GET /interest-events`
+and `POST /rate-comparison`. The latter accepts a charge version and confirmations. The server
+loads the debit and balances itself, then rechecks them after the index lookup.
+
 ### Review the selected account
 
 In **Portfolio → Brokerage sync**, select an account and choose **Review sync and cash flow**.
@@ -310,6 +524,48 @@ access. A refused section stays unavailable without hiding the other authorized 
    An isolated account view cannot establish household uniqueness. Affected currency totals are
    withheld. Cash and equity from paper and live environments also stay out of a combined total.
    Individual account observations remain visible. No ownership or allocation is inferred.
+
+**Investment return** in the same review lists each return method, its basis, its period and why any
+is withheld. Dividends, interest, fees and withheld tax count in these returns. Deposits, withdrawals and
+**cash** transfers do not.
+
+- **A transfer of holdings is not cash.** It would look like a gain or loss. When the broker's activity
+  shows one on or between the balance dates (for Alpaca: `ACATS`, `JNLS` or `FOPT`), every return and the
+  explanation below are withheld. Choose dates that do not include it.
+- **Some brokers do not report such transfers.** A warning then says one cannot be ruled out. The same
+  warning appears for an activity type Meridian does not recognize, and for history kept before this check
+  was added. Sync the account to refresh that history. Compare the period with the broker statement.
+- A deposit, withdrawal or cash transfer dated on the same day as a balance is taken as already in that
+  balance. The return says when it relied on this.
+
+### Explain a change in value
+
+Choose **Explain the change in value** to see the opening value, each recorded cause and the closing
+value. The lines add up to the closing value exactly. Open a line to see its rows.
+
+| Line | What it holds |
+| --- | --- |
+| Deposits less withdrawals | Deposits, withdrawals and cash transfers |
+| Dividends and interest received | Dividends, and interest paid to the account |
+| Fees and interest charged | Fees and margin interest |
+| Capital gain distributions | Shown only when the broker recorded one. Not dividend income |
+| Return of capital | Shown only when the broker recorded one. Not income |
+| Withholding tax | Shown only when the broker recorded some. Tax, not income or a fee |
+| Other or unclassified cash | Cash with a broker type Meridian does not recognize, or whose broker records disagree |
+| Price movement and unrecorded activity | Everything the lines above do not explain. It is a remainder, not a measured price change |
+
+- Buying, selling or a merger for cash swaps cash for holdings, so it is not a line. These are listed under the last
+  line for reference, with quantity and price when the broker sent no cash amount. A commission on a
+  trade has no recorded currency, so it stays in the last line and a note says so. Trades not settled on either date also land there.
+- Each balance is treated as end of day in UTC, so cash dated on the opening date is not counted and cash
+  dated on the closing date is. A sync takes its balance when it runs, and some cash carries a date with no
+  time. A note counts the rows on each date, because the balance may not include them.
+- When cash is known to have posted after a balance was taken that day, the answer is withheld. Choose
+  another date.
+- Both dates need one recorded balance that states the holdings value. If a date has none, the answer
+  names the nearest recorded dates that keep the opening date before the closing date.
+- The answer is withheld in the same cases as performance: gaps in the activity read, more than one or
+  an unknown currency, two balances on one day, or a changed link.
 
 ### 5. Verify a historical window
 
@@ -352,15 +608,17 @@ cannot be certified retrospectively.
 
 ### In the desktop app
 
-The Windows workstation shows sync results but cannot connect, link or sync an account. Do those
-steps in the browser or through the API.
+Use the browser or API to link accounts and run brokerage sync. The Windows workstation
+shows brokerage sync results and can refresh bank activity for an approved Plaid connection.
 
 | Task | Desktop location |
 | --- | --- |
 | Sync health and staleness | **Portfolio › Fund › Fund accounts** shows it in the account briefing. **Trading › Trading Workspace** and **Strategy › Launchpad › Operator readiness** show a brokerage sync attention item. |
 | Positions for an account | **Portfolio › Accounts › Account portfolio**. It reads the execution account snapshot, not the brokerage-sync positions route. |
-| Connect, link or run a sync | Not available in the desktop app. |
-| Plaid | Not available in the desktop app, apart from Plaid credentials under **Settings › Preferences › Credential management**. |
+| Broker setup, linking and refresh | Use the browser or API. |
+| Plaid credentials | **Settings › Preferences › Credential management**. |
+| [Bank activity sync](plaid-provider-operations.md#inspecting-a-run) | **Data › Provider health › Bank activity sync**. Choose the connection and select **Sync bank activity** or **Show history**. |
+| Plaid enrollment and investment review | Use the browser or API. |
 
 ## Expected results
 
@@ -411,6 +669,28 @@ Keep the fund account ID, the run's status response, and the reconciliation deta
 external account numbers before attaching anything to an issue or pull request. A successful sync
 is not provider certification. Record live provider evidence in the
 [Provider Validation Matrix](../reference/provider-validation-matrix.md) through its own process.
+
+## Verify another adapter
+
+Use the synthetic fixtures in
+`tests/Meridian.Tests/Infrastructure/Providers/Conformance/BrokerageAccountSyncConformance.cs`.
+Supply expected balances from the source fixture, including a zero and an omitted
+amount. Check exact account IDs, missing currencies, repeated row IDs and half-open
+coverage using a multi-page activity response. The Alpaca, Interactive Brokers and
+Robinhood tests show how to call the checks.
+
+Live recovery additionally requires a gateway that declares its evidence through
+`IBrokerageReadinessSource`. Alpaca supplies this contract. Other shipped adapters
+remain ineligible. Declarations cannot replace a current verified session, known
+restrictions, complete USD balances and positions, or reconciled orders.
+
+A failed or incomplete read can still report a suspension, a short-sale restriction
+or an options limit. An operator override for missing evidence cannot erase a
+reported restriction. After a suspension, obtain a later clean reconciliation.
+If an earlier restriction disappears from a report, the account remains unavailable
+for live trading until the broker supplies consistent, explicit evidence for it.
+This can also stop an unrelated equity order. Check the session, account and report
+timestamps before refreshing. A daily refresh does not grant live readiness.
 
 ## Related references
 

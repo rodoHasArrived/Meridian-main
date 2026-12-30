@@ -1,3 +1,5 @@
+using Meridian.Contracts.SecurityMaster;
+
 namespace Meridian.ProviderSdk.Declarative;
 
 /// <summary>
@@ -225,11 +227,14 @@ public static partial class DeclarativeConnectorDocument
             if (!TryParseEnum<DeclarativeRateUnit>(declared?.Unit, out var unit))
                 Add($"{at}.unit", "undeclared-unit",
                     "unit must be percent (5.25), fraction (0.0525) or basisPoints (525). Meridian does not infer a unit from the size of a rate.");
+            string? currency = null;
             if (declared?.Currency is null || !CurrencyPattern().IsMatch(declared.Currency))
                 Add($"{at}.currency", "required", "currency must be a three-letter ISO 4217 code.");
+            else if (!ProviderCurrencyCodes.TryNormalizeMajorUnit(declared.Currency, out currency, out var refusal))
+                Add($"{at}.currency", "unsupported-minor-unit", refusal!);
             if (string.IsNullOrWhiteSpace(declared?.Description) || declared.Description.Length > 160 || declared.Description.Any(char.IsControl))
                 Add($"{at}.description", "required", "description must say what the series is (at most 160 characters).");
-            if (d.Count == before && !series.TryAdd(name, new(name, code, unit, declared!.Currency!.ToUpperInvariant(), declared.Description!.Trim())))
+            if (d.Count == before && !series.TryAdd(name, new(name, code, unit, currency!, declared!.Description!.Trim())))
                 Add(at, "duplicate-series", $"{name} is declared more than once (series names ignore case).");
         }
 

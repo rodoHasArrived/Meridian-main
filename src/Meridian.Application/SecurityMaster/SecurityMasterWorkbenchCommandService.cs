@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.SecurityMaster;
@@ -84,8 +85,12 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         ISecurityMasterImpactScopeAccessor? impactScope = null,
         ISecurityMasterChangeOutbox? changeOutbox = null,
         ISecurityMasterCreateValidator? createValidator = null,
-        ISecurityTermsValidTimeReader? validTime = null)
+        ISecurityTermsValidTimeReader? validTime = null,
+        ISecurityMasterRedirectStore? redirects = null,
+        IFundProfileTenancyRegistry? reviewOwnership = null)
     {
+        _reviewOwnership = reviewOwnership;
+        _redirects = redirects;
         _validTime = validTime;
         _changeOutbox = changeOutbox ?? (eventStore as PostgresSecurityMasterEventStore)?.ChangeOutbox;
         _createValidator = createValidator;
@@ -122,7 +127,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         => UpdateSecurityFieldCoreAsync(request, null, ct);
 
     private async Task<SecurityMasterEditResultDto> UpdateSecurityFieldCoreAsync(
-        UpdateSecurityFieldRequest request, SecurityMasterRevisionDraftContext? repairContext, CancellationToken ct)
+        UpdateSecurityFieldRequest request, SecurityMasterRevisionDraftContext? repairContext, CancellationToken ct,
+        SecurityMasterCandidateDecision? candidateDecision = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Justification))
@@ -131,7 +137,12 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                 "Operator field edits require a justification.", nameof(request));
         }
 
+        if (candidateDecision is null && TryReadConflictCandidate(request.Justification, out _, out _))
+            throw new ArgumentException("Conflict adoption is reserved for a reviewed source decision.", nameof(request));
+
         EnsureFieldEditDoesNotTargetWindowPath(request);
+        if (SecurityLifecycleProposal.IsPath(request.FieldPath))
+            throw new ArgumentException("Lifecycle changes must be staged as lifecycle proposals.", nameof(request));
         EnsureFieldEditDoesNotTargetIdentifierChangePath(request);
         EnsureFieldEditDoesNotTargetCreationPath(request);
 
@@ -188,7 +199,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                     .FirstOrDefault(existing => existing.State is SecurityMasterRevisionStateDto.Draft
                                                     or SecurityMasterRevisionStateDto.Submitted
                                                     or SecurityMasterRevisionStateDto.Approved
-                                                && string.Equals(existing.FieldPath, validatedPath, StringComparison.OrdinalIgnoreCase));
+                                                && (string.Equals(existing.FieldPath, validatedPath, StringComparison.OrdinalIgnoreCase)
+                                                    || SecurityCouponStructureEdit.Overlap(existing.FieldPath, validatedPath)));
                 if (openRevision is not null)
                 {
                     throw new FieldAlreadyStagedException(request.SecurityId, validatedPath, openRevision.RevisionId, openRevision.Actor, openRevision.State);
@@ -273,7 +285,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                     // CLEAR): without it, discarding a later same-path revision could never restore
                     // this revision's value — an approved predecessor would deadlock unpublishable.
                     draftRevision = await CreateFieldEditDraftAsync(
-                        request, validatedPath, new SecurityMasterRevisionFieldValue(isClear ? null : request.NewValue), currentVersion, ct, repairContext)
+                        request, validatedPath, new SecurityMasterRevisionFieldValue(isClear ? null : request.NewValue)
+                        {
+                            CandidateDecision = candidateDecision
+                        }, currentVersion, ct, repairContext)
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -466,6 +481,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             ?? throw new InvalidOperationException(
                 $"Conflict '{request.ConflictId}' was not found for security '{request.SecurityId}'.");
 
+        if (assessment.Conflict.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity)
+            throw new SecurityMasterWriteRefusedException(SecurityMasterConflictDetection.RepairRequired);
+
         // The chosen winner must be one of the conflict's two competing sources (the same pair the
         // authority policy decides between). Without this, an acknowledged deviation would let a typo
         // or arbitrary source name close the conflict and record a "winner" that was never in conflict.
@@ -478,6 +496,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         // A dismissal asserts the candidates are equivalent, so no winner is chosen and there is
         // nothing to deviate from (review D3).
         var dismissal = assessment.Recommendation == SecurityMasterConflictRecommendationKind.DismissAsEquivalent;
+        if (request.DismissAsEquivalent && !dismissal)
+            throw new ArgumentException("These values disagree. Choose a provider or correct the underlying value.", nameof(request));
         var isDeviation = !dismissal && !string.Equals(
             request.ChosenWinnerSource?.Trim() ?? string.Empty,
             decision.PolicyWinnerSource?.Trim() ?? string.Empty,
@@ -500,7 +520,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         if (!dismissal
             && !string.Equals(request.ChosenWinnerSource?.Trim(), assessment.CurrentWinningSource?.Trim(), StringComparison.OrdinalIgnoreCase))
         {
-            var pendingRevisionId = await StageConflictCandidateDraftAsync(request, assessment.Conflict, currentVersion, ct).ConfigureAwait(false);
+            var pendingRevisionId = await StageConflictCandidateDraftAsync(request, assessment.Conflict, currentVersion, decision, isDeviation, ct).ConfigureAwait(false);
             _logger.LogInformation(
                 "Staged revision {RevisionId} adopting {Chosen}'s value for conflict {ConflictId} on {SecurityId}",
                 pendingRevisionId, SanitizeForLog(request.ChosenWinnerSource), request.ConflictId, request.SecurityId);
@@ -603,8 +623,11 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
     }
 
     private async Task<Guid> StageConflictCandidateDraftAsync(
-        ResolveSourceConflictRequest request, SecurityMasterConflict conflict, long currentVersion, CancellationToken ct)
+        ResolveSourceConflictRequest request, SecurityMasterConflict conflict, long currentVersion,
+        SecurityMasterConflictAuthorityDecision decision, bool isDeviation, CancellationToken ct)
     {
+        if (_requireImpactPreview() && string.IsNullOrWhiteSpace(request.FundProfileId))
+            throw new ArgumentException("Choose a fund profile for impact review before staging a provider value.");
         var chosen = request.ChosenWinnerSource!.Trim();
         var value = string.Equals(chosen, conflict.ProviderA.Trim(), StringComparison.OrdinalIgnoreCase) ? conflict.ValueA : conflict.ValueB;
         var path = WorkbenchPathForConflictField(conflict.FieldPath)
@@ -612,7 +635,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                 $"Conflict '{conflict.ConflictId:D}' is on '{conflict.FieldPath}', which has no governed field-edit path. "
                 + $"Apply {chosen}'s value through a governed amendment, then retry the resolution.");
 
-        var edit = await UpdateSecurityFieldAsync(
+        var edit = await UpdateSecurityFieldCoreAsync(
             new UpdateSecurityFieldRequest(
                 request.SecurityId,
                 currentVersion,
@@ -621,153 +644,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                 DateTimeOffset.UtcNow,
                 request.Actor,
                 $"{ConflictCandidateMarker(conflict.ConflictId, chosen)} Adopt {chosen}'s value for {conflict.FieldPath}. {request.Reason}",
-                SourceRecordId: $"conflict:{conflict.ConflictId:D}"),
-            ct).ConfigureAwait(false);
+                SourceRecordId: $"conflict:{conflict.ConflictId:D}", FundProfileId: request.FundProfileId),
+            null, ct, new(conflict.ConflictId, chosen, decision.PolicyWinnerSource, decision.Rule,
+                decision.Rationale, isDeviation, request.Reason)).ConfigureAwait(false);
         return edit.RevisionId;
-    }
-
-    public async Task<SecurityMasterEditResultDto> SubmitForApprovalAsync(
-        SubmitSecurityMasterRevisionRequest request, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        // The ENTIRE submission — preflight, gate-workflow mutation, and revision transition —
-        // runs under the same per-security gate the field-edit, approval, and discard routes
-        // hold. Without it, a discard can transition the revision to Rejected and withdraw its
-        // overlay while this method awaits the external workflow submission: the submission then
-        // commits a Submitted workflow before the Draft→Submitted CAS fails, leaving an unbound,
-        // still-approvable workflow the discard never retired (it observed a plain Draft).
-        var fieldEditGate = await AcquireFieldEditGateAsync(request.SecurityId, ct).ConfigureAwait(false);
-        try
-        {
-            return await ExecuteMutationAsync(request.SecurityId,
-                () => SubmitForApprovalUnderGateAsync(request, ct), ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            fieldEditGate.Dispose();
-        }
-    }
-
-    private async Task<SecurityMasterEditResultDto> SubmitForApprovalUnderGateAsync(
-        SubmitSecurityMasterRevisionRequest request, CancellationToken ct)
-    {
-        // Preflight the revision BEFORE mutating the approval gate: a stale/mistyped revision id must
-        // not leave an orphaned submitted workflow that can never be published. The TransitionAsync
-        // CAS below remains the authority against concurrent advancement.
-        var revision = await EnsureRevisionInStateAsync(
-            request.RevisionId, request.SecurityId, SecurityMasterRevisionStateDto.Draft, ct).ConfigureAwait(false);
-
-        var currentVersion = await GetCurrentVersionAsync(request.SecurityId, ct).ConfigureAwait(false);
-        if (revision.FieldPath is { } path && SecurityAssetTermsFieldEditValidator.TargetsAssetSpecificTerms(path))
-        {
-            // Recheck at submission: another staged edit or a canonical refresh may have changed
-            // the anchors/scalars since the draft was created. A clear removes an overlay only.
-            var staged = revision.FieldValueRecorded ? null : await TryGetStagedOverrideValuesAsync(request.SecurityId, ct).ConfigureAwait(false);
-            var value = revision.FieldValueRecorded ? revision.FieldValue
-                : staged is not null && staged.TryGetValue(path, out var currentValue) ? currentValue : null;
-            await EnsureFieldEditIsSchemaValidAsync(new UpdateSecurityFieldRequest(request.SecurityId,
-                currentVersion, path, value, revision.FieldEffectiveFrom ?? revision.CreatedAt,
-                revision.Actor, revision.FieldJustification ?? "Revalidate staged asset terms before submission."), ct).ConfigureAwait(false);
-        }
-        var rationale = string.IsNullOrWhiteSpace(request.Note)
-            ? "Security Master revision submitted for approval."
-            : request.Note!;
-
-        if (request.WorkflowId is { } workflowId)
-        {
-            // A governed submission must name an INDEPENDENT reviewer. Defaulting a blank reviewer to
-            // the submitter would create a self-approval path, because the approval gate only checks
-            // the approving reviewer matches the assigned reviewer — it does not enforce independence.
-            if (string.IsNullOrWhiteSpace(request.Reviewer))
-            {
-                throw new ArgumentException(
-                    "An independent reviewer is required to submit a Security Master revision for approval.",
-                    nameof(request));
-            }
-            if (string.Equals(request.Reviewer.Trim(), request.Actor?.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ArgumentException(
-                    "The reviewer must be independent from the submitter; self-approval is not permitted.",
-                    nameof(request));
-            }
-
-            EnsureReviewerIsIndependentOfDrafter(request.Reviewer, revision);
-            await EnsureRevisionWorkflowPurposeAsync(revision, workflowId, ct).ConfigureAwait(false);
-
-            // The submission rationale carries a durable REVISION-IDENTITY marker into the
-            // workflow's approval evidence. Reconciling a stranded half-submission (below) is only
-            // safe for the exact interrupted submission: without the marker, ANY draft — even one
-            // for another security — could claim an already-submitted workflow as its own
-            // interrupted submission and bind to it, letting one gate approval decide multiple
-            // unrelated edits through the approve-side reconciliation.
-            var revisionMarker = $"[security-master-revision:{request.RevisionId:D}]";
-            var dto = new OperationsSubmitApprovalRequestDto(
-                ExpectedVersion: request.ExpectedWorkflowVersion,
-                Actor: request.Actor,
-                Reviewer: request.Reviewer!,
-                Rationale: $"{rationale} {revisionMarker}",
-                ReportPackId: request.ReportPackId ?? string.Empty);
-
-            var result = await _approvalWorkflow.SubmitForApprovalAsync(workflowId, dto, ct).ConfigureAwait(false);
-            if (!result.Success)
-            {
-                // RECONCILE a stranded half-submission instead of dead-ending. The gate submission
-                // is irreversible: if a prior attempt submitted the workflow but failed (or was
-                // canceled) before the revision transition below committed, the workflow is
-                // Submitted/ReviewerAssigned while the revision is still an unbound Draft — and
-                // the gate rejects every retry because the workflow is no longer draft-state, so
-                // without this branch the revision could never bind or submit, while the orphaned
-                // workflow stayed independently approvable. Only the EXACT interrupted submission
-                // reconciles: the workflow's recorded submission evidence must name THIS revision
-                // (the rationale marker persisted by the prior attempt); any other gate failure —
-                // including a workflow submitted for a different revision — still rejects.
-                var submittedWorkflow = await _approvalWorkflow.GetAsync(workflowId, ct).ConfigureAwait(false);
-                var recordedSubmission = submittedWorkflow is
-                { ApprovalState: OperationsApprovalStateDto.Submitted or OperationsApprovalStateDto.ReviewerAssigned }
-                    ? submittedWorkflow.Approvals.LastOrDefault(static approval =>
-                        approval.Status is OperationsApprovalStateDto.Submitted or OperationsApprovalStateDto.ReviewerAssigned)
-                    : null;
-                if (recordedSubmission?.Rationale?.Contains(revisionMarker, StringComparison.OrdinalIgnoreCase) != true)
-                {
-                    throw new InvalidOperationException(
-                        $"Submit for approval was blocked ({result.ErrorCode}): {result.ErrorMessage}");
-                }
-
-                _logger.LogWarning(
-                    "Approval gate workflow {WorkflowId} is already submitted while revision {RevisionId} for {SecurityId} is still an unbound Draft; reconciling the stranded revision transition and binding.",
-                    workflowId, request.RevisionId, request.SecurityId);
-            }
-
-            // Advance the durable revision lifecycle only after the gate accepts the submission, and
-            // bind the submitting workflow so approval can be restricted to this same lane.
-            await _revisions.TransitionAsync(
-                request.RevisionId,
-                SecurityMasterRevisionStateDto.Draft,
-                SecurityMasterRevisionStateDto.Submitted,
-                request.Actor,
-                workflowIdForSubmit: workflowId,
-                ct: ct).ConfigureAwait(false);
-
-            _logger.LogInformation(
-                "Security Master revision {RevisionId} for {SecurityId} submitted through approval gate workflow {WorkflowId}",
-                request.RevisionId, request.SecurityId, workflowId);
-
-            return BuildLifecycleResult(request.SecurityId, request.RevisionId, result.NewVersion ?? currentVersion,
-                SecurityMasterRevisionStateDto.Submitted, request.Actor, rationale, "operator-field-edit-submitted",
-                "Revision submitted for approval through the operations-continuity gate.");
-        }
-
-        // A workflow-less submission is rejected at the service boundary, matching the governed
-        // HTTP endpoint: the only approval command routes through the operations-continuity gate
-        // and requires the revision's BOUND workflow to match the approving one, so a revision
-        // submitted with no workflow binding could never be approved — it would strand permanently
-        // in Submitted with no transition back to Draft and no alternate approval path.
-        throw new ArgumentException(
-            "A Security Master revision submission requires an approval workflow. Supply the WorkflowId of the " +
-            "operations-continuity workflow governing this revision; a workflow-less submission cannot be " +
-            "approved and would strand the revision in Submitted.",
-            nameof(request));
     }
 
     private async Task<SecurityMasterEditResultDto> ApproveRevisionCoreAsync(
@@ -799,7 +679,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             Actor: request.Actor,
             Reviewer: request.Reviewer,
             Rationale: request.Rationale,
-            ReportPackId: request.ReportPackId,
+            ReportPackId: $"security-master-revision:{revision.RevisionId:D}",
             CorrelationId: request.CorrelationId);
 
         var result = await _approvalWorkflow.ApproveWorkflowAsync(request.WorkflowId, dto, ct).ConfigureAwait(false);
@@ -821,18 +701,24 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                     $"Revision approval was blocked ({result.ErrorCode}): {result.ErrorMessage}");
             }
 
-            // A RECONCILING retry did not decide anything — the workflow's retained approval did.
-            // The retrying caller may be a different ModifySecurityMaster user (the endpoint
-            // server-binds the request reviewer to the current actor), so recording them would
-            // attribute the override decision to someone who never reviewed it; the publish-time
-            // lookup cannot repair this later because the overlay is already Approved. Only when
-            // the workflow retained no reviewer name does the retrying caller stand in.
-            var recordedReviewer = workflow.Approvals
-                .Select(static approval => approval.Reviewer)
-                .LastOrDefault(static reviewer => !string.IsNullOrWhiteSpace(reviewer));
-            if (!string.IsNullOrWhiteSpace(recordedReviewer))
+            // A retry may come from another operator. Only the original approval can supply
+            // the decision, reviewer and evidence. Recheck the receipt on this final read too,
+            // in case the workflow advanced between impact validation and the decision call.
+            var recorded = workflow.Approvals.LastOrDefault(static approval => approval.Status == OperationsApprovalStateDto.Approved);
+            if (workflow.Purpose == OperationsWorkflowPurposeDto.SecurityMasterRevision
+                && (workflow.WorkflowId != revision.WorkflowId || workflow.SubjectRevisionId != revision.RevisionId
+                    || string.IsNullOrWhiteSpace(recorded?.Reviewer)))
+                throw new SecurityMasterRevisionStateException(request.RevisionId,
+                    "the bound workflow has no attributable approval for this revision.");
+            if (request.ImpactReceiptId is { Length: > 0 } expected
+                && recorded?.Rationale?.TrimEnd().EndsWith($"[security-master-impact:{expected}]", StringComparison.Ordinal) != true)
+                throw new SecurityMasterImpactPreviewException("ImpactApprovalMismatch",
+                    "The recorded approval used a different impact receipt.");
+            if (!string.IsNullOrWhiteSpace(recorded?.Reviewer))
             {
-                decisionReviewer = recordedReviewer!;
+                decisionReviewer = recorded.Reviewer;
+                if (!string.IsNullOrWhiteSpace(recorded.Rationale))
+                    request = request with { Rationale = recorded.Rationale };
             }
 
             _logger.LogWarning(
@@ -840,12 +726,15 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                 request.WorkflowId, request.RevisionId, request.SecurityId);
         }
 
+        if (SecurityLifecycleProposal.IsPath(revision.FieldPath) || SecurityMasterIdentifierChange.IsChangeRevision(revision))
+            EnsureApproverIsIndependentOfSubmitter(request with { Reviewer = decisionReviewer }, revision);
+
         // Advance the durable revision lifecycle only after the gate records the approval.
         await _revisions.TransitionAsync(
             request.RevisionId,
             SecurityMasterRevisionStateDto.Submitted,
             SecurityMasterRevisionStateDto.Approved,
-            request.Actor,
+            decisionReviewer,
             ct: ct).ConfigureAwait(false);
 
         // The browser workflow exposes ONE approval step: approving the revision IS approving the
@@ -879,10 +768,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
 
         _logger.LogInformation(
             "Security Master revision {RevisionId} for {SecurityId} approved through gate workflow {WorkflowId} by {Actor}",
-            request.RevisionId, request.SecurityId, request.WorkflowId, request.Actor);
+            request.RevisionId, request.SecurityId, request.WorkflowId, decisionReviewer);
 
         return BuildLifecycleResult(request.SecurityId, request.RevisionId, result.NewVersion ?? currentVersion,
-            SecurityMasterRevisionStateDto.Approved, request.Actor, request.Rationale, "security-master-field-edit-approved",
+            SecurityMasterRevisionStateDto.Approved, decisionReviewer, request.Rationale, "security-master-field-edit-approved",
             "Revision approved through the operations-continuity gate.");
     }
 
@@ -915,11 +804,22 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         // Carry the edit's effective date and changed field from the durable revision so period-aware
         // / restatement handlers can scope impact analysis to the actual (possibly back-dated) edit
         // rather than to publish time.
+        var effectiveFrom = revision.FieldEffectiveFrom ?? DateTimeOffset.UtcNow;
+        if (SecurityLifecycleProposal.IsPath(revision.FieldPath))
+        {
+            // The draft forecasts an action at publication. On recovery use the instant
+            // retained with this exact revision, even if a later terms edit has landed.
+            var proposal = SecurityLifecycleProposal.Read(revision);
+            var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
+            var applied = proposal.AppliedEvent(history, request.RevisionId);
+            effectiveFrom = applied is null ? DateTimeOffset.UtcNow
+                : SecurityTermsValidTime.ReadValidFrom(applied.Metadata) ?? applied.EventTimestamp;
+        }
         var evt = new SecurityMasterRevisionPublishedEvent(
             SecurityId: request.SecurityId,
             RevisionId: request.RevisionId,
             Version: currentVersion,
-            EffectiveFrom: revision.FieldEffectiveFrom ?? DateTimeOffset.UtcNow,
+            EffectiveFrom: effectiveFrom,
             ChangedFields: revision.FieldPath is { } fieldPath ? [fieldPath] : [],
             DownstreamImpact: downstreamImpact,
             AffectedLedgerBookIds: affectedLedgerBookIds,
@@ -934,8 +834,25 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             var handlerName = handler.GetType().Name;
             try
             {
-                await handler.HandleAsync(evt, ct).ConfigureAwait(false);
+                if (handler is ApprovedIdentifierChangeHandler && SecurityMasterIdentifierChange.IsChangeRevision(revision))
+                {
+                    // Offline workbenches use the same local gate as discard. In PostgreSQL the
+                    // canonical write verifies and locks the approved revision in its transaction.
+                    using var gate = await AcquireFieldEditGateAsync(request.SecurityId, ct).ConfigureAwait(false);
+                    await EnsureRevisionInStateAsync(request.RevisionId, request.SecurityId, SecurityMasterRevisionStateDto.Approved, ct)
+                        .ConfigureAwait(false);
+                    await handler.HandleAsync(evt, ct).ConfigureAwait(false);
+                }
+                else
+                    await handler.HandleAsync(evt, ct).ConfigureAwait(false);
                 invalidated.Add(handlerName);
+            }
+            catch (SecurityMasterWriteRefusedException) when (handler is ApprovedSecurityLifecycleHandler)
+            {
+                // A lifecycle precondition (for example, a competing claim on restore)
+                // refused the canonical write. Return its actionable conflict to the reviewer
+                // and do not dispatch later handlers for a change that never took effect.
+                throw;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -993,6 +910,13 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             await EnsurePublicationWindowIsAcknowledgedAsync(request, revision, ct).ConfigureAwait(false);
             var evt = await RunPublicationHandlersAsync(request, revision, currentVersion, invalidated, ct).ConfigureAwait(false);
             canonicalMerge = TakeCanonicalMergeOutcome(request.RevisionId);
+            if (SecurityLifecycleProposal.IsPath(revision.FieldPath)
+                && canonicalMerge is not
+                {
+                    Outcome: SecurityMasterCanonicalMergeOutcomeKind.Merged
+                    or SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical, CanonicalVersion: > 0
+                })
+                throw new InvalidOperationException("The lifecycle handler did not confirm publication. The revision remains approved.");
             restatement = await _restatementResolver.ResolveAsync(evt, ct).ConfigureAwait(false);
             routing = await PrepareRoutingAsync(request, canonicalMerge, restatement, ct).ConfigureAwait(false);
         }
@@ -1084,7 +1008,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         return new SecurityMasterPublishResultDto(
             request.SecurityId,
             request.RevisionId,
-            currentVersion,
+            canonicalMerge?.CanonicalVersion ?? currentVersion,
             RestatementRequired: restatement.RestatementRequired,
             RestatementCandidates: restatement.Candidates,
             InvalidatedProjections: invalidated,
@@ -1238,7 +1162,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             // clears of required terms such as a Bond's maturity.
             if (stagedOverrides is not null)
             {
-                foreach (var (overridePath, overrideValue) in stagedOverrides)
+                foreach (var (overridePath, overrideValue) in await InStagingOrderAsync(request.SecurityId, stagedOverrides, ct).ConfigureAwait(false))
                 {
                     if (string.Equals(overridePath, canonicalFieldPath, StringComparison.OrdinalIgnoreCase))
                     {
@@ -1301,6 +1225,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                 $"'{projection.AssetClass}' domain invariants: {summary}",
                 nameof(request));
         }
+
+        EnsurePublishWouldAcceptEdit(request, projection, canonicalFieldPath);
     }
 
     /// <summary>Overlays one staged/proposed TOP-LEVEL asset-term value onto the envelope; nested paths are not modeled here.</summary>
@@ -1310,6 +1236,12 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         if (!overridePath.StartsWith(SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix, StringComparison.OrdinalIgnoreCase)
             || string.IsNullOrWhiteSpace(overrideValue))
         {
+            return;
+        }
+
+        if (SecurityCouponStructureEdit.IsPath(overridePath))
+        {
+            SecurityCouponStructureEdit.Apply(envelope, assetClass, overrideValue);
             return;
         }
 
@@ -1858,7 +1790,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
     private async Task<SecurityMasterRevisionRecord> EnsureRevisionInStateAsync(
         Guid revisionId, Guid securityId, SecurityMasterRevisionStateDto expected, CancellationToken ct)
     {
-        var revision = await _revisions.GetAsync(revisionId, ct).ConfigureAwait(false);
+        var revision = await GetVisibleRevisionAsync(revisionId, ct).ConfigureAwait(false);
         if (revision is null)
         {
             throw new SecurityMasterRevisionStateException(revisionId, "no such revision.");

@@ -66,6 +66,9 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
         // |94 - 96| over their average of 95 is 2 / 95 = 210.53 basis points.
         prices.LargestDifferenceBasisPoints.Should().Be(210.53m);
         new[] { prices.FirstClose, prices.SecondClose }.Should().BeEquivalentTo(new decimal?[] { 94m, 96m });
+        comparison.Impact!.FirstDisputedClose.Should().Be(new StrategyBuilderProviderCloseObservation(_sessions[10], "X", "DIP", 94m, 96m));
+        comparison.Impact.FirstOneSidedEntry.Should().Be(new StrategyBuilderProviderEntryObservation(_sessions[10], "dip", "ALPHA"));
+        comparison.Impact.FirstFillDifference.Should().Be(_sessions[11], "the entry decision predates its simulated fill");
 
         comparison.EntryDifferences.Should().BeEquivalentTo(
             new[]
@@ -145,6 +148,8 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
 
         var comparison = response.Comparisons.Should().ContainSingle().Subject;
         comparison.Prices.Single().Should().BeEquivalentTo(new { SharedDays = 29, DisputedDays = 0, OnlyInFirst = 1, OnlyInSecond = 0 });
+        comparison.Impact!.FirstDisputedClose.Should().BeNull();
+        comparison.Impact.FirstOneSidedClose.Should().Be(new StrategyBuilderProviderCloseObservation(_sessions[10], "X", "DIP", 94m, null));
         comparison.EntryDifferences.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new { EntryDate = _sessions[10], TakenBy = "ALPHA", Cause = StrategyBuilderProviderDifferenceCause.BarMissingThatDay });
     }
@@ -166,6 +171,77 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
         response.Warnings.Should().Contain(warning =>
             warning.Contains("ALPHA and BETA cover different days for DIP: 15 in both, 15 only in ALPHA, 0 only in BETA"));
         response.Warnings.Should().NotContain(warning => warning.Contains("Settle which source is right for the disputed days"));
+    }
+
+    [Fact]
+    public async Task Study_CarriesEachSourcesEquityCurveAndTheClosesBehindEachDivergence()
+    {
+        var mixed = Root("mixed");
+        await StoreAsync(mixed, "DIP", "ALPHA", LosingDip(dipFor: "ALPHA"));
+        await StoreAsync(mixed, "DIP", "BETA", LosingDip(dipFor: "ALPHA"));
+
+        var response = await Research(mixed).ProviderSensitivityAsync(new(Request(BuyTheDip("DIP"))));
+
+        foreach (var run in response.Runs!)
+        {
+            run.Equity.Should().NotBeNull();
+            run.Equity!.Count.Should().Be(run.EquityDays).And.BeLessThanOrEqualTo(StrategyBuilderResearchService.MaxProviderEquityPoints);
+            run.Equity.Select(point => point.Date).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+            run.Equity[^1].Equity.Should().Be(run.Summary!.FinalEquity, "the last point is the run's closing value");
+        }
+
+        var differences = response.Comparisons!.Single().EntryDifferences;
+        var alphaOnly = differences.Single(difference => difference.TakenBy == "ALPHA");
+        // Session 10: ALPHA closed at 94 and BETA at 96, 2 / 95 = 210.53 bp, above the 10 bp tolerance.
+        alphaOnly.Closes.Should().ContainSingle().Which.Should().Be(
+            new StrategyBuilderProviderDayClose("X", "DIP", 94m, 96m, 210.53m, Disputed: true));
+        differences.Single(difference => difference.TakenBy == "BETA").Closes!.Single()
+            .Should().Be(new StrategyBuilderProviderDayClose("X", "DIP", 96m, 94m, 210.53m, Disputed: true));
+    }
+
+    [Fact]
+    public async Task Study_WhenOneSourceHasNoBarOnADivergenceDay_RetainsTheOneCloseThereIs()
+    {
+        var mixed = Root("mixed");
+        await StoreAsync(mixed, "DIP", "ALPHA", Agreed());
+        await StoreAsync(mixed, "DIP", "BETA", Agreed(), from: 15);
+
+        var response = await Research(mixed).ProviderSensitivityAsync(new(Request(BuyTheDip("DIP"))));
+
+        var difference = response.Comparisons!.Single().EntryDifferences.Single();
+        difference.Closes.Should().ContainSingle().Which.Should().Be(
+            new StrategyBuilderProviderDayClose("X", "DIP", 94m, null, null, Disputed: false),
+            "BETA holds no bar before session 15, so there is no difference to measure and nothing is disputed");
+    }
+
+    [Fact]
+    public void SampleEvenly_KeepsShortSeriesWholeAndSpreadsLongOnesKeepingBothEnds()
+    {
+        var points = Enumerable.Range(0, 10).ToArray();
+
+        StrategyBuilderResearchService.SampleEvenly(points, 10).Should().BeSameAs(points);
+        StrategyBuilderResearchService.SampleEvenly(points, 4).Should().Equal(0, 3, 6, 9);
+        StrategyBuilderResearchService.SampleEvenly(points, 2).Should().Equal(0, 9);
+        var act = () => StrategyBuilderResearchService.SampleEvenly(points, 1);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task Study_ResponseJson_OmitsNoOverlayFieldsAndReadsBackWithoutThem()
+    {
+        var mixed = Root("mixed");
+        await StoreAsync(mixed, "DIP", "ALPHA", LosingDip(dipFor: "ALPHA"));
+        await StoreAsync(mixed, "DIP", "BETA", LosingDip(dipFor: "ALPHA"));
+        var response = await Research(mixed).ProviderSensitivityAsync(new(Request(BuyTheDip("DIP"))));
+
+        var json = JsonSerializer.Serialize(response, StrategyBuilderJsonContext.Default.StrategyBuilderProviderSensitivityResponse);
+        json.Should().Contain("\"equity\":[").And.Contain("\"equityDays\":").And.Contain("\"closes\":[");
+
+        // A response written before the overlay existed has neither field and still reads.
+        var legacy = new StrategyBuilderProviderRun("ALPHA", StrategyBuilderProviderRunStatus.Ran, [], []);
+        var legacyJson = JsonSerializer.Serialize(legacy, StrategyBuilderJsonContext.Default.StrategyBuilderProviderRun);
+        legacyJson.Should().NotContain("equity");
+        JsonSerializer.Deserialize(legacyJson, StrategyBuilderJsonContext.Default.StrategyBuilderProviderRun)!.Equity.Should().BeNull();
     }
 
     [Fact]
@@ -325,7 +401,69 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
 
         loose.Prices.Single().Should().BeEquivalentTo(new { DisputedDays = 0, LargestDifferenceBasisPoints = 5.00m, LargestDifferenceDate = day });
         tight.Prices.Single().DisputedDays.Should().Be(1);
+        loose.Impact!.FirstDisputedClose.Should().BeNull();
+        tight.Impact!.FirstDisputedClose.Should().Be(new StrategyBuilderProviderCloseObservation(day, "X", "DIP", 100m, 100.05m));
         loose.Agreement.Should().Be(StrategyBuilderProviderAgreement.Identical);
+    }
+
+    [Fact]
+    public void Compare_UnorderedInstrumentsAndSessions_PreservesEarliestExactClosesDespiteLargerLaterGaps()
+    {
+        var definition = BuyTheDip("DIP") with
+        {
+            Instruments = [new() { Alias = "X", Symbol = "DIP" }, new() { Alias = "Y", Symbol = "hedge" }]
+        };
+        StrategyBuilderBacktestResponse Run(decimal?[] x, decimal?[] y) => new(
+            new StrategyBuilderValidation(true, []),
+            new StrategyBuilderBacktestSummary(1_000m, 1_000m, 0m, 0m, 0m, null, 0m, 0, null, 0m, 0m, 0, 4),
+            Trades: [],
+            Daily: new StrategyBuilderDailySeries(
+                [_sessions[4], _sessions[3], _sessions[1], _sessions[2]],
+                new Dictionary<string, IReadOnlyList<double?>>(),
+                new Dictionary<string, IReadOnlyList<decimal?>> { ["X"] = x, ["Y"] = y }));
+        var first = Run([100, 10, 123, null], [100, 75, null, 100.000000000000001m]);
+        var second = Run([110, null, 123, 20], [110, 76, 0, 100.000000000000002m]);
+        var pair = StrategyBuilderResearchService.Compare("A", first, "B", second, definition, 0m);
+
+        pair.Prices.Last().LargestDifferenceDate.Should().Be(_sessions[4]);
+        pair.Impact!.FirstDisputedClose.Should().Be(new StrategyBuilderProviderCloseObservation(
+            _sessions[2], "Y", "HEDGE", 100.000000000000001m, 100.000000000000002m));
+        pair.Impact.FirstOneSidedClose.Should().Be(new StrategyBuilderProviderCloseObservation(_sessions[1], "Y", "HEDGE", null, 0m));
+        pair.Impact.FirstOneSidedEntry.Should().BeNull();
+
+        var contract = StrategyBuilderJsonContext.Default.StrategyBuilderProviderSensitivityResponse;
+        var response = new StrategyBuilderProviderSensitivityResponse(new(true, []), 0m, Comparisons: [pair]);
+        var wire = JsonSerializer.SerializeToElement(response, contract);
+        var impact = wire.GetProperty("comparisons")[0].GetProperty("impact");
+        impact.GetProperty("firstDisputedClose").GetProperty("firstClose").GetString().Should().Be("100.000000000000001");
+        impact.GetProperty("firstDisputedClose").GetProperty("secondClose").GetString().Should().Be("100.000000000000002");
+        impact.GetProperty("firstOneSidedClose").GetProperty("firstClose").ValueKind.Should().Be(JsonValueKind.Null);
+        impact.GetProperty("firstOneSidedClose").GetProperty("secondClose").GetString().Should().Be("0");
+        wire.Deserialize(contract)!.Comparisons!.Single().Impact.Should().Be(pair.Impact);
+    }
+
+    [Fact]
+    public void Compare_SharedEntries_KeepsTheFirstDifferentExitSignalAndBothReasonsSeparateFromFills()
+    {
+        ComposedTrade Trade(int entry, int? exit, string? reason) => new("dip",
+            exit is null ? ComposedTradeStatus.Open : ComposedTradeStatus.Closed,
+            _sessions[entry], exit is { } day ? _sessions[day] : null, reason,
+            exit is { } end ? _sessions[end + 1] : null, exit - entry, 100m, null, 0m, []);
+        static StrategyBuilderBacktestResponse Run(params ComposedTrade[] trades) => new(
+            new StrategyBuilderValidation(true, []),
+            new StrategyBuilderBacktestSummary(1_000m, 1_000m, 0m, 0m, 0m, null, 0m, 0, null, 0m, 0m, 0, 30),
+            Trades: trades);
+        var first = Run(Trade(10, 13, "time"), Trade(1, 5, "profit"), Trade(20, 23, "time"));
+        var second = Run(Trade(10, 13, "stop"), Trade(1, 3, "stop"), Trade(20, null, null));
+        var pair = StrategyBuilderResearchService.Compare("A", first, "B", second, BuyTheDip("DIP"), 10m);
+
+        pair.ExitDifferences.Should().Be(3);
+        pair.Agreement.Should().Be(StrategyBuilderProviderAgreement.DifferentTrades);
+        pair.Impact!.FirstOneSidedEntry.Should().BeNull();
+        pair.Impact.FirstDifferentExit.Should().Be(new StrategyBuilderProviderExitObservation(
+            "dip", _sessions[1], _sessions[5], "profit", _sessions[3], "stop"));
+        pair.Impact.FirstDifferentExit!.Date.Should().Be(_sessions[3]);
+        pair.Impact.FirstFillDifference.Should().BeNull();
     }
 
     private string Root(string name)

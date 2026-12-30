@@ -287,8 +287,7 @@ internal sealed class SymbolIndicatorState
     private readonly object _lock = new();
     private decimal _lastPrice;
     private DateTimeOffset _lastTradeAt;
-    private BboQuotePayload? _quote;
-    private string? _quoteSource;
+    private QuoteSelection? _quote;
     private decimal _dayHigh = decimal.MinValue;
     private decimal _dayLow = decimal.MaxValue;
     private decimal _dayOpen;
@@ -364,11 +363,7 @@ internal sealed class SymbolIndicatorState
             var latest = BboQuotePayload.FromUpdate(quote.Timestamp, quote.Symbol, quote.BidPrice, quote.BidSize,
                 quote.AskPrice, quote.AskSize, quote.SequenceNumber ?? 0, quote.StreamId, quote.Venue) with
             { Origin = quote.Origin, IsProviderSequence = quote.SequenceNumber is > 0 };
-            if (_quote is null || latest.Supersedes(_quote, _quoteSource == quote.Source))
-            {
-                _quote = latest;
-                _quoteSource = quote.Source;
-            }
+            _quote = QuoteSelection.Select(_quote, latest, quote.Source);
 
             return CalculateCurrentSnapshot();
         }
@@ -479,7 +474,7 @@ internal sealed class SymbolIndicatorState
             }
 
             // Add price info
-            indicators["LastPrice"] = _quote is { IsTwoSided: true, MidPrice: { } mid } && _quote.Timestamp >= _lastTradeAt
+            indicators["LastPrice"] = _quote?.Payload is { IsTwoSided: true, MidPrice: { } mid } book && book.Timestamp >= _lastTradeAt
                 ? mid : _lastPrice;
             indicators["DayHigh"] = _dayHigh;
             indicators["DayLow"] = _dayLow;

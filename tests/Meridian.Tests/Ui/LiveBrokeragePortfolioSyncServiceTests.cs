@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using FluentAssertions;
 using Meridian.Execution;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk.Rules;
@@ -14,6 +15,414 @@ namespace Meridian.Tests.Ui;
 
 public sealed class LiveBrokeragePortfolioSyncServiceTests
 {
+    [Fact]
+    public async Task AnotherGatewayCanSupplyTheEvidenceWithoutChangingSharedChecks()
+    {
+        var fixture = new Fixture();
+        var source = (IBrokerageReadinessSource)fixture.Gateway;
+        fixture.Gateway.GatewayId.Returns("synthetic");
+        source.ProviderId.Returns("synthetic");
+        var contract = new BrokerageReadinessContract("synthetic", BrokerageReadinessContract.Required, "SHARE", "OPTION");
+        source.ReadinessContract.Returns(contract);
+        var current = fixture.Current;
+        fixture.Current = current with
+        {
+            Account = current.Account with { ProviderId = "synthetic" },
+            Positions = [current.Positions.Single() with { AssetClass = "SHARE" }],
+            AccountSnapshot = current.AccountSnapshot! with { ProviderId = "synthetic" }
+        };
+
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        fixture.Service.SupportsReadiness("synthetic").Should().BeTrue();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "BROKER-A")).IsReady.Should().BeFalse();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        var unrestricted = fixture.Current;
+        fixture.Current = unrestricted with { AccountSnapshot = unrestricted.AccountSnapshot! with { Restrictions = ["liquidation only"] } };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.HasUnresolvedRestrictions.Should().BeTrue();
+        fixture.Clock.Now += TimeSpan.FromSeconds(1);
+        fixture.Current = unrestricted with
+        {
+            RetrievedAt = fixture.Clock.Now,
+            Account = unrestricted.Account with { RetrievedAt = fixture.Clock.Now },
+            AccountSnapshot = unrestricted.AccountSnapshot! with { AsOf = fixture.Clock.Now }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        source.ReadinessContract.Returns(contract with { Evidence = contract.Evidence & ~BrokerageReadinessEvidence.TradingRestrictions });
+        fixture.Service.GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        source.ReadinessContract.Returns(contract);
+        fixture.Current = fixture.Current with { AccountSnapshot = fixture.Current.AccountSnapshot! with { TradingBlocked = null } };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Current = fixture.Current with { AccountSnapshot = fixture.Current.AccountSnapshot! with { TradingBlocked = false, Cash = 1m } };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task AReportedSuspensionCannotBecomeAnUnrestrictedPermissionObservation(bool inSummary, bool missingDetail)
+    {
+        var fixture = new Fixture();
+        fixture.Current = inSummary
+            ? fixture.Current with { Account = fixture.Current.Account with { Status = "suspended" } }
+            : fixture.Current with { AccountSnapshot = fixture.Current.AccountSnapshot! with { Status = "suspended" } };
+        if (missingDetail)
+            fixture.Current = fixture.Current with { AccountSnapshot = null };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.HasUnresolvedRestrictions.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFailedBalanceReadPreservesTheBlockButCannotReplaceTheEconomicSnapshot(bool firstRead)
+    {
+        var fixture = new Fixture();
+        var previous = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+        previous.IsReady.Should().BeTrue();
+        var blocked = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with
+            {
+                TradingBlocked = true,
+                Gaps = BrokerageBalanceGaps.Cash
+            }
+        };
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(firstRead ? blocked : fixture.Current, firstRead ? fixture.Current : blocked);
+        var status = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+
+        status.IsReady.Should().BeFalse();
+        status.Snapshot.Should().BeSameAs(previous.Snapshot);
+        fixture.Service.GetRiskSnapshot(fixture.AccountId).Should().BeSameAs(previous.Snapshot);
+        var permissions = fixture.Service.GetPermissions(fixture.AccountId, "AAPL");
+        permissions!.TradingBlocked.Should().BeTrue();
+        permissions.AvailableUnits.Should().BeNull();
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "replacement");
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ARefusalSurvivesInterruptedReadsUntilAnEntireReconciliationSucceeds()
+    {
+        var fixture = new Fixture();
+        var blocked = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with { TradingBlocked = true }
+        };
+        var attempt = 0;
+        var restored = false;
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ => restored ? fixture.Current : ++attempt == 1 ? blocked : throw new TimeoutException());
+        for (var i = 0; i < 2; i++)
+        {
+            (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+            fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.TradingBlocked.Should().BeTrue();
+        }
+        restored = true;
+        // A complete but contemporaneous or older read cannot revoke the denial.
+        foreach (var delta in new[] { 0, -1 })
+        {
+            fixture.Current = fixture.Current with
+            {
+                AccountSnapshot = fixture.Current.AccountSnapshot! with { AsOf = fixture.Clock.Now.AddSeconds(delta) }
+            };
+            (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+            fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.TradingBlocked.Should().BeTrue();
+        }
+        fixture.Clock.Now += TimeSpan.FromSeconds(1);
+        fixture.Current = fixture.Snapshot();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.TradingBlocked.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("liquidation only", false, false)]
+    [InlineData("Transfers blocked", false, false)]
+    [InlineData("Transfers blocked", true, true)]
+    [InlineData("liquidation only", true, false)]
+    public async Task OnlyAnExplicitTransferRestrictionWithIndependentEvidenceCanLeaveTradingReady(
+        string restriction, bool transfersBlocked, bool ready)
+    {
+        var fixture = new Fixture();
+        fixture.Current = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with { TransfersBlocked = transfersBlocked, Restrictions = [restriction] }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().Be(ready);
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.HasUnresolvedRestrictions.Should().Be(!ready);
+    }
+
+    [Theory]
+    [InlineData(false, true, "true")]
+    [InlineData(null, true, "true")]
+    [InlineData(true, false, null)]
+    [InlineData(true, false, "false")]
+    public async Task KnownBlockAlwaysReachesAdmissionEvenWhenTheOtherFlagIsUnknown(bool? trading, bool blocked, string? reported)
+    {
+        var fixture = new Fixture();
+        fixture.Current = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with
+            {
+                TradingBlocked = trading,
+                AccountBlocked = blocked,
+                SourceAttributes = reported is null ? null : new Dictionary<string, string> { ["accountBlockReported"] = reported }
+            }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        var permissions = fixture.Service.GetPermissions(fixture.AccountId, "AAPL");
+        permissions.Should().NotBeNull();
+        permissions!.TradingBlocked.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unknown")]
+    [InlineData("false")]
+    public async Task CannotInferAnUnblockedAccountFromDefaultFalse(string? report)
+    {
+        var fixture = new Fixture();
+        var attributes = new Dictionary<string, string> { ["blocksReported"] = "true" };
+        if (report is not null)
+            attributes["accountBlockReported"] = report;
+        fixture.Current = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with { SourceAttributes = attributes }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null, 0, false)]
+    [InlineData(1, null, true)]
+    [InlineData(2, 0, true)]
+    public async Task AnIncompletePortfolioStillReportsExplicitOptionLimitsWithoutGrantingOtherPermissions(
+        int? approved, int? trading, bool cashMissing)
+    {
+        var fixture = new Fixture();
+        fixture.Current = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with
+            {
+                TradingBlocked = null,
+                SourceAttributes = null,
+                ShortingEnabled = true,
+                OptionsApprovedLevel = approved,
+                OptionsTradingLevel = trading,
+                Gaps = cashMissing ? BrokerageBalanceGaps.Cash : BrokerageBalanceGaps.None
+            }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        var limits = fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!;
+        limits.IsFresh.Should().BeFalse();
+        limits.TradingBlocked.Should().BeNull();
+        limits.ShortingEnabled.Should().BeNull();
+        limits.AvailableUnits.Should().BeNull();
+        limits.OptionsTradingLevel.Should().Be(trading);
+        limits.OptionsApprovedLevel.Should().Be(approved);
+        fixture.Generation++;
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task LiftingAnAccountBlockDoesNotImplicitlyRestoreShortingOrOptions()
+    {
+        var fixture = new Fixture();
+        fixture.Current = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with
+            {
+                TradingBlocked = true,
+                OptionsTradingLevel = 0,
+                ShortingEnabled = false
+            }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Clock.Now += TimeSpan.FromSeconds(1);
+        fixture.Current = fixture.Snapshot();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Current = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with { OptionsTradingLevel = 0, ShortingEnabled = false }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        var observed = fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!;
+        observed.TradingBlocked.Should().BeFalse();
+        observed.OptionsTradingLevel.Should().Be(0);
+        observed.ShortingEnabled.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARefusalDatedInTheFutureStillRequiresALaterTrustworthyReport(bool block)
+    {
+        var fixture = new Fixture();
+        var impossible = fixture.Clock.Now.AddDays(5);
+        fixture.Current = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with
+            { AsOf = impossible, TradingBlocked = block, ShortingEnabled = false }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        var reported = fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!;
+        reported.AsOf.Should().Be(impossible);
+        reported.IsFresh.Should().BeFalse();
+        foreach (var later in new[] { false, true })
+        {
+            if (later)
+                fixture.Clock.Now += TimeSpan.FromSeconds(1);
+            var restored = fixture.Snapshot();
+            fixture.Current = restored with { AccountSnapshot = restored.AccountSnapshot! with { ShortingEnabled = true } };
+            (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().Be(later);
+        }
+    }
+
+    [Fact]
+    public async Task ARegressingPairCannotRollBackTheDateOfANewLimit()
+    {
+        var fixture = new Fixture();
+        BrokeragePortfolioSnapshotDto At(int offset, int trading) => fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with
+            { OptionsTradingLevel = trading, AsOf = fixture.Clock.Now.AddSeconds(offset) }
+        };
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(At(0, 0), At(-2, 0), At(-1, 2), At(-1, 2));
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.OptionsTradingLevel.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnIncompleteReportCannotGivePositivePermissions()
+    {
+        var fixture = new Fixture();
+        fixture.Current = fixture.Current with
+        {
+            IsComplete = false,
+            AccountSnapshot = fixture.Current.AccountSnapshot! with
+            { OptionsApprovedLevel = 3, OptionsTradingLevel = 3, ShortingEnabled = true }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReplayingAnOlderLimitCannotMoveTheReinstatementDateBackwards()
+    {
+        var fixture = new Fixture();
+        var initial = fixture.Current;
+        async Task<bool> Synchronize(int seconds, int trading)
+        {
+            fixture.Current = initial with
+            {
+                AccountSnapshot = initial.AccountSnapshot! with
+                { OptionsTradingLevel = trading, AsOf = fixture.Clock.Now.AddSeconds(seconds) }
+            };
+            return (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady;
+        }
+
+        (await Synchronize(0, 0)).Should().BeTrue();
+        (await Synchronize(-2, 0)).Should().BeFalse();
+        (await Synchronize(-1, 2)).Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.OptionsTradingLevel.Should().Be(0);
+        fixture.Clock.Now += TimeSpan.FromSeconds(1);
+        (await Synchronize(0, 2)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task APartialReadCannotWeakenEarlierLimitsOrClearThemWithOlderEvidence()
+    {
+        var fixture = new Fixture();
+        var valid = fixture.Current;
+        fixture.Current = valid with
+        {
+            AccountSnapshot = valid.AccountSnapshot! with { OptionsTradingLevel = 0, ShortingEnabled = false }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.IsFresh.Should().BeTrue();
+        fixture.Current = valid with
+        {
+            AccountSnapshot = valid.AccountSnapshot! with { TradingBlocked = null, OptionsApprovedLevel = 1, OptionsTradingLevel = 2 }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        var retained = fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!;
+        retained.OptionsApprovedLevel.Should().Be(1);
+        retained.OptionsTradingLevel.Should().Be(0);
+        retained.ShortingEnabled.Should().BeFalse();
+        retained.IsFresh.Should().BeFalse();
+        retained.AvailableUnits.Should().BeNull();
+
+        var cleared = valid.AccountSnapshot! with { OptionsApprovedLevel = 3, OptionsTradingLevel = 3, ShortingEnabled = true };
+        fixture.Current = valid with { AccountSnapshot = cleared };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Clock.Now += TimeSpan.FromSeconds(1);
+        fixture.Current = fixture.Snapshot() with { AccountSnapshot = cleared with { AsOf = fixture.Clock.Now, OptionsApprovedLevel = 2 } };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.OptionsApprovedLevel.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("accountBlockReported")]
+    [InlineData("blocksReported")]
+    public async Task AbsenceMarkersRevokeCompleteEvidenceDespiteCompatibilityDefaults(string name)
+    {
+        var fixture = new Fixture();
+        fixture.Current = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with
+            { SourceAttributes = new Dictionary<string, string> { ["accountBlockReported"] = "true", [name] = "false" } }
+        };
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SessionAndExpectedProviderMustStayTheSameEvenWithAnUnchangedGatewayObject()
+    {
+        var fixture = new Fixture();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a", expectedProviderId: "other")).IsReady.Should().BeFalse();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        var state = (IBrokerageConnectionState)fixture.Gateway;
+        state.ScopeIdentity.Returns("replacement");
+        fixture.Service.GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        state.VerifiedDispatchAccountId.Returns("account-b");
+        fixture.Service.GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnAdapterThatDeclaresEvidenceWithoutSessionStateCannotStartRecovery()
+    {
+        var gateway = Substitute.For<IBrokerageGateway, IBrokerageReadinessSource>();
+        gateway.GatewayId.Returns("synthetic");
+        var source = (IBrokerageReadinessSource)gateway;
+        source.ProviderId.Returns("synthetic");
+        source.ReadinessContract.Returns(new BrokerageReadinessContract("synthetic", BrokerageReadinessContract.Required, "equity"));
+        var service = new LiveBrokeragePortfolioSyncService(() => gateway, () => Substitute.For<IOrderManager>(),
+            new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance));
+        (await service.SynchronizeAsync(Guid.NewGuid(), "example")).IsReady.Should().BeFalse();
+        await gateway.DidNotReceive().ConnectAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AProviderNameAloneDoesNotAdmitAGateway()
+    {
+        var fixture = new Fixture();
+        ((IBrokerageReadinessSource)fixture.Gateway).ReadinessContract.Returns((BrokerageReadinessContract?)null);
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        await ((IBrokeragePortfolioSync)fixture.Gateway).DidNotReceive()
+            .GetPortfolioSnapshotAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task UnknownBrokerOrderAppearingDuringFinalPortfolioRead_RemainsVisiblyBlocked()
     {
@@ -100,6 +509,37 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     }
 
     [Fact]
+    public async Task BrokerRefusalBeforeOrderRecoveryRequiresASeparateLaterReconciliation()
+    {
+        var fixture = new Fixture(typeof(IBrokerageOrderRecoveryGateway), typeof(IExecutionGatewayModeProvider));
+        ((IExecutionGatewayModeProvider)fixture.Gateway).ExecutionMode.Returns(ExecutionMode.Paper);
+        var reports = Channel.CreateUnbounded<ExecutionReport>();
+        fixture.Gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
+            .Returns(call => reports.Reader.ReadAllAsync(call.ArgAt<CancellationToken>(0)));
+        await using var oms = new OrderManagementSystem(fixture.Gateway, NullLogger<OrderManagementSystem>.Instance,
+            portfolioState: new PaperTradingPortfolio(1000m));
+        await oms.StartAsync();
+        var service = new LiveBrokeragePortfolioSyncService(() => fixture.Gateway, () => oms,
+            new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance),
+            fixture.Clock);
+        var blocked = fixture.Current with
+        {
+            AccountSnapshot = fixture.Current.AccountSnapshot! with { TradingBlocked = true }
+        };
+        var reads = 0;
+        fixture.Clock.Now += TimeSpan.FromSeconds(1);
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ => ++reads == 1 ? blocked : fixture.Snapshot());
+
+        (await service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
+        reads.Should().Be(3);
+        service.GetPermissions(fixture.AccountId, "AAPL")!.TradingBlocked.Should().BeTrue();
+        (await service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        service.GetPermissions(fixture.AccountId, "AAPL")!.TradingBlocked.Should().BeFalse();
+        reports.Writer.TryComplete();
+    }
+
+    [Fact]
     public async Task AcknowledgedWorkingOrder_MissedTerminalFillIsRecoveredWithoutRestartOrResubmission()
     {
         var fixture = new Fixture(typeof(IBrokerageOrderRecoveryGateway), typeof(IExecutionGatewayModeProvider));
@@ -169,7 +609,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         localPortfolio.Positions["AAPL"].ExactQuantity.Should().Be(4m);
         localPortfolio.Cash.Should().Be(1600m);
         result.Snapshot!.Positions.Single().Quantity.Should().Be(4m);
-        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => oms, livePortfolioAccessor: () => synchronization);
         exposure.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(400m);
 
@@ -211,7 +651,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         status.Snapshot.Balance.Currency.Should().Be("USD");
 
         var aggregate = Substitute.For<IAggregatePortfolioService>();
-        var provider = new AggregatePortfolioExposureProvider(aggregate,
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var exposure = provider.GetSnapshot(fixture.AccountId);
         exposure.GrossExposure.Should().Be(100m);
@@ -233,7 +673,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         fixture.Current = fixture.Snapshot(quantity: 4m, cash: 600m);
         var result = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         result.IsReady.Should().BeTrue();
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         provider.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(1000m, "four held shares plus six still working");
 
@@ -254,7 +694,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         fixture.CompletedOrders = [fixture.Order() with { FilledQuantity = 1m, Status = OrderStatus.Filled }];
         fixture.Service.GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         provider.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(200m, "the newly completed fill remains reserved until broker holdings include it");
         fixture.CreateService().GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
@@ -323,7 +763,60 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         status.IsComplete.Should().BeFalse();
         status.Snapshot.Should().BeSameAs(previous.Snapshot);
         status.BlockingReasons.Should().Contain(reason => reason.Contains("missing"));
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
         fixture.Service.GetRiskSnapshot(fixture.AccountId).Should().BeSameAs(previous.Snapshot);
+        _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstObservationCannotBeLostToOrderRecovery(bool comparison)
+    {
+        var fixture = new Fixture();
+        var reports = Channel.CreateUnbounded<ExecutionReport>();
+        fixture.Gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
+            .Returns(call => reports.Reader.ReadAllAsync(call.ArgAt<CancellationToken>(0)));
+        await using var oms = new OrderManagementSystem(fixture.Gateway, NullLogger<OrderManagementSystem>.Instance,
+            portfolioState: new PaperTradingPortfolio(1000m));
+        await oms.StartAsync();
+        var service = new LiveBrokeragePortfolioSyncService(() => fixture.Gateway, () => oms,
+            new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance), fixture.Clock);
+        var valid = fixture.Current;
+        var first = comparison ? valid with { ComparisonOnly = true }
+            : valid with { Positions = [valid.Positions[0] with { Gaps = BrokeragePositionGaps.MarketPrice }] };
+        var reads = 0;
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ => ++reads == 1 ? first : valid);
+
+        var result = await service.SynchronizeAsync(fixture.AccountId, "broker-a");
+        result.IsReady.Should().BeFalse();
+        result.BlockingReasons.Should().Contain(reason => reason.Contains(comparison ? "comparison" : "position amount"));
+        reads.Should().Be(1);
+        service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+        _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+        reports.Writer.TryComplete();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MissingPositionAmountOnEitherRead_CannotReplaceTheLastVerifiedSnapshot(bool firstRead)
+    {
+        var fixture = new Fixture();
+        var previous = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+        previous.IsReady.Should().BeTrue();
+        var valid = fixture.Current;
+        var gap = valid with { Positions = [valid.Positions[0] with { Gaps = BrokeragePositionGaps.UnrealizedPnl }] };
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(firstRead ? gap : valid, firstRead ? valid : gap);
+
+        var result = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+
+        result.IsReady.Should().BeFalse();
+        result.Snapshot.Should().BeSameAs(previous.Snapshot);
+        result.BlockingReasons.Should().Contain(reason => reason.Contains("position amount"));
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
         _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
     }
 
@@ -444,7 +937,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     public async Task RiskGate_EnforcesBrokerBuyingPowerWithoutConfiguredCeilings()
     {
         var fixture = new Fixture();
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var rule = new BrokeragePortfolioStateRule(provider);
         var order = new OrderRequest
@@ -490,7 +983,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
 
         var status = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
 
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var rule = new BrokeragePortfolioStateRule(provider);
         var order = new OrderRequest
@@ -535,7 +1028,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             fixture.BrokerOrders = [Broker(fixture.LocalOrders[0])];
         }
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var rule = new BrokeragePortfolioStateRule(provider);
         var order = new OrderRequest
@@ -616,7 +1109,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         public Fixture(params Type[] extraGatewayInterfaces)
         {
             Gateway = (IBrokerageGateway)Substitute.For(
-                [typeof(IBrokerageGateway), typeof(IBrokeragePortfolioSync), typeof(IBrokerageConnectionState), .. extraGatewayInterfaces],
+                [typeof(IBrokerageGateway), typeof(IBrokerageReadinessSource), typeof(IBrokerageConnectionState), .. extraGatewayInterfaces],
                 []);
             Current = Snapshot();
             ((IBrokeragePortfolioSync)Gateway).GetPortfolioSnapshotAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Current);
@@ -624,7 +1117,10 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             state.ConnectionGeneration.Returns(_ => Generation);
             state.IsExecutionStreamHealthy.Returns(_ => Connected);
             state.ScopeIdentity.Returns("paper:broker-a");
+            state.VerifiedDispatchAccountId.Returns("broker-a");
             Gateway.GatewayId.Returns("alpaca");
+            ((IBrokerageReadinessSource)Gateway).ReadinessContract.Returns(Meridian.Infrastructure.Adapters.Alpaca.AlpacaBrokerageGateway.PortfolioEvidence);
+            ((IBrokeragePortfolioSync)Gateway).ProviderId.Returns("alpaca");
             Gateway.IsConnected.Returns(_ => Connected);
             Gateway.BrokerDisplayName.Returns("Alpaca");
             Gateway.CheckHealthAsync(Arg.Any<CancellationToken>()).Returns(BrokerHealthStatus.Healthy());
@@ -644,7 +1140,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             new(cash, cash + quantity * 100m, 800m, "USD"),
             [new("AAPL", quantity, 100m, 100m, quantity * 100m, 0m, "us_equity", Currency: "USD")], Clock.Now,
             new("alpaca", "broker-a", Clock.Now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                cash, cash + quantity * 100m, 800m, TradingBlocked: false), IsComplete: true);
+                cash, cash + quantity * 100m, 800m, TradingBlocked: false,
+                SourceAttributes: new Dictionary<string, string> { [BrokerageReadinessContract.AccountBlockReportedAttribute] = "true" }), IsComplete: true);
 
         public OrderState Order() => new()
         {

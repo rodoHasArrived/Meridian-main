@@ -69,7 +69,7 @@ public sealed partial class StatementImportService
             ?? throw new InvalidOperationException("The retained preview is unavailable. Preview again.");
         await ValidateCurrentReviewAsync(request, review, ct).ConfigureAwait(false);
         var (connector, _) = ResolveConnector(request.Document, request.ConnectorId);
-        var parse = RequireCurrencyEvidence(await connector!.ParseAsync(request.Document, ct).ConfigureAwait(false));
+        var parse = await ParseReviewedAsync(connector!, request, review, ct).ConfigureAwait(false);
         await ApplyReviewedDispositionsAsync(request, parse, ct).ConfigureAwait(false);
     }
 
@@ -77,6 +77,7 @@ public sealed partial class StatementImportService
         StatementImportCommitRequest request, CancellationToken ct = default)
     {
         RequireReviewScope(request);
+        request = request with { Document = request.Document with { RetainedReplay = false } };
         if (request.Document.Content.Length > _ingressLimits.MaxDocumentBytes)
             return await PreviewAsync(request.Document, request.ConnectorId, ct).ConfigureAwait(false);
         var (connector, _) = ResolveConnector(request.Document, request.ConnectorId);
@@ -279,7 +280,7 @@ public sealed partial class StatementImportService
         var (connector, issue) = ResolveConnector(request.Document, request.ConnectorId);
         if (connector is null)
             throw new InvalidDataException(issue?.Message ?? "Connector unavailable.");
-        var parse = RequireCurrencyEvidence(await connector.ParseAsync(request.Document, ct).ConfigureAwait(false));
+        var parse = await ParseReviewedAsync(connector, request, review, ct).ConfigureAwait(false);
         if (parse.HasErrors || parse.TotalRetainedRows > _ingressLimits.MaxRecords)
             throw new InvalidDataException("Statement source validation failed. Correct the source before importing.");
         EnsureParsedAccountAuthority(request.Document, parse, request.ExternalAccountId);
@@ -287,6 +288,20 @@ public sealed partial class StatementImportService
         await ValidateRepairAsync(request, parse, ct).ConfigureAwait(false);
         if (!string.Equals(review.Binding, ComputeReviewBinding(request, parse), StringComparison.Ordinal))
             throw new InvalidOperationException("The source, mapping, or scope changed since preview.");
+    }
+
+    /// <summary>
+    /// Reads the source as its review did. A review retained before minor units were refused is bound to
+    /// the earlier reading. That proves only what was reviewed: a commit still needs its retained run.
+    /// </summary>
+    private static async Task<StatementParseResult> ParseReviewedAsync(IStatementConnector connector,
+        StatementImportCommitRequest request, StatementImportReviewSnapshot review, CancellationToken ct)
+    {
+        var parse = await ParseGatedAsync(connector, request.Document with { RetainedReplay = false }, ct).ConfigureAwait(false);
+        if (!parse.HasErrors || string.Equals(review.Binding, ComputeReviewBinding(request, parse), StringComparison.Ordinal))
+            return parse;
+        var replay = await ParseGatedAsync(connector, request.Document with { RetainedReplay = true }, ct).ConfigureAwait(false);
+        return string.Equals(review.Binding, ComputeReviewBinding(request, replay), StringComparison.Ordinal) ? replay : parse;
     }
 
     private static string ComputeReviewBinding(StatementImportCommitRequest request, StatementParseResult parse)

@@ -22,6 +22,7 @@ public sealed class OrderLifecycleSharedFactsTests
     [InlineData(OrderStatus.Rejected, true)]
     [InlineData(OrderStatus.Expired, true)]
     [InlineData(OrderStatus.AwaitingApproval, false)]
+    [InlineData(OrderStatus.Interrupted, true)]
     public void IsTerminal_ClassifiesEachStatus(OrderStatus status, bool expected)
     {
         Assert.Equal(expected, OrderStatusFacts.IsTerminal(status));
@@ -32,7 +33,7 @@ public sealed class OrderLifecycleSharedFactsTests
     {
         // A status added to the enum must be added to the table above; otherwise it would be
         // treated as still working (or finished) without anyone having decided which.
-        Assert.Equal(9, Enum.GetValues<OrderStatus>().Length);
+        Assert.Equal(10, Enum.GetValues<OrderStatus>().Length);
     }
 
     [Fact]

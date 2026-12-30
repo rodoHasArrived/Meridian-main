@@ -25,6 +25,17 @@ describe("BankBalanceReviewPanel", () => {
     expect(screen.getByText("Batch batch-2 · Revision 2")).toBeInTheDocument();
   });
 
+  it("does not attribute a later statement review to a different selected cash read", async () => {
+    const load = vi.fn().mockResolvedValue(review);
+    const { rerender } = render(<BankBalanceReviewPanel accountId="bank-1" expectedSnapshotId="other" load={load} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review bank balance" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not match");
+    expect(screen.queryByText(/Batch batch-2/)).not.toBeInTheDocument();
+    rerender(<BankBalanceReviewPanel accountId="bank-1" expectedSnapshotId="snap-1" load={load} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review bank balance" }));
+    expect(await screen.findByText("Batch batch-2 · Revision 2")).toBeInTheDocument();
+  });
+
   it("drops a late response from another account and displays missing evidence", async () => {
     let complete!: (value: typeof review) => void;
     const pending = new Promise<typeof review>((resolve) => { complete = resolve; });

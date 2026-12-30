@@ -4,6 +4,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using Meridian.Contracts.Domain;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Serialization;
 
 namespace Meridian.DataIntegration.Historical;
 
@@ -25,7 +28,8 @@ internal sealed class TradeMinute(DateTimeOffset start)
     [JsonInclude] public decimal High { get; private set; }
     [JsonInclude] public decimal Low { get; private set; }
     [JsonInclude] public decimal Close { get; private set; }
-    [JsonInclude] public long Volume { get; private set; }
+    [JsonInclude] public decimal Volume { get; private set; }
+    [JsonInclude] public int ExactSizeTradeCount { get; private set; }
     [JsonInclude] public decimal PriceVolume { get; private set; }
     [JsonInclude] public int TradeCount { get; private set; }
     [JsonInclude] public bool HasUnattributedEvents { get; private set; }
@@ -36,7 +40,57 @@ internal sealed class TradeMinute(DateTimeOffset start)
     public IEnumerable<string> Sources =>
         _firstSource is null ? [] : _otherSources is null ? [_firstSource] : _otherSources.Prepend(_firstSource);
 
-    public void Add(int ordinal, decimal price, long size, string? source, bool? isAdjusted)
+    internal void Write(BinaryWriter writer)
+    {
+        writer.Write(Start.UtcTicks);
+        writer.Write(FirstOrdinal);
+        writer.Write(LastOrdinal);
+        writer.Write(Open);
+        writer.Write(High);
+        writer.Write(Low);
+        writer.Write(Close);
+        writer.Write(Volume);
+        writer.Write(ExactSizeTradeCount);
+        writer.Write(PriceVolume);
+        writer.Write(TradeCount);
+        writer.Write(HasUnattributedEvents);
+        writer.Write(IsAdjusted.HasValue);
+        if (IsAdjusted.HasValue)
+            writer.Write(IsAdjusted.Value);
+        writer.Write(_firstSource is not null);
+        if (_firstSource is not null)
+            writer.Write(_firstSource);
+        writer.Write(_otherSources?.Count ?? 0);
+        if (_otherSources is not null)
+            foreach (var source in _otherSources)
+                writer.Write(source);
+    }
+
+    internal static TradeMinute Read(BinaryReader reader)
+    {
+        var minute = new TradeMinute(new DateTimeOffset(reader.ReadInt64(), TimeSpan.Zero))
+        {
+            FirstOrdinal = reader.ReadInt32(),
+            LastOrdinal = reader.ReadInt32(),
+            Open = reader.ReadDecimal(),
+            High = reader.ReadDecimal(),
+            Low = reader.ReadDecimal(),
+            Close = reader.ReadDecimal(),
+            Volume = reader.ReadDecimal(),
+            ExactSizeTradeCount = reader.ReadInt32(),
+            PriceVolume = reader.ReadDecimal(),
+            TradeCount = reader.ReadInt32(),
+            HasUnattributedEvents = reader.ReadBoolean(),
+            IsAdjusted = reader.ReadBoolean() ? reader.ReadBoolean() : null,
+            _firstSource = reader.ReadBoolean() ? reader.ReadString() : null
+        };
+        var count = reader.ReadInt32();
+        for (var i = 0; i < count; i++)
+            (minute._otherSources ??= []).Add(reader.ReadString());
+        return minute;
+    }
+
+    public void Add(int ordinal, decimal price, decimal size, bool exact, string? source, bool? isAdjusted)
     {
         if (FirstOrdinal < 0)
         {
@@ -56,6 +110,8 @@ internal sealed class TradeMinute(DateTimeOffset start)
         LastOrdinal = ordinal;
         Close = price;
         TradeCount++;
+        if (exact)
+            ExactSizeTradeCount++;
         if (size > 0)
         {
             Volume += size;
@@ -98,7 +154,17 @@ internal sealed class TradeMinuteScanner
     /// <summary>Minutes that hold at least one trade, in the order of their first trade.</summary>
     public IReadOnlyList<TradeMinute> Minutes => _minutesInOrder ??= _minutes.Values.OrderBy(static minute => minute.FirstOrdinal).ToArray();
 
-    /// <summary>Reads the stream to its end. Call once.</summary>
+    // A per-file volume is unsafe when another partition can replace or cancel a print.
+    public bool RequiresTradeProjection { get; private set; }
+
+    public void AddResolved(Trade trade, string source)
+    {
+        if (trade.Quantity <= 0)
+            throw new InvalidDataException("A resolved trade has an invalid quantity.");
+        Add(trade.Timestamp, trade.Price, trade.Quantity, trade.ExactSize.HasValue, source, null);
+    }
+
+    /// <summary>Reads until the end or the first observation requiring cross-file replay.</summary>
     public async Task ScanAsync(Stream stream, CancellationToken ct)
     {
         var buffer = new byte[InitialBufferSize];
@@ -122,6 +188,8 @@ internal sealed class TradeMinuteScanner
             }
 
             consumed += ReadLines(buffer.AsSpan(consumed, filled - consumed));
+            if (RequiresTradeProjection)
+                return;
             buffer.AsSpan(consumed, filled - consumed).CopyTo(buffer);
             filled -= consumed;
             if (filled == buffer.Length)
@@ -136,7 +204,7 @@ internal sealed class TradeMinuteScanner
     {
         var consumed = 0;
         int length;
-        while ((length = bytes[consumed..].IndexOf((byte)'\n')) >= 0)
+        while (!RequiresTradeProjection && (length = bytes[consumed..].IndexOf((byte)'\n')) >= 0)
         {
             ReadLine(bytes.Slice(consumed, length));
             consumed += length + 1;
@@ -158,8 +226,8 @@ internal sealed class TradeMinuteScanner
 
         try
         {
-            if (TryReadTrade(line, out var timestamp, out var price, out var size, out var source, out var isAdjusted))
-                Add(timestamp, price, size, source, isAdjusted);
+            if (TryReadTrade(line, out var timestamp, out var price, out var size, out var exact, out var source, out var isAdjusted))
+                Add(timestamp, price, size, exact, source, isAdjusted);
         }
         catch (JsonException)
         {
@@ -167,7 +235,7 @@ internal sealed class TradeMinuteScanner
         }
     }
 
-    private void Add(DateTimeOffset timestamp, decimal price, long size, string? source, bool? isAdjusted)
+    private void Add(DateTimeOffset timestamp, decimal price, decimal size, bool exact, string? source, bool? isAdjusted)
     {
         var ticks = timestamp.UtcTicks - timestamp.UtcTicks % TimeSpan.TicksPerMinute;
         if (_current is not { } minute || minute.Start.UtcTicks != ticks)
@@ -177,17 +245,18 @@ internal sealed class TradeMinuteScanner
             _current = minute;
         }
 
-        minute.Add(_ordinal++, price, size, source, isAdjusted);
+        minute.Add(_ordinal++, price, size, exact, source, isAdjusted);
     }
 
     // The whole line is read before anything is decided: a line with a syntax error anywhere is not a
     // record, and when a property is repeated the last one counts.
     private bool TryReadTrade(
-        ReadOnlySpan<byte> line, out DateTimeOffset timestamp, out decimal price, out long size, out string? source, out bool? isAdjusted)
+        ReadOnlySpan<byte> line, out DateTimeOffset timestamp, out decimal price, out decimal size, out bool exact, out string? source, out bool? isAdjusted)
     {
         timestamp = default;
         price = 0m;
-        size = 0L;
+        size = 0m;
+        exact = false;
         source = null;
         isAdjusted = null;
 
@@ -201,14 +270,22 @@ internal sealed class TradeMinuteScanner
         }
 
         bool? typeIsTrade = null;
+        var isAmendment = false;
         var symbolMatches = false;
+        bool? canonicalMatches = null;
         DateTimeOffset? eventTime = null;
         var payload = default(PayloadFields);
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
-            if (reader.ValueTextEquals("type"u8))
+            if (IsField(ref reader, "type"u8))
             {
                 reader.Read();
+                isAmendment = reader.TokenType switch
+                {
+                    JsonTokenType.Number => reader.TryGetInt32(out var code) && code == (int)MarketEventType.TradeAmendment,
+                    JsonTokenType.String => IsText(ref reader, nameof(MarketEventType.TradeAmendment)),
+                    _ => false
+                };
                 typeIsTrade = reader.TokenType switch
                 {
                     JsonTokenType.Number => reader.TryGetInt32(out var number) && number == 3,
@@ -217,25 +294,33 @@ internal sealed class TradeMinuteScanner
                 };
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("symbol"u8))
+            else if (IsField(ref reader, "symbol"u8))
             {
                 reader.Read();
                 symbolMatches = reader.TokenType == JsonTokenType.String &&
                     (reader.ValueTextEquals(_symbolUtf8) || IsText(ref reader, _symbol));
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("timestamp"u8))
+            else if (IsField(ref reader, "canonicalSymbol"u8))
+            {
+                reader.Read();
+                canonicalMatches = reader.TokenType == JsonTokenType.Null ? null :
+                    reader.TokenType == JsonTokenType.String &&
+                    (reader.ValueTextEquals(_symbolUtf8) || IsText(ref reader, _symbol));
+                reader.Skip();
+            }
+            else if (IsField(ref reader, "timestamp"u8))
             {
                 reader.Read();
                 eventTime = ReadTimestamp(ref reader);
             }
-            else if (reader.ValueTextEquals("source"u8))
+            else if (IsField(ref reader, "source"u8))
             {
                 reader.Read();
                 source = reader.TokenType == JsonTokenType.String ? ReadSource(ref reader) : null;
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("payload"u8))
+            else if (IsField(ref reader, "payload"u8))
             {
                 reader.Read();
                 payload = default;
@@ -254,6 +339,14 @@ internal sealed class TradeMinuteScanner
         // Reading past the end refuses trailing content.
         reader.Read();
 
+        symbolMatches = canonicalMatches ?? symbolMatches;
+        if (symbolMatches && (isAmendment || payload.KindIsAmendment ||
+            (typeIsTrade == true || payload.KindIsTrade) && payload.HasOrigin))
+        {
+            RequiresTradeProjection = true;
+            return false;
+        }
+
         if ((typeIsTrade != true && !payload.KindIsTrade) || !symbolMatches ||
             payload.Price is not > 0m || payload.Size is not >= 0L ||
             (payload.Timestamp ?? eventTime) is not { } time)
@@ -261,7 +354,10 @@ internal sealed class TradeMinuteScanner
 
         timestamp = time;
         price = payload.Price.Value;
-        size = payload.Size.Value;
+        if (payload.Quantity.Invalid)
+            throw new InvalidDataException("A stored trade has an invalid exact quantity.");
+        size = payload.Quantity.Value ?? payload.Size.Value;
+        exact = payload.Quantity.Value.HasValue;
         isAdjusted = payload.IsAdjusted;
         return true;
     }
@@ -269,8 +365,11 @@ internal sealed class TradeMinuteScanner
     private struct PayloadFields
     {
         public bool KindIsTrade;
+        public bool KindIsAmendment;
+        public bool HasOrigin;
         public decimal? Price;
         public long? Size;
+        public StoredTradeQuantity Quantity;
         public DateTimeOffset? Timestamp;
         public bool? IsAdjusted;
     }
@@ -279,7 +378,7 @@ internal sealed class TradeMinuteScanner
     {
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
-            if (reader.ValueTextEquals("price"u8))
+            if (IsField(ref reader, "price"u8))
             {
                 reader.Read();
                 payload.Price = reader.TokenType switch
@@ -291,7 +390,7 @@ internal sealed class TradeMinuteScanner
                 };
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("size"u8))
+            else if (IsField(ref reader, "size"u8))
             {
                 reader.Read();
                 payload.Size = reader.TokenType switch
@@ -303,18 +402,31 @@ internal sealed class TradeMinuteScanner
                 };
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("timestamp"u8))
+            else if (StoredTradeQuantity.IsField(ref reader))
+            {
+                reader.Read();
+                payload.Quantity.Read(ref reader);
+                reader.Skip();
+            }
+            else if (IsField(ref reader, "timestamp"u8))
             {
                 reader.Read();
                 payload.Timestamp = ReadTimestamp(ref reader);
             }
-            else if (reader.ValueTextEquals("kind"u8))
+            else if (IsField(ref reader, "kind"u8))
             {
                 reader.Read();
                 payload.KindIsTrade = reader.TokenType == JsonTokenType.String && IsText(ref reader, "trade");
+                payload.KindIsAmendment = reader.TokenType == JsonTokenType.String && IsText(ref reader, "trade_amendment");
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("isAdjusted"u8))
+            else if (IsField(ref reader, "origin"u8))
+            {
+                reader.Read();
+                payload.HasOrigin = reader.TokenType != JsonTokenType.Null;
+                reader.Skip();
+            }
+            else if (IsField(ref reader, "isAdjusted"u8))
             {
                 reader.Read();
                 payload.IsAdjusted = reader.TokenType switch
@@ -332,6 +444,12 @@ internal sealed class TradeMinuteScanner
             }
         }
     }
+
+    // Match the case-insensitive stored-event reader, including escaped field
+    // names. A missed origin would let a cached minute bypass later corrections.
+    private static bool IsField(ref Utf8JsonReader reader, ReadOnlySpan<byte> name) => reader.ValueIsEscaped
+        ? string.Equals(reader.GetString(), Encoding.UTF8.GetString(name), StringComparison.OrdinalIgnoreCase)
+        : Ascii.EqualsIgnoreCase(reader.ValueSpan, name);
 
     private static bool IsText(ref Utf8JsonReader reader, string expected) =>
         reader.ValueTextEquals(expected) || string.Equals(reader.GetString(), expected, StringComparison.OrdinalIgnoreCase);

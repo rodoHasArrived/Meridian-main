@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.ReferenceRates;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.ProviderSdk.Declarative;
 
 namespace Meridian.Infrastructure.Adapters.Declarative;
@@ -134,7 +135,7 @@ public sealed partial class DeclarativeHistoricalDataProvider
                 if (!DateOnly.TryParseExact(ReadText(row, spec.DateField), spec.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
                     throw RefusedFixings($"a row has no date in the declared format {spec.DateFormat}");
                 if (spec.BaseCurrencyField is not null &&
-                    !string.Equals(ReadText(row, spec.BaseCurrencyField)?.Trim(), spec.BaseCurrency, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(ProviderCurrencyCodes.Canonicalize(ReadText(row, spec.BaseCurrencyField)), spec.BaseCurrency, StringComparison.Ordinal))
                     throw RefusedFixings($"a rate is not quoted against {spec.BaseCurrency}");
 
                 if (spec.RateField is null)
@@ -152,8 +153,8 @@ public sealed partial class DeclarativeHistoricalDataProvider
                     continue;
                 }
 
-                var currency = spec.CurrencyField is null ? requested[0] : ReadText(row, spec.CurrencyField)?.Trim().ToUpperInvariant();
-                if (currency is null || !IsCurrencyCode(currency))
+                var currency = spec.CurrencyField is null ? requested[0] : ProviderCurrencyCodes.Canonicalize(ReadText(row, spec.CurrencyField));
+                if (currency is null || currency.Length != 3 || !currency.All(char.IsAsciiLetter))
                     throw RefusedFixings("a row does not name its currency");
                 if (!requested.Contains(currency, StringComparer.Ordinal))
                 {

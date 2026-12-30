@@ -255,16 +255,24 @@ public static partial class WorkstationEndpoints
                     statementDate, profileId, owner.TenantId, owner.CompanyId, context.RequestAborted).ConfigureAwait(false);
                 if (previewOnly)
                     return Results.Json(review.Preview, jsonOptions);
+                var mapping = await BankStatementCsvImportMapper.PreferRetainedAsync(fundAccountService, accountId, review.Mapping,
+                    async () => (review = await BankStatementCsvImportMapper.ReviewAsync(bankCatalog, fileBytes, account, bankName,
+                        statementDate, profileId, owner.TenantId, owner.CompanyId, context.RequestAborted,
+                        retainedReplay: true).ConfigureAwait(false)).Mapping, context.RequestAborted).ConfigureAwait(false);
                 if (requestedReview && (string.IsNullOrWhiteSpace(previewId) || previewId != review.Preview.PreviewId) ||
                     !requestedReview && review.Preview.Summary?.DriftDetected == true)
                     return Results.Problem("Preview the current bank file, mapping and account before importing.", statusCode: 409);
-                parsed = review.Mapping;
+                parsed = mapping;
                 batchId = parsed.Lines.FirstOrDefault()?.BatchId ?? Guid.Empty;
             }
             else
             {
                 batchId = BankStatementCsvImportMapper.BuildBatchId(fileBytes, accountId, bankName, statementDate);
-                parsed = BankStatementCsvImportMapper.Parse(fileBytes, accountId, batchId, statementDate);
+                var id = batchId;
+                parsed = await BankStatementCsvImportMapper.PreferRetainedAsync(fundAccountService, accountId,
+                    BankStatementCsvImportMapper.Parse(fileBytes, accountId, id, statementDate),
+                    () => Task.FromResult(BankStatementCsvImportMapper.Parse(
+                        fileBytes, accountId, id, statementDate, retainedReplay: true)), context.RequestAborted).ConfigureAwait(false);
             }
             if (parsed.Issues.Any(static issue => string.Equals(issue.Severity, "Error", StringComparison.OrdinalIgnoreCase)))
             {

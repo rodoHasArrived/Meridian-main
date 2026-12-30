@@ -40,7 +40,7 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests
         var workflowId = Guid.NewGuid();
         await revisions.TransitionAsync(revision.RevisionId, SecurityMasterRevisionStateDto.Draft,
             SecurityMasterRevisionStateDto.Submitted, "maker", workflowIdForSubmit: workflowId);
-        var workflow = Substitute.For<IOperationsContinuityWorkflowService>();
+        var workflow = SecurityMasterTestReviewGate.Create();
         var workflowState = new OperationsContinuityWorkflowDto(workflowId, Guid.NewGuid(), "2026-06", null,
             "custodian", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1,
             OperationsWorkflowStatusDto.ApprovalPending, OperationsBrokerIntakeStateDto.Complete,

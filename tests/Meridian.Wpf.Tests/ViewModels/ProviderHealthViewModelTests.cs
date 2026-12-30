@@ -267,8 +267,13 @@ public sealed class ProviderHealthViewModelTests
         alpaca.CredentialStateText.Should().Be("Missing");
         alpaca.VerificationStateText.Should().Be("Failed");
         alpaca.RecommendedActionText.Should().Contain("Add credentials");
+        alpaca.Diagnostics.Select(diagnostic => diagnostic.Label)
+            .Should().Equal("Credential presence", "Credential verification");
         alpaca.Diagnostics.Should().Contain(diagnostic =>
             diagnostic.Label == "Credential presence" &&
+            diagnostic.StatusText == "Fail");
+        alpaca.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Label == "Credential verification" &&
             diagnostic.StatusText == "Fail");
     }
 

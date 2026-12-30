@@ -14,6 +14,7 @@ using Meridian.Infrastructure.Adapters.Robinhood;
 using Meridian.Infrastructure.Adapters.Synthetic;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
+using Meridian.Infrastructure.Resilience;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
@@ -114,18 +115,29 @@ public sealed partial class ProviderFactory
     private string GetRobinhoodAccessToken()
         => CreateCredentialContext<RobinhoodHistoricalDataProvider>().Get("ROBINHOOD_ACCESS_TOKEN") ?? string.Empty;
 
+    // One setting for every streaming provider; without it a lost connection is retried without a limit.
+    private int StreamingMaxReconnectAttempts
+        => _config.DataSources?.MaxReconnectAttempts ?? ProviderConnectionSupervisor.UnlimitedReconnectAttempts;
+
     internal IMarketDataClient CreateIbStreamingClient() => new IBMarketDataClient(
         Services.GetRequiredService<IMarketEventPublisher>(),
         Services.GetRequiredService<TradeDataCollector>(),
         Services.GetRequiredService<MarketDepthCollector>(),
         Services.GetService<QuoteCollector>(),
         Services.GetService<OptionDataCollector>(),
-        _config.IB ?? new IBOptions());
+        _config.IB ?? new IBOptions(),
+        StreamingMaxReconnectAttempts);
 
-    internal IMarketDataClient CreateAlpacaStreamingClient() => new AlpacaMarketDataClient(
-        Services.GetRequiredService<TradeDataCollector>(),
-        Services.GetRequiredService<QuoteCollector>(),
-        ResolveAlpacaOptions(), ProviderValidationProfile.Resolve(_config.Backfill, "alpaca"));
+    internal IMarketDataClient CreateAlpacaStreamingClient()
+    {
+        var trades = Services.GetRequiredService<TradeDataCollector>();
+        var quotes = Services.GetRequiredService<QuoteCollector>();
+        var options = ResolveAlpacaOptions();
+        var profile = ProviderValidationProfile.Resolve(_config.Backfill, "alpaca");
+        return AlpacaCryptoMarketDataClient.RequestedBy(_config)
+            ? new AlpacaCryptoMarketDataClient(trades, quotes, options, profile, StreamingMaxReconnectAttempts)
+            : new AlpacaMarketDataClient(trades, quotes, options, profile, StreamingMaxReconnectAttempts);
+    }
 
     private AlpacaOptions ResolveAlpacaOptions() => ResolveAlpacaOptions(out _);
 
@@ -145,14 +157,7 @@ public sealed partial class ProviderFactory
     {
         if (_moduleContexts is null || !_moduleContexts.TryGetValue("alpaca", out var context))
             return options;
-        return options with
-        {
-            Feed = context.GetSetting("feed") ?? options.Feed,
-            OptionsFeed = context.GetSetting("optionsFeed") ?? options.OptionsFeed,
-            OptionsUnderlyingFeed = context.GetSetting("optionsUnderlyingFeed") ?? options.OptionsUnderlyingFeed,
-            UseSandbox = bool.TryParse(context.GetSetting("useSandbox"), out var sandbox) ? sandbox : options.UseSandbox,
-            SubscribeQuotes = bool.TryParse(context.GetSetting("subscribeQuotes"), out var quotes) ? quotes : options.SubscribeQuotes
-        };
+        return AlpacaStreamProfiles.ApplySettings(options, context);
     }
 
     internal IMarketDataClient CreatePolygonStreamingClient()
@@ -164,25 +169,31 @@ public sealed partial class ProviderFactory
             Services.GetRequiredService<TradeDataCollector>(),
             Services.GetRequiredService<QuoteCollector>(),
             options: (_config.Polygon ?? new PolygonOptions()) with { ApiKey = credentials.Get("POLYGON_API_KEY") ?? string.Empty },
-            validationProfile: ProviderValidationProfile.Resolve(_config.Backfill, "polygon"));
+            validationProfile: ProviderValidationProfile.Resolve(_config.Backfill, "polygon"),
+            maxReconnectAttempts: StreamingMaxReconnectAttempts);
     }
 
     internal IMarketDataClient CreateNyseStreamingClient()
     {
         NyseCredentialAccessPolicy.EnsureAccessAllowed(Services);
+        var options = Services.GetService<NYSEOptions>() ?? new NYSEOptions();
+        // A limit in the NYSE section is the more specific one.
+        if (options.MaxReconnectAttempts == ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
+            options = options with { MaxReconnectAttempts = StreamingMaxReconnectAttempts };
         return new NyseMarketDataClient(
             Services.GetRequiredService<TradeDataCollector>(),
             Services.GetRequiredService<MarketDepthCollector>(),
             Services.GetRequiredService<QuoteCollector>(),
             Services.GetRequiredService<IHttpClientFactory>(),
-            Services.GetService<NYSEOptions>());
+            options);
     }
 
     internal IMarketDataClient CreateRobinhoodStreamingClient() => new RobinhoodMarketDataClient(
         Services.GetRequiredService<IHttpClientFactory>(),
         Services.GetRequiredService<QuoteCollector>(),
         Services.GetRequiredService<ILogger<RobinhoodMarketDataClient>>(), GetRobinhoodAccessToken(),
-        ProviderValidationProfile.Resolve(_config.Backfill, "robinhood"));
+        ProviderValidationProfile.Resolve(_config.Backfill, "robinhood"),
+        StreamingMaxReconnectAttempts);
 
     internal IMarketDataClient CreateSyntheticStreamingClient() => new SyntheticMarketDataClient(
         Services.GetRequiredService<IMarketEventPublisher>(), _config.Synthetic);

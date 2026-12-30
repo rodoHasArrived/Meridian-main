@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.AccountingSystem;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
@@ -38,6 +39,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
     private readonly IOperationsContinuityWorkflowService? _operationsWorkflowService;
     private readonly IReportingReleaseConsistencyGate? _releaseConsistencyGate;
     private readonly IExternalGlConfirmationGate? _externalGl;
+    private readonly ISharedBookCloseSource? _bookMembers;
 
     public AccountingClosePostingWorkbenchBridge(
         AutomatedJournalIntakeRunner runner,
@@ -71,7 +73,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         IReconciliationBreakQueueRepository? breakQueue,
         IOperationsContinuityWorkflowService? operationsWorkflowService,
         IReportingReleaseConsistencyGate? releaseConsistencyGate = null,
-        IExternalGlConfirmationGate? externalGl = null)
+        IExternalGlConfirmationGate? externalGl = null,
+        ISharedBookCloseSource? bookMembers = null)
     {
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
         _workbench = workbench ?? throw new ArgumentNullException(nameof(workbench));
@@ -83,6 +86,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         _operationsWorkflowService = operationsWorkflowService;
         _releaseConsistencyGate = releaseConsistencyGate;
         _externalGl = externalGl;
+        _bookMembers = bookMembers;
     }
 
     internal IReconciliationBreakQueueRepository? BreakQueueAuthority => _breakQueue;
@@ -206,7 +210,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                 .ConfigureAwait(false);
             await CompleteHardCloseHandoffAsync(
                     context,
-                    scope.FundProfileId,
+                    scope.Book,
                     period,
                     command,
                     recoveredCheckpoint,
@@ -317,6 +321,9 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                         boundaryScope.Period.EndDate,
                         preCloseSummary.OpenBreakCount);
                     EnsureNoOpenReportingBreaks(preCloseBreakEvidence, boundaryScope.Period);
+                    if (boundaryScope.Book.FundStructureNodeKind != FundStructureNodeKindDto.Account &&
+                        command.RecheckFinancialEvidenceAsync is null)
+                        throw new InvalidOperationException("A shared book requires retained financial evidence for every member account.");
                     if (command.RecheckFinancialEvidenceAsync is { } verify && !await verify(ct).ConfigureAwait(false))
                         throw new InvalidOperationException("Financial evidence changed before ledger lock. Refresh period close and review current controls.");
                 }
@@ -394,7 +401,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
 
         await CompleteHardCloseHandoffAsync(
                 context,
-                scope.FundProfileId,
+                scope.Book,
                 closedPeriod,
                 command,
                 closeCheckpoint,
@@ -406,7 +413,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
 
     private async Task CompleteHardCloseHandoffAsync(
         AccountingClosePostingContext context,
-        string fundProfileId,
+        LedgerBookDto book,
         LedgerPeriodDto period,
         AccountingClosePostingCommand command,
         ReconciliationCloseScopeCheckpoint closeCheckpoint,
@@ -421,7 +428,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         {
             await LockPostedClosingBatchesAfterHardCloseAsync(
                     context,
-                    fundProfileId,
+                    book.FundProfileId,
                     period,
                     command,
                     ct)
@@ -440,7 +447,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
             }
             await RetainHardCloseReportingEvidenceAsync(
                     context,
-                    fundProfileId,
+                    book,
                     period,
                     closeCheckpoint,
                     ct,
@@ -473,13 +480,14 @@ public sealed class AccountingClosePostingWorkbenchBridge :
 
     private async Task RetainHardCloseReportingEvidenceAsync(
         AccountingClosePostingContext context,
-        string fundProfileId,
+        LedgerBookDto book,
         LedgerPeriodDto period,
         ReconciliationCloseScopeCheckpoint closeCheckpoint,
         CancellationToken ct,
         LedgerPeriodSummaryDto? summary = null,
         ReportingCloseWorkflowCompletionEvidence? workflowCompletion = null)
     {
+        var fundProfileId = book.FundProfileId;
         if (period.Status != LedgerPeriodStatusDto.HardClosed)
         {
             throw new InvalidOperationException(
@@ -531,15 +539,30 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                 period.EndDate,
                 summary.OpenBreakCount);
             EnsureNoOpenReportingBreaks(breakEvidence, period);
-            var completionHash = ComputeHardCloseCompletionHash(
-                context,
-                fundProfileId,
-                period,
-                summary,
-                completedAtUtc,
-                evidenceIds,
-                breakEvidence,
-                workflowCompletion);
+            ReportingReconciliationCompletionEvidence Completion(AccountingClosePostingContext selected,
+                ReportingCloseWorkflowCompletionEvidence? evidence) =>
+                new(completionId, ComputeHardCloseCompletionHash(selected, fundProfileId, period, summary,
+                    completedAtUtc, evidenceIds, breakEvidence, evidence), completedAtUtc, false, evidenceIds, breakEvidence, evidence);
+
+            async Task<ReportingReconciliationCompletionEvidence> VerifyOwner(ReportingCloseWorkflowCompletionEvidence owner)
+            {
+                // A second account cannot replace the reporting owner of this exact ledger checkpoint.
+                // Re-read its committed workflow and reconstruct the original evidence under today's scope.
+                if (_operationsWorkflowService is null || !Guid.TryParse(owner.WorkflowId, out var id) ||
+                    !Guid.TryParse(owner.FundAccountId, out var account) || account == context.FundAccountId)
+                    throw new InvalidOperationException("Resolve the original shared-book close workflow.");
+                var original = await _operationsWorkflowService.GetAsync(id, ct).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The original shared-book close workflow is unavailable.");
+                var selected = context with { WorkflowId = id, FundAccountId = account, PeriodId = original.PeriodId };
+                var scope = await ResolveScopeAsync(selected, ct).ConfigureAwait(false);
+                if (scope.Book.FundStructureNodeId != book.FundStructureNodeId || scope.FundProfileId != fundProfileId ||
+                    scope.Book.FundStructureNodeKind != book.FundStructureNodeKind || scope.Period.PeriodId != period.PeriodId ||
+                    scope.Period.Version != period.Version || scope.Period.Status != LedgerPeriodStatusDto.HardClosed ||
+                    await ResolveCommittedCloseWorkflowEvidenceAsync(selected, period, ct).ConfigureAwait(false) != owner)
+                    throw new InvalidOperationException("The retained shared-book close workflow or its approvals changed.");
+                return Completion(selected, owner);
+            }
+
             var parameters = new ReportingRunParametersDto(
                 new ReportingRunScopeDto(fundProfileId),
                 period.PeriodId.ToString("D"),
@@ -559,18 +582,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                 HasGlobalOverride: false,
                 TenantId: ownership.TenantId.Trim(),
                 RequireBoundScope: true);
-            await retention.RetainCompletionAsync(
-                    parameters,
-                    access,
-                    new ReportingReconciliationCompletionEvidence(
-                        completionId,
-                        completionHash,
-                        completedAtUtc,
-                        HasOpenBreaks: false,
-                        evidenceIds,
-                        breakEvidence,
-                        workflowCompletion),
-                    ct)
+            await retention.RetainBookCompletionAsync(parameters, access, Completion(context, workflowCompletion),
+                    CloseBookOwnership.IsShared(book) ? VerifyOwner : null, ct)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not ReportingCloseEvidenceHandoffException)
@@ -601,7 +614,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException(
                 $"Accounting-close workflow '{context.WorkflowId:D}' was not found while retaining final close evidence.");
-        if (workflow.FundAccountId != context.FundAccountId
+        if (workflow.WorkflowId != context.WorkflowId || workflow.FundAccountId != context.FundAccountId
             || workflow.LedgerBookId != context.LedgerBookId
             || !string.Equals(workflow.PeriodId, context.PeriodId, StringComparison.OrdinalIgnoreCase))
         {
@@ -1584,7 +1597,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         var book = await ledgerBookService.GetBookAsync(context.LedgerBookId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException(
                 $"Ledger book '{context.LedgerBookId:D}' was not found for the closing-entry gate.");
-        if (book.FundStructureNodeId != context.FundAccountId)
+        if (book.LedgerBookId != context.LedgerBookId ||
+            book.FundStructureNodeKind == FundStructureNodeKindDto.Account && book.FundStructureNodeId != context.FundAccountId)
         {
             throw new InvalidOperationException(
                 $"Close workflow '{context.WorkflowId:D}' fund account '{context.FundAccountId:D}' does not own ledger book '{context.LedgerBookId:D}'.");
@@ -1622,6 +1636,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         var period = LedgerPeriodCloseControl.ResolvePeriod(periods, context.LedgerBookId, context.PeriodId)
             ?? throw new InvalidOperationException(
                 $"Ledger period '{context.PeriodId}' was not found or is ambiguous in book '{context.LedgerBookId:D}'.");
+        if (!await CloseBookOwnership.IncludesAsync(book, period, context.FundAccountId, _bookMembers, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The workflow account must be a verified member of the shared ledger book for this period.");
         return new ResolvedPostingScope(book.FundProfileId, book, period);
     }
 

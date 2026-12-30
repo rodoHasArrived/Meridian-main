@@ -415,6 +415,26 @@ public sealed class BondScreeningServiceTests
         await resume.Should().ThrowAsync<ArgumentException>().WithMessage("*Reference data changed*");
     }
 
+    [Fact]
+    public async Task PastDatedScreen_SaysWhichTermsItRead_AndNamesBondsWithoutTermsYet()
+    {
+        var current = await new BondScreeningService(new References([Bond(1)]), new Ratings([]), new FrozenClock()).ScreenAsync("tenant", Query());
+        current.Limitations[0].Should().Contain("current recorded terms, not the terms that applied on 2026-11-12");
+
+        var dated = new References([Bond(1)])
+        {
+            Date = page => page with
+            {
+                TermsAppliedOn = AsOf,
+                ExcludedByDate = [new(Id(2), false, "It had no terms on 2026-11-12."), new(Id(3), true, "Its maturity was outside the range.")]
+            }
+        };
+        var page = await new BondScreeningService(dated, new Ratings([]), new FrozenClock()).ScreenAsync("tenant", Query());
+
+        page.Limitations[0].Should().Contain("applied on 2026-11-12, as known now").And.Contain("only under earlier terms can be missing");
+        page.Gaps.Should().Contain(gap => gap.SecurityId == Id(2)).And.NotContain(gap => gap.SecurityId == Id(3), "its terms were read and did not match");
+    }
+
     private static BondScreeningQuery Query() => new(AsOf, Now, AsOf, AsOf.AddYears(10));
     private static JsonElement Calls(params object[] entries) => JsonSerializer.SerializeToElement(entries);
     private static object Call(DateOnly date, string? style, DateOnly? end = null, string? frequency = null)
@@ -454,14 +474,15 @@ public sealed class BondScreeningServiceTests
     {
         public IReadOnlyList<BondReferenceDto> Rows { get; set; } = rows;
         public List<int> PageSizes { get; } = [];
+        public Func<BondReferencePageDto, BondReferencePageDto> Date { get; init; } = static page => page;
         public Task<BondReferencePageDto> GetMaturityLadderPageAsync(DateOnly from, DateOnly to, int pageSize = 100,
             string? cursor = null, DateOnly? asOf = null, CancellationToken ct = default)
         {
             PageSizes.Add(pageSize);
             var offset = cursor is null ? 0 : int.Parse(cursor, CultureInfo.InvariantCulture);
             var selected = Rows.Skip(offset).Take(pageSize).ToArray();
-            return Task.FromResult(new BondReferencePageDto(selected, offset + selected.Length < Rows.Count
-                ? (offset + selected.Length).ToString(CultureInfo.InvariantCulture) : null));
+            return Task.FromResult(Date(new BondReferencePageDto(selected, offset + selected.Length < Rows.Count
+                ? (offset + selected.Length).ToString(CultureInfo.InvariantCulture) : null)));
         }
         public Task<BondReferenceDto?> GetReferenceAsync(Guid securityId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<BondLifecycleDto?> GetLifecycleAsync(Guid securityId, CancellationToken ct = default) => throw new NotSupportedException();

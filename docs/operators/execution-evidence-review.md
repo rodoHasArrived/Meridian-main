@@ -50,13 +50,15 @@ and its detail pane shows the execution journey for the selected order.
 | `GET` | `/api/execution/journal/orders` | Retained order journal, filtered by account, symbol, strategy, status and dates (at most 500 rows) |
 | `GET` | `/api/execution/journal/orders/{orderId}` | Event history for one order, including fills |
 | `GET` | `/api/execution/journal/orders/{orderId}/timeline?accountId=` | The order's stages from intent to booking, with an explicit unknown broker outcome |
+| `GET`, `POST` | `/api/execution/recovery/broker-notes` | What the broker said about an unresolved order. Changes no order |
+| `POST` | `/api/execution/audit/action-reasons` | The reason for a kill switch or position close you already took |
 
 ### 1a. Read the order timeline
 
 Above the execution journey, **Order timeline** lists seven stages in a fixed order: intent,
 pre-trade controls, approval, submission, broker acknowledgement, fills and booking. Each stage says
 what the retained journal establishes: **Recorded**, **In progress**, **Refused**, **Not recorded**,
-**Not applicable**, **Not checked here** or **Outcome unknown**.
+**Not applicable**, **Not checked** or **Outcome unknown**.
 
 - **Outcome unknown at broker** appears when the order manager holds the order as awaiting broker
   evidence, or a cancellation or replace has not been settled by a broker report. The report can
@@ -65,7 +67,18 @@ what the retained journal establishes: **Recorded**, **In progress**, **Refused*
   it from **Orders awaiting broker evidence**.
 - **Approval** names who released the order and who requested it when a release is retained. It
   says "No separate release is retained" otherwise, which does not mean that no approval was needed.
-- **Booking** is not read here. Open the order's execution journal entries in Accounting.
+- **Booking** shows how each fill stands in the ledger, for people who can read the ledger:
+  - **Booked**: a posted journal entry is in effect. The entry is linked.
+  - **Waiting to be posted**: accepted for posting, with no result yet.
+  - **Posting failed**: with the reason.
+  - **Not booked**: nothing posted, waiting or failed was found, or the entry was reversed. The exact
+    quantity is shown.
+  - **Not checked**: you cannot read the ledger, this host posts fills nowhere or to a file journal,
+    or a source could not be read. It does not mean "not booked".
+
+To open an order that was refused, use **Refused orders** on Trading > Orders. It lists refusals from
+the last 7 days, at most the newest 100. Each row is one attempt. When an order ID was sent twice, the
+refused copy is listed here; the original order is separate and may still be working.
 
 Reading the timeline changes nothing.
 
@@ -113,14 +126,34 @@ checked. `risk.rules.evaluated` of `NotReported` means a validator decided witho
 rules. Neither is a clean evaluation. Order notional, gross exposure, symbol concentration,
 position limit and broker buying power report figures on a pass; the other rules report an outcome
 only. The position limit reports the size of the projected position, long or short. Figures are
-as measured when the order was admitted. Refused orders keep their breaches under
-`violation.*` on the `OrderRejected` entry as before, and leave no `OrderSubmitted` entry.
+as measured when the order was admitted. Refused orders keep the rules that stopped them under
+`violation.N.*` on the `OrderRejected` entry (`.rule`, `.observed`, `.limit`, `.measure`), and leave no
+`OrderSubmitted` entry. The execution journey and the order ticket show both kinds as a table.
+
+**Which rules refuse most.** In the execution audit trail, choose the outcome **Refused**. **Refusals by
+rule** counts orders per rule in the entries loaded and states the dates they cover. Choose a rule to
+list only its refusals. Refused changes to a working order are counted apart from refused orders.
+
+**A size that passes.** When the checks block a share order because it is too large, **Find a size that
+passes** checks smaller sizes against every rule. Nothing is sent, reserved or recorded. It offers no
+size when the refusal is not about size or when a rule could not be read. **Use this size** changes the
+draft only; the checks and your review start again.
 
 The same per-rule list returns to the submitter on the order result (`riskDecision.evaluations`),
 for refused orders as well, so a ticket can show which rules an order cleared. The order preview
 lists each measured figure as a `RISK_RULE_MEASURED` check before the order is sent. Those checks
 are informational and are left out of the preview revision, so a figure that moves while staying
 inside its limit does not make a reviewed ticket stale.
+
+### 2a. Add a note after the fact
+
+- After you halt trading or close a position, the result asks **Why did you do this?** It is optional and
+  comes after the action. The reason is added to the audit trail as `ActionReasonRecorded`, linked to your
+  own action.
+- When an order's outcome at the broker is unknown, **What the broker said** under **Orders awaiting broker
+  evidence** keeps a note of a call or of what the portal shows: how, when, the words and who noted it.
+  A note settles nothing. The order stays unresolved and trading stays blocked until the broker's own
+  answer is synchronized.
 
 ### 3. Read the fill and the audit trail
 
@@ -174,8 +207,12 @@ accounting records the fill, not the order. Configuration is described in
 #### Post broker fills
 
 A broker reports what was filled, not the cost of what was sold. Meridian keeps its own lots for that,
-starting from what you declare the account held. Without a declaration, broker fills are retained but
-stay pending. Add this to the fill-posting settings and restart the host:
+starting from what the account held. Without that, broker fills are retained but stay pending.
+
+With the PostgreSQL ledger, [post the account's opening balances](./account-opening.md). Its lots are
+used at once, and it also books the opening cash and cost. Otherwise declare the lots in the
+fill-posting settings, as below, and restart the host. A declaration in settings is used instead of a
+posted opening for the same account.
 
 ```json
 {
@@ -207,7 +244,7 @@ stay pending. Add this to the fill-posting settings and restart the host:
   Meridian assumes it already had that ticker, and gives it those lots.
 - `CostBasis` is the total cost of the lot, not the price per share.
 - Fills at or before `AsOf` are treated as already included and are not posted.
-- The declaration supplies cost only. It does not post an opening journal, so book the opening cash and
+- A declaration in settings supplies cost only. It does not post an opening journal, so book the opening cash and
   securities balances in the ledger separately.
 
 Sales take the oldest lots first. Splits recorded in the Security Master are applied. These stay
@@ -372,3 +409,20 @@ unless it was built with the vendor SDK. Expanded order management is still in p
   `src/Meridian.Execution/OrderManagementSystem.KillSwitch.cs`.
 - [Provider capability matrix: live execution manual override routes](../reference/provider-capability-matrix.md#live-execution-manual-override-routes).
 - [Operator Runbook](operator-runbook.md) for alerts and incidents.
+
+## Strategy attempts
+
+[Accounting evidence](strategy-run-evidence.md#investigate-accounting-evidence) uses
+the already initialized execution journal. A missing reader, unverified attempt or
+incomplete fill history leaves coverage incomplete. Compare the original account,
+environment and attempt before reviewing a timeline. A broker execution ID can recur.
+
+For current canonical paper orders, inspect **Current commission evidence** for a
+failed posting after a strategy restart. Compare the commission journal separately
+from trade shares. A pending acknowledgement can coexist with a posted charge.
+A missing publisher snapshot leaves full booking unknown.
+
+To investigate a retained statement, use the exact statement run ID on current
+paper orders. The original attempt report must independently identify the broker
+activity. An internal fill ID alone cannot link it. Check the displayed cash
+difference separately from fees and from the unexecuted order remainder.

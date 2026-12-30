@@ -611,7 +611,7 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                    $"{importId}:",
                    StringComparison.OrdinalIgnoreCase));
 
-    private static bool SourceMatchesAccount(
+    internal static bool SourceMatchesAccount(
         StatementReconciliationIntakeScopeRequest request,
         AccountSummaryDto account)
     {

@@ -255,6 +255,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
+        FundAccountStatementValidation.RequireMajorUnit(request.Currency, nameof(request.Currency));
 
         var dto = new AccountBalanceSnapshotDto(
             Guid.NewGuid(),
@@ -403,6 +404,8 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         {
             var stored = RequireAccountLocked(request.AccountId);
             EnsureAllowed(stored.Summary, "ingest-bank-statement", request.IsBackfill, allowSuspended: true);
+            if (FundAccountStatementValidation.StatesMinorUnit(request))
+                FundAccountStatementValidation.RequireMajorUnits(request, stored.BankLines);
             var otherAccounts = _accounts.Values.Where(account => account.Summary.AccountId != request.AccountId);
             if (otherAccounts.Any(account => account.BankBatches.Any(existing => existing.BatchId == batch.BatchId)))
                 throw new UnauthorizedAccessException("Bank statement batch identity belongs to another account.");
@@ -623,10 +626,30 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         var run = AccountReconciliationChecks.BuildRunSummary(
             runId, request.AccountId, request.AsOfDate, request.RequestedBy, now, results);
 
+        await RetainReconciliationAsync(run, results, ct).ConfigureAwait(false);
+        return run;
+    }
+
+    public async Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(
+        RecordStatementTieOutRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        var runId = Guid.NewGuid();
+        var results = AccountReconciliationChecks.BuildStatementTieOut(runId, request);
+        var run = AccountReconciliationChecks.BuildRunSummary(
+            runId, request.AccountId, request.StatementDate, request.RequestedBy, DateTimeOffset.UtcNow, results);
+        await RetainReconciliationAsync(run, results, ct).ConfigureAwait(false);
+        return run;
+    }
+
+    private async Task RetainReconciliationAsync(
+        AccountReconciliationRunDto run, List<AccountReconciliationResultDto> results, CancellationToken ct)
+    {
         (long Version, string Json)? snapshotToPersist = null;
         lock (_gate)
         {
-            var stored = RequireAccountLocked(request.AccountId);
+            var stored = RequireAccountLocked(run.AccountId);
             stored.ReconciliationRuns.Add(run);
             AccountReconciliationResolution.Supersede(stored.ReconciliationRuns, stored.ReconciliationResults, run, results);
             stored.ReconciliationResults.AddRange(results);
@@ -634,7 +657,6 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         }
 
         await PersistSnapshotAsync(snapshotToPersist, ct).ConfigureAwait(false);
-        return run;
     }
 
     private static void UpsertCustodianPositions(
@@ -943,7 +965,8 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
-        var currency = RequireText(request.Currency, nameof(request.Currency)).ToUpperInvariant();
+        var currency = FundAccountStatementValidation.RequireMajorUnit(
+            RequireText(request.Currency, nameof(request.Currency)), nameof(request.Currency)).ToUpperInvariant();
         var correlationId = NormalizeOptional(request.CorrelationId);
         MarginSnapshotDto snapshot;
         (long Version, string Json)? persistedSnapshot;

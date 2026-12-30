@@ -33,7 +33,9 @@ export function useJournalRecheck(submission: Submission | null, scope: string, 
       if (controller.signal.aborted) return;
       if (order?.orderId !== id || order.accountId?.toLowerCase() !== account || !order.status?.trim()) {
         report("failed", `The journal could not verify submission ${id} for this account. Check again.`);
-      } else if (!["Filled", "Cancelled", "Rejected", "Expired"].includes(order.status)) {
+      } else if (!["Filled", "Cancelled", "Rejected", "Expired"].includes(order.status) &&
+          !(order.status === "Interrupted" && order.scope === "local-paper:paper" &&
+            order.events?.some(event => event.kind === "PaperOrderInterrupted"))) {
         report("nonterminal", `Journal status for ${id}: ${order.status}. The outcome is not final. Check again later.`);
       } else {
         setResult({ submission, state: "terminal", message: `Retained outcome for ${id}: ${order.status}. Review its journal before creating a new order.` });

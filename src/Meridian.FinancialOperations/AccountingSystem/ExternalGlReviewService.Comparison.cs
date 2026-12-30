@@ -7,6 +7,10 @@ namespace Meridian.FinancialOperations.AccountingSystem;
 
 public sealed partial class ExternalGlReviewService
 {
+    private static string DimensionKey(IReadOnlyDictionary<string, string>? dimensions)
+        => Digest((dimensions ?? new Dictionary<string, string>()).OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new { Key = pair.Key.ToLowerInvariant(), pair.Value }));
+
     private sealed class Account(string id, string name)
     {
         internal readonly HashSet<string> LocalAccounts = new(StringComparer.OrdinalIgnoreCase);
@@ -14,12 +18,12 @@ public sealed partial class ExternalGlReviewService
         internal readonly HashSet<string> ProviderIds = new(StringComparer.Ordinal);
         internal readonly HashSet<string> Issues = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, (decimal Debit, decimal Credit)> Dimensions = new(StringComparer.Ordinal);
+        internal Contributions? Components;
         internal decimal Opening, Debit, Credit, ProviderOpening, ProviderDebit, ProviderCredit, ProviderClosing;
 
         internal void Dimension(IReadOnlyDictionary<string, string>? dimensions, decimal debit, decimal credit)
         {
-            var key = Digest((dimensions ?? new Dictionary<string, string>()).OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-                .Select(pair => new { Key = pair.Key.ToLowerInvariant(), pair.Value }));
+            var key = DimensionKey(dimensions);
             var totals = Dimensions.GetValueOrDefault(key);
             Dimensions[key] = (totals.Debit + debit, totals.Credit + credit);
         }
@@ -38,9 +42,10 @@ public sealed partial class ExternalGlReviewService
                 Issues.Add("DimensionMismatch");
             if (provider.Debit != local.Debit && provider.Debit - local.Debit == provider.Credit - local.Credit)
                 Issues.Add("OffsettingGrossActivity");
+            var details = Components?.Finish(this);
             return new(id, name, LocalAccounts.Order(StringComparer.Ordinal).ToArray(), local, provider,
                 ProviderIds.Order(StringComparer.Ordinal).ToArray(), JournalIds.Order().ToArray(),
-                Issues.Order(StringComparer.Ordinal).ToArray());
+                Issues.Order(StringComparer.Ordinal).ToArray(), Group: details);
         }
     }
 
@@ -64,9 +69,11 @@ public sealed partial class ExternalGlReviewService
             issues.Add("OpeningUnavailable");
         if (prior is not null && ChartHash(prior) != policy.ChartHash)
             issues.Add("OpeningChartChanged");
-        if (string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
+        if (!integration.HasJournalCoverage(scope, current, currency))
             issues.Add("JournalPopulationUnavailable");
-        if (basis is not null && book.AccountingBasis is not (AccountingBasisKindDto.Primary or AccountingBasisKindDto.Gaap))
+        if (prior is not null && !integration.HasJournalCoverage(scope, prior, currency))
+            issues.Add("OpeningPopulationUnavailable");
+        if (!SupportsAccrual(book))
             issues.Add("IncompatibleAccountingBasis");
         if (basis is not null && basis.IncomeStatementPeriodStart > period.StartDate)
             issues.Add("FiscalYearBoundaryInsidePeriod");
@@ -86,6 +93,9 @@ public sealed partial class ExternalGlReviewService
                 groups[id] = group = new(id, chart.GetValueOrDefault(id)?.DisplayName ?? id);
             return group;
         }
+
+        foreach (var definition in policy.Groups ?? [])
+            Group(definition.ExternalAccountId).Components = new(definition);
 
         string RollForward(string externalId, DateOnly date)
         {
@@ -111,18 +121,28 @@ public sealed partial class ExternalGlReviewService
                 if (line.Currency != currency)
                 {
                     issues.Add("CurrencyConversionRequired");
+                    if (groups.TryGetValue(line.ExternalAccountId, out var affected) && affected.Components != null)
+                        affected.Issues.Add("CurrencyConversionRequired");
                     continue;
                 }
                 var target = opening ? RollForward(line.ExternalAccountId, line.AsOfDate) : line.ExternalAccountId;
                 var group = Group(target);
                 if (!chart.TryGetValue(line.ExternalAccountId, out var account) || account.AccountCode != line.AccountCode)
                     group.Issues.Add("ChartIdentityMismatch");
+                if (group.Components != null && account?.AccountType != line.AccountType)
+                    group.Issues.Add("IncompatibleTrialBalanceClassification");
                 if (!mapped.Contains(target) && (line.Debit != 0 || line.Credit != 0))
                     group.Issues.Add("UnmappedExternalAccount");
                 if (opening)
                     group.ProviderOpening += line.Debit - line.Credit;
                 else
                     group.ProviderClosing += line.Debit - line.Credit;
+            }
+            foreach (var definition in policy.Groups ?? [])
+            {
+                var id = definition.ExternalAccountId;
+                if (!seen.Contains(id) && (!opening || RollForward(id, source.Summary.PeriodEnd) == id))
+                    Group(id).Issues.Add(opening ? "MissingGroupOpeningBalance" : "MissingGroupTrialBalance");
             }
             if (source.TrialBalance.Count == 0 || source.TrialBalance.Sum(l => l.Debit) != source.TrialBalance.Sum(l => l.Credit))
                 issues.Add(opening ? "InvalidOpeningTrialBalance" : "UnbalancedTrialBalance");
@@ -171,7 +191,11 @@ public sealed partial class ExternalGlReviewService
             var date = entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
             if (record.AccountingBasis != book.AccountingBasis || record.AccountingPolicyId != book.AccountingPolicyId
                 || record.AccountingPolicyVersion != book.AccountingPolicyVersion)
+            {
                 issues.Add("BookPolicyChanged");
+                if (policy.Groups is { Count: > 0 })
+                    continue;
+            }
             if (basis is not null && string.Equals(entry.Metadata.ActivityType, "period-close", StringComparison.OrdinalIgnoreCase))
                 continue;
             var opening = date < period.StartDate;
@@ -188,6 +212,7 @@ public sealed partial class ExternalGlReviewService
                 var group = Group(target is null ? "unmapped:" + code : RollForward(target, date));
                 if (target is null)
                     group.Issues.Add("UnmappedMeridianAccount");
+                group.Components?.Add(group, line.Account, opening, line.Debit, line.Credit);
                 group.LocalAccounts.Add(code);
                 group.JournalIds.Add(entry.JournalEntryId);
                 if (opening)

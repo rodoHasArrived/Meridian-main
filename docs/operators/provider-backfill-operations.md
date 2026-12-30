@@ -72,9 +72,16 @@ cannot verify it, the summary remains available. Files above the interactive ver
 limit require inspection on the host. Reading a receipt consumes no provider quota.
 
 The workstation queue is retained on the single host that owns the data root. Pending jobs survive
-a restart. Jobs interrupted during execution are marked failed so operators can inspect partial
-coverage before submitting again. Provider request counts cover observed adapter attempts.
+a restart. Jobs interrupted during execution are marked failed. Open the job under **Workstation
+backfill receipts** and choose **Show missing dates** to compare it with stored coverage. If dates are
+missing, **Submit only these dates** queues them once, with the normal quota checks. It does not
+download stored dates again. If coverage cannot be read, nothing is offered. Provider request counts cover observed adapter attempts.
 Receipts show unavailable counts when an adapter cannot expose its individual requests.
+
+The preview also shows free space on the data volume and warns below 2 GB, the same level the host's
+readiness check uses. It never blocks a job. Meridian keeps one free-space reading a day when someone
+previews; after three days of shrinking space it adds an estimate of when the volume fills. It does
+not estimate the size of the download.
 
 ### Provider administrator budgets
 
@@ -348,14 +355,18 @@ one version of each session per source:
 | Price basis | Version used | Why |
 | --- | --- | --- |
 | Raw (as traded) | The latest | A vendor's correction takes effect |
-| Adjusted, or not declared by the source | The original | After a split a source restates its whole history. Using only the sessions downloaded again would mix two price scales and show a jump that never happened |
+| Adjusted, or basis undeclared | The original until a whole download replaces it | Restating only part of a history after a split can mix two price scales and create an artificial jump |
 
-A backtest names every symbol for which versions were set aside in its data coverage warnings. To move an
-adjusted series to its restated values, load the whole series into an empty data root.
+A backtest names symbols with versions set aside in its data coverage warnings. To use restated
+adjusted prices, refresh the full daily range from one provider and feed. Include every weekday
+through the provider's date at receipt, even when the market closes for a holiday. Disable
+`SkipExistingData` and `FillGapsOnly` for a queued refresh. A partial, stale or mixed refresh
+can retain useful bars without establishing that an omitted session should be removed.
 
-Limits: a backtest cannot yet be rerun with only the versions received by a given time, so a correction to raw
-prices can change a rerun. Data queries, stored-bar endpoints and Parquet files still show every version. Bars
-stored before versions existed carry no received time and count as the oldest.
+Use the recorded `DataReceivedThroughUtc` cutoff when repeating a backtest. A raw correction
+received later can change a run without that cutoff. Older bars without a receipt cannot establish
+when the data was available. For a reproducible adjusted series, seal a working set that includes
+the download evidence. Keep earlier seals intact. Storage and Parquet can still contain every version.
 
 ## Execution commands
 

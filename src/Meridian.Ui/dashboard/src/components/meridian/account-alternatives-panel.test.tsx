@@ -6,6 +6,7 @@ import type {
 } from "@/types/asset-liability.types";
 
 const base = {
+  scope: { accountId: "account", bookId: "book" },
   runId: "base-1", analysisStart: "2026-01-01", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1", liabilityProfileContentSha256: "abc",
   assets: [{ securityId: "bond-a", currency: "USD", signedOriginalFace: "1000", presentValue: "1000", dv01: "0.2", hasEmbeddedOptionality: true, isCurveDiscounted: true, issues: [] }]
 } as unknown as AssetLiabilityAnalysisResult;
@@ -43,7 +44,7 @@ function add(kind: string, fields: Record<string, string>) {
 
 describe("AccountAlternativesPanel", () => {
   it("groups signed changes by name and shows what improves beside what worsens", async () => {
-    const evaluate = vi.fn(async () => evaluated);
+    const evaluate = vi.fn(async (_book: string, _account: string, request: { runId?: string }) => ({ ...evaluated, runId: request.runId! }));
     render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} loadBase={loadBase()} />);
     await openBase();
     fireEvent.change(screen.getByLabelText("Alternative name"), { target: { value: "Extend" } });
@@ -73,7 +74,7 @@ describe("AccountAlternativesPanel", () => {
   });
 
   it("shows why an alternative is unavailable without any measures", async () => {
-    const evaluate = vi.fn(async () => ({ ...evaluated, alternatives: [{ ...evaluated.alternatives[0], status: "Unavailable" as const, isComplete: false, currencies: [], trades: [], checkChanges: [], issues: ["Declared call dates are 2028-01-01."] }] }));
+    const evaluate = vi.fn(async (_book: string, _account: string, request: { runId?: string }) => ({ ...evaluated, runId: request.runId!, alternatives: [{ ...evaluated.alternatives[0], status: "Unavailable" as const, isComplete: false, currencies: [], trades: [], checkChanges: [], issues: ["Declared call dates are 2028-01-01."] }] }));
     render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} loadBase={loadBase()} />);
     await openBase();
     add("Call", { "Security ID": "bond-a", "Assumed exercise date": "2027-01-01" });
@@ -84,7 +85,7 @@ describe("AccountAlternativesPanel", () => {
   });
 
   it("imports a dedicated funding proposal only when it was solved for the same liabilities", async () => {
-    const proposal = { runId: "p1", status: "Proposed", analysisStart: "2026-01-01", liabilityProfileContentSha256: "abc", currency: "USD", newMoney: "350", purchases: [{ securityId: "bond-b", issuer: null, face: "432.69", cost: "430", costShare: "1" }] } as unknown as AssetLiabilityDedicationResult;
+    const proposal = { scope: evaluated.scope, runId: "p1", status: "Proposed", analysisStart: "2026-01-01", liabilityProfileContentSha256: "abc", currency: "USD", newMoney: "350", purchases: [{ securityId: "bond-b", issuer: null, face: "432.69", cost: "430", costShare: "1" }] } as unknown as AssetLiabilityDedicationResult;
     const request = { candidates: [{ securityId: "bond-b", cleanPricePer100: "99" }] } as unknown as AssetLiabilityDedicationRequest;
     const loadProposal = vi.fn().mockResolvedValueOnce({ request, result: { ...proposal, liabilityProfileContentSha256: "other" } }).mockResolvedValue({ request, result: proposal });
     render(<AccountAlternativesPanel bookId="book" accountId="account" loadBase={loadBase()} loadProposal={loadProposal} />);
@@ -119,12 +120,91 @@ describe("AccountAlternativesPanel", () => {
   });
 
   it("rejects a non-positive face before anything is sent", async () => {
-    const evaluate = vi.fn(async () => evaluated);
+    const evaluate = vi.fn(async (_book: string, _account: string, request: { runId?: string }) => ({ ...evaluated, runId: request.runId! }));
     render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} loadBase={loadBase()} />);
     await openBase();
     add("Sell", { "Security ID": "bond-a", "Original face": "-5", "Assumed clean price per 100": "100" });
 
     expect((await screen.findByRole("alert")).textContent).toContain("Face must be a positive decimal number.");
     expect(evaluate).not.toHaveBeenCalled();
+  });
+});
+
+describe("Retained stress comparisons", () => {
+  it("distinguishes missing stress evidence from a funded ladder", async () => {
+    const sample = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Delayed", assetReceiptDelayDays: 10, defaultedSecurityIds: ["bond-c", "bond-c"] }, currency: "USD",
+      baseRequiredFunding: "40", alternativeRequiredFunding: "0", requiredFundingChange: "-40",
+      baseClosing: "1060", alternativeClosing: "1050", baseFirstShortfall: "2027-01-01", alternativeFirstShortfall: null, isComplete: true, issues: [] };
+    const evaluate = vi.fn(async (_book: string, _account: string, request: { runId?: string }) => ({ ...evaluated, runId: request.runId!, alternatives: [{ ...evaluated.alternatives[0], fundingStressComparisons: [
+      sample, { ...sample, definition: { name: "Incomplete" }, alternativeClosing: null, isComplete: false, issues: ["Missing ladder"] }
+    ] }] }));
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} loadBase={loadBase()} />);
+    await openBase();
+    add("Sell", { "Security ID": "bond-a", "Original face": "100", "Assumed clean price per 100": "100" });
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate alternatives" }));
+    const table = within(await screen.findByRole("table", { name: "Extend funding stresses" }));
+    expect(table.getByText("Delayed").closest("tr")?.textContent).toContain("None");
+    expect(table.getByText("Incomplete").closest("tr")?.textContent).toContain("Not available");
+    expect(table.getByText("Missing ladder")).toBeTruthy();
+    expect(table.getByText("Shortfall avoided")).toBeTruthy();
+    expect(table.getByText(/receipts 10 days late.*1 security ID/)).toBeTruthy();
+    expect(table.getByText("bond-c")).toBeTruthy();
+    expect(table.getByText("-10")).toBeTruthy();
+    expect(table.getByText("-40")).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Extend maximum retained funding" }).textContent).toContain("Check funding evidence for Incomplete");
+  });
+
+  it("reopens the same stress by currency without evaluating or pooling the two closes", async () => {
+    const pair = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Withdrawal", projectedLiabilityAccelerationDays: 2 },
+      currency: "EUR", baseClosing: "9007199254740993.20", alternativeClosing: "9007199254740993.21",
+      baseFirstShortfall: "2028-03-01", alternativeFirstShortfall: "2028-02-28", isComplete: true, issues: [] };
+    const evaluate = vi.fn();
+    const load = vi.fn(async () => ({ request: { baseRunId: "base-1", alternatives: [] },
+      result: { ...evaluated, methodologyVersion: "alm-alternatives-v3", alternatives: [{ ...evaluated.alternatives[0],
+        fundingStressComparisons: [{ ...pair, baseRequiredFunding: "100", alternativeRequiredFunding: "70", baseFullFundingDate: "2028-03-10", alternativeFullFundingDate: "2028-04-01" },
+          { ...pair, definition: { name: "Delay", assetReceiptDelayDays: 5 }, baseRequiredFunding: "80", alternativeRequiredFunding: "90" },
+          { ...pair, currency: "USD", baseClosing: "20", alternativeClosing: "18", alternativeFirstShortfall: "2028-03-02" }]
+      }] } }));
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} load={load}
+      list={async () => [{ runId: evaluated.runId, generatedAt: evaluated.generatedAt, baseRunId: "base-1", analysisStart: evaluated.analysisStart, alternatives: ["Extend"] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained evaluations" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    const table = within(await screen.findByRole("table", { name: "Extend funding stresses" }));
+    const summary = within(screen.getByRole("table", { name: "Extend maximum retained funding" }));
+    const peak = within(summary.getByText("EUR").closest("tr")!);
+    expect(peak.getByText("Withdrawal").parentElement?.textContent).toContain("100");
+    expect(peak.getByText("Delay").parentElement?.textContent).toContain("90");
+    expect(peak.getByText("-10")).toBeTruthy();
+    expect(summary.getByText("USD").closest("tr")?.textContent).toContain("Check funding evidence");
+    const eur = within(table.getAllByText("EUR")[0].closest("tr")!);
+    expect(eur.getByText("Base 2028-03-10")).toBeTruthy();
+    expect(eur.getByText("Alternative 2028-04-01")).toBeTruthy();
+    expect(table.getByText("Base Date unavailable")).toBeTruthy();
+    expect(eur.getByText("2 days earlier")).toBeTruthy();
+    expect(eur.getByText("0.01")).toBeTruthy();
+    const usd = within(table.getByText("USD").closest("tr")!);
+    expect(usd.getByText("1 day later")).toBeTruthy();
+    expect(usd.getByText("-2")).toBeTruthy();
+    expect(evaluate).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unrelated evaluation on the same account and base", async () => {
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={async () => evaluated} loadBase={loadBase()} />);
+    await openBase();
+    add("Sell", { "Security ID": "bond-a", "Original face": "100", "Assumed clean price per 100": "100" });
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate alternatives" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("run identity");
+    expect(screen.queryByRole("table", { name: "Extend USD comparison" })).toBeNull();
+  });
+
+  it("refuses a retained result belonging to a different book even when run ids collide", async () => {
+    const load = vi.fn(async () => ({ request: { baseRunId: "base-1", alternatives: [] },
+      result: { ...evaluated, scope: { ...evaluated.scope, bookId: "other" } } }));
+    render(<AccountAlternativesPanel bookId="book" accountId="account" load={load}
+      list={async () => [{ runId: evaluated.runId, generatedAt: evaluated.generatedAt, baseRunId: "base-1", analysisStart: evaluated.analysisStart, alternatives: ["Extend"] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained evaluations" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("different run identity");
+    expect(screen.queryByRole("table", { name: "Extend USD comparison" })).toBeNull();
   });
 });

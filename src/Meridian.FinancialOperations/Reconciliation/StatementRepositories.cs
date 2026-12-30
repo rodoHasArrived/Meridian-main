@@ -125,6 +125,16 @@ public sealed record StatementRunRecoveryCheckpoint(
 }
 
 /// <summary>
+/// The Security Master could not be read, so no comparison was retained. Importing the same statement
+/// again resumes the run.
+/// </summary>
+public sealed class StatementSecurityMasterUnavailableException() : InvalidOperationException(Reason)
+{
+    /// <summary>The operator's explanation. A failed report workflow retains it as its failure reason.</summary>
+    public const string Reason = "The Security Master could not be read, so this statement was not compared. The statement is retained; import it again when the Security Master is available.";
+}
+
+/// <summary>
 /// Indicates conflicting retained state during statement-run recovery.
 /// </summary>
 public sealed class StatementRunRecoveryConflictException(string message) : InvalidOperationException(message)
@@ -587,15 +597,19 @@ public sealed class FileStatementRunRecoveryRepository : IStatementRunRecoveryRe
 
     public FileStatementRunRecoveryRepository(string dataDirectory)
     {
-        _paths = new StatementRepositoryPaths(dataDirectory);
+        _paths = new StatementRepositoryPaths(dataDirectory, createRoot: false);
     }
 
     public Task<StatementRunRecoveryCheckpoint?> GetAsync(string runId, CancellationToken ct = default)
     {
+        return GetBoundedAsync(runId, long.MaxValue, ct);
+    }
+
+    /// <summary>Check the retained checkpoint size before deserializing any embedded evidence.</summary>
+    public Task<StatementRunRecoveryCheckpoint?> GetBoundedAsync(string runId, long maxBytes, CancellationToken ct)
+    {
         StatementRepositoryGuard.ValidateRunId(runId);
-        return StatementRunRecoveryJson.ReadOrDefaultAsync(
-            _paths.RecoveryCheckpointPath(runId),
-            ct);
+        return StatementRunRecoveryJson.ReadOrDefaultAsync(_paths.RecoveryCheckpointPath(runId), ct, maxBytes);
     }
 
     public async Task<bool> TryCreateAsync(
@@ -672,11 +686,12 @@ internal sealed class StatementRepositoryPaths
 {
     public const string ManifestFileName = "manifest.json";
 
-    public StatementRepositoryPaths(string dataDirectory)
+    public StatementRepositoryPaths(string dataDirectory, bool createRoot = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         RootDirectory = Path.Combine(dataDirectory, "reconciliation", "statement-runs");
-        Directory.CreateDirectory(RootDirectory);
+        if (createRoot)
+            Directory.CreateDirectory(RootDirectory);
     }
 
     public string RootDirectory { get; }
@@ -745,7 +760,7 @@ internal static class StatementRunRecoveryJson
 
     public static async Task<StatementRunRecoveryCheckpoint?> ReadOrDefaultAsync(
         string path,
-        CancellationToken ct)
+        CancellationToken ct, long maxBytes = long.MaxValue)
     {
         if (!File.Exists(path))
         {
@@ -753,6 +768,8 @@ internal static class StatementRunRecoveryJson
         }
 
         await using var stream = File.OpenRead(path);
+        if (stream.Length > maxBytes)
+            return null;
         return await JsonSerializer.DeserializeAsync(
                 stream,
                 StatementRunRecoveryJsonContext.Default.StatementRunRecoveryCheckpoint,

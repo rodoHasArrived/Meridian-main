@@ -15,12 +15,15 @@ import { MarginComparisonViews } from "@/screens/margin-control-center-screen.vi
 import { BrokerAccountChangesPanel } from "@/screens/margin-control-center-screen.broker-changes";
 import { BrokerFinancingPanel } from "@/screens/margin-control-center-screen.broker-financing";
 import { FinancingCostPanel } from "@/screens/margin-control-center-screen.financing-costs";
+import { MarginLoanHistoryPanel } from "@/screens/margin-control-center-screen.loan-history";
 import { MarginStressPanel } from "@/screens/margin-control-center-screen.stress";
 import { marginAccountAnchor, marginAccountKey } from "@/screens/margin-comparison-overview";
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
 
-export function MarginControlCenterScreen() {
+const TreasuryReview = React.lazy(() => import("@/screens/treasury-review"));
+
+export function MarginControlCenterScreen({ defaultFundProfileId }: { defaultFundProfileId?: string | null } = {}) {
   const [data, setData] = useState<MarginControlCenter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,6 +75,10 @@ export function MarginControlCenterScreen() {
         </div>
       ) : null}
 
+      <React.Suspense fallback={<p role="status">Loading treasury controls…</p>}>
+        <TreasuryReview defaultFundProfileId={defaultFundProfileId} />
+      </React.Suspense>
+
       <SummaryCards data={data} loading={loading} />
 
       {data ? (
@@ -95,6 +102,8 @@ export function MarginControlCenterScreen() {
       <BrokerFinancingPanel />
 
       <BrokerAccountChangesPanel />
+
+      <MarginLoanHistoryPanel />
 
       <FinancingCostPanel />
 

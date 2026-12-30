@@ -157,6 +157,8 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
 
         var portfolio = await adapter.GetPortfolioSnapshotAsync("rh-roth");
 
+        new Conformance.BrokerageAccountSyncConformance("robinhood", "rh-roth")
+            .Portfolio(portfolio, 0m, 18200m, null, "USD");
         portfolio.IsComplete.Should().BeFalse("the bridge claimed completeness without sending buying power");
         portfolio.CompletenessIssues.Should().Equal("Broker buying power was not reported; the figure is a placeholder, not a balance.");
         portfolio.Balance.Cash.Should().Be(0m, "a cash balance of zero that was sent is a reported zero");

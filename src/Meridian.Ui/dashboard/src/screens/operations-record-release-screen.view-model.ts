@@ -1,4 +1,5 @@
 import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
+import { isProviderSetUp } from "@/lib/cross-screen-counts";
 import type { ViewStateEnvelope } from "@/lib/view-state-envelope";
 import {
   WORKSTATION_SCREEN_VIEW_STATE_SCREENS,
@@ -505,12 +506,23 @@ function summarizeProviderPosture(data: DataWorkspaceResponse): {
   detail: string;
   tone: OperationsRecordReleaseTone;
 } {
-  const providers = data.providers ?? [];
-  if (providers.length === 0) {
+  const listed = data.providers ?? [];
+  if (listed.length === 0) {
     return {
       statusLabel: "Providers missing",
       value: "0 providers",
       detail: "No provider health rows are loaded for the source-data step.",
+      tone: "blocked"
+    };
+  }
+
+  // An integration nobody set up supplies no source data, so it is not something to review.
+  const providers = listed.filter(isProviderSetUp);
+  if (providers.length === 0) {
+    return {
+      statusLabel: "No provider set up",
+      value: "0 set up",
+      detail: "Set up a data provider before using source data as release evidence.",
       tone: "blocked"
     };
   }

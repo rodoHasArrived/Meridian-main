@@ -23,6 +23,22 @@ namespace Meridian.Tests.Ui;
 public sealed class BookReceiptEvidenceSourceTests
 {
     [Fact]
+    public void StatementCoverageRetainsInteriorAndTrailingGapsDespiteLaterOverlappingWindows()
+    {
+        var start = new DateOnly(2026, 11, 1);
+        var end = start.AddDays(9);
+        var gaps = BookReceiptEvidenceSource.StatementGaps(start, end,
+            [(start.AddDays(5), start.AddDays(7)), (start, start.AddDays(1)),
+                (start.AddDays(1), start.AddDays(2)), (end.AddDays(1), end.AddDays(3))]);
+        gaps.Should().Be("Last covered date 2026-11-08. Missing provider statement intervals (inclusive) 2026-11-04 to 2026-11-05, 2026-11-09 to 2026-11-10.");
+        BookReceiptEvidenceSource.StatementGaps(start, end, [(start, start.AddDays(1)), (start.AddDays(2), end)])
+            .Should().BeNull();
+        BookReceiptEvidenceSource.StatementGaps(start, end, []).Should().Contain("none");
+        BookReceiptEvidenceSource.StatementGaps(DateOnly.MaxValue, DateOnly.MaxValue,
+            [(DateOnly.MaxValue, DateOnly.MaxValue)]).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Reimports_share_one_payment_and_one_journal_amount()
     {
         var f = new Fixture();

@@ -460,6 +460,7 @@ public static partial class ExecutionEndpoints
 
         MapExecutionAuditEndpoints(group, jsonOptions);
         MapExecutionCancelIncidentEndpoints(group, jsonOptions);
+        MapExecutionOperatorNoteEndpoints(app, jsonOptions);
 
         group.MapGet("/controls", async (HttpContext context) =>
         {
@@ -825,6 +826,13 @@ public static partial class ExecutionEndpoints
              !await CanAccessScopedPaperBookAsync(context, paper, requiredPermission).ConfigureAwait(false)))
             return ExecutionFundAccountForbidden(jsonOptions);
 
+        return await CheckExecutionAccountAsync(fundAccountId, requiredPermission, context, jsonOptions,
+            requireScopedDecision).ConfigureAwait(false);
+    }
+
+    internal static async Task<IResult?> CheckExecutionAccountAsync(Guid fundAccountId,
+        UserPermission requiredPermission, HttpContext context, JsonSerializerOptions jsonOptions, bool requireScopedDecision)
+    {
         var scopedAuthorization = context.RequestServices.GetService<IScopedAuthorizationService>();
         if (scopedAuthorization is null)
         {

@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 
@@ -94,7 +95,7 @@ public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActu
                 cashTransactions = window.Entries.Select(e => new FundAccountBrokerageCashTransactionDto(
                     e.TransactionId, e.TransactionType, e.Amount, e.Currency, e.PostedAt, e.Symbol, e.Description)
                 {
-                    CanonicalCategory = e.CategoryInferredFromText && e.Category == PerformanceReturnFigures.UnclassifiedCategory
+                    CanonicalCategory = e.CategoryInferredFromText && NeedsReview(e.Category)
                         ? null : e.Category
                 }).ToArray();
             }
@@ -145,7 +146,7 @@ public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActu
 
                 // A typed conflict (including a rejected account, currency or amount) must
                 // not be turned back into a match by a provider code such as INT.
-                if (category is not null && (category == PerformanceReturnFigures.UnclassifiedCategory
+                if (category is not null && (NeedsReview(category)
                     || classification != categoryKind))
                 {
                     unavailable[accountPositions.Key] = "A held security has unclassified or conflicting cash activity. Review the source evidence.";
@@ -169,12 +170,17 @@ public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActu
                     payDate,
                     classification,
                     EvidenceLink: projection.RawSnapshotPath)
-                { Currency = cash.Currency?.Trim().ToUpperInvariant() ?? string.Empty });
+                { Currency = ProviderCurrencyCodes.Canonicalize(cash.Currency) ?? string.Empty });
             }
         }
 
         return new(rows, unavailable);
     }
+
+    // Withheld tax, returned capital and similar cash on a held security can explain a short receipt,
+    // so it is never passed over as if nothing had been observed.
+    private static bool NeedsReview(string category)
+        => category == PerformanceReturnFigures.UnclassifiedCategory || BrokeragePortfolioSyncService.IsNamedCategory(category);
 
     internal static string? Classify(string? transactionType)
     {

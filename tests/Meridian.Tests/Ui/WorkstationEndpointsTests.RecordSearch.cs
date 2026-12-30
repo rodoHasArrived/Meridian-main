@@ -139,13 +139,16 @@ public sealed partial class WorkstationEndpointsTests
         results.Items.Should().OnlyContain(hit => hit.Scope == visible.DisplayName);
         results.Items.Should().Contain(hit => hit.RecordType == "Reconciliation case" &&
             hit.Href.EndsWith("reconciliationRun=run-test-visible-case&reconciliationBreak=test-visible-case"));
+        results.Items.Single(hit => hit.RecordType == "Statement run").Status.Should().Be("Completed");
+        statements.IsIncompleteAsync("test-visible-statement", Arg.Any<CancellationToken>()).Returns(true);
+        (await SearchRecordsAsync(client, "test-visible-statement")).Items.Single().Status.Should().Be("Failed", "a stopped run compared nothing");
         results.Items.Should().Contain(hit => hit.RecordType == "Statement run" && hit.AsOfPosture == "Statement through 2026-06-30" &&
             hit.Href.EndsWith("reconciliationRun=test-visible-statement#statement-runs"));
 
         (await SearchRecordsAsync(client, "test-denied-case")).Items.Should().BeEmpty();
         var workflow = (await SearchRecordsAsync(client, "2026-06")).Items.Should().ContainSingle().Subject;
         workflow.RecordId.Should().Be(workflowId.ToString("D"));
-        workflow.Href.Should().EndWith($"workflowId={workflowId:D}");
+        workflow.Href.Should().StartWith("/accounting/close?").And.EndWith($"workflowId={workflowId:D}");
     }
 
     [Fact]

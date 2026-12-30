@@ -11,7 +11,7 @@
     "version": "1.0.0"
   },
   "source_hash_manifest": "docs/source/generated/source-hashes",
-  "stale_count": 33,
+  "stale_count": 34,
   "stale_modules": [
     {
       "module_id": "SRC-APP",
@@ -167,6 +167,18 @@
       "module_id": "SRC-DESIGN-REPORTING",
       "path": "src/Meridian.Reporting",
       "readme": "src/Meridian.Reporting/README.md",
+      "reasons": [
+        "source_hash_drift"
+      ],
+      "recommended_actions": [
+        "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
+      ]
+    },
+    {
+      "module_id": "SRC-DOMAIN",
+      "path": "src/Meridian.Domain",
+      "readme": "src/Meridian.Domain/README.md",
       "reasons": [
         "source_hash_drift"
       ],
@@ -396,10 +408,12 @@
       "path": "src/Meridian.Ui",
       "readme": "src/Meridian.Ui/README.md",
       "reasons": [
-        "source_hash_drift"
+        "source_hash_drift",
+        "readme_hash_drift"
       ],
       "recommended_actions": [
         "review source changes and update the nearest README, TODOs, diagrams, or registry if behavior changed",
+        "review README changes and rerender generated blocks if needed",
         "run validate-doc-hashes.py --write-module <MODULE_ID> only after the docs/code alignment review is complete"
       ]
     },

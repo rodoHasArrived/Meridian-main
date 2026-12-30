@@ -1,6 +1,10 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage.Ledger;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Meridian.Storage.SecurityMaster;
 using Npgsql;
 
@@ -19,6 +23,92 @@ public sealed class SecurityMasterChangeOutboxPostgresTests : IClassFixture<Secu
     public SecurityMasterChangeOutboxPostgresTests(SecurityMasterDatabaseFixture fixture)
     {
         _fixture = fixture;
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task FailedOldDeliveryDoesNotStarveFreshChangesInASingleSlotBatch()
+    {
+        var outbox = new PostgresSecurityMasterChangeOutbox(_fixture.Options);
+        await using var connection = new NpgsqlConnection(_fixture.Options.ConnectionString);
+        await connection.OpenAsync();
+        async Task<Guid> InsertAsync()
+        {
+            var id = Guid.NewGuid();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await PostgresSecurityMasterChangeOutbox.InsertAsync(connection, transaction, _fixture.Options.Schema,
+                Envelope(id, 1), CancellationToken.None);
+            await transaction.CommitAsync();
+            return id;
+        }
+
+        var old = await InsertAsync();
+        var leased = (await ClaimAllAsync(outbox, "interrupted")).Single(row => row.SecurityId == old);
+        await using var expire = connection.CreateCommand();
+        expire.CommandText = $"""
+            update {_fixture.Options.Schema}.security_master_change_outbox
+            set claimed_at = now() - interval '6 minutes'
+            where change_id = @id;
+            """;
+        expire.Parameters.AddWithValue("id", leased.ChangeId);
+        await expire.ExecuteNonQueryAsync();
+        var fresh = await InsertAsync();
+        var batch = await outbox.ClaimAsync("next", 1, TimeSpan.FromMinutes(5));
+        batch.Should().ContainSingle().Which.SecurityId.Should().Be(fresh);
+        (await ClaimAllAsync(outbox, "retry")).Should().Contain(row => row.SecurityId == old);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task InterruptedDelivery_RetainsDecisionChecksLeaseAndDoesNotDuplicateTheCase()
+    {
+        var outbox = new PostgresSecurityMasterChangeOutbox(_fixture.Options);
+        var securityId = Guid.NewGuid();
+        var cases = new PostgresSecurityMasterExceptionCaseStore(_fixture.Options);
+        await using var connection = new NpgsqlConnection(_fixture.Options.ConnectionString);
+        await connection.OpenAsync();
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            await PostgresSecurityMasterChangeOutbox.InsertAsync(connection, transaction, _fixture.Options.Schema,
+                Envelope(securityId, 2), CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        var consumer = $"before-crash-{Guid.NewGuid():N}";
+        var change = (await ClaimAllAsync(outbox, consumer)).Single(row => row.SecurityId == securityId);
+        var json = JsonSerializer.Serialize(new { changeId = change.ChangeId, restatementRequired = true });
+        (await outbox.SaveClaimedDecisionAsync("other-worker", change.ChangeId, json)).Should().BeFalse();
+        (await outbox.SaveClaimedDecisionAsync(consumer, change.ChangeId, json)).Should().BeTrue();
+        (await outbox.SaveClaimedDecisionAsync(consumer, change.ChangeId, json)).Should().BeFalse();
+        var resolver = Substitute.For<IPeriodAwareRestatementResolver>();
+        var dispatcher = new SecurityMasterChangeDispatcher(outbox, Substitute.For<ISecurityMasterEventStore>(),
+            Substitute.For<ILedgerJournalStore>(), resolver, cases, NullLogger<SecurityMasterChangeDispatcher>.Instance);
+
+        async Task<SecurityMasterExceptionCase> RecoverAsync()
+        {
+            // Simulate a process loss first after the decision, then after case insertion.
+            await using var expire = connection.CreateCommand();
+            expire.CommandText = $"""
+                update {_fixture.Options.Schema}.security_master_change_outbox
+                set claimed_at = now() - interval '6 minutes', processed_at = null
+                where change_id = @id;
+                """;
+            expire.Parameters.AddWithValue("id", change.ChangeId);
+            await expire.ExecuteNonQueryAsync();
+            await dispatcher.DispatchAsync();
+            var item = (await outbox.ListAsync(securityId)).Single();
+            item.ProcessedAt.Should().NotBeNull();
+            return (await cases.FindEventsAsync(securityId, SecurityMasterChangeDispatcher.Category, [change.ChangeId])).Single();
+        }
+
+        var first = await RecoverAsync();
+        (await RecoverAsync()).Should().BeEquivalentTo(first);
+        (await cases.ReviewRestatementAsync(first.CaseId, "reviewer", "Impact reviewed in case 42")).Should().BeTrue();
+        (await cases.ReviewRestatementAsync(first.CaseId, "other", "overwrite")).Should().BeFalse();
+        var retained = await RecoverAsync();
+        retained.CaseId.Should().Be(first.CaseId);
+        retained.Status.Should().Be(SecurityMasterExceptionCaseStatus.Closed);
+        retained.ClosedReason.Should().Contain("reviewer").And.Contain("case 42");
+        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, default);
+        (await outbox.MarkProcessedAsync(consumer, [change.ChangeId])).Should().Be(0);
     }
 
     [SecurityMasterDatabaseFact]

@@ -1,5 +1,9 @@
 import { BookCheck, Landmark, Network, Search, ShieldCheck, WalletCards } from "lucide-react";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
+import { SecurityBrowseControls } from "@/components/meridian/security-browse-controls";
+import { SecurityContractNoticesPanel } from "@/components/meridian/security-contract-notices-panel";
+import { SecurityRevisionUsagePanel } from "@/components/meridian/security-revision-usage-panel";
+import { SecurityStartSimilar } from "@/components/meridian/security-start-similar";
 import { SecurityRecordHeader, type SecurityRecordTrust } from "@/components/meridian/security-record-header";
 import { SecurityMasterAttentionView } from "@/components/meridian/security-master-attention-view";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -52,6 +56,9 @@ import { CapitalLiquidityPanel } from "@/screens/accounting-screen.capital-liqui
 import { AccountingPostedLedgerSection } from "@/screens/accounting-screen.posted-ledger-panel";
 import { CorporateActionsPanel } from "@/screens/accounting-screen.corporate-actions-panel";
 import { AccountingCloseReportPackagePanel, AccountingWorkflowLaunchPanel, CloseCommandCenterPanel } from "@/screens/accounting-screen.close-cockpit-panels";
+import { SecurityStatusProposal } from "./security-identity-repair";
+import { SecurityFactorPanel, supportsPoolFactors } from "@/components/meridian/security-factor-panel";
+import { SecurityImportPanel } from "@/screens/security-import-panel";
 import { SecuritySchedulesPanel } from "@/screens/accounting-screen.security-master-panels";
 import { CalibrationSummaryPanel } from "@/screens/accounting-screen.calibration-panel";
 import { InstrumentPassportPanel, ReferenceDataWorkbenchPanel, SecurityChangeHistoryPanel, SecurityOpenLotReadModelPanel } from "@/screens/accounting-screen.security-master-detail-panels";
@@ -303,7 +310,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
     ? securityMaster.trustSnapshot?.trustPosture
     : null;
   const securityRecordTrust: SecurityRecordTrust = recordTrustPosture
-    ? { status: "ready", posture: recordTrustPosture }
+    ? { status: "ready", posture: recordTrustPosture, validation: securityMaster.trustSnapshot?.validationReport }
     : { status: securityMaster.trustSnapshotLoading ? "loading" : "unavailable" };
   const securityMasterActiveTab = resolveSecurityMasterDrillInTab(search);
   const bondAction = new URLSearchParams(search).get("bondAction");
@@ -766,7 +773,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
           />
           <IncomeReceiptQueuePanel operatorIdentity={operatorIdentity} />
           <section aria-label="Break aging" className="space-y-2"><h3 className="text-sm font-semibold">Break aging</h3><ReconciliationAgingChart breaks={reconciliation.sourceRows} /></section>
-          <TechnicalDetails label="Account oversight"><AccountOversightPanel /></TechnicalDetails>
+          <TechnicalDetails label="Account oversight" open={new URLSearchParams(search).has("oversight") || undefined}><AccountOversightPanel /></TechnicalDetails>
           <TechnicalDetails id="accounting-history" label="Calibration and history"><CalibrationSummaryPanel view={reconciliation.calibrationView} /></TechnicalDetails>
         </ThreeWayReconciliationWorkbench>
       ) : null}
@@ -1451,6 +1458,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
       {/* --- Security Master panel (shown when security-master workstream is active) --- */}
       {sectionVisibility.showSecurityMaster && (
         <section className="space-y-4" aria-label="Security Master">
+          <SecurityImportPanel />
           <section className="panel-surface-strong space-y-3 p-4" aria-labelledby="security-master-search-heading">
             <h2 id="security-master-search-heading" className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <Search className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -1468,6 +1476,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
               aria-label="Search securities"
               className="w-full text-sm"
             />
+            <SecurityBrowseControls assetClass={securityMaster.assetClassFilter} busy={securityMaster.searching} onBrowse={securityMaster.browse} />
             <p id="security-master-search-help" className="sr-only">Search by ticker, ISIN, CUSIP, FIGI, or display name.</p>
             <span className="sr-only" aria-live="polite">{securityMaster.statusAnnouncement}</span>
             {securityMaster.searchStatusText && (
@@ -1509,6 +1518,11 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 caption={securityMaster.searchStatusText}
               />
             )}
+            {securityMaster.hasMoreResults ? (
+              <Button type="button" size="sm" variant="outline" className="w-fit" disabled={securityMaster.loadingMore} onClick={() => void securityMaster.loadMoreResults()}>
+                {securityMaster.loadingMore ? "Loading…" : "Load more securities"}
+              </Button>
+            ) : null}
           </section>
           <Tabs
             aria-label="Security Master views"
@@ -1523,7 +1537,9 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 <SecurityMasterAttentionView
                   reviewEnabled={securityMasterReviewEnabled}
                   conflicts={{ value: securityMaster.pageView.conflictMetric.value, detail: securityMaster.pageView.conflictMetric.detail }}
-                  conflictsPanel={<SecurityMasterConflictsPanel key={securityMaster.reviewKey} securityMaster={securityMaster} />}
+                  onPublished={securityMaster.refreshConflicts}
+                  renderConflicts={onDraftStaged => <SecurityMasterConflictsPanel key={securityMaster.reviewKey}
+                    securityMaster={securityMaster} onDraftStaged={onDraftStaged} />}
                   onOpenSecurity={openSecurityRecord}
                 />
               ) : null}
@@ -1616,6 +1632,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 )}
               >
                 {registryRecord ? <RecordIdentitySpine record={registryRecord} context={registryRecordContext} showFacts={false} /> : null}
+                {registryRecord ? <SecurityStartSimilar key={registryRecord.id} securityId={registryRecord.id} name={registryRecord.name} /> : null}
               </SecurityRecordHeader>
               <Tabs
                 aria-label="Security Master selected record drill-ins"
@@ -1743,6 +1760,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                       onSelect={securityMaster.selectCorporateAction}
                     />
                     <SecurityChangeHistoryPanel view={securityMaster.changeHistoryView} />
+                    <SecurityRevisionUsagePanel securityId={securityMaster.selectedSecurityId} versions={securityMaster.changeHistoryVersions} />
                   </div>
                 </TabPanel>
                 <TabPanel>
@@ -1773,6 +1791,12 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                       identity={securityMaster.identity}
                       tradingParameters={securityMaster.tradingParameters}
                     />
+                    {registryDetail && <SecurityStatusProposal
+                      key={securityMaster.reviewKey + registryDetail.version}
+                      identity={registryDetail} fundProfileId={securityMaster.repairFundProfileId} />}
+                    {selectedSecurityEntry && selectedSecurityEntry.securityId === securityMaster.selectedSecurityId &&
+                      supportsPoolFactors(selectedSecurityEntry.classification.assetClass) &&
+                      <SecurityFactorPanel key={selectedSecurityEntry.securityId} securityId={selectedSecurityEntry.securityId} />}
                     {selectedSecurityEntry && ["bond", "fixedincome"].includes(
                       selectedSecurityEntry.classification.assetClass.toLowerCase().replace(/[\s_-]/g, "")
                     ) ? (
@@ -1880,6 +1904,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
               {openedSecurityMasterViews.has("tools") ? (
                 <div className="space-y-6">
                   <SecurityRateRepairQueueRegion key={JSON.stringify([session?.displayName, session?.role, session?.environment])} />
+                  <SecurityContractNoticesPanel />
                   <SecurityFactorDriftPanel />
                   <BondOpportunityResearch key={journalSessionIdentity ?? "operator-unresolved"}
                     savedFiltersScope={journalSessionIdentity ?? undefined} />

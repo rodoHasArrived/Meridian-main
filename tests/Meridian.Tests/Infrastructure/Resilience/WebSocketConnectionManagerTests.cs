@@ -10,9 +10,16 @@ using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Resilience;
 
+// The supervisor deliberately yields before a reconnect transaction can start.
+// Isolate these bounded, real-time lifecycle checks from unrelated thread-pool
+// load so the setup handshake does not time out before shutdown is measured.
+[CollectionDefinition(nameof(WebSocketConnectionManagerTests), DisableParallelization = true)]
+public sealed class WebSocketLifecycleCollection;
+
 /// <summary>
 /// Unit tests for WebSocketConnectionManager lifecycle and resource management.
 /// </summary>
+[Collection(nameof(WebSocketConnectionManagerTests))]
 public class WebSocketConnectionManagerTests
 {
     [Fact]
@@ -64,6 +71,8 @@ public class WebSocketConnectionManagerTests
         await using var manager = new WebSocketConnectionManager("test-provider",
             new WebSocketConnectionConfig { MaxMessageSizeBytes = 1_000 });
         var received = System.Threading.Channels.Channel.CreateUnbounded<string>();
+        var firstDelivery = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checkRemainder = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         await manager.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), ct: timeout.Token);
         var lateness = new List<TimeSpan>();
@@ -72,14 +81,30 @@ public class WebSocketConnectionManagerTests
             var arrived = DateTimeOffset.UtcNow;
             await Task.Delay(50);
             lateness.Add(MarketEvent.Heartbeat(arrived, "TEST").StampReceiveTime().ReceivedAtUtc - arrived);
+            if (firstDelivery.TrySetResult(ReceiveTimeScope.CurrentMessageCompletion))
+            {
+                await checkRemainder.Task.WaitAsync(timeout.Token);
+                manager.RecordDataQualityRejection();
+            }
             await received.Writer.WriteAsync(message);
         });
 
+        var dispatched = await firstDelivery.Task.WaitAsync(timeout.Token);
+        dispatched.IsCompleted.Should().BeFalse("a later row in the message is still being processed");
+        checkRemainder.SetResult();
+        await dispatched.WaitAsync(timeout.Token);
+        manager.GetDiagnosticsSnapshot().DataQualityRejections.Should().Be(1);
         (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"s\":\"€\"}");
         (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"n\":1}");
-        await serving;
+        manager.GetDiagnosticsSnapshot().OversizedMessages.Should().Be(1, "one message of two frames was discarded");
+        using var peer = await serving;
         lateness.Should().HaveCount(2).And.AllSatisfy(late =>
             late.Should().BeLessThan(TimeSpan.FromMilliseconds(25), "an event is stamped with its message's arrival, not when it was parsed"));
+        var disconnect = manager.DisconnectAsync(timeout.Token);
+        var close = await peer.ReceiveAsync(new ArraySegment<byte>(new byte[128]), timeout.Token);
+        close.CloseStatus.Should().Be(WebSocketCloseStatus.NormalClosure);
+        await peer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", timeout.Token);
+        await disconnect;
     }
 
     [Fact]
@@ -428,7 +453,7 @@ public class WebSocketConnectionManagerTests
         {
             new System.Text.Json.JsonException("malformed provider response"),
             ProviderFailureKind.MalformedProviderResponse,
-            false
+            true
         };
     }
 

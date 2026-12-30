@@ -26,6 +26,10 @@ public static class TreasuryAccountScope
         => Resolve(accounts, await ReadEvidenceAsync(accounts, brokerageSync, ct).ConfigureAwait(false));
 
     /// <summary>Reads what is retained about each broker account, once for every total built from it.</summary>
+    /// <param name="accounts">Fund accounts visible to this operator.</param>
+    /// <param name="brokerageSync">Source of retained broker links and reports, when available.</param>
+    /// <param name="ct">Cancels the evidence read.</param>
+    /// <param name="selected">Exact balance snapshots displayed by the current treasury review.</param>
     /// <param name="past">
     /// The date the total is for and each account's balance on it, when that is not now. Links are then
     /// read as of that date, and a balance whose link is not retained stays counted and is noted. An
@@ -35,11 +39,13 @@ public static class TreasuryAccountScope
         IReadOnlyList<FundAccountSummary> accounts,
         BrokeragePortfolioSyncService? brokerageSync,
         CancellationToken ct = default,
-        TreasuryPastBalances? past = null)
+        TreasuryPastBalances? past = null,
+        IReadOnlyDictionary<Guid, AccountBalanceSnapshotDto?>? selected = null)
     {
         ArgumentNullException.ThrowIfNull(accounts);
         var states = new Dictionary<Guid, BrokerReportedAccountStateDto>();
         var balances = new Dictionary<Guid, BrokerReportedAccountStateDto>();
+        var verifiedOrigins = new HashSet<Guid>();
         var unsynced = new HashSet<Guid>();
         var unreadable = new HashSet<Guid>();
         var earlierLink = new HashSet<Guid>();
@@ -67,13 +73,21 @@ public static class TreasuryAccountScope
 
                 // After a relink the retained balance can still be the earlier link's, so the balance is
                 // classified by the link it was read through and not by the one in force.
-                var found = past is null
-                    ? await brokerageSync.GetBalanceOriginAsync(account.AccountId, ct).ConfigureAwait(false)
-                    : await brokerageSync.GetBalanceOriginAsync(account.AccountId, pastBalance, past.Date, ct).ConfigureAwait(false);
+                var found = past is not null
+                    ? await brokerageSync.GetBalanceOriginAsync(account.AccountId, pastBalance, past.Date, ct).ConfigureAwait(false)
+                    : selected is not null
+                        ? await brokerageSync.GetBalanceOriginAsync(account.AccountId, selected[account.AccountId], null, ct).ConfigureAwait(false)
+                        : await brokerageSync.GetBalanceOriginAsync(account.AccountId, ct).ConfigureAwait(false);
                 if (found is not { } origin)
                     continue;
                 if (origin.IsEarlierLink)
                     earlierLink.Add(account.AccountId);
+                else if (origin.Link is { LinkId: { } id } current && id != Guid.Empty &&
+                    state?.LinkId == id && current.FundAccountId == account.AccountId &&
+                    state.FundAccountId == account.AccountId && state.ProviderId == current.ProviderId &&
+                    state.ExternalAccountId == current.ExternalAccountId && state.Environment == current.Environment &&
+                    state.ConnectionId == current.ConnectionId)
+                    verifiedOrigins.Add(account.AccountId);
                 if (origin.Link is not { } link)
                 {
                     balances.Remove(account.AccountId);
@@ -90,7 +104,8 @@ public static class TreasuryAccountScope
         {
             Unreadable = unreadable,
             EarlierLink = earlierLink,
-            NotRetained = notRetained
+            NotRetained = notRetained,
+            VerifiedOrigins = verifiedOrigins
         };
     }
 
@@ -270,6 +285,9 @@ internal sealed record TreasuryAccountEvidence(
     /// could drop real money.
     /// </summary>
     public IReadOnlySet<Guid> NotRetained { get; init; } = new HashSet<Guid>();
+
+    /// <summary>The selected balance belongs to the exact current broker link used for institution review.</summary>
+    public IReadOnlySet<Guid> VerifiedOrigins { get; init; } = new HashSet<Guid>();
 }
 
 /// <param name="Date">The past date a total is for.</param>

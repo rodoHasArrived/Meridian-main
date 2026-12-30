@@ -335,7 +335,7 @@ public sealed class ConfigTemplateGenerator
                 KeyId = "${ALPACA_KEY_ID}",
                 SecretKey = "${ALPACA_SECRET_KEY}",
                 // Feed is not a credential and has no placeholder exemption: AlpacaOptionsValidator
-                // requires exactly "iex" or "sip", so "${ALPACA_FEED:-iex}" failed validation the
+                // requires a supported stock feed, so "${ALPACA_FEED:-iex}" failed validation the
                 // moment an operator switched DataSource to Alpaca and the validator began running.
                 Feed = "iex"
             },
@@ -385,7 +385,7 @@ public sealed class ConfigTemplateGenerator
                 ["MDC_SYMBOLS"] = "Comma-separated list of symbols",
                 ["ALPACA_KEY_ID"] = "Alpaca API Key ID (takes precedence over MDC_ALPACA_KEY_ID)",
                 ["ALPACA_SECRET_KEY"] = "Alpaca Secret Key (takes precedence over MDC_ALPACA_SECRET_KEY)",
-                ["MDC_ALPACA_FEED"] = "Alpaca data feed (iex or sip); no bare ALPACA_FEED alias exists"
+                ["MDC_ALPACA_FEED"] = "Alpaca stock feed (iex, sip, delayed_sip, boats or overnight). No bare ALPACA_FEED alias exists."
             }
         };
     }

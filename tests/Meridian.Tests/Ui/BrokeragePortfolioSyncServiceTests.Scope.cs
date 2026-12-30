@@ -376,6 +376,39 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ScheduledRead_AccessRevokedByProviderReturn_StopsBeforeAnotherReadOrRetention(bool duringPortfolio)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var id = Guid.NewGuid();
+            var allowed = true;
+            var adapter = new ScopedBroker
+            {
+                OnRead = () => allowed = !duringPortfolio,
+                DuringActivity = () => allowed = false
+            };
+            var (service, services) = CreateService(root, adapter, adapter, true, timeProvider: new FixedTimeProvider(ScopeTime));
+            await using var provider = services;
+            await AddScopedAccountAsync(services.GetRequiredService<IFundAccountService>(), id);
+            await service.LinkAccountAsync(id, new("alpaca", ScopeAccount));
+            IBrokerageRefreshSource scheduled = service;
+            var link = await scheduled.CurrentAsync(id, default);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => scheduled.RefreshAsync(link!,
+                "tenant", "company", "operator", _ => Task.FromResult(allowed), default));
+            adapter.Reads.Should().Be(duringPortfolio ? 1 : 2);
+            Directory.GetFiles(root, "checkpoint.json", SearchOption.AllDirectories).Should().BeEmpty();
+            (await service.GetActivityAsync(id)).Should().BeNull();
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
     [Fact]
     public async Task EnvironmentChangedDuringActivity_DoesNotPoisonTheDurableInboxOnRetry()
     {

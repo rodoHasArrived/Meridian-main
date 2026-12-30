@@ -82,7 +82,16 @@ public sealed record SecurityCashFlowSourceDto(
     DateTimeOffset? LastUpdatedUtc,
     bool IsClientOverride,
     string? ClientConfirmedBy,
-    DateTimeOffset? ClientConfirmedAt);
+    DateTimeOffset? ClientConfirmedAt)
+{
+    /// <summary>
+    /// The signed-in person or workload that stored this assignment. <see cref="ClientConfirmedBy"/> is
+    /// the confirmer that request named. Null for an assignment stored before this was recorded; it is
+    /// then omitted, so a receipt retained before this field existed keeps its bytes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RecordedBy { get; init; }
+}
 
 /// <summary>
 /// Retained interest economics for one constant-principal portion of a coupon. Interest is
@@ -291,7 +300,7 @@ public sealed record StructuredCashFlowResetFixing(DateOnly ResetDate, decimal? 
 
 /// <summary>A single leg's projected schedule, always unsigned (direction is carried alongside).</summary>
 /// <param name="RateSource">
-/// How the leg's rates were projected: <c>fixed</c>, <c>flatForward:lastFixing</c>, or the forward
+/// The rate source is <c>fixed</c>, <c>observedFixing</c>, <c>flatForward:lastFixing</c>, or the forward
 /// curve used (<see cref="SecurityForwardCurve.Describe"/>). Null on projections from older nodes.
 /// </param>
 public sealed record StructuredCashFlowLegSchedule(
@@ -429,7 +438,9 @@ public sealed record StructuredCashFlowTermsPeriod(
     DateTimeOffset? ValidTo);
 
 /// <summary>
-/// Request to assign or update the cash flow source for a security.
+/// Request to assign or update the cash flow source for a security. The host replaces
+/// <see cref="Actor"/> with the authenticated identity; <see cref="ClientConfirmedBy"/> stays the
+/// confirmer the caller claims.
 /// </summary>
 public sealed record UpsertCashFlowSourceRequest(
     Guid SecurityId,

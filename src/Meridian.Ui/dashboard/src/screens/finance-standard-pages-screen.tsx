@@ -18,7 +18,7 @@ import {
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { formatCurrency, formatUtcDate, formatUtcMonthYear, VALUE_STATE_LABELS } from "@/lib/format";
 import { pluralizeCount } from "@/lib/format";
-import { ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow } from "./ledger-explorer-amounts";
+import { filterLedgerGroups, ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow } from "./ledger-explorer-amounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -561,7 +561,8 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
   // Search and sort live in the link (C4), so Copy link, saved views and saved layouts carry them.
   const [tabSearchParams, setTabSearchParams] = useSearchParams();
   const searchText = tabSearchParams.get(LEDGER_SEARCH_PARAM) ?? "";
-  const ledgerSort = parseLedgerSort(tabSearchParams.get(LEDGER_SORT_PARAM));
+  const rawSort = tabSearchParams.get(LEDGER_SORT_PARAM);
+  const ledgerSort = useMemo(() => parseLedgerSort(rawSort), [rawSort]);
   const writeLedgerParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(tabSearchParams);
     if (value) next.set(key, value);
@@ -602,33 +603,10 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
     basis, currency: baseCurrency, bookId: selectedBookId, fundId: selectedFundId, periodId: postedLedger.selectedPeriodId
   })), [postedLedger.journalLines, postedLedger.selectedPeriodId, selectedBookId, selectedFundId, baseCurrency, basis]);
 
-  const filteredRows = useMemo(() => {
-    const needle = searchText.trim().toLowerCase();
-    if (!needle) {
-      return journalLines;
-    }
-    // A G29 posting may omit the trailing zeros a reader sees in the grid.
-    const amountTerms = (value: string | null) => {
-      const display = ledgerMoney(value, baseCurrency);
-      return [value, display, display.replaceAll(",", "")];
-    };
-    return journalLines.filter((line) => [
-      line.journalEntryId,
-      line.description,
-      line.accountScopeDisplayName,
-      line.entityScopeDisplayName,
-      // The retained dimensions, not only the derived display names: an entry scoped to an entity
-      // or fund was otherwise impossible to find by the id it is actually tagged with.
-      line.dimensions?.entityId,
-      line.dimensions?.fundId,
-      line.dimensions?.instrumentId,
-      ...line.rows.flatMap(row => [
-        row.posting?.accountName, row.posting?.symbol, row.posting?.dimensions?.entityId, row.posting?.dimensions?.fundId,
-        row.posting?.dimensions?.instrumentId, row.posting?.description,
-        ...amountTerms(row.debit), ...amountTerms(row.credit)
-      ])
-    ].some((value) => String(value ?? "").toLowerCase().includes(needle)));
-  }, [journalLines, searchText, baseCurrency]);
+  const filteredRows = useMemo(
+    () => filterLedgerGroups(journalLines, searchText, baseCurrency),
+    [journalLines, searchText, baseCurrency]
+  );
   const sortedRows = useMemo(() => {
     if (ledgerSort?.columnId === "debit" || ledgerSort?.columnId === "credit") {
       return sortLedgerAmounts(filteredRows, ledgerSort.columnId, ledgerSort.direction);
@@ -637,10 +615,13 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
     return ledgerSort && sortValue ? sortRowsByValue<typeof filteredRows[number]>(filteredRows, sortValue, ledgerSort.direction) : filteredRows;
   }, [filteredRows, ledgerSort]);
 
-  const ledgerRows = sortedRows.flatMap(group => group.rows);
-  const postingCount = ledgerRows.reduce((count, row) => count + (row.posting ? 1 : 0), 0);
+  const ledgerRows = useMemo(() => sortedRows.flatMap(group => group.rows), [sortedRows]);
+  const postingCount = useMemo(() => ledgerRows.reduce((count, row) => count + (row.posting ? 1 : 0), 0), [ledgerRows]);
   const ledgerTotals = useMemo(() => ledgerFooter(filteredRows, baseCurrency), [filteredRows, baseCurrency]);
-  const exportNumberFormat = ledgerNumberFormat(ledgerRows, baseCurrency);
+  function getXlsxNumberFormats() {
+    const format = ledgerNumberFormat(ledgerRows, baseCurrency);
+    return { debit: format, credit: format };
+  }
 
   function postingAmountCell(row: LedgerRow, side: "debit" | "credit") {
     const { posting } = row;
@@ -778,6 +759,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
                   }}
                   ariaLabel="Ledger Explorer results" rows={ledgerRows} getRowId={(row) => row.id}
                   getRowClassName={(row) => row.posting ? "ledger-row--posting" : "ledger-row--journal"}
+                  getXlsxNumberFormats={getXlsxNumberFormats}
                   footerLabel="Ledger totals"
                   footerExport={ledgerTotals ? { date: "Totals", ...ledgerTotals } : undefined}
                   footerCells={ledgerTotals ? {
@@ -792,7 +774,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
                       id: side, label: side === "debit" ? "Debit" : "Credit", align: "right" as const,
                       sortable: true, className: "tabular-nums", render: (row: LedgerRow) => postingAmountCell(row, side),
                       exportType: "decimal" as const, exportValue: (row: LedgerRow) => row[side],
-                      exportDisplay: (row: LedgerRow) => ledgerMoney(row[side], baseCurrency), exportNumberFormat
+                      exportDisplay: (row: LedgerRow) => ledgerMoney(row[side], baseCurrency)
                     })),
                     { id: "entity", label: "Entity",
                       // When no row's entity has a display name, say so once instead of on every row.
@@ -1004,8 +986,8 @@ export function ReconciliationMatchWorkbenchScreen({ data }: FinanceStandardScre
             </Select>
           </FormRow>
           {selectedBreak?.sourceImportId ? (
-            <StatementManualMatch key={selectedBreak.breakId} runId={selectedBreak.sourceImportId}
-              accountId={selectedBreak.fundAccountId} onSaved={() => setMatched({ navigationKey, revision: revision + 1 })} />
+            <StatementManualMatch key={selectedBreak.sourceImportId} focusBreakId={selectedBreak.breakId} runId={selectedBreak.sourceImportId}
+              accountId={selectedBreak.fundAccountId} operatorId={operatorId} cases={breaks} onSaved={() => setMatched({ navigationKey, revision: revision + 1 })} />
           ) : selectedBreak ? (
             <p className="text-sm text-muted-foreground">Select a statement case to match settlement records or re-run matching.</p>
           ) : null}
@@ -1232,8 +1214,8 @@ export function ApprovalInboxScreen({ data }: FinanceStandardScreenProps) {
     <div className="space-y-4">
       <Card className="panel-surface">
         <CardHeader>
-          <CardTitle>Approval Inbox</CardTitle>
-          <CardDescription>Approvals show what is being approved, why it is ready, what changed, supporting evidence, downstream effects, and risk.</CardDescription>
+          <CardTitle>Close plan approvals</CardTitle>
+          <CardDescription>Approvals attached to close plans only. Open approvals for every other kind of decision.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-3">
           <FinanceFact label="Pending approvals" value={pendingApprovalCount} />

@@ -161,7 +161,7 @@ public sealed class LoanAccountingProjector
             || !string.Equals(policy.Version, configuredBook.AccountingPolicyVersion, StringComparison.Ordinal)))
             throw new LedgerValidationException("Configured loan policy must match the retained book basis and exact policy version.");
 
-        var securityLineage = await ResolveSecurityMasterPostingLineageAsync(securityReference, eventType, ct).ConfigureAwait(false);
+        var securityLineage = await ResolveSecurityMasterPostingLineageAsync(securityReference, contract.CurrentTerms.BaseCurrency, eventType, ct).ConfigureAwait(false);
         instrumentSymbol = securityLineage.Symbol;
         lines = ApplyLedgerScope(lines, contract, loanId, instrumentSymbol, securityLineage.SecurityId, period.LedgerBookId);
         if (configuredBook is not null)
@@ -382,6 +382,7 @@ public sealed class LoanAccountingProjector
 
     private async Task<(Guid SecurityId, string Symbol, string Provenance, string Lineage)> ResolveSecurityMasterPostingLineageAsync(
         DirectLendingSecurityMasterReferenceDto? reference,
+        CurrencyCode loanCurrency,
         string eventType,
         CancellationToken ct)
     {
@@ -441,6 +442,14 @@ public sealed class LoanAccountingProjector
                 new DirectLendingCommandError(
                     DirectLendingErrorCode.Validation,
                     $"Direct-lending ledger event '{eventType}' Security Master symbol '{requestedSymbol}' does not match the authoritative Security Master record for '{reference.SecurityId}'."));
+        }
+
+        if (LoanSecurityDriftReader.ConflictingCurrency(loanCurrency, security.Currency) is { } securityCurrency)
+        {
+            throw new DirectLendingCommandException(
+                new DirectLendingCommandError(
+                    DirectLendingErrorCode.SecurityCurrencyMismatch,
+                    $"Direct-lending ledger event '{eventType}' was not posted: the loan is in {loanCurrency} but its linked security '{security.DisplayName}' ({reference.SecurityId}) is in {securityCurrency}. Correct the loan's security link or the record that is wrong."));
         }
 
         var securityId = security.SecurityId.ToString("N");

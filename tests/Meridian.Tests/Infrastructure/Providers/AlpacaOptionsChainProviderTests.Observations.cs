@@ -73,6 +73,7 @@ public sealed partial class AlpacaOptionsChainProviderTests
         quote.LastPrice.Should().Be(4.95m);
         quote.OpenInterest.Should().Be(237);
         quote.Delta.Should().Be(0.55m);
+        quote.Rho.Should().Be(0.01m);
         quote.ImpliedVolatility.Should().Be(0.25m);
         quote.Volume.Should().BeNull("last trade size is not daily option volume");
         var evidence = quote.Observation!;
@@ -128,9 +129,47 @@ public sealed partial class AlpacaOptionsChainProviderTests
         quote.Gamma.Should().BeNull();
         quote.Theta.Should().BeNull();
         quote.Vega.Should().BeNull();
+        quote.Rho.Should().BeNull();
         quote.ImpliedVolatility.Should().BeNull();
         quote.Observation!.OpenInterestSourceDate.Should().BeNull();
         quote.Observation.Trade.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetChainSnapshotAsync_OneSpaceIsANativeConditionAndMissingVenuesRemainUnknown()
+    {
+        using var timeout = Deadline();
+        var snapshot = Snapshot();
+        snapshot["latestQuote"]!["c"] = " ";
+        snapshot["latestQuote"]!.AsObject().Remove("bx");
+        snapshot["latestTrade"]!.AsObject().Remove("c");
+        using var handler = Market(snapshot: snapshot);
+        using var http = new HttpClient(handler);
+        var chain = await Create(http).GetChainSnapshotAsync("ACME", Expiry, ct: timeout.Token);
+
+        var observed = chain!.Calls.Single().Observation!;
+        observed.Quote.ConditionCode.Should().Be(" ");
+        observed.Quote.BidExchangeCode.Should().BeNull();
+        observed.Quote.AskExchangeCode.Should().Be("B");
+        observed.Trade!.ConditionCode.Should().BeNull();
+        observed.Trade.ExchangeCode.Should().Be("A");
+        observed.Trade.TradeSizeContracts.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("latestQuote", "c", "  ")]
+    [InlineData("latestQuote", "bx", " ")]
+    [InlineData("latestTrade", "x", "X|Y")]
+    [InlineData("latestTrade", "c", "\t")]
+    public async Task GetChainSnapshotAsync_MalformedOptionCodeCannotEstablishVenueOrCondition(string part, string key, string value)
+    {
+        using var timeout = Deadline();
+        var snapshot = Snapshot();
+        snapshot[part]![key] = value;
+        using var handler = Market(snapshot: snapshot);
+        using var http = new HttpClient(handler);
+        Func<Task> read = () => Create(http).GetChainSnapshotAsync("ACME", Expiry, ct: timeout.Token);
+        await read.Should().ThrowAsync<OptionsDataUnavailableException>();
     }
 
     [Fact]
@@ -357,7 +396,17 @@ public sealed partial class AlpacaOptionsChainProviderTests
         var json = JsonSerializer.Serialize(chain, MarketDataJsonContext.Default.OptionChainSnapshot);
         var restored = JsonSerializer.Deserialize(json, MarketDataJsonContext.Default.OptionChainSnapshot)!;
 
+        restored.Calls.Single().Rho.Should().Be(0.01m);
         var evidence = restored.Calls.Single().Observation!;
+        evidence.Quote.BidExchangeCode.Should().Be("C");
+        evidence.Quote.AskExchangeCode.Should().Be("B");
+        evidence.Quote.ConditionCode.Should().Be("A");
+        evidence.Trade!.ExchangeCode.Should().Be("A");
+        evidence.Trade.ConditionCode.Should().Be("I");
+        evidence.Trade.TradeSizeContracts.Should().Be(2);
+        evidence.Underlying.ExchangeCode.Should().Be("V");
+        evidence.Underlying.TradeSizeContracts.Should().BeNull();
+        restored.Calls.Single().Volume.Should().BeNull();
         evidence.Quote.SourceTimestampText.Should().Be(QuoteTime);
         evidence.Quote.TimestampNanoseconds.Should().Be(QuoteNanoseconds);
         evidence.Trade!.TimestampNanoseconds.Should().Be(TradeNanoseconds);

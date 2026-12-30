@@ -360,9 +360,11 @@ public sealed class PolygonCorporateActionFetcher : IPolygonCorporateActionFetch
             return false;
         }
 
-        var currency = item.TryGetProperty("currency", out var currencyElement)
-            ? currencyElement.GetString()
-            : null;
+        // A minor unit without an accepted code makes the row invalid; it never reads as the major unit.
+        if (!ProviderCurrencyCodes.TryNormalize(
+                item.TryGetProperty("currency", out var currencyElement) ? currencyElement.GetString() : null,
+                out var currency, out _))
+            return false;
 
         var payDate = item.TryGetProperty("pay_date", out var payDateElement) &&
                       payDateElement.GetString() != null &&

@@ -1,4 +1,5 @@
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ui.Shared.Services;
@@ -90,6 +91,18 @@ public sealed partial class ProviderLedgerReconciliationService
                 null,
                 $"Provider position market values are not summed across currencies: {positionCurrencyConflict}");
         }
+        else if (positions.Any(static position => position.MarketValue is null))
+        {
+            AddBreak(
+                runId, lifecycle, checks, breaks,
+                "securities-market-value", "Securities market value",
+                ProviderLedgerReconciliationCheckStatusDto.Blocked,
+                "PROVIDER_POSITION_VALUE_MISSING",
+                ReconciliationBreakCategory.MissingPortfolioCoverage,
+                ReconciliationBreakSeverity.High, "internal-ledger", "provider-sync",
+                internalSnapshot.SecuritiesMarketValue, null,
+                "At least one broker position has no market value. A partial sum cannot be reconciled.");
+        }
         else if (internalSnapshot.SecuritiesMarketValue is null)
         {
             AddBreak(
@@ -106,7 +119,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 "internal-ledger",
                 "provider-sync",
                 null,
-                positions.Sum(static position => position.MarketValue),
+                positions.Sum(static position => position.MarketValue!.Value),
                 "Internal account snapshot does not include securities market value.");
         }
         else
@@ -121,7 +134,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 ReconciliationBreakCategory.AmountMismatch,
                 "SECURITIES_MARKET_VALUE_MISMATCH",
                 internalSnapshot.SecuritiesMarketValue.Value,
-                positions.Sum(static position => position.MarketValue),
+                positions.Sum(static position => position.MarketValue!.Value),
                 tolerance,
                 ReconciliationBreakSeverity.High,
                 "internal-ledger",
@@ -208,8 +221,8 @@ public sealed partial class ProviderLedgerReconciliationService
         if (string.IsNullOrWhiteSpace(internalCurrency) || string.IsNullOrWhiteSpace(providerCurrency))
             return null;
 
-        var ledger = internalCurrency.Trim().ToUpperInvariant();
-        var provider = providerCurrency.Trim().ToUpperInvariant();
+        var ledger = ProviderCurrencyCodes.Canonicalize(internalCurrency);
+        var provider = ProviderCurrencyCodes.Canonicalize(providerCurrency);
         return string.Equals(ledger, provider, StringComparison.Ordinal)
             ? null
             : $"the internal ledger snapshot is in {ledger} and the provider reports {provider}; supply an FX-translated snapshot in one currency.";
@@ -226,11 +239,10 @@ public sealed partial class ProviderLedgerReconciliationService
         if (string.IsNullOrWhiteSpace(internalCurrency))
             return null;
 
-        var ledger = internalCurrency.Trim().ToUpperInvariant();
+        var ledger = ProviderCurrencyCodes.Canonicalize(internalCurrency);
         var foreign = positions
-            .Where(position => !string.IsNullOrWhiteSpace(position.Currency)
-                && !string.Equals(position.Currency.Trim(), ledger, StringComparison.OrdinalIgnoreCase))
-            .Select(static position => position.Currency!.Trim().ToUpperInvariant())
+            .Select(static position => ProviderCurrencyCodes.Canonicalize(position.Currency))
+            .Where(currency => currency is not null && !string.Equals(currency, ledger, StringComparison.Ordinal))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -267,7 +279,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 .Where(position => string.Equals(NormalizePositionKey(position.Symbol), positionKey, StringComparison.OrdinalIgnoreCase))
                 .Select(static position => position.Currency))
             .Where(static currency => !string.IsNullOrWhiteSpace(currency))
-            .Select(static currency => currency!.Trim().ToUpperInvariant())
+            .Select(static currency => ProviderCurrencyCodes.Canonicalize(currency))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();

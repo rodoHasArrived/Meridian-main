@@ -114,6 +114,11 @@ public sealed class ProviderIntegrationIdentityResolutionPreviewService
             ct.ThrowIfCancellationRequested();
             var records = await scopedStore.ListStagingRecordsAsync(syncRun.SyncRunId, ct).ConfigureAwait(false);
             var completionIssue = await ProviderIntegrationRunCompleteness.GetSourceIssueAsync(scopedStore, syncRun, records, ct).ConfigureAwait(false);
+            if (syncRun.Capability == ProviderCapabilityKindDto.Transactions && completionIssue is null &&
+                !await ProviderStatementDelivery.HasSourceFieldsAsync(scopedStore, syncRun, ct).ConfigureAwait(false))
+                completionIssue = new("handoff.cash.mapping", ProviderIntegrationIssueSeverityDto.Critical,
+                    "Bank statement review requires an authenticated read on the current approved connection and explicit source fields without fallback values.", "mapping",
+                    "Use the booked bank statement template and run the complete source again.");
             var decisions = await LoadIdentityDecisionSnapshotAsync(scopedStore, connectionId, syncRun.SyncRunId, ct).ConfigureAwait(false);
             foreach (var record in records.Where(record => StringComparer.Ordinal.Equals(record.ConnectionId, connectionId)))
             {
@@ -181,7 +186,12 @@ public sealed class ProviderIntegrationIdentityResolutionPreviewService
         string? securityDisplayName = null;
         string? securityRoute = null;
 
-        if (securityCandidates.Count == 0)
+        var destination = ProviderStatementDelivery.Describe(record);
+        if (record.Capability == ProviderCapabilityKindDto.Transactions && securityCandidates.Count == 0)
+        {
+            securityStatus = ProviderIntegrationIdentityResolutionStatusDto.NotApplicable;
+        }
+        else if (securityCandidates.Count == 0)
         {
             securityStatus = ProviderIntegrationIdentityResolutionStatusDto.MissingIdentifier;
             issues.Add(new ValidationIssueDto(
@@ -280,6 +290,7 @@ public sealed class ProviderIntegrationIdentityResolutionPreviewService
             securityCandidates,
             issues)
         {
+            Destination = destination,
             EvidenceHash = evidenceHash,
             HasIdentifierConflict = hasConflict,
             OperatorResolution = resolution
@@ -427,7 +438,7 @@ public sealed class ProviderIntegrationIdentityResolutionPreviewService
     private static string CreateSecurityRoute(Guid securityId)
         => UiApiRoutes.SecurityMasterById.Replace("{securityId:guid}", securityId.ToString("D"), StringComparison.Ordinal);
 
-    private static string? TryReadString(JsonElement element, string path)
+    internal static string? TryReadString(JsonElement element, string path)
     {
         var current = element;
         foreach (var segment in path.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

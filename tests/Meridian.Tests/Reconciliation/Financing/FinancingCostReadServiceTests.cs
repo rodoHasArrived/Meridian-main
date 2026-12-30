@@ -235,6 +235,38 @@ public sealed class FinancingCostReadServiceTests : IDisposable
         center.UnattributedEventCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("GBp", "GBP")]
+    [InlineData("USd", "USD")]
+    [InlineData("ZAr", "ZAR")]
+    public async Task AmbiguousUnitsCannotHideAMajorCurrencyChargeOrSupplyPrincipal(string minor, string major)
+    {
+        var date = new DateOnly(2026, 7, 3);
+        await WriteAsync("earlier", Artifact("ib-flex", "U1", July31.AddDays(-1), 30m,
+            [Charged("same", BrokerageActivitySubtype.MarginInterest, date, major, -2m, "U1")]));
+        var recent = Artifact("ib-flex", "U1", July31, 3000m,
+            [Charged("same", BrokerageActivitySubtype.MarginInterest, date, minor, -200m, "U1")]);
+        await WriteAsync("later", recent with
+        {
+            AccountSnapshots = [Snapshot("ib-flex", "U1", July31, 3000m) with { Currency = minor }],
+            BorrowPositions = [new("ABC", -1m, BrokerageBorrowStatus.EasyToBorrow, minor,
+                DailyCost: 10m, Collateral: 800m, AccountId: "U1")]
+        });
+
+        var center = await CreateService().GetAsync();
+        var account = center.Accounts.Single();
+        account.PrincipalCurrency.Should().BeNull();
+        account.ReportedMarginLoan.Should().BeNull();
+        account.BorrowPositions.Single().Currency.Should().BeNull();
+        account.BorrowPositions.Single().DailyCost.Should().BeNull();
+        account.BorrowPositions.Single().Collateral.Should().BeNull();
+        account.BorrowFeeChecks.Should().BeEmpty();
+        center.CurrencyTotals.Single().Currency.Should().Be(major);
+        center.CurrencyTotals.Single().ChargedNet.Should().Be(-2m);
+        center.DuplicateEventsSuppressed.Should().Be(0);
+        account.Notes.Should().Contain(note => note.Contains("ambiguous", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task MultiCurrencyAccount_KeepsEachCurrencyApart()
     {

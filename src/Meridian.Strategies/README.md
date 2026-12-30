@@ -6,7 +6,7 @@ module_id: SRC-STRATEGIES
 path: src/Meridian.Strategies
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-29
 ---
 
 # src/Meridian.Strategies
@@ -111,7 +111,11 @@ book's buying power is its cash; it has no margin model. A run that has been act
 open run recovered after a host restart, or a paused run restored) keeps the shared-portfolio view:
 its journal (below) may lack fills made while the host was down, so it does not rebuild the book,
 and a new book would show the run holding nothing it bought and it could buy again. Its metrics book
-starts at that activation. Order routing, pre-trade risk and the OMS still use the shared portfolio.
+is separate from what the strategy sees: `LiveRunContinuation` rebuilds it from the journal, with the
+prices last observed, when the retained observations rule out a missed fill. The result then covers
+the run from its first activation. Otherwise the metrics book starts at that activation, and the
+observation's `RunBookGap` says why. The conditions are in the
+[strategy lifecycle assessment](../../docs/engineering/strategy-lifecycle-assessment.md#valuing-a-restarted-run). Order routing, pre-trade risk and the OMS still use the shared portfolio.
 
 Whether a run has been active before comes from `IStrategyRepository.GetActivationHistoryAsync`, not
 from its latest lifecycle event: a deferred or interrupted restart replaces that event.
@@ -658,6 +662,18 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 <!-- source-todos:end -->
 
 ## Validation
+
+Reconciliation security preparation uses per-call lookups over the request-owned retained
+population. Raw symbols and account identifiers retain ordinal-ignore-case equality without
+trimming; null accounts remain distinct from empty accounts. Missing or conflicting retained
+security IDs keep native identity authority and cannot fall back to ticker validation. Every
+existing validation call still executes in its original order. Single-row requests retain a
+direct scan, and sparse portfolio membership stops after finding all requested symbols.
+
+`ReconciliationSecurityPopulationTests` protects these identity rules and bounds population
+enumeration without CI timing thresholds. The production-stage benchmark and raw comparison
+runner are documented in the [December 29 measurement report](../../docs/engineering/runtime-reconciliation-performance-2026-12-29.md).
+Those measurements exclude source I/O, ledger arithmetic, persistence and UI interaction.
 
 ```bash
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "Category!=Integration" --logger "console;verbosity=normal"

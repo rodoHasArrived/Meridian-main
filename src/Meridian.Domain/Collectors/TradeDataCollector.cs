@@ -65,7 +65,7 @@ public sealed partial class TradeDataCollector
     [
         // This queue backs the published ten-second statistic only. Dequeuing it
         // when a shorter interval expired used to strand volume in the ten-second sum.
-        TimeSpan.FromSeconds(10)
+        OrderFlowStatistics.Window
     ];
 
     public TradeDataCollector(
@@ -203,11 +203,33 @@ public sealed partial class TradeDataCollector
         }
     }
 
+    // Caller holds the symbol lock until publication and AcceptSequence. A
+    // rejected publication must remain retryable under the same source number.
+    private bool CheckSequence(SymbolTradeState state, DateTimeOffset time, string symbol,
+        string source, long sequence, string? streamId, string? venue, bool contiguous)
+    {
+        var check = state.CheckSequence(sequence);
+        if (check.IsOutOfOrder)
+        {
+            var integrity = IntegrityEvent.OutOfOrder(time, symbol, check.Last, sequence, streamId, venue);
+            _publisher.TryPublish(MarketEvent.Integrity(time, symbol, integrity, source));
+            return false;
+        }
+        // Sparse ticker sequences such as Polygon q can jump without a gap.
+        if (check.IsGap && contiguous)
+        {
+            var integrity = IntegrityEvent.SequenceGap(time, symbol, check.Expected, sequence, streamId, venue);
+            _publisher.TryPublish(MarketEvent.Integrity(time, symbol, integrity, source));
+        }
+        return true;
+    }
+
     private bool AdmitTrade(MarketTradeUpdate update, string source, SymbolId symbolId, ActiveView view)
     {
         var symbol = update.Symbol;
         var seq = update.SequenceNumber;
-        var amendable = source == MarketDataSources.Alpaca && update.Origin?.TradeId is not null;
+        var amendable = source == MarketDataSources.Alpaca && update.Origin is { TradeId: not null } native &&
+            UsEquityTradeDate.IsAlpacaStockFeed(native.Feed);
         var state = amendable ? null : _stateBySymbol.GetOrAdd(BuildSequenceStreamKey(symbolId, update),
             _ => new SymbolTradeState(_rollingWindows));
 
@@ -221,39 +243,9 @@ public sealed partial class TradeDataCollector
         //  - For gaps, we still accept the trade (configurable), but flag IsStale in stats.
         //  - For out-of-order or duplicates, we reject the trade (do not advance stats).
 
-        if (seq > 0 && state is not null)
-        {
-            var sequenceCheck = state.CheckSequence(seq);
-            if (sequenceCheck.IsOutOfOrder)
-            {
-                var integrity = IntegrityEvent.OutOfOrder(
-                    update.Timestamp,
-                    symbol,
-                    last: sequenceCheck.Last,
-                    received: seq,
-                    streamId: update.StreamId,
-                    venue: update.Venue);
-
-                _publisher.TryPublish(MarketEvent.Integrity(update.Timestamp, symbol, integrity, source));
-                return false;
-            }
-
-            // Gap inference is only meaningful when the provider's sequence domain is dense.
-            // Feeds with sparse-but-increasing sequences (e.g. Polygon's per-ticker "q")
-            // still get out-of-order/duplicate protection above, but a jump is not data loss.
-            if (sequenceCheck.IsGap && update.SequenceIsContiguous)
-            {
-                var integrity = IntegrityEvent.SequenceGap(
-                    update.Timestamp,
-                    symbol,
-                    expectedNext: sequenceCheck.Expected,
-                    received: seq,
-                    streamId: update.StreamId,
-                    venue: update.Venue);
-
-                _publisher.TryPublish(MarketEvent.Integrity(update.Timestamp, symbol, integrity, source));
-            }
-        }
+        if (seq > 0 && state is not null && !CheckSequence(state, update.Timestamp, symbol, source,
+            seq, update.StreamId, update.Venue, update.SequenceIsContiguous))
+            return false;
 
         // -------- Aggressor inference (optional) --------
         // If upstream cannot classify aggressor, infer from the quote prevailing at the trade:
@@ -263,15 +255,29 @@ public sealed partial class TradeDataCollector
         // The quote must come from the same provider as the trade (another feed's book can sit
         // at different prices) and must be at or before the trade, no older than the freshness
         // threshold: a quote stamped after the trade may already reflect it, so it is not the
-        // prevailing quote. Anything else leaves the side Unknown rather than guessing.
+        // prevailing quote. Crypto quotes can also be specific to a single venue.
         var aggressor = update.Aggressor;
         if (aggressor == AggressorSide.Unknown
+            && !update.SkipQuoteInference
             && _quotes != null
             && _quotes.TryGetFromSource(symbol, source, out var bbo)
-            && bbo != null)
+            && bbo != null
+            && update.Origin?.Feed == bbo.Origin?.Feed
+            && (bbo.Origin?.SizeUnit != Meridian.Contracts.Domain.Models.QuoteSizeUnit.BaseAsset ||
+                update.Origin?.Exchange is { } venue && bbo.Origin.BidExchange?.Id == venue.Id && bbo.Origin.AskExchange?.Id == venue.Id))
         {
-            var quoteAge = update.Timestamp - bbo.Timestamp;
-            if (quoteAge >= TimeSpan.Zero && quoteAge <= QuoteFreshnessThreshold)
+            // A fresh quote by SIP time can still be newer than the actual execution.
+            // A crossed or locked book cannot distinguish the two initiating sides.
+            var executedAt = update.Origin?.ParticipantTime ?? update.Timestamp;
+            var quoteAge = executedAt - bbo.Timestamp;
+            // At either boundary the last two digits can put the quote outside the
+            // window. Never apply the report clock's remainder to a participant clock.
+            var tradeNs = update.Origin?.ParticipantTime is null ? update.Origin?.NanosecondRemainder ?? 0 : 0;
+            var quoteNs = bbo.Origin?.NanosecondRemainder ?? 0;
+            if (executedAt <= update.Timestamp
+                && (quoteAge > TimeSpan.Zero || quoteAge == TimeSpan.Zero && quoteNs <= tradeNs)
+                && (quoteAge < QuoteFreshnessThreshold || quoteAge == QuoteFreshnessThreshold && quoteNs >= tradeNs)
+                && (bbo.AskPrice == 0m || bbo.BidPrice < bbo.AskPrice))
             {
                 if (bbo.AskPrice > 0m && update.Price >= bbo.AskPrice)
                     aggressor = AggressorSide.Buy;
@@ -308,6 +314,36 @@ public sealed partial class TradeDataCollector
         return true;
     }
 
+    /// <summary>Keep the announcement off the execution tape and out of order flow and marks.</summary>
+    public void PublishPriceReport(string source, EquityPriceReport report)
+    {
+        if (!IsValidSymbolFormat(report.Symbol, out _) || MarketDataSources.IsMissing(source))
+            throw new ArgumentException("Invalid equity price report source or symbol.");
+        var symbol = new SymbolId(report.Symbol);
+        var view = _active.GetOrAdd(symbol, static _ => new());
+        lock (view)
+        {
+            var sequence = report.SequenceNumber ?? 0;
+            SymbolTradeState? state = null;
+            // Massive's stock sequence covers every trade-channel publication
+            // for that ticker and trading date, across IDs and venues.
+            if (source == MarketDataSources.Polygon && report.Origin is { } origin && sequence > 0)
+            {
+                var key = BuildStreamKey(symbol, MarketDataSources.Polygon, null, origin.TradingDate);
+                state = _stateBySymbol.GetOrAdd(key, _ => new SymbolTradeState(_rollingWindows));
+                if (!CheckSequence(state, report.Timestamp, report.Symbol, source, sequence,
+                    report.NativeId, report.Venue, contiguous: false))
+                    return;
+            }
+            var item = new MarketEvent(report.Timestamp, report.Symbol, MarketEventType.EquityPriceReport,
+                report, sequence, source).StampReceiveTime(exchangeTs: report.Origin?.ParticipantTime ?? report.Timestamp);
+            if (_publisher.TryPublish(item))
+                state?.AcceptSequence(sequence);
+            else
+                RejectObservation(source, "unpublished-price-report", report.Symbol);
+        }
+    }
+
     private bool PublishOriginal(Trade trade, string source) =>
         _publisher.TryPublish(MarketEvent.Trade(trade.Timestamp, trade.Symbol, trade, source)
             .StampReceiveTime(exchangeTs: trade.Origin?.ParticipantTime ?? trade.Timestamp));
@@ -316,8 +352,9 @@ public sealed partial class TradeDataCollector
     {
         var symbol = trade.Symbol;
         var symbolId = new SymbolId(symbol);
-        _active[symbolId].State = state;
-        var stats = state.RegisterTradeAndBuildStats(trade, trade.Timestamp, symbol, trade.SequenceNumber, trade.StreamId, trade.Venue);
+        var view = _active[symbolId];
+        view.State = state;
+        var stats = state.RegisterTradeAndBuildStats(trade, view.Last, symbol, trade.SequenceNumber, trade.StreamId, trade.Venue);
         _recentTrades.GetOrAdd(symbolId, _ => new RecentTradeRing(MaxRecentTrades)).Add(trade);
         _sessionStats?.OnTrade(symbol, trade.Price, trade.Quantity, trade.Timestamp, tradeDate);
         PublishOrderFlow(stats, source, trade.Origin is not null || trade.ExactSize.HasValue || trade.ArrivalId is not null ? trade.NativeIdentity() : null);
@@ -342,6 +379,37 @@ public sealed partial class TradeDataCollector
         if (!_recentTrades.TryGetValue(key, out var ring))
             return Array.Empty<Trade>();
         return ring.GetRecent(Math.Min(limit, MaxRecentTrades));
+    }
+
+    /// <summary>
+    /// Read the last trade and its session under the same lock as a feed handoff.
+    /// A quote can already have moved to a different feed while the tape has not.
+    /// </summary>
+    public (Trade? Last, SessionStats? Session) GetQuoteContext(BboQuotePayload quote, SessionStatsCollector? fallback = null)
+    {
+        ArgumentNullException.ThrowIfNull(quote);
+        var sessions = _sessionStats ?? fallback;
+        if (!_active.TryGetValue(new SymbolId(quote.Symbol), out var view))
+            return (null, quote.Origin is null ? sessions?.TryGet(quote.Symbol) : null);
+
+        lock (view)
+        {
+            var feed = quote.Origin?.Feed;
+            if (view.Owner?.Feed != feed)
+                return default;
+            var last = GetRecentTrades(quote.Symbol, 1).FirstOrDefault();
+            if (last?.Origin?.Feed != feed)
+                return default;
+            var session = sessions?.TryGet(quote.Symbol);
+            // A quote can be the first observation of the next trading date.
+            // Keep the timestamped last sale, but do not carry its open or VWAP
+            // into the new book while waiting for the first print.
+            if (session is not null && last?.Origin is { } origin &&
+                (session.SessionDate != origin.TradingDate ||
+                 !TradeSession.CoversQuote(view.Owner?.Source, origin, quote.Timestamp)))
+                session = null;
+            return (last, session);
+        }
     }
 
     /// <summary>
@@ -392,7 +460,9 @@ public sealed partial class TradeDataCollector
     private sealed class SymbolTradeState
     {
         private readonly object _sync = new();
-        private readonly Queue<Trade> _tradeWindow = new();
+        // A print from another venue may arrive after a newer print. Expire by
+        // event time so it cannot linger behind the newer print in a FIFO queue.
+        private readonly PriorityQueue<Trade, long> _tradeWindow = new();
         private readonly Dictionary<TimeSpan, RollingWindowState> _rollingByWindow;
 
         private long? _lastSequenceNumber;
@@ -444,7 +514,7 @@ public sealed partial class TradeDataCollector
             lock (_sync)
             {
                 _tradeCount++;
-                _tradeWindow.Enqueue(trade);
+                _tradeWindow.Enqueue(trade, trade.Timestamp.UtcTicks);
                 foreach (var rollingWindow in _rollingByWindow.Values)
                     AddToRollingWindow(rollingWindow, trade);
 
@@ -468,15 +538,14 @@ public sealed partial class TradeDataCollector
             lock (_sync)
             {
                 _tradeCount++;
-                _tradeWindow.Enqueue(trade);
+                _tradeWindow.Enqueue(trade, trade.Timestamp.UtcTicks);
                 foreach (var rollingWindow in _rollingByWindow.Values)
                     AddToRollingWindow(rollingWindow, trade);
 
-                // Single TrimRollingWindows call covers both RegisterTrade and BuildOrderFlowStats.
-                // trade.Timestamp == timestamp in the hot path so there is no double-trim.
+                // A late arrival changes the totals at the current time, not the clock.
                 TrimRollingWindows(timestamp);
 
-                var activeWindow = _rollingByWindow[TimeSpan.FromSeconds(10)];
+                var activeWindow = _rollingByWindow[OrderFlowStatistics.Window];
                 var total = activeWindow.BuyVolume + activeWindow.SellVolume + activeWindow.UnknownVolume;
                 var imbalance = total == 0 ? 0m : (decimal)(activeWindow.BuyVolume - activeWindow.SellVolume) / total;
                 var vwap = activeWindow.VwapDenominator == 0 ? 0m : activeWindow.VwapNumerator / activeWindow.VwapDenominator;
@@ -507,7 +576,7 @@ public sealed partial class TradeDataCollector
             {
                 TrimRollingWindows(timestamp);
 
-                var activeWindow = _rollingByWindow[TimeSpan.FromSeconds(10)];
+                var activeWindow = _rollingByWindow[OrderFlowStatistics.Window];
                 var total = activeWindow.BuyVolume + activeWindow.SellVolume + activeWindow.UnknownVolume;
                 var imbalance = total == 0 ? 0m : (decimal)(activeWindow.BuyVolume - activeWindow.SellVolume) / total;
                 var vwap = activeWindow.VwapDenominator == 0 ? 0m : activeWindow.VwapNumerator / activeWindow.VwapDenominator;
@@ -619,7 +688,21 @@ public sealed partial class TradeDataCollector
         {
             lock (_sync)
             {
-                _buffer[_head] = trade;
+                // Chronological input appends in constant time. A late print shifts
+                // at most the bounded tail. Equal times retain arrival order.
+                var full = _count == _buffer.Length;
+                if (full && trade.Timestamp < _buffer[_head].Timestamp)
+                    return;
+                var write = _head;
+                for (var remaining = full ? _count - 1 : _count; remaining > 0; remaining--)
+                {
+                    var previous = (write + _buffer.Length - 1) % _buffer.Length;
+                    if (_buffer[previous].Timestamp <= trade.Timestamp)
+                        break;
+                    _buffer[write] = _buffer[previous];
+                    write = previous;
+                }
+                _buffer[write] = trade;
                 _head = (_head + 1) % _buffer.Length;
                 if (_count < _buffer.Length)
                     _count++;

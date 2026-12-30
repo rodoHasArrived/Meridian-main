@@ -130,7 +130,7 @@
       ],
       "waitForTexts": [
         "REVIEW REQUIRED",
-        "Reconciliation clear",
+        "Reconciliation not clear",
         "Active paper session"
       ],
       "waitForAbsentTexts": [
@@ -694,7 +694,16 @@
       "waitForTexts": [
         "Organization code",
         "Fund code",
+        "Account type"
+      ],
+      "waitForAbsentTexts": [
         "Requested by"
+      ],
+      "waitForSelectors": [
+        "input[aria-label=\"Fund name\"]:required:invalid",
+        "input[aria-label=\"Registration number\"]:placeholder-shown",
+        "input[aria-label=\"Owner percent\"]:placeholder-shown",
+        "select[aria-label=\"Account type\"]:required:invalid"
       ]
     },
     {
@@ -859,7 +868,7 @@
       "name": "web-accounting-approval-inbox",
       "path": "/accounting/approvals/inbox",
       "docLabel": "Accounting — Approval Inbox",
-      "waitForText": "Approval Inbox",
+      "waitForText": "Close plan approvals",
       "allowedContentIssues": [
         {
           "kind": "slug-identifier",
@@ -1375,7 +1384,11 @@
         "/api/workstation/strategy",
         "/api/workstation/strategy/builder/catalog",
         "/api/workstation/strategy/builder/examples",
-        "/api/workstation/strategy/builder/definitions"
+        "/api/workstation/strategy/builder/definitions",
+        "/api/workstation/strategy/builder/study-runs",
+        "/api/workstation/strategy/builder/discovery/saved-screens",
+        "/api/workstation/strategy/builder/discovery/populations",
+        "/api/storage/working-sets"
       ],
       "waitForTexts": [
         "Research only",
@@ -1467,11 +1480,14 @@
       "docLabel": "Data — Market Data (Live Quotes view)",
       "waitForText": "Live quotes",
       "requiredApiRoutes": [
-        "/api/workstation/data"
+        "/api/workstation/data",
+        "/api/data/quotes-snapshot"
       ],
       "waitForTexts": [
         "Live quotes",
-        "CONNECTION: CONNECTED"
+        "Connection: Meridian responding",
+        "Coverage: 0/4 live",
+        "Quote age"
       ]
     },
     {
@@ -1738,6 +1754,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1773,6 +1791,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1849,6 +1869,8 @@
       "waitForText": "Diagnostics",
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1880,6 +1902,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -2950,6 +2974,8 @@
       "waitForText": "Advanced diagnostics",
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",

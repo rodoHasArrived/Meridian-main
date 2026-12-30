@@ -8,6 +8,17 @@ using Meridian.Ui.Services;
 namespace Meridian.Wpf.Services;
 
 /// <summary>
+/// Desktop read model for <see cref="SecurityMasterPublishResultDto"/>. An absent decision
+/// means unknown. A missing version must not be mistaken for a valid initial version of zero.
+/// </summary>
+public sealed record SecurityPublicationReceipt(
+    Guid SecurityId,
+    Guid RevisionId,
+    [property: System.Text.Json.Serialization.JsonRequired] long NewVersion,
+    bool? RestatementRequired,
+    IReadOnlyList<RestatementCandidateDto>? RestatementCandidates);
+
+/// <summary>
 /// Defines security trust and passport queries and governed override, conflict, and field-edit operations.
 /// </summary>
 public interface IWorkstationSecurityMasterApiClient : ICashDividendAttestationApiClient
@@ -57,7 +68,7 @@ public interface IWorkstationSecurityMasterApiClient : ICashDividendAttestationA
     Task<ApiResponse<SecurityMasterEditResultDto>> ApproveRevisionAsync(
         Guid securityId, ApproveSecurityMasterRevisionRequest request, CancellationToken ct = default);
 
-    Task<ApiResponse<SecurityMasterPublishResultDto>> PublishRevisionAsync(
+    Task<ApiResponse<SecurityPublicationReceipt>> PublishRevisionAsync(
         Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default);
 
     /// <summary>Retains impact evidence for a revision; the returned receipt goes with its approval.</summary>
@@ -205,9 +216,9 @@ public sealed partial class WorkstationSecurityMasterApiClient : IWorkstationSec
         => _apiClient.PostWithResponseAsync<SecurityMasterEditResultDto>(
             SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchApprove, securityId), request, ct);
 
-    public Task<ApiResponse<SecurityMasterPublishResultDto>> PublishRevisionAsync(
+    public Task<ApiResponse<SecurityPublicationReceipt>> PublishRevisionAsync(
         Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default)
-        => _apiClient.PostWithResponseAsync<SecurityMasterPublishResultDto>(
+        => _apiClient.PostWithResponseAsync<SecurityPublicationReceipt>(
             SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchPublish, securityId), request, ct);
 
     public Task<ApiResponse<SecurityMasterImpactPreviewReceipt>> CreateImpactPreviewAsync(

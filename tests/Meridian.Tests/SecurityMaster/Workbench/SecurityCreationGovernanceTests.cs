@@ -91,6 +91,37 @@ public sealed class SecurityCreationGovernanceTests
     }
 
     [Fact]
+    public async Task ARefusedProposal_NamesTheFieldEachReasonConcerns()
+    {
+        var harness = new Harness();
+        var proposal = Proposal();
+        var bill = proposal with
+        {
+            Security = proposal.Security with
+            {
+                AssetClass = "TreasuryBill",
+                CommonTerms = JsonSerializer.SerializeToElement(new { displayName = " ", currency = "USD" }),
+                AssetSpecificTerms = JsonSerializer.SerializeToElement(new { maturity = "2027-06-24", auctionDate = "2027-07-01", discountRate = -0.01m })
+            }
+        };
+
+        var refusal = (await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(bill))
+            .Should().ThrowAsync<SecurityCreationRefusedException>()).Which;
+
+        refusal.Message.Should().StartWith("Security creation refused: [", "existing callers still read one message");
+        refusal.Issues.Should().Contain(issue => issue.Code == "display_name_required" && issue.AffectedFields.Contains("displayName"));
+        refusal.Issues.Should().Contain(issue => issue.Code == "treasury_bill_auction_date_invalid"
+            && issue.AffectedFields.Contains("assetSpecificTerms.auctionDate"));
+        refusal.Issues.Should().Contain(issue => issue.Code == "treasury_bill_discount_rate_invalid"
+            && issue.AffectedFields.SequenceEqual(new[] { "assetSpecificTerms.discountRate" }));
+        refusal.Issues.Should().OnlyContain(issue => !string.IsNullOrWhiteSpace(issue.SuggestedAction));
+
+        var justification = (await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(proposal with { Justification = " " }))
+            .Should().ThrowAsync<SecurityCreationRefusedException>()).Which.Issues.Should().ContainSingle().Subject;
+        justification.AffectedFields.Should().Equal("justification");
+    }
+
+    [Fact]
     public async Task AnIdentifierAnotherSecurityOrOpenDraftCarries_IsRefusedBeforeStaging()
     {
         static ProposeSecurityCreationRequest Another(ProposeSecurityCreationRequest proposal, SecurityIdentifierDto isin) => proposal with
@@ -119,6 +150,22 @@ public sealed class SecurityCreationGovernanceTests
         await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(duplicate))
             .Should().ThrowAsync<ArgumentException>().WithMessage($"*already belongs to security '{TheSecurityId:D}'*");
         (await harness.Revisions.ListBySecurityAsync(duplicate.Security.SecurityId)).Should().BeEmpty("nothing was staged");
+    }
+
+    [Fact]
+    public async Task Creation_ChecksForDuplicateDraftsBeyondTheFirstThousandOpenRevisions()
+    {
+        var harness = new Harness();
+        for (var i = 0; i < 1_000; i++)
+            await harness.Revisions.CreateDraftAsync(Guid.NewGuid(), Proposer);
+
+        var proposal = Proposal();
+        var first = await harness.Workbench.ProposeSecurityCreationAsync(proposal);
+        var other = proposal with { Security = proposal.Security with { SecurityId = Guid.NewGuid() } };
+
+        await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(other))
+            .Should().ThrowAsync<ArgumentException>().WithMessage($"*open creation revision '{first.RevisionId:D}'*");
+        (await harness.Revisions.ListBySecurityAsync(other.Security.SecurityId)).Should().BeEmpty();
     }
 
     [Fact]
@@ -186,6 +233,7 @@ public sealed class SecurityCreationGovernanceTests
 
         result.CanonicalMerge!.Outcome.Should().Be(SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical);
         result.CanonicalMerge.CanonicalVersion.Should().Be(1);
+        result.NewVersion.Should().Be(1, "the retry publishes the approved creation, even after a later amendment");
         harness.CurrentVersion.Should().Be(2);
         await outbox.Received(2).RecordRestatementDecisionAsync(TheSecurityId, 1,
             Arg.Is<string>(s => s.Contains(proposed.RevisionId.ToString())), Arg.Any<CancellationToken>());
@@ -226,21 +274,25 @@ public sealed class SecurityCreationGovernanceTests
             Actor: "ops.publisher",
             CorrelationId: null);
 
-    private sealed class Harness
+    /// <summary>The real workbench over the real create. Shared with the ingest tests.</summary>
+    internal sealed class Harness
     {
         private readonly ISecurityMasterStore _store = Substitute.For<ISecurityMasterStore>();
-        private readonly IOperationsContinuityWorkflowService _workflow = Substitute.For<IOperationsContinuityWorkflowService>();
+        private readonly IOperationsContinuityWorkflowService _workflow = SecurityMasterTestReviewGate.Create();
         private readonly Guid _workflowId = Guid.NewGuid();
 
-        public Harness(ISecurityMasterChangeOutbox? changeOutbox = null)
+        public Harness(
+            ISecurityMasterChangeOutbox? changeOutbox = null,
+            SecurityMasterGovernanceProfile profile = SecurityMasterGovernanceProfile.Institutional)
         {
             // Governance on: operator-direct amendments are refused, so publication is the only way in.
-            var options = new MutableWorkbenchOptionsMonitor(new SecurityMasterWorkbenchOptions { GovernanceProfile = SecurityMasterGovernanceProfile.Institutional });
+            var options = new MutableWorkbenchOptionsMonitor(new SecurityMasterWorkbenchOptions { GovernanceProfile = profile });
             Governance = GovernanceRequirementsFor.NonProduction(options);
             Canonical = new CanonicalAmendHarness(
                 _store,
                 governedTermAmendmentPolicy: new GovernedTermAmendmentPolicy(Governance),
-                revisionStore: Revisions);
+                revisionStore: Revisions,
+                governanceRequirements: Governance);
 
             _store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
                 .Returns(call => Canonical.Upserted.LastOrDefault(p => p.SecurityId == call.ArgAt<Guid>(0)));
@@ -305,6 +357,8 @@ public sealed class SecurityCreationGovernanceTests
 
         public InMemorySecurityMasterRevisionStore Revisions { get; } = new();
 
+        public ISecurityMasterStore Store => _store;
+
         public IOperatorOverridesStore Overrides { get; } = Substitute.For<IOperatorOverridesStore>();
 
         public CanonicalAmendHarness Canonical { get; }
@@ -338,19 +392,19 @@ public sealed class SecurityCreationGovernanceTests
             result.Imported.Should().Be(1, string.Join("; ", result.Errors));
         }
 
-        public Task SubmitAsync(Guid revisionId, string submitter, string reviewer)
+        public Task SubmitAsync(Guid revisionId, string submitter, string reviewer, Guid? securityId = null)
             => Workbench.SubmitForApprovalAsync(new SubmitSecurityMasterRevisionRequest(
-                TheSecurityId, revisionId, submitter, "New security for review.",
+                securityId ?? TheSecurityId, revisionId, submitter, "New security for review.",
                 WorkflowId: _workflowId, ExpectedWorkflowVersion: 0, Reviewer: reviewer));
 
-        public Task ApproveAsync(Guid revisionId, string approver)
+        public Task ApproveAsync(Guid revisionId, string approver, Guid? securityId = null)
             => Workbench.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
-                TheSecurityId, revisionId, _workflowId, 1, approver, approver,
+                securityId ?? TheSecurityId, revisionId, _workflowId, 1, approver, approver,
                 "Terms match the offering memorandum.", "rp-sm"));
 
-        public Task<SecurityMasterPublishResultDto> PublishAsync(Guid revisionId)
+        public Task<SecurityMasterPublishResultDto> PublishAsync(Guid revisionId, Guid? securityId = null)
             => Workbench.PublishRevisionAsync(new PublishSecurityMasterRevisionRequest(
-                TheSecurityId, revisionId, "ops.publisher", Reviewer));
+                securityId ?? TheSecurityId, revisionId, "ops.publisher", Reviewer));
 
         private SecurityProjectionRecord? FindByIdentifier(
             SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOf)

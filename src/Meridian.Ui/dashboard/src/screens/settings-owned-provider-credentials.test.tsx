@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,6 +52,33 @@ beforeEach(() => {
 });
 
 describe("owned provider credential editor", () => {
+  it("verifies the assigned gateway without asking for a password or token", async () => {
+    const providerId = "ibkr-web";
+    api.getProviderRoutingConnections.mockResolvedValue([{ ...owned("assigned"), providerFamilyId: providerId, credentialEnvironment: "gateway" }]);
+    api.getProviderConnections.mockResolvedValue([{ ...status("assigned"), providerId, environment: "gateway", credentialFields: [] }]);
+    api.verifyProviderConnection.mockResolvedValue({ providerId, success: true });
+    render(<MemoryRouter><OwnedProviderCredentialPanel row={{ ...row, providerId, displayName: "Client Portal" }} session={session} /></MemoryRouter>);
+    await screen.findByRole("option", { name: /assigned/ });
+    fireEvent.change(screen.getByLabelText("Client Portal owned connection"), { target: { value: "assigned" } });
+    await screen.findByText("Selected connection status loaded.");
+    expect(screen.getByText("Read-only comparison")).toBeVisible();
+    expect(screen.getByRole("link", { name: /Link a fund account and sync/ })).toHaveAttribute("href", "/portfolio/brokerage-sync");
+    expect(screen.getByText(/Sign in through the gateway/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Edit Client Portal credentials|Clear credentials|Save Client Portal/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Re-verify Client Portal connection" }));
+    await waitFor(() => expect(api.verifyProviderConnection).toHaveBeenCalledWith(providerId, expect.objectContaining({ connectionId: "assigned" })));
+    expect(api.putProviderCredentials).not.toHaveBeenCalled();
+  });
+
+  it("opens the create form when no connection exists yet", async () => {
+    api.getProviderRoutingConnections.mockResolvedValue([]);
+    render(<OwnedProviderCredentialPanel row={row} session={session} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create a connection" }));
+    expect(screen.getByLabelText("Alpaca new connection id")).toBeVisible();
+    expect(screen.getByLabelText("Alpaca new connection id")).toHaveFocus();
+    expect(ownership.createOwnedProviderConnection).not.toHaveBeenCalled();
+  });
+
   it("opens the precise requested connection after checking current ownership and account status", async () => {
     render(<OwnedProviderCredentialPanel row={row} session={session} requestedConnectionId="paper-b" />);
     await screen.findByText("Selected connection status loaded.");

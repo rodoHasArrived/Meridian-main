@@ -333,7 +333,8 @@ comparison partial pairs explicit scenarios only on identical owner/account popu
 baseline evidence, currency and model; incompatible runs return explanations without deltas.
 Account deltas are candidate minus reference, unavailable metrics stay null, and native currencies
 remain separate. The store publishes complete JSON with a create-only final move to prevent
-concurrent replacement. See [methodology, operator workflow and validation](../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+concurrent replacement. It keeps each listed run's summary and owners in memory, so a listing reads only new or
+changed files; who may see a run is decided on every request. See [methodology, operator workflow and validation](../../docs/engineering/plans/retained-margin-scenario-exploration.md).
 
 Model v3 adds two hypothetical decision aids. `LinearAccountStressModel.SolveCure` reports, per
 scenario, the cash deposit and the pro-rata reduction of revalued longs at which headroom (after

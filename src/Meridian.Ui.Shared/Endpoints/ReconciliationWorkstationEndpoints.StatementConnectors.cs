@@ -30,8 +30,10 @@ internal static partial class ReconciliationWorkstationEndpoints
     internal static void MapStatementOperations(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
         MapStatementConnectorEndpoints(group, jsonOptions);
+        MapStatementInbox(group, jsonOptions);
         MapStatementLineageEndpoints(group, jsonOptions);
         MapBrokerStatementCashEndpoints(group, jsonOptions);
+        MapStatementHoldingEndpoints(group, jsonOptions);
         MapFinancingCostEndpoints(group, jsonOptions);
         MapMarginStressEndpoints(group, jsonOptions);
         MapCashTransferTraceEndpoints(group, jsonOptions);
@@ -233,7 +235,10 @@ internal static partial class ReconciliationWorkstationEndpoints
                     {
                         SupportsBankPublication = account.AccountType == AccountTypeDto.Bank &&
                             HasFundAccountEvidenceMutationPermission(context) &&
-                            context.RequestServices.GetService<Meridian.Application.Integrations.StatementPublicationCoordinator>() is not null
+                            context.RequestServices.GetService<Meridian.Application.Integrations.StatementPublicationCoordinator>() is not null,
+                        SupportsInbox = context.RequestServices.GetService<StatementInbox>() is not null &&
+                            context.RequestServices.GetService<IStatementReconciliationIntakeAuthority>() is not null &&
+                            EligibleForInbox(context, account)
                     });
             }
             return Results.Json(available.OrderBy(account => account.AccountCode, StringComparer.OrdinalIgnoreCase), jsonOptions);
@@ -286,7 +291,7 @@ internal static partial class ReconciliationWorkstationEndpoints
                 return ownershipProblem;
             }
 
-            var (document, connectorId, problem) = await ReadStatementDocumentAsync(request, context).ConfigureAwait(false);
+            var (document, connectorId, problem) = await ReadStatementDocumentAsync(request, context, scope).ConfigureAwait(false);
             if (problem is not null)
             {
                 return problem;
@@ -378,7 +383,7 @@ internal static partial class ReconciliationWorkstationEndpoints
                 return ownershipProblem;
             }
 
-            var (document, connectorId, problem) = await ReadStatementDocumentAsync(request, context).ConfigureAwait(false);
+            var (document, connectorId, problem) = await ReadStatementDocumentAsync(request, context, scope).ConfigureAwait(false);
             if (problem is not null)
             {
                 return problem;
@@ -386,8 +391,8 @@ internal static partial class ReconciliationWorkstationEndpoints
 
             try
             {
-                if (document!.ExpectedBankCurrency is not null && string.IsNullOrWhiteSpace(form["reviewId"].FirstOrDefault()))
-                    return MissingDataUploadPayload("reviewId", "Preview the bank file before importing it.");
+                if ((document!.ExpectedBankCurrency is not null || form.ContainsKey("deliveryId")) && string.IsNullOrWhiteSpace(form["reviewId"].FirstOrDefault()))
+                    return MissingDataUploadPayload("reviewId", "Preview the statement before importing it.");
                 var importRequest = new StatementImportCommitRequest(document!, connectorId, scope.SourceKind,
                     scope.SourceInstitution, scope.FundAccountId, scope.ExternalAccountId, scope.PeriodStart, scope.PeriodEnd,
                     scope.ToleranceProfileId, currentUser)
@@ -420,6 +425,13 @@ internal static partial class ReconciliationWorkstationEndpoints
                     }
                     await importService.ValidateReviewedCommitAsync(importRequest, context.RequestAborted).ConfigureAwait(false);
                 }
+                var selection = context.Items[typeof(InboxSelection)] as InboxSelection;
+                await using var lease = selection is null ? null :
+                    await selection.Inbox.CommitLockAsync(selection.Scope, selection.Id, context.RequestAborted).ConfigureAwait(false);
+                if (selection is not null && importRequest.RowDispositions.Any(r => r.Disposition == "Exclude"))
+                    return MissingDataUploadPayload("rowDispositions", "A retained delivery requires every row. Request a corrected file.");
+                if (selection is not null)
+                    await selection.Inbox.PinAsync(selection.Scope, selection.Id, importRequest, context.RequestAborted).ConfigureAwait(false);
                 var execution = await workflowService.StartAsync(
                         new StatementReconciliationReportStartCommand(
                             importRequest,
@@ -445,6 +457,9 @@ internal static partial class ReconciliationWorkstationEndpoints
                         statusCode: StatusCodes.Status503ServiceUnavailable);
                 }
 
+                if (selection is not null)
+                    await selection.Inbox.RecordRunAsync(selection.Scope, selection.Id, execution.ImportResult.RunId,
+                        CancellationToken.None).ConfigureAwait(false);
                 return Results.Json(
                     execution.ImportResult with
                     {
@@ -454,6 +469,10 @@ internal static partial class ReconciliationWorkstationEndpoints
                         AccountingScope = execution.Workflow.AccountingScope
                     },
                     jsonOptions);
+            }
+            catch (TimeoutException) when (context.Items.ContainsKey(typeof(InboxSelection)))
+            {
+                return Results.Conflict(new { error = "Statement commit pending. Refresh the inbox before retrying." });
             }
             catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or JsonException)
             {
@@ -489,7 +508,8 @@ internal static partial class ReconciliationWorkstationEndpoints
 
     private static async Task<(StatementSourceDocument? Document, string? ConnectorId, IResult? Problem)> ReadStatementDocumentAsync(
         HttpRequest request,
-        HttpContext context)
+        HttpContext context,
+        StatementReconciliationReportScope? scope = null)
     {
         if (!request.HasFormContentType)
         {
@@ -497,6 +517,12 @@ internal static partial class ReconciliationWorkstationEndpoints
         }
 
         var form = await request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
+        if (form.ContainsKey("deliveryId"))
+        {
+            if (scope is null)
+                return (null, null, MissingDataUploadPayload("deliveryId", "Use the statement inbox to review a retained delivery."));
+            return await OpenStatementDeliveryAsync(context, scope, form).ConfigureAwait(false);
+        }
         var selectors = form["statementSelector"];
         if (selectors.Count > 1 || (selectors.Count == 1 && string.IsNullOrWhiteSpace(selectors[0])))
             return (null, null, MissingDataUploadPayload("statementSelector", "Supply one non-empty statement selector."));
@@ -657,7 +683,7 @@ internal static partial class ReconciliationWorkstationEndpoints
                     schedule.AccountingScope.AsOfDate),
             schedule.RollForward);
 
-    private static bool IsStatementFetchScheduleOwnedBy(
+    internal static bool IsStatementFetchScheduleOwnedBy(
         StatementFetchSchedule schedule,
         WorkstationTenantContext tenant)
         => !string.IsNullOrWhiteSpace(schedule.TenantId)
@@ -695,7 +721,7 @@ internal static partial class ReconciliationWorkstationEndpoints
     /// identifiers (account code, custodian sub-account, bank account number or IBAN). Returns
     /// <c>null</c> (forbidden) when the tenant context or the ownership registries are unavailable.
     /// </summary>
-    private static async Task<Dictionary<Guid, HashSet<string>>?> ResolveTenantMarginAccountIdsAsync(HttpContext context)
+    internal static async Task<Dictionary<Guid, HashSet<string>>?> ResolveTenantMarginAccountIdsAsync(HttpContext context)
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         var accounts = context.RequestServices.GetService<IAccountQueryService>();

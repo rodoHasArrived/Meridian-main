@@ -139,6 +139,14 @@ public sealed class SecurityMasterCsvParser
             return null;
         }
 
+        // A listing stated in "GBp" is quoted in pence. The create path upper-cases the currency, which
+        // would record it as pounds and read every unlabelled price a hundred times too large.
+        if (!ProviderCurrencyCodes.TryNormalize(currency, out var statedCurrency, out var refusal))
+        {
+            error = $"Row {rowNumber}: {refusal}";
+            return null;
+        }
+
         fields.TryGetValue("Exchange", out var exchange);
         fields.TryGetValue("ISIN", out var isin);
         fields.TryGetValue("CUSIP", out var cusip);
@@ -162,7 +170,7 @@ public sealed class SecurityMasterCsvParser
         return new CreateSecurityRequest(
             SecurityId: Guid.NewGuid(),
             AssetClass: assetClass,
-            CommonTerms: BuildCommonTerms(name, currency, exchange),
+            CommonTerms: BuildCommonTerms(name, statedCurrency!, exchange),
             AssetSpecificTerms: BuildAssetSpecificTerms(assetClass),
             Identifiers: identifiers,
             EffectiveFrom: ingestedAtUtc,

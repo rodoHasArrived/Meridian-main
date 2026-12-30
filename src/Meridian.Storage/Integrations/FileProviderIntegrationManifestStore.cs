@@ -22,6 +22,7 @@ namespace Meridian.Storage.Integrations;
 public sealed partial class FileProviderIntegrationManifestStore :
     IProviderIntegrationManifestStore,
     IProviderIntegrationIdentityDecisionStore,
+    IIntegrationReviewStore,
     IProviderIntegrationTenantManifestStoreFactory
 {
     private readonly string _rootPath;
@@ -169,15 +170,36 @@ public sealed partial class FileProviderIntegrationManifestStore :
             ct);
     }
 
-    public Task<IReadOnlyList<ProviderIntegrationReconciliationHandoffRecordDto>> ListReconciliationHandoffRecordsAsync(
+    public async Task<IReadOnlyList<ProviderIntegrationReconciliationHandoffRecordDto>> ListReconciliationHandoffRecordsAsync(
         string connectionId,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
-        return ListAsync(
-            GetConnectionScopedDirectory("reconciliation-handoffs", connectionId),
-            ProviderIntegrationContractsJsonContext.Default.ProviderIntegrationReconciliationHandoffRecordDto,
-            ct);
+        var legacy = await ListAsync(GetConnectionScopedDirectory("reconciliation-handoffs", connectionId),
+            ProviderIntegrationContractsJsonContext.Default.ProviderIntegrationReconciliationHandoffRecordDto, ct).ConfigureAwait(false);
+        var groups = await ListAsync(GetConnectionScopedDirectory("review-groups", connectionId),
+            ProviderIntegrationContractsJsonContext.Default.IReadOnlyListProviderIntegrationReconciliationHandoffRecordDto, ct).ConfigureAwait(false);
+        return [.. legacy, .. groups.SelectMany(group => group)];
+    }
+
+    public async Task<bool> TryRetainAsync(IReadOnlyList<ProviderIntegrationReconciliationHandoffRecordDto> records, CancellationToken ct)
+    {
+        var first = records.First();
+        if (records.Any(row => row.ConnectionId != first.ConnectionId || row.HandoffId != first.HandoffId || row.Destination is null))
+            throw new InvalidDataException("A review group must have one connection, one approval and a destination for every row.");
+        var directory = GetConnectionScopedDirectory("review-groups", first.ConnectionId);
+        await using var lease = await Meridian.Core.IO.ExclusiveFileLock.AcquireAsync(
+            Path.Combine(directory, "review.lock"), TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+        var existing = await ListReconciliationHandoffRecordsAsync(first.ConnectionId, ct).ConfigureAwait(false);
+        var staged = existing.Select(row => row.StagingRecordId).ToHashSet(StringComparer.Ordinal);
+        var transactions = existing.Select(row => row.Destination?.TransactionKey).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (existing.Any(row => row.HandoffId == first.HandoffId) ||
+            records.Any(row => !staged.Add(row.StagingRecordId) ||
+                (row.Destination?.TransactionKey is { } key && !transactions.Add(key))))
+            return false;
+        await WriteAsync(GetConnectionScopedPath("review-groups", first.ConnectionId, first.HandoffId), records,
+            ProviderIntegrationContractsJsonContext.Default.IReadOnlyListProviderIntegrationReconciliationHandoffRecordDto, ct).ConfigureAwait(false);
+        return true;
     }
 
     public Task<ProviderIntegrationSyncRunDto?> GetSyncRunAsync(string syncRunId, CancellationToken ct = default)

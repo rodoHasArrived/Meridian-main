@@ -2,7 +2,7 @@
 
 **Status:** active guidance  
 **Owner:** core-team  
-**Reviewed:** 2026-10-30
+**Reviewed:** 2026-12-28
 
 ## Purpose
 
@@ -17,8 +17,10 @@ authorize autonomous model output to approve, dispatch orders, post journals, or
 
 ## Meridian-Specific Operating Thesis
 
-Meridian should be modeled as a customer-neutral financial-operations and trading platform. Fund operations are
-an important specialization, but generated architecture should start from neutral scope concepts:
+Meridian is the operating system for a principal-run investment office
+(`DEC-PRINCIPAL-OFFICE-001`). Rank generated work by the four W15 outcomes in the charter's Section
+0.12. Its core model stays neutral about who the user is. Fund operations are a specialization for a
+later stage, so generated architecture should start from neutral scope concepts:
 organization, entity, portfolio, account, book, period, strategy, strategy run, order, execution
 report, operational event, evidence, approval, journal, report, and audit trail.
 

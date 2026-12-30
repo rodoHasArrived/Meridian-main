@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Meridian.Core.Logging;
+using Meridian.Core.Serialization;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Integrity;
 using Meridian.Domain.Events;
@@ -667,17 +668,29 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         return evt.Payload switch
         {
             Contracts.Domain.Models.TradeAmendment amendment => resolvedPrefix + amendment.Identity(),
+            Contracts.Domain.Models.EquityPriceReport report => resolvedPrefix + "price-report:" + report.Identity(),
 
             Contracts.Domain.Models.OrderFlowStatistics { CauseId: { } cause } when Sha256Digest.IsCanonical(cause) =>
                 resolvedPrefix + "flow:v1:" + cause,
 
-            Contracts.Domain.Models.HistoricalTrade { Origin: { } native } print => resolvedPrefix +
-                Sha256Digest.ComputeUtf8(FormattableString.Invariant(
-                    $"tick:v1|{native.Feed}|{native.TradingDate:yyyyMMdd}|{native.Exchange?.Id}|{native.ReportingFacilityId}|{print.TradeId.Length}:{print.TradeId}|{native.SipNanoseconds}|{print.SequenceNumber}|{print.Price:G29}|{print.Size}|{print.ExactSize:G29}")),
+            Contracts.Domain.Models.HistoricalTrade print when print.Origin is not null || HistoricalTickIdentity.IsAlpaca(print.Source) =>
+                resolvedPrefix + HistoricalTickIdentity.Trade(print),
+            Contracts.Domain.Models.HistoricalQuote snapshot when snapshot.Feed is not null || HistoricalTickIdentity.IsAlpaca(snapshot.Source) =>
+                resolvedPrefix + HistoricalTickIdentity.Quote(snapshot),
 
             Contracts.Domain.Models.Trade trade => CreateTradeKey(resolvedPrefix, trade),
 
             Contracts.Domain.Models.BboQuotePayload quote => CreateQuoteKey(resolvedPrefix, quote),
+
+            // Option snapshots carry independent quote, trade and underlying
+            // clocks. The quote can stay fixed across different valuations or
+            // chain expirations. Replay of a receipt preserves the full payload.
+            Contracts.Domain.Models.OptionQuote { Observation: not null } option =>
+                resolvedPrefix + "option-observation:v1:" + Sha256Digest.Compute(
+                    JsonSerializer.SerializeToUtf8Bytes(option, MarketDataJsonContext.Default.OptionQuote)),
+            Contracts.Domain.Models.OptionChainSnapshot { Observation: not null } chain =>
+                resolvedPrefix + "option-chain:v1:" + Sha256Digest.Compute(
+                    JsonSerializer.SerializeToUtf8Bytes(chain, MarketDataJsonContext.Default.OptionChainSnapshot)),
 
             Contracts.Domain.Models.LOBSnapshot snap => CreateBookKey(resolvedPrefix, snap),
 
@@ -688,7 +701,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
                 $"depth|{depth.Timestamp.UtcTicks}|{depth.SequenceNumber}|{(int)depth.Kind}|{depth.Position}|{(int)depth.Operation}|{(int)depth.Side}|{depth.StreamId?.Length}:{depth.StreamId}|{depth.Venue?.Length}:{depth.Venue}|{depth.Description}")),
 
             Contracts.Domain.Models.HistoricalBar historical when evt.Sequence <= 0 ||
-                historical.AggregateWindow?.MeasurementIdentitySuffix().Length > 0 =>
+                historical.MeasurementIdentitySuffix().Length > 0 =>
                 resolvedPrefix + $"daily:{BackfillBatchRevision.HashRow(evt)}",
 
             Contracts.Domain.Models.AggregateBarPayload bar when !AggregateRevision.IsStreaming(evt) =>
@@ -737,6 +750,56 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         return MemoryMarshal.Read<UInt128>(digest);
     }
 
+    /// <summary>
+    /// The ledger already scopes keys by source, symbol and event type. A row number
+    /// assigned during a historical request has no meaning in a different request.
+    /// </summary>
+    private static class HistoricalTickIdentity
+    {
+        public static bool IsAlpaca(string source) =>
+            string.Equals(source, Contracts.Domain.MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase);
+
+        public static string Trade(Contracts.Domain.Models.HistoricalTrade print)
+        {
+            // Preserve the stored key for feeds with a provider sequence (Polygon).
+            if (print.Origin is { } native && !IsAlpaca(print.Source))
+                return Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+                    $"tick:v1|{native.Feed}|{native.TradingDate:yyyyMMdd}|{native.Exchange?.Id}|{native.ReportingFacilityId}|{print.TradeId.Length}:{print.TradeId}|{native.SipNanoseconds}|{print.SequenceNumber}|{print.Price:G29}|{print.Size}|{print.ExactSize:G29}"));
+
+            // Unstamped historical payloads stay in a separate namespace. Their
+            // local placeholders describe retained content, never provider IDs.
+            var id = print.TradeId;
+            var feed = print.Origin?.Feed;
+            var facility = print.Origin?.ReportingFacilityCode;
+            var key = new StringBuilder();
+            key.Append(System.Globalization.CultureInfo.InvariantCulture, $"tick:v2|{feed?.Length}:{feed}|{print.Origin?.TradingDate:yyyyMMdd}|{print.Timestamp.UtcTicks}|{print.NanosecondRemainder}");
+            key.Append(System.Globalization.CultureInfo.InvariantCulture, $"|{print.TradeIdSource}|{id.Length}:{id}|{print.Exchange?.Length}:{print.Exchange}|{print.Tape?.Length}:{print.Tape}");
+            key.Append(System.Globalization.CultureInfo.InvariantCulture, $"|{print.ArrivalId?.Length}:{print.ArrivalId}|{facility?.Length}:{facility}|{print.ProviderUpdate?.Length}:{print.ProviderUpdate}");
+            key.Append(System.Globalization.CultureInfo.InvariantCulture, $"|{print.Price:G29}|{print.Size}|{print.ExactSize:G29}|{print.Conditions?.Length}");
+            if (print.Conditions is { } codes)
+            {
+                foreach (var code in codes)
+                    key.Append(System.Globalization.CultureInfo.InvariantCulture, $":{code?.Length}:{code}");
+            }
+            return Sha256Digest.ComputeUtf8(key.ToString());
+        }
+
+        // Use the same clock, venue, condition and size rules as the streaming book.
+        public static string Quote(Contracts.Domain.Models.HistoricalQuote quote) =>
+            new Contracts.Domain.Models.BboQuotePayload(quote.Timestamp, quote.Symbol, quote.BidPrice, quote.BidSize,
+                quote.AskPrice, quote.AskSize, MidPrice: null, Spread: null, SequenceNumber: 0)
+            {
+                Origin = new Contracts.Domain.Models.QuoteOrigin(quote.Feed ?? "", quote.SizeUnit, null, null, null, null, null, null)
+                {
+                    BidExchangeCode = quote.BidExchange,
+                    AskExchangeCode = quote.AskExchange,
+                    RawConditions = quote.Conditions,
+                    TapeCode = quote.Tape,
+                    NanosecondRemainder = quote.NanosecondRemainder
+                }
+            }.NativeIdentity()!;
+    }
+
     private static string CreateTradeKey(string prefix, Contracts.Domain.Models.Trade trade)
     {
         if (trade.Origin is not null || trade.ExactSize.HasValue || trade.ArrivalId is not null)
@@ -767,12 +830,8 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
     private static string CreateQuoteKey(string prefix, Contracts.Domain.Models.BboQuotePayload quote)
     {
-        if (quote.Origin is { } origin)
-        {
-            var indicators = origin.Indicators is { } codes ? string.Join(',', codes) : null;
-            return prefix + "native:" + Sha256Digest.ComputeUtf8(FormattableString.Invariant(
-                $"v3|{origin.Feed}|{quote.Timestamp.UtcTicks}|{(quote.IsProviderSequence ? quote.SequenceNumber : 0)}|{quote.BidPrice:G29}|{quote.BidSize}|{quote.AskPrice:G29}|{quote.AskSize}|{origin.BidExchange?.Id}|{origin.AskExchange?.Id}|{origin.ParticipantTime?.UtcTicks}|{origin.Condition}|{indicators}|{origin.Tape}|{origin.SizeUnit}|{origin.BidExchangeCode?.Length}:{origin.BidExchangeCode}|{origin.AskExchangeCode?.Length}:{origin.AskExchangeCode}"));
-        }
+        if (quote.NativeIdentity() is { } identity)
+            return prefix + "native:" + identity;
         Span<byte> hashBuf = stackalloc byte[32];
         HashQuoteIdentityCore(quote, hashBuf);
         return CreateHashedKey(prefix, hashBuf[..16]);

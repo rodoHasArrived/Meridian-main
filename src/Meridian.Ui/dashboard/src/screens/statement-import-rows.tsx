@@ -18,7 +18,8 @@ function pagePath(route: string, offset: number) {
   return `${url.pathname}${url.search}`;
 }
 
-export function StatementImportRows({ preview, decisions, onChange, disabled }: {
+export function StatementImportRows({ preview, decisions, onChange, disabled, completeDelivery }: {
+  completeDelivery?: boolean;
   preview: StatementImportPreview;
   decisions: Record<string, StatementImportRowDisposition>;
   onChange: (decision: StatementImportRowDisposition | null, rowId: string) => void;
@@ -60,8 +61,8 @@ export function StatementImportRows({ preview, decisions, onChange, disabled }: 
         { id: "decision", label: "Decision", className: "min-w-44", render: (row) => {
           const decision = decisions[row.rowId];
           return <><Select aria-label={`Decision for record ${row.normalizedIndex + 1}`} disabled={disabled || busy || !preview.reviewId} value={decision?.disposition ?? "Import"} onChange={(event) => onChange(event.target.value === "Import" ? null : { rowId: row.rowId, disposition: event.target.value as StatementImportRowDisposition["disposition"], reason: decision?.reason ?? "" }, row.rowId)}>
-              <option value="Import">Import normally</option><option value="Exclude" disabled={!row.canExclude}>Exclude with reason</option><option value="AcceptAsBreak" disabled={!row.canAcceptAsBreak}>Accept as a break</option>
-            </Select>{!row.canExclude && row.exclusionDisabledReason ? <p className="text-xs">{row.exclusionDisabledReason}</p> : null}{!row.canAcceptAsBreak ? <p className="mt-1 text-xs text-muted-foreground">Accept as a break requires server-authorized row casework.</p> : null}</>;
+              <option value="Import">Import normally</option><option value="Exclude" disabled={completeDelivery || !row.canExclude}>Exclude with reason</option><option value="AcceptAsBreak" disabled={!row.canAcceptAsBreak}>Accept as a break</option>
+            </Select>{completeDelivery ? <p className="text-xs">A delivery requires every row. Request a corrected statement to change the contents.</p> : !row.canExclude && row.exclusionDisabledReason ? <p className="text-xs">{row.exclusionDisabledReason}</p> : null}{!row.canAcceptAsBreak ? <p className="mt-1 text-xs text-muted-foreground">Accept as a break requires server-authorized row casework.</p> : null}</>;
         } },
         { id: "reason", label: "Reason", className: "min-w-44", render: (row) => {
           const decision = decisions[row.rowId];

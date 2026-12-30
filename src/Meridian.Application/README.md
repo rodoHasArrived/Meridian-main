@@ -11,6 +11,25 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+### Security Master consumer safeguards
+
+The [operator guide](../../docs/operators/security-master-repairs-and-evidence.md) covers
+independent identity repair, file approvals, dated valuation and outbox recovery. Lifecycle
+proposals retain both versions for merges. Each individual draft gets its own workflow under
+the revision ID. A dedicated workflow also binds each import row to its reviewed file, book
+and maker. The selected close supplies accounting coordinates and remains unchanged. A retry
+checks the original decision and impact receipt before completing an interrupted approval.
+The change dispatcher proposes closed-period review and records the delivery decision before
+acknowledgement. Quoted price v4 checks currency and contract units and uses reported
+pool factors. Discounted cash flow v3 separates same-day cash from closing value.
+Pool and swap schedules use cash-flow context v8. New floating scenarios use v9 and
+the reviewed accrual profile keeps v6. Historical contexts retain their schedule rules.
+
+`SecurityMasterMoneyMarketFundDirectory` joins the typed fund projection to the lifecycle
+record and reads event histories in a batch. Its dated response uses the current economic
+segment's effective date and version. Treasury retains overrides and verifies a canonical
+rebuild before writing a checkpoint.
+
 The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains module selection, worker ownership and redacted dependency checks.
 
 [Opening principal and price-source limits](../../docs/architecture/modularity-economics.md)
@@ -107,6 +126,23 @@ approves or posts; the reviewer still prepares the reviewed successor instructio
 `CanonicalLotCorporateActionService`. Exposed as `POST
 /api/security-master/corporate-actions/cases/{caseId}/lot-plan-proposal`. Focused coverage:
 `CorporateActionLotPlanProposerTests`.
+
+`CorporateActionImpactPreviewService` lists the lots and posted journals a source proposal could affect
+before it is accepted. It is read-only and calculates no money effect. It finds the replaced action
+through `CorporateActionSourceAncestry`, the same walk acceptance uses. Lots come from the retained lot
+history on the day before each ex-date, for books that have held the security. Quantity comes from the
+as-of lot read; cost comes from `ListTaxLotStatesAsOfAsync`, because the as-of read keeps today's basis,
+and is null when that history cannot prove it. Lots with no security identity are not listed; their book
+is reported when the ticker matches or is missing. Journals come from every
+book the caller's company owns and the caller may read: `RecordedLink` rows name the action through a
+`DividendJournalKeys` key, a case's posted journal, or the journal they reverse; other rows only share
+the security or ticker. `IsReadComplete` means every read succeeded and no such
+lot was found, not that the list is exhaustive. A
+failed book is named and never blanks the others. The lot read takes the ledger's shared book lock, so
+it can wait briefly behind a posting. Exposed as `GET
+/api/security-master/corporate-actions/source-proposals/{proposalId}/impact`, which needs
+`ViewCorporateActions` and `ViewLedgerReports`. Focused coverage:
+`CorporateActionImpactPreviewServiceTests` and `CorporateActionImpactPreviewPostgresTests`.
 
 Cross-source backfill reconciliation resolves a complete, bounded exchange-session calendar before
 judging provider agreement. Missing leading, interior or trailing sessions block closure even when
@@ -312,6 +348,12 @@ setup refuses provider-wide validation and raw credential previews. Legacy docum
 for explicit migration and purge. A secret-free write can proceed after all retained generations are
 reviewed and purged, without deleting owned vault credentials or assigning them to another account.
 
+Provider integration mappings read a currency field before its transform runs. A minor unit such as
+`GBp` is refused with the critical issue `currency.minor-unit`, so an `uppercase` transform cannot turn
+it into `GBP`. This applies to every template, to OpenAPI-derived mappings, and to dry runs and replay.
+The exception is `security.currency` in security reference data, which covers no amount: there pence is
+kept as `GBX`, and only a minor unit without an accepted code is refused.
+
 Provider integration HTTP transport checks streamed response length against a declared
 `Content-Length` after enforcing its byte cap. Truncated bodies fail instead of becoming successful
 partial provider evidence. Synthetic transport tests cover connection-time DNS rebinding, redirects,
@@ -342,6 +384,14 @@ Unknown account attribution and unreviewed accepted rows block; an other-account
 exact authenticated identity. A rejected-row replay does not supply a complete corrected statement.
 See [bond import and account workflows](../../docs/operators/bond-workflows.md).
 
+`StatementHoldingPromotionService` turns one complete, reviewed statement import into custodian position
+lines and one balance snapshot. Both identities derive from the import, so a retry finishes an
+interrupted accept. It changes no lot, journal or period. `StatementHoldingValuation` checks options by contract
+size and bonds as a percentage of face, and keeps accrued interest apart from the value.
+
+`StatementTieOutService` compares an account with its accepted statement for a declared date, using a balance recorded
+separately for that date. Reviewing records nothing; recording keeps each difference as an open break.
+
 Corporate-action inbox projections read actual election cutoffs only from the retained, versioned `electionCalendar` companion. Staged proposals and durable cases preserve source offsets and evidence; absent or malformed companions remain unavailable and never inherit operational SLA or ex-date deadlines.
 
 Intercompany accounting profiles link to the canonical legal registry through exact approved
@@ -370,7 +420,9 @@ account roles resolve through the shared `IChartOfAccounts` registry while prese
 account names, instrument symbols and loan account scope. The outbox produces the same economic
 lines as authoritative posting, including reversal, principal receipt, amortization and restructuring.
 Unknown roles, unbalanced projections, missing required amounts and negative source amounts fail
-before posting or draft creation, and the error names the journal entry, loan and source event. A new
+before posting or draft creation, and the error names the journal entry, loan and source event.
+`LoanAccountingProjector` also refuses a loan whose currency differs from its linked security
+(`SecurityCurrencyMismatch`); `LoanSecurityDriftReader` lists such loans without changing either record. A new
 loan event type must be mapped to accounts or listed as non-accounting in `ForEvent`; any other type is
 refused instead of being recorded without a journal. Public compatibility line helpers use registry definitions without
 inventing a posting scope; zero-line filtering cannot discard a malformed monetary component.
@@ -552,7 +604,13 @@ With a ledger connection string, storage composition also selects `PostgresOnboa
 for onboarding and shadow-mode workspaces, and `PostgresRecurringJournalStore` for recurring journal
 definitions and occurrence claims, replacing the workstation's file fallbacks.
 
-Bond cash-flow context receipts now use `bond-cash-flow-context-v5`, retaining fixed-rate interest-principal segments alongside existing declared/floating evidence. Replay dispatches v1–v4 through their original row contracts and arithmetic. Declared observed rates must match the exact supported period reset; an explicit missing or empty fixing schedule cannot revive an older observation. A scalar current rate requires its reset date and source. Future resets use retained forward inputs; other instrument families keep their existing fixing behavior.
+Bond cash-flow context `bond-cash-flow-context-v5` introduced fixed-rate interest-principal segments alongside existing declared/floating evidence. Replay dispatches v1–v4 through their original row contracts and arithmetic. Declared observed rates must match the exact supported period reset; an explicit missing or empty fixing schedule cannot revive an older observation. A scalar current rate requires its reset date and source. Future resets use retained forward inputs; other instrument families keep their existing fixing behavior.
+
+A rate scenario moves only coupons that are not yet known. On every floating leg,
+a period that has already reset keeps its recorded fixing (or the retained current
+fixing) and takes no shift. New floating scenarios use `bond-cash-flow-context-v9`,
+which also splits periods at notional changes. Version 7 retains its original schedule
+and held fixings. Versions 1 through 6 replay the shifts they originally applied.
 
 Current unsigned Security Master cash-flow readers return `NegativeInterestUnsupported` with no
 schedule when effective interest is negative, after contractual caps and floors. Ledger gates reject
@@ -877,7 +935,7 @@ before mutation when it is missing or invalid. Internal calls without an identit
 legacy new-run behavior and must not be treated as safe automatic retries.
 
 
-`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. A zero-quantity position releases the carrying value of a sold holding; if it has no admissible price it is reported as rejected without blocking held positions. Previewing returns affected position and valuation counts without retaining a draft.
+`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. `DailyMarkInstrumentSupport` also refuses the classes that quantity times price would misstate. Such a holding blocks the batch unless the schedule excludes it (`DailyValuationExclusionDto`: security, optional account, rationale, evidence, and an actor and time set by the server). An exclusion is refused for a holding the mark supports, so it cannot hide a missing or stale mark, and `ExcludedHoldings` names what was left out. The batch approval can confirm a value with evidence for each one (`DailyValuationHoldingConfirmationDto`); the close lane waits for all of them. A zero-quantity position releases the carrying value of a sold holding of any class; if it has no admissible price, or the schedule excludes it, it is reported as rejected without blocking held positions. Previewing returns affected position and valuation counts without retaining a draft.
 The valuation request carries the posting entity into the carrying-value read and projection.
 Retained mark evidence and draft identity preserve that entity through governed intake and posting.
 
@@ -1141,8 +1199,7 @@ Core workstation host. Do not introduce a second listener or independent monitor
   affected set. Nothing read across tenants is returned to a caller; consumers learn only whether
   the affected set is confined to their own scope.
 - `Commands/` - CLI command handlers and operator workflow adapters. Runbook command flags adapt
-  the Workflow-owned runbook store and executor instead of owning runbook state in Application;
-  fund workflow command-state transitions also live in `Meridian.Workflow.Workflows`. The schema
+  the Workflow-owned runbook store and executor instead of owning runbook state in Application. The schema
   compatibility command adapts the Data Integration-owned `SchemaValidationService` instead of
   owning stored market-event schema checks in Application.
 - Provider credential setup, testing, and token-refresh orchestration consumes
@@ -1411,6 +1468,8 @@ Core workstation host. Do not introduce a second listener or independent monitor
   requested account's cash legs, so late postings remain visible without cross-account transfer
   amounts being netted into one another; provider-side account identifiers are excluded from
   degraded-path logs.
+- `Automation/` - `AutomationBoard` collects schedules from the services that own them for the read-only
+  Scheduled work list, and names each source it could not read. It has no clock and starts nothing.
 - `Backfill/` - historical backfill request orchestration and execution coordination. Shared run
   results and per-symbol validation signals live in `Meridian.Contracts.Backfill`, while durable
   last-run status, checkpoints, and bar-count sidecars live in `Meridian.Storage.Backfill`.
@@ -1419,6 +1478,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   historical adapter diagnostics, and host policy. The submission estimate anchors the receipt's
   request and duration variance. The [operator workflow](../../docs/operators/provider-backfill-operations.md#workstation-quota-and-receipts)
   describes scheduling, policy configuration, and restart handling.
+  A job stopped by a restart can queue its uncovered dates once: `GetInterruptionAsync` compares it with
+  stored coverage and `ResubmitInterruptedAsync` uses the normal admission. `BackfillStorageChecker`
+  adds free-space advice to previews.
   Automatic gap-analyzer remediation batches same-provider, same-window symbol gaps into one
   deterministic request and retained execution-history entry; data-quality and quality-alert
   remediation paths remain single-symbol signals. A remediation is retained as completed only after
@@ -1786,6 +1848,10 @@ Core workstation host. Do not introduce a second listener or independent monitor
 
 ## Important workflows
 
+`Accounting/AccountOpening/AccountOpeningService` starts one account's books (`W15-BOOKS-001`). It compares an
+accepted statement with a retained lot file, names every difference, and posts exactly the reviewed cash and lots
+through `ILedgerAccountOpeningStore`. `PostedAccountOpeningReader` reads a posted opening back from its journals.
+
 `HistoricalBackfillService.ReconcilePolygonMinutesAsync` compares a bounded equity session to
 unadjusted provider acquisition evidence and retains a digest-addressed report. It never promotes
 a disagreement to approved financial data. The monitoring path uses effective decimal volume and
@@ -1971,10 +2037,11 @@ fail-closed on caller identity: the import runs only when a registered
 Command-line text and the ambient OS username are not authentication evidence — the former
 `--imported-by`/OS-username/`"meridian-cli"` fallback chain no longer exists — and no default
 authority implementation is registered, so in stock compositions the CLI file path is disabled and
-bulk imports go through the authenticated workstation/API import instead. Provider-workload
-ingests (`--provider polygon`, `--provider edgar`, `--provider corporate-actions`) dispatch before
-this guard and keep their existing provider attribution. Verify this lane with
-`SecurityMasterCommandsEdgarTests`.
+bulk imports go through the authenticated workstation/API import instead. The
+provider ingests dispatch before this guard. `--provider edgar` needs the same authority for any run that
+writes. `--provider polygon` and `--provider nasdaq-trader` need it only under the Institutional governance
+profile and otherwise keep their provider attribution, as `--provider corporate-actions` does. Verify this
+lane with `SecurityMasterCommandsEdgarTests` and `GovernedIngestCreationTests`.
 
 Identity-only CSV imports require `Ticker`, `Name`, `AssetClass`, and an explicit instrument
 `Currency` on every data row. Producers that omitted the currency must supply it before retrying.
@@ -2026,7 +2093,9 @@ as-of read (retaining a selection receipt, as that read does), reports its stale
 diagnostic and picks the market-value function by the price's quote unit, scaling a percent-of-par
 quote by the same opening outstanding principal used by calculated cash flows. Dirty quotations
 block with `PriceBasisRequiresNormalization` until settlement-aware clean/dirty normalization is
-reviewed. Dated factors include only payments through their evidence date; later contractual payments completed before
+reviewed. Option and warrant quantities are scaled by their contract multiplier; a missing multiplier,
+a daily-margined future and a stated quote currency other than the security's are typed blockers
+(`GBX` on a GBP security converts at 100 to 1). Dated factors include only payments through their evidence date; later contractual payments completed before
 the valuation date reduce the balance. Without an applicable factor, all completed in-window
 contractual principal payments reduce it; an undated scalar is assumed current and is not reduced
 twice. Payments on the valuation date remain payable, and a future-dated scalar does not apply yet.
@@ -2173,6 +2242,7 @@ direct-lending and amortization gates are ungated when no verifier is registered
 - **Governed historical identifier windows (review F1).** `SecurityMasterImportService` still restamps every imported identifier's `ValidFrom` with the ingest time, so a file cannot backdate history. `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync` stages an identifier window (kind, value, provider, `ValidFrom`, `ValidTo`) with an Evidence Vault reference and a justification as a Draft revision on the reserved path `identifiers.historicalWindow` (`SecurityMasterHistoricalIdentifierWindow`, whose public `Validate` is the single rule set clients pre-check with). It stages no overlay value; the field-edit route refuses the reserved path, and discarding the proposal only rejects the revision. Submission and approval always require an independent reviewer for these revisions, whatever `RequireIndependentReviewer` says, and the proposer recorded in the window can neither review nor approve it. On publish, `ApprovedHistoricalIdentifierWindowHandler` (order 6) adds the identifier as non-primary through `IGovernedPublicationAmender`, keeping the proposed `ValidFrom`/`ValidTo`; the amendment itself is effective at publish time, and a retried publish finds the window already present (`AlreadyCanonical`). `HistoricalIdentifierWindowGovernanceTests` covers the path from import to as-of resolution.
 - **Governed identifier changes (review Priority 2 step 2).** `ISecurityMasterWorkbenchCommandService.ProposeIdentifierChangeAsync` stages a rename of an identifier in force (kind, old and new value, optional provider, `EffectiveAt`) as a Draft revision on the reserved path `identifiers.change` (`SecurityMasterIdentifierChange`, whose public `Validate` is the rule set clients pre-check with). It requires a justification and either an Evidence Vault reference or a corporate-action id, refuses an old value not in force at `EffectiveAt` or one that already ends later (only the open-ended identifier can be renamed), stages no overlay value, and always requires an independent reviewer; the field-edit route refuses the reserved path. On publish, `ApprovedIdentifierChangeHandler` (order 7) closes the old identifier and opens the new one at `EffectiveAt` with the same primacy through `IGovernedPublicationAmender`, a primary rotation that keeps the `SecurityId`; the amendment reason names the corporate action or evidence, and a retried publish is `AlreadyCanonical` only when the whole rotation is present (old value closed at `EffectiveAt`, new value open from it with the old primacy); a new value already carried some other way is refused at proposal, by the router, and on publish. With an impact receipt, `SecurityMasterImpactPreviewService.ValidateAsync` expects the change's own merged version (+1 and this revision's workbench provenance) even though the terms are unchanged. `CorporateActionIdentifierChangeRouter` opens these proposals for accepted `SymbolChange`/`NameChange` corporate actions that announce a successor symbol, CUSIP or ISIN on the same security, with the acceptor as proposer; it is idempotent and reports, rather than throws, a proposal it cannot open. `IdentifierChangeGovernanceTests` covers both paths.
 - **Governed onboarding (review Priority 3, PR A).** `SecurityMasterService.DryRunCreateAsync` runs every refusal a create would (the shared `PrepareCreateAsync`: canonical class, classification text, profile override, F# invariants, profile catalog, pack admission) and writes nothing; `SecurityMasterCreateValidator` adds the record rule set (`ISecurityValidationService.ValidateRecord`) and splits `[code] message` refusals into Error issues. `SecurityMasterImportPlanner` uses it: a create row that would be refused is `Refused` with its issues, a row repeating an earlier row's primary identifier is `Duplicate`, and with a `stageDraft` callback each valid create row is staged as a creation draft (`PendingRevisionId`). `ProposeSecurityCreationAsync` stages a new security as a Draft revision on the reserved path `security.create` (`SecurityMasterSecurityCreation`) after the same validation, refusing an existing id or an already-staged revision; the field-edit route refuses the path, discard only rejects it, and creation drafts need no impact receipt (there is no canonical record to preview). On publish `ApprovedSecurityCreationHandler` (order 4) creates the security through `IGovernedPublicationAmender.CreateApprovedRevisionAsync`, which accepts only an Approved or Published revision of that id; a retried publish is `AlreadyCanonical`. `SecurityCreationGovernanceTests` and `SecurityMasterImportPlannerValidationTests` cover it.
+- **Creation gate for in-process callers.** `ISecurityMasterCreationGate` is where the file import (`SecurityMasterImportService`), the Polygon and Nasdaq Trader CLI feeds and the WPF create form learn whether a new security needs a second person. Under Standard it creates directly. Under Institutional it stages a draft through `ProposeSecurityCreationAsync`, resolved from a scope because the workbench service is scoped, or reports `GovernedCreationRequired` when the host composes no workbench. A run reads the profile once and indexes every open creation draft by identifier, so a rerun finds its own draft although feeds and files mint new security ids. `SecurityMasterService.CreateAsync` and `CreateWithConflictsAsync` throw `GovernedCreationRequiredException` under Institutional, so a caller that skips the gate cannot create either; `CreateApprovedRevisionAsync` stays the only way in. EDGAR keeps its own staging, keyed by a security id derived from the filer and ticker. The utility host the Polygon command starts binds no workbench options, so `DeclareSecurityMasterGovernanceProfile` gives it the configured profile. `GovernedIngestCreationTests` covers each source in both profiles.
 - **Independent profile approval.** `SecurityAssetProfileGovernanceService` refuses an asset-profile approval by any actor who drafted that version when `SecurityMasterWorkbench:RequireIndependentProfileApprover` is on or the Institutional profile is in force. A drafter is identified by the recorded `DraftedBy`, by the drafted audit events for that version, or, for a legacy draft without `DraftedBy`, by its recorded author. The setting defaults to off and the effective value is read at approval time.
 - **Classification labels.** `SecurityEconomicDefinitionAdapter` stores asset-class, family and sub-type labels from the F# domain's explicit name functions rather than union `ToString()`, which would emit payload syntax such as `OtherFamily "x"` or `Some(...)`. Labels retained before that change are decoded at read time by `Meridian.Contracts.SecurityMaster.ClassificationLabelReader` (preferred-equity replay guard, workbench DTO mapping, accounting sub-type and certified-report rows). Each label is decoded once, where a stored record becomes a DTO or row; downstream consumers such as the WPF display, the passport summaries and the CSV/XLSX export use that decoded value; retained events are not rewritten. Create and terms amendment refuse an `OtherSecurity` `subType`/`category` that would read back differently (`None`, `Some(Equity)`, a quoted literal or a union payload) with `SecurityMasterWriteRefusedException` (`SecurityMasterService.ClassificationText.cs`).
 - **Removed prototype.** The unused Application-side `SecurityMaster/CashFlow/ScheduleSpecFactory` prototype was deleted; production uses `Meridian.Contracts.SecurityMaster.ScheduleSpecFactory`.
@@ -2389,6 +2459,9 @@ ADR-034 and ADR-033 consumers added by PR #3757.
 - **Valid-time reader:** `SecurityMasterValidTimeQuery` implements `ISecurityTermsValidTimeReader`
   (`GetValidAtAsync`, `GetTimelineAsync`). `StorageFeatureRegistration` registers it on the PostgreSQL
   composition only, so other hosts keep latest-recorded reads.
+- **Applied terms and universe:** `SecurityMasterQueryService` also implements `ISecurityAppliedTermsReader`
+  (terms valid on a date in the detail shape, for replays and past-dated bond pages) and
+  `ISecurityUniverseReader` (securities active on one date as known on another, from recorded states).
 - **Cash flows:** `SecurityMasterCashFlowService.ValidTime.cs` composes a calculated schedule from the
   valid-time periods; each row takes the terms valid at its accrual start. A blocked period, or a leg
   set that differs between periods, blocks the projection with `ValidTimeCompositionUnsupported`.

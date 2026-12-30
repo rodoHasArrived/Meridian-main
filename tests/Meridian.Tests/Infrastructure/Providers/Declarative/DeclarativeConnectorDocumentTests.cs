@@ -29,6 +29,14 @@ public sealed class DeclarativeConnectorDocumentTests
         spec.Revision.Should().StartWith("sha256:").And.HaveLength("sha256:".Length + 64);
     }
 
+    [Theory]
+    [InlineData("gbp", "GBP")]
+    [InlineData("GBp", "GBX")]
+    [InlineData("GBX", "GBX")]
+    public void DeclaredPence_AreNeverReadAsPounds(string declared, string expected)
+        => DeclarativeConnectorDocument.Parse(Edit("historicalBars.semantics", "currency", declared))
+            .Spec!.Currency.Should().Be(expected);
+
     public static TheoryData<string, string, object?, string> MaliciousOrInvalidEdits => new()
     {
         // path, property, value, expected diagnostic code
@@ -55,6 +63,9 @@ public sealed class DeclarativeConnectorDocumentTests
         { "historicalBars.semantics", "priceBasis", null, "undeclared-price-basis" },
         { "historicalBars.semantics", "interval", "1m", "unsupported-value" },
         { "historicalBars.semantics", "currency", "dollars", "required" },
+        { "historicalBars.semantics", "currency", "ZAc", "unsupported-minor-unit" },
+        { "historicalBars.semantics", "currency", "ZAr", "unsupported-minor-unit" },
+        { "historicalBars.semantics", "currency", "ILA", "unsupported-minor-unit" },
         { "historicalBars.semantics", "timestampMeaning", "unixSeconds", "required" },
         { "historicalBars.fields", "volume", null, "required" },
         { "rateLimit", "maxConcurrentRequests", 500, "out-of-range" },
@@ -74,6 +85,35 @@ public sealed class DeclarativeConnectorDocumentTests
         result.Spec.Should().BeNull();
         result.Diagnostics.Should().Contain(d => d.Code == code, "editing {0}.{1} must be refused", parent, property);
         result.Diagnostics.Should().OnlyContain(d => !string.IsNullOrWhiteSpace(d.Message) && !string.IsNullOrWhiteSpace(d.Path));
+    }
+
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("GBX", "GBX")]
+    [InlineData("gbp", "GBP")]
+    public void DeclaredCurrency_IsReadBeforeItsCaseIsFolded(string stated, string expected)
+    {
+        // Upper-casing "GBp" published every pence bar as pounds, a hundred times too large.
+        var result = DeclarativeConnectorDocument.Parse(Edit("historicalBars.semantics", "currency", stated));
+
+        result.IsValid.Should().BeTrue();
+        result.Spec!.Currency.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("ZAr")]
+    [InlineData("ZAc")]
+    [InlineData("ILA")]
+    [InlineData("USd")]
+    public void DeclaredMinorUnitWithoutACode_IsRefusedWithTheReason(string stated)
+    {
+        var result = DeclarativeConnectorDocument.Parse(Edit("historicalBars.semantics", "currency", stated));
+
+        result.IsValid.Should().BeFalse();
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Code.Should().Be("unsupported-minor-unit");
+        diagnostic.Path.Should().Be("historicalBars.semantics.currency");
+        diagnostic.Message.Should().Contain(stated).And.Contain("minor unit");
     }
 
     [Fact]
@@ -154,6 +194,17 @@ public sealed class DeclarativeConnectorDocumentTests
     [InlineData("$.data", true)]
     [InlineData("$.result[0].bars", true)]
     [InlineData("$.a-b.c_d", true)]
+    [InlineData("$[0][\"AVG.INTWO\"].v", true)]
+    [InlineData("$[\"\"]", false)]
+    [InlineData("$[\".name\"]", false)]
+    [InlineData("$[\"name.\"]", false)]
+    [InlineData("$[\"a..b\"]", false)]
+    [InlineData("$[\"*\"]", false)]
+    [InlineData("$[\"a.b\"", false)]
+    [InlineData("$[\"a.b]", false)]
+    [InlineData("$[\"a.b\",\"c\"]", false)]
+    [InlineData("$[\"a\\.b\"]", false)]
+    [InlineData("$.a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p[\"a.b\"]", false)]
     [InlineData("data", false)]
     [InlineData("$.data[*]", false)]
     [InlineData("$..close", false)]
@@ -161,19 +212,23 @@ public sealed class DeclarativeConnectorDocumentTests
     public void JsonPath_AcceptsOnlyTheConstrainedSubset(string path, bool valid)
         => DeclarativeJsonPath.TryParse(path, out _, out _).Should().Be(valid);
 
+    [Fact]
+    public void JsonPath_QuotedMemberNeverFallsBackToNestedNames()
+    {
+        using var row = System.Text.Json.JsonDocument.Parse("""{"AVG":{"INTWO":17}}""");
+        DeclarativeJsonPath.Parse("$[\"AVG.INTWO\"]").TryRead(row.RootElement, out _).Should().BeFalse();
+        DeclarativeJsonPath.Parse("$.AVG.INTWO").TryRead(row.RootElement, out var value).Should().BeTrue();
+        value.GetInt32().Should().Be(17);
+    }
+
     [Theory]
+    [InlineData("bank-of-canada-corra.json")]
     [InlineData("example-rest-daily-bars.json")]
     [InlineData("example-rest-fx-fixings.json")]
     [InlineData("example-rest-rate-fixings.json")]
     public void ShippedExampleDefinition_IsValid(string file)
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "config", "connectors", file)))
-            dir = dir.Parent;
-        dir.Should().NotBeNull("the example definition ships under config/connectors");
-
-        var result = DeclarativeConnectorDocument.Parse(
-            File.ReadAllText(Path.Combine(dir!.FullName, "config", "connectors", file)));
+        var result = DeclarativeConnectorDocument.Parse(File.ReadAllText(ShippedDefinitionPath(file)));
 
         result.Diagnostics.Should().BeEmpty();
     }

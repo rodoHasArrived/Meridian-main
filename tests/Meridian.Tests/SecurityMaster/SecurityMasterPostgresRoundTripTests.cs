@@ -5,6 +5,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -56,7 +57,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
                 new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "ACME", true, DateTimeOffset.UtcNow.AddDays(-1), null, null),
                 new SecurityIdentifierDto(SecurityIdentifierKind.Isin, "US0000000001", false, DateTimeOffset.UtcNow.AddDays(-1), null, null)
             },
-            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddMinutes(-2),
             "test",
             "codex",
             null,
@@ -81,7 +82,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             null,
             Array.Empty<SecurityIdentifierDto>(),
             Array.Empty<SecurityIdentifierDto>(),
-            DateTimeOffset.UtcNow.AddMinutes(1),
+            DateTimeOffset.UtcNow.AddMinutes(-1),
             "test",
             "codex",
             null,
@@ -90,14 +91,18 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         amended.Version.Should().Be(2);
         amended.DisplayName.Should().Be("Acme Common Updated");
 
-        await service.DeactivateAsync(new DeactivateSecurityRequest(
+        var future = new DeactivateSecurityRequest(
             securityId,
             2,
             DateTimeOffset.UtcNow.AddMinutes(2),
             "test",
             "codex",
             null,
-            "deactivate"));
+            "deactivate");
+        var premature = () => service.DeactivateAsync(future);
+        await premature.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*Future*");
+        (await store.GetDetailAsync(securityId))!.Status.Should().Be(SecurityStatusDto.Active);
+        await service.DeactivateAsync(future with { EffectiveTo = DateTimeOffset.UtcNow });
 
         var detail = await store.GetDetailAsync(securityId);
         detail.Should().NotBeNull();
@@ -1290,6 +1295,57 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         return rows;
     }
 
+    [SecurityMasterDatabaseFact]
+    public async Task ShutdownDuringSnapshot_InsideCanonicalMutation_RollsBackProjectionAndEvents()
+    {
+        var id = Guid.NewGuid();
+        var events = new PostgresSecurityMasterEventStore(_fixture.Options);
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var snapshots = Substitute.For<ISecurityMasterSnapshotStore>();
+        var cache = new SecurityMasterProjectionCache();
+        using var service = new SecurityMasterService(
+            events, snapshots, store, new SecurityMasterAggregateRebuilder(events, snapshots),
+            _fixture.Options, NullLogger<SecurityMasterService>.Instance, projectionCache: cache);
+        snapshots.SaveAsync(Arg.Any<SecuritySnapshotRecord>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                service.Dispose();
+                return Task.FromCanceled(call.Arg<CancellationToken>());
+            });
+
+        var create = () => PostgresSecurityMasterMutation.ExecuteCanonicalAsync(_fixture.Options, id,
+            () => service.CreateAsync(MinimalSecurityRequest(id, DateTimeOffset.UtcNow)));
+
+        await create.Should().ThrowAsync<OperationCanceledException>();
+        await snapshots.Received(1).SaveAsync(Arg.Any<SecuritySnapshotRecord>(), Arg.Any<CancellationToken>());
+        (await store.GetProjectionAsync(id)).Should().BeNull();
+        (await events.LoadAsync(id)).Should().BeEmpty();
+        cache.Get(id).Should().BeNull("an uncommitted projection cannot be published to the host");
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task OuterMutation_PublishesTheProjectionOnlyAfterCommit()
+    {
+        var id = Guid.NewGuid();
+        var events = new PostgresSecurityMasterEventStore(_fixture.Options);
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(_fixture.Options);
+        var cache = new SecurityMasterProjectionCache();
+        using var service = new SecurityMasterService(
+            events, snapshots, store, new SecurityMasterAggregateRebuilder(events, snapshots),
+            _fixture.Options, NullLogger<SecurityMasterService>.Instance, projectionCache: cache);
+
+        await PostgresSecurityMasterMutation.ExecuteCanonicalAsync(_fixture.Options, id, async () =>
+        {
+            var created = await service.CreateAsync(MinimalSecurityRequest(id, DateTimeOffset.UtcNow));
+            (await store.GetProjectionAsync(id)).Should().NotBeNull();
+            cache.Get(id).Should().BeNull("only the transaction can see the new security");
+            return created;
+        });
+
+        cache.Get(id)!.SecurityId.Should().Be(id);
+    }
+
     private Task<SecurityDetailDto> CreateMinimalSecurityAsync(
         PostgresSecurityMasterStore store,
         Guid securityId,
@@ -1305,7 +1361,11 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             _fixture.Options,
             NullLogger<SecurityMasterService>.Instance);
 
-        return service.CreateAsync(new CreateSecurityRequest(
+        return service.CreateAsync(MinimalSecurityRequest(securityId, effectiveFrom));
+    }
+
+    private static CreateSecurityRequest MinimalSecurityRequest(Guid securityId, DateTimeOffset effectiveFrom)
+        => new(
             securityId,
             "Equity",
             JsonSerializer.SerializeToElement(new
@@ -1327,8 +1387,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             "test",
             "codex",
             null,
-            "alias history fixture"));
-    }
+            "alias history fixture");
 
     private async Task<object?> ReadAliasColumnAsync(Guid aliasId, string column)
     {
@@ -1387,6 +1446,15 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         var tied = await store.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, now, includeInactive: false);
         tied.Should().NotBeNull();
         tied!.SecurityId.Should().Be(tieBreakerLow, "equal claims fall back to the lowest security id");
+
+        // A ranked projection alone cannot establish ownership for a public lookup or trade.
+        var query = new SecurityMasterQueryService(eventStore, store, rebuilder);
+        var resolver = new SecurityResolver(store);
+        var request = new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, sharedTicker, null, now, ActiveOnly: true);
+        (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
+        (await resolver.ResolveAsync(request)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, sharedTicker, null)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, asOfUtc: now)).Should().BeNull();
     }
 
     private static async Task CreateWithTickersAsync(

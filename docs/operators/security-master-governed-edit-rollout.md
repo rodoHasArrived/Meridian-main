@@ -195,6 +195,31 @@ that its writers are drained.
    remaining conditions and explicit accept/hold decision. Reopen writer admission only after all
    required receipts are present and the decision is accept. Retain the admission/controller receipt.
 
+## New Securities under the Institutional Profile
+
+Under the Institutional profile (`SecurityMasterWorkbench:GovernanceProfile`, or any production
+composition) every new security needs a second approver, including those from automated ingests.
+
+| Path | Institutional behaviour |
+| --- | --- |
+| Browser create, `POST /api/security-master/workbench/create`, import plan with `stageDrafts=true` | Stages a creation draft. |
+| `POST /api/security-master`, `POST /api/security-master/import` | Refused with 403 `GovernedCreationRequired`. |
+| EDGAR ingest through the API | Stages drafts in the signed-in person's name. |
+| CLI: EDGAR, Polygon, Nasdaq Trader, CSV, JSON | Needs a validated CLI authority. Refuses new securities, because the command host composes no workbench. |
+| Desktop **Create** and **Import** | Refused with the reason and the browser route to use. |
+
+Before turning the profile on:
+
+1. Put it in the configuration file or environment that every host reads, command-line hosts included.
+2. Tell operators who load provider feeds that each new security now waits for review, and name reviewers
+   other than the people who run the loads.
+3. Expect the first full provider load to leave many drafts. Load a narrow scope first.
+4. Schedule a rerun after publication. It enriches or skips published securities and leaves open drafts alone.
+
+Standard deployments are unchanged. See [import recovery](security-master-import-recovery.md) for each row
+outcome and the [CLI reference](../reference/cli-reference.md#new-securities-and-the-governance-profile)
+for counts and exit codes.
+
 ## Historical Identifier Windows
 
 Bulk imports (`SecurityMasterImportService`) restamp every identifier's `ValidFrom` with the ingest

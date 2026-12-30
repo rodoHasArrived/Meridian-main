@@ -1,3 +1,4 @@
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import type { StrategyBuilderEvidenceEntry, StrategyBuilderResearchFile, Strateg
 import { DIRTY_RECORD_REASON, SAVE_FIRST_EMPTY_STATE, TOLERANCE_RECORD_REASON } from "./strategy-builder-evidence.view-model";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
+vi.mock("@/lib/request-confirmation", () => ({ requestConfirmation: vi.fn() }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/strategy-builder.api")>("@/lib/api/strategy-builder.api");
   return {
@@ -129,7 +131,7 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockResolvedValue({ isRunnable: true, diagnostics: [] });
   vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile());
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(requestConfirmation).mockResolvedValue(true);
 });
 
 describe("Strategy Builder retained research", () => {
@@ -306,13 +308,16 @@ describe("Strategy Builder retained research", () => {
     vi.mocked(recordStrategyBuilderEvidence).mockResolvedValue({ status: "RevisionConflict", error: "Revision changed." });
     await openSaved(user);
     await user.click(screen.getByRole("tab", { name: "Data sources" }));
-    const compare = screen.getByRole("button", { name: "Compare sources" });
+    const study = within(screen.getByRole("form", { name: "Source comparison settings" }));
+    const compare = study.getByRole("button", { name: "Compare sources" });
     const record = panel().getByRole("button", { name: "Record source comparison" });
+    await waitFor(() => expect(compare).toBeEnabled());
     await user.click(compare);
-    await user.click(await screen.findByRole("button", { name: "ALPHA" }));
+    expect(runStrategyBuilderProviderSensitivity).toHaveBeenCalledTimes(1);
+    await user.click(await study.findByRole("button", { name: "ALPHA" }));
     expect(compare).toBeDisabled();
     expect(record).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "G" }));
+    await user.click(study.getByRole("button", { name: "G" }));
     expect(screen.getByLabelText("Source names")).toHaveValue("ALPHA\nG");
     await user.click(compare);
     expect(await screen.findByText(/Stored sources left out/)).toHaveTextContent("BETA, C, D, E, F");
@@ -335,7 +340,7 @@ describe("Strategy Builder retained research", () => {
     vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile({ evidence: [{
       applicability: "Current",
       record: {
-        ...backtestEntry.record, kind: "SourceAgreement", backtest: null,
+        ...backtestEntry.record, kind: "SourceAgreement", backtest: null, warnings: ["B has no bars for AAA."],
         sourceAgreement: {
           priceToleranceBasisPoints: 0.001,
           sources: [{ source: "A", status: "Ran" }, { source: "B", status: "IncompleteCoverage" }, { source: "C", status: "Failed" }],
@@ -349,9 +354,57 @@ describe("Strategy Builder retained research", () => {
     expect(detail).toHaveTextContent("Price tolerance 0.001 bp");
     expect(detail).toHaveTextContent("Inventory unavailable");
     expect(detail).toHaveTextContent("No pair comparison was recorded");
+    expect(within(detail).getByRole("list", { name: "Recorded study warnings" })).toHaveTextContent("B has no bars for AAA.");
     expect(detail).toHaveTextContent("B · Incomplete coverage");
     expect(detail).toHaveTextContent("C · Failed");
     await user.click(panel().getByRole("button", { name: /Hide sources recorded/ }));
+    expect(recordStrategyBuilderEvidence).not.toHaveBeenCalled();
+  });
+
+  it("inspects the recorded exit signal and missing fill comparison without rerunning the study", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile({ evidence: [{
+      applicability: "Current",
+      record: {
+        ...backtestEntry.record, kind: "SourceAgreement", backtest: null,
+        sourceAgreement: {
+          priceToleranceBasisPoints: 10, datasetIdentity: "sealed-synthetic-2",
+          sources: [{ source: "A", status: "Ran" }, { source: "B", status: "Ran" }],
+          comparisons: [{
+            first: "A", second: "B", agreement: "DifferentTrades", sharedEntries: 1, onlyInFirst: 0, onlyInSecond: 0,
+            exitDifferences: 1, netPnlDifference: 0, totalReturnDifference: 0, netPnlSignDiffers: false,
+            sharedDays: 4, disputedDays: 1, daysOnlyInFirst: 0, daysOnlyInSecond: 0, largestDifferenceBasisPoints: 101.01,
+            impact: {
+              firstRepeatedSessions: false, secondRepeatedSessions: false, sharedDates: 4, firstOnlyDates: 0, secondOnlyDates: 0, ambiguousDates: 0, differentDates: 0,
+              firstDisputedClose: { date: "2024-01-05", symbol: "AAA", alias: "A", firstClose: "99.000000000000001", secondClose: "98" },
+              firstDifferentExit: {
+                date: "2024-01-05", rule: "dip", entryDate: "2024-01-03", firstExitDate: null, firstExitReason: null,
+                secondExitDate: "2024-01-05", secondExitReason: "stop"
+              },
+              firstDifference: null, widestDifference: null, lastShared: { date: "2024-01-05", firstEquity: 100000, secondEquity: 100000, difference: 0 },
+              firstMaxDrawdown: 0, secondMaxDrawdown: 0, firstFillCount: 1, secondFillCount: 1, differentFillDates: null,
+              firstFillDifference: null, commissionDifference: 0, beforeCommissionDifference: 0, incomplete: true, needsReview: true
+            }
+          }]
+        }
+      }
+    }] }));
+    await openSaved(user);
+    await user.click(panel().getByRole("button", { name: /Inspect sources recorded/ }));
+    const detail = within(panel().getByRole("region", { name: "Recorded source paths" }));
+    const summary = detail.getByText(/First differences by session/);
+    summary.focus();
+    expect(summary).toHaveFocus();
+    await user.click(summary);
+    expect(detail.getByText(/Different exit decisions on shared entries/)).toHaveTextContent("Different exit decisions on shared entries · 1");
+    const trace = detail.getByRole("list", { name: "First differences for A and B" });
+    expect(trace).toHaveTextContent("99.000000000000001");
+    expect(trace).toHaveTextContent(/Exit decision.*dip.*Shared entry 2024-01-03.*A no exit recorded.*B 2024-01-05 \(stop\)/);
+    expect(trace).not.toHaveTextContent("Simulated fills differ");
+    expect(detail.getByText(/Fill comparison unavailable/)).toBeVisible();
+    await user.click(summary);
+    expect(trace).not.toBeVisible();
+    expect(runStrategyBuilderProviderSensitivity).not.toHaveBeenCalled();
     expect(recordStrategyBuilderEvidence).not.toHaveBeenCalled();
   });
 

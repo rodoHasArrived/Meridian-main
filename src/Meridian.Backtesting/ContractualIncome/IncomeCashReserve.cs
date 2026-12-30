@@ -15,11 +15,12 @@ internal sealed class IncomeCashReserve
     internal IReadOnlyList<IncomeCoverage> Coverage => _balances;
 
     internal IncomeCashReserve(DateOnly start, DateOnly horizon, decimal capital,
-        IReadOnlyDictionary<DateOnly, decimal>? withdrawals)
+        IReadOnlyDictionary<DateOnly, decimal>? withdrawals, bool requireHorizon = false)
     {
         _start = start;
         _horizon = horizon;
-        if (withdrawals is null || withdrawals.Count == 0)
+        withdrawals ??= new Dictionary<DateOnly, decimal>();
+        if (!requireHorizon && withdrawals.Count == 0)
         {
             _balances = [];
             return;
@@ -73,7 +74,7 @@ internal sealed class IncomeCashReserve
         return -impact * limit > available ? limit - 1 : limit;
     }
 
-    private decimal[] CashImpact(ContractualCashFlowRun run, decimal cost, decimal funding)
+    internal decimal[] CashImpact(ContractualCashFlowRun run, decimal cost, decimal funding)
     {
         var impact = new decimal[_balances.Length];
         var cash = -cost;

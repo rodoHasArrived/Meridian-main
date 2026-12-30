@@ -92,6 +92,11 @@ public sealed class StrategyDesignService
         var messages = new List<StrategyDesignValidationMessage>();
         var cells = document.Cells ?? Array.Empty<StrategyDesignCell>();
         var transitions = document.Transitions ?? Array.Empty<StrategyDesignTransition>();
+        if (document.DocumentId == "staged-rotation" || cells.Any(c => c.Kind is "entry-rule" or "hold-rule"))
+        {
+            messages.Add(Error("ObservationOnly", document.DocumentId,
+                "Observation rules are available only in the research replay. They cannot produce a trading plan."));
+        }
         var cellIds = cells
             .Where(static cell => !string.IsNullOrWhiteSpace(cell.CellId))
             .Select(static cell => cell.CellId)

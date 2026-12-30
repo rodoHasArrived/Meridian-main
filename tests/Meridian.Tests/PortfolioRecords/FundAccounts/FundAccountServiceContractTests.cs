@@ -398,6 +398,45 @@ public abstract class FundAccountServiceContractTests
             .Should().HaveCount(2, "a replayed statement must not duplicate positions");
     }
 
+    protected async Task RecordStatementTieOutAsync_KeepsBreaksOpenUntilTheSameDateAgrees_Core()
+    {
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeCustodyRequest());
+        var date = Today();
+        async Task<AccountReconciliationRunDto> RecordAsync(DateOnly on, decimal? held, string requestedBy = "owner")
+            => await service.RecordStatementTieOutAsync(new(account.AccountId, on, requestedBy,
+            [
+                new(StatementTieOut.Cash, "Cash", 100m, 100m, "Cash compared."),
+                new(StatementTieOut.Position("ABC"), "Positions", held, 12m, "Quantity compared.")
+            ]));
+        async Task<IReadOnlyList<AccountReconciliationResultDto>> OpenAsync()
+            => await service.GetReconciliationResultsForAccountsAsync([account.AccountId], openOnly: true);
+
+        var differs = await RecordAsync(date, 10m);
+        differs.Status.Should().Be("Breaks");
+        differs.BreakAmountTotal.Should().Be(0m, "a quantity is not money");
+        var open = (await OpenAsync()).Should().ContainSingle().Subject;
+        (open.ExpectedAmount, open.ActualAmount, open.Variance).Should().Be((12m, 10m, -2m));
+
+        // Neither another date, an unknown quantity nor a sync's own run settles it.
+        await RecordAsync(date.AddDays(-1), 12m);
+        await RecordAsync(date, null);
+        await service.ReconcileAccountAsync(new(account.AccountId, date, "sync"));
+        (await OpenAsync()).Should().ContainSingle().Which.ResultId.Should().Be(open.ResultId);
+
+        await RecordAsync(date, 12m, "owner-2");
+        (await OpenAsync()).Should().BeEmpty();
+        var runs = await service.GetReconciliationRunsAsync(account.AccountId);
+        var results = (await service.GetReconciliationResultsForAccountsAsync([account.AccountId])).ToLookup(row => row.ReconciliationRunId);
+        var latest = StatementTieOut.Latest(runs, results)!.Value;
+        (latest.Run.RequestedBy, latest.Run.AsOfDate, latest.Status).Should().Be(("owner-2", date, StatementTieOutStatus.Matches));
+
+        await FluentActions.Awaiting(() => service.RecordStatementTieOutAsync(new(account.AccountId, date, "owner",
+            [new("CashBalance", "Cash", 1m, 1m, "Not a statement check.")]))).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => service.RecordStatementTieOutAsync(new(Guid.NewGuid(), date, "owner",
+            [new(StatementTieOut.Cash, "Cash", 1m, 1m, "Unknown account.")]))).Should().ThrowAsync<Exception>();
+    }
+
     protected async Task ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings_Core()
     {
         var service = CreateService();
@@ -1618,6 +1657,29 @@ public abstract class FundAccountServiceContractTests
         (await service.GetCustodianPositionsAsync(account.AccountId, Today())).Should().BeEmpty();
         var run = await service.ReconcileAccountAsync(new ReconcileAccountRequest(account.AccountId, Today(), "tests"));
         run.TotalChecks.Should().Be(0, "rejected lines must not leave a custodian batch header behind");
+    }
+
+    protected async Task PenceStatedAsAnAccountAmount_IsRefusedAndNothingIsRetained_Core()
+    {
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeBankRequest() with { BaseCurrency = "GBP" });
+        var batch = Guid.NewGuid();
+        foreach (var unit in new[] { "GBp", "GBX", "ZAr" })
+        {
+            var line = MakeBankLine(batch, account.AccountId, Today(), 250m) with { Currency = unit, ClosingBalance = 250m };
+            var actions = new Func<Task>[]
+            {
+                () => service.IngestBankStatementAsync(new(batch, account.AccountId, Today(), "Bank", null, [line], "tests")),
+                () => service.RecordBalanceSnapshotAsync(new(account.AccountId, Today(), unit, 250m, "manual")),
+                () => service.RecordMarginSnapshotAsync(MakeMarginRequest(account.AccountId) with { Currency = unit, LoanBalance = 250m })
+            };
+            foreach (var act in actions)
+                (await act.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain($"'{unit}'");
+        }
+
+        (await service.GetBankStatementLinesAsync(account.AccountId)).Should().BeEmpty();
+        (await service.GetBalanceHistoryAsync(account.AccountId)).Should().BeEmpty();
+        (await service.GetMarginSnapshotsAsync(account.AccountId)).Should().BeEmpty();
     }
 
     protected async Task IngestBankStatementAsync_InvalidLineLineageRejectsEntireBatch_Core()

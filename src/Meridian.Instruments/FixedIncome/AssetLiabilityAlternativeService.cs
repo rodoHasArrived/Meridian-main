@@ -16,7 +16,7 @@ namespace Meridian.Instruments.FixedIncome;
 public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds, ISecurityCurveStore? curves = null,
     TimeProvider? clock = null) : IAssetLiabilityAlternativeService
 {
-    public const string MethodologyVersion = "alm-alternatives-v2";
+    public const string MethodologyVersion = "alm-alternatives-v3";
     public const int MaxAlternatives = 10;
     public const int MaxTrades = 50;
 
@@ -59,7 +59,7 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
                 "Retained holdings keep their retained value per face. A trade priced away from that value changes surplus by the difference.",
                 "An assumed call or put is not a confirmed or predicted exercise. It is evaluated for funding only; economic value and rate exposure stay unavailable because the shared bond model does not value the exercised cash flows. The statement below that calls and puts are not assumed applies to every other holding.",
                 "Directions compare one measure at a time. They are not weighted, combined or a recommendation, and they do not cover credit, concentration, tax or mandate eligibility.",
-                .. retained.FundingStresses is { Count: > 0 } ? (string[])["The base run's funding stresses are not re-run for the alternatives."] : [],
+                .. retained.FundingStresses is { Count: > 0 } ? (string[])["Each funding stress compares the original and changed contractual ladders under the same assumptions. The comparisons do not reprice the portfolios."] : [],
                 .. reproduced.Limitations
             ], _clock.GetUtcNow());
     }
@@ -67,6 +67,9 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
     private async Task<AlmEngineInputs> RebuildInputsAsync(AssetLiabilityAnalysisSnapshotDto snapshot, CancellationToken ct)
     {
         var (request, result) = (snapshot.Request, snapshot.Result);
+        var errors = AssetLiabilityEngine.ValidateFundingStresses(request.FundingStresses);
+        if (errors.Count > 0)
+            throw new ArgumentException(string.Join(" ", errors), nameof(snapshot));
         var profile = result.ArrangementLiability?.Profile ?? request.Liabilities
             ?? throw new ArgumentException("The base run retains no liability profile.");
         // Discount issues are already part of the retained issues; a changed or missing curve fails the reproduction check.
@@ -81,6 +84,7 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
         {
             HoldingsPopulationIncomplete = result.HoldingsPopulationIncomplete,
             KeyRates = AlmEconomics.KeyRates(result.AnalysisStart, request.KeyRateTenorsYears ?? AlmKeyRateDefaults.TenorsYears),
+            FundingStresses = request.FundingStresses ?? [],
             Reinvestment = request.Reinvestment ?? [],
             AssetSpreadWideningBps = request.AssetSpreadWideningBps,
             AdditionalDiscounts = additional
@@ -90,8 +94,36 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
     /// <summary>Compares every retained measure and the discount identity, not only the headline values.</summary>
     private static bool Reproduces(AssetLiabilityAnalysisResult retained, AssetLiabilityAnalysisResult rebuilt)
     {
-        static string Measures(AssetLiabilityAnalysisResult r) => JsonSerializer.Serialize(
-            new { r.MethodologyVersion, r.LiabilityProfileContentSha256, r.LiabilityDiscount, r.AdditionalLiabilityDiscounts, r.Liabilities, r.Ladders, r.EconomicPositions, r.Immunization });
+        // Historical snapshots have no retained-cash schedule anywhere. If even one
+        // schedule was retained, require the complete new evidence to reproduce.
+        var legacy = retained.Ladders.All(l => l.RetainedFunding is null)
+            && (retained.FundingStresses ?? []).All(s => s.Currencies.All(c => c.RetainedFunding is null));
+        if (legacy)
+        {
+            rebuilt = rebuilt with
+            {
+                Ladders = rebuilt.Ladders.Select(l => l with { RetainedFunding = null }).ToArray(),
+                FundingStresses = rebuilt.FundingStresses?.Select(s => s with
+                {
+                    Currencies = s.Currencies.Select(c => c with { RetainedFunding = null }).ToArray()
+                }).ToArray()
+            };
+        }
+        string Measures(AssetLiabilityAnalysisResult r) => JsonSerializer.Serialize(
+            new
+            {
+                r.MethodologyVersion,
+                r.LiabilityProfileContentSha256,
+                r.LiabilityDiscount,
+                r.AdditionalLiabilityDiscounts,
+                r.Liabilities,
+                r.Ladders,
+                r.EconomicPositions,
+                r.Immunization,
+                // Older receipts predate headroom. Never ignore a value that was actually retained.
+                Resilience = retained.FundingResilience is null ? null : r.FundingResilience,
+                r.FundingStresses
+            });
         return string.Equals(Measures(retained), Measures(rebuilt), StringComparison.Ordinal);
     }
 
@@ -150,8 +182,54 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
                 var (before, after) = (Measures(baseline, currency), Measures(changed, currency));
                 return new AlmAlternativeCurrencyDto(currency, before, after, Effects(before, after));
             }).ToArray();
-        return new(alternative, AlmAlternativeStatus.Evaluated, changed.IsComplete, trades, exercises, currencies, CheckChanges(baseline, changed),
-            changed.EconomicPositions, changed.Ladders, changed.Immunization, changed.Issues, notes);
+        ct.ThrowIfCancellationRequested();
+        var stresses = CompareStresses(baseline, changed, notes);
+        return new(alternative, AlmAlternativeStatus.Evaluated, changed.IsComplete && stresses.All(s => s.IsComplete), trades, exercises, currencies, CheckChanges(baseline, changed),
+            changed.EconomicPositions, changed.Ladders, changed.Immunization, changed.Issues, notes)
+        {
+            FundingStressComparisons = stresses.Length == 0 ? null : stresses
+        };
+    }
+
+    private static AlmAlternativeStressDto[] CompareStresses(AssetLiabilityAnalysisResult baseline, AssetLiabilityAnalysisResult changed, List<string> notes)
+    {
+        // First attainment of the rounded requirement can precede the lowest raw balance.
+        static DateOnly? FirstFullFunding(AlmRetainedFundingDto? path)
+            => path is { RequiredFunding: > 0m }
+                ? path.Observations.First(o => o.RequiredToDate == path.RequiredFunding).Date
+                : null;
+
+        // Both builds receive the very same validated, ordered definitions. Compare stressed to stressed,
+        // not ClosingLiquidityChange (which compares each stress to its own unstressed portfolio).
+        var rows = new List<AlmAlternativeStressDto>();
+        foreach (var before in baseline.FundingStresses ?? [])
+        {
+            var after = changed.FundingStresses!.Single(s => s.Definition.Name == before.Definition.Name);
+            notes.AddRange(before.Notes.Select(note => $"{before.Definition.Name} (base): {note}"));
+            notes.AddRange(after.Notes.Select(note => $"{after.Definition.Name} (alternative): {note}"));
+            var currencies = before.Currencies.Select(c => c.Currency).Union(after.Currencies.Select(c => c.Currency), StringComparer.Ordinal);
+            foreach (var currency in currencies.Order(StringComparer.Ordinal))
+            {
+                var left = before.Currencies.SingleOrDefault(c => c.Currency == currency);
+                var right = after.Currencies.SingleOrDefault(c => c.Currency == currency);
+                var complete = left is { IsComplete: true, ClosingLiquidity: not null }
+                    && right is { IsComplete: true, ClosingLiquidity: not null };
+                rows.Add(new(before.MethodologyVersion, before.Definition, currency,
+                    left?.IsComplete == true ? left.ClosingLiquidity : null,
+                    right?.IsComplete == true ? right.ClosingLiquidity : null,
+                    left?.IsComplete == true ? left.FirstShortfallDate : null,
+                    right?.IsComplete == true ? right.FirstShortfallDate : null,
+                    complete, [.. left?.Issues ?? [], .. right?.Issues ?? [],
+                        .. complete ? Array.Empty<string>() : new[] { "A complete stressed ladder is required for both portfolios." }])
+                {
+                    BaseRequiredFunding = left?.RetainedFunding?.RequiredFunding,
+                    AlternativeRequiredFunding = right?.RetainedFunding?.RequiredFunding,
+                    BaseFullFundingDate = complete ? FirstFullFunding(left?.RetainedFunding) : null,
+                    AlternativeFullFundingDate = complete ? FirstFullFunding(right?.RetainedFunding) : null
+                });
+            }
+        }
+        return rows.ToArray();
     }
 
     private async Task<AlmTradeEvidenceDto?> ApplyTradeAsync(AlmEngineInputs inputs, Dictionary<Guid, AlmAssetPositionDto> assets,
@@ -182,10 +260,10 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
         else
             priced = await bonds.CalculateAsync(purchase, ct).ConfigureAwait(false);
 
-        if (priced is null || priced.IsBlocked || priced.DirtyConsideration is not { } dirty)
+        if (priced is null || priced.IsBlocked || priced.DirtyConsideration is not { } dirty || priced.AccruedInterest is not { } accrued)
         {
             var reason = priced is null ? "it is not available in Security Master at the retained cutoffs"
-                : string.Join(" ", priced.Issues.Where(i => i.BlocksCalculation).Select(i => i.Reason).DefaultIfEmpty("no settlement amount could be calculated"));
+                : string.Join(" ", priced.Issues.Where(i => i.BlocksCalculation).Select(i => i.Reason).DefaultIfEmpty("settlement or accrued interest is unavailable"));
             issues.Add($"Security {trade.SecurityId}: the trade cannot be priced: {reason}");
             return null;
         }
@@ -204,7 +282,7 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
                 assets[trade.SecurityId] = Scale(held, after);
         }
         var cost = LedgerCurrencyRounding.RoundCurrency(trade.TransactionCost, priced.Currency);
-        return new(trade.SecurityId, priced.Currency, before, after, priced.AccruedInterest ?? 0m, dirty, cost,
+        return new(trade.SecurityId, priced.Currency, before, after, accrued, dirty, cost,
             (trade.FaceChange > 0m ? -dirty : dirty) - cost);
     }
 

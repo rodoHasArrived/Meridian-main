@@ -224,6 +224,26 @@ public sealed class ComposedStrategyCompositionTests
     //  Selection                                                           //
     // ------------------------------------------------------------------ //
 
+    [Theory]
+    [InlineData("builder-v1", "1", false)]
+    [InlineData("aligned-v2", "1", true)]
+    [InlineData("aligned-v2", "1 > 0", false)]
+    public void SelectionAndParameterPredicatesRespectTheDefinitionVersion(string version, string predicate, bool invalid)
+    {
+        var definition = Three() with
+        {
+            ExpressionSemantics = version,
+            Selections = [Pick() with { When = predicate, Eligible = predicate }],
+            ParameterConstraints = [new() { Require = predicate, Reason = "positive" }]
+        };
+        var errors = StrategyDefinitionValidator.Validate(definition)
+            .Where(d => d.Severity == StrategyDiagnosticSeverity.Error).Select(d => d.Path).ToArray();
+        if (invalid)
+            errors.Should().Contain(["parameterConstraints[0].require", "selections[0].when", "selections[0].eligible"]);
+        else
+            errors.Should().BeEmpty();
+    }
+
     [Fact]
     public void Selection_HoldsTheBestAndSellsWhatFallsOut()
     {

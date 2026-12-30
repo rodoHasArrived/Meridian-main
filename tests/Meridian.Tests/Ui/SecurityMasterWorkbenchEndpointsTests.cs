@@ -3,11 +3,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -26,6 +28,33 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private const string SessionActor = "session.actor";
+
+    [Fact]
+    public async Task Create_Refused_KeepsTheErrorEnvelope_AndAddsStructuredIssues()
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        service.ProposeSecurityCreationAsync(Arg.Any<ProposeSecurityCreationRequest>(), Arg.Any<CancellationToken>())
+            .Throws(new SecurityCreationRefusedException(
+                [new SecurityValidationIssueDto(SecurityValidationSeverityDto.Error, "bond_coupon_invalid", "Create refused",
+                    "Bond coupon rate must be zero or greater when present.", ["assetSpecificTerms.couponRate"], "Correct the named value and try again.", [])],
+                "request"));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster);
+        var body = new ProposeSecurityCreationRequest(
+            new CreateSecurityRequest(Guid.NewGuid(), "Bond", JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }),
+                [], DateTimeOffset.UtcNow, "workbench", "", null, null),
+            null, "New issue.", "");
+
+        using var response = await app.GetTestClient().PostAsJsonAsync("/api/security-master/workbench/create", body, Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        payload.GetProperty("error").GetString().Should().Be("unprocessable");
+        payload.GetProperty("message").GetString().Should().Contain("[bond_coupon_invalid]");
+        var issue = payload.GetProperty("issues").EnumerateArray().Single();
+        issue.GetProperty("code").GetString().Should().Be("bond_coupon_invalid");
+        issue.GetProperty("affectedFields")[0].GetString().Should().Be("assetSpecificTerms.couponRate");
+        issue.GetProperty("suggestedAction").GetString().Should().NotBeNullOrWhiteSpace();
+    }
 
     [Fact]
     public async Task Field_WithoutModifyPermission_Returns403()
@@ -177,6 +206,44 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         await service.DidNotReceive().UpdateSecurityFieldAsync(
             Arg.Any<UpdateSecurityFieldRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("fund", "other-company")]
+    [InlineData("fund", null)]
+    [InlineData("wrong-fund", "company")]
+    public async Task Lifecycle_DoesNotStageADraftOutsideItsReviewScope(string returnedFund, string? ownerCompany)
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.BindAsync("fund", "tenant-test", "company", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(returnedFund, "tenant-test", ownerCompany));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster,
+            fundRegistry: registry, company: "company");
+        var id = Guid.NewGuid();
+        using var response = await app.GetTestClient().PostAsJsonAsync($"/api/security-master/{id:D}/workbench/lifecycle",
+            new SecurityLifecycleProposal(id, 2, "Retire", "Delisted", FundProfileId: "fund"));
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await registry.Received(1).BindAsync("fund", "tenant-test", "company", Arg.Any<CancellationToken>());
+        await service.DidNotReceiveWithAnyArgs().ProposeLifecycleAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstitutionalStaging_RequiresAnAvailableFundOwner(bool configured)
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.BindAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("Registry unavailable"));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster,
+            fundRegistry: configured ? registry : null, company: "company", institutional: true);
+        var id = Guid.NewGuid();
+        using var response = await app.GetTestClient().PostAsJsonAsync($"/api/security-master/{id:D}/workbench/lifecycle",
+            new SecurityLifecycleProposal(id, 2, "Retire", "Delisted", FundProfileId: "fund"));
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await service.DidNotReceiveWithAnyArgs().ProposeLifecycleAsync(default!, default);
     }
 
     [Fact]
@@ -584,17 +651,50 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
                 ChangedFields: ["EconomicDefinition.Coupon"],
                 ChangedFieldsSummary: "EconomicDefinition.Coupon"));
 
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("other", "company", false)]
+    [InlineData("tenant", "unrelated-company", false)]
+    [InlineData("tenant", null, false)]
+    [InlineData("TENANT", " COMPANY ", true)]
+    [InlineData("tenant", "company", true)]
+    public async Task ImportOwnership_RequiresExistingAuthority_WithoutBindingOnReadsOrFailedStage(
+        string? owner, string? company, bool allowed)
+    {
+        var context = new DefaultHttpContext();
+        context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant";
+        context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company";
+        var guard = Substitute.For<IFundProfileTenantGuard>();
+        guard.EvaluateAsync(Arg.Any<WorkstationTenantContext>(), "fund", Arg.Any<CancellationToken>())
+            .Returns(FundProfileTenantDecision.Allow("permissive guard"));
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund", Arg.Any<CancellationToken>())
+            .Returns(owner is null ? null : new FundProfileOwnership("fund", owner, company));
+        foreach (var method in new[] { "GET", "POST" })
+        {
+            context.Request.Method = method;
+            var refusal = await SecurityMasterWorkstationEndpoints.GuardReviewFundAsync(context, "fund", guard, registry);
+            (refusal is null).Should().Be(allowed);
+        }
+        await registry.DidNotReceiveWithAnyArgs().BindAsync(default!, default!, default, default);
+    }
+
     private static async Task<WebApplication> CreateAppAsync(
         ISecurityMasterWorkbenchCommandService service,
         UserPermission permissions,
         string? sessionActor = SessionActor,
         IFundProfileTenantGuard? fundGuard = null,
         IFundProfileTenancyRegistry? fundRegistry = null,
-        ISecurityMasterRevisionStore? revisions = null)
+        ISecurityMasterRevisionStore? revisions = null,
+        string? company = null,
+        bool institutional = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(service);
+        if (institutional)
+            builder.Services.AddSingleton<ISecurityMasterGovernanceRequirements>(
+                Meridian.Tests.SecurityMaster.GovernanceRequirementsFor.Institutional(byProductionComposition: true));
         if (fundGuard is not null)
         {
             builder.Services.AddSingleton(fundGuard);
@@ -615,6 +715,8 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
         {
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant-test";
+            if (company is not null)
+                context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = company;
             if (sessionActor is not null)
             {
                 context.Items[LoginSessionMiddleware.CurrentUserKey] = sessionActor;

@@ -196,6 +196,38 @@ public sealed class StrategyRunStoreTests
     }
 
     [Fact]
+    public async Task DurableStore_BenchmarkRelativeMetricsSurviveRestart()
+    {
+        var dataRoot = CreateDataRoot();
+        try
+        {
+            var store = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
+            var run = StrategyRunEntry.StartForFundAccount("benchmark", "Benchmark Strategy", RunType.Live, Guid.NewGuid());
+            var result = new LiveRunMetricsTracker(100m, run.StartedAt).Build(
+                "BrokerLive", new HashSet<string>(), 100m, new Meridian.Ledger.Ledger(), DateTimeOffset.UtcNow);
+            var available = new BenchmarkRelativeMetrics(
+                "SPY", BenchmarkMetricsStatuses.Available, null, 59, 20, 252, 0.04,
+                new DateOnly(2024, 1, 1), new DateOnly(2024, 3, 22), "Raw",
+                Beta: 0.95, AnnualizedAlpha: 0.01, Correlation: 0.99, AnnualizedTrackingError: 0.02,
+                InformationRatio: null, ActiveReturn: -0.003, StrategyAlignedReturn: 0.05,
+                BenchmarkTotalReturn: 0.053, BenchmarkMaxDrawdown: 0.04);
+            await store.RecordRunAsync(run);
+            await store.RecordRunAsync(run.Complete(result with
+            {
+                Metrics = result.Metrics with { BenchmarkRelative = available }
+            }));
+
+            var replayed = (await new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot))
+                .GetRunByIdAsync(run.RunId))!;
+            replayed.Metrics!.Metrics.BenchmarkRelative.Should().Be(available);
+        }
+        finally
+        {
+            Directory.Delete(dataRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public void StartForFundAccount_RequiresAnExplicitNonEmptyAccount()
     {
         var create = () => StrategyRunEntry.StartForFundAccount("strategy-account", "Scoped Strategy", RunType.Live, Guid.Empty);

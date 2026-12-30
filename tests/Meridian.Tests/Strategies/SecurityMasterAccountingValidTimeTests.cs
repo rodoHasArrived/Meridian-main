@@ -460,7 +460,10 @@ public sealed class SecurityMasterAccountingValidTimeTests
         {
             AccountingPositions = [new StrategyPositionAccountingEvidence(
                 "SYNTH", "synthetic", id, IsShort: false, Quantity: Par, MonetaryBasis: Par,
-                QuantityUnit: nameof(SecurityLotUnitKind.FaceValue), Multiplier: 1m, Currency: "USD")]
+                QuantityUnit: nameof(SecurityLotUnitKind.FaceValue), Multiplier: 1m, Currency: "USD")
+            {
+                FaceChanges = [new(DateOnly.FromDateTime(IssueInstant.UtcDateTime), Par)]
+            }]
         };
         return new StrategyRunDetail(summary, new Dictionary<string, string>(), portfolio, null);
     }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
@@ -38,6 +39,7 @@ public static partial class SecurityMasterEndpoints
         group.AddEndpointFilter(RequireViewSecurityMasterPermission);
         MapContractualCashFlowPreview(group, jsonOptions);
         MapSecurityMasterExchangeEndpoints(group, jsonOptions);
+        MapSecurityUniverse(group, jsonOptions);
 
         /// <summary>
         /// Retrieves a security detail by its internal UUID. Returns full economic definition including terms, identifiers, and status.
@@ -545,7 +547,7 @@ public static partial class SecurityMasterEndpoints
         /// <remarks>
         /// <para>Returns 204 No Content on success. Deactivation creates an event in the audit trail.</para>
         /// <para>Inactive securities are excluded from active-only searches and queries by default.</para>
-        /// <para>Cannot be undone; create a new security if reactivation is needed.</para>
+        /// <para>Inactive identifiers remain reserved. Future deactivation is unsupported.</para>
         /// </remarks>
         group.MapPost(UiApiRoutes.SecurityMasterDeactivate, async (
             DeactivateSecurityRequest request,
@@ -557,6 +559,10 @@ public static partial class SecurityMasterEndpoints
             if (authorizationResult is not null)
                 return authorizationResult;
 
+            if (context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterGovernanceRequirements>()?.Current.RequireGovernedTermAmendments == true)
+                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: "Stage a lifecycle draft for independent review.");
+            if (request.EffectiveTo > DateTimeOffset.UtcNow)
+                return Results.BadRequest(ErrorResponse.Validation("Future deactivation cannot be scheduled."));
             await service
                 .DeactivateAsync(request with { UpdatedBy = ResolveActor(context) }, ct)
                 .ConfigureAwait(false);
@@ -1095,6 +1101,8 @@ public static partial class SecurityMasterEndpoints
             Guid conflictId,
             ResolveConflictRequest request,
             HttpContext context,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry,
             [FromServices] AppSecurityMaster.ISecurityMasterConflictService conflictService,
             [FromServices] AppSecurityMaster.ISecurityMasterWorkbenchCommandService? workbenchService,
             CancellationToken ct) =>
@@ -1128,6 +1136,10 @@ public static partial class SecurityMasterEndpoints
             // instead of rejecting them the legacy route DELEGATES to the governed workbench
             // service at the record's current version — closing a field conflict through this
             // route runs exactly the same policy path as the workbench route.
+            if (existing.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity)
+                return Results.Conflict(ErrorResponse.Validation(
+                    "Merge the duplicate securities or end the overlapping identifier and refresh the queue."));
+
             var isFieldConflict =
                 string.Equals(existing.ConflictKind, SecurityMasterConflictKinds.EconomicTermMismatch, StringComparison.Ordinal)
                 || string.Equals(existing.ConflictKind, SecurityMasterConflictKinds.CommonTermMismatch, StringComparison.Ordinal);
@@ -1144,19 +1156,26 @@ public static partial class SecurityMasterEndpoints
                         statusCode: StatusCodes.Status400BadRequest);
                 }
 
+                if (!string.IsNullOrWhiteSpace(request.FundProfileId)
+                    && await SecurityMasterWorkstationEndpoints.GuardReviewFundAsync(context, request.FundProfileId.Trim(),
+                        fundGuard, fundRegistry) is { } denied)
+                    return denied;
                 var (chosenWinnerSource, reason) = TranslateLegacyConflictAction(request, existing, resolvedBy);
 
+                Guid? pendingRevisionId;
                 try
                 {
-                    await workbenchService.ResolveSourceConflictAtCurrentVersionAsync(
+                    var decision = await workbenchService.ResolveSourceConflictAtCurrentVersionAsync(
                         new ResolveSourceConflictRequest(
                             existing.SecurityId,
                             conflictId,
                             ExpectedVersion: 0,
                             ChosenWinnerSource: chosenWinnerSource,
                             Actor: resolvedBy,
-                            Reason: reason),
+                            Reason: reason)
+                        { DismissAsEquivalent = request.IsDismissal, FundProfileId = request.FundProfileId },
                         ct).ConfigureAwait(false);
+                    pendingRevisionId = decision?.PendingRevisionId;
                 }
                 catch (ArgumentException ex)
                 {
@@ -1181,7 +1200,8 @@ public static partial class SecurityMasterEndpoints
                 }
 
                 var closed = await conflictService.GetConflictAsync(conflictId, ct).ConfigureAwait(false);
-                return closed is null ? Results.NotFound() : Results.Json(closed, jsonOptions);
+                return closed is null ? Results.NotFound() : Results.Json(
+                    closed with { PendingRevisionId = pendingRevisionId }, jsonOptions);
             }
 
             var serverRequest = request with { ResolvedBy = resolvedBy };
@@ -1264,27 +1284,27 @@ public static partial class SecurityMasterEndpoints
             }
 
             // ?stageDrafts=true (review Priority 3) also stages a governed creation draft for every
-            // valid Create row, so the import becomes reviewable drafts instead of direct creates.
-            Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft = null;
-            if (bool.TryParse(context.Request.Query["stageDrafts"], out var stageDrafts) && stageDrafts)
+            // valid Create row, so the import becomes reviewable drafts instead of direct creates. It goes
+            // through the creation gate the import uses, which finds every draft an earlier plan left.
+            if (!bool.TryParse(context.Request.Query["stageDrafts"], out var stageDrafts) || !stageDrafts)
             {
-                if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
-                {
-                    return Results.Forbid();
-                }
-
-                var workbench = context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterWorkbenchCommandService>();
-                if (workbench is null)
-                {
-                    return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
-                }
-
-                stageDraft = async (row, token) => (await workbench.ProposeSecurityCreationAsync(
-                    new ProposeSecurityCreationRequest(row, null, $"Import of {request.FileExtension} file", actor), token)
-                    .ConfigureAwait(false)).RevisionId;
+                return Results.Json(
+                    await planner.PlanAsync(request.FileContent, request.FileExtension, actor, ct).ConfigureAwait(false), jsonOptions);
             }
 
-            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, stageDraft, ct).ConfigureAwait(false);
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return Results.Forbid();
+            }
+
+            if (context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterCreationGate>() is not { } gate
+                || context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterWorkbenchCommandService>() is null)
+            {
+                return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, gate.BeginRun(),
+                new AppSecurityMaster.SecurityMasterCreationProposal(actor, $"Import of {request.FileExtension} file"), ct).ConfigureAwait(false);
             return Results.Json(plan, jsonOptions);
         })
         .WithName("PlanSecurityMasterImport").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
@@ -1580,6 +1600,9 @@ public static partial class SecurityMasterEndpoints
             is not (null or AppSecurityMaster.NullSecurityMasterDataQualityService))
             MapQualityReportEndpoints(group, jsonOptions);
 
+        if (app.Services.GetService<ISecurityContractNoticeService>() is not null)
+            MapContractNoticeEndpoints(group, jsonOptions);
+
         if (app.Services.GetService<ISecurityMasterStructuredCreditReclassificationService>()
             is not (null or AppSecurityMaster.NullSecurityMasterStructuredCreditReclassificationService))
             MapStructuredCreditReclassificationEndpoints(group, jsonOptions);
@@ -1772,13 +1795,16 @@ public static partial class SecurityMasterEndpoints
     private static IResult? RequireGovernedCreationRoute(HttpContext context)
         => context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterGovernanceRequirements>()?.Current.Profile
             == AppSecurityMaster.SecurityMasterGovernanceProfile.Institutional
-            ? Results.Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "GovernedCreationRequired",
-                detail: "The Institutional governance profile requires independent approval of new securities. "
-                    + $"Stage the security with POST {UiApiRoutes.SecurityMasterWorkbenchCreate}, or plan the import with "
-                    + $"POST {UiApiRoutes.SecurityMasterImportPlan}?stageDrafts=true, then submit, approve and publish the drafts.")
+            ? GovernedCreationRequired()
             : null;
+
+    private static IResult GovernedCreationRequired()
+        => Results.Problem(
+            statusCode: StatusCodes.Status403Forbidden,
+            title: AppSecurityMaster.GovernedCreationRequiredException.Title,
+            detail: "The Institutional governance profile requires independent approval of new securities. "
+                + $"Stage the security with POST {UiApiRoutes.SecurityMasterWorkbenchCreate}, or plan the import with "
+                + $"POST {UiApiRoutes.SecurityMasterImportPlan}?stageDrafts=true, then submit, approve and publish the drafts.");
 
     private static SecurityMasterIngestStatusResponse ToIngestStatusResponse(
         AppSecurityMaster.SecurityMasterIngestStatusSnapshot snapshot,
@@ -1815,6 +1841,8 @@ public static partial class SecurityMasterEndpoints
                     ConflictsDetected = snapshot.LastCompleted.ConflictsDetected,
                     ConflictComparisonAvailable = snapshot.LastCompleted.ConflictComparisonAvailable,
                     UnconfirmedWrites = snapshot.LastCompleted.UnconfirmedWrites,
+                    DraftsStaged = snapshot.LastCompleted.DraftsStaged,
+                    CreationsRefused = snapshot.LastCompleted.CreationsRefused,
                     ErrorCount = snapshot.LastCompleted.ErrorCount,
                     FileError = snapshot.LastCompleted.FileError,
                     StartedAtUtc = snapshot.LastCompleted.StartedAtUtc,

@@ -7,6 +7,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Ledger;
+using Meridian.Storage.SecurityMaster;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -30,8 +31,8 @@ public sealed record DailyValuationPositionResolution(
 
 /// <summary>
 /// Resolves positions as of the valuation cutoff from explicitly named durable snapshots, or from an explicitly
-/// time-stamped static override. Every position must resolve to an active Security Master record
-/// in the valuation base currency before a provider mark can enter an accounting draft.
+/// time-stamped static override. Only a held position with a retained security id may price
+/// after retirement. The original id continues to own the carrying value after a merge.
 /// </summary>
 public sealed class DailyValuationPositionService
 {
@@ -39,17 +40,20 @@ public sealed class DailyValuationPositionService
     private readonly ICanonicalSymbolRegistry? _symbolRegistry;
     private readonly ISecurityMasterQueryService? _securityMaster;
     private readonly ILedgerJournalStore? _ledger;
+    private readonly ISecurityMasterRedirectReader? _redirects;
 
     public DailyValuationPositionService(
         IPositionSnapshotStore? snapshotStore,
         ICanonicalSymbolRegistry? symbolRegistry,
         ISecurityMasterQueryService? securityMaster,
-        ILedgerJournalStore? ledger = null)
+        ILedgerJournalStore? ledger = null,
+        ISecurityMasterRedirectStore? redirects = null)
     {
         _snapshotStore = snapshotStore;
         _symbolRegistry = symbolRegistry;
         _securityMaster = securityMaster;
         _ledger = ledger;
+        _redirects = redirects ?? securityMaster as ISecurityMasterRedirectReader;
     }
 
     public async Task<DailyValuationPositionResolution> ResolveConfiguredAsync(
@@ -163,7 +167,7 @@ public sealed class DailyValuationPositionService
             // correctly requires at least one position.
             var held = positions.Count == 0
                 ? new DailyValuationPositionResolution([], evidence, [])
-                : await ResolveSecurityMasterAsync(positions, workItem.Currency, valuationAsOfUtc, evidence, ct)
+                : await ResolveSecurityMasterAsync(positions, workItem.Currency, valuationAsOfUtc, evidence, ct, retainedHolding: true)
                     .ConfigureAwait(false);
             return held.IsReady && _ledger is not null
                 ? await AddClosedPositionMarksAsync(_ledger, held, workItem, valuationAsOfUtc, ct).ConfigureAwait(false)
@@ -293,7 +297,8 @@ public sealed class DailyValuationPositionService
         string baseCurrency,
         DateTimeOffset valuationAsOfUtc,
         IReadOnlyList<OperationsEvidenceLinkDto> evidence,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool retainedHolding = false)
     {
         if (positions.Count == 0)
         {
@@ -315,13 +320,29 @@ public sealed class DailyValuationPositionService
         {
             ct.ThrowIfCancellationRequested();
             var symbol = position.Symbol?.Trim().ToUpperInvariant();
+            SecurityDetailDto? pricingRecord = null;
             if (position.SecurityId is { } heldSecurityId && heldSecurityId != Guid.Empty)
             {
                 // Keyed by SecurityId (review Priority 2 step 4): the provider edge needs the ticker
                 // in force on the valuation date, which differs from the captured one after a rename.
                 // A security that never carries a ticker (ISIN- or CUSIP-only) keeps its captured
                 // canonical symbol; one whose tickers have all lapsed fails closed.
-                var (hasTickers, eraSymbol) = await ResolveEraTickerAsync(heldSecurityId, valuationAsOfUtc, ct).ConfigureAwait(false);
+                pricingRecord = await _securityMaster.GetRecordedByIdAsOfAsync(heldSecurityId, valuationAsOfUtc, ct).ConfigureAwait(false);
+                if (pricingRecord is null || pricingRecord.SecurityId != heldSecurityId)
+                {
+                    blockers.Add($"Security Master id '{heldSecurityId:D}' has no authoritative as-of record at {valuationAsOfUtc:O}.");
+                    continue;
+                }
+                if (retainedHolding && pricingRecord.Status == SecurityStatusDto.Inactive && _redirects is not null)
+                {
+                    pricingRecord = await ResolvePricingSurvivorAsync(pricingRecord, valuationAsOfUtc, ct).ConfigureAwait(false);
+                    if (pricingRecord is null)
+                    {
+                        blockers.Add($"The pricing survivor of '{heldSecurityId:D}' could not be verified at {valuationAsOfUtc:O}.");
+                        continue;
+                    }
+                }
+                var (hasTickers, eraSymbol) = ResolveEraTicker(pricingRecord, valuationAsOfUtc);
                 if (hasTickers && eraSymbol is null)
                 {
                     blockers.Add($"Security Master record '{heldSecurityId:D}' (captured as '{symbol}') has no ticker in force at {valuationAsOfUtc:O} to price it by.");
@@ -338,19 +359,31 @@ public sealed class DailyValuationPositionService
             }
 
             var definition = _symbolRegistry.GetDefinition(symbol);
-            if (definition?.SecurityId is not { } securityId || securityId == Guid.Empty)
+            // The registry withdraws names for inactive records. A dated, keyed holding may
+            // still be priced under its own ticker when the complete claim set proves sole
+            // ownership. An ambiguous definition, alias-only match or recycled name blocks.
+            Guid? verifiedOwner = definition?.SecurityId;
+            if (definition is null && retainedHolding && pricingRecord is { Status: SecurityStatusDto.Inactive }
+                && ResolveEraTicker(pricingRecord, valuationAsOfUtc).Item2 == symbol)
+            {
+                var claims = await _securityMaster.FindTickerOwnersAsync(symbol, valuationAsOfUtc, valuationAsOfUtc, ct)
+                    .ConfigureAwait(false);
+                if (claims is [{ IsActive: false } owner] && owner.SecurityId == pricingRecord.SecurityId)
+                    verifiedOwner = owner.SecurityId;
+            }
+            if (verifiedOwner is not { } securityId || securityId == Guid.Empty)
             {
                 blockers.Add($"Position symbol '{symbol}' is unresolved or ambiguous in the canonical symbol registry.");
                 continue;
             }
 
-            if (position.SecurityId.HasValue && position.SecurityId.Value != securityId)
+            if (position.SecurityId.HasValue && (pricingRecord?.SecurityId ?? position.SecurityId) != securityId)
             {
                 blockers.Add($"Position symbol '{symbol}' supplied Security Master id '{position.SecurityId:D}', but the canonical registry resolved '{securityId:D}'.");
                 continue;
             }
 
-            var security = await _securityMaster
+            var security = pricingRecord ?? await _securityMaster
                 .GetRecordedByIdAsOfAsync(securityId, valuationAsOfUtc, ct)
                 .ConfigureAwait(false);
             if (security is null)
@@ -359,13 +392,15 @@ public sealed class DailyValuationPositionService
                 continue;
             }
 
-            if (security.Status != SecurityStatusDto.Active)
+            if (security.Status != SecurityStatusDto.Active
+                && !(retainedHolding && security.Status == SecurityStatusDto.Inactive && pricingRecord is not null))
             {
                 blockers.Add($"Position symbol '{symbol}' resolves to {security.Status} Security Master record '{securityId:D}'.");
                 continue;
             }
 
-            if (!SecurityContainsSymbol(security, definition.Canonical, symbol))
+            var canonical = definition?.Canonical ?? symbol;
+            if (!SecurityContainsSymbol(security, canonical, symbol))
             {
                 blockers.Add($"Position symbol '{symbol}' does not match authoritative Security Master record '{securityId:D}'.");
                 continue;
@@ -377,7 +412,7 @@ public sealed class DailyValuationPositionService
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(definition.Currency) &&
+            if (!string.IsNullOrWhiteSpace(definition?.Currency) &&
                 !string.Equals(definition.Currency.Trim(), normalizedCurrency, StringComparison.OrdinalIgnoreCase))
             {
                 blockers.Add($"Canonical symbol '{definition.Canonical}' is denominated in '{definition.Currency}', not valuation base currency '{normalizedCurrency}'.");
@@ -386,9 +421,10 @@ public sealed class DailyValuationPositionService
 
             resolved.Add(position with
             {
-                Symbol = definition.Canonical.Trim().ToUpperInvariant(),
+                Symbol = canonical.Trim().ToUpperInvariant(),
                 InstrumentType = security.AssetClass,
-                SecurityId = securityId
+                SecurityId = position.SecurityId ?? securityId,
+                ContractMultiplier = RecordedMultiplier(security)
             });
         }
 
@@ -405,14 +441,39 @@ public sealed class DailyValuationPositionService
             : new DailyValuationPositionResolution(resolved, evidence, []);
     }
 
-    /// <summary>The security's ticker in force at <paramref name="asOfUtc"/>, preferring the primary one.</summary>
-    private async Task<(bool HasTickers, string? EraTicker)> ResolveEraTickerAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct)
-    {
-        if (_securityMaster is null)
-            return (false, null);
+    /// <summary>The contract size or multiplier the record states; null when its class has none or the record omits it.</summary>
+    private static decimal? RecordedMultiplier(SecurityDetailDto security)
+        => SecurityAssetClassCatalog.TryGet(security.AssetClass, out var descriptor) && descriptor.LotMultiplierTermKey is not null
+            && LotQuantity.TryFor(security.AssetClass, 1m, security.AssetSpecificTerms, out var lot, out _)
+                ? lot.Multiplier : null;
 
-        var security = await _securityMaster.GetRecordedByIdAsOfAsync(securityId, asOfUtc, ct).ConfigureAwait(false);
-        var tickers = security?.Identifiers.Where(static identifier => identifier.Kind == SecurityIdentifierKind.Ticker).ToArray() ?? [];
+    private async Task<SecurityDetailDto?> ResolvePricingSurvivorAsync(
+        SecurityDetailDto source, DateTimeOffset asOfUtc, CancellationToken ct)
+    {
+        var current = source;
+        var visited = new HashSet<Guid> { source.SecurityId };
+        while (current.Status == SecurityStatusDto.Inactive)
+        {
+            var redirect = await _redirects!.GetAsync(current.SecurityId, ct).ConfigureAwait(false);
+            if (redirect is null || redirect.MergedAt > asOfUtc)
+                break;
+            if (redirect.RetiredSecurityId != current.SecurityId || !visited.Add(redirect.SurvivorSecurityId)
+                || visited.Count > ISecurityMasterRedirectStore.MaxRedirectDepth)
+                return null;
+            var next = await _securityMaster!.GetRecordedByIdAsOfAsync(redirect.SurvivorSecurityId, asOfUtc, ct).ConfigureAwait(false);
+            if (next is null || next.SecurityId != redirect.SurvivorSecurityId
+                || !string.Equals(source.Currency, next.Currency, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(source.AssetClass, next.AssetClass, StringComparison.OrdinalIgnoreCase))
+                return null;
+            current = next;
+        }
+        return current;
+    }
+
+    /// <summary>The security's ticker in force at <paramref name="asOfUtc"/>, preferring the primary one.</summary>
+    private static (bool HasTickers, string? EraTicker) ResolveEraTicker(SecurityDetailDto security, DateTimeOffset asOfUtc)
+    {
+        var tickers = security.Identifiers.Where(static identifier => identifier.Kind == SecurityIdentifierKind.Ticker).ToArray();
         var inForce = tickers
             .Where(identifier => identifier.ValidFrom <= asOfUtc && (identifier.ValidTo is null || identifier.ValidTo > asOfUtc))
             .OrderByDescending(static identifier => identifier.IsPrimary)

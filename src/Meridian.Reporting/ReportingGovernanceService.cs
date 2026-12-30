@@ -17,19 +17,22 @@ public sealed partial class ReportingGovernanceService
     private readonly Func<string, string> _idFactory;
     private readonly IBookOfRecordGuard? _bookOfRecordGuard;
     private readonly IReportingReviewMaterialityPolicyProvider? _impactPolicies;
+    private readonly IFinancialCorrectionProofSource? _correctionProofs;
 
     public ReportingGovernanceService(
         IReportingGovernanceRepository repository,
         TimeProvider? timeProvider = null,
         Func<string, string>? idFactory = null,
         IBookOfRecordGuard? bookOfRecordGuard = null,
-        IReportingReviewMaterialityPolicyProvider? impactPolicies = null)
+        IReportingReviewMaterialityPolicyProvider? impactPolicies = null,
+        IFinancialCorrectionProofSource? correctionProofs = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _idFactory = idFactory ?? (prefix => $"{prefix}_{Guid.NewGuid():N}");
         _bookOfRecordGuard = bookOfRecordGuard;
         _impactPolicies = impactPolicies;
+        _correctionProofs = correctionProofs;
     }
 
     public ValueTask<GovernedReportingRun> CreateRunAsync(
@@ -692,9 +695,8 @@ public sealed partial class ReportingGovernanceService
             if (precheck is not null)
                 await precheck(run, ct).ConfigureAwait(false);
 
-            if (permission == ReportingGovernancePermission.ReleaseRun && run.RestatementOfRunId is not null
-                && transaction is IFinancialRestatementTransaction register)
-                await VerifyImpactReviewsAsync(register, run, ct).ConfigureAwait(false);
+            if (permission == ReportingGovernancePermission.ReleaseRun && run.RestatementOfRunId is not null)
+                await VerifyImpactReviewsAsync(transaction, run, ct).ConfigureAwait(false);
 
             var result = mutation(run);
             var now = result.OccurredAtUtc ?? _timeProvider.GetUtcNow();

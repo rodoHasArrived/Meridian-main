@@ -78,11 +78,13 @@ public sealed partial class SecurityMasterViewModel
         {
             var receipt = ex.Receipt;
             ImportTotal = receipt.Total;
-            ImportProcessed = receipt.Imported + receipt.Skipped + receipt.Failed;
+            var staged = receipt.Rows.Count(static row => row.Outcome == SecurityMasterImportOutcome.DraftStaged);
+            ImportProcessed = receipt.Imported + receipt.Skipped + receipt.Failed + staged;
             ImportImported = receipt.Imported;
             ImportFailed = receipt.Failed;
             IsImportResultVisible = true;
-            ImportResultSummary = $"Import interrupted. {receipt.Imported} confirmed imports. Check unconfirmed writes before retrying."
+            ImportResultSummary = $"Import interrupted. {receipt.Imported} confirmed imports."
+                + (staged > 0 ? $" {staged} creation drafts staged for approval." : string.Empty) + " Check unconfirmed writes before retrying."
                 + (receipt.NextUnattemptedSourceRow is { } next ? $" First unattempted source row {next}." : " All rows were attempted.")
                 + Environment.NewLine + string.Join(Environment.NewLine, receipt.Rows.Select(RowSummary));
             _notificationService.ShowNotification("Security Master Import",
@@ -108,7 +110,7 @@ public sealed partial class SecurityMasterViewModel
 
     private void ShowImportResult(SecurityMasterImportResult result)
     {
-        ImportTotal = result.Imported + result.Skipped + result.Failed;
+        ImportTotal = result.Imported + result.Skipped + result.Failed + result.DraftsStaged;
         ImportProcessed = ImportTotal;
         ImportImported = result.Imported;
         ImportFailed = result.Failed;
@@ -122,6 +124,16 @@ public sealed partial class SecurityMasterViewModel
         }
 
         var summary = $"Imported {result.Imported} securities, skipped {result.Skipped}, failed {result.Failed}.";
+        if (result.DraftsStaged > 0)
+            summary += $" {result.DraftsStaged} creation drafts staged. These securities do not exist until a second person approves and publishes them.";
+        if (result.DraftsPending > 0)
+            summary += $" {result.DraftsPending} skipped rows already have a draft awaiting approval.";
+        if (result.DraftsRejected > 0)
+            summary += $" {result.DraftsRejected} skipped rows were already rejected by a reviewer and have not changed.";
+        if (result.CreationsRefused > 0)
+            summary += $" {result.CreationsRefused} new securities need independent approval and were not created.";
+        if (result.AmendmentsRequired > 0)
+            summary += $" {result.AmendmentsRequired} skipped rows differ from the mastered security and need an amendment.";
         summary += $" Conflicts attributed to import: {result.ConflictsDetected?.ToString() ?? "unknown"}.";
         if (result.UnconfirmedWrites > 0)
             summary += $" Verify {result.UnconfirmedWrites} unconfirmed writes before retrying.";
@@ -140,13 +152,21 @@ public sealed partial class SecurityMasterViewModel
 
         ImportResultSummary = details;
         _notificationService.ShowNotification(
-            "Security Master Import", summary, result.HasFailures || result.ConflictComparisonAvailable == false ? NotificationType.Warning : NotificationType.Success);
+            "Security Master Import", summary,
+            result.HasFailures || result.ConflictComparisonAvailable == false ? NotificationType.Warning
+                : result.DraftsStaged > 0 ? NotificationType.Info : NotificationType.Success);
     }
 
     private static string RowSummary(SecurityMasterImportRowReceipt row)
         => $"Row {row.SourceRowNumber} • {row.Outcome}"
             + (row.SecurityId is { } id ? $" {id:D}" : string.Empty)
-            + (row.StreamVersion is { } version ? $" v{version}" : row.SecurityId.HasValue ? " (requested ID)" : string.Empty);
+            + (row.StreamVersion is { } version ? $" v{version}"
+                : !row.SecurityId.HasValue ? string.Empty
+                : row.Outcome is SecurityMasterImportOutcome.AlreadyMastered or SecurityMasterImportOutcome.AmendmentRequired
+                    ? " (existing security)"
+                    : row.Outcome is SecurityMasterImportOutcome.DraftStaged or SecurityMasterImportOutcome.DraftPending
+                        ? $" (proposed ID, draft {row.PendingRevisionId:D})" : " (requested ID)")
+            + (row.ChangedFields is { Count: > 0 } changed ? $": {string.Join(", ", changed)}" : string.Empty);
 
     private void OnCloseImportResult()
     {

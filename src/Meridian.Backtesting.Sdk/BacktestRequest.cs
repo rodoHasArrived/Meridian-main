@@ -204,6 +204,14 @@ public sealed record BacktestRequest(
     public bool ApplyStoredCorporateActions { get; init; } = true;
 
     /// <summary>
+    /// Refuse a security with nothing recorded in the Security Master by the run's last day. By default
+    /// such a run uses the terms that applied then as known now, and discloses it. This only refuses:
+    /// a run that completes has the same numbers either way.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireTermsRecordedByEnd { get; init; }
+
+    /// <summary>
     /// Opt into price-time priority and shared, session-checked depth per L2 event.
     /// Null preserves the independent per-order depth model.
     /// </summary>
@@ -229,6 +237,19 @@ public sealed record BacktestRequest(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResearchWorkingSetId { get; init; }
+
+    /// <summary>
+    /// Optional benchmark symbol. When set, the engine reads the benchmark's daily bars from the same
+    /// data root, bar-source filter and (when <see cref="ResearchWorkingSetId"/> is set) sealed working
+    /// set the run replays, aligns them with the strategy's day-end equity on common dates, and reports
+    /// <see cref="BacktestMetrics.BenchmarkRelative"/>. The benchmark is not traded or added to the
+    /// strategy universe. The benchmark's prices follow the run's own corporate-action mode, and a
+    /// split-sized move that no applied action explains makes the metrics unavailable. A named
+    /// benchmark is part of <see cref="ToRealismDescriptor"/>. <c>null</c> (the default) computes no
+    /// benchmark metrics and leaves serialized request identity and the realism descriptor unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BenchmarkSymbol { get; init; }
 
     /// <summary>
     /// When set, and the engine has a ledger journal store, every journal the run posts is written
@@ -408,7 +429,8 @@ public sealed record BacktestRequest(
         DelistedSymbolsCanonical = DelistedSymbols is { Count: > 0 } delisted
             ? string.Join(",", delisted.Select(static symbol => symbol.Trim().ToUpperInvariant())
                 .Where(static symbol => symbol.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
-            : null
+            : null,
+        BenchmarkSymbol = string.IsNullOrWhiteSpace(BenchmarkSymbol) ? null : BenchmarkSymbol.Trim().ToUpperInvariant()
     };
 
     /// <summary>

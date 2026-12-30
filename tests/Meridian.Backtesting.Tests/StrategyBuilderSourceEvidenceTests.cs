@@ -144,6 +144,10 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
                         Impact = new(30, 0, 0, 0, 18, new(_sessions[12], 99375m, 100000m),
                             new(_sessions[22], 99375m, 102500m), new(_sessions[^1], 99375m, 102500m),
                             0.00625m, 0m, 2, 2, 4, _sessions[11], 0m, 3125m)
+                        {
+                            FirstDisputedClose = new(_sessions[10], "X", "DIP", 80m, 100m),
+                            FirstOneSidedEntry = new(_sessions[10], "dip", "ALPHA")
+                        }
                     }
                 ],
                 ["ALPHA", "BETA"]),
@@ -158,6 +162,8 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
         var file = (await service.GetFileAsync("tenant", "company", saved.DefinitionId))!;
         file.UnreadableRecords.Should().Be(0);
         file.Evidence.Should().ContainSingle().Which.Applicability.Should().Be(StrategyBuilderEvidenceApplicability.Current);
+        file.Evidence.Single().Record.SourceAgreement!.Comparisons.Single().Impact.Should().Be(record.SourceAgreement!.Comparisons.Single().Impact);
+
         Line(file).Should().BeEquivalentTo(new
         {
             Mandatory = false,
@@ -168,6 +174,85 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
                 + "Simulated fills first differ on 2021-03-16. Full-run drawdowns differ or one is unavailable. " + AgreementCaveat,
             EvidenceIds = new[] { record.EvidenceId }
         });
+    }
+
+    [Fact]
+    public async Task Read_RejectsContradictoryExamplesWithoutHidingIntactOrEarlierRecords()
+    {
+        var store = new StrategyBuilderEvidenceStore(_root);
+        var definition = BuyTheDip();
+        var disputed = new StrategyBuilderProviderCloseObservation(_sessions[10], "X", "DIP", 80m, 100m);
+        var missing = new StrategyBuilderProviderCloseObservation(_sessions[2], "X", "DIP", 0m, null);
+        var entry = new StrategyBuilderProviderEntryObservation(_sessions[10], "dip", "ALPHA");
+        var exit = new StrategyBuilderProviderExitObservation("dip", _sessions[20], _sessions[23], "time", null, null);
+        var impact = new StrategyBuilderProviderImpact(29, 1, 0, 0, 0, null, null, new(_sessions[^1], 100000m, 100000m),
+            0m, 0m, 0, 0, 0, null, 0m, 0m)
+        {
+            FirstDisputedClose = disputed,
+            FirstOneSidedClose = missing,
+            FirstOneSidedEntry = entry,
+            FirstDifferentExit = exit
+        };
+        var pair = new StrategyBuilderSourcePairEvidence("ALPHA", "BETA", StrategyBuilderProviderAgreement.DifferentTrades,
+            1, 1, 0, 1, 0m, 0m, false, false, 29, 1, 1, 0, 2222.22m)
+        { Impact = impact };
+        StrategyBuilderEvidenceRecord Record(StrategyBuilderSourcePairEvidence comparison) =>
+            new(StrategyBuilderEvidenceStore.NewId(Now), "dip", StrategyDefinitionStore.ComputeRevision(definition),
+                StrategyDefinitionStore.ComputeEconomicFingerprint(definition), StrategyBuilderEvidenceKind.SourceAgreement,
+                Now, "researcher", Window(), [], Definition: definition, SourceAgreement: new(10m,
+                    [new("ALPHA", StrategyBuilderProviderRunStatus.Ran, Entries: 2), new("BETA", StrategyBuilderProviderRunStatus.Ran, Entries: 1)],
+                    [comparison]));
+
+        var original = Record(pair);
+        await store.AppendEvidenceAsync("tenant", "company", original);
+        var directory = Path.GetDirectoryName(Directory.EnumerateFiles(_root, "evidence-*.json", SearchOption.AllDirectories).Single())!;
+        var legacy = Record(pair with
+        {
+            Impact = impact with
+            {
+                FirstDisputedClose = null,
+                FirstOneSidedClose = null,
+                FirstOneSidedEntry = null,
+                FirstDifferentExit = null
+            }
+        });
+        await store.AppendEvidenceAsync("tenant", "company", legacy);
+        var oldJson = await File.ReadAllTextAsync(Path.Combine(directory, $"evidence-{legacy.EvidenceId}.json"));
+        oldJson.Should().NotContain("firstDisputedClose").And.NotContain("firstOneSidedClose")
+            .And.NotContain("firstOneSidedEntry").And.NotContain("firstDifferentExit");
+        StrategyBuilderSourcePairEvidence[] malformed =
+        [
+            pair with { First = "OTHER" },
+            pair with { DisputedDays = 0 },
+            pair with { OnlyInFirst = 0 },
+            pair with { SharedEntries = 0 },
+            pair with { Impact = impact with { FirstDisputedClose = disputed with { FirstClose = null } } },
+            pair with { Impact = impact with { FirstDisputedClose = disputed with { FirstClose = 100.001m } } },
+            pair with { Impact = impact with { FirstDisputedClose = disputed with { FirstClose = decimal.MaxValue } } },
+            pair with { Impact = impact with { FirstDisputedClose = disputed with { Symbol = "OTHER" } } },
+            pair with { Impact = impact with { FirstOneSidedClose = missing with { SecondClose = 100m } } },
+            pair with { Impact = impact with { FirstOneSidedClose = missing with { FirstClose = null, SecondClose = 0m } } },
+            pair with { Impact = impact with { FirstOneSidedEntry = entry with { TakenBy = "OTHER" } } },
+            pair with { Impact = impact with { FirstOneSidedEntry = entry with { Date = _sessions[0].AddDays(-1) } } },
+            pair with { Impact = impact with { FirstOneSidedEntry = entry with { Rule = "unknown" } } },
+            pair with { Impact = impact with { FirstDifferentExit = exit with { FirstExitDate = _sessions[12] } } },
+            pair with { Impact = impact with { FirstDifferentExit = exit with { SecondExitDate = exit.FirstExitDate, SecondExitReason = "time" } } }
+        ];
+        foreach (var invalid in malformed)
+        {
+            var damaged = Record(invalid);
+            var serialized = JsonSerializer.Serialize(damaged, StrategyBuilderJsonContext.Default.StrategyBuilderEvidenceRecord);
+            await File.WriteAllTextAsync(Path.Combine(directory, $"evidence-{damaged.EvidenceId}.json"), serialized);
+        }
+
+        var records = await store.ReadAsync("tenant", "company", "dip");
+        records.Unreadable.Should().Be(malformed.Length);
+        records.Evidence.Select(record => record.EvidenceId).Should().BeEquivalentTo(new[] { original.EvidenceId, legacy.EvidenceId });
+        var earlier = records.Evidence.Single(record => record.EvidenceId == legacy.EvidenceId);
+        earlier.DefinitionRevision.Should().Be(legacy.DefinitionRevision);
+        earlier.EconomicFingerprint.Should().Be(legacy.EconomicFingerprint);
+        earlier.SourceAgreement!.Comparisons.Single().Impact.Should().Be(legacy.SourceAgreement!.Comparisons.Single().Impact);
+        records.Evidence.Single(record => record.EvidenceId == original.EvidenceId).SourceAgreement!.Comparisons.Single().Impact.Should().Be(impact);
     }
 
     [Fact]
@@ -229,7 +314,10 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
         pair.Agreement.Should().Be(StrategyBuilderProviderAgreement.Identical, "this field covers decisions and terminal result only");
         pair.Impact.Should().Be(new StrategyBuilderProviderImpact(30, 0, 0, 0, 1,
             new(_sessions[12], 99375, 87500), new(_sessions[12], 99375, 87500), new(_sessions[^1], 99375, 99375),
-            0.00625m, 0.125m, 2, 2, 0, null, 0, 0));
+            0.00625m, 0.125m, 2, 2, 0, null, 0, 0)
+        {
+            FirstDisputedClose = new(_sessions[12], "X", "DIP", 99m, 80m)
+        });
         Line(file).Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
         Line(file).Mandatory.Should().BeFalse();
         Line(file).Detail.Should().Contain("-11875 on 2021-03-17");

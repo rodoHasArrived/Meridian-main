@@ -1887,6 +1887,7 @@ describe("SettingsScreen", () => {
           capability: "Positions",
           promotionTarget: "reconciliation-staging",
           status: "ReadyForReconciliation",
+          destination: { name: "Position review", sourceDigest: "digest-1", quantity: "0" },
           providerAccountId: "acct-1",
           internalAccountId: "internal-account-1",
           internalSecurityId: "security-1",
@@ -2102,6 +2103,7 @@ describe("SettingsScreen", () => {
       expect(apiMocks.createProviderIntegrationReconciliationHandoff).toHaveBeenCalledWith(expect.objectContaining({
         connectionId: "provider-reference",
         stagingRecordIds: ["stage-position-1"],
+        reviewed: { "stage-position-1": { sourceDigest: "digest-1", accountId: "internal-account-1", securityId: "security-1" } },
         requestedAt: expect.any(String),
         approvalEvidenceId: expect.stringMatching(/^settings-provider-handoff-provider-reference-/),
         note: "Approved from the Settings Provider Connection Center promotion readiness panel.",
@@ -2401,6 +2403,24 @@ describe("SettingsScreen", () => {
       }));
     });
     expect(await within(workbench).findByText("CSV dry-run completed: 1 accepted / 0 quarantined.")).toBeInTheDocument();
+
+    apiMocks.runRestProviderIntegrationDryRun.mockResolvedValueOnce({
+      syncRunId: "settings-rest-refused",
+      rawPayloadId: "raw-rest-refused",
+      capability: "Positions",
+      recordsReceived: 0,
+      recordsAccepted: 0,
+      recordsQuarantined: 0,
+      status: "Blocked",
+      issues: [{
+        code: "http.status.failed",
+        severity: "Critical",
+        message: "Provider endpoint returned HTTP 401.",
+        suggestedFix: "No credential was sent. Set the synthetic variable."
+      }]
+    });
+    await user.click(within(workbench).getByRole("button", { name: "Run provider integration REST dry-run for Polygon.io" }));
+    expect(await within(workbench).findByText("Provider endpoint returned HTTP 401. No credential was sent. Set the synthetic variable.")).toBeInTheDocument();
 
     await user.click(within(workbench).getByRole("button", { name: "Run provider integration REST dry-run for Polygon.io" }));
     await waitFor(() => {

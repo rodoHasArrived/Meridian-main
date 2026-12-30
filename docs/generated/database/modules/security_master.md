@@ -2,9 +2,9 @@
 
 # `security_master` schema
 
-- Relations: 150
-- Functions/procedures: 21
-- Triggers: 50
+- Relations: 153
+- Functions/procedures: 22
+- Triggers: 52
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -34,6 +34,7 @@ erDiagram
         timestamp_with_time_zone recorded_at
         numeric_24_8_ pik_interest_amount
         boolean pik_capitalization_deferred
+        jsonb period_totals
     }
     security_master_bond_accrual_convention_projection {
         uuid security_id PK,FK
@@ -867,6 +868,8 @@ erDiagram
         numeric_18_8_ prepayment_penalty_rate
         jsonb pik_capitalization_json
         jsonb rate_reset_schedule_json
+        integer projection_version
+        integer accrual_formula_version
     }
     security_master_money_market_fund_projection {
         uuid security_id PK
@@ -1344,6 +1347,21 @@ erDiagram
         boolean is_client_override
         text client_confirmed_by
         timestamp_with_time_zone client_confirmed_at
+        text recorded_by
+    }
+    security_master_security_cashflow_source_history {
+        bigint history_id PK
+        uuid security_id
+        text source_kind
+        timestamp_with_time_zone last_updated_utc
+        boolean is_client_override
+        text client_confirmed_by
+        timestamp_with_time_zone client_confirmed_at
+        text recorded_by
+        timestamp_with_time_zone recorded_at
+    }
+    security_master_security_cashflow_source_history_history_id_seq {
+        text catalogued_object
     }
     security_master_security_close_price_approvals {
         uuid snapshot_id PK,FK
@@ -1537,6 +1555,13 @@ erDiagram
         text closed_by
         timestamp_with_time_zone closed_at
     }
+    security_master_security_master_import_batches {
+        uuid batch_id PK
+        text tenant_id
+        text company_id
+        timestamp_with_time_zone created_at
+        jsonb manifest
+    }
     security_master_security_master_quality_reports {
         bigint id PK
         timestamp_with_time_zone run_at
@@ -1576,6 +1601,9 @@ erDiagram
         text repair_evidence_sha256
         text reviewed_impact_receipt_id
         bigint reviewed_canonical_version
+        jsonb candidate_decision
+        jsonb import_member
+        text identifier_withdrawal_reason
     }
     security_master_security_master_terms_capability_floor {
         boolean singleton PK
@@ -1644,6 +1672,7 @@ erDiagram
         text price_unit
         jsonb quotation_evidence
         numeric price_exact
+        text quote_currency
     }
     security_master_security_snapshots {
         uuid security_id PK
@@ -2094,7 +2123,7 @@ erDiagram
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
 | `accounting_period_lock` | table | 10 | `ledger_basis`, `period_start_date`, `period_end_date` | 0 | 1 | - |
-| `accrual_entry_projection` | table | 10 | `accrual_entry_id` | 0 | 2 | - |
+| `accrual_entry_projection` | table | 11 | `accrual_entry_id` | 0 | 2 | - |
 | `bond_accrual_convention_projection` | table | 9 | `security_id` | 1 | 1 | - |
 | `bond_issuer_projection` | table | 8 | `security_id` | 1 | 2 | - |
 | `bond_lifecycle_projection` | table | 13 | `security_id` | 1 | 1 | - |
@@ -2155,14 +2184,14 @@ erDiagram
 | `loan_servicing_projection` | table | 20 | `loan_id` | 0 | 1 | - |
 | `loan_snapshot` | table | 5 | `loan_id`, `aggregate_version` | 0 | 2 | - |
 | `loan_state` | table | 6 | `loan_id` | 0 | 1 | - |
-| `loan_terms_version` | table | 30 | `loan_id`, `terms_version` | 0 | 2 | - |
+| `loan_terms_version` | table | 32 | `loan_id`, `terms_version` | 0 | 2 | - |
 | `money_market_fund_projection` | table | 9 | `security_id` | 0 | 3 | - |
 | `ndf_projection` | table | 13 | `security_id` | 0 | 3 | Relational projection of NonDeliverableForward asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `operations_workflow_audit` | table | 28 | `audit_id` | 0 | 5 | - |
 | `option_alias_projection` | table | 5 | `contract_symbol`, `alias_kind`, `alias_value`, `provider` | 1 | 2 | - |
 | `option_contract_projection` | table | 14 | `contract_symbol` | 2 | 4 | - |
 | `option_lifecycle_projection` | table | 6 | `contract_symbol` | 1 | 1 | - |
-| `option_series_projection` | table | 6 | `option_chain_id`, `contract_symbol` | 1 | 1 | - |
+| `option_series_projection` | table | 6 | `option_chain_id`, `contract_symbol` | 1 | 2 | - |
 | `otc_collateral_agreements` | table | 16 | `collateral_agreement_id` | 1 | 2 | Credit support annexes under a master agreement: thresholds, minimum transfer amount, independent amount, rounding, valuation cadence and eligible collateral with haircuts. |
 | `otc_collateral_balances` | table | 17 | `balance_id` | 2 | 2 | Collateral posted by the fund or received from the counterparty under a collateral agreement: eligible-collateral line, quantity, unit value, valued amount, the haircut copied from the agreement and the valuation date. A zero quantity is a fully returned line. |
 | `otc_contract_lifecycle_events` | table | 9 | `event_id` | 1 | 3 | Immutable versioned contract servicing facts, with explicit event identity, source and actor, and exact predecessor/successor snapshots. Written atomically with the contract version; no ledger posting or cash movement is implied. |
@@ -2186,10 +2215,12 @@ erDiagram
 | `reconciliation_run` | table | 7 | `reconciliation_run_id` | 2 | 1 | - |
 | `repo_projection` | table | 11 | `security_id` | 0 | 3 | Relational projection of Repo asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `schema_migrations` | table | 4 | `filename` | 0 | 1 | - |
-| `securities` | table | 23 | `security_id` | 0 | 6 | - |
+| `securities` | table | 23 | `security_id` | 0 | 7 | - |
 | `security_alias_revisions` | table | 17 | `alias_id`, `revision` | 1 | 2 | Append-only Security Master alias revisions. Recorded-as-of reads select the latest available revision at or before the cutoff. Pre-migration current-row baselines retain their creation metadata but are available only from history_available_from; earlier alias history is unknown. |
-| `security_aliases` | table | 14 | `alias_id` | 1 | 4 | - |
-| `security_cashflow_source_assignments` | table | 6 | `security_id` | 1 | 2 | - |
+| `security_aliases` | table | 14 | `alias_id` | 1 | 5 | - |
+| `security_cashflow_source_assignments` | table | 7 | `security_id` | 1 | 2 | - |
+| `security_cashflow_source_history` | table | 9 | `history_id` | 0 | 2 | Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083. |
+| `security_cashflow_source_history_history_id_seq` | sequence | 0 | - | 0 | 0 | - |
 | `security_close_price_approvals` | table | 4 | `snapshot_id` | 1 | 1 | Immutable independent review receipt bound to the exact close price snapshot SHA-256. |
 | `security_close_price_snapshots` | table | 9 | `snapshot_id` | 1 | 4 | Immutable exact account/book/date price-set versions retaining selected receipts, quote units, overrides, source rows and blockers. |
 | `security_curve_versions` | table | 12 | `curve_version_id` | 1 | 5 | Append-only, immutable published versions of a stored curve: economic as-of, knowledge time, actor, dated points and a canonical content hash. |
@@ -2206,10 +2237,11 @@ erDiagram
 | `security_master_conflicts` | table | 17 | `conflict_id` | 0 | 3 | - |
 | `security_master_exception_cases` | table | 15 | `case_id` | 0 | 3 | Review D2: deployment-global Security Master exception cases, one open case per rule and subject. |
 | `security_master_held_amendments` | table | 11 | `held_amendment_id` | 0 | 2 | - |
+| `security_master_import_batches` | table | 5 | `batch_id` | 0 | 1 | - |
 | `security_master_quality_reports` | table | 3 | `id` | 0 | 2 | - |
 | `security_master_quality_reports_id_seq` | sequence | 0 | - | 0 | 0 | - |
 | `security_master_redirects` | table | 5 | `retired_security_id` | 0 | 2 | - |
-| `security_master_revisions` | table | 23 | `revision_id` | 0 | 2 | - |
+| `security_master_revisions` | table | 26 | `revision_id` | 0 | 3 | - |
 | `security_master_terms_capability_floor` | table | 6 | `singleton` | 0 | 1 | One reviewed minimum declared-mapping/kernel capability floor for configured Security Master writers. Empty during 5b-1; activated only after the fleet inventory and data gates, before 5b-2. Server and WPF writer startup refuse unknown/newer active floors. Does not enable declared terms or authorize deployment. |
 | `security_operator_overrides` | table | 9 | `security_id` | 1 | 1 | - |
 | `security_price_selection_receipts` | table | 6 | `receipt_id` | 1 | 2 | Immutable golden-copy evaluation result, exact hierarchy snapshot, and quote comparisons; scoped receipt replay is the reproducibility authority. |
@@ -2217,7 +2249,7 @@ erDiagram
 | `security_pricing_hierarchy_history` | table | 6 | `security_id`, `account_id`, `as_of` | 1 | 1 | Dated account-specific pricing hierarchy evidence, retaining source priorities, effective timestamp, author, and recording timestamp for historical price selection. |
 | `security_rate_repair_batches` | table | 7 | `batch_id` | 0 | 2 | Immutable rate-unit repair manifest retaining the exact selected roster, base versions, declared interpretation and evidence scope for an authenticated batch. |
 | `security_rate_repair_state` | table | 3 | `batch_id` | 1 | 1 | Versioned compare-and-swap progress for a frozen repair batch, retaining each record draft, workflow, impact receipt and explicit item outcome while manifest authority remains immutable. |
-| `security_raw_prices` | table | 9 | `security_id`, `source_id`, `price_as_of` | 1 | 2 | - |
+| `security_raw_prices` | table | 10 | `security_id`, `source_id`, `price_as_of` | 1 | 2 | - |
 | `security_snapshots` | table | 4 | `security_id` | 0 | 1 | - |
 | `security_underlying_links` | table | 12 | `link_id` | 1 | 3 | The underlying graph: one edge per row from an instrument to the security or named reference it depends on, in a stated role, with its validity window. Derived rows follow the terms; declared rows are governed through the graph API. |
 | `security_workbench_generations` | table | 2 | `security_id` | 0 | 1 | - |

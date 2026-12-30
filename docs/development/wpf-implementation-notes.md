@@ -1,15 +1,15 @@
 # WPF Desktop Application — Implementation Notes
 
-**Version**: 1.8.x | **Last updated**: 2026-07-27 | **Status**: Active product lane — co-equal with the browser workstation; current focus is web-UI parity (`W8-WPF-PARITY-001`)
+**Version**: 1.8.x | **Last updated**: 2026-07-27 | **Status**: Paused (`DEC-UI-LANE-004`) — maintained, no new surfaces until `W8-WPF-PARITY-001` resumes
 
 **Maintenance check (2026-10-05):** build/platform instructions and test routing were corrected
 against the project files. The architecture inventory below retains its original review date.
 
 ## Overview
 
-Meridian's WPF desktop application (`src/Meridian.Wpf/`) is an active, co-equal operator UI lane alongside the browser workstation. It exposes Meridian capability through a workspace-based shell with a command palette, seven canonical workspaces (Trading, Portfolio, Accounting, Reporting, Strategy, Data, Settings), and compatibility aliases for legacy Research, Data Operations, and Governance routes.
+Meridian's WPF desktop application (`src/Meridian.Wpf/`) is the maintained desktop client; new work on it is paused and the browser workstation leads. It exposes Meridian capability through a workspace-based shell with a command palette, seven canonical workspaces (Trading, Portfolio, Accounting, Reporting, Strategy, Data, Settings), and compatibility aliases for legacy Research, Data Operations, and Governance routes.
 
-The desktop lane's immediate priority is closing web-UI parity gaps for screens that shipped browser-first while WPF was deferred (v0.24→v0.25). The prioritized gap list and closure sequence live in [`wpf-web-ui-alignment-plan.md`](../engineering/plans/wpf-web-ui-alignment-plan.md). For historical Wave two-to-four acceptance lanes, use [`archive/docs/plans/desktop-ui-workflow-acceptance-matrix.md`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/desktop-ui-workflow-acceptance-matrix.md). Any desktop change must consume shared contracts, services, read models, or workstation endpoints before WPF composes the presentation, so neither client forks product state.
+When the desktop lane resumes, its first priority is closing web-UI parity gaps for screens that shipped browser-first while WPF was deferred (v0.24→v0.25). The prioritized gap list and closure sequence live in [`wpf-web-ui-alignment-plan.md`](../engineering/plans/wpf-web-ui-alignment-plan.md). For historical Wave two-to-four acceptance lanes, use [`archive/docs/plans/desktop-ui-workflow-acceptance-matrix.md`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/desktop-ui-workflow-acceptance-matrix.md). Any desktop change must consume shared contracts, services, read models, or workstation endpoints before WPF composes the presentation, so neither client forks product state.
 
 ## Architecture
 
@@ -147,6 +147,8 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 
 **Position Blotter empty-state reset** — `PositionBlotterPage` now replaces a blank grid with a focused empty-state card when no rows are displayed. Filter/search misses explain that hidden rows can be restored with `Reset Filters`, while truly empty snapshots keep reset disabled and leave `Refresh` as the recovery action.
 
+**Position Blotter in-place refresh** — the 5-second refresh no longer rebuilds the grid. Rows are matched by a stable key, only changed values notify, and selection, collapsed groups, focus, and scroll position are kept. The rows are one virtualized list of group headers and positions, so the page creates visuals only for what is on screen. The refresh stops while the page is hidden or its docked tab is not selected, and returning reads again at once. A failed read keeps the last rows under a stale-data notice and disables close and upsize until a read succeeds; a 401 or 403 clears the rows. A row hidden by a filter is deselected. The matching logic is in `Meridian.Ui.Services` (`KeyedCollectionSync`, `PositionBlotterRowKeys`) and is tested in `Meridian.Ui.Tests`, which also runs on Linux.
+
 **Provider Health posture briefing** — `ProviderHealthPage` now places a compact briefing card ahead of the streaming and backfill provider grids. `ProviderHealthViewModel` projects stale snapshots, offline streaming sessions, mixed provider states, blocked backfill coverage, and ready posture from already-loaded provider counts so the page exposes one next handoff, a target surface, and automation IDs without adding another polling path.
 
 **System Health triage briefing** — `SystemHealthPage` now places a compact system triage card between the hero and resource metrics. `SystemHealthViewModel` projects provider posture, storage pressure, corrupted/orphaned storage evidence, and retained event severity into one next handoff with provider, storage, and event chips, reusing the page's existing health snapshots without adding a backend call. Provider and recent-event empty states now distinguish a pending first scan from a completed empty snapshot, so support operators do not read "no providers" or "no events" as confirmed before the page has loaded that section.
@@ -161,7 +163,7 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 
 **Data Quality symbol search recovery** — `DataQualityPage` now distinguishes an empty monitored-symbol library from a symbol-filter search miss. The `Quality by Symbol` panel shows the active filter scope, search-miss copy, and a `Clear Filter` recovery action backed by `DataQualityViewModel` in-memory filtering, so operators can recover without refreshing or leaving the page.
 
-**Data Browser filter recovery** — `DataBrowserPage` now refreshes its retained market-data window as search, data-type, venue, time-period, and date filters change. `DataBrowserViewModel` owns the time-period options, selected period, derived date range, scope copy, and `Reset Filters` command, so operators can scope the retained rows from the toolbar and recover hidden rows without leaving the page or issuing another backend request.
+**Data Browser stored files** — `DataBrowserPage` lists the market-data files stored on the host. `StoredFileCatalogClient` (`Meridian.Ui.Services`) reads them from `POST /api/workstation/data/query`, the route the browser's Data query page uses, so the same permission applies. The page never shows generated rows: a failed read empties the list and gives the reason, an uncounted file reads "Not counted", and a list cut at 10,000 files, or at a lower host row limit, says so. `DataBrowserViewModel` owns the filters, sort, paging, export and `Reset Filters` command over the loaded list. Saved filters are restored before the read starts, so a slow host does not overwrite what the operator types.
 
 **Storage preview scope strip** — `StoragePage` now annotates the live file-structure preview with a bound scope strip that shows the selected root, naming convention, and compression mode. `StorageViewModel.RefreshPreview()` normalizes relative Windows and POSIX-style preview roots, updates the sample tree, and exposes automation IDs for the preview scope, guidance, tree, estimate, and selector controls without adding another storage scan or persistence write.
 
@@ -408,9 +410,6 @@ Parameter passing follows the standard MVVM drill-in pattern: `NavigationService
 | `MessagingService` | Inter-component messaging bus |
 | `FirstRunService` | Setup wizard gating |
 | `WorkspaceService` | Workspace + session state persistence (re-export of shared base) |
-| `BackgroundTaskSchedulerService` | Scheduled background execution |
-| `OfflineTrackingPersistenceService` | Offline mode data tracking |
-| `PendingOperationsQueueService` | Offline operation queue |
 
 ### Shared services (from `Meridian.Ui.Services`)
 

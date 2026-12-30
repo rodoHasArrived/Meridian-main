@@ -44,12 +44,20 @@ public sealed class QuantDataContext(
         var stored = new List<MarketEvent>();
         await foreach (var evt in store.QueryAsync(query, ct))
             stored.Add(evt);
-        foreach (var evt in await HistoricalBarVersions.SelectAsync(stored, downloads, ct))
+        var selected = await HistoricalBarVersions.SelectAsync(stored, downloads, ct);
+        foreach (var source in selected.GroupBy(static evt => evt.Source, StringComparer.OrdinalIgnoreCase))
+        {
+            if (HistoricalBarVersions.ProjectionProblem(source.Select(static evt => evt.Payload).OfType<HistoricalBar>()
+                .Where(bar => bar.SessionDate >= from && bar.SessionDate <= to)) is { } problem)
+                throw new InvalidDataException(problem);
+        }
+        foreach (var evt in selected)
         {
             if (evt.Payload is HistoricalBar bar &&
                 bar.SessionDate >= from && bar.SessionDate <= to)
             {
-                var price = new PriceBar(bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume);
+                var price = new PriceBar(bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume)
+                { ExactVolume = bar.ExactVolume };
                 if (seen.Add((evt.Source.ToUpperInvariant(), bar.PriceBasis, price)))
                     bars.Add(price);
             }
@@ -99,15 +107,19 @@ public sealed class QuantDataContext(
             if (item.Payload is TradeAmendment change)
                 lifecycle.Add(item.Source, change, item.ReceivedAtUtc);
 
-        var trades = new List<ScriptTrade>();
-        var originals = new NativeTradeIndex();
-        await foreach (var evt in store.QueryAsync(query, ct))
-        {
-            if (evt.Payload is Trade original && originals.Add(evt.Source, original) &&
-                lifecycle.Resolve(evt.Source, original).Effective is { } t)
-                trades.Add(new ScriptTrade(t.Timestamp, t.Price, t.Quantity, t.Aggressor.ToString()) { ExactSize = t.ExactSize });
-        }
-        return trades.OrderBy(t => t.Timestamp).ToArray();
+        var trades = new RestatedTradeDay<ScriptTrade>(lifecycle, static t =>
+            new ScriptTrade(t.Timestamp, t.Price, t.Quantity, t.Aggressor.ToString())
+            {
+                ExactSize = t.ExactSize,
+                NanosecondRemainder = t.Origin?.NanosecondRemainder
+            });
+        // Legacy files can timestamp the envelope by receipt. Include both
+        // adjacent UTC partitions, then select exactly this execution day.
+        var originals = amendments with { EventType = MarketEventType.Trade };
+        await foreach (var evt in store.QueryAsync(originals, ct))
+            if (evt.Payload is Trade original && original.Timestamp >= fromUtc && original.Timestamp < toUtc)
+                trades.Add(evt);
+        return trades.InExecutionOrder(ct).ToArray();
     }
 
     public async Task<ScriptOrderBook?> OrderBookAsync(
@@ -132,10 +144,8 @@ public sealed class QuantDataContext(
 
         if (closest?.Payload is Contracts.Domain.Models.LOBSnapshot snap)
         {
-            var bids = snap.Bids?.Select(l => (l.Price, (long)l.Size)).ToList()
-                ?? new List<(decimal, long)>();
-            var asks = snap.Asks?.Select(l => (l.Price, (long)l.Size)).ToList()
-                ?? new List<(decimal, long)>();
+            var bids = snap.Bids?.Select(static level => (level.Price, level.Size)).ToArray() ?? [];
+            var asks = snap.Asks?.Select(static level => (level.Price, level.Size)).ToArray() ?? [];
             return new ScriptOrderBook(closest.Timestamp, bids, asks);
         }
         return null;
@@ -232,6 +242,6 @@ public sealed class QuantDataContext(
         var security = await CanonicalSecurityMasterAsync(symbol, effectiveThroughUtc, ct).ConfigureAwait(false);
         if (security.SecurityId != expectedSecurityId)
             throw new InvalidOperationException("Security identity changed while preparing canonical replay.");
-        return await securityMasterQuery!.GetCorporateActionsAsync(expectedSecurityId, ct).ConfigureAwait(false);
+        return await securityMasterQuery!.GetCorporateActionsIncludingMergedAsync(expectedSecurityId, ct).ConfigureAwait(false);
     }
 }

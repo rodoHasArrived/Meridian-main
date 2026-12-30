@@ -24,7 +24,7 @@ const transfer = { packageId: "package-a", periodId: "period-a", currency: "USD"
   preparedBy: "maker", status: "PendingApproval", debits: "12.25", credits: "12.25", evidenceLinks: ["evidence-1"],
   documents: [{ journalId: "ledger-1", reference: "MRD-demo", accountingDate: period.startDate, lines: [] }] };
 
-function mockWorkspace(options: { admin?: boolean; failed?: boolean; approved?: boolean } = {}) {
+function mockWorkspace(options: { result?: unknown; admin?: boolean; failed?: boolean; approved?: boolean; verified?: boolean } = {}) {
   const requests: { url: URL; method: string; body: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, "https://example.test");
@@ -35,12 +35,13 @@ function mockWorkspace(options: { admin?: boolean; failed?: boolean; approved?: 
         Response.json({ periods: [period], policies: [], history: { total: 1, offset: 0, limit: 50, revisions: [revision] },
           runs: [summary], transfers: [options.approved ? { ...transfer, status: "Approved", approvedBy: "reviewer" } : transfer],
           canCertify: options.admin ?? true });
-      case routes.ExternalGlReviewRevision: return Response.json({ revision, import: { chartAccounts: [
+      case routes.ExternalGlReviewRevision: return Response.json({ revision, import: {
+        summary: { journalCoverage: options.verified ? { source: "xero:journals:v1" } : null }, chartAccounts: [
         { externalAccountId: "100", accountCode: "100", displayName: "Deposits", currency: "USD", isActive: true }
       ], journalEntries: [], trialBalance: [] } });
       case routes.ExternalGlReviewRun:
       case routes.ExternalGlReviewStart:
-      case routes.ExternalGlReviewResume: return Response.json(run);
+      case routes.ExternalGlReviewResume: return Response.json(options.result ?? run);
       case routes.ExternalGlReviewDraftPolicy:
       case routes.ExternalGlReviewApproveTransfer: return Response.json({});
       default: throw new Error("Unexpected endpoint " + url.pathname);
@@ -74,15 +75,56 @@ describe("External ledger period review", () => {
     expect(requests.filter(r => r.url.pathname === routes.ExternalGlReviewStart)).toHaveLength(1);
   });
 
-  it("prevents a file-only trial balance from becoming a mandatory journal control", async () => {
+  it("shows aggregate-only agreement, exports the retained receipt and keeps exact component decimals", async () => {
+    const group = { definition: { reportingPurpose: "Liquidity", members: ["Cash", "Bank"] },
+      contributions: [{ meridianAccount: "Cash", balance: bridge }, { meridianAccount: "Bank", balance: { ...bridge, debit: "0", closing: "0" } }] };
+    const account = { ...run.periods[0].comparison!.accounts[0], group, provider: bridge, isMatched: true, issues: [] };
+    const result = { ...run, status: "Completed", periods: [{ ...run.periods[0], sourceReceipt: revision, policyId: "revision-1",
+      comparison: { ...run.periods[0].comparison, isReconciled: true, accounts: [account] } }] };
+    mockWorkspace({ result });
+    renderWithRouter(<ExternalGlReviewPanel providers={providers} initial={initial}/>);
+    await screen.findByText("Source history");
+    choose("Current period source", revision.revisionId);
+    fireEvent.click(screen.getByRole("button", { name: "Add period" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare 1 selected period" }));
+    fireEvent.click(await screen.findByText(/Aggregate agreement only/));
+    expect(screen.getByText("Contribution · Cash")).toBeInTheDocument();
+    expect(screen.getByText(/Offsetting differences between individual accounts/)).toBeInTheDocument();
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:review");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Download reconciliation evidence (JSON)" }));
+      const blob = create.mock.calls[0][0] as Blob;
+      expect(JSON.parse(await blob.text())).toEqual(result);
+    } finally {
+      create.mockRestore();
+      click.mockRestore();
+    }
+  });
+
+  it.each(["trial-balance-file", "quickbooks-fixture", "xero-fixture", "netsuite-fixture", "quickbooks"])(
+    "keeps %s without complete retained journal coverage out of mandatory controls", async providerId => {
     mockWorkspace();
-    const file = { ...providers[0], providerId: "trial-balance-file" };
+    const file = { ...providers[0], providerId };
     renderWithRouter(<ExternalGlReviewPanel providers={[file]} initial={{ ...initial, providerId: file.providerId }}/>);
     await screen.findByText("Source history");
     choose("Retained revision", revision.revisionId);
     fireEvent.click(await screen.findByText("Prepare a mapping from import 1"));
     expect(screen.getByRole("checkbox", { name: "Require reconciliation before closing this book" })).toBeDisabled();
-    expect(screen.queryByText("Import selected period")).not.toBeInTheDocument();
+    if (providerId === "trial-balance-file")
+      expect(screen.queryByText("Import selected period")).not.toBeInTheDocument();
+    else
+      expect(screen.getByText("Import selected period")).toBeInTheDocument();
+  });
+
+  it("permits a required mapping from a verified live revision", async () => {
+    mockWorkspace({ verified: true });
+    const live = { ...providers[0], providerId: "xero" };
+    renderWithRouter(<ExternalGlReviewPanel providers={[live]} initial={{ ...initial, providerId: live.providerId }}/>);
+    await screen.findByText("Source history");
+    choose("Retained revision", revision.revisionId);
+    fireEvent.click(await screen.findByText("Prepare a mapping from import 1"));
+    expect(screen.getByRole("checkbox", { name: "Require reconciliation before closing this book" })).toBeEnabled();
   });
 
   it("requires a retained chart and rejects duplicate source account names before drafting", async () => {
@@ -99,9 +141,12 @@ describe("External ledger period review", () => {
     choose("Provider account 2", "100");
     expect(screen.getByRole("button", { name: "Save mapping draft" })).toBeDisabled();
     choose("Meridian account 2", "Bank");
+    expect(screen.getByRole("button", { name: "Save mapping draft" })).toBeDisabled();
+    choose("Reporting purpose for 100", "Cash reporting");
     fireEvent.click(screen.getByRole("button", { name: "Save mapping draft" }));
     await waitFor(() => expect(requests.find(r => r.url.pathname === routes.ExternalGlReviewDraftPolicy)?.body)
-      .toMatchObject({ chartRevisionId: revision.revisionId, accounts: [
+      .toMatchObject({ chartRevisionId: revision.revisionId,
+        groups: [{ externalAccountId: "100", reportingPurpose: "Cash reporting" }], accounts: [
         { meridianAccount: "Cash", externalAccountId: "100" }, { meridianAccount: "Bank", externalAccountId: "100" }
       ] }));
   });

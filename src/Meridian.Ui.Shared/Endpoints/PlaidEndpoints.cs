@@ -14,7 +14,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// Maps Plaid linking, account discovery, and synchronization operations to HTTP endpoints.
 /// </summary>
-public static class PlaidEndpoints
+public static partial class PlaidEndpoints
 {
     public static void MapPlaidEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
@@ -50,6 +50,7 @@ public static class PlaidEndpoints
             string query,
             string? products,
             string? countryCodes,
+            string? connectionId,
             HttpContext context,
             IPlaidIngestionService service) =>
         {
@@ -64,6 +65,7 @@ public static class PlaidEndpoints
                         query,
                         ParseProducts(products),
                         ParseCsv(countryCodes),
+                        connectionId,
                         context.RequestAborted)
                     .ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
@@ -95,6 +97,11 @@ public static class PlaidEndpoints
             {
                 var result = await service.CreateLinkTokenAsync(trusted, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
+            }
+            catch (HttpRequestException) when (trusted.UpdateItemId is not null)
+            {
+                return Results.Problem("Plaid could not reopen this bank. Try again. If you withdrew access at the bank, it may need to be linked as a new connection.",
+                    statusCode: StatusCodes.Status502BadGateway);
             }
             catch (UnauthorizedAccessException)
             {
@@ -138,6 +145,40 @@ public static class PlaidEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<PlaidPublicTokenExchangeResult>(StatusCodes.Status201Created);
 
+        MapPendingLinks(group, jsonOptions);
+        MapInvestmentReviews(group, jsonOptions);
+
+        group.MapPost(UiApiRoutes.PlaidApproveMapping, async (
+            string itemId, HttpContext context, IPlaidIngestionService service) =>
+        {
+            try
+            {
+                if (service is not IPlaidPendingLinkService links ||
+                    !context.Request.Query.TryGetValue("mappingVersion", out var version) ||
+                    version.Count != 1 || string.IsNullOrWhiteSpace(version[0]))
+                    return EndpointHelpers.Forbidden();
+                var item = await links.ApproveReviewedMappingAsync(itemId, version[0], context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(PublicItem(item), jsonOptions);
+            }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or InvalidDataException or
+                JsonException or TimeoutException or OperationCanceledException)
+            {
+                return Results.Conflict(new { error = "The mapping changed or is unavailable. Review the latest link." });
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
+        })
+        .WithName("ApprovePlaidMapping").RequireWorkstationTenantCompanyScope().RequireAuthenticatedSession()
+        .RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.AdminMaintenance)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<PlaidItemDto>(StatusCodes.Status200OK);
+
         group.MapPost(UiApiRoutes.PlaidItemSync, async (
             string itemId,
             PlaidSyncRequest request,
@@ -176,6 +217,36 @@ public static class PlaidEndpoints
         .WithName("SyncPlaidItem").RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<PlaidSyncResult>(StatusCodes.Status200OK);
+
+        group.MapPost(UiApiRoutes.PlaidItemRestoreAccess, async (string itemId, PlaidRestoreAccessRequest? request, HttpContext context,
+            IPlaidIngestionService service) =>
+        {
+            if (!HasPlaidMutationAccess(context))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            try
+            {
+                var item = await service.RestoreItemAccessAsync(itemId, request?.PublicToken, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(PublicItem(item), jsonOptions);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException or HttpRequestException)
+            {
+                return Results.Problem("Plaid could not confirm this bank's access. Try again.", statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+            }
+        })
+        .WithName("RestorePlaidItemAccess").RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<PlaidItemDto>(StatusCodes.Status200OK);
 
         group.MapPost(UiApiRoutes.PlaidWebhook, async (
             HttpContext context,
@@ -421,5 +492,15 @@ public static class PlaidEndpoints
     }
 
     private static PlaidItemDto PublicItem(PlaidItemDto item) =>
-        item with { AccessTokenKey = string.Empty, TransactionsCursor = null, FinancialOwnerKey = null, LastError = null };
+        item with
+        {
+            AccessTokenKey = string.Empty,
+            TransactionsCursor = null,
+            FinancialOwnerKey = null,
+            MappingPending = item.PendingExternalAccountId is not null,
+            PendingExternalAccountId = null,
+            InvestmentBindingKey = null,
+            InvestmentRevision = null,
+            LastError = null
+        };
 }

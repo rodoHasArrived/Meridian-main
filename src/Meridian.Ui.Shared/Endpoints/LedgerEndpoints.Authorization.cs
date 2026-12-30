@@ -27,7 +27,7 @@ public static partial class LedgerEndpoints
            !string.IsNullOrWhiteSpace(tenantContext.CompanyId);
 
     /// <summary>Read authority over the governed ledger. The ledger-report permissions are what this surface means; ManageDirectLending stays accepted so deployments that used it as the fund-accounting grant keep working.</summary>
-    private static bool HasLedgerReadPermission(HttpContext context)
+    internal static bool HasLedgerReadPermission(HttpContext context)
         => EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports);
 
     private static async Task<CloseWorkflowTenantScope> ResolveCloseWorkflowTenantScopeAsync(

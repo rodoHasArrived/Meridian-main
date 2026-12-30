@@ -53,6 +53,11 @@ export interface TimeSeriesChartProps extends ChartA11yProps {
   series: readonly TimeSeriesLine[];
   thresholds?: readonly TimeSeriesThreshold[];
   markers?: readonly TimeSeriesMarker[];
+  /**
+   * Called with a marker's id when it is clicked. A pointer shortcut only: the markers stay hidden
+   * from assistive technology, so a chart that sets this must offer the same choice another way.
+   */
+  onMarkerActivate?: (id: string) => void;
   /** @default v => v.toFixed(2) */
   valueFmt?: (value: number) => string;
   crosshairIndex?: number | null;
@@ -98,6 +103,7 @@ export function TimeSeriesChart({
   series,
   thresholds = [],
   markers = [],
+  onMarkerActivate,
   valueFmt = (value) => formatDecimal(value, 2),
   crosshairIndex = null,
   onCrosshairChange,
@@ -171,7 +177,8 @@ export function TimeSeriesChart({
         return (
           <polygon key={marker.id} points={points} data-marker-shape={marker.shape} data-marker-index={marker.index}
             fill={marker.shape === "up" ? marker.color : PLOT} stroke={marker.shape === "up" ? PLOT : marker.color}
-            strokeWidth={marker.shape === "up" ? 0.8 : 1.6} strokeLinejoin="round">
+            strokeWidth={marker.shape === "up" ? 0.8 : 1.6} strokeLinejoin="round"
+            {...(onMarkerActivate ? { onClick: () => onMarkerActivate(marker.id), style: { cursor: "pointer" } } : {})}>
             <title>{marker.title}</title>
           </polygon>
         );

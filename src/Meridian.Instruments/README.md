@@ -33,6 +33,11 @@ holdings, the shared bond model's per-100 schedules and costs, and the governed
 infeasibility is reported rather than relaxed. See
 [dedicated funding](../../docs/operators/bond-workflows.md#find-dedicated-funding-for-a-liability-shortfall).
 
+`AssetLiabilityScenarioMatchingService` (`alm-scenario-matching-v1`) selects a single whole-lot
+portfolio and initial contribution for every supplied liability path. See
+[scenario matching](../../docs/operators/scenario-matching.md) for the QLNet admission check,
+HiGHS objectives and decimal coverage replay.
+
 `AssetLiabilityFundingResilience` (`alm-funding-resilience-v1`) solves the breaking points of each complete
 funding ladder: cash headroom, tolerated receipt delay, tolerated growth of projected payments and reliance
 on each holding. Its levers match `AlmFundingStressDto`. See
@@ -46,9 +51,9 @@ obligations supplied by the host and reports likely or possible duplicates witho
 evaluation time and runs `WholeUnitAllocator` in `Meridian.Optimization`. It keeps nothing and creates no order.
 See [whole quantities for target weights](../../docs/operators/whole-unit-allocation.md).
 
-`AssetLiabilityAlternativeService` (`alm-alternatives-v2`) applies hypothetical trades, new money and
+`AssetLiabilityAlternativeService` (`alm-alternatives-v3`) applies hypothetical trades, new money and
 assumed exercises to one retained asset-liability run and passes both populations through the same
-`AssetLiabilityEngine`. It refuses a base run that no longer reproduces. See
+`AssetLiabilityEngine`. It repeats declared funding stresses and refuses a base run that no longer reproduces. See
 [portfolio alternatives](../../docs/operators/bond-workflows.md#test-portfolio-alternatives-before-deciding).
 
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
@@ -116,6 +121,9 @@ historical monitoring v1 and native forecast v2 retain their original replay rul
 Risk scenarios reuse the selected baseline request/version, and monitoring verifies each retained
 obligation's exact model evidence. Screening drops expired verified European/Bermudan exercises;
 continuous, ambiguous and unresolved calendar-adjusted rights remain conservative or unverified.
+Bond pages and screens dated in the past show the terms valid on that date, as known now, when the host has
+`ISecurityAppliedTermsReader`. Candidates come from current terms, so a bond that matched only under earlier
+terms is missing; the page and the screen's limitation say which terms were read.
 `BondOpportunityService` joins `BondScreeningService` to retained quotes and `BondWorkflowService`, so
 matching bonds can be filtered and ordered on yield, spread and duration. It calculates nothing itself and
 never chooses between providers. Studies are kept by `FileBondOpportunityStudyStore`.
@@ -226,6 +234,13 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `MoneyMarketFunds/InMemoryMoneyMarketFundService.cs`, and
   `MoneyMarketFunds/PostgresMoneyMarketFundService.cs` - money-market fund reference, liquidity,
   sweep-profile, fund-family, and rebuild projection services.
+  When Security Master is configured, the PostgreSQL service reads the canonical fund directory.
+  Treasury owns liquidity overrides and rebuild checkpoints. A standalone Treasury deployment
+  still uses its own fund rows. The master directory reads the effective terms as known at the
+  instant of the request. Future launches stay hidden, scheduled amendments wait for their
+  effective date and inactive funds cannot be swept. A rebuild replays the canonical security
+  and verifies the stored fund projection before recording a checkpoint. With no auxiliary
+  Treasury database, checkpoints last for the lifetime of the host.
   Both stores use `MoneyMarketFunds/MmfLiquidity.cs` for direct reads, search and the liquid list,
   and `MmfSearchRules` for reference filters, family normalization, and ordinal name/security-ID
   ordering before pagination and family/liquidity projection.

@@ -517,7 +517,7 @@ public sealed class OtcCollateralPostgresTests : IClassFixture<SecurityMasterDat
             legs = new object[]
             {
                 new { legType = "Fixed", currency = "USD", fixedRate = 0.035m, exchangesPrincipal = false },
-                new { legType = "Floating", currency = "USD", floatingIndex = "SOFR", exchangesPrincipal = false }
+                new { legType = "Floating", currency = "USD", index = "SOFR", exchangesPrincipal = false }
             }
         });
 

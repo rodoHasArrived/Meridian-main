@@ -86,12 +86,18 @@ Meridian does not infer what a provider's numbers mean. The definition must say:
 - `timestampMeaning`: `sessionDate` (with `dateFormat`) or `unixSeconds` (with an IANA
   `exchangeTimeZone`, used to turn the instant into the exchange session date).
 - `currency`: ISO 4217. When `fields.currency` is mapped, rows in another currency are rejected.
+  Case matters: `GBp` declares pence and is kept as `GBX`, never read as `GBP`. A minor unit without an
+  accepted code (`ZAr`, `ILA`, `USX`) is refused with `unsupported-minor-unit`. The same rule reads
+  `corporateActions.semantics.currency` and the currencies of `fxFixings`. A rate series is quoted for a
+  currency, not in pence, so `rateFixings.series` refuses `GBp` too.
 
 ### Mapping rules
 
-Paths are a constrained subset: `$` then `.name` or `[index]` segments (at most 16). There are no
-wildcards, filters, recursion or scripts. `fields.symbol` is optional but recommended: when mapped,
-rows for another instrument are rejected.
+Start a path with `$` and use up to 16 property or index segments. Use `.name` for a property,
+`[0]` for an array element, and `["literal.name"]` for one property whose name contains a period.
+Names contain ASCII letters, digits, underscores or hyphens. Within quotes, periods separate
+nonempty parts of the same name. Escapes, wildcards, filters, recursion and scripts are unsupported.
+Map `fields.symbol` when available to reject rows for another instrument.
 
 ### CSV responses
 
@@ -799,6 +805,34 @@ Not supported: pagination, CSV, a publication timestamp per row, vintages and re
 value is simply what the publisher now states), several series in one response, yield curves, and
 acquisition receipts. Because no receipt is written, instance health does not cover fixings.
 
+### Bank of Canada CORRA
+
+The [CORRA definition](../../config/connectors/bank-of-canada-corra.json) reads the Bank of
+Canada Valet observations for the Canadian Overnight Repo Rate Average. Use series `CORRA`
+and a window of at most 93 days. The connector requests Valet series
+[`AVG.INTWO`](https://www.bankofcanada.ca/valet/observations/AVG.INTWO/json?recent=1).
+The path `$["AVG.INTWO"].v` reads its literal key. The rate is a CAD percentage. The observation date is the
+effective date, and publication normally follows on the next business day. Source access,
+registration and fixing approval remain separate.
+
+Preview with a synthetic response before enabling an instance.
+
+```json
+{"observations":[{"d":"2026-12-04","AVG.INTWO":{"v":"2.4100"}},{"d":"2026-12-07","AVG.INTWO":{"v":"2.4300"}}]}
+```
+
+Check the two dates and the original value strings. Leave the weekend absent. A missing or
+invalid rate must never turn into a zero fixing. Confirm the current
+[Valet response format and terms](https://www.bankofcanada.ca/valet/docs) before any live use.
+The USD margin comparison uses a separate SOFR Index source.
+
+To verify both public feeds through Meridian, run the following checks with network access.
+They request 1–5 June 2026, require no credentials and write no observations.
+
+```sh
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter 'Category=LiveProvider&FullyQualifiedName~PublicReferenceRateLiveTests'
+```
+
 ## Conformance kit for daily-bar providers
 
 `tests/Meridian.Tests/Infrastructure/Providers/Conformance/HistoricalDailyBarConformanceSuite.cs`
@@ -821,8 +855,11 @@ CSV instance and Stooq (compiled CSV).
   Pagination sends a cursor as a query parameter; next-page URLs are never followed.
 - Without `AllowPrivateNetwork`, base URLs that are private, loopback or link-local addresses are
   refused at validation, and the connection handler refuses hosts whose DNS answers resolve only
-  to such addresses (cloud metadata, internal services). Behind an outbound proxy the target host
-  name is checked against local DNS and the proxy performs the final resolution.
+  to such addresses (cloud metadata, internal services). Direct connections use only the approved
+  public addresses. For an HTTPS tunnel, Meridian checks the destination against local DNS and
+  verifies that the host assigned the requested proxy. Mixed public and private answers are refused
+  for a proxied destination. The proxy performs final resolution and must enforce its own egress
+  restrictions. A connector cannot choose a proxy or change the tunnel destination header.
 - `GET` only. Unknown properties are rejected, so a definition cannot declare order submission,
   transfers or any other capability schema version 1 does not define. Declaring a capability grants
   nothing: the only runtime capabilities are read-only daily bars, read-only and review-only

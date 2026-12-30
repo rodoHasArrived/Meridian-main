@@ -313,6 +313,10 @@ public sealed class EtlRejectRecord
 /// <summary>A file discovered on a remote ETL source (e.g. an SFTP server).</summary>
 public sealed class EtlRemoteFile
 {
+    /// <summary>Optional in-process transport budget enforced while receiving a scheduled file.</summary>
+    [JsonIgnore]
+    public long? ByteLimit { get; init; }
+
     [JsonPropertyName("path")]
     public required string Path { get; init; }
 

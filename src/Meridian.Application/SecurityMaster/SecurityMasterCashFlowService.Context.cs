@@ -8,7 +8,14 @@ namespace Meridian.Application.SecurityMaster;
 
 public sealed partial class SecurityMasterCashFlowService
 {
-    public const string ContextCalculationVersion = "bond-cash-flow-context-v5";
+    public const string ContextCalculationVersion = "bond-cash-flow-context-v8";
+    private const string FactorContextCalculationVersion = "bond-cash-flow-context-v5";
+    // V7 holds reset fixings with the earlier schedule. V9 holds the same fixings and
+    // also splits stepped notionals and refuses unsupported pool schedules.
+    private const string LegacyFloatingScenarioContextCalculationVersion = "bond-cash-flow-context-v7";
+    public const string FloatingScenarioContextCalculationVersion = "bond-cash-flow-context-v9";
+    // Both base and shocked floating schedules now require evidence for each elapsed reset.
+    public const string PeriodFixingContextCalculationVersion = "bond-cash-flow-context-v10";
     public const string ReviewedAccrualContextCalculationVersion = SecurityRecurringAccrualPolicies.FixedBulletReceiptModelVersion;
     public const string PreviousContextCalculationVersion = "bond-cash-flow-context-v4";
     public const string NegativeInterestContextCalculationVersion = "bond-cash-flow-context-v3";
@@ -168,7 +175,9 @@ public sealed partial class SecurityMasterCashFlowService
 
         var modelVersion = SecurityRecurringAccrualPolicies.IsProfileDeclared(security,
             SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).RecurringAccrualPolicy)
-            ? ReviewedAccrualContextCalculationVersion : ContextCalculationVersion;
+            ? ReviewedAccrualContextCalculationVersion
+            : terms.Legs?.Any(static leg => leg.RateKind == CashFlowLegRateKind.Floating) == true
+                ? PeriodFixingContextCalculationVersion : ContextCalculationVersion;
         var projection = refused ?? CalculateCaptured(security, source, scenario, context, terms, curves,
             reviewedAccrualProfiles: modelVersion == ReviewedAccrualContextCalculationVersion);
         var manifest = BuildInputManifest(security, source, projection, curves.Values, modelVersion, factorObservations);
@@ -245,15 +254,22 @@ public sealed partial class SecurityMasterCashFlowService
                 { CurrentIndexResetDate = null, CurrentIndexRateSource = null }).ToArray()
             };
         var replay = CalculateCaptured(replaySecurity, receipt.Source, receipt.Scenario, receipt.Context, terms, curves, receipt.Projection.Staleness, receipt.ModelVersion != LegacyContextCalculationVersion,
-            receipt.ModelVersion is ReviewedAccrualContextCalculationVersion or ContextCalculationVersion or PreviousContextCalculationVersion or NegativeInterestContextCalculationVersion,
-            rowVersion, factorAwareEconomics: receipt.ModelVersion is ReviewedAccrualContextCalculationVersion or ContextCalculationVersion,
+            receipt.ModelVersion is PeriodFixingContextCalculationVersion or FloatingScenarioContextCalculationVersion or LegacyFloatingScenarioContextCalculationVersion or ReviewedAccrualContextCalculationVersion or ContextCalculationVersion or FactorContextCalculationVersion or PreviousContextCalculationVersion or NegativeInterestContextCalculationVersion,
+            rowVersion, factorAwareEconomics: receipt.ModelVersion is PeriodFixingContextCalculationVersion or FloatingScenarioContextCalculationVersion or LegacyFloatingScenarioContextCalculationVersion or ReviewedAccrualContextCalculationVersion or ContextCalculationVersion or FactorContextCalculationVersion,
             reviewedAccrualProfiles: receipt.ModelVersion == ReviewedAccrualContextCalculationVersion,
             // A receipt retained before mixed-currency legs were refused replays the calculation it
             // captured; one retained since carries the refusal, which replays as the refusal.
             refuseMixedCurrencyLegs: receipt.Projection.Blocker?.Code == SecurityLegCurrencySupport.MixedCurrencyLegs,
             // Likewise for a structured-credit receipt retained before its conventions were required.
             requireStatedConventions: false,
-            stripEconomics: receipt.Projection.StripKind is not null)
+            stripEconomics: receipt.Projection.StripKind is not null,
+            currentSchedules: receipt.ModelVersion is PeriodFixingContextCalculationVersion or ContextCalculationVersion or FloatingScenarioContextCalculationVersion,
+            fixingPolicy: receipt.ModelVersion switch
+            {
+                PeriodFixingContextCalculationVersion => FixingPolicy.PerPeriod,
+                FloatingScenarioContextCalculationVersion or LegacyFloatingScenarioContextCalculationVersion => FixingPolicy.LegacyHold,
+                _ => FixingPolicy.LegacyShift
+            })
             with
         { InputManifest = receipt.Projection.InputManifest };
         if (JsonSerializer.Serialize(replay, SecurityCashFlowReceiptJsonContext.Default.StructuredCashFlowProjectionDto) != JsonSerializer.Serialize(receipt.Projection, SecurityCashFlowReceiptJsonContext.Default.StructuredCashFlowProjectionDto))
@@ -267,7 +283,7 @@ public sealed partial class SecurityMasterCashFlowService
         bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         int rowVersion = SecurityCashFlowScheduleRowCodec.CurrentVersion, bool factorAwareEconomics = true,
         bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true, bool requireStatedConventions = true,
-        bool stripEconomics = true)
+        bool stripEconomics = true, bool currentSchedules = true, FixingPolicy fixingPolicy = FixingPolicy.PerPeriod)
     {
         var assessmentTime = context.KnownAt ?? _clock.GetUtcNow();
         var freshness = retainedFreshness ?? (source.LastUpdatedUtc is not { } updated ? StructuredCashFlowStaleness.Unknown
@@ -275,7 +291,7 @@ public sealed partial class SecurityMasterCashFlowService
         var projection = BuildCalculatedProjectionCore(security, source.SourceKind, scenario, freshness,
             source.LastUpdatedUtc, context.AsOf, _calendars, curves, terms, unifiedEconomics, rejectNegativeInterest,
             factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs,
-            requireStatedConventions: requireStatedConventions, stripEconomics: stripEconomics);
+            requireStatedConventions: requireStatedConventions, stripEconomics: stripEconomics, currentSchedules: currentSchedules, fixingPolicy: fixingPolicy);
         projection = SecurityCashFlowScheduleRowCodec.ForVersion(projection, rowVersion);
         return UsesNormalizedBasis(terms) ? projection with
         {
@@ -286,7 +302,7 @@ public sealed partial class SecurityMasterCashFlowService
 
     private static int RowVersionForModel(string modelVersion) => modelVersion switch
     {
-        ReviewedAccrualContextCalculationVersion or ContextCalculationVersion => SecurityCashFlowScheduleRowCodec.CurrentVersion,
+        PeriodFixingContextCalculationVersion or FloatingScenarioContextCalculationVersion or LegacyFloatingScenarioContextCalculationVersion or ReviewedAccrualContextCalculationVersion or ContextCalculationVersion or FactorContextCalculationVersion => SecurityCashFlowScheduleRowCodec.CurrentVersion,
         PreviousContextCalculationVersion => 1,
         NegativeInterestContextCalculationVersion or UnifiedEconomicsContextCalculationVersion or LegacyContextCalculationVersion => 0,
         _ => -1

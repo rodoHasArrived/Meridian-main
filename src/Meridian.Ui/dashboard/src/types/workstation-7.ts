@@ -1,5 +1,6 @@
+import type { BackfillStorageCheck } from "./operations-visibility";
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
-import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition } from "./security-master-trust";
+import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition, SecurityValidationReport } from "./security-master-trust";
 import type { ProviderConnectionAccount } from "./provider-ownership.types";
 import type { ProviderIntegrationIdentityDecision } from "./provider-integration-identity";
 import type {
@@ -134,6 +135,8 @@ export interface SecurityMasterTrustSnapshot {
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
   trustPosture?: SecurityMasterTrustPosture | null;
+  /** Why the record is blocked or needs review: each issue, its fields and a suggested action. */
+  validationReport?: SecurityValidationReport | null;
   scheduleSummary?: SecurityMasterScheduleSummary | null;
   lotModel?: SecurityMasterLotModel | null;
   scheduleBook?: SecurityMasterScheduleBook | null;
@@ -188,6 +191,9 @@ export interface OperatorOverridesPatchRequest {
 
 export interface SecurityMasterConflict {
   conflictId: string;
+  pendingRevisionId?: string | null;
+  contestedIdentifier?: string | null;
+  contestedProvider?: string | null;
   securityId: string;
   conflictKind: string;
   fieldPath: string;
@@ -196,10 +202,11 @@ export interface SecurityMasterConflict {
   providerB: string;
   valueB: string;
   detectedAt: string;
-  status: "Open" | "Resolved" | "Dismissed";
+  status: "Open" | "Resolved" | "Dismissed" | "Superseded";
 }
 
 export interface ResolveConflictRequest {
+  fundProfileId?: string | null;
   conflictId: string;
   resolution: "AcceptA" | "AcceptB" | "Dismiss";
   resolvedBy: string;
@@ -285,6 +292,7 @@ export interface PlaidAccountLinkRequest {
 // userId is the session operator identity when the shell supplies one; omitted otherwise so the
 // server resolves the session actor.
 export interface PlaidLinkTokenRequest {
+  connectionId?: string;
   userId?: string | null;
   meridianAccountId?: string | null;
   products?: string[] | null;
@@ -294,6 +302,8 @@ export interface PlaidLinkTokenRequest {
   countryCodes?: string[] | null;
   institutionId?: string | null;
   institutionName?: string | null;
+  /** Renews this linked bank instead of linking a new one. */
+  updateItemId?: string | null;
 }
 
 export interface PlaidLinkTokenResponse {
@@ -309,6 +319,7 @@ export interface PlaidLinkTokenResponse {
 // requestedBy is the session operator identity when the shell supplies one; omitted otherwise so
 // the server resolves the session actor.
 export interface PlaidPublicTokenExchangeRequest {
+  connectionId?: string;
   publicToken: string;
   institutionId?: string | null;
   institutionName?: string | null;
@@ -316,21 +327,32 @@ export interface PlaidPublicTokenExchangeRequest {
   requestedBy?: string | null;
 }
 
+interface PlaidExchangedItem {
+  itemId: string;
+  institutionId: string;
+  institutionName: string;
+  environment?: string | null;
+  status: string | number;
+  statusName?: string;
+  linkedAt: string;
+  lastSyncedAt?: string | null;
+  consentExpiresAt?: string | null;
+  transactionsSyncIncomplete?: boolean;
+}
+
+interface PlaidExchangedAccount {
+  plaidAccountId: string;
+  itemId?: string;
+  meridianAccountId?: string | null;
+  name: string;
+  mask?: string | null;
+  type: string;
+  subtype?: string | null;
+}
+
 export interface PlaidPublicTokenExchangeResult {
-  item: {
-    itemId: string;
-    institutionId: string;
-    institutionName: string;
-    status: string;
-    linkedAt: string;
-  };
-  accounts: Array<{
-    plaidAccountId: string;
-    name: string;
-    mask?: string | null;
-    type: string;
-    subtype?: string | null;
-  }>;
+  item: PlaidExchangedItem;
+  accounts: PlaidExchangedAccount[];
   requestId?: string | null;
 }
 
@@ -479,6 +501,7 @@ export type ProviderIntegrationIdentityResolutionStatus =
   | "MissingIdentifier"
   | "NotFound"
   | "Conflict"
+  | "NotApplicable"
   | "NotConfigured";
 
 export type ProviderIntegrationPromotionReadinessStatus =
@@ -776,6 +799,7 @@ export interface ProviderIntegrationIdentityCandidate {
 }
 
 export interface ProviderIntegrationStagingIdentityResolutionRow {
+  destination?: IntegrationReviewDestination | null;
   stagingRecordId: string;
   syncRunId: string;
   capability: ProviderIntegrationCapabilityKind;
@@ -806,7 +830,16 @@ export interface ProviderIntegrationStagingIdentityResolutionPreview {
   missingSecurityIdentifierCount: number;
 }
 
+interface IntegrationReviewDestination {
+  name: string;
+  sourceDigest: string;
+  asOfDate?: string | null;
+  quantity?: string | null;
+  transactionKey?: string | null;
+}
+
 export interface ProviderIntegrationPromotionReadinessRow {
+  destination?: IntegrationReviewDestination | null;
   stagingRecordId: string;
   syncRunId: string;
   capability: ProviderIntegrationCapabilityKind;
@@ -831,6 +864,8 @@ export interface ProviderIntegrationPromotionReadinessPreview {
 }
 
 export interface ProviderIntegrationReconciliationHandoffRecord {
+  statementAccountKey?: string | null;
+  destination?: IntegrationReviewDestination | null;
   handoffId: string;
   connectionId: string;
   syncRunId: string;
@@ -849,6 +884,7 @@ export interface ProviderIntegrationReconciliationHandoffRecord {
 }
 
 export interface ProviderIntegrationReconciliationHandoffRequest {
+  reviewed?: Record<string, { sourceDigest: string; accountId?: string | null; securityId?: string | null }>;
   connectionId: string;
   stagingRecordIds: string[];
   requestedAt: string;
@@ -1303,6 +1339,7 @@ export interface BackfillPreviewResult {
   notes: string[];
   quota?: BackfillQuotaEstimate;
   approvedAlternatives?: BackfillProviderAlternative[];
+  storage?: BackfillStorageCheck | null;
 }
 
 export interface BackfillProgressEntry {
@@ -1383,46 +1420,6 @@ export interface BackfillRemediationSla {
   provider: string;
   triggerSource: string | null;
   isCompatibilityDerived: boolean;
-}
-
-export interface BackfillExecutionHistoryRow {
-  executionId: string;
-  scheduleName: string;
-  trigger: string;
-  scheduleId: string;
-  status: string;
-  startedAt: string;
-  completedAt: string | null;
-  symbolsProcessed: number;
-  barsDownloaded: number;
-  errorMessage: string | null;
-  fromDate: string;
-  toDate: string;
-  symbols: string[];
-  autoRemediationTriggerReason: string | null;
-  autoRemediationAttemptCount: number;
-  autoRemediationLastOutcome: string | null;
-  autoRemediationIdempotencyKey: string | null;
-  autoRemediationSla: BackfillRemediationSla | null;
-  requestedProvider?: string | null;
-  scheduledAt?: string | null;
-  throttledUntil?: string | null;
-  submissionEstimate?: BackfillQuotaEstimate | null;
-  quotaReceipt?: BackfillQuotaReceipt | null;
-  batchReceipts?: BackfillBatchReceiptSummary[] | null;
-  routingAttempts?: BackfillRoutingAttempt[] | null;
-}
-
-export interface BackfillExecutionHistoryResponse {
-  executions: BackfillExecutionHistoryRow[];
-  total: number;
-  autoRemediation: {
-    total: number;
-    withReason: number;
-    lastOutcome: string | null;
-    defaultProvider: string;
-  };
-  timestamp: string;
 }
 
 // --- System Overview types ---

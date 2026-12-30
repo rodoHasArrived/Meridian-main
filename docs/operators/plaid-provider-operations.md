@@ -2,11 +2,14 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-27
 
 Plaid is Meridian's governed bank and financial-account provider family for cash balances,
 depository transactions, account verification evidence, investment evidence, and sandbox-gated
 transfer testing. Plaid is not a market-data adapter and does not implement `IMarketDataClient`.
+
+For a single authorized balance, transaction or holdings read outside the workstation, see
+[Verify a bank or brokerage connection](verify-financial-connections.md).
 
 ## Scope
 
@@ -16,8 +19,9 @@ Use Plaid for:
 - Recording bank balance snapshots into fund-account evidence.
 - Importing depository transactions as bank statement lines for reconciliation.
 - Retaining identity/auth verification status as masked account evidence.
-- Reading investment holdings and transactions to check that Plaid returns them. Meridian counts
-  them and keeps nothing; see [Investment holdings](#investment-holdings).
+- Comparing [investment holdings](#investment-holdings) for one separately mapped account.
+  Confirm each read. Meridian keeps the latest snapshot for comparison. Bank sync skips
+  investments, and the comparison never requests investment transactions.
 - Testing Plaid transfer authorization and creation in Sandbox or Development only.
 
 Plaid does not make ledger postings authoritative. Accounting entries still require Meridian
@@ -35,6 +39,10 @@ workflow approval, reconciliation review, and the normal Books Before Broker con
   an applicable management permission and retain the requesting operator's identity.
 
 ## Setup
+
+On a packaged host, a production host or any host requiring scoped ownership, start with
+[the first governed link](#first-governed-link). Save the client credentials for the selected
+connection in the scoped vault. Provider-wide environment variables cannot authorize that link.
 
 1. Save the sandbox provider credentials in the shared credential surface. For an intended local
    development fallback, load `PLAID_CLIENT_ID` and `PLAID_SECRET` through the secret store into
@@ -63,16 +71,17 @@ $env:PLAID_ENABLE_LIVE_TRANSFERS = "false"
 $env:PLAID_WEBHOOK_BASE_URL = "https://<public-host>"
 ```
 
-4. Start the workstation host and use the browser or WPF setup surface to request a Link token,
-complete Plaid Link, and exchange the returned public token through Meridian.
+4. Start the workstation host and use the browser to request a Link token, complete
+   Plaid Link and exchange the public token through Meridian. On Windows, the
+   [bank activity monitor](#inspecting-a-run) can sync a bank after approval.
 
    For a source host, use [preflight startup](preflight-checklist.md#mandatory-command-set) in
    terminal 1 and the workstation in a separate window. Installed releases use the lifecycle
    supervisor and its generated loopback URL.
 
-The server stores Plaid access tokens in `IProviderCredentialStore`. Normal read models contain
-only item ids, account ids, institution/name/mask metadata, status, freshness, and verification
-state.
+The server stores Plaid access tokens in `IProviderCredentialStore`. The connection list shows
+item and account identifiers, institution, name, mask, status, freshness and verification state.
+The [investment review](#investment-holdings) has separate access and retention controls.
 
 Before Link starts, browser setup can search supported financial institutions through Meridian's
 `/api/plaid/institutions/search` endpoint. The browser never calls Plaid directly; Meridian uses
@@ -97,9 +106,122 @@ metadata from the Link callback. The browser immediately posts that evidence to 
 `/api/plaid/public-token/exchange` endpoint; only the server exchanges the public token for an
 access token, and the resulting access token remains in `IProviderCredentialStore`.
 
+## First governed link
+
+The host administrator authorizes a specific company to start Link on an enabled, tenant-owned
+Plaid connection. Use the external identifier and canonical environment of the **credential
+connection**. This identifier is known at setup. Plaid issues the item ID later.
+
+1. Configure a link target on all workers and restart them. The following values are synthetic.
+
+```json
+{
+  "Plaid": {
+    "FinancialSync": {
+      "LinkTargets": [{
+        "TenantId": "tenant-a",
+        "CompanyId": "company-a",
+        "ConnectionId": "synthetic-plaid",
+        "Environment": "sandbox",
+        "ExternalAccountId": "synthetic-institution"
+      }]
+    }
+  }
+}
+```
+
+2. For browser setup, sign in to that company with `ManageCredentials`. Open **Data** →
+   **Providers** → **Configure a new data provider** → **Configure manually** and select
+   **Plaid**. Choose the saved connection under **Plaid connection for a new bank**,
+   confirm the environment, search for the institution and complete Link. The dialog
+   shows the new item ID. Expand **Plaid account ID** for each selected account.
+   API clients pass the same `connectionId` to the institution search query, Link token request
+   and public token exchange. Leave Meridian account and entity IDs empty. Meridian can infer
+   a single target only when the company has no configured item bindings. With existing
+   bindings, omitting the connection keeps the existing binding selection rules.
+3. Check `GET /api/plaid/items` and `GET /api/plaid/accounts?itemId=...`. The new item has
+   `statusName` equal to `PendingMapping`. The token stays in the connection's encrypted vault.
+   No account is mapped. Manual and scheduled reads, transaction callbacks and transfers cannot
+   use the item. A verified consent failure can still disable it.
+4. Have the host administrator independently verify the item, institution and every selected
+   account. The account names and masks came from the Link callback. Configure the exact
+   [durable binding](#durable-bank-transaction-sync) using the returned IDs and the same
+   owner and credential connection. Use each Meridian bank account only once. Remove the
+   link target if no further enrollment is needed. Restart the workers together.
+5. An operator with `ManageCredentials` or `AdminMaintenance` and management access to
+   every mapped account confirms the host mapping in an authenticated session. The request
+   takes no account data. Meridian checks ownership in PostgreSQL, fund ownership for
+   fund-scoped accounts, recorded consent and the scoped token. Approval checks the
+   complete set of depository account IDs directly with Plaid at `/accounts/get`.
+   No balances are published by this check. Missing account types or a different set
+   leave the item pending.
+
+Use **Settings → Your connections → Review pending bank links** to inspect the
+proposed account pairs. **Approve mapping** confirms the displayed version. If a
+credential or mapping changed, refresh and compare the new pairs first.
+
+You can also use the authenticated PowerShell session for this host. Keep the session and CSRF token
+in memory. Set `$itemId` to the exact ID you verified in the pending item list.
+
+```powershell
+$itemPath = [Uri]::EscapeDataString($itemId)
+$review = Invoke-RestMethod -Uri "$meridianBaseUrl/api/plaid/pending-links" -WebSession $operatorSession
+$matchesForItem = @($review.items | Where-Object { $_.itemId -ceq $itemId -and $_.canApprove })
+if ($matchesForItem.Count -ne 1 -or !$matchesForItem[0].mappingVersion) { throw 'No current mapping to approve.' }
+$matchesForItem[0].accounts | Format-Table accountId, name, targetId, targetName
+if ((Read-Host 'Type the exact item ID to confirm these account pairs') -cne $itemId) { throw 'Cancelled.' }
+$version = [Uri]::EscapeDataString($matchesForItem[0].mappingVersion)
+$approvalUri = [Uri]"$meridianBaseUrl/api/plaid/items/$itemPath/approve-mapping?mappingVersion=$version"
+$plaidCsrfToken = $operatorSession.Cookies.GetCookies($approvalUri)['mdc-csrf'].Value
+if ([string]::IsNullOrWhiteSpace($plaidCsrfToken)) {
+    throw 'Sign in to Meridian again before approving the mapping.'
+}
+Invoke-RestMethod -Uri $approvalUri -Method Post -WebSession $operatorSession `
+    -Headers @{ 'X-CSRF-Token' = $plaidCsrfToken } -MaximumRedirection 0 -ErrorAction Stop
+```
+
+Confirm `statusName` is `Linked` and review the mapped accounts before requesting sync.
+Approval makes no provider call and creates no payment authority. Existing linked items keep
+their bindings. Removing a link target alone does not revoke consent or delete a token.
+
+The first-link workflow is **synthetic-verified** with a simulated Plaid client and local
+PostgreSQL. Live Plaid connectivity remains **live-untested**.
+
+### Interrupted exchange
+
+Do not replay a one-use public token. Check the item list first. If the response was lost
+after retention, continue from `PendingMapping`. An `ExchangeIncomplete` item requires
+investigation and cannot be approved. Choose **Verify with Plaid** to verify the retained
+token, item and original account selection. This never repeats the one-time exchange.
+If there is no usable token, check the original scoped vault and the Plaid dashboard with
+the host administrator. A revoked item requires new consent.
+
+**Remove pending link** requires typing the exact item ID and confirming the original
+link time. It disconnects all accounts on that item at Plaid. An uncertain outcome
+leaves `RemovalUncertain` and Meridian will not retry. Check with Plaid before taking
+further action. A failed access check alone does not prove removal. After independently
+verifying the exact removal with Plaid, the host administrator can add one record
+to `Plaid:FinancialSync:ConfirmedRemovals` with `TenantId`, `CompanyId`, `ConnectionId`,
+`ItemId`, the original `LinkedAt`, a unique `ProviderReceipt`, `VerifiedBy` and
+`VerifiedAt` (UTC after the attempt). Restart and choose **Finish cleanup**. Meridian
+retains the attestation with the confirming actor. Remove the host entry after cleanup.
+Without a verified receipt the item stays blocked. If a prior request had already
+recorded a successful response, **Finish cleanup** retries only the
+local token and account cleanup. Other tokens on the same connection are preserved.
+If no item ID was returned, unresolved exchange attempts appear with their connection
+and start time. Let any in-flight request finish before investigating an orphan.
+
+If no item was returned, the host administrator can inspect `unresolvedLinkAttempts` in
+`plaid/connections.json` under the protected data root. Each entry identifies the tenant,
+company, connection and UTC start time. Allow two minutes for an in-flight request to finish.
+An outstanding entry means Meridian cannot confirm local retention. It does not prove Plaid
+created an item. Reconcile with Plaid and remove any orphan at the provider before linking
+again. Keep the original file intact. Never copy tokens into configuration or support logs.
+
 ## Sync Procedure
 
-After Link exchange, run item sync from the shared Plaid endpoint flow.
+Once a bank item is linked and its mapping is approved, run item sync from the shared
+Plaid endpoint flow. For an investment item, use [Investment holdings](#investment-holdings).
 
 - Balance sync records a current deposit balance only when Plaid reports a `depository` account,
   the response Item and account IDs match the link exactly, and the currency is recognized and
@@ -115,6 +237,10 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
 - Reading the same balance again on the same UTC day adds no second snapshot. It is the same when the
   amount, the bank's own update time, and the kind of read match the last snapshot of that day. The
   first snapshot and its read time stay, and the sync still reports the balance as recorded.
+- Balance sync also keeps the date the bank's consent ends, when Plaid states one. **Your
+  connections** in Settings shows it. Once the date passes, sync is refused until access is renewed;
+  see [Renewing bank access](#renewing-bank-access). No date means Plaid stated none, not that
+  consent never ends.
 - Transaction sync reads every page from the last committed item cursor. It retains the complete
   update and its external-to-Meridian account bindings before applying any bank lines. Added and
   modified booked transactions replace the matching feed observation. Removed transactions retract
@@ -122,13 +248,50 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
   and is excluded from booked cash movements. The required bank-line value-date field uses the
   booking date as its feed fallback. Plaid authorization dates remain in the retained observation;
   the feed does not establish a separate settlement date. Full statements and journals keep their own authority.
-- Investment sync reads holdings and recent investment transactions and returns how many it read.
-  It stores nothing and posts nothing. See [Investment holdings](#investment-holdings).
+- Investment holdings require a [separate review](#investment-holdings) with explicit consent.
+  Bank sync does not read or post them.
 - Identity/auth sync updates account verification status without showing full account or routing
   numbers.
 
 Webhooks enqueue lightweight item events only. Operators should expect workers or manual sync to
 poll Plaid APIs after webhook receipt; duplicate and out-of-order webhooks are safe.
+
+### Renewing bank access
+
+Renew the bank that is already linked. Linking it again as a new bank normally gives a new Plaid item:
+a governed connection refuses that item, and elsewhere it appears as a second bank with no account
+mapped.
+
+1. In **Settings → Your connections**, or in **Data → Providers → Bank activity sync**, choose **Sign
+   in to bank again**. The button shows when consent has ended or ends within 14 days, and when the
+   bank needs a new sign-in. Meridian learns of a needed sign-in from a webhook, or from the next sync
+   that Plaid refuses for that reason, so a host with no webhook URL shows it after that sync. Bank
+   activity sync shows the button only once access has lapsed.
+2. Finish signing in. Plaid Link opens in update mode for the same item. Meridian supplies the access
+   token to Plaid from the server; the browser never receives it.
+3. Meridian then asks Plaid for the item. If Plaid reports no error and consent has not ended, sync is
+   allowed again and the new consent date is kept. Some notices need more, because the bank still works
+   when they arrive:
+   - After `PENDING_EXPIRATION`, the new date must be more than seven days away. If Plaid states no
+     date, the sign-in in step 2 must have finished for this bank.
+   - After `PENDING_DISCONNECT`, the sign-in in step 2 must have finished for this bank. A stated date
+     must also be more than seven days away.
+   - After `USER_ACCOUNT_REVOKED`, the bank must still share every mapped account. Plaid Link lets you
+     choose accounts; select each mapped one.
+
+   The item, its account mappings, its owner and its transaction checkpoint stay as they were.
+
+If you already renewed access at the bank, choose **Check access**, which does step 3 only. It cannot
+replace a sign-in where one is needed. Until Plaid confirms the renewal, sync stays refused. No webhook
+restores access. Both actions need the same permission as linking a bank, and on a governed connection
+the same company and account access.
+
+If you withdrew access, Plaid may not be able to reopen the item. Link the bank again as a new
+connection. On a governed connection, first change its host binding to the new item and account IDs.
+
+The desktop workstation has no renewal action; use the browser. This behavior is covered using
+synthetic Plaid responses, not a live bank.
+[Plaid update mode](https://plaid.com/docs/link/update-mode/)
 
 ### Checking balance sync results
 
@@ -231,7 +394,8 @@ Plaid transfer creation remains blocked unless all of these are true:
 - No earlier transfer for the payment reached Plaid, or an operator confirmed that Plaid never
   created it. A returned, failed, or cancelled transfer still counts. `Rejected` and `Blocked`
   attempts do not.
-- The payment records your own tenant and company. See [Following a transfer](#following-a-transfer).
+- The payment records your own tenant and company, and names a ledger book. Where nobody signs in with
+  a tenant or company, neither is required. See [Following a transfer](#following-a-transfer).
 - Plaid transfer authorization returns approved, with an authorization id, before transfer creation.
   Without that id nobody could look the transfer up later, so Meridian sends nothing.
 
@@ -265,12 +429,17 @@ submits, repeats, or cancels a transfer.
 
 These routes and the transfer request itself answer HTTP 404 unless the payment records the tenant and
 company you are signed in to. The answer is the same as for a payment that does not exist. A payment
-records its tenant and company only when it names a ledger book. So when you sign in with a tenant or
-company, a payment without a ledger book also gets HTTP 404. To send such a payment as a transfer,
-initiate a new one with `ledgerBookId`, have it approved, and request the transfer for that payment.
+records the tenant and company of the session that started it. An older payment, or one started without
+a tenant and company, records neither and also gets HTTP 404 when you sign in with a tenant or company.
+
+A payment that records a company but names no ledger book is found, but the transfer request is refused
+(`Blocked`), because its approval never checked whether the book is the book of record. In both cases,
+initiate a new payment with `ledgerBookId`, have it approved, and request the transfer for that payment.
 If a transfer was already sent for the old payment, look it up in the Plaid dashboard first, so that
 the money is not sent twice. Where nobody signs in with a tenant or company, payments without a ledger
-book work as before. This check does not cover the older payment approve and reject routes.
+book work as before. The payment list, approve, reject, currency-repair and bank-evidence routes also
+answer 404, or leave the payment out, when it records another tenant or company. They still accept a
+payment that records none. See [Bank payment approvals](payment-approvals.md).
 
 | Route | What it does |
 | --- | --- |
@@ -367,34 +536,68 @@ Invoke-RestMethod "$meridianBaseUrl/api/plaid/accounts" -WebSession $operatorSes
 
 ## Investment holdings
 
-Investment sync is **on by default**. Each item sync asks for it unless the request sets
-`syncInvestments` to `false`. Turn it off for a host with `Plaid:DisableInvestments=true` or
-`PLAID_DISABLE_INVESTMENTS=true`. The value must parse as a boolean (`true`, any case); any other
-value, such as `1` or `yes`, leaves investment sync on. When it
-is off, link tokens and institution search no longer request the investments product. A sync that
-still asks for investments gets the warning "Plaid investment sync is disabled by Meridian
-configuration."
+Bank sync skips investment data. API clients should set `syncInvestments` to `false`.
+The legacy flag defaults to `true`, which produces a warning and leaves both counts
+at zero. Retaining a holdings snapshot requires a separate Link, a host mapping, access to Plaid
+Investments and an operator's explicit consent for **each** read. Check your provider
+agreement, access and retention terms before enabling this workflow. Set
+`Plaid:DisableInvestments=true` to block new reads. Clearing remains available.
 
-When it runs, a sync:
+1. Configure a governed link target as above. In the Plaid setup dialog, select that
+   connection, choose **Investment holdings only** and select one investment account.
+   Record the exact item and account IDs in the pending review. The host administrator
+   should verify these identifiers independently.
+2. Keep the matching `LinkTargets` entry. Add an investment mapping under
+   `Plaid:FinancialSync:InvestmentBindings`. The sample below uses synthetic IDs.
+   Each item must have one account, one active brokerage account and no bank binding.
+   An optional `BrokerLinkId` pins the current direct link to that same fund account.
+   Omit this field when no direct broker source exists.
 
-1. calls Plaid `/investments/holdings/get`;
-2. calls `/investments/transactions/get` for the last 90 days (UTC), without paging;
-3. returns `investmentHoldingsRecorded` and `investmentTransactionsRecorded` in the sync result.
+```json
+{
+  "Plaid": {
+    "FinancialSync": {
+      "InvestmentBindings": [{
+        "TenantId": "sample-tenant",
+        "CompanyId": "sample-company",
+        "ConnectionId": "sample-investments",
+        "ItemId": "item-from-link",
+        "PlaidAccountId": "account-from-link",
+        "FundAccountId": "11111111-1111-4111-8111-111111111111",
+        "BrokerLinkId": "22222222-2222-4222-8222-222222222222"
+      }]
+    }
+  }
+}
+```
 
-**Despite their names, those fields count rows read in this call. Nothing is recorded.** Meridian
-keeps no holdings, prices or investment transactions from Plaid. It writes no ledger entry and no
-Security Master record, and no route or screen lists Plaid holdings. Meridian reads only these
-fields: Plaid security ID, ticker, name, quantity, institution value and currency (defaulting to
-USD). It does not read cost basis, price, CUSIP or ISIN. Each holding's `AsOf` is the time Meridian
-read it, not a price date.
+3. Restart the host with the reviewed mapping. In **Settings → Your connections →
+   Review investment holdings**, verify the account pair and choose **Review access**.
+   Confirm the mapping and retention before choosing **Read and retain holdings**.
+   Meridian requests only `/investments/holdings/get` for that account. The response
+   must confirm the same item and investment account. A successful read replaces the
+   previous observation in the protected Plaid repository. It stores the actor,
+   receipt, read time, reported identifiers and quantities, and any reported mark,
+   price date and currency. Unknown currency stays unknown. There is no transaction read.
+4. Compare the two sources and times. A price date does not establish a position date.
+   A symbol-only match needs review. Ambiguous identifiers remain separate. A missing
+   position does not imply zero. Only a current matching direct link contributes broker
+   rows. Stale reads and incomplete coverage appear alongside the comparison. Nothing
+   from this review enters positions, totals, cash, orders, transfers or the ledger.
+5. To stop, choose **Clear investment mapping** and confirm. This erases the local
+   observation and returns the item to pending management. Revoke access through
+   **Review pending bank links** before removing the host configuration. Clear first
+   when changing account or broker link identifiers. A verified loss of access erases
+   the observation. Expired consent hides it and blocks further reads. Follow local
+   backup retention procedures for older copies.
 
-Use investment sync only to confirm that an item returns investment data. To value or reconcile
-investment positions, use a brokerage or custodian source:
-[Brokerage and Bank Account Sync](brokerage-account-sync.md) or statement import.
-
-Balances and transactions are written before the investment call. If the investment call then
-fails, the sync returns `502`, but the balance and transaction updates have already been kept.
-Check the item checkpoint before retrying.
+The comparison list reads only retained data at `GET /api/plaid/investment-reviews`.
+Posting to `/api/plaid/items/{itemId}/investment-review` or
+`/api/plaid/items/{itemId}/forget-investment-review` requires the current `version`
+and `confirm: true`, a scoped authenticated session and management access to the account.
+Reading holdings from either source also requires `ViewTrades` and the same account and
+fund visibility as direct broker positions. Credential managers can clear a mapping
+without viewing the comparison. After a network error, refresh and check the receipt before choosing another read.
 
 ## Expected results and recovery
 
@@ -407,7 +610,7 @@ sync time/result, and sanitized error status.
 | --- | --- |
 | `401/403` | Repair the session or operator permissions using [preflight](preflight-checklist.md#failure-and-recovery). |
 | Missing credentials or wrong environment | Correct the selected vault record and effective Plaid configuration; restart after changing host environment variables. |
-| Revoked/expired consent or rejected item sync | Restore consent through the provider connection flow, confirm the existing item/account mapping, then repeat sync and reconciliation checks. |
+| Revoked/expired consent or rejected item sync | [Renew access](#renewing-bank-access) on the linked bank, confirm the existing item/account mapping, then repeat sync and reconciliation checks. |
 | Stale balances or incomplete transaction evidence | Retain the sync error/cursor context and keep reconciliation blocked until a successful sync covers the required period. |
 | Transfer remains blocked | Read the specific readiness/approval failure. A sandbox connection or true configuration flag does not supply missing payment approval. |
 
@@ -417,8 +620,9 @@ Configure PostgreSQL for fund accounts and a shared persistent ASP.NET Core Data
 ring across workers. Keep old decryption keys when rotating. The file repository still owns
 links and consent. PostgreSQL owns transaction checkpoints after cutover. Use scoped
 [provider credentials](provider-credentials.md) and opt in per item using a server-side binding.
-The identifiers below are synthetic. This is an opt-in cutover for known items. Establish the
-provider link and identify the institution, item and account IDs before enabling the binding.
+The identifiers below are synthetic. For a new bank, use the
+[first governed link](#first-governed-link) to obtain the item and account IDs. Existing
+items can continue to use their configured bindings.
 Use the reviewed owner, tenant, environment and external institution on the provider connection.
 Every internal account must be an active bank account owned by that tenant with an entity and
 a supported base currency. The session must grant access to every mapped account. A binding is

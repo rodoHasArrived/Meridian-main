@@ -189,10 +189,8 @@ public sealed class ProviderIntegrationRestDryRunService
             var httpRequest = BuildHttpRequest(manifest, endpoint, request, cursor, credential);
             var response = await transport.SendAsync(httpRequest, ct).ConfigureAwait(false);
             var incompleteResponse = ProviderIntegrationHttpCompleteness.IsIncomplete(response.StatusCode, response.Headers);
-            using var document = JsonDocument.Parse(
-                response.Body,
-                new JsonDocumentOptions { MaxDepth = 64, CommentHandling = JsonCommentHandling.Disallow });
-            var responseBody = document.RootElement.Clone();
+            var failedResponse = incompleteResponse || response.StatusCode < 200 || response.StatusCode >= 300;
+            var responseBody = ParseBody(response.Body, failedResponse);
             var payloadId = StableId("raw-payload", request.SyncRunId, endpoint.EndpointKey, page.ToString(CultureInfo.InvariantCulture));
             firstPayloadId ??= payloadId;
 
@@ -223,7 +221,7 @@ public sealed class ProviderIntegrationRestDryRunService
                 },
                 ct).ConfigureAwait(false);
 
-            if (incompleteResponse || response.StatusCode < 200 || response.StatusCode >= 300)
+            if (failedResponse)
             {
                 allIssues.Add(new ValidationIssueDto(
                     incompleteResponse ? "http.response.incomplete" : "http.status.failed",
@@ -370,7 +368,15 @@ public sealed class ProviderIntegrationRestDryRunService
             MappedRecordPreviews = mappedRecordPreviews
         };
         await scopedStore.SaveSyncRunAsync(
-            CreateSyncRun(request, manifest, manifestReference, connection, endpoint.EndpointKey, firstPayloadId, result), ct).ConfigureAwait(false);
+            CreateSyncRun(request, manifest, manifestReference, connection, endpoint.EndpointKey, firstPayloadId, result) with
+            {
+                AuthenticatedStatementSource = request.Capability == ProviderCapabilityKindDto.Transactions &&
+                    !string.IsNullOrWhiteSpace(tenantId) && credential is { } scoped &&
+                    !endpoint.Headers.Keys.Contains(scoped.Key, StringComparer.OrdinalIgnoreCase) &&
+                    manifest.State == ProviderIntegrationActivationStateDto.Active &&
+                    connection.State == ProviderIntegrationActivationStateDto.Active &&
+                    !string.IsNullOrWhiteSpace(connection.ApprovalEvidenceId)
+            }, ct).ConfigureAwait(false);
         return result;
     }
 
@@ -479,6 +485,22 @@ public sealed class ProviderIntegrationRestDryRunService
             query,
             endpoint.RequestBodyTemplate,
             ResolveApprovedBaseUri(manifest));
+    }
+
+    // A failed response often has an empty or HTML body. It is retained as text, so the status and not the
+    // parser decides what the operator is told. A successful response must still be JSON.
+    private static JsonElement ParseBody(string body, bool failedResponse)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(
+                body, new JsonDocumentOptions { MaxDepth = 64, CommentHandling = JsonCommentHandling.Disallow });
+            return document.RootElement.Clone();
+        }
+        catch (JsonException) when (failedResponse)
+        {
+            return ToJsonElement(body);
+        }
     }
 
     // An API description gives paths relative to its server address, which can itself have a path. A

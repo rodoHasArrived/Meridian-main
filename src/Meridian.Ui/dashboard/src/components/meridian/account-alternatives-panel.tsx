@@ -1,3 +1,4 @@
+import { compareFundingStress, fullFundingDate, fundingChange, fundingPeaks, stressLevers } from "@/lib/alm-funding-stress";
 import { useEffect, useId, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -74,7 +75,7 @@ function positiveDecimal(label: string, value: string) {
   return text;
 }
 
-function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
+function AlternativeOutcome({ row, start, end }: { row: AlmAlternativeResult; start: string; end: string }) {
   const name = row.definition.name;
   return <section aria-label={`Alternative ${name}`} className="space-y-2">
     <h4 className="text-sm font-medium">{name}</h4>
@@ -93,6 +94,58 @@ function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
         { id: "direction", label: "Effect", render: (measure) => measure.direction }
       ]}
     />)}
+    {row.fundingStressComparisons?.length ? <DenseDataTable
+      ariaLabel={`${name} maximum retained funding`} caption="Maximum cash top-up across listed stresses · held through horizon · each portfolio may peak under a different stress"
+      rows={fundingPeaks(row.fundingStressComparisons)} getRowId={item => item.currency} emptyText="No stress results."
+      columns={[
+        { id: "currency", label: "Currency", render: item => item.currency },
+        { id: "base", label: "Base maximum", render: ({ peaks }) => peaks
+          ? <>{decimalText(peaks.base.amount)}<div className="text-xs">{peaks.base.stresses.join(", ")}</div></> : VALUE_STATE_LABELS.unavailable },
+        { id: "alternative", label: "Alternative maximum", render: ({ peaks }) => peaks
+          ? <>{decimalText(peaks.alternative.amount)}<div className="text-xs">{peaks.alternative.stresses.join(", ")}</div></> : VALUE_STATE_LABELS.unavailable },
+        { id: "change", label: "Alternative minus base", render: ({ peaks, blocked }) => peaks
+          ? decimalText(peaks.change) : `Check funding evidence for ${blocked.join(", ")}` }
+      ]}
+    /> : null}
+    {row.fundingStressComparisons?.length ? <DenseDataTable
+      ariaLabel={`${name} funding stresses`} caption="Same stress on both portfolios · closing change is alternative minus base · Full amount by is the first day the entire rounded top-up is needed. Partial funding may be needed earlier."
+      emptyText="No stress results." rows={row.fundingStressComparisons.map((pair) => ({ ...pair, comparison: compareFundingStress(pair), fundingDelta: fundingChange(pair) }))}
+      getRowId={(item) => JSON.stringify([item.definition.name, item.currency])}
+      columns={[
+        { id: "scenario", label: "Stress", render: (item) => <>
+          <div>{item.definition.name}</div>
+          <div className="text-xs text-muted-foreground">{stressLevers(item.definition)}</div>
+          {item.definition.defaultedSecurityIds?.length ? <details className="text-xs">
+            <summary>Assumed defaults</summary>
+            {[...new Set(item.definition.defaultedSecurityIds)].map((id) => <div className="break-all" key={id}>{id}</div>)}
+          </details> : null}
+          <div className="text-xs text-muted-foreground">{item.methodologyVersion}</div>
+        </> },
+        { id: "currency", label: "Currency", render: (item) => item.currency },
+        { id: "timing", label: "First shortfall", render: (item) => <>
+          <div>{item.comparison?.timing ?? VALUE_STATE_LABELS.unavailable}</div>
+          <div className="text-xs">Base {item.baseFirstShortfall ?? (item.comparison ? "None" : VALUE_STATE_LABELS.unavailable)}</div>
+          <div className="text-xs">Alternative {item.alternativeFirstShortfall ?? (item.comparison ? "None" : VALUE_STATE_LABELS.unavailable)}</div>
+        </> },
+        { id: "funding", label: "Retained funding change", align: "right", className: "font-mono", render: (item) =>
+          item.fundingDelta !== null ? <>
+            <div>{decimalText(item.fundingDelta)}</div>
+            <div className="text-xs">Base {decimalText(item.baseRequiredFunding)}</div>
+            <div className="text-xs">Alternative {decimalText(item.alternativeRequiredFunding)}</div>
+          </> : VALUE_STATE_LABELS.unavailable },
+        { id: "fullFunding", label: "Full amount by", render: (item) =>
+          item.fundingDelta !== null ? <>
+            <div>Base {fullFundingDate(item.baseFullFundingDate, item.baseFirstShortfall, start, end)}</div>
+            <div>Alternative {fullFundingDate(item.alternativeFullFundingDate, item.alternativeFirstShortfall, start, end)}</div>
+          </> : VALUE_STATE_LABELS.unavailable },
+        { id: "close", label: "Closing change", align: "right", className: "font-mono", render: (item) => <>
+          <div>{decimalText(item.comparison?.change)}</div>
+          <div className="text-xs">Base {decimalText(item.baseClosing)}</div>
+          <div className="text-xs">Alternative {decimalText(item.alternativeClosing)}</div>
+        </> },
+        { id: "coverage", label: "Evidence", render: (item) => item.issues.join(" ") || (item.comparison ? (item.fundingDelta === null ? "Funding unavailable" : "Complete") : VALUE_STATE_LABELS.unavailable) }
+      ]}
+    /> : null}
     {row.trades.length ? <DenseDataTable
       ariaLabel={`${name} trades`} caption="Hypothetical trades · not orders" emptyText="No trades." rows={row.trades} getRowId={(trade) => trade.securityId}
       columns={[
@@ -130,6 +183,10 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
   bookId: string; accountId: string;
 } & Api) {
   const id = useId();
+  function matchesScope(scope: AssetLiabilityAnalysisResult["scope"]) {
+    return scope?.accountId?.toLowerCase() === accountId.trim().toLowerCase()
+      && scope?.bookId?.toLowerCase() === bookId.trim().toLowerCase();
+  }
   const [baseId, setBaseId] = useState(""); const [base, setBase] = useState<AssetLiabilityAnalysisResult | null>(null);
   const [changes, setChanges] = useState<Change[]>([]); const [proposalId, setProposalId] = useState("");
   const [name, setName] = useState("Alternative 1"); const [kind, setKind] = useState<ChangeKind>("Buy"); const [security, setSecurity] = useState("");
@@ -154,7 +211,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
   const openBase = () => guarded(async (signal) => {
     if (!baseId.trim()) throw new Error("Enter the retained asset-liability run to start from.");
     const saved = await loadBase(bookId.trim(), accountId.trim(), baseId.trim(), { signal }); if (signal.aborted) return;
-    if (saved.result.runId !== baseId.trim()) throw new Error("The retained analysis returned a different run identity.");
+    if (!matchesScope(saved.result.scope) || saved.result.runId !== baseId.trim()) throw new Error("The retained analysis returned a different run identity.");
     setBase(saved.result);
   }, "Retained analysis unavailable.");
 
@@ -181,6 +238,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
     if (!base) throw new Error("Open the base run first.");
     const saved = await loadProposal(bookId.trim(), accountId.trim(), proposalId.trim(), { signal }); if (signal.aborted) return;
     const { request, result: proposal } = saved;
+    if (!matchesScope(proposal.scope) || proposal.runId !== proposalId.trim()) throw new Error("The proposal returned a different account, book or run.");
     if (proposal.status !== "Proposed") throw new Error("That proposal has no purchases or new money to test.");
     if (proposal.analysisStart !== base.analysisStart || proposal.liabilityProfileContentSha256 !== base.liabilityProfileContentSha256) throw new Error("That proposal was solved for another date or liability profile than the base run.");
     const alternative = `Proposal ${proposal.runId}`;
@@ -199,7 +257,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
     setResult(null); runId.current ??= crypto.randomUUID();
     const response = await evaluate(bookId.trim(), accountId.trim(), { baseRunId: base.runId, alternatives: toAlternatives(changes), runId: runId.current }, { signal });
     if (signal.aborted) return;
-    if (response.scope.accountId.toLowerCase() !== accountId.trim().toLowerCase() || response.baseRunId !== base.runId) throw new Error("The evaluation returned a different account or base run.");
+    if (response.runId !== runId.current || !matchesScope(response.scope) || response.baseRunId !== base.runId) throw new Error("The evaluation returned a different account, book or run identity.");
     setResult(response);
   }, "Portfolio alternatives unavailable.");
 
@@ -207,7 +265,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
   const reopen = (target: string) => guarded(async (signal) => {
     setResult(null);
     const saved = await load(bookId.trim(), accountId.trim(), target, { signal }); if (signal.aborted) return;
-    if (saved.result.runId !== target) throw new Error("The retained evaluation returned a different run identity.");
+    if (!matchesScope(saved.result.scope) || saved.result.runId !== target || saved.request.baseRunId !== saved.result.baseRunId) throw new Error("The retained evaluation returned a different run identity.");
     setResult(saved.result);
   }, "Retained evaluation unavailable.");
 
@@ -269,7 +327,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
       ]} /> : null}
     {result ? <section aria-label="Portfolio alternatives result" className="space-y-4">
       <p className="break-all text-xs text-muted-foreground">Run {result.runId} · {result.methodologyVersion} · base {result.baseRunId} · start {result.analysisStart} · liabilities {result.liabilityProfileId} {result.liabilityProfileVersion}</p>
-      {result.alternatives.map((row) => <AlternativeOutcome key={row.definition.name} row={row} />)}
+      {result.alternatives.map((row) => <AlternativeOutcome key={row.definition.name} row={row} start={result.analysisStart} end={result.horizonEnd} />)}
       <details><summary className="cursor-pointer text-sm">Methodology and limitations</summary><ul className="list-disc space-y-1 pl-5 pt-2 text-xs">{result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
     </section> : null}
   </div></details>;

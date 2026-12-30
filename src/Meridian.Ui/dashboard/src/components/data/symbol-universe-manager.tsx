@@ -1,5 +1,6 @@
 import { Plus, Trash2, Edit2, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -66,12 +67,15 @@ export function SymbolUniverseManager({ symbols, onAdd, onUpdate, onDelete, isLo
   };
 
   const handleDelete = async (symbol: string) => {
-    if (confirm(`Remove ${symbol} from trading universe?`)) {
-      try {
-        await onDelete(symbol);
-      } catch (error) {
-        console.error("Failed to delete symbol:", error);
-      }
+    if (!await requestConfirmation({
+      title: `Remove ${symbol} from the trading universe?`,
+      consequence: `${symbol} will no longer be listed here for monitoring, data collection and trading.`,
+      confirmLabel: `Remove ${symbol}`, destructive: true
+    })) return;
+    try {
+      await onDelete(symbol);
+    } catch (error) {
+      console.error("Failed to delete symbol:", error);
     }
   };
 

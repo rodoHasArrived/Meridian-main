@@ -7,6 +7,81 @@ namespace Meridian.DirectLending.Tests;
 [Trait("Category", "Scenario")]
 public sealed class DirectLendingWorkflowTests
 {
+    [Theory]
+    [InlineData(2026, 6136.99)]
+    [InlineData(2024, 6338.80)]
+    public async Task ContractualProjection_AnchorsToOriginationAndUsesActualYear(int year, decimal expected)
+    {
+        var start = new DateOnly(year, 1, 31);
+        var service = new InMemoryDirectLendingService();
+        var template = BuildCreateRequest();
+        var loan = await service.CreateLoanAsync(template with
+        {
+            EffectiveDate = start,
+            Terms = template.Terms with
+            {
+                OriginationDate = start,
+                MaturityDate = start.AddMonths(3),
+                DayCountBasis = DayCountBasis.ActualActualISDA,
+                PaymentFrequency = PaymentFrequency.Monthly,
+                AmortizationType = AmortizationType.StraightLine,
+                ProjectionVersion = 2
+            }
+        });
+        await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(start));
+        await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(1_000_000m, start, start, "wire"));
+        var run = await service.RequestProjectionAsync(loan.LoanId, start);
+        var flows = await service.GetProjectedCashFlowsAsync(run.ProjectionRunId);
+        var coupons = flows.Where(flow => flow.FlowType == "Interest").ToArray();
+        coupons.Select(flow => flow.DueDate).Should().Equal(start.AddMonths(1), start.AddMonths(2), start.AddMonths(3));
+        coupons[0].Amount.Should().Be(expected);
+        coupons[1].PrincipalBasis.Should().Be(666_666.67m);
+        flows.Where(flow => flow.FlowType == "Principal").Sum(flow => flow.Amount).Should().Be(1_000_000m);
+        var partial = await service.RequestProjectionAsync(loan.LoanId, start.AddDays(10));
+        var first = (await service.GetProjectedCashFlowsAsync(partial.ProjectionRunId)).First();
+        first.DueDate.Should().Be(start.AddMonths(1));
+        first.AccrualStartDate.Should().Be(start.AddDays(10));
+    }
+
+    [Fact]
+    public async Task AccrualV2_CarriesFeesAndInterestAcrossDraws_AndResetsAtPeriodBoundary()
+    {
+        var start = new DateOnly(2026, 1, 1);
+        var service = new InMemoryDirectLendingService();
+        var template = BuildCreateRequest();
+        var loan = await service.CreateLoanAsync(template with
+        {
+            EffectiveDate = start,
+            Terms = template.Terms with
+            {
+                OriginationDate = start,
+                MaturityDate = start.AddMonths(2),
+                PaymentFrequency = PaymentFrequency.Monthly,
+                FixedAnnualRate = 0.06m,
+                DayCountBasis = DayCountBasis.Thirty360,
+                AccrualFormulaVersion = 2
+            }
+        });
+        var id = loan.LoanId;
+        await service.ActivateLoanAsync(id, new ActivateLoanRequest(start));
+        await service.BookDrawdownAsync(id, new BookDrawdownRequest(400_000m, start, start, "first"));
+        for (int i = 0; i < 31; i++)
+        {
+            var date = start.AddDays(i);
+            if (i == 15)
+                await service.BookDrawdownAsync(id, new BookDrawdownRequest(400_000m, date, date, "second"));
+            await service.PostDailyAccrualAsync(id, new PostDailyAccrualRequest(date));
+        }
+        var state = (await service.GetServicingStateAsync(id))!;
+        state.Balances.InterestAccruedUnpaid.Should().Be(3_000m);
+        state.Balances.CommitmentFeeAccruedUnpaid.Should().Be(1_000m);
+        var next = await service.PostDailyAccrualAsync(id, new PostDailyAccrualRequest(start.AddMonths(1)));
+        next!.InterestAmount.Should().Be(133.33m);
+        next.PeriodTotals!.PeriodStart.Should().Be(start.AddMonths(1));
+        var invalid = () => service.PostDailyAccrualAsync(id, new PostDailyAccrualRequest(start.AddMonths(2)));
+        await invalid.Should().ThrowAsync<DirectLendingCommandException>();
+    }
+
     [Fact]
     public async Task ApplyMixedPaymentAsync_ShouldPersistCashTransactionsAndAllocations()
     {

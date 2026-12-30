@@ -10,6 +10,7 @@ using System.Text.Json.Serialization;
 using TwelveDataQuotaConfig = Meridian.Core.Config.TwelveDataQuotaConfig;
 using Meridian.Core.Exceptions;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
@@ -265,6 +266,14 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
             if (sessionDate > to)
                 continue;
 
+            // .NET numeric parsers accept trailing NUL characters. Reject the
+            // entire page if a wire value would be silently shortened.
+            if (value.Open?.Contains('\0') == true || value.High?.Contains('\0') == true ||
+                value.Low?.Contains('\0') == true || value.Close?.Contains('\0') == true)
+                throw InvalidResponse(symbol, "invalid daily price");
+            if (value.Volume?.Contains('\0') == true)
+                throw InvalidResponse(symbol, "invalid daily volume");
+
             if (!decimal.TryParse(value.Open, NumberStyles.Float, CultureInfo.InvariantCulture, out var open))
                 throw InvalidResponse(symbol, "invalid daily price");
             if (!decimal.TryParse(value.High, NumberStyles.Float, CultureInfo.InvariantCulture, out var high))
@@ -326,7 +335,7 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
         return new HistoricalInstrumentIdentity(
             meta.Symbol.Trim().ToUpperInvariant(),
             meta.Interval.Trim().ToUpperInvariant(),
-            meta.Currency.Trim().ToUpperInvariant(),
+            ProviderCurrencyCodes.Canonicalize(meta.Currency)!,
             NormalizeMetadata(meta.Exchange),
             NormalizeMetadata(meta.MicCode),
             NormalizeMetadata(meta.Type));

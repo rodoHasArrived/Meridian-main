@@ -6,7 +6,7 @@ module_id: SRC-EXECUTION
 path: src/Meridian.Execution
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-27
 ---
 
 # src/Meridian.Execution
@@ -179,6 +179,27 @@ capabilities and order validation from that gateway. Native paper matches market
 stop-market, and stop-limit orders in full by default. The canonical synthetic configuration accepts
 immediate market orders with explicit simulated prices.
 
+For a native paper order, admission resolves the active Security Master identity, lot unit,
+multiplier and currency before applying risk limits. Sizing, the admission gate and the
+dispatch gate look up an OCC option symbol first. They try the ticker only when the OCC
+claim is absent. This order of lookups applies only to the native paper simulator.
+Other gateways keep their existing ticker check, including when the host shares a gate.
+A gateway constructed with the native query service alone also uses canonical resolution.
+A duplicate or inactive listing is refused even under the observing gate.
+An unknown symbol without a supplied ID keeps the existing sizing fallback.
+When the master is configured, it must confirm a supplied security ID against the current
+symbol before the order can enter the paper book. A newly identified order needs fresh sizing.
+Ambiguous or inactive claims, lookup failures, missing required terms and non-USD settlement
+are refused. The paper book has no FX conversion. Multi-leg packages cannot be matched by
+the single-instrument simulator.
+
+A USD future at 5,000 with a multiplier of 50 reserves 250,000 per contract. A bond order
+for 100,000 face at 98 reserves 98,000. The paper gateway checks the admitted convention
+again when it builds a fill. A changed identity, class, unit or multiplier produces a
+rejection. A price move that takes cumulative execution value above the configured order
+limit also rejects the remaining order. Cancellation and amendment races are checked before
+claiming a resting order. See `PaperMasterAdmissionTests` for examples.
+
 Paper matching reads the live feed cache as it is by default, however old the last quote or print.
 `PaperTrading:Gateway:RequireBondAccruedInterest=true` opts the hosted execution gateway into
 required bond settlement economics. Before emitting an immediate or resting face-value fill,
@@ -212,8 +233,7 @@ and contracts with multiplier one preserve their denomination after session repl
 without class or lot metadata retain the existing share assumption. Contradictory units on an open
 position are refused before booking.
 Cash, realised and unrealised P&L, market value and ledger postings are scaled by the position's
-money multiplier while lot prices and cost basis stay quoted per contract (see the premium-contract
-section below for which fills scale). A new position takes the fill's exact contract multiplier,
+money multiplier while lot prices and cost basis stay quoted per contract. A new position takes the fill's exact contract multiplier,
 including values below 1, and a fill whose multiplier differs from the open position's is refused.
 `TradeExecutedEvent` carries the booked `ContractMultiplier`, so its `GrossValue` and the multiplied
 realized P&L reach the ledger handoff in the same money terms; events serialized before the member
@@ -383,7 +403,13 @@ record before applying it and rebuilds the book by replay, so a split applies on
 restart, and lands at its ex-date among the fills (lot quantities scale by the ratio; total cost is
 unchanged; no cash moves). A different ratio for the same action fails closed. A session with a
 durable journal refuses a split once fills of that symbol on or after the ex-date are posted,
-since posted effects cannot be rewritten. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
+since posted effects cannot be rewritten. A late fill stamped before a split is adjusted by it until a fill
+stamped after the split is recorded; from then on such a late fill is refused with
+`NotSupportedException` before it is stored, and a new split that would miss an already recorded late
+fill is refused the same way. A durable session likewise refuses a late futures fill that would change a
+posted settlement. The refused execution stays in the unresolved-fill audit evidence and needs a manual
+adjustment; the session keeps accepting other fills. Without a durable journal, a fill that a failed
+attempt had already stored is not refused on retry: it is applied at its stored place, as a restart does. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
 `PaperTrading:StockSplits:Enabled`) applies due Security Master splits to open paper equity
 positions; other action types are not applied. Focused coverage: `PaperStockSplitTests`.
 
@@ -611,6 +637,18 @@ leaves nine purchased. Replaying either quote supplies no further shares.
   orders and quote budgets live in memory for the gateway lifetime. Restarting clears
   them. Native durable sessions refuse new orders across a shared-mode change.
 
+On startup the in-process paper gateway uses the execution journal to identify acknowledged
+orders that still had a working quantity at the previous shutdown. Before admitting orders,
+the OMS records one `PaperOrderInterrupted` event per retained attempt and updates matching
+active, writable paper sessions. Original order IDs, creation times, origins and partial fills
+stay visible. The new event records when the interruption was detected. Reopening the same
+ticket or scoped intent returns its receipt with the interrupted status. Recovery never submits
+the remainder, books another fill or marks a broker order cancelled.
+
+This requires retained execution evidence. A dispatch alone cannot establish that an order
+was resting. Brokerage accounts, including broker sandboxes, keep their reconciliation rules.
+See the [restart tests](../../tests/Meridian.Execution.Tests/PaperOrderRestartTests.cs).
+
 New shared sessions and gateway capabilities identify `paper-match/shared-bbo/1`.
 Run the [synthetic tests](../../tests/Meridian.Execution.Tests/SharedPaperLiquidityTests.cs)
 with `dotnet test tests/Meridian.Execution.Tests --filter FullyQualifiedName~SharedPaperLiquidityTests`.
@@ -701,6 +739,63 @@ inventory, collateral calls, contractual payments, splits or distributions durin
 study. Exclude intervals with those events. The paper portfolio and its financing and
 bond-settlement services remain responsible for actual paper postings. Neither this
 comparison nor a successful paper fill establishes live execution quality.
+
+### Historical execution quality and unfilled orders
+
+Use `journal.ExecutionStudyAsync(accountId, scope, window, quotes, from, runId, ct: ct)`
+for retained USD equity dispatches or `comparison.Study(window, quotes)` for a
+single-symbol [depth replay](PaperMatching/ExecutionComparison.cs). Both return an
+[ExecutionStudy](Services/ExecutionStudy.cs). Neither method submits an order, reads
+live prices or writes a journal entry. Supply quotes in the same units and currency
+as the orders. Each source must identify the quote or revision used.
+
+```csharp
+var window = new ExecutionStudyWindow(account.Horizon, TimeSpan.FromSeconds(1),
+    [TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1)]);
+var study = ExecutionComparison.Run(account, fast, tape, frames).Study(window, quotes);
+var outcomes = study.Completion.LastOrDefault();
+```
+
+- Select one account and scope, optionally one run. The dispatch lower bound and
+  evidence cutoff are inclusive. Elapsed time starts at dispatch for journal orders
+  and submission for replay decisions. Compare like cohorts. Inspect `Excluded` for
+  amendments, unsupported instruments or conflicting execution evidence.
+- The study uses retained order-management reports. Reconciled activity fills and
+  legacy imports can carry economic time without receipt time. The study never
+  uses them to infer fills. Inspect `History.OmittedActivityFills` before interpreting
+  an open order as unfilled. Unmatched linked activity suppresses that order’s
+  cost with the gap `unconfirmed-broker-activity`. It cannot create a fill event.
+  Effective trade corrections and busts retract linked orders. Missing lineage suppresses affected symbols or the entire scope.
+  A later backdated correction can therefore retract a previously published result.
+  For reproducibility, supply the original `History.AccountRevision` as
+  `throughRevision` on the same append-only account journal with the same quotes.
+  An unpinned historical cutoff cannot establish what a broker knew at the time.
+- Positive costs reduce performance. With buy sign +1 and sell sign −1, multiply
+  signed filled units by dispatch minus decision, then fill minus dispatch. These
+  sum to the filled price cost. Add commissions, fees and separately charged slippage
+  once. A replay has only the decision benchmark. Unfilled units use the signed
+  difference between the horizon mark and decision. A negative cost means an avoided
+  loss. For a buy of ten at a 100 decision, four at 102, a 108 horizon mark and
+  0.55 charges, shortfall is 8 + 48 + 0.55 = 56.55.
+- A positive markout favors the trader. Compute the change from fill to future
+  midpoint and multiply by signed filled units. The execution edge and subsequent move split this
+  amount at the dispatch benchmark. Keep markouts separate from shortfall.
+  For each target use the latest observed, strictly subsequent, fresh, uncrossed
+  and unlocked quote available by then with matching symbol and security ID.
+  A later correction cannot change an earlier mark. Replay uses its scenario mark
+  for missed units. Journal orders require a fresh post-dispatch quote at the cutoff.
+- Check `Gaps`, measured and eligible counts and `CostedOrders`. Missing charges or
+  required prices leave costs unknown. `CoveredShortfall` sums complete orders only.
+  `TotalShortfall` requires a nonempty, fully covered cohort. A cumulative snapshot
+  alone cannot time individual fills.
+- `FirstFill` and `Completion` estimate separate Aalen–Johansen cumulative incidence
+  curves. Cancellation, rejection and expiry compete with the event of interest.
+  An IOC partial counts as a first fill and a cancellation before completion.
+  Open orders and unavailable or inadmissible replay observations are right-censored.
+  Events precede censoring at tied elapsed times. `ObservedCompletionRate` is the
+  raw fraction. Informative censoring, missing data or changing market conditions
+  can bias the estimates. They describe historical cohorts and do not predict
+  passive queue position or authorize a routing policy.
 
 ### Resting orders and interruptions in Strategy Lab
 
@@ -837,8 +932,9 @@ Fills of listed premium contracts (options and warrants, whose catalog descripto
 value and P&L move at quote × quantity × contract multiplier, the same scale `OrderNotionalResolver`
 sizes the order at. Cost basis, lot entry prices and marks stay per-unit quotes, because readers
 apply the multiplier themselves; the aggregate position view carries the multiplier its P&L used,
-and `PortfolioStatePositionTracker` divides by it when recovering a mark. Face-value fills and every
-other asset class stay at 1×.
+and `PortfolioStatePositionTracker` divides by it when recovering a mark. Commodity contracts
+use the recorded contract size on both cash and exposure. Face-value fills use the quoted
+percentage of par. Futures follow the separate variation-margin rule below.
 Paper bond fills settle at the dirty price when the composed `IBondAnalyticsService` prices accrued
 interest at the clean fill price and a T+1 weekday settlement date (`PaperBondSettlement`); the
 report carries `AccruedInterestPer100` and `SettlementDate`. Purchased interest goes to Accrued
@@ -914,6 +1010,15 @@ The ambiguous path merges rather than overwrites the tracked order state. The re
 a fill before the acknowledgement throws, and replacing that with a rejected state built from the
 original request would erase a confirmed execution, make the client order id terminal and reusable,
 and contradict an accounting handoff that already happened. An order that executed stays executed.
+
+When a submission is ambiguous, the OMS also retains `SubmissionOutcomeUnconfirmed` in the execution
+journal under the original dispatch scope and attempt, even if the caller cancelled or the broker
+disconnected. The alert scan retains one warning per account, scope, client order ID and attempt
+when the original scope is connected. A local failure processing a validated broker response can
+still require recovery without raising a lost-response warning.
+The warning tells the operator to reconcile and check for fills without resubmitting. A proven
+non-send follows the refusal path. Journal write failure closes admission and leaves the outcome
+unknown. The warning records what happened at submission time and does not settle recovery.
 
 Broker-backed dispatches also retain their client identity and account-scoped order state through
 `FileBrokerageOrderRecoveryStore` before the broker call. Persistence failure prevents submission;
@@ -1024,7 +1129,8 @@ remains pending for reconciliation instead of inferring direction or basis from 
 realized result. A live portfolio is read-only, so broker fills are always accepted without evidence.
 When an `ITradeFillLotEvidenceSource` is composed, `LedgerPostingConsumer` asks it for the evidence as
 it posts each fill. `BrokerFillLotBook` is that source for long USD equity fills. It starts from the
-opening lots declared for each account in `Execution:TradeFillLedgerPosting:BrokerLots`, relieves FIFO,
+opening lots declared for each account in `Execution:TradeFillLedgerPosting:BrokerLots` or, when settings do
+not declare the account, from the opening posted in a PostgreSQL ledger (`LedgerOpeningSource`). It relieves FIFO
 and belongs to the ledger book, so lots carry across a period rollover. Its write-ahead log retains
 each fill's evidence and the lots left after it before anything posts; a retry reads that answer back
 instead of relieving the lots again. A fill it cannot resolve is recorded as held, and later fills in
@@ -1221,7 +1327,7 @@ rather than measured at a size the broker will not route.
 - **Margin models.** `RegTMarginModel`'s short rates (150 % initial, 130 % maintenance) are credit-balance rates. Requirements are reported against net equity (long MV − short MV + cash) as `(rate − 1) × |short MV|`, so a compliant short no longer raises a false margin call. `PortfolioMarginModel` equity subtracts the short liability.
 - **Fail-closed pricing.** `CheckMarginStatus` evaluates portfolio and per-position equity at the same supplied prices, never the stored marks. Both models, and `PaperTradingPortfolio.CheckMarginStatus`, throw `MarginPriceUnavailableException` when an open position has no price, instead of skipping it. Flat positions need no price.
 - **Exact quantities.** Margin sizing, `PortfolioStatePositionTracker` and `PositionReconciliationService` use `ExactQuantity`, so fractional holdings are not rounded to whole shares.
-- **Allocation weights.** `ProportionalAllocationEngine.Allocate` validates rule weights (non-empty, non-negative, non-zero sum) even for rules built with `AllocationRule`'s positional constructor.
+- **Block allocation.** `ProportionalAllocationEngine.Allocate` uses exact decimal proportions and largest remainders. Supply an optional ordered list of destination IDs in `AllocationRule.RemainderPriority`. It breaks exact ties only. Unlisted IDs follow in ordinal order. IDs must be nonblank without surrounding spaces. Case-only aliases are rejected because ledger snapshots would collapse them. Priorities require the exact ID and may appear only once. With equal weights for B and A, one share goes to A by default or to B with priority `["B"]`. The result lists destinations in ordinal order, discloses priority and residual units, and requires exact conservation. Display weights round to 28 decimal places with ties to even. Quantities use the original proportions. Block fill prices must be positive. The calculation rejects any loss of decimal precision in a product or a mismatch between summed slice amounts and the block gross.
 - **Lot relief method.** `PaperTradingPortfolio.LotSelectionMethod` exposes the relief method fixed at construction, which every closing fill applies. An order carries no lot instruction, so the blotter close action compares a requested selection against this value and refuses one the fill would not honour.
 
 ## Diagrams

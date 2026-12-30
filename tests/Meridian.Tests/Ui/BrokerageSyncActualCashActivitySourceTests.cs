@@ -156,6 +156,7 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
     [Theory]
     [InlineData("INT", "Other", false, "UST10", false)]
     [InlineData("INT", "Fee", false, "UST10", false)]
+    [InlineData("TAX", "Withholding Tax", false, "UST10", false)]
     [InlineData("INT", "Interest", false, null, false)]
     [InlineData("INT", "Interest", false, "UST10", true)]
     [InlineData("INT", "Other", true, "UST10", true)]
@@ -201,6 +202,19 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
 
         evidence.Rows.Should().ContainSingle(r => r.ExternalTransactionId == "receipt");
         evidence.UnavailableAccounts[Position().AccountId].Should().Contain("stale");
+    }
+
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("ZAr", "ZAr")]
+    [InlineData(" gbp ", "GBP")]
+    public async Task GetEvidenceAsync_KeepsTheStatedCurrencyUnit(string stated, string expected)
+    {
+        var evidence = await CreateSource(Projection(isStale: false,
+            Cash("coupon", "INT", 250m, "2026-06-15", "UST10") with { Currency = stated })).GetEvidenceAsync([Position()], PeriodStart, PeriodEnd);
+
+        evidence.Rows.Should().ContainSingle().Which.Currency.Should().Be(expected,
+            "250 pence is not the GBP 250 coupon that was expected");
     }
 
     private static BrokerageSyncActualCashActivitySource CreateSource(FundAccountBrokerageSyncActivityDto projection) =>

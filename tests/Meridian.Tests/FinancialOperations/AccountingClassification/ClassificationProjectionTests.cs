@@ -122,7 +122,7 @@ public sealed class ClassificationProjectionTests
         securities.GetCorporateActionsAsync(security, default).Returns(new[] { action });
         var snapshot = new JournalEvidenceReference("pos-1", "snapshot://positions/1", "position", "retained", Now, "operator");
         var holding = new DividendAccrualPosition("ACME", 100, security, Subject.FundAccountId.ToString("D"),
-            new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), [snapshot]);
+            new DateTimeOffset(date.AddDays(-1).ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero), [snapshot]);
         positions.ResolveAsync(Arg.Any<AutomatedJournalScheduleWorkItem>(), Arg.Any<DateTimeOffset>(), default)
             .Returns(new AutomatedJournalDividendPositionResolution([holding], [new("pos-1", "snapshot", null, null, Now)], []));
         var fixture = new Fixture(original.Ledger, original.Store, new PostgresManualJournalEntryDraftStore(db.Options),

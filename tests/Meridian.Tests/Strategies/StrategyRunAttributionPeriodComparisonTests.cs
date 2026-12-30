@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Live;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
@@ -37,6 +38,7 @@ public sealed class StrategyRunAttributionPeriodComparisonTests
 
         comparison.Should().NotBeNull();
         comparison!.Status.Should().Be(PeriodComparisonStatus.Ready);
+        comparison.Basis.Should().Be("Run results from retained daily snapshots");
         comparison.Current.Should().Be(new PeriodComparisonWindowDto("Nov 2026 (partial)", new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 20), true));
         comparison.Baseline.Should().Be(new PeriodComparisonWindowDto("Oct 2026", new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31), false));
         // AAPL: Nov 200 - 160 = 40; Oct 160 - 100 = 60. MSFT: Nov 0; Oct 100 - 50 = 50. The equity change
@@ -190,12 +192,39 @@ public sealed class StrategyRunAttributionPeriodComparisonTests
         var noSnapshots = await service.GetAttributionPeriodComparisonAsync("attr-period-3", null);
         noSnapshots!.Status.Should().Be(PeriodComparisonStatus.Unavailable);
         noSnapshots.Reason.Should().Contain("summary results only");
+        noSnapshots.Basis.Should().BeNull("the run retained no daily snapshots");
 
         var noPriorMonth = await service.GetAttributionPeriodComparisonAsync("attr-period-4", null);
         noPriorMonth!.Status.Should().Be(PeriodComparisonStatus.Unavailable);
         noPriorMonth.Reason.Should().Contain("after the prior month ends");
+        noPriorMonth.Basis.Should().Be("Run results from retained daily snapshots");
 
         (await service.GetAttributionPeriodComparisonAsync("missing-run", null)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(9, 30, PeriodComparisonStatus.Ready)]
+    [InlineData(10, 14, PeriodComparisonStatus.Unavailable)] // October would take the opening capital for September's end
+    [InlineData(11, 10, PeriodComparisonStatus.Unavailable)]
+    public async Task RestartedRunWhoseBookWasContinued_IsSplitOnlyOverMonthsItsSnapshotsCover(int month, int day, string expected)
+    {
+        var run = BuildRun("attr-period-restarted", [
+            (new DateOnly(2026, month, day), new() { ["AAPL"] = (0m, 100m) }),
+            (new DateOnly(2026, 11, 20), new() { ["AAPL"] = (0m, 200m) })
+        ]);
+        run = run with
+        {
+            Metrics = run.Metrics! with
+            {
+                EngineMetadata = new BacktestEngineMetadata(EngineId: "BrokerPaper", CoverageWarnings: [LiveRunCoverage.ContinuedBookWarning])
+            }
+        };
+
+        var comparison = (await (await CreateServiceAsync(run)).GetAttributionPeriodComparisonAsync(run.RunId, periodEnd: null))!;
+
+        comparison.Status.Should().Be(expected);
+        if (expected == PeriodComparisonStatus.Unavailable)
+            comparison.Lines.Should().BeEmpty();
     }
 
     private static async Task<StrategyRunReadService> CreateServiceAsync(params StrategyRunEntry[] runs)

@@ -28,7 +28,8 @@ internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot s
         IReadOnlySet<string> universe,
         ISecurityIdentityQueryService? identities,
         ISecurityCorporateActionsQueryService? actions,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyDictionary<string, SecurityDetailDto?>? preflight = null)
     {
         if (identities is null || actions is null)
             throw new InvalidOperationException("RawPricesWithCanonicalEvents requires Security Master identity and corporate-action query services.");
@@ -46,6 +47,8 @@ internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot s
         {
             var security = await identities.GetByIdentifierAsync(
                 SecurityIdentifierKind.Ticker, symbol, null, ct, through).ConfigureAwait(false)
+                // Nothing recorded by then: preflight already chose the terms that applied, or none.
+                ?? preflight?.GetValueOrDefault(symbol)
                 ?? throw new InvalidOperationException($"Canonical replay requires a mastered security for '{symbol}'.");
             if (security.SecurityId == Guid.Empty || security.Version <= 0 ||
                 !BacktestInstrumentSupport.CanReplayCanonically(security.AssetClass, security.Currency, security.Status == SecurityStatusDto.Active))
@@ -54,7 +57,7 @@ internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot s
                 throw new InvalidOperationException("Canonical replay cannot replay multiple aliases for the same security.");
 
             resolved.Add(symbol, (security.SecurityId, security.Version));
-            var queried = await actions.GetCorporateActionsAsync(security.SecurityId, ct).ConfigureAwait(false);
+            var queried = await actions.GetCorporateActionsIncludingMergedAsync(security.SecurityId, ct).ConfigureAwait(false);
             var unique = new Dictionary<Guid, CorporateActionDto>();
             foreach (var action in queried)
             {

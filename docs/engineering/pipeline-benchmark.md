@@ -25,6 +25,8 @@ Timeouts terminate the benchmark process group and are reported as
 `Benchmark build timed out after 600 s (profile limit buildTimeoutSeconds)`;
 `Benchmark build failed` means that the compiler or MSBuild returned an error.
 There is no parameter matrix or user-supplied benchmark filter.
+The lane runs with Server GC (`DOTNET_gcServer=1`), as the host does. A contract test compares the
+setting with `src/Meridian/runtimeconfig.template.json`.
 The harness starts BenchmarkDotNet in the benchmark project directory, whose
 small solution file bounds project discovery and keeps it out of the dashboard's
 `node_modules` tree.
@@ -67,6 +69,7 @@ comparable. Never edit a retained evidence packet to match.
 | --- | --- |
 | `prd112-linux-x64-net10-v1` | Built the complete benchmark project. |
 | `prd112-linux-x64-net10-v2` | Builds only the pipeline budget graph. Measurement settings, limits and budgets are unchanged from v1. |
+| `prd112-linux-x64-net10-v3` | Runs with Server GC, as the host does; v1 and v2 used workstation GC. What is built, limits and budgets are unchanged from v2. |
 
 ## Measurement boundary
 
@@ -216,3 +219,40 @@ python3 -m unittest discover -s tests/scripts -p test_benchmark_pipeline.py
 python3 -m pip install pytest==8.4.2
 python3 -m pytest build/scripts/tests/test_validate_budget.py -q
 ```
+
+## Durable pipeline and restart checks
+
+Build the full benchmark project in Release. These checks use synthetic events in a temporary directory.
+Run the timing checks on an otherwise idle host.
+
+```bash
+dotnet build benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release
+probe=benchmarks/Meridian.Benchmarks/bin/Release/net10.0/Meridian.Benchmarks.dll
+dotnet "$probe" --durable-pipeline --output durable.json
+dotnet "$probe" --durable-pipeline --stall-batch
+dotnet "$probe" --durable-pipeline --crash-check
+dotnet "$probe" --latency-mean
+dotnet "$probe" --cold-bars
+python3 benchmarks/run-backtest-pairs.py "$probe"
+```
+
+The existing pipeline workflow invokes the first check. In addition to the original limits, the probe
+checks the median of three independent runs for each workload. JSONL at 10,000/s has an 18 ms p99
+limit. JSONL with Parquet must sustain 15,000/s unpaced and meet a 15 ms p99 limit at 5,000/s.
+Each latency starts at the scheduled send time and ends when the batch reaches the durable WAL.
+The final drain counts toward throughput. The report includes p50, p99 and p99.9 in milliseconds.
+The negative control injects a 20 ms stall at the WAL flush boundary and should exit with code 1
+and a 10,000/s latency failure. Track false failures over 50 nightly runs before making this workflow
+required. If more than one is spurious, keep the timing verdict advisory.
+
+On Linux the crash check sends SIGKILL to 20 child processes after WAL admission, after flushing
+JSONL, after publishing parts, and during a checkpoint. Each restart checks the full multiset of
+sequence numbers in each format, including uncompacted parts. Any mismatch blocks rollout.
+Keep the WAL directory including `parquet-generation` with the data root when restoring a snapshot.
+A new WAL uses a distinct generation because its sequence numbers can start at one again.
+
+The latency mean check compares the fast path to the full distribution over five million samples.
+The chart check times the first query in another process and compares serialized bars with the full
+scan. Files ending in `.minutes` can be removed safely when the service is stopped. The backtest
+script passes runtime configuration files to fresh processes. It does not publish ReadyToRun binaries.
+Use the [host startup probe](../../benchmarks/run-host-startup-probe.py) separately on Linux.

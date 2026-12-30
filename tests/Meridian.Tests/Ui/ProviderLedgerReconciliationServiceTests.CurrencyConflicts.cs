@@ -95,6 +95,14 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("GBP", "GBp", true)]
+    [InlineData("ZAR", "ZAr", true)]
+    [InlineData("GBP", "gbp", false)]
+    [InlineData("GBP", null, false)]
+    public void CurrencyConflict_SeparatesAMinorUnitFromItsMajorCurrency(string ledger, string? provider, bool conflicts)
+        => (ProviderLedgerReconciliationService.DescribeCurrencyConflict(ledger, provider) is not null).Should().Be(conflicts);
+
     [Fact]
     public async Task InternalSnapshotWithoutSecuritiesValue_BlocksTotalEquityInsteadOfReportingThePortfolioAsABreak()
     {
@@ -189,8 +197,52 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
         }
     }
 
+    [Fact]
+    public async Task MissingPositionMarketValue_BlocksAnOtherwiseMatchingTotalAndPreservesCashComparison()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var fixture = await CreateFixtureAsync(root, includeSecurityLookup: true,
+                recordCustodianPosition: true,
+                portfolioAdapter: new ForeignCurrencyPortfolioAdapter("USD", positionGaps:
+                    BrokeragePositionGaps.MarketValue | BrokeragePositionGaps.UnrealizedPnl | BrokeragePositionGaps.AverageEntryPrice));
+
+            var detail = await fixture.RunReconciliationAsync(
+                fixture.AccountId, new ProviderLedgerReconciliationRequestDto(RequestedBy: "ops-user"));
+
+            var check = detail.Checks.Single(row => row.CheckId == "securities-market-value");
+            check.Status.Should().Be(ProviderLedgerReconciliationCheckStatusDto.Blocked);
+            check.ActualAmount.Should().BeNull();
+            check.Variance.Should().BeNull();
+            foreach (var dimension in new[] { "positions-market-value", "unrealized-pnl", "position-market-value:AAPL", "position-cost-basis:AAPL" })
+            {
+                var line = detail.ShadowBookComparison!.Lines.Single(row => row.Dimension == dimension);
+                line.Status.Should().Be(ProviderLedgerReconciliationCheckStatusDto.Blocked, dimension);
+                line.ProviderAmount.Should().BeNull();
+                line.Variance.Should().BeNull();
+            }
+            detail.Checks.Should().Contain(row => row.CheckId == "cash-balance"
+                && row.Status == ProviderLedgerReconciliationCheckStatusDto.Matched);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public void PositionAmounts_DoNotTurnUnknownComponentsIntoZeroOrPartialTotals()
+    {
+        PostedLedgerAccountReconciliationSource.KnownPositionTotal([null]).Should().BeNull();
+        PostedLedgerAccountReconciliationSource.KnownPositionTotal([10m, null, 0m]).Should().BeNull();
+        PostedLedgerAccountReconciliationSource.KnownPositionTotal([0m, 0m]).Should().Be(0m);
+        PostedLedgerAccountReconciliationSource.KnownPositionTotal([4.27m, -1m]).Should().Be(3.27m);
+    }
+
     private sealed class ForeignCurrencyPortfolioAdapter(string currency,
-        BrokerageBalanceGaps gaps = BrokerageBalanceGaps.None) : IBrokeragePortfolioSync
+        BrokerageBalanceGaps gaps = BrokerageBalanceGaps.None,
+        BrokeragePositionGaps positionGaps = BrokeragePositionGaps.None) : IBrokeragePortfolioSync
     {
         public string ProviderId => "alpaca";
 
@@ -214,7 +266,7 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
                         "Equity",
                         "Apple Inc.",
                         "pos-aapl",
-                        currency)
+                        currency) { Gaps = positionGaps }
                 ],
                 retrievedAt));
         }

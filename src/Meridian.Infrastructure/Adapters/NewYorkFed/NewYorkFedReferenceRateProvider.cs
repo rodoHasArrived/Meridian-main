@@ -71,6 +71,19 @@ public sealed class NewYorkFedReferenceRateProvider : ISecurityRateObservationPr
             throw new ArgumentException(
                 $"The New York Fed source does not publish a series named '{seriesId}'. Supported series: {string.Join(", ", Routes.Keys.Order(StringComparer.Ordinal))}.");
         var series = seriesId.Trim().ToUpperInvariant();
+        return await ReadSeriesAsync(series, route, from, to, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads levels of the SOFR Index for period comparisons. Levels are never offered as rate fixings.</summary>
+    public Task<IReadOnlyList<SecurityRateObservationDto>> GetSofrIndexLevelsAsync(
+        DateOnly from, DateOnly to, CancellationToken ct = default)
+        => ReadSeriesAsync("SOFRINDEX",
+            new SeriesRoute("secured/sofrai", "SOFRAI", "index", SecurityRateUnit.IndexLevel, "SOFR Index"), from, to, ct);
+
+    private async Task<IReadOnlyList<SecurityRateObservationDto>> ReadSeriesAsync(
+        string series, SeriesRoute route, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
         var end = to ?? today;
         var start = from ?? end.AddDays(-31);
@@ -113,11 +126,11 @@ public sealed class NewYorkFedReferenceRateProvider : ISecurityRateObservationPr
             // A rate the publisher left out for the date is unknown. It is never read as zero.
             if (!row.TryGetProperty(route.ValueField, out var valueNode) || valueNode.ValueKind == JsonValueKind.Null)
                 continue;
-            if (valueNode.ValueKind != JsonValueKind.Number || !valueNode.TryGetDecimal(out var value))
+            if (valueNode.ValueKind != JsonValueKind.Number || !SecurityScheduleDecimal.TryRead(valueNode, out var value))
                 throw new JsonException($"The New York Fed {series} value for {date:yyyy-MM-dd} is not a number.");
             var revision = row.TryGetProperty("revisionIndicator", out var revisionNode) ? revisionNode.GetString() : null;
             observations.Add(new SecurityRateObservationDto(
-                ProviderName, series, value, valueNode.GetRawText(), route.Unit, "Percent", date,
+                ProviderName, series, value, valueNode.GetRawText(), route.Unit, route.Unit == SecurityRateUnit.IndexLevel ? "Index level" : "Percent", date,
                 PublishedAt: null, VintageDate: null, VintageEndDate: null, retrievedAt,
                 string.IsNullOrWhiteSpace(revision)
                     ? UnchangedTransformation

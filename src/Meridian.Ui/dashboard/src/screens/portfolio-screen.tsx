@@ -7,6 +7,7 @@ import { BrokerageLinkFlow } from "@/screens/portfolio-screen.brokerage-link";
 import { BrokerDiscovery, BrokerageAccountReview } from "@/screens/portfolio-screen.brokerage-review";
 import { BrokerageSyncNow } from "@/screens/portfolio-screen.brokerage-sync-run";
 import { PortfolioRiskStudies } from "@/screens/portfolio-risk-studies";
+import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
 import { PortfolioWholeUnitsPanel } from "@/screens/portfolio-whole-units";
 import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
@@ -65,6 +66,7 @@ import { useFundScopeNarrowingContext } from "@/lib/operating-scope/fund-scope-c
 import { describeFundScopeNarrowing, narrowHouseholdPortfolioToFundScope } from "@/lib/operating-scope/fund-scope-narrowing";
 import { getPositionSideOptions, selectPortfolioPositionRows } from "@/lib/portfolio-positions-table";
 import { usePortfolioPositionsTable } from "@/hooks/use-portfolio-positions-table";
+import { InvestmentReview } from "./investment-review";
 import { PortfolioPositionsToolbar } from "@/screens/portfolio-positions-toolbar";
 import { WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
 import { instrumentDossierRoute } from "@/lib/instrument-dossier-route";
@@ -351,7 +353,7 @@ const brokeragePositionColumns: DenseDataTableColumn<PortfolioBrokeragePositionR
     render: (row) => (
       <span className="block min-w-0">
         <span className="block font-semibold text-foreground">{row.accountKind}</span>
-        <span className="block truncate text-xs text-muted-foreground">{row.accountLabel}</span>
+        <span className="block text-xs text-muted-foreground">{row.accountLabel}</span>
       </span>
     )
   },
@@ -601,7 +603,7 @@ function PortfolioScreenContent({
     id: brokerageAccount.fundAccountId,
     name: brokerageAccount.displayName,
     status: brokerageAccount.health,
-    asOf: brokerageAccount.syncedAt,
+    asOf: brokerageAccount.comparisonAsOf ?? brokerageAccount.syncedAt,
     trust: brokerageAccount.health === "Healthy" && brokerageAccount.warnings.length === 0 ? "Sync healthy" : "Sync review required",
     trustTone: brokerageAccount.health === "Healthy" && brokerageAccount.warnings.length === 0 ? "ready" : "review",
     scope: { fundAccountId: brokerageAccount.fundAccountId, provider: brokerageAccount.providerId }
@@ -620,6 +622,7 @@ function PortfolioScreenContent({
       symbol: brokeragePosition.symbol,
       side: brokeragePosition.quantity < 0 ? "Short" : "Long"
     }, presentMarkFreshness(brokeragePosition.markFreshness), brokeragePosition.fundAccountId),
+    ...(brokeragePosition.comparisonAsOf ? { asOf: brokeragePosition.comparisonAsOf, status: "Comparison only" } : {}),
     assetClass: brokeragePosition.security?.assetClass ?? brokeragePosition.assetClass,
     scope: {
       symbol: brokeragePosition.symbol,
@@ -767,7 +770,8 @@ function PortfolioScreenContent({
     : `Observed ${formatDateTime(earliest)}`;
   const freshnessDetail = !hasLiveFigures ? "No Portfolio observations were supplied."
     : headlineRefreshFailed ? "The latest refresh did not complete. Last loaded figures are shown."
-    : showBrokerageSync && brokeragePortfolio?.asOf ? `Latest brokerage portfolio snapshot · ${formatDateTime(brokeragePortfolio.asOf)}`
+    : showBrokerageSync && brokerageAccount?.comparisonAsOf ? `Comparison only · ${formatDateTime(brokerageAccount.comparisonAsOf)}`
+    : showBrokerageSync && scopedBrokeragePortfolio?.asOf ? `Latest brokerage portfolio snapshot · ${formatDateTime(scopedBrokeragePortfolio.asOf)}`
     : earliest && headlineFreshness === "fresh" ? "Earliest observation among the displayed amounts."
     : "Observation times and valuation coverage are stated per figure.";
   const registryIdsByLegacyId: Record<string, KpiId> = {
@@ -1428,6 +1432,7 @@ function PortfolioScreenContent({
               </div>
             </CardHeader>
             <CardContent className="px-3 py-2">
+              <InvestmentReview key={JSON.stringify([linkedAccount, portfolio?.fundAccountId, fundScope?.entityId, vm.selectedRun?.id])} account={linkedAccount ?? portfolio?.fundAccountId} />
               {vm.hasPositionPopulation ? <PortfolioPositionsToolbar
                 state={positionsTable.state}
                 sides={positionSideOptions}
@@ -1591,6 +1596,7 @@ function PortfolioScreenContent({
                     <div className="min-w-0">
                       <div className={eyebrowClassName(vm.runDrillInSummary.title)}>{vm.runDrillInSummary.title}</div>
                       <p role="status" className="mt-2 text-sm leading-6 text-muted-foreground">{vm.runDrillInSummary.description}</p>
+                      <CashForecastGuide current="run" />
                     </div>
                     <Button
                       size="sm"
@@ -1892,6 +1898,10 @@ function PortfolioDrillInReturnDistribution({ profile, runTitle }: { profile: Eq
             ariaDescription={`${returns.length} daily returns. Mean ${drillInSignedPercent(mean)}, best ${drillInSignedPercent(
               best
             )}, worst ${drillInSignedPercent(worst)}, ${positiveShareLabel} positive days.`}
+            accessibleData={{
+              columns: ["Return from", "Up to", "Days"],
+              rows: bins.map((bin) => [drillInSignedPercent(bin.x0), drillInSignedPercent(bin.x1), bin.count])
+            }}
             bins={bins}
             mean={mean}
             inspection={inspection}

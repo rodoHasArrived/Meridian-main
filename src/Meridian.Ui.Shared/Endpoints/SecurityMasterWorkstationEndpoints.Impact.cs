@@ -17,6 +17,7 @@ internal static partial class SecurityMasterWorkstationEndpoints
     private static void MapSecurityMasterImpactEndpoints(WebApplication app, JsonSerializerOptions jsonOptions)
     {
         var group = app.MapGroup("/api/security-master").RequireWorkstationTenantScope();
+        MapSecurityRevisionUsageEndpoint(app, jsonOptions);
         group.MapPost("/{securityId:guid}/revisions/{revisionId:guid}/impact-preview", async (
             Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context,
             [FromServices] ISecurityMasterImpactPreviewService? service,

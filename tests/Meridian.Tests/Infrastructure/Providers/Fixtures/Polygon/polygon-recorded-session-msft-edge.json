@@ -1,5 +1,5 @@
 {
-  "description": "Recorded-style Polygon stock feed session for MSFT covering valid replay frames plus malformed and ignored edge cases.",
+  "description": "Recorded-style Polygon stock feed session for MSFT covering valid frames, an invalid aggregate and a missing event type.",
   "subscriptions": {
     "trades": [
       "MSFT"
@@ -19,7 +19,7 @@
       "timestampMs": 1742484600123,
       "streamId": "88442211",
       "venue": "EX_16",
-      "aggressor": "Sell",
+      "aggressor": "Unknown",
       "rawConditions": [
         "29"
       ]
@@ -61,7 +61,8 @@
         "endTimeMs": 1742484600000
       }
     ],
-    "expectedIntegrityEvents": 0,
+    "expectedIntegrityEvents": 2,
+    "rejectedSymbols": ["MSFT", "SYSTEM"],
     "statusMarkers": [
       "connected",
       "auth_success",

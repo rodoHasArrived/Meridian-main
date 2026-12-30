@@ -198,25 +198,27 @@ public static partial class WorkstationEndpoints
             "trading-cancel-incident-orders",
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
-            "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison",
+            "execution-journal", "trading-refused-orders", "execution-quality", "portfolio-cash-ladder-comparison",
             // Mirrors /api/portfolio/broker-financing-capacity.
             "broker-financing-currency-totals", "broker-financing-accounts",
             // Mirrors /api/portfolio/broker-account-changes.
-            "broker-account-changes");
+            "broker-account-changes",
+            // Mirrors /api/portfolio/margin-loan-history.
+            "margin-loan-history-accounts", "margin-loan-history-days");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "instrument-dossier-source-providers", "instrument-dossier-source-disagreements",
             "source-agreement-saved");
-        // Mirrors /api/fund-structure/nav-comparison.
+        // Mirrors /api/fund-structure/nav-comparison and /nav-known-on.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
-            "portfolio-nav-comparison");
+            "portfolio-nav-comparison", "portfolio-nav-known-on");
         // Mirrors /api/accounting-system/reconciliation/latest.
         Add([UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
             "accounting-trial-balance-file-comparison");
         // Mirrors the family-office overview and ownership graph reads.
         Add([UserPermission.ViewDirectLending, UserPermission.ManageDirectLending,
                 UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
-            "family-office-relationship-evidence");
+            "family-office-account-coverage", "family-office-holdings", "family-office-relationship-evidence");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward",
             "capital-posting-by-currency", "capital-posting-sources",

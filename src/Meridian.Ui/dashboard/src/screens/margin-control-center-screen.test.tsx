@@ -26,6 +26,9 @@ vi.mock("@/lib/api/provider-ownership.api", async importOriginal => ({
   getBrokerAccountChanges: vi.fn(() => new Promise(() => {}))
 }));
 
+// Likewise the recorded loan panel; see margin-control-center-screen.loan-history.test.tsx.
+vi.mock("@/lib/api/margin-loan-history.api", () => ({ getMarginLoanHistory: vi.fn(() => new Promise(() => {})) }));
+
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return {

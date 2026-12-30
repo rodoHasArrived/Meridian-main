@@ -20,6 +20,9 @@ internal static class OrderRiskSizingPolicy
 
     internal static decimal ResolveContractMultiplier(OrderRequest request)
     {
+        if (request.ResolvedMultiplier is { } resolved && request.Legs is not { Count: > 0 })
+            return resolved;
+
         var multiplier = OptionContractSizing.ResolveMultiplier(request.OptionContract);
         if (request.Legs is { Count: > 0 } legs)
         {
@@ -123,6 +126,8 @@ internal static class OrderRiskSizingPolicy
         // Without the derivative identity the rules re-value the amended order as shares,
         // repeating the 1x mistake the multiplier above exists to prevent.
         OptionContract = state.OptionContract,
+        SecurityId = state.SecurityId,
+        ResolvedMultiplier = state.ContractMultiplier != 1m ? state.ContractMultiplier : null,
         // The routed intent is unchanged by an amendment; without it a closing buy reads as opening.
         PositionIntent = state.PositionIntent,
         Legs = state.Legs
@@ -344,11 +349,18 @@ internal static class OrderRiskSizingPolicy
             OrderType.StopMarket => request.StopPrice,
             _ => request.LimitPrice ?? request.StopPrice
         };
+        // A native paper market order ignores caller price hints. A limit caps only a
+        // purchase. Sales and stop triggers must also cover the current executable side.
+        if (request.Type == OrderType.Market && request.PaperLookupCompleted)
+            price = request.PaperReferencePrice;
+        else if (request.PaperReferencePrice is > 0m
+            && !(request.Side == OrderSide.Buy && request.Type is OrderType.Limit or OrderType.StopLimit))
+            price = Math.Max(price.GetValueOrDefault(), request.PaperReferencePrice.Value);
         if (price is null or <= 0m)
             return null;
 
         var multiplier = faceValue ? 1m : ResolveContractMultiplier(request);
-        if (!faceValue && request.OptionContract is null
+        if (!faceValue && request.ResolvedMultiplier is null && request.OptionContract is null
             && SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, request.Symbol, out _))
             multiplier = 100m;
 

@@ -922,7 +922,9 @@ describe("TradingScreen", () => {
     expect(screen.getByText("Paper: Not paper ready")).toBeInTheDocument();
     expect(screen.getByText("Brokerage: No account sync")).toBeInTheDocument();
     expect(screen.getByText("As of: Apr 26, 2026, 16:00 UTC")).toBeInTheDocument();
-    expect(screen.getByText("Replay verified")).toBeInTheDocument();
+    // A failing gate is titled by its problem, never by the condition it should meet.
+    expect(screen.getByText("Replay check blocked")).toBeInTheDocument();
+    expect(screen.queryByText("Replay verified")).not.toBeInTheDocument();
     expect(screen.getAllByText("Blocked").length).toBeGreaterThan(0);
     expect(screen.getByText("Replay mismatch in server gate.")).toBeInTheDocument();
     expect(screen.getByText("DK1 trust gate")).toBeInTheDocument();
@@ -1188,6 +1190,26 @@ describe("TradingScreen", () => {
     await user.click(screen.getByRole("button", { name: "New order" }));
     expect(await screen.findByText(new RegExp("Submission " + id + " is unconfirmed"))).toBeVisible();
     expect(screen.getByRole("button", { name: "Submit order request" })).toBeDisabled();
+    expect(api.submitOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an interrupted receipt and preserves earlier risk warnings without announcing a fresh submission", async () => {
+    const user = userEvent.setup();
+    const account = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
+    await renderTradingScreen({ ...data, fundAccountId: account }, "/trading/orders", account);
+    vi.mocked(api.submitOrder).mockResolvedValueOnce({
+      success: true, orderId: "SIM-1", reason: null, intentStatus: "Retained",
+      paperOrderInterrupted: true, riskWarnings: ["Account permission unknown"]
+    });
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "5");
+    await screen.findByText("Checked; submission will revalidate.");
+    await user.click(screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i }));
+    await user.click(screen.getByRole("button", { name: "Submit order request" }));
+    expect(await screen.findByText(/Paper order SIM-1 was interrupted.*No order was resubmitted/)).toBeVisible();
+    expect(screen.getByText("Account permission unknown")).toBeVisible();
+    expect(screen.queryByText(/^Order submitted/i)).not.toBeInTheDocument();
     expect(api.submitOrder).toHaveBeenCalledTimes(1);
   });
 

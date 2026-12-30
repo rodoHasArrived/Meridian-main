@@ -18,6 +18,7 @@ export type StatementDelivery = {
   replacesBatchId?: string | null;
   closingBalance?: string | null;
   status: "Staged" | "Published" | "Conflict" | "ReviewOnly" | "Retryable";
+  failureCode?: string | null;
   counts: { received: number; accepted: number; duplicates: number; quarantined: number; excluded: number };
 };
 

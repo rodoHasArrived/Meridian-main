@@ -1,4 +1,5 @@
 using Meridian.Contracts.Workstation;
+using Meridian.Ledger;
 using Meridian.Reporting;
 using static Meridian.Ui.Shared.Services.AmountPassportFacts;
 
@@ -80,9 +81,46 @@ public sealed partial class ReportLedgerAmountProvenanceService
             ReportIdentity($"report:{runId}:{comparative.AmountId}", comparative.Scope, source));
     }
 
+    /// <summary>The passport identity keeps the report cutoff even when the figure describes an earlier close.</summary>
+    internal static (DateOnly EffectiveDate, string Calculation) RetainedCalculation(ReportAmountStatementRowDto? row,
+        DateOnly asOfDate, LedgerReportPackRequest request)
+    {
+        if (row is null)
+            return (asOfDate, "Ledger trial-balance normal-side balance, rolled up across the account's hierarchy from retained functional postings through the certified cutoff.");
+
+        var opening = row is { Statement: "Cash Bridge", RowKey: "opening-cash" }
+            or { Statement: "Trial Balance" or "Partners' Capital", Measure: "Opening" };
+        var effectiveDate = opening ? DateOnly.FromDateTime(request.PeriodStart.UtcDateTime) : asOfDate;
+        if (row.ComparisonPeriodId is { } periodId)
+        {
+            if (request.StatementControl?.Comparison is not { } prior || periodId != prior.PeriodId.ToString("D"))
+                throw new ReportingGovernanceException("A comparative statement amount lacks its retained close.");
+            effectiveDate = opening ? prior.StartDate : prior.EndDate;
+        }
+
+        var calculation = row switch
+        {
+            { Statement: "Agreement Controls", RowKey: "cash-bridge", Measure: "Variance" } =>
+                "Opening cash plus operating, investing and financing flows and exchange-rate effects, less ending cash. This control checks the retained ledger only.",
+            { Statement: "Cash Bridge", RowKey: "opening-cash" } =>
+                "Sum of retained cash account balances at the start of the statement period.",
+            { Statement: "Cash Bridge", RowKey: "ending-cash" } =>
+                "Sum of retained cash account balances at the end of the statement period.",
+            { Statement: "Cash Bridge", RowKey: "exchange-rate-effects" } =>
+                "Cash debits less credits on designated revaluation journals. These change the carrying value without a transaction-currency cash flow.",
+            { Statement: "Cash Bridge", Measure: "Total" } =>
+                "Net cash flows in this category, classified by retained activity or counterpart account type. Supporting journals cover all period cash activity.",
+            { Statement: "Cash Bridge" } =>
+                "Cash flows grouped by category, description and counterpart account type. Supporting journals cover all period cash activity.",
+            _ => $"{row.Statement} ({row.Measure}) reproduced from the retained statement controls and their ledger population."
+        };
+        return (effectiveDate, calculation);
+    }
+
     private static EvidencePacketDto WithPassport(EvidencePacketDto packet, AmountPassportReferenceDto reference,
         ReportingAuthoritativeSourceCheckpoint source, decimal? value, IReadOnlyList<AmountPassportRecordDto> sources,
-        IReadOnlyList<AmountPassportRecordDto> history, bool allContributors, bool staleSupport)
+        IReadOnlyList<AmountPassportRecordDto> history, bool allContributors, bool staleSupport,
+        (DateOnly EffectiveDate, string Calculation)? explanation = null)
     {
         var proof = packet.LedgerAmount!;
         var verified = proof.Status == EvidenceStatusDto.Ready;
@@ -92,14 +130,14 @@ public sealed partial class ReportLedgerAmountProvenanceService
                 : verified
                 ? "The certified ledger checkpoint and every contributing source were verified."
                 : "The retained population or supporting evidence could not be fully verified.", source.CapturedAtUtc);
-        const string calculation = "Ledger trial-balance normal-side balance, rolled up across the account's hierarchy from retained functional postings through the certified cutoff.";
-        var passport = WithControl(Build(reference, packet.Subject.Label, value, Date(source.AsOfDate),
-            value is null ? null : calculation, value is null ? null :
+        var calculation = explanation?.Calculation;
+        var passport = WithControl(Build(reference, packet.Subject.Label, value, Date(explanation?.EffectiveDate ?? source.AsOfDate),
+            calculation, value is null ? null :
                 "Functional amounts are read from the certified ledger population. Any retained conversion belongs to its original posting.",
             freshness, new("allowed", "read-only", "The retained report revision is inspectable. Changes require a new governed revision."),
             [
                 Component("scope", true, "Exact certified tenant, company, organization, fund, book, basis, period and checkpoint."),
-                Component("calculation", value is not null, value is null ? "The retained calculation inputs are missing or invalid." : calculation),
+                Component("calculation", calculation is not null, calculation ?? "The retained calculation inputs are missing or invalid."),
                 Component("freshness", verified, freshness.Detail),
                 Component("source", allContributors, allContributors ? "All contributing journal identities are retained." : "Contributing journal records are incomplete."),
                 Component("evidence", verified, verified ? "Guarded supporting links are available." : "Complete supporting evidence is unavailable."),

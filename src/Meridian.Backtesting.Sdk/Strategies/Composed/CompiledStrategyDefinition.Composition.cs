@@ -41,7 +41,8 @@ internal sealed partial class CompiledStrategyDefinition
                     $"{path}.group", $"Selections '{_expansion.Selections[other].Rule.Name}' and '{rule.Name}' choose from the same instrument, so each would sell what the other bought.");
             }
 
-            StrategyExpression? Required(string? text, string name) => StrategyExpression.TryCompile(text, Scope(false, false), $"{path}.{name}", _diagnostics);
+            StrategyExpression? Required(string? text, string name) => StrategyExpression.TryCompile(text, Scope(false, false), $"{path}.{name}", _diagnostics,
+                name is "when" or "eligible" ? StrategyExpressionKind.Condition : StrategyExpressionKind.Number);
             StrategyExpression? Optional(string? text, string name) => text is null ? null : Required(text, name);
 
             var compiled = new CompiledSelection(rule)
@@ -105,8 +106,8 @@ internal sealed partial class CompiledStrategyDefinition
     private CompiledStage? CompileStage(string reason, string when, string size, string path, string sizeName)
     {
         var ok = Check(!string.IsNullOrWhiteSpace(reason), $"{path}.reason", "Every stage needs a reason.");
-        var condition = StrategyExpression.TryCompile(when, Scope(false, true), $"{path}.when", _diagnostics);
-        var amount = StrategyExpression.TryCompile(size, Scope(false, true), $"{path}.{sizeName}", _diagnostics);
+        var condition = StrategyExpression.TryCompile(when, Scope(false, true), $"{path}.when", _diagnostics, StrategyExpressionKind.Condition);
+        var amount = StrategyExpression.TryCompile(size, Scope(false, true), $"{path}.{sizeName}", _diagnostics, StrategyExpressionKind.Number);
         return ok && condition is not null && amount is not null ? new CompiledStage(reason, condition, amount) : null;
     }
 
@@ -148,6 +149,7 @@ internal sealed partial class CompiledStrategyDefinition
             var scope = new ExpressionScope
             {
                 Extensions = arithmetic,
+                Semantics = _semantics,
                 Parameters = _parameters,
                 Instruments = new Dictionary<string, int>(),
                 InstrumentConstants = [],
@@ -157,7 +159,7 @@ internal sealed partial class CompiledStrategyDefinition
                 UsedParameters = [], // being constrained is not being used
                 EvaluatedReferenceConstants = []
             };
-            if (StrategyExpression.TryCompile(constraints[i].Require, scope, $"{path}.require", _diagnostics) is { } require)
+            if (StrategyExpression.TryCompile(constraints[i].Require, scope, $"{path}.require", _diagnostics, StrategyExpressionKind.Condition) is { } require)
                 Check(require.IsTrue(nothing), $"{path}.require", $"The parameters break a constraint: {constraints[i].Reason} ({constraints[i].Require}).");
         }
     }

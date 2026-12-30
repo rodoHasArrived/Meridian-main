@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +15,9 @@ import {
   getSignedInUsername,
   listSecurityMasterExceptionCases,
   runSecurityMasterQualityScan,
+  readSecurityChangeBacklog,
+  reviewSecurityMasterRestatement,
+  type SecurityChangeBacklog,
   syncSecurityMasterExceptionCases,
   type SecurityMasterExceptionCaseQueueItem,
   type SecurityMasterExceptionCaseStatus,
@@ -21,7 +25,8 @@ import {
   type SecurityMasterQualityScanSummary
 } from "@/lib/api/security-master-review-queues.api";
 import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
-import { findingPassportHref } from "./security-master-finding-links";
+import { findingPassportHref, passportFieldHref } from "./security-master-finding-links";
+import type { SecurityMasterQualityViolation } from "@/types";
 
 /**
  * The deployment-global Security Master exception queue (review D2): conflicts, identifier ambiguities and
@@ -34,6 +39,8 @@ export interface SecurityMasterExceptionQueuePanelProps extends SecurityMasterQu
   /** Runs the quality scan over every active security. */
   scan?: () => Promise<SecurityMasterQualityScanSummary>;
   assign?: (caseId: string, assignee: string) => Promise<unknown>;
+  review?: (caseId: string, reason: string) => Promise<void>;
+  delivery?: () => Promise<SecurityChangeBacklog>;
   onOpenSecurity?: (securityId: string) => void;
   /** Pre-fills the assignee. When omitted, the signed-in operator's username is loaded instead. */
   defaultAssignee?: string;
@@ -55,17 +62,22 @@ export function SecurityMasterExceptionQueuePanel({
   sync,
   scan,
   assign,
+  review = reviewSecurityMasterRestatement,
+  delivery = readSecurityChangeBacklog,
   onOpenSecurity,
   defaultAssignee,
   loadSignedInUser,
   onOutstandingChange
 }: SecurityMasterExceptionQueuePanelProps) {
+  const [reason, setReason] = useState("");
+  const [backlog, setBacklog] = useState<SecurityChangeBacklog | null>(null);
   const [filter, setFilter] = useState<SecurityMasterExceptionCaseStatus>("Open");
   const [state, setState] = useState<PanelState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [suggestions, setSuggestions] = useState<SecurityMasterQualityViolation[]>([]);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [assignee, setAssignee] = useState(defaultAssignee?.trim() ?? "");
 
@@ -142,6 +154,7 @@ export function SecurityMasterExceptionQueuePanel({
     setActionError(null);
     try {
       const report = await (scan ?? runSecurityMasterQualityScan)();
+      setSuggestions((report.violations ?? []).filter((violation) => violation.severity === "Info"));
       setNotice(`Scan checked ${report.securitiesScanned} active securities and found ${report.violationCount} violation(s). Sync cases to update the queue.`);
     } catch (error: unknown) {
       setActionError(describeReviewQueueFailure(error, "run the Security Master quality scan"));
@@ -168,6 +181,37 @@ export function SecurityMasterExceptionQueuePanel({
     }
   }, [assign, assignee, selected]);
 
+  async function checkDelivery() {
+    setBusy(true);
+    setActionError(null);
+    setBacklog(null);
+    try {
+      setBacklog(await delivery());
+    } catch (error) {
+      setActionError(describeReviewQueueFailure(error, "check Security Master change delivery"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recordReview() {
+    if (busy || !selected || selected.row.status !== "Open" || !reason.trim()) return;
+    setBusy(true);
+    setActionError(null);
+    setNotice(null);
+    try {
+      await review(selected.row.caseId, reason.trim());
+      setNotice("Review recorded. The accounting period and its postings are unchanged.");
+      setReason("");
+      setSelectedCaseId(null);
+    } catch (error) {
+      setActionError(describeReviewQueueFailure(error, "record this restatement review"));
+    } finally {
+      setBusy(false);
+      setReloadCount(count => count + 1);
+    }
+  }
+
   const noun = filter.toLowerCase();
 
   return (
@@ -191,6 +235,7 @@ export function SecurityMasterExceptionQueuePanel({
               setNotice(null);
               setActionError(null);
               setSelectedCaseId(null);
+              setReason("");
               setFilter(value as SecurityMasterExceptionCaseStatus);
             }}
             aria-label="Exception case status"
@@ -213,6 +258,9 @@ export function SecurityMasterExceptionQueuePanel({
           >
             Sync cases
           </Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void checkDelivery()}>
+            Check change delivery
+          </Button>
           <div className="space-y-1">
             <Label htmlFor="sm-exception-assignee">Assign selected case to</Label>
             <Input id="sm-exception-assignee" value={assignee} onChange={(event) => setAssignee(event.target.value)} />
@@ -221,10 +269,48 @@ export function SecurityMasterExceptionQueuePanel({
             Assign
           </Button>
         </div>
+        {backlog && <p role="status" className="text-sm tabular-nums">
+          {backlog.unprocessed} undelivered · {backlog.pendingPublication} awaiting publication · {backlog.undecided} awaiting a decision
+          {backlog.undecided > 0 && (typeof backlog.oldestUndecidedAgeSeconds === "number" && Number.isFinite(backlog.oldestUndecidedAgeSeconds)
+            ? <span className={backlog.oldestUndecidedAgeSeconds >= 86400 ? "text-danger" : undefined}> · oldest {formatRevisionAge(backlog.oldestUndecidedAgeSeconds / 3600)}</span>
+            : " · oldest age unavailable")}
+        </p>}
+        {selected?.row.status === "Open" && selected.row.category === "TermRestatement"
+          && selected.row.ruleCode === "SM_RESTATEMENT_REQUIRED" && (
+          <div className="space-y-2">
+            <Label htmlFor="sm-restatement-review">Review outcome for {selected.row.title}</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input id="sm-restatement-review" className="min-w-48 flex-1" value={reason} disabled={busy}
+                onChange={event => setReason(event.target.value)} placeholder="Impact assessment or reference to the accounting review" />
+              <Button size="sm" disabled={busy || !reason.trim()} disabledReason="Record the outcome first."
+                onClick={() => void recordReview()}>Record review and close</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">This closes only the prompt. Any change to a closed period requires a separate accounting approval.</p>
+          </div>
+        )}
         {notice && (
           <p role="status" className="text-sm text-muted-foreground">
             {notice}
           </p>
+        )}
+        {suggestions.length > 0 && (
+          <section className="space-y-2 text-sm" aria-label="Worth a look">
+            <h3 className="font-semibold">Worth a look ({suggestions.length})</h3>
+            <p className="text-muted-foreground">
+              These values may be correct. They open no case and block nothing.
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              {suggestions.map((finding) => {
+                const href = passportFieldHref(finding.securityId, finding.fieldPath);
+                return (
+                  <li key={`${finding.ruleId}:${finding.securityId}`}>
+                    {finding.message}{" "}
+                    {href ? <Link className="text-primary underline" to={href} aria-label={`Check ${finding.ruleName} in the passport editor`}>Check in passport</Link> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
         {actionError && (
           <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
@@ -261,7 +347,8 @@ export function SecurityMasterExceptionQueuePanel({
                       name="sm-exception-case"
                       aria-label={`Select ${item.row.title}`}
                       checked={selectedCaseId === item.row.caseId}
-                      onChange={() => setSelectedCaseId(item.row.caseId)}
+                      disabled={busy}
+                      onChange={() => { setSelectedCaseId(item.row.caseId); setReason(""); }}
                     />
                   )
                 },
@@ -272,6 +359,7 @@ export function SecurityMasterExceptionQueuePanel({
                     <>
                       <div>{item.row.title}</div>
                       <div className="text-xs text-muted-foreground">{item.row.detail}</div>
+                      {item.row.closedReason && <div className="text-xs break-words">{item.row.closedReason}</div>}
                     </>
                   )
                 },
@@ -287,13 +375,13 @@ export function SecurityMasterExceptionQueuePanel({
                         </Button>
                       )}
                       {item.row.securityId && findingPassportHref(item.row.securityId, item.row.ruleCode) ? (
-                        <a
+                        <Link
                           className="ml-2 text-sm underline"
-                          href={findingPassportHref(item.row.securityId, item.row.ruleCode) as string}
+                          to={findingPassportHref(item.row.securityId, item.row.ruleCode) as string}
                           aria-label={`Fix ${item.row.ruleCode} in the passport editor`}
                         >
                           Fix in passport
-                        </a>
+                        </Link>
                       ) : null}
                     </>
                   )

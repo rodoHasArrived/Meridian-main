@@ -18,15 +18,22 @@ const money = (raw: string | null) => raw == null ? VALUE_STATE_LABELS.unavailab
 type Context = { api: ReviewApi; update: RunAction };
 
 function Account({ row, currency }: { row: Variance; currency: string }) {
+  const aggregate = Boolean(row.group) || row.meridianAccounts.length > 1;
+  const agreement = aggregate ? "Aggregate agreement only" : row.meridianAccounts.length === 1 ? "Individual account agreement" : "Matched";
   const rows: { label: string; bridge: Bridge }[] = [
-    { label: "Meridian", bridge: row.meridian }, { label: "Provider", bridge: row.provider },
+    ...(row.group?.contributions ?? []).flatMap(part => part.balance
+      ? [{ label: "Contribution · " + part.meridianAccount, bridge: part.balance }] : []),
+    { label: row.group ? "Combined Meridian" : "Meridian", bridge: row.meridian }, { label: "Provider", bridge: row.provider },
     { label: "Provider less Meridian", bridge: row.difference }
   ];
   return <details className="min-w-0 border-b border-border py-2" open={!row.isMatched}>
     <summary className="cursor-pointer break-words">
-      {row.externalAccountName} · {row.externalAccountId} · {row.isMatched ? "Matched" : "Review required"} · Closing difference {money(row.difference.closing)} {currency}
+      {row.externalAccountName} · {row.externalAccountId} · {row.isMatched ? agreement : "Review required"} · Closing difference {money(row.difference.closing)} {currency}
     </summary>
     <div className="mt-2 min-w-0 space-y-2">
+      {aggregate && <p>Only the combined balance is compared. Offsetting differences between individual accounts can remain undetected.</p>}
+      {row.group && <p>{row.group.definition.reportingPurpose} · {row.group.definition.members.join(", ")}</p>}
+      {row.group?.contributions.filter(p => !p.balance).map(p => <p key={p.meridianAccount}>Missing balance · {p.meridianAccount}</p>)}
       {row.issues.length > 0 && <p>{row.issues.map(present).join(" · ")}</p>}
       {row.firstObserved && <p>First observed {row.firstObserved}</p>}
       <DenseDataTable ariaLabel={"Opening and movement for " + row.externalAccountName} rows={rows} getRowId={r => r.label}
@@ -68,8 +75,11 @@ function PeriodResult({ api, runId, row, update, canCertify }: Context & {
     const lines = journalLines.get(line.journalId) ?? [];
     lines.push(line); journalLines.set(line.journalId, lines);
   }
+  const grouped = new Set(result?.accounts.filter(a => a.group).map(a => a.externalAccountId));
+  const eligible = (lines: ReviewLine[]) => lines.every(l => l.externalAccountId && !grouped.has(l.externalAccountId));
   const allowTransfer = canCertify && result && !result.isReconciled && result.issues.length === 0
-    && result.accounts.every(a => a.issues.every(issue => issue === "OffsettingGrossActivity"));
+    && [...journalLines.values()].some(eligible)
+    && result.accounts.every(a => a.group ? a.isMatched : a.issues.every(issue => issue === "OffsettingGrossActivity"));
   return <section className="min-w-0 space-y-3 rounded-md border border-border p-3" aria-label={"Review " + row.label}>
     <div className="flex flex-wrap items-center gap-2">
       <h4 className="font-semibold">{row.label}</h4>
@@ -80,7 +90,7 @@ function PeriodResult({ api, runId, row, update, canCertify }: Context & {
     </div>
     {row.recovery && <StatusBanner tone="warning" title={row.recovery}/>}
     {result && <>
-      <p>{present(result.balanceBasis)} · {result.currency} · Signed balances use debit less credit.</p>
+      <p>{row.accountingBasis} {present(result.balanceBasis)} · {result.currency} · Signed balances use debit less credit.</p>
       {result.issues.length > 0 && <StatusBanner tone="warning" title={result.issues.map(present).join(" · ")}/>}
       {result.accounts.map(account => <Account key={account.externalAccountId} row={account} currency={result.currency}/>)}
       <details>
@@ -91,7 +101,7 @@ function PeriodResult({ api, runId, row, update, canCertify }: Context & {
           <p>Mapping {row.policyId}</p><p>Ledger {row.ledgerRevision}</p><p>Comparison {row.comparisonHash}</p>
         </div>
         {[...journalLines].map(([id, lines]) => <div key={id} className="my-3 space-y-1">
-          {allowTransfer ? <Checkbox checked={chosen.includes(id)} onCheckedChange={checked => setChosen(old =>
+          {allowTransfer && eligible(lines) ? <Checkbox checked={chosen.includes(id)} onCheckedChange={checked => setChosen(old =>
             checked ? [...old,id] : old.filter(item => item !== id))} label={<span className="break-all">{lines[0]?.date} · {id}</span>}/>
             : <p className="break-all">{lines[0]?.date} · {id}</p>}
           <JournalLines lines={lines}/>
@@ -111,9 +121,21 @@ function PeriodResult({ api, runId, row, update, canCertify }: Context & {
   </section>;
 }
 
+function downloadReview(run: Run) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "reconciliation-" + run.runId + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function ReviewResults({ api, run, update, canCertify }: Context & { run: Run; canCertify: boolean }) {
   return <div className="min-w-0 space-y-3">
     <p>{present(run.status)} · {formatTimestamp(run.createdAtUtc)} · {run.requestedBy}</p>
+    {run.periods.some(p => p.comparison) && <Button type="button" variant="outline" onClick={() => downloadReview(run)}>
+      Download reconciliation evidence (JSON)
+    </Button>}
     {run.status !== "Completed" && <Button type="button" variant="outline" onClick={() => void update(
       () => api.resume(run.runId), "Review resumed. Completed periods retained their source revisions.")}>Resume unfinished periods</Button>}
     {run.periods.map(row => <PeriodResult key={row.selection.periodId} api={api} runId={run.runId} row={row}

@@ -239,6 +239,20 @@ public sealed class AssetPositionBondValuationTests
     }
 
     [Theory]
+    [InlineData("USD", true)]
+    [InlineData("EUR", false)]
+    public async Task ValueAsync_StatedQuoteCurrency_MustBeTheBondCurrency(string quoteCurrency, bool valued)
+    {
+        using var fixture = new AssetBondValuationFixture();
+        fixture.Selection = fixture.Selection! with { QuoteCurrency = quoteCurrency };
+
+        var result = await fixture.ValueAsync();
+
+        result.MarketValue.Should().Be(valued ? 995_000m : null);
+        result.Blockers.Any(blocker => blocker.Code == SecurityPriceCurrency.MismatchCode).Should().Be(!valued);
+    }
+
+    [Theory]
     [InlineData("dirty")]
     [InlineData("currency-per-unit")]
     [InlineData("unspecified")]

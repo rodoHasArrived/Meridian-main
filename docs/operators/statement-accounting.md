@@ -2,7 +2,7 @@
 title: Statement activity through journal approval
 status: active
 owner: core-team
-reviewed: 2026-12-26
+reviewed: 2026-12-28
 ---
 
 # Statement activity through journal approval
@@ -46,6 +46,29 @@ within one file require source resolution. Accepted batch corrections take prece
 the corresponding earlier files. A single-file row without a reliable identity stays in review.
 A successful parse alone gives no authority to prepare a journal.
 
+## Resolve possible duplicates
+
+One transaction can arrive in an accepted batch and in a separate file, or in two files, under
+different transaction IDs. Activity from different imports is marked **PossibleDuplicate** when
+the signed amount, currency and date agree. A trade date also matches the other row's settlement
+date. Rows with different instruments, and a dividend declaration and its receipt, never match.
+Rows within one import are left to the import workflow's own review.
+
+Neither row can be prepared, submitted or posted until every match is resolved. An existing
+draft is held too if a matching file arrives later. Select the activity, enter a rationale and
+evidence, then choose one:
+
+- **Exclude as a copy** on the row to drop. It names the activity to keep, and a second reviewer
+  must approve it. If the kept activity later changes or disappears, the copy needs a new review.
+- **Both occurred** when the transactions are separate, such as two equal fees on one day. It
+  covers only the matches shown. A later import or a corrected revision asks again.
+
+The ordinary **Request exclusion** does not release a match, because the excluded row may have
+been booked by another workflow. Activity that is already posted keeps its status, but its
+matches stay listed. If both copies were posted, reverse one in the workbench first. The check
+covers one account and accounting period. It does not see copies dated in different periods or
+imports that are outside classification.
+
 ## Review activity
 
 Select an activity to see the source, revision and decision. Use **Record treatment** for
@@ -57,7 +80,7 @@ must verify that exact revision. Changed source economics invalidate earlier dec
 | --- | --- |
 | Interest credited | A positive cash interest item debits cash and credits interest income. |
 | Commission or withholding tax paid | A negative cash item credits cash. Identify an outstanding matching accrual to debit the payable. With no earlier charge or outstanding payable, the debit is an expense. |
-| Dividend declaration | Supply the symbol, security ID and verified ex-date position run. The corporate-action calculation must agree with the declaration. The journal recognizes a receivable and income. |
+| Dividend declaration | Supply the symbol, security ID and a position run with a verified snapshot from before the ex-date begins to trade. The corporate-action calculation must agree with the declaration. The journal recognizes a receivable and income. |
 | Dividend receipt | Require the posted declaration and an exact settlement. Cash and any related withholding clear the receivable together. |
 | Internal transfer | Review both sides in the same book, entity and period. Pair opposite signed amounts on the same date and currency using the other account and event IDs. Prepare from the outflow. One journal moves cash and reserves both legs atomically. |
 | Stock borrow fee or payment in lieu | Specify the open short lot, quantity, dates and lender evidence. Fees use the reference price, annual rate and 360 or 365 day basis over the interval excluding the end date. A payment in lieu uses the dividend per unit on the end date. Both debit expense and credit cash. |
@@ -115,4 +138,5 @@ previews with `POST /api/ledger/statement-accounting/simulate` and accepts versi
 at `POST /api/ledger/statement-accounting/commands`. These routes prepare drafts only.
 
 Verify with `StatementAccountingWorkflowTests`, including a disposable PostgreSQL database for
-the restart and posting test, and the browser test `statement-accounting-panel.test.tsx`.
+the restart and posting test, and the browser test `statement-accounting-panel.test.tsx`. `ClassificationDuplicateTests` covers possible
+duplicates.

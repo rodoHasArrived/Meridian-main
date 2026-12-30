@@ -1,4 +1,5 @@
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.Execution.Logging;
 using Meridian.Infrastructure.Adapters.Declarative;
@@ -195,7 +196,10 @@ public sealed class ResolvedHistoricalSourceReader
             uses = parsed.Where(static u => u is not null).Select(static u => u!.Value).Distinct().ToArray();
         }
 
-        var currency = declaration.Currency is { Length: 3 } c && c.All(char.IsAsciiLetter) ? c.ToUpperInvariant() : candidate.DeclaredCurrency;
+        var currency = declaration.Currency is { Length: 3 } c && c.All(char.IsAsciiLetter)
+            // A minor unit with no accepted code leaves the currency undeclared rather than read as the major one.
+            ? ProviderCurrencyCodes.TryNormalize(c, out var declaredCode, out _) ? declaredCode : null
+            : candidate.DeclaredCurrency;
         return candidate with { PermittedUses = uses, DeclaredCurrency = currency };
     }
 

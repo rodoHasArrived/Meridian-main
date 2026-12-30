@@ -55,7 +55,9 @@ public enum OrderStatus
     Rejected,
     Expired,
     /// <summary>The risk queue retained this intent for approval; it has not reached a gateway.</summary>
-    AwaitingApproval
+    AwaitingApproval,
+    /// <summary>A local paper simulator restarted with an unfilled remainder. Prior fills still stand.</summary>
+    Interrupted
 }
 
 /// <summary>Option leg position intent for option orders and multi-leg strategies.</summary>
@@ -88,6 +90,20 @@ public enum ExecutionReportType
 /// <summary>Request to place a new order.</summary>
 public sealed record OrderRequest
 {
+    // Admission-only evidence. Never trust a serialized request or caller metadata for sizing.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? ResolvedMultiplier { get; internal init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? PaperReferencePrice { get; internal init; }
+
+    internal decimal? PaperNotionalLimit { get; init; }
+
+    internal (string AssetClass, Meridian.Contracts.SecurityMaster.SecurityLotUnitKind UnitKind,
+        decimal Multiplier, Guid SecurityId)? PaperConvention
+    { get; init; }
+    internal bool PaperLookupCompleted { get; init; }
+
     public required string Symbol { get; init; }
     public required OrderSide Side { get; init; }
     public required OrderType Type { get; init; }
@@ -393,6 +409,14 @@ public sealed record OrderResult
     public required string OrderId { get; init; }
     public string? ErrorMessage { get; init; }
     public OrderState? OrderState { get; init; }
+
+    /// <summary>
+    /// This receipt confirms an earlier admission whose local paper remainder stopped working.
+    /// Clients need not infer this from a numeric order status or a risk warning.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PaperOrderInterrupted => OrderState?.Status == OrderStatus.Interrupted;
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? IntentId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -462,6 +486,10 @@ public sealed record OrderState
     /// <summary>The journal submission attempt associated with this tracked order incarnation.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? JournalAttemptId { get; init; }
+
+    /// <summary>Exact execution-journal scope retained at admission, not the current gateway scope.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AdmittedJournalScope { get; init; }
 
     /// <summary>The paper session bound to this in-process order instance.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

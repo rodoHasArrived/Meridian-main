@@ -31,4 +31,19 @@ public interface ISecurityCashFlowReceiptStore
 {
     Task RetainAsync(SecurityCashFlowCalculationReceipt receipt, CancellationToken ct = default);
     Task<SecurityCashFlowCalculationReceipt?> GetAsync(string contentSha256, CancellationToken ct = default);
+
+    /// <summary>
+    /// Receipts calculated from one version of a security, among the newest <paramref name="maxScanned"/>
+    /// retained. Null when this store cannot be searched.
+    /// </summary>
+    Task<SecurityCashFlowReceiptSearch?> FindBySecurityVersionAsync(
+        Guid securityId, long version, int maxScanned, CancellationToken ct = default)
+        => Task.FromResult<SecurityCashFlowReceiptSearch?>(null);
 }
+
+/// <summary>The matches of a bounded search over retained calculation receipts.</summary>
+/// <param name="Complete">False when older receipts were not read, or a receipt could not be verified.</param>
+public sealed record SecurityCashFlowReceiptSearch(IReadOnlyList<SecurityCashFlowReceiptMatch> Matches, bool Complete);
+
+/// <summary>One retained calculation, identified by its content digest.</summary>
+public sealed record SecurityCashFlowReceiptMatch(string ContentSha256, string ModelVersion, DateTimeOffset AsOf);

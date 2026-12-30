@@ -54,7 +54,7 @@ public enum BacktestSymbolResolution
 {
     Resolved,
 
-    /// <summary>No security carries the ticker; the engine replays it as plain shares.</summary>
+    /// <summary>No security is known to have carried the ticker; the engine replays it as plain shares.</summary>
     NotFound,
 
     /// <summary>The Security Master is absent, or did not answer for this symbol.</summary>
@@ -70,7 +70,15 @@ public sealed record BacktestSymbolSupportDto(
     string? DisplayName = null,
     string? AssetClass = null,
     string? Currency = null,
-    bool IsInactive = false);
+    bool IsInactive = false)
+{
+    /// <summary>
+    /// Set when nothing about the security had been recorded by the assessed date, so the answer reads
+    /// later-recorded terms, exactly as the engine does.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReplayTermsRecordedLater? TermsRecordedLater { get; init; }
+}
 
 /// <summary>Backtest support by asset class and, when symbols were asked for, by symbol.</summary>
 public sealed record BacktestInstrumentSupportReportDto(
@@ -168,10 +176,13 @@ public static class BacktestInstrumentSupport
         ];
     }
 
-    /// <summary>Support for a symbol no security carries.</summary>
-    public static IReadOnlyList<BacktestPathSupportDto> ForUnregisteredSymbol()
+    /// <summary>
+    /// Support for a symbol no security carries. <paramref name="ownerUnknown"/> says why when the ticker is
+    /// recorded but no security held it for certain.
+    /// </summary>
+    public static IReadOnlyList<BacktestPathSupportDto> ForUnregisteredSymbol(string? ownerUnknown = null)
     {
-        const string assumed = "Not in the Security Master, so the replay assumes plain USD shares. If it is anything else, the results are wrong.";
+        var assumed = ownerUnknown ?? "Not in the Security Master, so the replay assumes plain USD shares. If it is anything else, the results are wrong.";
         return
         [
             new(BacktestPaths.NativeReplay, BacktestSupportState.SupportedWithLimits, assumed),
@@ -179,6 +190,10 @@ public static class BacktestInstrumentSupport
             new(BacktestPaths.CanonicalCorporateActions, BacktestSupportState.Unsupported, "Canonical replay needs a security in the Security Master.")
         ];
     }
+
+    /// <summary>A symbol whose identity stops every replay, for example an owner without terms on the date.</summary>
+    public static IReadOnlyList<BacktestPathSupportDto> ForRefusedSymbol(string reason)
+        => [.. BacktestPaths.All.Select(path => new BacktestPathSupportDto(path, BacktestSupportState.Unsupported, reason))];
 
     /// <summary>Support for a symbol the Security Master could not be asked about.</summary>
     public static IReadOnlyList<BacktestPathSupportDto> ForUnreadableSymbol()

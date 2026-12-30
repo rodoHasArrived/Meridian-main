@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage.SecurityMaster;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -19,26 +20,48 @@ public sealed class PostgresSecurityMasterHeldAmendmentStore : ISecurityMasterHe
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
-    public async Task AddAsync(SecurityMasterHeldAmendment amendment, CancellationToken ct = default)
+    public async Task<Guid> AddAsync(SecurityMasterHeldAmendment amendment, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(amendment);
         await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        // Serialize retries for one security. A separate statement after the lock observes
+        // a concurrent writer's commit, including its original id and hold timestamp.
+        command.CommandText = "select pg_advisory_xact_lock(hashtextextended('held-amendment:' || @security_id::text, 0));";
+        command.Parameters.AddWithValue("security_id", amendment.SecurityId);
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        command.CommandText = $"""
+            select held_amendment_id
+            from {Table}
+            where security_id = @security_id and source_system = @source_system
+              and held_at_version = @version and request_json = @request_json and status = 'Held'
+            order by held_at, held_amendment_id
+            limit 1 for update;
+            """;
+        command.Parameters.AddWithValue("source_system", amendment.SourceSystem);
+        command.Parameters.AddWithValue("version", amendment.HeldAtVersion);
+        command.Parameters.Add(new NpgsqlParameter("request_json", NpgsqlDbType.Jsonb) { Value = amendment.RequestJson });
+        if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is Guid existing)
+        {
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return existing;
+        }
+
         command.CommandText = $"""
             insert into {Table} (held_amendment_id, security_id, source_system, request_json, dominated_field_paths,
                                  conflict_ids, held_at_version, held_at, status)
             values (@id, @security_id, @source_system, @request_json, @paths, @conflict_ids, @version, @held_at, @status);
             """;
         command.Parameters.AddWithValue("id", amendment.HeldAmendmentId);
-        command.Parameters.AddWithValue("security_id", amendment.SecurityId);
-        command.Parameters.AddWithValue("source_system", amendment.SourceSystem);
-        command.Parameters.Add(new NpgsqlParameter("request_json", NpgsqlDbType.Jsonb) { Value = amendment.RequestJson });
         command.Parameters.Add(new NpgsqlParameter("paths", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = amendment.DominatedFieldPaths.ToArray() });
         command.Parameters.Add(new NpgsqlParameter("conflict_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = amendment.ConflictIds.ToArray() });
-        command.Parameters.AddWithValue("version", amendment.HeldAtVersion);
         command.Parameters.AddWithValue("held_at", amendment.HeldAt.UtcDateTime);
         command.Parameters.AddWithValue("status", amendment.Status);
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return amendment.HeldAmendmentId;
     }
 
     public async Task<IReadOnlyList<SecurityMasterHeldAmendment>> ListAsync(Guid? securityId, string? status, CancellationToken ct = default)
@@ -72,6 +95,32 @@ public sealed class PostgresSecurityMasterHeldAmendmentStore : ISecurityMasterHe
         command.Parameters.AddWithValue("id", heldAmendmentId);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? Map(reader) : null;
+    }
+
+    public async Task CloseReplayedAsync(AmendSecurityTermsRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!PostgresSecurityMasterMutation.IsActiveFor(_options, request.SecurityId))
+            throw new InvalidOperationException("Closing an exact replay requires the security's canonical transaction.");
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        // A change to even one field, the source, version, identifiers or effective date is a
+        // different request. Do not silently close a multi-field hold after a single-field edit.
+        command.CommandText = $"""
+            update {Table}
+            set status = 'Replayed', closed_by = @actor, closed_at = now()
+            where security_id = @security_id and source_system = @source_system and status = 'Held'
+              and held_at_version = @version and request_json = @request_json;
+            """;
+        command.Parameters.AddWithValue("security_id", request.SecurityId);
+        command.Parameters.AddWithValue("source_system", request.SourceSystem);
+        command.Parameters.AddWithValue("version", request.ExpectedVersion);
+        command.Parameters.AddWithValue("actor", request.UpdatedBy);
+        command.Parameters.Add(new NpgsqlParameter("request_json", NpgsqlDbType.Jsonb)
+        {
+            Value = SecurityMasterHeldAmendmentJson.Serialize(request)
+        });
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<bool> CloseAsync(Guid heldAmendmentId, string status, string closedBy, CancellationToken ct = default)

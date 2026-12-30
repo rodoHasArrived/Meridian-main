@@ -20,15 +20,16 @@ namespace Meridian.Infrastructure.Adapters.Failover;
 /// <remarks>
 /// This client is transparent to callers — it implements <see cref="IMarketDataClient"/>
 /// and delegates to whichever provider is currently active. When a failover event occurs,
-/// it disconnects the failed provider, connects the new one, and re-subscribes all active
-/// symbols.
+/// it connects the new provider, re-subscribes all active symbols, and disconnects the failed
+/// one. A failed primary that is still reconnecting is kept without subscriptions instead, so
+/// that the failover rule can move back to it once it has recovered.
 /// </remarks>
 [DataSource("failover", "Failover-Aware Streaming Client", DataSourceType.Realtime, DataSourceCategory.Aggregator,
     Priority = 50, EnabledByDefault = false, Description = "Composite failover client that switches between providers on failure")]
 [ImplementsAdr("ADR-001", "Failover-aware composite streaming client")]
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
-public sealed class FailoverAwareMarketDataClient : IMarketDataClient
+public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, IReconnectionGapSource, ISubscriptionRoute
 {
     private readonly ILogger _log = LoggingSetup.ForContext<FailoverAwareMarketDataClient>();
     private readonly Dictionary<string, IMarketDataClient> _providers;
@@ -120,6 +121,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
 
         _transitionRegistration = _failoverService.RegisterTransitionHandler(_ruleId, QueueTransition);
         _transportProbeRegistration = _failoverService.RegisterTransportProbe(_ruleId, ProbeTransport);
+        _failoverService.ProviderExcluded += OnProviderExcluded;
         foreach (var (providerId, client) in _providers)
         {
             var capturedProviderId = providerId;
@@ -131,6 +133,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                 HandleProviderDiagnosticsChanged(capturedProviderId, capturedClient, snapshot);
             _providerDiagnosticsHandlers[providerId] = handler;
             client.ConnectionDiagnosticsChanged += handler;
+            RelayReconnectionGaps(providerId, client);
         }
 
         _log.Information("FailoverAwareMarketDataClient initialized with {ProviderCount} providers, active: {ActiveProvider}, rule: {RuleId}",
@@ -148,6 +151,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
     {
         var activeClient = _activeClient;
         var activeSnapshot = activeClient.GetConnectionDiagnosticsSnapshot();
+        var requested = _activeDepthSubscriptions.Count + _activeTradeSubscriptions.Count;
 
         lock (_diagnosticsSync)
         {
@@ -164,7 +168,8 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                 ConnectionAge = _isConnected && _lastConnectedAt.HasValue
                     ? DateTimeOffset.UtcNow - _lastConnectedAt.Value
                     : null,
-                ActiveSubscriptions = _activeDepthSubscriptions.Count + _activeTradeSubscriptions.Count
+                ActiveSubscriptions = activeClient is ISubscriptionReadiness
+                    ? Math.Min(activeSnapshot.ActiveSubscriptions, requested) : requested
             };
         }
     }
@@ -221,6 +226,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
         UpdateDiagnostics(ProviderConnectionLifecycleState.Disconnecting, isConnected: _isConnected);
         try
         {
+            await StopStandbyPrimaryAsync(ct);
             await _activeClient.DisconnectAsync(ct);
             UpdateDiagnostics(
                 ProviderConnectionLifecycleState.Disconnected,
@@ -281,7 +287,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
         {
             return -1;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _log.Warning(ex, "SubscribeMarketDepth failed for {Symbol} on {Provider}", cfg.Symbol, _activeProviderId);
             _failoverService.RecordFailure(_activeProviderId, $"SubscribeMarketDepth failed: {ex.Message}");
@@ -305,22 +311,15 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                 return;
             }
 
+            // This is the last subscriber. Keep both handles for retry if the upstream cancel fails.
+            if (_depthSubIds.TryGetValue(symbol, out var upstreamId))
+                _activeClient.UnsubscribeMarketDepth(upstreamId);
+
+            _depthSubIds.TryRemove(symbol, out _);
             _depthSubscriberCounts.TryRemove(symbol, out _);
             _activeDepthSubscriptions.TryRemove(symbol, out _);
             _depthSubscriptionHandles.Remove(symbol);
             _depthSymbolsByHandle.Remove(subscriptionId);
-
-            if (_depthSubIds.TryRemove(symbol, out var upstreamId))
-            {
-                try
-                {
-                    _activeClient.UnsubscribeMarketDepth(upstreamId);
-                }
-                catch (Exception ex)
-                {
-                    _log.Debug(ex, "UnsubscribeMarketDepth failed for subscription {Id}", subscriptionId);
-                }
-            }
         }
     }
 
@@ -362,7 +361,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
         {
             return -1;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _log.Warning(ex, "SubscribeTrades failed for {Symbol} on {Provider}", cfg.Symbol, _activeProviderId);
             _failoverService.RecordFailure(_activeProviderId, $"SubscribeTrades failed: {ex.Message}");
@@ -386,28 +385,23 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                 return;
             }
 
+            // This is the last subscriber. Keep both handles for retry if the upstream cancel fails.
+            if (_tradeSubIds.TryGetValue(symbol, out var upstreamId))
+                _activeClient.UnsubscribeTrades(upstreamId);
+
+            _tradeSubIds.TryRemove(symbol, out _);
             _tradeSubscriberCounts.TryRemove(symbol, out _);
             _activeTradeSubscriptions.TryRemove(symbol, out _);
             _tradeSubscriptionHandles.Remove(symbol);
             _tradeSymbolsByHandle.Remove(subscriptionId);
-
-            if (_tradeSubIds.TryRemove(symbol, out var upstreamId))
-            {
-                try
-                {
-                    _activeClient.UnsubscribeTrades(upstreamId);
-                }
-                catch (Exception ex)
-                {
-                    _log.Debug(ex, "UnsubscribeTrades failed for subscription {Id}", subscriptionId);
-                }
-            }
         }
     }
 
 
 
     public string ProviderId => $"failover-{_ruleId}";
+    public bool CanServeSubscription(SymbolConfig symbol) =>
+        _activeClient is not ISubscriptionRoute route || route.CanServeSubscription(symbol);
     public string ProviderDisplayName => $"Failover ({_activeProviderId})";
     public string ProviderDescription => $"Failover-aware composite provider, currently active: {_activeProviderId}";
     public int ProviderPriority => _activeClient is IProviderMetadata meta ? meta.ProviderPriority : 50;
@@ -429,6 +423,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
         {
             _transitionRegistration.Dispose();
             _transportProbeRegistration.Dispose();
+            _failoverService.ProviderExcluded -= OnProviderExcluded;
             _cts.Cancel();
 
             Task[] pendingSwitches;
@@ -454,6 +449,8 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                 if (_providerDiagnosticsHandlers.TryGetValue(kvp.Key, out var handler))
                     kvp.Value.ConnectionDiagnosticsChanged -= handler;
             }
+
+            StopRelayingReconnectionGaps();
 
             foreach (var client in new HashSet<IMarketDataClient>(
                          _providers.Values,
@@ -562,16 +559,19 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
         {
             var previousId = _activeProviderId;
             var previousClient = _activeClient;
+            var previousWasRetrying = IsDownAndRetrying(previousClient);
 
             // Coverage-uncertain window start: if the active feed is already down, uncertainty
             // began at the disconnect; otherwise (forced/recovery switch off a live feed) it
             // begins now, as the hand-off starts.
             var switchStartedAt = DateTimeOffset.UtcNow;
             DateTimeOffset uncertainFrom;
+            bool feedWasDown;
             lock (_diagnosticsSync)
             {
-                uncertainFrom = !_isConnected && _lastDisconnectedAt.HasValue
-                    ? _lastDisconnectedAt.Value
+                feedWasDown = !_isConnected && _lastDisconnectedAt.HasValue;
+                uncertainFrom = feedWasDown
+                    ? _lastDisconnectedAt!.Value
                     : switchStartedAt;
             }
 
@@ -590,6 +590,8 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                 // guarantees additions are either included in the hand-off snapshot or applied to
                 // the new active provider, and removals cannot be resurrected by replacement IDs.
                 var transitionCommitted = false;
+                var keepPrevious = false;
+                (IReadOnlyDictionary<string, int> Depth, IReadOnlyDictionary<string, int> Trades) previousSubscriptions = default;
                 IReadOnlyList<string> affectedSymbols = Array.Empty<string>();
                 await _subscriptionGate.WaitAsync(ct).ConfigureAwait(false);
                 using (new SubscriptionLease(_subscriptionGate))
@@ -620,11 +622,20 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                         throw;
                     }
 
+                    var canKeepPrevious = CanKeepAsStandby(previousId, previousClient);
+                    keepPrevious = canKeepPrevious && (previousWasRetrying || IsDownAndRetrying(previousClient));
+                    if (canKeepPrevious)
+                        previousSubscriptions = (_depthSubIds.ToDictionary(), _tradeSubIds.ToDictionary());
+
                     transitionCommitted = transition.TryComplete(() =>
                     {
                         _activeClient = newClient;
                         _activeProviderId = newProviderKey;
                         Volatile.Write(ref _activeTransportEstablished, 1);
+                        if (keepPrevious)
+                            _standbyPrimaryId = previousId;
+                        else if (IsStandbyPrimary(newProviderKey))
+                            _standbyPrimaryId = null;
                         ReplaceSubscriptions(_depthSubIds, subscriptions.Depth);
                         ReplaceSubscriptions(_tradeSubIds, subscriptions.Trades);
                     });
@@ -646,7 +657,8 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                 {
                     try
                     {
-                        await newClient.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+                        if (!KeepStandbyAfterRejectedReturn(newProviderKey, newClient))
+                            await newClient.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
                     }
                     catch (Exception cleanupException)
                     {
@@ -670,16 +682,21 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
                     uncertainFrom,
                     uncertainTo,
                     affectedSymbols);
+                if (feedWasDown)
+                    RaiseReconnectionGap(new ReconnectionGap(previousId, uncertainFrom, uncertainTo, ReconnectAttempts: 0));
 
                 UpdateDiagnostics(
                     ProviderConnectionLifecycleState.Connected,
                     isConnected: true,
                     connectedAt: DateTimeOffset.UtcNow);
 
-                // 4. Disconnect the old provider gracefully
+                // 4. Disconnect the old provider gracefully, or leave a down primary reconnecting.
                 try
                 {
-                    await previousClient.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+                    if (keepPrevious || RetryFailedConnectAsStandby(previousId, previousClient))
+                        KeepStandbyPrimary(previousId, previousClient, previousSubscriptions);
+                    else
+                        await previousClient.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -690,7 +707,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
             }
             catch
             {
-                if (!ReferenceEquals(_activeClient, newClient))
+                if (!ReferenceEquals(_activeClient, newClient) && !KeepStandbyAfterRejectedReturn(newProviderKey, newClient))
                 {
                     try
                     {
@@ -729,7 +746,8 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
         var coordinatorProviderId = _failoverService.GetActiveProviderId(_ruleId);
         if (!switched ||
             coordinatorProviderId is null ||
-            ProviderIdentity.EqualsId(coordinatorProviderId, failedProviderId) ||
+            (ProviderIdentity.EqualsId(coordinatorProviderId, failedProviderId) &&
+                ProbeTransport(failedProviderId) != StreamingTransportLiveness.Live) ||
             !ProviderIdentity.EqualsId(coordinatorProviderId, _activeProviderId))
         {
             _log.Error("All failover providers exhausted during connect; no provider available");
@@ -741,7 +759,7 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
             ProviderConnectionLifecycleState.Connected,
             isConnected: true,
             connectedAt: DateTimeOffset.UtcNow);
-        _log.Information("Failover connect succeeded to {ProviderId}", _activeProviderId);
+        _log.Information("Connected to {ProviderId} after the failed connect", _activeProviderId);
     }
 
     /// <summary>
@@ -819,6 +837,14 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
         IMarketDataClient newClient,
         CancellationToken ct)
     {
+        // A symbol can request both products, but each handle represents one. Check
+        // each required product separately before allocating anything on the backup.
+        ct.ThrowIfCancellationRequested();
+        if (newClient is ISubscriptionRoute route &&
+            (_activeDepthSubscriptions.Values.Any(s => !route.CanServeSubscription(s with { SubscribeDepth = true, SubscribeTrades = false })) ||
+             _activeTradeSubscriptions.Values.Any(s => !route.CanServeSubscription(s with { SubscribeDepth = false, SubscribeTrades = true }))))
+            throw new InvalidOperationException("The backup cannot serve every required subscription.");
+
         var depth = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var trades = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
@@ -927,8 +953,10 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
             return;
         }
 
+        bool restored;
         lock (_diagnosticsSync)
         {
+            restored = snapshot.IsConnected && !_isConnected;
             _lifecycleState = snapshot.LifecycleState;
             _isConnected = snapshot.IsConnected;
             _isReconnecting = snapshot.IsReconnecting;
@@ -938,6 +966,8 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
             _lastFailureKind = snapshot.LastFailureKind;
         }
 
+        if (restored)
+            _failoverService.RecordTransportRestored(_ruleId, providerId);
         FeedFailoverMonitor(providerId, snapshot);
         PublishDiagnostics();
     }
@@ -1042,7 +1072,9 @@ public sealed class FailoverAwareMarketDataClient : IMarketDataClient
     private StreamingTransportLiveness ProbeTransport(string providerId)
     {
         if (!ProviderIdentity.EqualsId(providerId, _activeProviderId))
-            return StreamingTransportLiveness.NotCurrent;
+            return IsStandbyPrimaryConnected(providerId)
+                ? StreamingTransportLiveness.StandbyConnected
+                : StreamingTransportLiveness.NotCurrent;
 
         lock (_diagnosticsSync)
         {

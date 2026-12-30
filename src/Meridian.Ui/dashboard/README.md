@@ -11,6 +11,14 @@ last_reviewed: 2026-12-26
 
 # src/Meridian.Ui/dashboard
 
+Use Accounting → Security Master for duplicate review, file preview, independent batch
+decisions and restatement cases. The reference tab on a pool shows its factor history.
+The [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md)
+covers failed requests and activation order. Run `node scripts/e2e-security-integrity.mjs`
+with Chromium available for desktop browser checks against controlled responses. The script
+uses synthetic records and verifies the reviewer link, four batch writes for 500 rows,
+factor recovery and the staged identity action at both supported test widths.
+
 The Accounting screen keeps conflict review and chart account setup in their
 existing views. `SecurityMasterBulkReview` shows the server's decisions and
 `AccountingChartEditor` owns the configuration form. See the [scope and recovery
@@ -24,6 +32,41 @@ withdraws proof for the previous request.
 The hosted Strategy Designer validates the trend rotation draft before saving.
 Changing starting cash clears the prior run evidence. The order list shows
 submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
+## Investigate a financial result
+
+Evidence reads for saved Plaid connections, statement reports, retained ledger figures
+and correction previews require a direct, uncached response from the authorized API.
+Check the configured host and sign-in state after a redirect. An empty response,
+a partial response or a development fixture cannot establish that a list is empty.
+
+- **Data → Providers** shows saved Plaid connections, consent and sync evidence. Inspect
+  the accounts for one connection. A unique mapped depository account can open bank
+  balance review. A link alone provides no assurance about available funds or authority
+  to transact. Other connections can still conflict at synchronization.
+- **Accounting → Reconciliation → Import statement** can reopen a retained workflow at
+  `/accounting/statement-import?statementReport=<workflowId>`. Check the institution,
+  period, generation and artifact digests. Follow the scoped cases and close workflow
+  separately. A workflow link follows the current comparison. An earlier receipt or
+  a link pinned to another run cannot display the replacement as its own. A pending,
+  inaccessible or mismatched report cannot certify a close.
+- **Reporting → Retained amounts** shows the cash movement components, residual and
+  any comparable earlier amounts supplied by the same report. Select a figure to
+  inspect its evidence. An unavailable flow or FX amount stays unavailable.
+- **Portfolio → Asset detail** lets you inspect the terms behind a published correction.
+  Rate repair uses the same evidence at review. Check the effective date, coverage,
+  book locks and released reports. Missing, null and zero have distinct meanings.
+  Browsers without raw JSON number support flag uncertain numerical precision.
+- **Strategy Builder → Studies → Data sources** separates the first close, entry, exit,
+  fill and equity differences. The [methodology](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk)
+  explains how to save and reopen a comparison.
+- **Portfolio → Cash ladder** links daily projected breaches, minima and recoveries
+  to contributing flows inside the selected bucket. Use **Show full bucket** to
+  restore the wider context. The projection excludes bank cutoff and withdrawal checks.
+
+Related [roadmap items](../../../docs/roadmap/data/roadmap-items.yml) cover connectivity
+(`W13-CONNECT-001`), statement onboarding (`W5X-STMT-ONBOARD-001`), ledger proofs
+(`W10-PROV-001`) and retained studies (`W6-BTSTUDIO-001`).
 
 Portfolio → Run attribution evidence can compare a selected run's historical month with its
 prior month. The date is local to the selected run and resets when the run changes. The service
@@ -43,7 +86,7 @@ validates inputs. See [the bond workflow](../../../docs/operators/bond-workflows
 
 `BrokerStatementCash` loads only for the active statement run's Cash tab. Operators can
 filter unresolved differences, inspect native amounts and source identifiers, compare again
-and reopen earlier investigations. Read-only users see retained reviews. Accounting case
+create a case from a finding, and reopen earlier investigations. Read-only users see retained reviews. Accounting case
 shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 Trading → Positions offers [decision studies](../../../docs/reference/decision-studies.md#connected-workstations) for the selected account. Changing inputs clears the result and any outstanding confirmation in the browser.
@@ -77,7 +120,10 @@ checks the method, path, query, order and count. The [integrated browser tests](
 exercise all 16 Phase 0 workflows against a production bundle and simulated services.
 
 Trading shows the connected gateway's routing mode and keeps unknown connectivity visible.
-It preserves sub-cent execution prices. Portfolio withholds a positive risk assessment when
+It preserves sub-cent execution prices. In the trade journal, filter by **Interrupted** to find
+local paper orders that stopped working on restart. Open an order to see its original time,
+origin, filled quantity and the interruption record. The simulator never resubmits the balance.
+Portfolio withholds a positive risk assessment when
 the underlying risk metrics are unavailable. A current loss alone cannot establish drawdown.
 
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
@@ -180,6 +226,16 @@ The browser provides read-only investigation views alongside existing records an
   has arrived for five seconds: heartbeats alone do not vouch for a price. Pop-out
   panes receive quotes alone and keep polling. `live-quotes-screen.market.ts` builds each market panel
   separately, and `reuseUnchanged` keeps unchanged data identical so memoized panels are not redrawn.
+  The quote matrix and watchlist identify delayed feeds even when the response just arrived.
+  Quote age measures time since the source timestamp. The dashboard can respond with an older
+  quote while the underlying subscription is still unconfirmed.
+  Live Quotes preserves pair separators and displays fractional base-asset sizes or contract
+  counts when supplied. A fractional quote can have a whole-unit projection of zero.
+  Session statistics use the observed trades for the displayed trading date. The last sale can
+  predate that session. Historical charts apply known corrections and cancellations to stored
+  trades. Provider bars can use different populations for prices and volume. For example,
+  [Alpaca counts odd lots toward volume](https://docs.alpaca.markets/us/docs/market-data-faq)
+  while excluding them from stock minute prices and VWAP.
 - Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
   drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
   analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;
@@ -218,6 +274,11 @@ until the receipt matching that security, revision and fund has been loaded and 
 displayed identifier does not establish inspection, and the server rechecks canonical and dependency
 authority. Server `Impact*` refusals render as an impact-review banner.
 
+The review inbox and passport editor show the restatement decision returned for the published
+security and revision. A required restatement stays visible even when the server names no report
+packs. An omitted decision is unavailable. Review the affected period in Reporting before taking
+any further action. Publishing a correction does not restate a report.
+
 ## Cancel-all incident history
 
 Trading → Risk includes account-scoped retained cancel-all history, with recent incident selection
@@ -253,6 +314,31 @@ A `field` query parameter (`?tab=passport&field=assetSpecificTerms.couponRate`) 
 the Passport editor. The Security Master exception queue links findings that name one term there
 (`security-master-finding-links.ts`: MA001 maturity, MA002 coupon), so "missing coupon" opens the coupon
 field ready for a governed edit (review Priority 3).
+
+The Security Master record header lists the snapshot's `validationReport` (`security-validation-issues.tsx`):
+each issue, its suggested action, and the same field link for a term the editor can select. Fields it
+cannot select are named without a link.
+
+## Browsing the Security Master
+
+A blank search lists every active security by name, optionally one asset class (`SecurityBrowseControls`).
+Pages hold 25 rows; one more is requested, so the status line says "Showing the first 25 … There are more"
+instead of calling a full page the total. "Load more securities" reads the next page.
+
+## Contract notices and revision usage
+
+`SecurityContractNoticesPanel` reads `GET /api/security-master/contract-notices` when opened and always shows
+which dates are covered, which are not, and which call or put schedules could not be read. The list can be
+limited to the account in the operating scope; with **Held** selected and no account, it reads nothing and asks for
+one. A missed notice deadline stays listed, marked "Notice deadline passed", until its contract date. A schedule
+date links to the asset, because the passport editor cannot select a schedule.
+
+`SecurityRevisionUsagePanel`, under the change history, reads
+`GET /api/security-master/{securityId}/revisions/{version}/usage` for a chosen version. The untraced record
+kinds are always shown beside the result. The picker lists the versions in the loaded change history; when that is
+not every version, the panel says so and accepts any other version number. Records are
+named, not linked: no screen opens one by the id it is listed under. A certified report's id is its workflow
+record's, which the evidence workbench and the run detail do not look up.
 
 ## Structured credit factor drift
 
@@ -308,7 +394,18 @@ fields come from the served asset-class schema and are pre-checked with the shar
 the review step shows `buildEconomicSummary` (`security-economic-summary.ts`), a plain-language term
 sheet that names each rate's unit, reads spreads in basis points, and flags a rate whose unit the record
 does not declare instead of guessing. The Data screen's Security Master coverage card offers "New
-security", and a "Master this" proposal can be staged prefilled. Staging creates nothing canonical: the
+security", and a "Master this" proposal can be staged prefilled. The picker comes from the served
+asset-class registry: only classes that support schema-driven creation and whose required terms all have a
+control (a swap's legs do not). A refusal's structured issues are shown on the fields they name.
+"Start a similar security" on a selected record copies its terms (`createDraftFormFromSimilar`). The name,
+identifiers, every date, any price and the terms of one contract, holding or deal (contract month, cost basis,
+valuations, commitments, notional, address, ownership share, round, tranche) stay blank, and a copied value is marked
+until it is edited. Every other recorded term is named under "Not copied", including common terms such as the lot size,
+which this form has no field for. A bond's coupon rate brings its unit, shown in its own **Coupon rate unit** control
+and staged as `scheduleConventions.couponRateUnit`; the server accepts that only with an issue date and a payment
+frequency, so the form asks for both. A number with more digits than JavaScript keeps is sent as its exact text
+(`lib/exact-json.ts`). A record defined by an approved profile, or whose terms cannot be interpreted, is refused.
+Staging creates nothing canonical: the
 draft is submitted, approved (independently under the Institutional profile) and published from the
 review inbox.
 
@@ -685,7 +782,13 @@ Portfolio Cash Ladder adds account/book/date income planning, separate native-cu
 collection/watch history, reviewed-staging holdings acceptance and portfolio risk coverage.
 Missing opening cash and FX remain explicit. US GAAP income previews read the server-owned
 lot and book election; previews, imports and saved comparisons create no journals or payments.
-Receipt corrections retain the original plan and prior snapshot with new immutable identities.
+In Bond income, load collection and watch history for the account and ledger book. Select a
+coupon to see gross collections, deductions, net receipts, outstanding cash and payment versions.
+Use Compare with to check a correction against an earlier snapshot. Enter the version and
+allocation IDs from accepted source documents. Advanced JSON import replaces only the selected
+arrays. Review the proposed evidence and rationale before confirming. A newer parent blocks
+retention and leaves the draft available for comparison. After a lost response, check scoped
+history for the run before retrying. Monitoring creates no accounting journal or bank receipt.
 Historical performance keeps observed mark/cash changes, model attribution and accounting
 income separate, with missing transaction coverage and unexplained residuals visible.
 Coupon recognition keeps retry-stable requests and reviewed fingerprints; preparing a canonical
@@ -800,6 +903,13 @@ public contracts. Gate criteria, retained evidence requirements and command tran
 Reference Data probe payload classification lives in `lib/reference-data-probe.ts`; probe
 orchestration lives in `lib/api/system-overview.api.ts`, and the `lib/api.ts` facade keeps the
 established public type exports.
+
+Entity setup starts blank. Enter the organization, business, fund, legal entity, vehicle, portfolio
+and account details from your records. Registration and ownership are optional. A named owner
+requires an explicit control-person decision. A blank percentage stays unknown and zero stays zero.
+Validate the current draft and review the graph before creating records. Edits invalidate the
+preview. The server records the signed-in operator. If creation is unconfirmed, check the existing
+records before validating again.
 
 Fund Structure setup contracts live in `lib/api/fund-structure-setup.contracts.ts` and the setup
 request functions in `lib/api/fund-structure-setup.api.ts`; `lib/api.ts` re-exports both. Pure order-ticket form,
@@ -1011,7 +1121,7 @@ Yield is not discount margin. Model changes clear pending/results state; incompa
 inputs remain typed refusals with no metrics, payments or model fallback. See the
 [synthetic SOFR walkthrough](../../../docs/engineering/plans/bond-capability-expansion.md#workstation-floating-analytics).
 
-**Data > Providers > Add provider** opens the connection template catalog. The review shows the settings,
+**Data > Provider health > Add provider** opens the connection template catalog. The review shows the settings,
 required capabilities, and verification checklist before opening the credential vault. **Manage connection
 templates** imports and exports versioned JSON and saves portable settings from an owned connection.
 See [provider connection templates](../../Meridian.Ui.Shared/README.md#provider-connection-templates).
@@ -1105,7 +1215,9 @@ sleeve targets, holdings, prices, working orders and settled cash to
 `POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
 settled cash covers and the findings to read first. The browser parses text and does no sizing.
 Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
-equity rows and reported cash only, and says what it left out. The panel has no submit action;
+equity rows and says what it left out. Settled cash comes only from the broker's own settled figure for
+that account and currency; otherwise the field stays empty with a reason. An account with no positions
+cannot be matched to a report. The report date stays beside the figure, with a warning when the server calls it stale. The panel has no submit action;
 editing any input clears a prepared plan.
 
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
@@ -1151,6 +1263,13 @@ to reach the full tree in a drawer. Zooming back restores the desktop choice.
 - The command palette lists pinned and recent pages first (`lib/recent-pages.ts`). They are kept
   in this browser's storage as a per-viewer convenience; every read and write is guarded.
   "Pin {page}" and "Unpin {page}" are palette actions.
+- Everyday questions such as "what do I owe" or "where did this number come from" find the page
+  that answers them. The phrases live in `lib/workstation-task-words.ts`; their pages are added
+  after the direct matches. Record search covers instruments, positions, orders, accounts, strategy
+  runs, journals, report runs, reconciliation cases, statement runs and close workflows.
+- Ask for confirmation with `requestConfirmation` (`lib/request-confirmation.ts`), never
+  `window.confirm`. The shell mounts one `ConfirmationHost`; Cancel has the first focus, and
+  Escape or leaving the page answers no. Consequential decisions keep `DecisionReviewDialog`.
 - Screens add their own palette actions while mounted through `useScreenPaletteActions`
   (`components/meridian/command-palette.actions.ts`). Today offers bulk Acknowledge and Snooze,
   Reconciliation offers "Assign selected breaks to me", Approvals and Reporting offer refresh.
@@ -1189,6 +1308,11 @@ Workflow features (UX Phase E):
   `components/meridian/variance-columns.tsx` adds Prior, Variance and Variance % with materiality
   flags; `components/meridian/period-comparison-panel.tsx` renders any `PeriodComparisonDto`
   (NAV at `/portfolio/nav`, run attribution, cash ladder) from `lib/api/period-comparison.api.ts`.
+- `/portfolio/nav` explains the change (`nav-comparison-screen.movement.tsx`) when the fund has exactly
+  one legal-entity ledger book. With none or several it says so and links to the unit register.
+- Portfolio → Brokerage sync reviews returns by method (`portfolio-screen.return-figures.tsx`) and what
+  moved an account's value (`portfolio-screen.value-bridge.tsx`). The server does the arithmetic.
+- `cash-forecast-guide.tsx` says which question each of the four cash forecasts answers and links them.
 - At `/portfolio/nav` the ledger comparison precedes observed account snapshots and history.
   Choose a prior date or use **Compare from** in ledger history to select an available earlier
   observation. The request uses the last tick of the UTC date. Both windows, the source note,
@@ -1529,7 +1653,7 @@ payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCO
   scope, and sends the link once. **Sync now** syncs the retained link of the selected account.
   See [link and sync in the browser](../../../docs/operators/brokerage-account-sync.md#link-and-sync-in-the-browser).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
-- Accounting > Close (`/accounting/close`): the workflow list and
+- Accounting > Period close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close
   reads follow the kept workflows. The route also applies `entityId` to its close-readiness read,
   as before; with the graph loaded, Fund is applied alongside it.
@@ -1669,8 +1793,10 @@ case disposition and sign-off have separate labels.
 Waive, supersede, sign-off and reopen bind the reviewed case version. After a conflict, reload the case and
 review a new preview. The browser tab retains unconfirmed command IDs for audit lookup. Statement
 decisions also require the paired handoff event. After checking the outcome, the operator can resume
-the exact reviewed request while it is available in workbench memory. The bulk bar shows a sample of
-eligible cases, blocked cases and per-case queue receipts. It reports any outstanding statement handoff
+the exact reviewed request while it is available in workbench memory. Filters leave checked breaks selected. **Review selected** shows each visible
+and hidden break. Remove individual breaks, remove all hidden breaks, or clear the selection.
+The toolbar and palette check the same selection. Confirmation lists every eligible and excluded
+case and checks again before submission. The bulk bar retains per-case queue receipts. It reports any outstanding statement handoff
 alongside the retained batch result. Match allocations, full run-diff classifications and atomic binding
 to the bulk preview versions depend on further service contracts.
 
@@ -2180,6 +2306,9 @@ occurrence can be replaced safely. The existing `rawSelects` ratchet also covers
   keeps the baseline with the visit it recorded; because session storage outlives a sign-out, a
   later page load first reads the operator's last visit (`GET`, which records nothing) and reuses
   the cache only when that is still this tab's visit.
+- **What changed in your books.** Below Today's "since your last visit" line, `today-books-brief.tsx` shows a
+  closed section when there is an earlier visit. It reads `GET /api/workstation/operator/books-brief` on first
+  open, so a normal load of Today makes no extra request. Its rows are links and never count as attention.
 - **Queue keys.** `lib/queue-keyboard-map.ts` holds the break queue's key map; the handler, the
   `?` shortcut sheet and this table come from it, and `lib/queue-keyboard-map.test.ts` checks the
   table against the map. Keys work while focus is in the queue and not in a text field. The queue
@@ -2214,9 +2343,23 @@ After setup the masthead `Getting started n/m` chip opens the activation checkli
 every outcome the host tracks and routes to the surface that completes the next one. Completion is
 reported by the surface that did the work -- statement import commit, reconciliation break
 resolution, report run, and analysis export each call `recordActivationOutcome` in
-`src/lib/first-run/activation.ts` -- so the count never advances on a page visit alone. Once every
+`src/lib/first-run/activation.ts` -- so the count never advances on a page visit alone. The first
+sync is the exception: the host records it from a sync it retained, and refuses a browser that
+reports it. A Plaid sandbox bank does not count. A checklist finished before that step existed stays finished, and a sample workspace
+does not show it. Once every
 outcome is complete the chip leaves the masthead (it stays while its checklist sheet is open); the
 host keeps the completion record, and the sample-workspace badge and desktop launch remain.
+
+`/settings/providers` opens with **Your connections** (`src/screens/settings-your-connections.tsx`):
+one row for each broker, bank, market data source, accounting system and scheduled statement fetch
+someone set up. It joins existing reads, and its one action renews a bank's access. Reading data and permission to trade are
+separate columns, a source that did not load is named, and access that ends within 14 days or has
+ended shows on the row. "Synced" means data arrived, not that it was reconciled. A bank row says so
+when its latest sync has not finished or its last good sync is more than seven days old. A statement
+schedule that is waiting for a ledger period, or has an earlier period to review, is not shown as
+failed. Bank access is renewed on the linked bank (`src/screens/bank-access-renewal.tsx`), here and in
+Bank activity sync, so its accounts stay with it. **+ Connect** links
+to the existing setup for each kind; `/data/providers?setup=bank` opens the bank form.
 
 Strategy Lab displays analytical results only for the matching study with retained evidence.
 When observations are missing, both PlotTool tabs explain the limitation and preserve access to run
@@ -2529,18 +2672,18 @@ Strategy equity-path comparison is composed by `strategy-screen.equity-paths.tsx
 `strategy-screen.equity-paths.view-model.ts`; the run-library view model retains its existing
 exports. The chart set remains separate from Compare, Diff and Promote selection.
 
-The SVG charts in `src/components/charts/` (`CandleChart`, `EquityCurve`, `DrawdownChart`,
-`Histogram`, `DepthChart`) render through the shared `ChartSvg` frame in `chart-a11y.tsx`, draw at
-their measured size (`useChartSize`) so text is not stretched, and accept three optional props:
+The SVG charts in `src/components/charts/` (`EquityCurve`, `TimeSeriesChart`,
+`Histogram`, `DepthChart` and the bar charts) render through the shared `ChartSvg` frame in `chart-a11y.tsx`, draw at
+their measured size (`useChartSize`) so text is not stretched, and share these props:
 
 - `ariaLabel` names the graphic. Each chart defaults to a generic type label, so screens should
   pass a specific one (run, symbol, or study) and must not wrap the chart in their own
   `role="img"` element.
 - `ariaDescription` carries the takeaway (range, extremes, final values) as the accessible
   description.
-- `accessibleData` (`{ caption?, columns, rows }`) renders a visually hidden table beside the
-  graphic. Pass a memoized reference for long series; skip it when the same values are already
-  on screen as a table or list.
+- `accessibleData` (`{ caption?, columns, rows }`) is required and renders a visually hidden table
+  beside the graphic. Pass a memoized reference for long series. Pass `"shown-in-page"` instead
+  when the same values are already on screen as a table or list.
 
 Charts with crosshair callbacks render the keyboard slider from `chart-interaction.tsx` as a
 sibling of the image inside a `role="group"` svg, never inside `role="img"`, and the slider shows
@@ -2596,7 +2739,7 @@ lists all five selectors and explicit HTTP statuses, strict test behavior, and s
 Changing the first reconciliation queue row's `strategyName` in `src/scenarios/accounting-payload.ts`
 updates the preview, production-component Vitest expectations, and screenshot readiness from one edit.
 Screenshot scenario selection keeps the selected route's headings and selector checks; populated
-Approval Inbox captures keep approval readiness instead of waiting for reconciliation strategy names.
+Close plan approvals captures keep approval readiness instead of waiting for reconciliation strategy names.
 
 The browser workstation exposes `/accounting/entity-setup` for the shared fund-structure setup wizard. The feature posts drafts to `/api/fund-structure/setup-drafts/validate` for validation and preview, then `/api/fund-structure/setup-drafts/create` for review-and-create instead of reimplementing setup orchestration in React.
 
@@ -3682,7 +3825,13 @@ manual journal workbench query and are preserved on save, validate, submit, evid
 and lifecycle transition requests so scoped Accounting work cannot silently fall back to fund-level
 manual JE drafts. The journal composer adds a sticky health and command bar, keyboard-oriented
 line navigation with insert and duplicate actions, debounced governed draft autosave, and a scoped
-local recovery snapshot for changes that have not reached the server. Recovery state is explicitly
+local recovery snapshot for changes that have not reached the server. Selecting or clearing a
+security also updates the line's instrument dimension. Attach and Validate finish saving edits
+first. Submission uses the saved version that passed validation. A late save or validation
+response cannot replace another open entry. Each draft keeps its own recovery snapshot.
+Reselecting the original security cancels the local edit. If a save is in progress, the
+editor retains that selection against the returned version even after switching entries.
+The editor locks during approval submission. Recovery state is explicitly
 labelled as non-authoritative and can be discarded back to the loaded server draft. Validation
 issues retain their shared target identifiers and navigate operators to the affected header or line,
 while the selected-line inspector edits the existing line entity, allocation, tax-lot, Security
@@ -3777,8 +3926,17 @@ items is marked current (the pinned sidebar `Today` entry is), the breadcrumb he
 `Today`, and the operating-context copy identifies the Daily Control Tower instead
 of falling back to Trading. It lists one queue grid (`buildTodayQueueRows`) that interleaves the
 workspace signals (the items the sidebar badges count) with the operator triage inbox from the
-shared host. Rows sort by severity, then oldest first (rows with no observed time go after dated
-rows), then each source's own rank, with workspace signals first on a tie. A Source column and a
+shared host. Rows are grouped by what they ask for (`lib/attention-groups.ts`): Decide, Waiting for
+approval, then Not working. Inside a group, overdue rows come first, then severity, then oldest
+first. In Decide, breaks of one severity whose amounts share a currency are put largest first among
+themselves; currencies are never compared, and a break with no complete amount in a declared currency
+says "Amount not known" and keeps its place by age. `lib/today-queue-order.ts` holds both the order
+and the "Why ranked here" sentence. Providers the server marks `setupNotStarted` (no credentials, no
+attempt, no enabled source or connection in the configuration) sit in a closed "Setup you have not
+started" list and are left out of every count, the Data overview and the record release source step; a provider that was set up and then failed stays in Not working. A readiness gate is dropped
+when a work item from the same check is listed. Orders parked by a risk check appear under Waiting
+for approval for operators who may approve them, and link to the Trading approvals panel; the row
+itself approves nothing. A Source column and a
 Source filter with per-source counts keep the two populations distinct. The inbox's read, filters,
 bulk selection and in-flight or unconfirmed command live in `useOperatorTriageInbox`, above the
 filter, so filtering inbox rows out never drops a pending command or its "Retry same command".
@@ -3787,9 +3945,8 @@ now prioritizes the finance sequence Today, Exceptions, Close, Reconciliation, L
 Evidence, and Data Health before non-finance surfaces. Decision drivers emphasize the finance
 queue, trust posture, linked context, and evidence events before the queued work, so the first screen
 explains why the operator should act, who owns the issue, what output is affected, which action is
-next, and which retained evidence supports it. The queue is listed finance-first, but the headline
-and the default evidence pane follow the worst queued decision, which is the one the masthead
-attention pill names on every route. Below the headline, the `Workstation status` row lists the
+next, and which retained evidence supports it. The evidence pane opens on the first row. The headline
+follows the worst queued item, which is the one the masthead attention pill names on every route. Below the headline, the `Workstation status` row lists the
 shell attention signals (decisions, providers, provenance, workspace data, and host posture when
 degraded); each signal's recovery action is in its tile behind `Details`.
 Queue evidence association is fail-closed on the stable item/evidence identifier. Similar route,
@@ -3797,6 +3954,9 @@ workspace, severity, or list position never attaches an unrelated proof event; m
 is displayed as unavailable evidence and timestamp posture.
 Legacy `/overview` links redirect to that root while suffixed overview routes continue through the
 retained workspace alias path.
+When the host simulates market data or runs without persistence, one strip under the masthead keeps
+`SIMULATED MARKET DATA` and `PERSISTENCE: NONE` in view; "What this means" opens the explanation. Page
+setup notices are one line each until opened.
 The app shell exposes the active route as a named workbench landmark and marks that landmark busy
 during bootstrap or refresh, so skip-link and screen-reader users land on the current operator
 workspace with explicit loading posture.
@@ -4220,6 +4380,11 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   currency, so amounts are grouped decimals without a symbol. The run records nothing and grants no
   authority to trade.
 
+- **Background walk-forward studies.** `strategy-builder-study-runs.tsx` lists them above the study
+  tabs and polls every 2 seconds while one is outstanding, every 30 seconds otherwise. Null progress
+  is worded as unknown, a failed list read never reads as empty, and `?studyRun=<id>` opens one
+  study. A retry after a lost response sends the same submission identifier. The page has no
+  permission source, so the controls are shown and the server's 403 is rendered.
 - **Security Master.** The symbol field searches the Security Master through the existing
   `searchSecurities` client and fills the symbol (and an empty alias); typing any symbol always
   works, and a refused search (401/403) is reported once and not retried. Each instrument shows the
@@ -4247,6 +4412,11 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
   the effect of commissions. **Inspect sources** in retained research reopens these findings on
   the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
+  A pair with disputed closes also offers **Which days mattered?**
+  (`strategy-builder-decisive-days.tsx`, `/provider-sensitivity/days`): choose the source to start
+  from and test each disputed day, at most 30. The result shows in its own pair, goes out of date
+  with the comparison, and is not recorded. No source is called right. See
+  [which disputed days mattered](../../../docs/engineering/strategy-builder-research-evidence.md#which-disputed-days-mattered).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are

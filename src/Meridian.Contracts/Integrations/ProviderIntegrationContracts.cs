@@ -145,7 +145,8 @@ public enum ProviderIntegrationIdentityResolutionStatusDto
     MissingIdentifier = 2,
     NotFound = 3,
     NotConfigured = 4,
-    Conflict = 5
+    Conflict = 5,
+    NotApplicable = 6
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProviderIntegrationPromotionReadinessStatusDto>))]
@@ -460,6 +461,10 @@ public sealed record ProviderIntegrationIdentityCandidateDto(
     string? DisplayName,
     string? Route);
 
+/// <summary>Immutable destination and source evidence. Presence does not imply a posted journal or an imported batch.</summary>
+public sealed record IntegrationReviewDestinationDto(
+    string Name, string SourceDigest, DateOnly? AsOfDate, string? Quantity, string? TransactionKey = null);
+
 public sealed record ProviderIntegrationStagingIdentityResolutionRowDto(
     string StagingRecordId,
     string SyncRunId,
@@ -476,6 +481,7 @@ public sealed record ProviderIntegrationStagingIdentityResolutionRowDto(
     IReadOnlyList<ValidationIssueDto> Issues)
 {
     public string? EvidenceHash { get; init; }
+    public IntegrationReviewDestinationDto? Destination { get; init; }
     public bool HasIdentifierConflict { get; init; }
     public ProviderIntegrationIdentityDecisionDto? OperatorResolution { get; init; }
 }
@@ -502,7 +508,10 @@ public sealed record ProviderIntegrationPromotionReadinessRowDto(
     string? InternalSecurityId,
     string? SecurityDisplayName,
     string? SecurityRoute,
-    IReadOnlyList<ValidationIssueDto> Issues);
+    IReadOnlyList<ValidationIssueDto> Issues)
+{
+    public IntegrationReviewDestinationDto? Destination { get; init; }
+}
 
 public sealed record ProviderIntegrationPromotionReadinessPreviewDto(
     string ConnectionId,
@@ -528,7 +537,13 @@ public sealed record ProviderIntegrationReconciliationHandoffRecordDto(
     string? InternalAccountId,
     string? InternalSecurityId,
     string? SecurityRoute,
-    IReadOnlyList<ValidationIssueDto> Issues);
+    IReadOnlyList<ValidationIssueDto> Issues)
+{
+    public IntegrationReviewDestinationDto? Destination { get; init; }
+    public string? StatementAccountKey { get; init; }
+}
+
+public sealed record IntegrationReviewSelectionDto(string SourceDigest, string? AccountId, string? SecurityId);
 
 public sealed record ProviderIntegrationReconciliationHandoffRequestDto(
     string ConnectionId,
@@ -537,7 +552,10 @@ public sealed record ProviderIntegrationReconciliationHandoffRequestDto(
     DateTimeOffset RequestedAt,
     string ApprovalEvidenceId,
     string? Note,
-    int? RecentRunLimit);
+    int? RecentRunLimit)
+{
+    public IReadOnlyDictionary<string, IntegrationReviewSelectionDto>? Reviewed { get; init; }
+}
 
 public sealed record ProviderIntegrationReconciliationHandoffResultDto(
     bool Accepted,
@@ -550,6 +568,12 @@ public sealed record ProviderIntegrationReconciliationHandoffResultDto(
     int DuplicateRecordCount,
     IReadOnlyList<ValidationIssueDto> Issues,
     string? Message);
+
+/// <summary>Commit a reviewed group as a unit. Returns false when another worker won the same source identity.</summary>
+public interface IIntegrationReviewStore
+{
+    Task<bool> TryRetainAsync(IReadOnlyList<ProviderIntegrationReconciliationHandoffRecordDto> records, CancellationToken ct);
+}
 
 public sealed record ProviderIntegrationReconciliationHandoffHistoryDto(
     string ConnectionId,
@@ -574,6 +598,9 @@ public sealed record ProviderIntegrationSyncRunDto(
     string? RawPayloadId,
     IReadOnlyList<ValidationIssueDto> Issues)
 {
+    /// <summary>True only for an approved tenant connection read with its scoped request credential.</summary>
+    public bool AuthenticatedStatementSource { get; init; }
+
     /// <summary>Exact immutable manifest applied to this evidence; null for unverified legacy records.</summary>
     public ProviderIntegrationManifestReferenceDto? ManifestReference { get; init; }
 

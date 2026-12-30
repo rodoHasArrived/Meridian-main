@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Application.SecurityMaster.CorporateActions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
@@ -32,9 +33,9 @@ public sealed record DividendSettlementRequest(
 /// </summary>
 public sealed class DividendSettlementEventProducer
 {
-    internal const string AccrualKeyPrefix = "corp-act-dividend|";
-    internal const string PaidKeyPrefix = "corp-act-dividend-paid|";
-    internal const string WithholdingSettledKeyPrefix = "corp-act-dividend-wht-settled|";
+    internal const string AccrualKeyPrefix = DividendJournalKeys.Accrual;
+    internal const string PaidKeyPrefix = DividendJournalKeys.Paid;
+    internal const string WithholdingSettledKeyPrefix = DividendJournalKeys.WithholdingSettled;
 
     private readonly IManualJournalEntryDraftStore _drafts;
     private readonly ISecurityMasterQueryService _securityMaster;

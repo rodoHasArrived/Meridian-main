@@ -8,9 +8,16 @@ namespace Meridian.Storage.SecurityMaster;
 public interface ISecurityMasterStore
 {
     /// <summary>
+    /// True when the indexed claim query covers identifiers, enabled aliases and legacy
+    /// primaries, including exact-provider searches and requests to ignore validity windows.
+    /// </summary>
+    bool HasCompleteIdentityClaims => false;
+
+    /// <summary>
     /// Distinct securities claiming a ticker at any instant in the inclusive UTC range,
     /// using current knowledge of half-open identifier and enabled alias windows across feeds.
-    /// Includes inactive owners. Null means this reader supports only point lookups.
+    /// Includes inactive owners until they ended, and counts merged duplicates once
+    /// (<see cref="SecurityIdentityClaims.InWindow"/>). Null means this reader supports only point lookups.
     /// </summary>
     Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
         string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
@@ -56,21 +63,44 @@ public interface ISecurityMasterStore
     Task DeactivateProjectionAsync(Guid securityId, DateTimeOffset effectiveTo, long version, CancellationToken ct = default);
     Task<SecurityDetailDto?> GetDetailAsync(Guid securityId, CancellationToken ct = default);
     Task<SecurityProjectionRecord?> GetProjectionAsync(Guid securityId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Compatibility read for one ranked projection. PostgreSQL prefers identifiers to aliases,
+    /// then primary status, latest effective start and lowest security ID. A result does not
+    /// establish uniqueness. Resolvers use <see cref="FindIdentityClaimsAsync"/> or
+    /// <see cref="FindExactIdentityClaimsAsync"/> to check every eligible owner.
+    /// </summary>
     Task<SecurityProjectionRecord?> GetByIdentifierAsync(SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOfUtc, bool includeInactive, CancellationToken ct = default);
 
     /// <summary>
     /// Returns every security that claims <paramref name="value"/> as an identifier, alias, or legacy
     /// primary identifier of <paramref name="kind"/>. Provider participates in identity only for
     /// provider-scoped kinds (<see cref="SecurityIdentifierNormalizer.IsProviderScoped"/>); on every
-    /// other kind it is provenance and is ignored. Unlike <see cref="GetByIdentifierAsync"/> this never
-    /// picks one claimant, so a caller can tell a unique match from an ambiguous one. With
+    /// other kind it is provenance and is ignored. The result distinguishes a missing claim
+    /// from multiple claimants. With
     /// <paramref name="ignoreValidityWindow"/> the identifier and alias validity windows are not applied.
+    /// A retired security claims nothing after it ended once another is recorded with the value, and merged duplicates
+    /// count once, as the survivor (<see cref="SecurityIdentityClaims"/>).
     /// </summary>
     /// <remarks>
     /// The default wraps <see cref="GetByIdentifierAsync"/> for stores that predate this member and
     /// therefore reports at most one claim; the PostgreSQL store overrides it.
     /// </remarks>
-    async Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
+    Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
+        SecurityIdentifierKind kind,
+        string value,
+        string? provider,
+        DateTimeOffset asOfUtc,
+        bool ignoreValidityWindow = false,
+        CancellationToken ct = default)
+        => FindExactIdentityClaimsAsync(kind, value,
+            SecurityIdentifierNormalizer.IsProviderScoped(kind) ? provider : null, asOfUtc, ignoreValidityWindow, ct);
+
+    /// <summary>
+    /// Match the supplied provider even on globally identifiable instruments. An explicit vendor
+    /// lookup must not return another vendor's assertion. Complete stores include every claimant.
+    /// </summary>
+    async Task<IReadOnlyList<SecurityIdentityClaim>> FindExactIdentityClaimsAsync(
         SecurityIdentifierKind kind,
         string value,
         string? provider,
@@ -81,7 +111,7 @@ public interface ISecurityMasterStore
         var record = await GetByIdentifierAsync(
                 kind,
                 value,
-                SecurityIdentifierNormalizer.IsProviderScoped(kind) ? provider : null,
+                provider,
                 asOfUtc,
                 includeInactive: true,
                 ct)
@@ -90,6 +120,21 @@ public interface ISecurityMasterStore
             ? []
             : [new SecurityIdentityClaim(record.SecurityId, record.Status == SecurityStatusDto.Active)];
     }
+
+    /// <summary>
+    /// Every recorded window behind <see cref="FindIdentityClaimsAsync"/>, for a caller that needs many dates
+    /// or has to say from when an identifier is recorded. Null means this store cannot list them.
+    /// </summary>
+    Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindIdentityClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<SecurityIdentityClaimWindow>?>(null);
+
+    /// <summary>
+    /// Every other id of the same security after merges (<see cref="ISecurityMasterRedirectStore"/>): the
+    /// survivor and whatever was merged into it, in id order. Empty when this store does not know merges.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> FindMergedSecurityIdsAsync(Guid securityId, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<Guid>>([]);
 
     /// <summary>
     /// Returns every distinct security that claims <paramref name="value"/> at

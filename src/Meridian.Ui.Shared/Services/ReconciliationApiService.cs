@@ -81,6 +81,17 @@ public class ReconciliationApiService : IReconciliationApiService
                     CompletedAtUtc = bank.Current ? summary.CompletedAtUtc : null
                 };
             }
+            // A bank statement that waits for its bank evidence keeps the review status set above.
+            if (summary.BankReview is not { Current: false }
+                && await _statementRunWorkflowService.IsIncompleteAsync(import.ImportId, ct).ConfigureAwait(false))
+                summary = summary with
+                {
+                    Status = StatementRunStatus.Failed,
+                    CompletedAtUtc = null,
+                    PositionMatches = 0,
+                    CashMatches = 0,
+                    TransactionMatches = 0
+                };
             summaries.Add(summary);
         }
         return summaries;
@@ -691,7 +702,9 @@ public class ReconciliationApiService : IReconciliationApiService
             StringComparison.OrdinalIgnoreCase);
         return new StatementBreakDto(
             BreakId: item.BreakId,
-            BreakType: MapBreakType(item.BreakCode),
+            BreakType: item.Classification == ReconciliationBreakClassifications.SecurityMapping
+                ? StatementBreakType.SecurityIdentifierMismatch
+                : MapBreakType(item.BreakCode),
             Severity: informational
                 ? StatementValidationSeverity.Info
                 : item.ToleranceBreached ? StatementValidationSeverity.Error : StatementValidationSeverity.Warning,
@@ -772,6 +785,15 @@ public class ReconciliationApiService : IReconciliationApiService
             .Sum(group => group.Members.Count(row => row.IsStatement));
     }
 
+    /// <summary>
+    /// What a statement run shows everywhere. A run that stopped has compared nothing it can report, so it
+    /// is neither complete nor clean. One that waits for its bank evidence needs review.
+    /// </summary>
+    internal static StatementRunStatus StatusOf(bool isIncomplete, bool? bankActivityCurrent, bool hasOpenBreaks)
+        => bankActivityCurrent == false ? StatementRunStatus.ReviewRequired
+            : isIncomplete ? StatementRunStatus.Failed
+            : hasOpenBreaks ? StatementRunStatus.ReviewRequired : StatementRunStatus.Completed;
+
     private static StatementRunDto ToRunDto(
         StatementRunWorkflowResult result,
         IReadOnlyList<StatementRunBreakDto> breaks,
@@ -780,9 +802,8 @@ public class ReconciliationApiService : IReconciliationApiService
     {
         var import = result.Import;
         var reviewCount = breaks.Count(item => ReconciliationBreakQueueProjection.IsOpenStatementBreak(item.Status));
-        var status = reviewCount == 0 && result.BankActivityCurrent != false
-            ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired;
-        var automatic = result.AutoMatchedStatementCount ?? Math.Max(0, import.NormalizedRowCount - breaks.Count - manualCount);
+        var status = StatusOf(result.IsIncomplete, result.BankActivityCurrent, reviewCount > 0);
+        var automatic = result.IsIncomplete ? 0 : result.AutoMatchedStatementCount ?? Math.Max(0, import.NormalizedRowCount - breaks.Count - manualCount);
         var casesByBreakId = result.Cases
             .SelectMany(static reconciliationCase => ResolveCaseBreakIds(reconciliationCase)
                 .Select(breakId => new KeyValuePair<string, ReconciliationCase>(breakId, reconciliationCase)))

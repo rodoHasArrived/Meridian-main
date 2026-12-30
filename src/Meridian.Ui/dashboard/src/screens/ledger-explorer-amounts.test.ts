@@ -4,7 +4,7 @@ import { createAmountPassport, passportIdentity } from "@/test/amount-passport-f
 import type { LedgerPostedJournalEntryLine } from "@/types";
 import { toLedgerJournalLine } from "./accounting-screen.posted-ledger.view-model";
 import {
-  ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow
+  filterLedgerGroups, ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow
 } from "./ledger-explorer-amounts";
 
 const scope = { bookId: "book-1", periodId: "period-1", fundId: "fund-1", basis: "Primary", currency: "USD" } as const;
@@ -27,6 +27,22 @@ function journal(debit = "9", credit = debit, currency = "USD", id = "journal") 
 }
 
 describe("posted Ledger explorer", () => {
+  it("checks all journals even after a header disagrees and respects different exact scales", () => {
+    const entry = ledgerGroup({ ...journal("1.20", "1.2"), isBalanced: true }, scope);
+    const groups = Array.from({ length: 5000 }, () => entry);
+    const result = ledgerFooter(groups, "USD");
+    expect(result?.source).toBe("Balanced");
+    expect(result?.debit.value).toBe("6000.00");
+    expect(result?.credit.value).toBe("6000.0");
+
+    groups[0] = { ...entry, header: { ...entry.header, debit: "1.200000000000000001" } };
+    expect(ledgerFooter(groups, "USD")?.source).toBe("Journal totals disagree");
+    groups.push(ledgerGroup(journal("2", "1"), scope), ledgerGroup(journal("1", "2"), scope));
+    expect(ledgerFooter(groups, "USD")?.source).toBe("Offsetting journal differences");
+    groups.push(ledgerGroup(journal(), { ...scope, periodId: null }));
+    expect(ledgerFooter(groups, "USD")?.source).toBe("Balance unavailable");
+  });
+
   it.each([
     ["KWD", "1.001", "1.001", "#,##0.000;(#,##0.000)"],
     ["JPY", "101", "101", "#,##0;(#,##0)"],
@@ -109,6 +125,38 @@ describe("posted Ledger explorer", () => {
     expect(ledgerFooter([ledgerGroup(entry, euro)], "EUR")?.source).toBe("Difference €500.00");
     posting.debit = 9007199254740992;
     expect(ledgerGroup(entry, euro).rows[1]?.debit).toBeNull();
+  });
+
+  it("searches whole journals by posting metadata, exact text and both display forms", () => {
+    const entry = journal("1234");
+    entry.postedLines[1]!.description = "Clearing leg";
+    const group = ledgerGroup(entry, scope);
+    const other = ledgerGroup(journal("9"), scope);
+    const groups = [other, group];
+    expect(filterLedgerGroups(groups, "  ", "USD")).toBe(groups);
+    for (const term of [" CLEARING ", "1234", "1,234.00", "1234.00"]) {
+      const result = filterLedgerGroups(groups, term, "USD");
+      expect(result).toHaveLength(1);
+      expect(result[0]).toBe(group);
+    }
+    expect(filterLedgerGroups(groups, "1234.000", "USD")).toEqual([]);
+    expect(filterLedgerGroups(groups, "1234.000", "KWD")).toEqual([group]);
+  });
+
+  it("keeps missing amounts searchable separately from the zero side", () => {
+    const groups = [ledgerGroup(journal(), { ...scope, bookId: "other" }), ledgerGroup(journal(), scope)];
+    expect(filterLedgerGroups(groups, ledgerMoney(null, "USD"), "USD")).toEqual([groups[0]]);
+    expect(filterLedgerGroups(groups, "0.00", "USD")).toEqual([groups[1]]);
+  });
+
+  it("preserves ties across scales and source order down to the last retained digit", () => {
+    const a = ledgerGroup(journal("1.0"), scope);
+    const b = ledgerGroup(journal("1.00"), scope);
+    const c = ledgerGroup(journal("1.0000000000000000000000000001"), scope);
+    const input = [a, c, b];
+    expect(sortLedgerAmounts(input, "credit", "asc")).toEqual([a, b, c]);
+    expect(sortLedgerAmounts(input, "debit", "desc")).toEqual([c, a, b]);
+    expect(input).toEqual([a, c, b]);
   });
 
   it("sorts entire journals by retained amount, with unknowns last in either direction", () => {

@@ -22,6 +22,28 @@ public sealed class PrivateCapitalPerformanceCalculatorTests
     private const decimal ExpectedPeriodReturn = 0.2331405907m;
 
     [Fact]
+    public void ClusteredRoots_BlockBothInvestorAndFundReturns()
+    {
+        var end = new DateOnly(2028, 1, 1);
+        var investor = Measure(
+            [
+                Entry("call-1", ManualJournalEntryTypeDto.CapitalCall, Inception, 1_000_000m),
+                Entry("dist-1", ManualJournalEntryTypeDto.Distribution, DistributionDate, 3_400_700m),
+                Entry("call-2", ManualJournalEntryTypeDto.CapitalCall, CertifiedAsOf, 3_851_610.10m)
+            ],
+            new PrivateCapitalResidualValue(1_452_924.12m, "USD", end, "certified-partners-capital:run-1"), end);
+
+        foreach (var item in new[] { investor, PrivateCapitalPerformanceCalculator.MeasureFund([investor]).Single() })
+        {
+            item.NetReturn!.Status.Should().Be("ReviewRequired");
+            item.NetReturn.XirrStatus.Should().Be("MultipleRoots");
+            item.NetReturn.Value.Should().BeNull();
+            item.NetReturn.AnnualizedValue.Should().BeNull();
+            item.NetReturn.CandidateRates.Should().HaveCount(3);
+        }
+    }
+
+    [Fact]
     public void WorkedExample_ReportsMultiplesAndNetIrr_AndTreatsFeesAsPartOfReturn()
     {
         var result = Measure(WorkedExampleEntries(), Residual(900_000m));

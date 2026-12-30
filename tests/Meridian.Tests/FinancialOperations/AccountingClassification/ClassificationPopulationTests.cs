@@ -113,11 +113,33 @@ public sealed class ClassificationPopulationTests : IDisposable
         conflict.CoverageIssues.Should().ContainSingle(issue => issue.Contains("Conflicting retained revisions"));
         var correction = conflict.Transactions.Single().Record with { CashAmount = 19.00m };
         var accepted = new AcceptedFinancialTransaction(conflict.Transactions.Single().EconomicId,
-            FinancialEventIdentity.Revision(correction), "accepted", "Bank", Guid.NewGuid(), correction);
+            FinancialEventIdentity.Revision(correction), "accepted", "Bank", Guid.NewGuid(), correction)
+        { ReconciledImports = (await _canonical.ListImportsAsync()).Select(i => i.ImportId).ToArray() };
         _batches.ReadAcceptedAsync("tenant", "company", Subject.ForPeriod(Period), default).Returns(new[] { accepted });
         var resolved = await LoadAsync();
         resolved.CoverageIssues.Should().BeEmpty();
         resolved.Transactions.Should().Equal(accepted);
+
+        // Coverage is limited to the files that participated in the original decision.
+        await CommitAsync("123", "21.00");
+        var later = await LoadAsync();
+        later.CoverageIssues.Should().ContainSingle(issue => issue.Contains("Conflicting retained revisions"));
+        later.Transactions.Should().Equal(accepted);
+    }
+
+    [Fact]
+    public async Task OneCreditDeliveredByABatchAndAFileUnderDifferentIdsIsHeldForReview()
+    {
+        await CommitAsync("file-id");
+        var record = (await LoadAsync()).Transactions.Single().Record with { ExternalTransactionId = "batch-id" };
+        var accepted = new AcceptedFinancialTransaction("batch-event", FinancialEventIdentity.Revision(record),
+            "accepted", "Bank", Guid.NewGuid(), record);
+        _batches.ReadAcceptedAsync("tenant", "company", Subject.ForPeriod(Period), default).Returns(new[] { accepted });
+        var population = await LoadAsync();
+        population.CoverageIssues.Should().BeEmpty();
+        population.Transactions.Should().HaveCount(2);
+        var disposition = new ClassificationDisposition(population, [], []);
+        population.Transactions.Select(t => disposition.Evaluate(t).Status).Should().AllBeEquivalentTo(ClassificationStatus.PossibleDuplicate);
     }
 
     [Fact]

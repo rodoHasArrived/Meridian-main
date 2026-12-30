@@ -70,10 +70,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var started = await realGate.StartSecurityMasterRevisionWorkflowAsync(workflowId, otherRevision, "maker");
         started.Success.Should().BeTrue();
         harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>()).Returns(started.Workflow);
+        harness.Workflow.StartDraftReviewAsync(workflowId, Arg.Any<long>(), revision, "maker", Arg.Any<CancellationToken>())
+            .Returns(call => realGate.StartDraftReviewAsync(workflowId, call.Arg<long>(), revision, "maker"));
 
         await harness.Service.Invoking(service => service.SubmitForApprovalAsync(
             Submit(revision, workflowId, submitter: "maker", reviewer: "checker")))
-            .Should().ThrowAsync<ArgumentException>().WithMessage("*exact subject-scoped workflow*");
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*verified book*");
         _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(),
             Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }

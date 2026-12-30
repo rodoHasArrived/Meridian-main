@@ -548,7 +548,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
             OperatorWorkItemKindDto.ReconciliationBreak => "FundReconciliation",
             OperatorWorkItemKindDto.ReportPackApproval => "FundReportPack",
             OperatorWorkItemKindDto.ProviderTrustGate => "ProviderHealth",
-            OperatorWorkItemKindDto.ExecutionControl => "RunRisk",
+            OperatorWorkItemKindDto.ExecutionControl or OperatorWorkItemKindDto.RiskEscalationApproval => "RunRisk",
             _ => "NotificationCenter"
         };
     }
@@ -600,6 +600,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
                 new WorkspaceCommandItem { Id = "FundReconciliation", Label = "Reconciliation", Description = "Open reconciliation review", Glyph = "\uE895" },
                 new WorkspaceCommandItem { Id = "FundAuditTrail", Label = "Audit", Description = "Open audit trail", Glyph = "\uE7BA" },
                 new WorkspaceCommandItem { Id = "NotificationCenter", Label = "Alerts", Description = "Open alerts", Glyph = "\uE7F4" },
+                new WorkspaceCommandItem { Id = "Settings", Label = "Choose Context", Description = "Open settings to review the operating context.", Glyph = "\uE713" },
                 new WorkspaceCommandItem { Id = "TradingHours", Label = "Trading Hours", Description = "Open trading hours", Glyph = "\uE823" }
             ]
         };

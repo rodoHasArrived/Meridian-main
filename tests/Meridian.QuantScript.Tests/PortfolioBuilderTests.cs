@@ -122,7 +122,7 @@ public sealed class PortfolioBuilderTests
     }
 
     [Fact]
-    public void EfficientFrontier_FlatSeries_FallsBackToFeasibleWeights()
+    public void EfficientFrontier_FlatSeries_ReturnsFeasibleWeights()
     {
         // Flat price series → zero variance and zero return.  The optimizer must still return
         // a valid weight vector (budget = 1, within bounds).

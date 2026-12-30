@@ -456,7 +456,15 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
             {
                 throw new DirectLendingCommandException(negativeRate);
             }
-            var decision = DirectLendingAggregateInterop.PostDailyAccrual(ToServicingState(stored), terms, request);
+            DailyAccrualDecision decision;
+            try
+            {
+                decision = DirectLendingAggregateInterop.PostDailyAccrual(ToServicingState(stored), terms, request);
+            }
+            catch (ArgumentException ex) when (terms.AccrualFormulaVersion == 2)
+            {
+                throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, ex.Message));
+            }
             var entry = decision.Entry;
             var prepaidInterestConsumed = decision.PrepaidInterestConsumed;
             stored.Servicing.AccrualEntries.Add(entry);
@@ -468,32 +476,8 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 ServicingRevision = decision.Servicing.ServicingRevision,
                 RevisionHistory = decision.Servicing.RevisionHistory.ToList()
             };
-            AppendEvent(stored, "loan.daily-accrual-posted", request.AccrualDate, entry.PikCapitalizationDeferred
-                ? new
-                {
-                    loanId,
-                    entry.AccrualEntryId,
-                    request.AccrualDate,
-                    entry.InterestAmount,
-                    entry.CommitmentFeeAmount,
-                    entry.PenaltyAmount,
-                    entry.AnnualRateApplied,
-                    entry.PikInterestAmount,
-                    entry.PikCapitalizationDeferred,
-                    PrepaidInterestConsumed = prepaidInterestConsumed
-                }
-                : (object)new
-                {
-                    loanId,
-                    entry.AccrualEntryId,
-                    request.AccrualDate,
-                    entry.InterestAmount,
-                    entry.CommitmentFeeAmount,
-                    entry.PenaltyAmount,
-                    entry.AnnualRateApplied,
-                    entry.PikInterestAmount,
-                    PrepaidInterestConsumed = prepaidInterestConsumed
-                }, metadata);
+            AppendEvent(stored, "loan.daily-accrual-posted", request.AccrualDate,
+                ContractualLoanAdapter.AccrualPayload(loanId, entry, prepaidInterestConsumed), metadata);
             return Task.FromResult<DailyAccrualEntryDto?>(entry);
         }
     }

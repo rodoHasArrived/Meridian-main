@@ -353,6 +353,42 @@ public sealed class CrossProviderToleranceEndpointTests
         preview.InformationalDays.Should().Be(1);
     }
 
+    [Fact]
+    public void BuildPreview_VolumeOff_IgnoresExtremeRatiosAndKeepsPriceAlerts()
+    {
+        var preview = ExtremeVolumePreview(CrossProviderVolumeMode.Off, null);
+
+        preview.InformationalDays.Should().Be(0);
+        var alert = preview.Flagged.Should().ContainSingle().Which;
+        alert.FlaggedBy.Should().Be("Price");
+        alert.CloseDifferencePercent.Should().Be(10m);
+        alert.VolumeDifferencePercent.Should().BeNull();
+    }
+
+    [Fact]
+    public void BuildPreview_AlertRetainsDriftWhenPercentageWouldOverflow()
+    {
+        var preview = ExtremeVolumePreview(CrossProviderVolumeMode.Alert, (1m - 1e-28m) / 1e-28m);
+
+        preview.FlaggedDays.Should().Be(2);
+        preview.Flagged[0].FlaggedBy.Should().Be("Volume");
+        preview.Flagged.Should().OnlyContain(day => day.VolumeDifferencePercent == null);
+    }
+
+    private static CrossProviderTolerancePreviewResponse ExtremeVolumePreview(CrossProviderVolumeMode mode, decimal? ratio)
+    {
+        var day = new DateOnly(2026, 11, 2);
+        var result = new CrossSourceBackfillReconciliationResult("SPY", day, day.AddDays(1), "stooq", ["tiingo"],
+            [
+                new(day, "stooq", "tiingo", "VolumeDrift", 100m, 100m, 0, 1, 0m, ratio, "volume"),
+                new(day.AddDays(1), "stooq", "tiingo", "PriceAndVolumeDrift", 100m, 110m, 0, 1, 0.1m, ratio, "price and volume")
+            ],
+            [], DateTimeOffset.UtcNow);
+
+        return CrossProviderToleranceEndpoints.BuildPreview("SPY", day, day.AddDays(1), "stooq", "tiingo",
+            CrossProviderToleranceResolver.Resolve("SPY", new CrossProviderTolerancePolicy(VolumeMode: mode), null), result);
+    }
+
     private static IHistoricalDataProvider Provider(string name, Func<DateOnly, decimal> close, Func<DateOnly, bool>? include = null)
     {
         var mock = Substitute.For<IHistoricalDataProvider>();

@@ -32,14 +32,8 @@ public sealed partial class PromotionService
     /// that could not be computed leaves the decision to the other rules and the disclosure.
     /// </summary>
     internal static string? SelectionHold(PromotionSelectionAssessment? selection, double? floor)
-    {
-        if (floor is not { } minimum || selection is not { TrialCount: > 1, DeflatedSharpeProbability: { } probability }
-            || probability >= minimum)
-            return null;
-
-        return string.Create(CultureInfo.InvariantCulture,
-            $"The run was chosen from {selection.TrialCount} recorded variants. The probability that its true Sharpe ratio beats the best that many variants would show by chance is {probability * 100d:0}% (deflated Sharpe), below the {minimum * 100d:0}% the promotion criteria require.");
-    }
+        => Meridian.FSharp.Promotion.PromotionEligibility.SelectionHold(
+            selection?.TrialCount ?? 0, selection?.DeflatedSharpeProbability, floor);
 
     private async Task<(IReadOnlyList<PromotionDisclosure> Disclosures, PromotionSelectionAssessment? Selection)> BuildDisclosuresAsync(
         StrategyRunEntry run, StrategyRunReadScope? scope, CancellationToken ct)
@@ -62,11 +56,13 @@ public sealed partial class PromotionService
             // The decision to go live still rests on the backtest that was chosen, so its caveats
             // travel with the paper run.
             var note = $" Source backtest: {source.RunId}.";
-            var (sourceSelection, sourceDisclosure) = AssessSelection(source, backtests, note);
+            var (sourceSelection, sourceDisclosure) = AssessSelection(
+                source, backtests, note, await DescribeUncountedTrialsAsync(source, ct).ConfigureAwait(false));
             return ([.. paper, .. DescribeSimulation(source, note), sourceDisclosure], sourceSelection);
         }
 
-        var (selection, disclosure) = AssessSelection(run, backtests);
+        var (selection, disclosure) = AssessSelection(
+            run, backtests, uncounted: await DescribeUncountedTrialsAsync(run, ct).ConfigureAwait(false));
         return ([DescribeDataQuality(run), .. DescribeSimulation(run), disclosure], selection);
     }
 
@@ -224,14 +220,16 @@ public sealed partial class PromotionService
     }
 
     private static (PromotionSelectionAssessment?, PromotionDisclosure) AssessSelection(
-        StrategyRunEntry run, IReadOnlyList<StrategyRunEntry>? backtests, string source = "")
+        StrategyRunEntry run, IReadOnlyList<StrategyRunEntry>? backtests, string source = "", UncountedTrials? uncounted = null)
     {
         const string code = PromotionDisclosureCodes.Selection;
-        var scopeNote = $"Treat this count as a minimum: variants tried in Strategy Builder, or outside Meridian, are not counted.{source}";
+        // What Strategy Builder tried is not among the recorded runs the Sharpe ratio is adjusted for.
+        var searched = uncounted is { MoreThanOne: true };
+        var scopeNote = (uncounted?.Note ?? UnlinkedTrialsNote) + source;
         if (backtests is null)
         {
             return (null, PromotionDisclosure.Create(code, true, "Number of variants tried is unknown",
-                "Earlier backtests could not be read, so the Sharpe ratio is not adjusted for how many variants were tried." + source));
+                "Earlier backtests could not be read, so the Sharpe ratio is not adjusted for how many variants were tried." + (uncounted is null ? string.Empty : $" {uncounted.Note}") + source));
         }
 
         var trials = backtests
@@ -246,7 +244,7 @@ public sealed partial class PromotionService
         var raw = run.Metrics!.Metrics.SharpeRatio.ToString("0.00", CultureInfo.InvariantCulture);
         if (trials.Length == 1)
         {
-            return (assessment, PromotionDisclosure.Create(code, false, "One variant recorded",
+            return (assessment, PromotionDisclosure.Create(code, searched, searched ? "More variants were tried in Strategy Builder" : "One variant recorded",
                 $"This is the only recorded backtest variant of the strategy, so its Sharpe ratio of {raw} is not adjusted for selection.{DescribeProbability(assessment)} {scopeNote}"));
         }
 

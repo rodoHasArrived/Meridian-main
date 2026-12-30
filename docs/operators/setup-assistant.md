@@ -2,7 +2,7 @@
 title: Setup Assistant
 status: active
 owner: core-team
-reviewed: 2026-12-24
+reviewed: 2026-12-28
 audience: operators
 ---
 
@@ -128,6 +128,12 @@ out. A backtest reads only an instrument's own folder when the data directory ha
 names instruments whose daily bars are stored only elsewhere.
 
 ### A new Security Master database needs activation
+
+Both `--setup-readiness` and `--feature-capabilities` report Security Master as **Unverified**
+when a connection is configured. These offline commands cannot check the database.
+The running host reports **Ready** only after it confirms the schema migration and
+verifies the active terms capability floor. Operations that write terms still check
+compatibility separately on each command.
 
 The host applies its migrations at startup, then stops with *"declared-term writes require an
 installed and activated minimum capability floor"* when a new Security Master database has no

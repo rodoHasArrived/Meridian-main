@@ -234,6 +234,66 @@ internal static partial class SecurityMasterWorkstationEndpoints
         .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchLifecycle), async (
+            Guid securityId,
+            SecurityLifecycleProposal? request,
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchCommandService? service,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry) =>
+        {
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            if (service is null)
+            {
+                return WorkbenchServiceUnavailable();
+            }
+
+            if (request is null)
+            {
+                return WorkbenchMissingPayload("A SecurityLifecycleProposal body is required.");
+            }
+
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            {
+                return Results.Unauthorized();
+            }
+
+            // The proposal persists its fund profile on the draft revision, which later scopes publish
+            // impact, so it gets the same tenant guard and ownership reservation as the field-edit route.
+            var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (fundGuard is not null && !string.IsNullOrWhiteSpace(request.FundProfileId))
+            {
+                var fundDecision = await fundGuard
+                    .EvaluateAsync(tenantContext, request.FundProfileId, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (!fundDecision.IsAllowed)
+                {
+                    return EndpointHelpers.Forbidden();
+                }
+            }
+
+            if (!await ReserveFundOwnershipAsync(
+                    fundRegistry, tenantContext, request.FundProfileId, context).ConfigureAwait(false))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            // The proposer is server-derived from the session; it is recorded on the proposal and
+            // excluded from reviewing or approving it.
+            var bound = request with { SecurityId = securityId, Actor = actor };
+            return await ExecuteWorkbenchAsync(
+                () => service.ProposeLifecycleAsync(bound, context.RequestAborted), jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("SecurityMasterWorkbenchLifecycle").RequirePermission(UserPermission.ModifySecurityMaster)
+        .Produces<SecurityMasterEditResultDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status422UnprocessableEntity);
+
         // Security Master review Priority 3: a new security is staged here as a governed creation draft,
         // validated as the create would be, then follows the submit → approve → publish routes; publish
         // creates it. Under the Institutional profile this is the only operator create path.
@@ -297,6 +357,8 @@ internal static partial class SecurityMasterWorkstationEndpoints
             Guid securityId,
             ResolveSourceConflictRequest? request,
             HttpContext context,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry,
             [FromServices] ISecurityMasterWorkbenchCommandService? service) =>
         {
             if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
@@ -319,6 +381,9 @@ internal static partial class SecurityMasterWorkstationEndpoints
                 return Results.Unauthorized();
             }
 
+            if (!string.IsNullOrWhiteSpace(request.FundProfileId)
+                && await GuardReviewFundAsync(context, request.FundProfileId.Trim(), fundGuard, fundRegistry) is { } denied)
+                return denied;
             var bound = request with { SecurityId = securityId, Actor = actor };
             return await ExecuteWorkbenchAsync(
                 () => service.ResolveSourceConflictAsync(bound, context.RequestAborted), jsonOptions).ConfigureAwait(false);
@@ -439,7 +504,8 @@ internal static partial class SecurityMasterWorkstationEndpoints
             int? limit,
             Guid? securityId,
             HttpContext context,
-            [FromServices] ISecurityMasterRevisionStore? revisions) =>
+            [FromServices] ISecurityMasterRevisionStore? revisions,
+            [FromServices] IFundProfileTenancyRegistry? ownership) =>
         {
             if (!EndpointAuthorization.HasPermission(context, UserPermission.ViewSecurityMaster)
                 && !EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
@@ -466,13 +532,32 @@ internal static partial class SecurityMasterWorkstationEndpoints
 
             var now = DateTimeOffset.UtcNow;
             var take = Math.Clamp(limit ?? 200, 1, 1000);
-            IReadOnlyList<SecurityMasterRevisionRecord> rows = securityId is { } scopedSecurityId && scopedSecurityId != Guid.Empty
-                ? (await revisions.ListBySecurityAsync(scopedSecurityId, context.RequestAborted).ConfigureAwait(false))
-                    .Where(row => states.Contains(row.State))
-                    .OrderBy(static row => row.UpdatedAt)
-                    .Take(take)
-                    .ToArray()
-                : await revisions.ListByStatesAsync(states, take, context.RequestAborted).ConfigureAwait(false);
+            IReadOnlyList<SecurityMasterRevisionRecord> rows;
+            var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var scope = tenant.HasTenantScope ? new SecurityMasterImpactScope(tenant.TenantId!, tenant.CompanyId) : null;
+            if (revisions is PostgresSecurityMasterRevisionStore durable)
+            {
+                rows = await durable.ListForReviewAsync(states, take, securityId == Guid.Empty ? null : securityId,
+                    scope, ownership, context.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                rows = securityId is { } scopedSecurityId && scopedSecurityId != Guid.Empty
+                    ? (await revisions.ListBySecurityAsync(scopedSecurityId, context.RequestAborted).ConfigureAwait(false))
+                        .Where(row => states.Contains(row.State))
+                        .OrderBy(static row => row.UpdatedAt)
+                        .Take(take)
+                        .ToArray()
+                    : await revisions.ListByStatesAsync(states, take, context.RequestAborted).ConfigureAwait(false);
+                var visible = new List<SecurityMasterRevisionRecord>();
+                foreach (var row in rows.Where(row => row.ImportMember is null))
+                {
+                    if (string.IsNullOrWhiteSpace(row.FundProfileId) || ownership is null
+                        || await SecurityMasterReviewOwnership.AllowsAsync(ownership, scope, row.FundProfileId, context.RequestAborted).ConfigureAwait(false))
+                        visible.Add(row);
+                }
+                rows = visible;
+            }
             return Results.Json(
                 rows.Select(row => ToPendingRevisionDto(row, now))
                     .ToArray(),
@@ -500,9 +585,9 @@ internal static partial class SecurityMasterWorkstationEndpoints
                 row.BaseVersion,
                 Math.Round((now - row.UpdatedAt).TotalHours, 1))
             {
-                ConflictId = isCandidateDraft ? conflictId : null,
-                ConflictCandidateSource = isCandidateDraft ? candidateSource : null,
-                ProposedSummary = SecurityMasterSecurityCreation.Describe(row),
+                ConflictId = row.CandidateDecision?.ConflictId ?? (isCandidateDraft ? conflictId : null),
+                ConflictCandidateSource = row.CandidateDecision?.Source ?? (isCandidateDraft ? candidateSource : null),
+                ProposedSummary = SecurityMasterSecurityCreation.Describe(row) ?? SecurityLifecycleProposal.DescribeIdentityChange(row),
                 EffectiveFrom = row.FieldEffectiveFrom,
                 WorkflowId = row.WorkflowId,
                 DraftedBy = row.DraftedBy,
@@ -588,15 +673,9 @@ internal static partial class SecurityMasterWorkstationEndpoints
     }
 
     /// <summary>
-    /// Reserves the fund profile for the caller's tenant as a precondition of a governed write
-    /// (trust-on-first-use, SEC-005 slice 4b). The registry's claim is atomic and first-owner-wins, so a
-    /// concurrent first-edit by another tenant cannot both pass: exactly one tenant wins the fund and any
-    /// other caller is rejected here — before it commits fund-scoped data it does not own (closing the race
-    /// the earlier post-commit claim left open). Returns <see langword="true"/> when the caller may proceed
-    /// (it now holds the fund, or there is nothing to enforce: no registry, no tenant scope, or no fund) and
-    /// <see langword="false"/> only when the fund is held by a different tenant. A transient registry failure
-    /// fails OPEN — proceed and defer to the deployment boundary, mirroring the read-side guard — while a
-    /// cancellation propagates, since nothing has been committed yet.
+    /// An atomic first claim prevents two tenants from staging against the same unowned fund.
+    /// Institutional approval needs the same verified fund, tenant and company at every step.
+    /// Standard hosts retain the deployment boundary fallback on a transient registry outage.
     /// </summary>
     private static async Task<bool> ReserveFundOwnershipAsync(
         IFundProfileTenancyRegistry? registry,
@@ -604,31 +683,30 @@ internal static partial class SecurityMasterWorkstationEndpoints
         string? fundProfileId,
         HttpContext context)
     {
-        if (registry is null || !tenant.HasTenantScope || string.IsNullOrWhiteSpace(fundProfileId))
-        {
+        if (string.IsNullOrWhiteSpace(fundProfileId))
             return true;
-        }
+        var requireOwner = context.RequestServices.GetService<ISecurityMasterGovernanceRequirements>()?.Current.Profile
+            == SecurityMasterGovernanceProfile.Institutional;
+        if (registry is null || !tenant.HasTenantScope)
+            return !requireOwner;
 
         try
         {
             var owner = await registry
                 .BindAsync(fundProfileId, tenant.TenantId!, tenant.CompanyId, context.RequestAborted)
                 .ConfigureAwait(false);
-            // BindAsync is contracted to return the effective owner (never null); a null from a custom or
-            // test double falls open to the deployment boundary, consistent with the catch below.
-            return owner?.IsHeldBy(tenant.TenantId) ?? true;
+            return SecurityMasterReviewOwnership.Matches(
+                new SecurityMasterImpactScope(tenant.TenantId!, tenant.CompanyId), fundProfileId, owner);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The deployment boundary is the control; a transient registry failure must not block a
-            // legitimate edit (mirrors RegistryFundProfileTenantGuard's fail-open posture).
             context.RequestServices.GetService<ILoggerFactory>()?
                 .CreateLogger("Meridian.Ui.Shared.Endpoints.WorkstationEndpoints.SecurityMasterWorkbench")
                 .LogWarning(
                     ex,
-                    "Fund-profile tenancy registry unavailable reserving {FundProfileId}; allowing (deployment boundary remains the control).",
-                    fundProfileId.Replace('\n', ' ').Replace('\r', ' '));
-            return true;
+                    "Unable to verify fund {FundProfileId} for staging. Verified ownership required {RequireOwner}.",
+                    fundProfileId.Replace('\n', ' ').Replace('\r', ' '), requireOwner);
+            return !requireOwner;
         }
     }
 
@@ -707,6 +785,14 @@ internal static partial class SecurityMasterWorkstationEndpoints
                 new { error = "revision-state-conflict", message = ex.Message },
                 jsonOptions,
                 statusCode: StatusCodes.Status409Conflict);
+        }
+        catch (SecurityCreationRefusedException ex)
+        {
+            // Same envelope as any other refusal, plus each reason with the field it concerns.
+            return Results.Json(
+                new { error = "unprocessable", message = ex.Message, issues = ex.Issues },
+                jsonOptions,
+                statusCode: StatusCodes.Status422UnprocessableEntity);
         }
         catch (ArgumentException ex)
         {

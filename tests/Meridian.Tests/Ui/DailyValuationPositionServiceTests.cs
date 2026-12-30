@@ -42,7 +42,7 @@ public sealed class DailyValuationPositionServiceTests
         result.Positions.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new MarkToMarketPosition("AAPL", 10m, 150m, "account-a", "Equity", SecurityId));
         result.EvidenceLinks.Should().ContainSingle(link =>
-            link.Route.Contains("run-a/account-a", StringComparison.Ordinal));
+            link.Route!.Contains("run-a/account-a", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -77,6 +77,24 @@ public sealed class DailyValuationPositionServiceTests
         var draft = DailyPortfolioPricingDraftBuilder.BuildDrafts(projection).Should().ContainSingle().Which;
         draft.Metadata.Tags!["accounting.template"].Should().Be(StructuredNoteAccountingTemplate.TemplateId);
         draft.TotalDebits.Should().Be(30m);
+    }
+
+    [Theory]
+    [InlineData("{\"contractSize\":1}", 1)]
+    [InlineData("{\"contractSize\":1000}", 1000)]
+    [InlineData("{}", null)]
+    public async Task ResolveConfiguredAsync_CommoditySize_ComesFromTheSecurityMaster(string terms, int? expected)
+    {
+        var store = Substitute.For<IPositionSnapshotStore>();
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+            Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15))));
+        var service = CreateService(store, assetClass: "Commodity", terms: JsonDocument.Parse(terms).RootElement.Clone());
+
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+
+        result.Positions.Should().ContainSingle().Which.ContractMultiplier.Should().Be(expected);
     }
 
     [Theory]
@@ -398,6 +416,113 @@ public sealed class DailyValuationPositionServiceTests
             message.Contains("does not match authoritative Security Master record", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResolveConfiguredAsync_RetiredSecurityRequiresTheHeldIdentity(bool retainedId)
+    {
+        var store = Substitute.For<IPositionSnapshotStore>();
+        var snapshot = Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15)) with
+        {
+            Positions = [new PositionRecord("AAPL", 10m, 150m, 0m, 0m) { SecurityId = retainedId ? SecurityId : null }]
+        };
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+                Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(snapshot));
+        var service = CreateService(store, SecurityStatusDto.Inactive);
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+
+        result.IsReady.Should().Be(retainedId);
+        if (retainedId)
+            result.Positions.Should().ContainSingle().Which.SecurityId.Should().Be(SecurityId);
+        else
+            result.Blockers.Should().ContainSingle(message => message.Contains("Inactive"));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task RetiredHoldingWithoutRegistryMappingRequiresExclusiveDatedClaim(int count, bool ready)
+    {
+        var store = Substitute.For<IPositionSnapshotStore>();
+        var snapshot = Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15)) with
+        {
+            Positions = [new PositionRecord("AAPL", 10m, 150m, 0m, 0m) { SecurityId = SecurityId }]
+        };
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+                Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(snapshot));
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var master = Substitute.For<ISecurityMasterQueryService>();
+        master.GetRecordedByIdAsOfAsync(SecurityId, ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(SecurityDetail(SecurityStatusDto.Inactive, "USD"));
+        var owners = new SecurityIdentityClaim[] { new(SecurityId, false), new(Guid.NewGuid(), true) };
+        master.FindTickerOwnersAsync("AAPL", ValuationAsOf, ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(owners.Take(count).ToArray());
+        var service = new DailyValuationPositionService(store, registry, master);
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+        result.IsReady.Should().Be(ready);
+        if (ready)
+            result.Positions.Should().ContainSingle().Which.SecurityId.Should().Be(SecurityId);
+    }
+
+    [Theory]
+    [InlineData("USD", "Equity", true)]
+    [InlineData("EUR", "Equity", false)]
+    [InlineData("USD", "Future", false)]
+    public async Task ResolveConfiguredAsync_MergeUsesVerifiedPricingTickerButPreservesHeldId(
+        string currency, string assetClass, bool permitted)
+    {
+        var store = Substitute.For<IPositionSnapshotStore>();
+        var snapshot = Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15)) with
+        {
+            Positions = [new PositionRecord("AAPL", 10m, 150m, 0m, 0m) { SecurityId = SecurityId }]
+        };
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+                Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(snapshot));
+        var survivor = Guid.NewGuid();
+        var redirects = new InMemorySecurityMasterRedirectStore();
+        await redirects.AddAsync(new(SecurityId, survivor, ValuationAsOf.AddMinutes(-5), "operator", "duplicate"));
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        registry.GetDefinition("NEXT").Returns(new CanonicalSymbolDefinition
+        {
+            Canonical = "NEXT",
+            DisplayName = "Survivor",
+            SecurityId = survivor,
+            AssetClass = assetClass,
+            Currency = currency,
+            Exchange = "NASDAQ",
+            Aliases = []
+        });
+        var securityMaster = Substitute.For<ISecurityMasterQueryService, ISecurityMasterRedirectReader>();
+        ((ISecurityMasterRedirectReader)securityMaster).GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(await redirects.GetAsync(SecurityId));
+        securityMaster.GetRecordedByIdAsOfAsync(SecurityId, ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(SecurityDetail(SecurityStatusDto.Inactive, "USD"));
+        securityMaster.GetRecordedByIdAsOfAsync(survivor, ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(SecurityDetail(SecurityStatusDto.Active, currency, assetClass) with
+            {
+                SecurityId = survivor,
+                Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "NEXT", true, ValuationAsOf.AddMonths(-1))]
+            });
+        var service = new DailyValuationPositionService(store, registry, securityMaster);
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+        result.IsReady.Should().Be(permitted);
+        if (permitted)
+        {
+            var priced = result.Positions.Should().ContainSingle().Subject;
+            priced.Symbol.Should().Be("NEXT");
+            priced.SecurityId.Should().Be(SecurityId);
+        }
+        else
+            result.Positions.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ResolveConfiguredAsync_RenamedSinceTheSnapshot_PricesTheHoldingByItsCurrentTicker()
     {
@@ -533,7 +658,8 @@ public sealed class DailyValuationPositionServiceTests
         IPositionSnapshotStore? store = null,
         SecurityStatusDto securityStatus = SecurityStatusDto.Active,
         string securityCurrency = "USD",
-        string assetClass = "Equity")
+        string assetClass = "Equity",
+        JsonElement? terms = null)
     {
         var registry = Substitute.For<ICanonicalSymbolRegistry>();
         registry.GetDefinition("AAPL").Returns(new CanonicalSymbolDefinition
@@ -547,7 +673,7 @@ public sealed class DailyValuationPositionServiceTests
             Aliases = ["AAPL"]
         });
         var securityMaster = Substitute.For<ISecurityMasterQueryService>();
-        var detail = SecurityDetail(securityStatus, securityCurrency, assetClass);
+        var detail = SecurityDetail(securityStatus, securityCurrency, assetClass) with { AssetSpecificTerms = terms ?? EmptyTerms };
         securityMaster.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(detail);
         securityMaster.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(detail);

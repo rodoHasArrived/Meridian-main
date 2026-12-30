@@ -1,3 +1,4 @@
+import { ProviderDeliveryHistory } from "./provider-delivery-history";
 import { FixedIncomePaymentPreview } from "@/components/data/fixed-income-payment-preview";
 import { DetailFieldItem } from "@/components/meridian/detail-pane";
 import { BondImportValuePreview } from "./bond-import-value-preview";
@@ -242,7 +243,7 @@ export function ProviderIntegrationRuntimePanel({
   onImportOpenApi: () => void;
   onLoad: () => void;
   onRunDueSync: () => void;
-  onCreateHandoff: () => void;
+  onCreateHandoff: (syncRunId: string) => void;
   onReplayQuarantine: () => void;
   onResolveQuarantineRecord: (
     record: ProviderIntegrationQuarantinedRecord,
@@ -283,9 +284,12 @@ export function ProviderIntegrationRuntimePanel({
   const canReplayQuarantine = !loading && quarantineReplayCount > 0 && Boolean(state.monitor?.manifestId);
   const canRunDueSync = !loading && Boolean(state.syncPlan) && dueSyncItems > 0 && blockedSyncItems === 0;
   const alreadyHandedOff = new Set((state.handoff?.records ?? []).map((record) => record.stagingRecordId));
-  const handoffReadyCount = (state.promotion?.rows ?? [])
-    .filter((promotionRow) => promotionRow.status === "ReadyForReconciliation" && !alreadyHandedOff.has(promotionRow.stagingRecordId))
-    .length;
+  const [requestedRun, setRequestedRun] = useState("");
+  const ready = (state.promotion?.rows ?? []).filter(r =>
+    r.status === "ReadyForReconciliation" && !alreadyHandedOff.has(r.stagingRecordId));
+  const readyRuns = Array.from(new Set(ready.map(r => r.syncRunId)));
+  const selectedRun = readyRuns.includes(requestedRun) ? requestedRun : readyRuns[0] ?? "";
+  const handoffReadyCount = ready.filter(r => r.syncRunId === selectedRun).length;
   const canCreateHandoff = !loading && handoffReadyCount > 0;
   // Runtime evidence is loaded on demand. Once it is on screen the header Refresh re-reads it; a local control returns only as Retry.
   const onScreen = state.phase === "loaded" || (loading && [state.monitor, state.syncRuns, state.syncPlan, state.staging, state.identity, state.promotion, state.handoff, state.quarantine].some(Boolean));
@@ -326,7 +330,7 @@ export function ProviderIntegrationRuntimePanel({
             variant="outline"
             size="sm"
             className="shrink-0"
-            onClick={onCreateHandoff}
+            onClick={() => onCreateHandoff(selectedRun)}
             disabled={!canCreateHandoff}
             disabledReason={!state.promotion ? "Load promotion readiness before creating a reconciliation delivery." : handoffReadyCount === 0 ? "No unhanded promotion-ready staging rows are available." : undefined}
             aria-label={`Create reconciliation delivery for ${handoffReadyCount} provider integration staging rows for ${row.displayName}`}
@@ -578,18 +582,28 @@ export function ProviderIntegrationRuntimePanel({
           ))}
         </div>
       ) : null}
+      {readyRuns.length > 1 && <label className="mt-3 block text-xs">Source run to hand off
+        <Select value={selectedRun} disabled={loading} onChange={e => setRequestedRun(e.target.value)}>
+          {readyRuns.map(id => <option key={id} value={id}>{id}</option>)}
+        </Select>
+      </label>}
+      {state.handoff && <ProviderDeliveryHistory history={state.handoff} />}
       {state.identity ? <ProviderIdentityEvidence preview={state.identity} onResolved={onLoad} /> : null}
       {state.promotion && state.promotion.rows.length > 0 ? (
         <div className="mt-3 grid gap-2" aria-label={`${row.displayName} provider integration promotion readiness rows`}>
-          {state.promotion.rows.slice(0, 3).map((promotionRow) => (
+          {state.promotion.rows.filter(r => !selectedRun || r.syncRunId === selectedRun || r.status === "Blocked").map((promotionRow) => (
             <div key={promotionRow.stagingRecordId} className="rounded-sm border border-border/60 bg-background/35 px-2 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <SeverityBadge status={toSeverity(providerRuntimePromotionVariant(promotionRow.status))} label={promotionRow.status} />
                 <span className="font-mono text-xs text-foreground">{promotionRow.stagingRecordId}</span>
-                <span className="text-xs text-muted-foreground">{promotionRow.promotionTarget}</span>
+                <span className="text-xs text-muted-foreground">{promotionRow.destination?.name ?? "Staging only"}</span>
               </div>
               <p className="mt-1 text-xs leading-4 text-muted-foreground">
-                {promotionRow.providerAccountId ?? "No provider account"} · {promotionRow.securityDisplayName ?? promotionRow.internalSecurityId ?? "No security match"}
+                {promotionRow.providerAccountId ?? "No provider account"} · {promotionRow.capability === "Transactions" ? "Cash" : promotionRow.securityDisplayName ?? promotionRow.internalSecurityId ?? "No security match"}
+                {promotionRow.destination?.asOfDate && " · " + promotionRow.destination.asOfDate}
+                {promotionRow.destination?.quantity != null && " · Quantity " + promotionRow.destination.quantity}
+                {promotionRow.issues.filter(issue => issue.severity === "Critical").map((issue, index) =>
+                  <span key={index} className="block text-danger">{issue.message}</span>)}
               </p>
             </div>
           ))}
@@ -842,7 +856,7 @@ export function ProviderIntegrationWorkbenchPanel({
         dryRunResult: result,
         busyAction: null,
         message: `REST dry-run completed: ${result.recordsAccepted} accepted / ${result.recordsQuarantined} quarantined.`,
-        details: result.issues.map((issue) => issue.message),
+        details: result.issues.map((issue) => [issue.message, issue.suggestedFix].filter(Boolean).join(" ")),
         tone: result.recordsQuarantined > 0 || result.issues.length > 0 ? "warning" : "success"
       }));
     } catch (error) {

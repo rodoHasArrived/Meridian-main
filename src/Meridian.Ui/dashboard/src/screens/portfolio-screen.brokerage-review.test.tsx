@@ -59,6 +59,47 @@ function serve(overrides: Record<string, unknown> = {}) {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("Brokerage access and retained account evidence", () => {
+  it("checks multipliers only on request and keeps the exact reported numbers within the selected link", async () => {
+    const request = serve({
+      [`${base}/brokerage-sync/contract-multipliers`]: {
+        ...identity, positionsScanned: 5, contractsCompared: 2, contractsSkipped: 1, retrievedAt: identity.syncedAt,
+        differences: [{ securityId: "option-id", securityVersion: 7, symbol: "XYZ", assetClass: "Option", quantity: "10",
+          marketPrice: "2.50", marketValue: "2500.00", currency: "USD", storedMultiplier: "10", impliedMultiplier: "100.00000000000000001" }]
+      }
+    });
+    const view = render(<BrokerageAccountReview account={account} />);
+    expect(request).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Check contract multipliers" }));
+    expect(await screen.findByText("100.00000000000000001")).toBeVisible();
+    expect(screen.getByText("2500.00 USD")).toBeVisible();
+    expect(screen.getByText(/2 contracts compared · 1 skipped/)).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(1);
+    view.rerender(<BrokerageAccountReview account={{ ...account, linkId: "relinked" }} />);
+    expect(screen.queryByText("100.00000000000000001")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Check contract multipliers" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/account link or broker snapshot changed/i);
+    expect(screen.queryByText("2500.00 USD")).toBeNull();
+  });
+
+  it("distinguishes missing comparable positions from a clean comparison", async () => {
+    serve({ [`${base}/brokerage-sync/contract-multipliers`]: {
+      ...identity, positionsScanned: 5, contractsCompared: 0, contractsSkipped: 2, retrievedAt: identity.syncedAt, differences: []
+    } });
+    render(<BrokerageAccountReview account={account} />);
+    await userEvent.click(screen.getByRole("button", { name: "Check contract multipliers" }));
+    expect(await screen.findByText(/No contracts had enough comparable evidence/)).toBeVisible();
+    expect(screen.queryByText(/No differences/)).toBeNull();
+  });
+
+  it("shows the observation date without offering cash flow or return calculations for comparisons", () => {
+    const comparisonAsOf = "2026-06-03T15:00:00Z";
+    render(<BrokerageAccountReview account={{ ...account, comparisonAsOf, providerId: "snaptrade" }} />);
+    expect(screen.getByText(/Cash flow and performance history are unavailable/)).toBeVisible();
+    expect(screen.getByText(/Comparison as of/).querySelector("time")).toHaveAttribute("datetime", comparisonAsOf);
+    expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Review this balance"]);
+    expect(screen.queryByText(/Cash flow and performance dates/)).not.toBeInTheDocument();
+  });
+
   it("checks discovery only on request and distinguishes a failed read from zero visible matches", async () => {
     const request = serve({
       "/api/fund-accounts/brokerage-sync/discovery": {
@@ -260,6 +301,33 @@ describe("Brokerage access and retained account evidence", () => {
       expect(screen.getByText(/No matching broker report/)).toBeVisible();
       expect(screen.queryByText(/Close only/)).toBeNull();
     }
+  });
+
+  it("shows each return with its method, basis and the reason one is withheld", async () => {
+    const figure = { currency: "USD", periodStart: "2026-11-01", periodEnd: "2026-12-09", subPeriodCount: 1, candidateRates: [], source: "brokerage-balance-snapshots" };
+    serve({ [`${base}/performance`]: { ...measured, coverage, returnFigures: [
+      { ...figure, convention: "TimeWeighted", status: "Reported", value: 0.05, annualizedValue: null, reasons: ["Measured from balances."] },
+      { ...figure, convention: "MoneyWeighted", status: "ReviewRequired", value: 0.99, annualizedValue: 0.99, reasons: ["Cash transaction(s) odd-7 could not be classified."] }
+    ] } });
+    render(<BrokerageAccountReview account={account} />);
+    await review();
+    const table = await screen.findByRole("table", { name: "Investment return by method" });
+    const timeWeighted = within(table).getByRole("row", { name: /Time-weighted/ });
+    expect(timeWeighted).toHaveTextContent("+5.00%");
+    expect(timeWeighted).toHaveTextContent("Broker balances, USD");
+    const moneyWeighted = within(table).getByRole("row", { name: /Money-weighted/ });
+    expect(moneyWeighted).toHaveTextContent("Withheld");
+    expect(moneyWeighted).toHaveTextContent("odd-7");
+    expect(moneyWeighted).not.toHaveTextContent("99");
+    expect(screen.getByText(/Deposits, withdrawals and cash transfers do not/)).toHaveTextContent("withheld when the broker shows holdings transferred in or out");
+  });
+
+  it("withholds every return when the activity read has no proven coverage", async () => {
+    serve({ [`${base}/performance`]: { ...measured, returnFigures: [{ convention: "TimeWeighted", status: "Reported", value: 0.05, reasons: [] }] } });
+    render(<BrokerageAccountReview account={account} />);
+    await review();
+    expect(await screen.findByText(/Return withheld/)).toBeVisible();
+    expect(screen.queryByText(/5\.00%/)).toBeNull();
   });
 
   it("aborts a pending review on account change", async () => {

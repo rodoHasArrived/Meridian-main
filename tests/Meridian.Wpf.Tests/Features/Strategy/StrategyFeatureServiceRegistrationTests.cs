@@ -4,7 +4,6 @@ using Meridian.Application.SecurityMaster;
 using Meridian.Backtesting;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
-using Meridian.Backtesting.WalkForward;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Domain.Events;
 using Meridian.Contracts.Domain.Models;
@@ -157,6 +156,9 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
         var desktopResult = (await desktop.RunAsync(request, desktopStrategy))!;
         desktop.LastResult.Should().BeSameAs(desktopResult);
         notified.Should().BeSameAs(desktopResult);
+        // Without a connection string the desktop's Security Master reports itself unavailable, so its
+        // preflight stands down. The engine reads the owner twice: for the terms, and for the corporate actions.
+        _ = identity.Received(2).FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>());
 
         var factory = sharedHost.GetRequiredService<Func<BacktestRequest, BacktestEngine>>();
         var sharedRequest = request with { LedgerJournalScopeId = "shared" };
@@ -179,7 +181,8 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
             journal.EntryCount.Should().BeGreaterThan(0);
         }
 
-        _ = identity.Received(2).FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>());
+        // The shared host's preflight applies the engine's ownership rule, so that run adds three.
+        _ = identity.Received(5).FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>());
         _ = identity.Received().GetByIdentifierAsync(SecurityIdentifierKind.Ticker, Symbol, null,
             Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
         _ = actions.Received(2).GetCorporateActionsAsync(securityId, Arg.Any<CancellationToken>());
@@ -289,7 +292,7 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task DesktopEntryPoints_UseTheHostFactoryForSingleBatchAndWalkForward(bool registerOverrideFirst)
+    public async Task DesktopEntryPoints_UseTheHostFactoryForSingleAndBatchRuns(bool registerOverrideFirst)
     {
         using var env = new EnvironmentVariableScope().Set("MERIDIAN_SECURITY_MASTER_CONNECTION_STRING", null);
         await WriteBarsAsync(TestDataRoot, firstPrice: 100m);
@@ -328,20 +331,9 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
             }, new Progress<BatchBacktestProgress>(), CancellationToken.None);
         batch.Runs.Should().ContainSingle().Which.Result.Should().NotBeNull();
 
-        var walk = await provider.GetRequiredService<IWalkForwardService>().RunAsync(new WalkForwardRequest
-        {
-            BaseRequest = request,
-            StrategyDescriptor = "Synthetic replay probe",
-            StrategyFactory = _ => new ReplayProbe(),
-            ParameterGrid = [new()],
-            TrainingDays = 2,
-            TestDays = 2,
-            Objective = WalkForwardObjective.TotalReturn
-        });
-        walk.Windows.Should().ContainSingle().Which.TestResult.Should().NotBeNull();
         observed.Should().OnlyContain(run => run.DataRoot == TestDataRoot);
         observed.Select(run => (run.From, run.To)).Should().Equal(
-            (From, Through), (From, Through), (From, From.AddDays(1)), (From.AddDays(2), Through));
+            (From, Through), (From, Through));
     }
 
     private static BacktestRequest CreateRequest(string dataRoot) =>

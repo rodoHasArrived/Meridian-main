@@ -2,7 +2,7 @@
 
 **Status:** calculation capability; production terms write activation remains gated
 **Owner:** Security Master / Direct Lending
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-28
 
 The shared `ContractualCashFlowEngine` projects explicit exercise scenarios and deterministic
 prepayments. It reads a versioned calculation contract and request, without accessing the clock,
@@ -22,7 +22,7 @@ date (slices split there) until the next step. The rate order is reference, refe
 force, all-in bounds. These three members are written only when stated, so earlier contracts keep their
 serialized bytes and input hashes; fixed streams that state them are refused.
 
-A contract projects one currency. Retained cross-currency swap legs require separate currency-specific
+A contract projects one currency; the [FX forward preview](#fx-forward-payments) is separate and has no contract. Retained cross-currency swap legs require separate currency-specific
 inputs and are blocked rather than being relabeled or implicitly converted.
 
 The optional `cashFlowContract` companion is readable at Bond/CD terms version 4,
@@ -93,6 +93,20 @@ that does not amend terms or replace an assigned provider/client schedule.
   dated assumptions and explicit prepayment amounts are supported. Contractual penalties remain
   separate from principal and redemption premiums.
 
+## FX forward payments
+
+A deliverable `FxForward` previews its two payments on the value date from its retained terms: the
+base-currency `notional`, and `notional` times `forwardRate` in the quote currency, each rounded to its
+currency's minor unit. The rows are undiscounted. Each states its own `currency`, and they must not be
+added together. Directions are for the party that buys the base currency.
+
+The preview needs a positive notional and forward rate; a position quantity or spot rate is not used
+instead. A settlement type other than physical delivery, a past value date, and exercise, prepayment or
+curve inputs are refused. Rate scenarios do not change the rows. The result has no single-currency
+contract, so it cannot be retained as a run: the screen does not offer it, and the retention route answers 409
+with `ContractNotRetainable`. Like every preview it cannot post. Non-deliverable
+forwards are still refused: they settle one net amount that depends on a fixing.
+
 ## Shared APIs and retention
 
 `POST /api/security-master/{securityId}/cashflow-projections/preview` and
@@ -159,6 +173,8 @@ which adds explicit rate units, fees, comparison and amendment previews without 
 This calculation lane does not execute exercises, record actual notices/payments, post forecasts,
 change amortization accounting v1/v2/v3, value optimal exercise/OAS, model behavioral prepayment,
 or calculate deal waterfalls. Those operations retain their existing authorities and gates.
+The research-only [embedded-option study](../examples/embedded-options/README.md) values optimal exercise and
+option-adjusted spread by replaying retained runs. It leaves this engine and its hashes unchanged.
 
 ## Validation
 

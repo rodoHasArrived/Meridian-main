@@ -16,6 +16,31 @@ function status(generation: string | null) {
 }
 
 describe("provider ownership panel", () => {
+  it.each([
+    ["snaptrade", "live", "SnapTrade investment account UUID"],
+    ["schwab", "live", "Schwab account number"],
+    ["ibkr-web", "gateway", "Assigned IBKR account ID"]
+  ])("creates %s for comparison without offering a host binding", async (providerId, environment, identity) => {
+    const create = vi.fn().mockResolvedValue({ connectionId: "compare" });
+    render(<ProviderOwnershipPanel providerId={providerId} displayName="Broker" connection={null} api={{ create }} />);
+    fireEvent.click(screen.getByText("Add a read-only account"));
+    expect(screen.getByText(identity)).toBeVisible();
+    expect(screen.getByLabelText("Broker new connection environment")).toHaveValue(environment);
+    expect(screen.getByLabelText("Broker new connection environment")).toHaveAttribute("readonly");
+    expect(screen.queryByLabelText("Broker new connection use")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bind as host runtime credential")).not.toBeInTheDocument();
+    expect(screen.queryByText("Preview migration")).not.toBeInTheDocument();
+    for (const [field, value] of [["id", "compare"], ["display name", "Savings"], ["account", "identifier"]]) {
+      fireEvent.change(screen.getByLabelText(`Broker new connection ${field}`), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Create owned connection" }));
+    await screen.findByText(/Owned connection compare created/);
+    expect(create).toHaveBeenCalledWith({
+      connection: { connectionId: "compare", providerFamilyId: providerId, displayName: "Savings", externalAccountId: "identifier", connectionType: "Brokerage" },
+      environment
+    });
+  });
+
   it("previews, migrates with the previewed generation, then rolls back the same receipt", async () => {
     const preview = vi.fn().mockResolvedValue(status("gen-1"));
     const migrate = vi.fn().mockImplementation(async (_connectionId: string, request: { migrationId: string }) => ({

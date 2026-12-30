@@ -30,6 +30,14 @@ const certified: PrivateCapitalPerformance = {
 };
 
 describe("capital-account performance", () => {
+  it.each(["MultipleRoots", "Unresolved", "NoRoot"])("withholds stale %s rates from display and export", xirrStatus => {
+    const view = buildCapitalAccountPerformance({
+      ...certified, netReturn: { ...certified.netReturn!, xirrStatus }
+    })!;
+    expect(view.netIrrLabel).toBe("Review required");
+    expect(view.exportValue).not.toContain("+11.05%");
+  });
+
   it("shows server-computed multiples and net IRR without recomputing them", () => {
     const view = buildCapitalAccountPerformance(certified)!;
 

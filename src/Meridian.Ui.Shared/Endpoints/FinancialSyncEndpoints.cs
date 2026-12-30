@@ -74,6 +74,13 @@ public static class FinancialSyncEndpoints
 /// <summary>Resolve authorization from the current HTTP request on every access and final recheck.</summary>
 internal sealed class HttpFinancialSyncCaller(IHttpContextAccessor http) : IFinancialSyncCaller
 {
+    public Task<bool> CanViewHoldingsAsync(Guid id) => http.HttpContext is { } context
+        ? FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(id, context) : Task.FromResult(false);
+
+    public bool CanManageLinks => http.HttpContext is { } context &&
+        !EndpointAuthorization.IsNonSessionPrincipal(context) &&
+        EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageCredentials, UserPermission.AdminMaintenance);
+
     public (string TenantId, string CompanyId, string Actor) RequireIdentity()
     {
         var context = HttpContextWorkstationTenantContextAccessor.Resolve(http.HttpContext ?? throw PlaidSyncScopeResolver.Denied());

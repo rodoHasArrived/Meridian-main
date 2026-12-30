@@ -171,7 +171,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
     [InlineData(125, "manual:disjoint-components-v2")]
     [InlineData(-125, "manual:disjoint-components-v2")]
     [InlineData(125, "brokerage-sync::disjoint-components-v2")]
-    public async Task RunSyncAsync_SeparatesNativeAccrualWithoutChangingProviderEquityOrPositionEvidence(int accrued, string legacySource)
+    [InlineData(125, "statement:csv-mapped", 125)]
+    public async Task RunSyncAsync_SeparatesNativeAccrualWithoutChangingProviderEquityOrPositionEvidence(int accrued, string legacySource, int separatelyStated = 0)
     {
         var root = CreateTempRoot();
         try
@@ -219,9 +220,10 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             }
 
             var performance = await service.GetPerformanceAsync(accountId, null, null);
-            performance.BeginningEquity.Should().Be(125_000m, "existing source rows retain their prior cash-plus-securities performance arithmetic");
+            performance.BeginningEquity.Should().Be(125_000m + separatelyStated,
+                "existing source rows retain their prior cash-plus-securities performance arithmetic, and only a statement keeps interest apart");
             performance.EndingEquity.Should().Be(125_000m);
-            performance.CashAdjustedReturn.Should().Be(0m, "separating an existing accrual is not an economic return");
+            performance.CashAdjustedReturn.Should().Be(-separatelyStated, "separating an existing accrual is not an economic return");
             (await accounts.GetBalanceHistoryAsync(accountId)).Single(row => row.SnapshotId == legacy.SnapshotId)
                 .Should().Be(legacy, "legacy retained component and source bytes are not rewritten");
             // The synced row is the broker's own balance, so reconciliation needs an independent one.
@@ -241,6 +243,98 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         {
             DeleteTempRoot(root);
         }
+    }
+
+    [Theory]
+    [InlineData("GBp", "GBp", "GBp")]
+    [InlineData("GBP", "GBp", "GBP")]
+    [InlineData("GBP", "GBP", "GBp")]
+    [InlineData("GBX", "GBX", "GBX")]
+    public async Task RunSyncAsync_PencePortfolioOnAPoundsBook_IsNotCaptured(string account, string balance, string position)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var adapter = new PencePortfolioAdapter(account, balance, position);
+            var (service, services) = CreateService(root, adapter, new FixedActivityAdapter("alpaca"), includeSecurityLookup: true);
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+            var accountId = Guid.NewGuid();
+            await accounts.CreateAccountAsync(new CreateAccountRequest(accountId, AccountTypeDto.Brokerage,
+                "PENCE", "Pence portfolio", "GBP", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+
+            var status = await service.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PENCE", "tests"));
+
+            status.Health.Should().Be(WorkstationBrokerageSyncHealth.Degraded);
+            status.LastError.Should().Contain("minor unit such as pence").And.Contain("sync again")
+                .And.Contain("still appear in other views");
+            (await accounts.GetLatestBalanceSnapshotAsync(accountId)).Should().BeNull("250 pence must not open the book at GBP 250");
+            (await service.GetPositionsAsync(accountId)).Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task RunSyncAsync_PenceRefusal_WithdrawsFiguresAnEarlierSyncReadAsPounds()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            // The earlier version folded the broker's GBp to GBP, so its retained projection says GBP 250.
+            var adapter = new SwitchingPortfolioAdapter(new PencePortfolioAdapter("GBP", "GBP", "GBP"));
+            var (service, services) = CreateService(root, adapter, new FixedActivityAdapter("alpaca"), includeSecurityLookup: true);
+            await using var provider = services;
+            var accountId = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(accountId,
+                AccountTypeDto.Brokerage, "PENCE", "Pence portfolio", "GBP", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PENCE", "tests");
+            await service.RunSyncAsync(accountId, request);
+            (await service.GetPositionsAsync(accountId)).Should().ContainSingle();
+
+            adapter.Current = new PencePortfolioAdapter("GBP", "GBP", "GBp");
+            var refused = await service.RunSyncAsync(accountId, request);
+
+            refused.IsStale.Should().BeTrue();
+            refused.Warnings.Should().Contain(warning => warning.Contains("1 position(s) in a minor unit"))
+                .And.NotContain(warning => warning.Contains("Positions and balance are carried forward"));
+            var view = await service.GetViewAsync(accountId);
+            view!.Balance.Should().BeNull();
+            view.Positions.Should().BeEmpty();
+
+            // A later outage must not bring them back.
+            adapter.Current = null;
+            await service.RunSyncAsync(accountId, request);
+            (await service.GetPositionsAsync(accountId)).Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    private sealed class SwitchingPortfolioAdapter(IBrokeragePortfolioSync? current) : IBrokeragePortfolioSync
+    {
+        public IBrokeragePortfolioSync? Current { get; set; } = current;
+
+        public string ProviderId => "alpaca";
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Current?.GetPortfolioSnapshotAsync(externalAccountId, ct) ?? throw new HttpRequestException("offline");
+    }
+
+    private sealed class PencePortfolioAdapter(string account, string balance, string position) : IBrokeragePortfolioSync
+    {
+        public string ProviderId => "alpaca";
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                BuildExternalAccount(ProviderId, externalAccountId) with { Currency = account },
+                new BrokerageBalanceSnapshotDto(0m, 250m, 0m, balance),
+                [new BrokeragePositionSnapshotDto("LSEG", 1m, 250m, 250m, 250m, 0m, "equity", Currency: position)],
+                DateTimeOffset.UtcNow));
     }
 
     [Theory]

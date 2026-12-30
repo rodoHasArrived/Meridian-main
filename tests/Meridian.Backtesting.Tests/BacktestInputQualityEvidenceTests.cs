@@ -1,5 +1,7 @@
 using FluentAssertions;
 using Meridian.Backtesting.Engine;
+using Meridian.Contracts.Domain;
+using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Operations;
 using Meridian.Domain.Events;
@@ -13,6 +15,37 @@ public sealed class BacktestInputQualityEvidenceTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-input-quality-" + Guid.NewGuid().ToString("N"));
     private static readonly DateOnly Date = new(2024, 7, 3);
+
+    [Fact]
+    public async Task AlpacaOvernightMinutes_AcrossEasternMidnightCoverOneTradingSession()
+    {
+        var evidence = NewEvidence();
+        var monday = new DateOnly(2026, 12, 7);
+        foreach (var hour in new[] { 2, 5 })
+        {
+            var start = new DateTimeOffset(2026, 12, 7, hour, 30, 0, TimeSpan.Zero);
+            var bar = new AggregateBarPayload("SPY", start, start.AddMinutes(1), 25, 26, 24, 25, 100, 25, 5,
+                AggregateTimeframe.Minute, MarketDataSources.Alpaca, 0)
+            { Feed = "delayed_sip" };
+            evidence.Observe(new MarketEvent(bar.EndTime, "SPY", MarketEventType.AggregateBar, bar, Source: bar.Source));
+        }
+        var coverage = await evidence.CompleteAsync(["SPY"], monday.AddDays(-1), monday, CancellationToken.None);
+        coverage.Instruments.Should().ContainSingle().Which.ObservedSessions.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DailyBars_DifferentFeedsCannotShareAPriceInputEvenAtIdenticalOhlcv()
+    {
+        var row = Bar("SPY", Date, 100m);
+        var bar = (HistoricalBar)row.Payload;
+        MarketEvent On(string feed) => row with
+        {
+            Payload = bar with { AggregateWindow = new(row.Timestamp, "1Day", TimeSpan.FromDays(1), "daily", false) { Feed = feed } }
+        };
+        var act = () => Read(NewEvidence(), [On("iex"), On("sip")]);
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*feeds*");
+        (await Read(NewEvidence(), [On("iex"), On("iex")])).Should().ContainSingle();
+    }
 
     [Fact]
     public async Task VerifiedRepairAndAssessmentTravelWithTheActualPriceInput()

@@ -25,7 +25,7 @@ dotnet run --project src/Meridian/Meridian.csproj -- --diagnostics
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-config
 ```
 
-Both browser and Windows WPF workstations are active operator UI lanes. For browser development,
+The browser workstation is the lead operator UI lane; the Windows WPF workstation is paused and maintained (`DEC-UI-LANE-004`). For browser development,
 install dependencies from the lockfile and start Vite in its own terminal (Node.js 24):
 
 ```bash

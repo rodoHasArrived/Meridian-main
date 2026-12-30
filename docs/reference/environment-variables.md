@@ -2,7 +2,7 @@
 title: Environment Variable Reference
 status: active
 owner: core-team
-reviewed: 2026-12-23
+reviewed: 2026-12-28
 audience: developers-and-operators
 ---
 
@@ -159,7 +159,7 @@ strictly non-owning.
 |----------|------------|-------------|----------|---------|
 | `MDC_ALPACA_KEY_ID` | `Alpaca:KeyId` | Alpaca API key ID | When using Alpaca | — |
 | `MDC_ALPACA_SECRET_KEY` | `Alpaca:SecretKey` | Alpaca API secret key | When using Alpaca | — |
-| `MDC_ALPACA_FEED` | `Alpaca:Feed` | Data feed: `iex` (free), `sip` (paid) | No | `iex` |
+| `MDC_ALPACA_FEED` | `Alpaca:Feed` | US stock stream. Select `iex`, `sip`, `delayed_sip` (15 minutes), `boats` or `overnight`. [Check feed access](../development/provider-implementation.md#check-a-stock-stream-without-trading) separately. | No | `iex` |
 | `MDC_ALPACA_OPTIONS_FEED` | `Alpaca:OptionsFeed` | Exact options observation feed: `indicative` or `opra`; never substitutes a feed after entitlement refusal. | No | Explicit `indicative` |
 | `MDC_ALPACA_OPTIONS_UNDERLYING_FEED` | `Alpaca:OptionsUnderlyingFeed` | Independent underlying stock trade feed for options: `iex`, `sip`, or `delayed_sip`. | No | `iex` |
 | `MDC_ALPACA_SANDBOX` | `Alpaca:UseSandbox` | Select the sandbox endpoint for the configured Alpaca market-data client. Trading credentials use the separate environment selector below. | No | `false` |
@@ -413,6 +413,7 @@ least 256 bits.
 |----------|---------|-------------|---------|
 | `MDC_API_URL` | MCP server | Host the read-only tools call. HTTPS is required for any non-loopback address. | `http://localhost:8080/` |
 | `MDC_LEDGER_SESSION_TOKEN`, or `MDC_LEDGER_USERNAME` with `MDC_LEDGER_PASSWORD` | MCP server | Operator session or account for those tools. Treat each as a credential. See the [MCP server guide](../../src/Meridian.Mcp/README.md#accounting-reads). | unset |
+| `MDC_MCP_PROFILE` | MCP server | Tools the server offers: `developer` for everything, or `analyst` for the read-only product tools with no repository tools. The `--profile` argument takes precedence. An unknown value stops the server. See [Profiles](../../src/Meridian.Mcp/README.md#profiles). | `developer` |
 | `MDC_REPO_ROOT` | MCP server | Repository the guidance and edit tools work on. It must contain `Meridian.sln`. | found from the executable's folder |
 | `MERIDIAN_DATA_UPLOAD_ROOT` | Host | Folder that keeps workstation uploads. Uploads can hold account data, so protect it like the data root. | `<local application data>/Meridian/workstation/data-uploads` |
 | `MERIDIAN_NAUTILUS_PYTHON` | Host command line | Python interpreter for `--cross-engine-check`; `--nautilus-python` wins. See [External engine interop](../integrations/external-engine-interop.md). | `python3` |

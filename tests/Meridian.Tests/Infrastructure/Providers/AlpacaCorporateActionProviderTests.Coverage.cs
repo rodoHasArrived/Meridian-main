@@ -268,6 +268,29 @@ public sealed partial class AlpacaCorporateActionProviderTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Theory]
+    [InlineData("cash_dividends", "GBP", "GBP")]
+    [InlineData("cash_dividends", "GBp", "GBX")]
+    [InlineData("cash_dividends", "ZAr", null)]
+    [InlineData("capital_gains_distributions", "GBP", "GBP")]
+    [InlineData("capital_gains_distributions", "GBp", "GBX")]
+    [InlineData("capital_gains_distributions", "ZAr", null)]
+    public async Task FetchWithOutcomeAsync_MinorUnitCurrency_IsKeptOrWithheld(string family, string stated, string? expected)
+    {
+        var raw = family == "cash_dividends"
+            ? """{"id":"cash-1","process_date":"2024-06-03","symbol":"SYNTH","ex_date":"2024-06-03","rate":12.5,"currency":"USD"}"""
+            : AdditionalFamilyPayload("capital_gains_distribution");
+        var result = await CreateSut(new RecordingHandler(_ => Json(Envelope(family,
+                raw.Replace("\"USD\"", $"\"{stated}\"", StringComparison.Ordinal)))))
+            .FetchWithOutcomeAsync("SYNTH", Guid.NewGuid());
+
+        result.IsComplete.Should().Be(expected is not null);
+        if (expected is null)
+            result.Observations.Should().BeEmpty();
+        else
+            result.Actions.Should().ContainSingle().Which.Currency.Should().Be(expected);
+    }
+
     [Fact]
     public async Task FetchAsync_CashSubtypeAndKnownCurrency_ArePreserved()
     {

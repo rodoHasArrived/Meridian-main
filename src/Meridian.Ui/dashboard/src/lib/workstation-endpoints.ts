@@ -204,7 +204,8 @@ export const FUND_STRUCTURE_API_ENDPOINTS = {
 } as const;
 
 export const FAMILY_OFFICE_API_ENDPOINTS = {
-  overview: UI_API_ROUTES.WorkstationFamilyOfficeOverview
+  overview: UI_API_ROUTES.WorkstationFamilyOfficeOverview,
+  returns: UI_API_ROUTES.WorkstationFamilyOfficeReturns
 } as const;
 
 export const WORKSTATION_API_ENDPOINT_TEMPLATES = {
@@ -308,6 +309,7 @@ export const STRATEGY_DESIGNER_API_ENDPOINTS = {
   drafts: UI_API_ROUTES.WorkstationStrategyDesignerDrafts,
   validate: UI_API_ROUTES.WorkstationStrategyDesignerValidate,
   preview: UI_API_ROUTES.WorkstationStrategyDesignerPreview,
+  replay: UI_API_ROUTES.WorkstationStrategyDesignerReplay,
   runBacktest: UI_API_ROUTES.WorkstationStrategyDesignerRunBacktest
 } as const;
 
@@ -362,11 +364,22 @@ export function securityMasterCorporateActionCaseConflictEndpoint(
     .replace("{conflictId:guid}", encodeURIComponent(conflictId));
 }
 
+export function securityMasterCorporateActionSourceProposalRejectEndpoint(proposalId: string): string {
+  return UI_API_ROUTES.SecurityMasterCorporateActionSourceProposalReject.replace(
+    "{proposalId:guid}",
+    encodeURIComponent(proposalId)
+  );
+}
+
 export function securityMasterCorporateActionSourceProposalAcceptEndpoint(proposalId: string): string {
   return UI_API_ROUTES.SecurityMasterCorporateActionSourceProposalAccept.replace(
     "{proposalId:guid}",
     encodeURIComponent(proposalId)
   );
+}
+
+export function securityMasterCorporateActionSourceProposalImpactEndpoint(proposalId: string): string {
+  return UI_API_ROUTES.SecurityMasterCorporateActionSourceProposalImpact.replace("{proposalId:guid}", encodeURIComponent(proposalId));
 }
 
 export * from "./workstation-endpoints.security-master-review";
@@ -1481,6 +1494,8 @@ export function workstationSecurityMasterSearchEndpoint(options: {
   query?: string;
   take?: number;
   activeOnly?: boolean;
+  assetClass?: string;
+  skip?: number;
 } = {}): string {
   return `${SECURITY_MASTER_API_ENDPOINTS.workstationSecurities}${queryString(options)}`;
 }
@@ -2057,4 +2072,12 @@ export function portfolioImportRunEndpoint(runId: string): string {
 
 export function workstationRunPortfolioDrillInEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.RunsPortfolioDrillIn, "runId", runId);
+}
+
+export function securityLifecycleEndpoint(securityId: string): string {
+  return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchLifecycle, "securityId", securityId);
+}
+
+export function securityIdentifierChangeEndpoint(securityId: string): string {
+  return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchIdentifierChange, "securityId", securityId);
 }

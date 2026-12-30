@@ -156,6 +156,18 @@ describe("StatementRunDetailTabs", () => {
     expect(screen.queryByText(/Breaks:/)).not.toBeInTheDocument();
   });
 
+  it("says that matching did not finish when the run stopped", async () => {
+    primeReads();
+    api.reconcileStatementRun.mockResolvedValue({ runId: "run-1", status: "Failed" });
+    render(<StatementRunDetailTabs panelId="panel" runId="run-1" tabs={tabs} />);
+
+    await screen.findByText("CASH_MISSING");
+    await userEvent.click(screen.getByRole("button", { name: /Re-run reconciliation matching/ }));
+
+    expect(await screen.findByText("Matching did not finish")).toBeInTheDocument();
+    expect(screen.queryByText("Matching complete")).not.toBeInTheDocument();
+  });
+
   it("re-runs matching, refetches, and reports the returned status", async () => {
     primeReads();
     api.reconcileStatementRun.mockResolvedValue({

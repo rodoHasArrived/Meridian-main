@@ -214,6 +214,9 @@ public sealed record StatementImportAccountDto(Guid AccountId, string AccountCod
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool SupportsBankPublication { get; init; }
+
+    /// <summary>Whether retained pickup and REST deliveries can be reviewed for this account.</summary>
+    public bool SupportsInbox { get; init; }
 }
 
 /// <summary>Additional verified dimensions for navigating an intake receipt. Commands revalidate live authority.</summary>

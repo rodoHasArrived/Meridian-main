@@ -44,7 +44,7 @@ export interface MarketExchangeReference {
 
 export interface MarketQuoteOrigin {
   feed: string;
-  sizeUnit: "Unknown" | "RoundLots" | "Shares" | 0 | 1 | 2;
+  sizeUnit: "Unknown" | "RoundLots" | "Shares" | "BaseAsset" | "Contracts" | 0 | 1 | 2 | 3 | 4;
   bidExchange: MarketExchangeReference | null;
   askExchange: MarketExchangeReference | null;
   participantTime: string | null;
@@ -53,6 +53,14 @@ export interface MarketQuoteOrigin {
   tape: number | null;
   bidExchangeCode?: string | null;
   askExchangeCode?: string | null;
+  conditionCode?: string | null;
+  rawConditions?: string[] | null;
+  tapeCode?: string | null;
+  nanosecondRemainder?: number;
+  exactBidSize?: number | null;
+  exactAskSize?: number | null;
+  sizesUnavailable?: boolean;
+  providerReceivedTime?: string | null;
 }
 
 export interface MarketTradeOrigin {
@@ -67,6 +75,7 @@ export interface MarketTradeOrigin {
   isOffExchange: boolean | null;
   amendmentId?: string | null;
   amendmentKnownAt?: string | null;
+  providerReceivedTime?: string | null;
 }
 
 export interface QuoteDataResponse {
@@ -79,6 +88,7 @@ export interface QuoteDataResponse {
   midPrice: number | null;
   spread: number | null;
   sequenceNumber: number;
+  isProviderSequence?: boolean | null;
   streamId: string | null;
   venue: string | null;
   session: SessionStatsDto | null;
@@ -104,6 +114,7 @@ export interface QuotesSnapshotItem {
   lastSize: number | null;
   lastTradeTimestamp: string | null;
   sequenceNumber: number;
+  isProviderSequence?: boolean | null;
   streamId: string | null;
   venue: string | null;
   session: SessionStatsDto | null;
@@ -136,6 +147,7 @@ export interface TradeDataResponse {
   venue: string | null;
   origin?: MarketTradeOrigin | null;
   exactSize?: number | null;
+  arrivalId?: string | null;
 }
 
 export interface TradesResponse {
@@ -185,6 +197,7 @@ export interface HistoricalBarPoint {
   volume: number;
   vwap: number;
   tradeCount: number;
+  exactSizeTradeCount: number;
   source?: string | null;
   isAdjusted?: boolean | null;
 }

@@ -247,6 +247,31 @@ public sealed class AlertRunbookRegistry
         // Provider alerts
         Register(new AlertRunbookEntry
         {
+            AlertName = "MeridianFeedDown",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Streaming feed down",
+            RunbookUrl = "docs/operators/operator-runbook.md#feed-down",
+            SloId = "SLO-PC-001",
+            ProbableCauses = new[]
+            {
+                "Provider outage",
+                "Network or proxy failure",
+                "TWS or Gateway not running",
+                "Credentials rejected",
+                "Connection limit reached"
+            },
+            ImmediateActions = new[]
+            {
+                "Read lastFailureKind and isReconnecting on /api/providers/status",
+                "If isReconnecting is false, fix the credentials or configuration and restart",
+                "Otherwise check the provider status page and network path",
+                "Fail over if a backup is configured and has not taken over"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
             AlertName = "MeridianProviderDisconnected",
             Severity = "warning",
             IncidentPriority = "P2",
@@ -389,6 +414,32 @@ public sealed class AlertRunbookRegistry
                 "Tighten retention once stable"
             },
             RollbackCriteria = "mdc_disk_free_bytes is above 10 GiB and mdc_sink_write_failures_total is not increasing"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianCheckpointOverdue",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Pipeline checkpoint overdue",
+            RunbookUrl = "docs/operators/operator-runbook.md#pipeline-consumer-failing",
+            SloId = "SLO-ST-001",
+            ProbableCauses = ["Slow disk", "Blocked flush", "Unavailable dedup ledger"],
+            ImmediateActions = ["Check disk space and checkpoint logs", "Preserve the WAL"],
+            RollbackCriteria = "Oldest pending age falls below 30 seconds and pending events drain"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianSinkUndelivered",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Storage sink has undelivered events",
+            RunbookUrl = "docs/operators/operator-runbook.md#sink-write-failures",
+            SloId = "SLO-ST-001",
+            ProbableCauses = ["Open sink circuit", "Unavailable disk"],
+            ImmediateActions = ["Restore sink access", "Monitor redelivery and preserve backlog files"],
+            RollbackCriteria = "Undelivered events return to zero"
         });
 
         Register(new AlertRunbookEntry

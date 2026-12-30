@@ -65,8 +65,8 @@ public sealed partial class AlpacaBrokerageGateway
             if (accountNumber is not null && providerAccountId is not null
                 && !accountNumber.Contains(',') && !providerAccountId.Contains(','))
                 evidence[BrokerageExternalAccountMetadata.AccountIdAliases] = string.Join(",", accountNumber, providerAccountId);
-            if (account?.AccountBlocked is null)
-                evidence["accountBlockReported"] = "false";
+            evidence[BrokerageReadinessContract.AccountBlockReportedAttribute] =
+                account?.AccountBlocked is null ? "false" : "true";
             if (account?.TransfersBlocked is null)
                 evidence["transferBlockReported"] = "false";
         }
