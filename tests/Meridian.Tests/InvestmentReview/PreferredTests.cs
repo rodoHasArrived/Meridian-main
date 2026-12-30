@@ -34,6 +34,12 @@ public partial class ProjectionTests
         ("Holder unpaid", "2500"), ("Issuer outstanding at current size", "10000"));
 
     [Fact]
+    public void MissingAccumulationPreservesHolderCashButCannotEstablishIssuerArrears() =>
+        Check(Run(Omissions(true) with { Cumulative = null }, "E"),
+            ("Undeclared", "Missing evidence"), ("Issuer outstanding at current size", "Missing evidence"),
+            ("Holder unpaid", "2500"), ("Gross", "5000"));
+
+    [Fact]
     public void E5() => Check(Run(Series with { Units = 400, UnitsPerShare = 40, Preference = 1000 }, "E"),
         ("Underlying", "10"), ("Annualized", "600"));
 

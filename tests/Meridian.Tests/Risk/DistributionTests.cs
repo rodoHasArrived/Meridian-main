@@ -6,6 +6,21 @@ namespace Meridian.Tests.Risk;
 
 public sealed class DistributionTests
 {
+    [Fact]
+    public void CenteredFourthOrderSurvivesOverflowOfTheBellCorrection()
+    {
+        // Probability 1/3 at each of zero and ±sqrt(1.5e154).
+        var raw = Distribution.FromRawMoments(4, [0, 1e154, 0, 1.5e308], "USD", "day");
+        var law = Distribution.FromCumulants(4, [0, 1e154, 0, -1.5e308], "USD", "day");
+        foreach (var result in new[] { raw, law })
+        {
+            Near(result.Raw[3], 1.5e308);
+            Near(result.Central[3], 1.5e308);
+            Near(result.Cumulants[3], -1.5e308);
+            Near(result.Kurtosis, 1.5);
+        }
+    }
+
     private static readonly double[] Fixture = [-1, -1, -1, 3];
     private static DistributionSummary Describe(params double[] values) => Distribution.Describe(values, "USD", "day");
 

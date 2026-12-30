@@ -88,12 +88,13 @@ public sealed class SecurityMasterIdentifierRevisionMigrationTests
         await runner.EnsureMigratedAsync();
     }
 
-    [SecurityMasterDatabaseFact]
-    public async Task Upgrade_LargeBaselineRefusesDefaultTimeout_BeforePublishingHistory()
+    [SecurityMasterDatabaseTheory]
+    [InlineData(31)]
+    [InlineData(0)]
+    public async Task Upgrade_LargeBaselineRefusesDefaultTimeout_ThenHonorsConfiguredTimeoutOnRetry(int seconds)
     {
         await using var fixture = await Fixture.CreateAsync();
         await fixture.SeedAsync();
-        await fixture.WriteMigrationAsync(fixture.MigrationSql);
         var keysBeforeSeed = await fixture.IdentifierKeysAndIndexesAsync();
         await fixture.WithIdentifierKeysAndIndexesDeferredAsync($"""
             insert into {fixture.Schema}.security_identifiers (
@@ -101,16 +102,33 @@ public sealed class SecurityMasterIdentifierRevisionMigrationTests
                 is_primary, valid_from, source, manual_override)
             select '11111111-1111-1111-1111-111111111111', 'ProviderSymbol',
                    'TIMEOUT-' || n, 'TIMEOUT-' || n, false, '2026-01-01T00:00:00Z', 'Synthetic', false
-            from generate_series(1, 1000001) n;
+            from generate_series(1, 999995) n;
             """);
         // The migration meets the pre-062 table it would meet in production: same keys,
-        // foreign keys and indexes, all valid, over 1,000,001 + 6 rows.
+        // foreign keys and indexes, all valid, over 1,000,001 rows.
         (await fixture.IdentifierKeysAndIndexesAsync()).Should().Equal(keysBeforeSeed);
-        (await fixture.ScalarAsync($"select count(*) from {fixture.Schema}.security_identifiers")).Should().Be("1000007");
+        (await fixture.ScalarAsync($"select count(*) from {fixture.Schema}.security_identifiers")).Should().Be("1000001");
 
-        var migrate = () => fixture.Runner().EnsureMigratedAsync();
+        SecurityMasterMigrationRunner ProductionRunner(int timeout) => new(new SecurityMasterOptions
+        {
+            Schema = fixture.Schema,
+            ConnectionString = new NpgsqlConnectionStringBuilder(fixture.ConnectionString) { CommandTimeout = timeout }.ConnectionString,
+            IdentifierHistoryMigrationWritersStopped = true,
+            IdentifierHistoryMigrationLegacyWritersRetired = true,
+            TermsFormatBackfillLegacyWritersRetired = true
+        });
+
+        var receipts = await fixture.ReceiptsAsync();
+        var migrate = () => ProductionRunner(30).EnsureMigratedAsync();
         await migrate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Raise Command Timeout above 30 seconds*");
         (await fixture.ScalarAsync($"select to_regclass('{fixture.Schema}.security_identifier_revisions') is null")).Should().Be("True");
+        (await fixture.ReceiptsAsync()).Should().Be(receipts);
+        await ProductionRunner(seconds).EnsureMigratedAsync();
+        var committed = await fixture.ReceiptsAsync();
+        await ProductionRunner(30).EnsureMigratedAsync();
+        (await fixture.ReceiptsAsync()).Should().Be(committed);
+        (await fixture.ScalarAsync($"select count(*) from {fixture.Schema}.security_identifier_revisions where change_kind = 'Baseline'"))
+            .Should().Be("1000001");
     }
 
     [SecurityMasterDatabaseFact]

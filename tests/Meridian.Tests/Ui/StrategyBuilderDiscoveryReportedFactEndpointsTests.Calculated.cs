@@ -333,8 +333,10 @@ public sealed partial class StrategyBuilderDiscoveryReportedFactEndpointsTests
     /// The whole journey: screen on fundamentals, compare the shortlist with a near miss, freeze it,
     /// see a restatement move the saved screen but not the population, then backtest the population.
     /// </summary>
-    [Fact]
-    public async Task Journey_ScreenCompareFreezeRestateAndBacktest_KeepsTheEvidenceThatSelectedEachMember()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Journey_ScreenCompareFreezeRestateAndBacktest_KeepsTheEvidenceThatSelectedEachMember(bool fixedCutoff)
     {
         await WriteFundamentalUniverseAsync();
         var screen = QualityAtAPriceScreen() with { Symbols = ["ALFA", "BETA"] };
@@ -359,7 +361,7 @@ public sealed partial class StrategyBuilderDiscoveryReportedFactEndpointsTests
 
             var save = await client.PostAsJsonAsync($"{Base}/discovery/saved-screens", new StrategyBuilderDiscoverySaveRequest("Quality at a price", screen), Json);
             screenId = (await save.Content.ReadFromJsonAsync<StrategyBuilderDiscoverySavedScreen>(Json))!.ScreenId;
-            (await RunSavedAsync(client, screenId, _sessions[^2])).Entered.Should().ContainSingle().Which.Symbol.Should().Be("ALFA");
+            (await RunSavedAsync(client, screenId, fixedCutoff ? _sessions[^1] : _sessions[^2])).Entered.Should().ContainSingle().Which.Symbol.Should().Be("ALFA");
 
             var create = await client.PostAsJsonAsync($"{Base}/discovery/populations", new StrategyBuilderPopulationCreateRequest("Quality at a price", screen), Json);
             create.StatusCode.Should().Be(HttpStatusCode.OK, await create.Content.ReadAsStringAsync());
@@ -373,6 +375,9 @@ public sealed partial class StrategyBuilderDiscoveryReportedFactEndpointsTests
         await using var restarted = await CreateAppAsync(UserPermission.ManageStrategies);
         var again = restarted.GetTestClient();
         var rerun = await RunSavedAsync(again, screenId, _sessions[^1]);
+        var change = rerun.ChangedInputs.Single(c => c.Symbol == "ALFA");
+        change.Before.Single(m => m.Metric == StrategyBuilderDiscoveryMetric.ReportedGrowth).Inputs!.Select(i => i.Value).Should().Equal(1_000d, 800d);
+        change.After.Single(m => m.Metric == StrategyBuilderDiscoveryMetric.ReportedGrowth).Inputs!.Select(i => i.Value).Should().Equal(1_000d, 900d);
         rerun.Saved.Screen.Criteria.Should().BeEquivalentTo(screen.Criteria, "terms with a denominator survive a restart");
         rerun.Left.Should().ContainSingle().Which.Explanation.Should().ContainSingle().Which.Should()
             .Contain("met at 0.25 → not met at 0.1111")

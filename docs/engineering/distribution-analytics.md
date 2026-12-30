@@ -192,3 +192,11 @@ The timing command without `--json` reports whether the measurements completed.
 
 Agreement is limited to the tested metrics, law, sample size and stream. It does not validate
 tail probabilities, dependence, pricing or solvency.
+
+## Numerical and evidence boundaries
+
+| Batch | Boundary | Regression check |
+|---|---|---|
+| A | With equal masses at zero and ±√(1.5 × 10¹⁵⁴), variance is 10¹⁵⁴ and the fourth central moment is 1.5 × 10³⁰⁸. The correction 3v² overflows by itself. For a centered law the Bell conversion can fuse that product with the signed fourth term in either direction. Unrepresentable results remain unavailable. | `CenteredFourthOrderSurvivesOverflowOfTheBellCorrection` |
+| B | Both clients require a finite value and no unavailability reason on each side before showing a supplied change. A stale skewness change of 42 against a flat proposal displays “Zero variance”. The clients never derive a new change or rewrite the saved study. | `HoldingsLossStudyPresentationTests` and `portfolio-loss-study.test.tsx` |
+| C | For varied draws the streaming comparison rejects a fourth central average that rounds to zero or a subnormal value. Such a stream can yield an impossible excess of −3 or lose precision before standardization. This is a numerical failure, outside the sampling budget. | `LostFourthAverageCannotReportShape` uses one initial outlier and 99,999 zeros at two scales. |
