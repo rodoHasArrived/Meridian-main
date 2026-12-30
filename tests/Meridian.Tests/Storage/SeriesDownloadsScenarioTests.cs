@@ -128,14 +128,16 @@ public sealed class SeriesDownloadsScenarioTests
     }
 
     [Theory]
-    [InlineData(5, true)]
-    [InlineData(6, false)]
-    public async Task RequestsSplitAcrossAHoliday_CountAsOneDownloadOnlyWithinFiveDays(int daysBetween, bool switches)
+    [InlineData(5, 8, true)]  // Friday through Monday skips only the weekend.
+    [InlineData(4, 8, false)] // Friday was never requested.
+    [InlineData(4, 9, false)]
+    [InlineData(4, 10, false)]
+    public async Task SplitRequests_SwitchOnlyWhenNoWeekdayIsMissing(int firstEnd, int nextStart, bool switches)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(RequestsSplitAcrossAHoliday_CountAsOneDownloadOnlyWithinFiveDays));
+        using var artifacts = TestArtifactDirectory.Create(nameof(SplitRequests_SwitchOnlyWhenNoWeekdayIsMissing));
         var restated = Restated(hour: 4);
-        await Record(artifacts.RootPath, "split-requests", Jan2, Jan4, hour: 4, restated);
-        await Record(artifacts.RootPath, "split-requests", Jan4.AddDays(daysBetween), Today, hour: 4, At(new DateOnly(2025, 6, 2), 110m, hour: 4));
+        await Record(artifacts.RootPath, "split-requests", Jan2, new DateOnly(2024, 1, firstEnd), hour: 4, restated);
+        await Record(artifacts.RootPath, "split-requests", new DateOnly(2024, 1, nextStart), Today, hour: 4, At(new DateOnly(2025, 6, 2), 110m, hour: 4));
 
         var used = await HistoricalBarVersions.SelectAsync([.. Originals(), .. restated], new SeriesDownloads(artifacts.RootPath));
 
@@ -143,13 +145,17 @@ public sealed class SeriesDownloadsScenarioTests
     }
 
     [Theory]
-    [InlineData(5, true)]
+    [InlineData(2, true)]  // Friday through a Sunday receipt.
+    [InlineData(3, false)] // Thursday leaves Friday uncovered.
+    [InlineData(5, false)]
     [InlineData(6, false)]
-    public async Task DownloadEndingBeforeTheDayItRan_CountsOnlyWithinFiveDays(int daysBeforeReceipt, bool switches)
+    public async Task DownloadEndingBeforeReceipt_SwitchesOnlyWhenNoWeekdayIsMissing(int daysBeforeReceipt, bool switches)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(DownloadEndingBeforeTheDayItRan_CountsOnlyWithinFiveDays));
-        var restated = Restated(hour: 4);
-        await Record(artifacts.RootPath, "ends-early", Jan2, Today.AddDays(-daysBeforeReceipt), hour: 4, restated);
+        using var artifacts = TestArtifactDirectory.Create(nameof(DownloadEndingBeforeReceipt_SwitchesOnlyWhenNoWeekdayIsMissing));
+        var received = new DateTimeOffset(2026, 7, 12, 4, 0, 0, TimeSpan.Zero);
+        var through = DateOnly.FromDateTime(received.UtcDateTime).AddDays(-daysBeforeReceipt);
+        var restated = Restated(hour: 4).Select(item => item with { ReceivedAtUtc = received }).ToArray();
+        await new SeriesDownloads(artifacts.RootPath).RecordAsync("ends-early", Jan2, through, received, restated);
 
         var used = await HistoricalBarVersions.SelectAsync([.. Originals(), .. restated], new SeriesDownloads(artifacts.RootPath));
 
