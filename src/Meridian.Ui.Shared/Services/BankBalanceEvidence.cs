@@ -1,3 +1,4 @@
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -7,13 +8,26 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>Builds the same account-level balance evidence for both workstations.</summary>
 public static class BankBalanceEvidence
 {
-    internal const string ValidatedPlaidSource = "PlaidCurrentDepositV1";
-    internal const string ValidatedPlaidTestSource = "PlaidTestDepositV1";
+    internal const string ValidatedPlaidSource = PlaidSyncScopeResolver.ValidatedPlaidSource;
+    internal const string ValidatedPlaidTestSource = PlaidSyncScopeResolver.ValidatedPlaidTestSource;
 
     /// <summary>Chooses the latest retained snapshot on or before the review date.</summary>
     public static AccountBalanceSnapshotDto? LatestEligibleSnapshot(IEnumerable<AccountBalanceSnapshotDto> snapshots, DateOnly date)
         => snapshots.Where(snapshot => snapshot.AsOfDate <= date)
             .OrderByDescending(snapshot => snapshot.AsOfDate).ThenByDescending(snapshot => snapshot.RecordedAt).FirstOrDefault();
+
+    internal static string ObservationStatus(AccountBalanceSnapshotDto? snapshot, DateOnly reviewDate) =>
+        snapshot switch
+        {
+            null => "Missing",
+            { Source: "PlaidCachedBalance" } => "Stale",
+            _ when snapshot.AsOfDate < reviewDate || BankDate(snapshot) < reviewDate => "Stale",
+            { Source: ValidatedPlaidSource or ValidatedPlaidTestSource, ProviderBalanceAt: null } => "Age unknown",
+            _ => "Current"
+        };
+
+    private static DateOnly? BankDate(AccountBalanceSnapshotDto? snapshot) =>
+        snapshot?.ProviderBalanceAt is { } time ? DateOnly.FromDateTime(time.UtcDateTime) : null;
 
     /// <summary>Uses an explicit statement header date and complete statement authority for a comparison.</summary>
     public static BankBalanceReviewDto Build(
@@ -29,14 +43,8 @@ public static class BankBalanceEvidence
         // Without the institution's own time, the snapshot date is only the day Meridian read it.
         var ageUnknown = observation is { Source: ValidatedPlaidSource or ValidatedPlaidTestSource, ProviderBalanceAt: null };
         // The bank's own date says how old the balance is. It does not move the balance to another day.
-        var bankDate = observation?.ProviderBalanceAt is { } balanceAt ? DateOnly.FromDateTime(balanceAt.UtcDateTime) : (DateOnly?)null;
-        var observationStatus = observation switch
-        {
-            null => "Missing",
-            { Source: "PlaidCachedBalance" } => "Stale",
-            _ when observation.Date < reviewDate || bankDate < reviewDate => "Stale",
-            _ => ageUnknown ? "Age unknown" : "Current"
-        };
+        var bankDate = BankDate(snapshot);
+        var observationStatus = ObservationStatus(observation is null ? null : snapshot, reviewDate);
 
         var complete = bankLines.Where(line => line.AccountId == account.AccountId
             && line.IsTransactionFeed != true && line.StatementAsOfDate is { } date && date <= reviewDate).ToArray();

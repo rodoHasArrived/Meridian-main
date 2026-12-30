@@ -9,7 +9,7 @@ internal static class AccountReadinessAssembler
     internal static AccountReadinessSnapshotDto BuildReadinessSnapshot(
         AccountSummaryDto account,
         AccountSyncHistoryEntryDto? latestSync,
-        MarginSnapshotDto? latestMargin,
+        IReadOnlyCollection<MarginSnapshotDto> marginSnapshots,
         AccountSyncHistoryEntryDto? lastSuccessfulSync,
         int openBreakCount,
         DateTimeOffset now)
@@ -104,8 +104,8 @@ internal static class AccountReadinessAssembler
             }
         }
 
-        if (RequiresMarginReadiness(account, latestSync, latestMargin))
-            AddMarginReadinessIssues(account, latestSync, latestMargin, now, issues);
+        if (RequiresMarginReadiness(account, latestSync, marginSnapshots.Count > 0))
+            AddMarginReadinessIssues(account, latestSync, MarginSnapshotSelection.LatestEffective(marginSnapshots, now), now, issues);
 
         if (string.IsNullOrWhiteSpace(account.LedgerReference))
         {
@@ -149,9 +149,9 @@ internal static class AccountReadinessAssembler
     private static bool RequiresMarginReadiness(
         AccountSummaryDto account,
         AccountSyncHistoryEntryDto? latestSync,
-        MarginSnapshotDto? latestMargin)
+        bool hasMarginHistory)
         => account.AccountType == AccountTypeDto.Margin
-           || latestMargin is not null
+           || hasMarginHistory
            || string.Equals(latestSync?.Capability, "margin-sync", StringComparison.OrdinalIgnoreCase)
            || string.Equals(latestSync?.Capability, "brokerage-margin", StringComparison.OrdinalIgnoreCase);
 
@@ -168,7 +168,7 @@ internal static class AccountReadinessAssembler
                 "account.margin.snapshot.missing",
                 AccountReadinessSeverityDto.Critical,
                 "Margin snapshot missing",
-                "Margin account does not have an effective-dated margin snapshot.",
+                "No recorded margin snapshot is in effect yet.",
                 account.AccountId,
                 latestSync?.ProviderId,
                 latestSync?.ExternalAccountId,
