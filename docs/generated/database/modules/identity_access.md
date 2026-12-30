@@ -2,8 +2,8 @@
 
 # `identity_access` schema
 
-- Relations: 2
-- Functions/procedures: 0
+- Relations: 3
+- Functions/procedures: 2
 - Triggers: 0
 - Row-level security policies: 0
 
@@ -11,6 +11,10 @@ The SQL migrations and the PostgreSQL catalog are authoritative. Object identifi
 
 ```mermaid
 erDiagram
+    identity_access_assignment_service_logins {
+        oid login_oid PK
+        name login_name
+    }
     identity_access_identity_access_schema_migrations {
         text filename PK
         text checksum
@@ -46,5 +50,6 @@ erDiagram
 
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
+| `assignment_service_logins` | table | 2 | `login_oid` | 0 | 2 | Owner-managed authenticated PostgreSQL service logins allowed to use the cross-scope identity directory after cutover. |
 | `identity_access_schema_migrations` | table | 3 | `filename` | 0 | 1 | - |
 | `user_access_assignment` | table | 24 | `assignment_id` | 0 | 2 | - |

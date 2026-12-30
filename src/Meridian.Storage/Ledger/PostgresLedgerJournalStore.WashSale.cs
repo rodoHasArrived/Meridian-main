@@ -288,7 +288,7 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
         command.Parameters.AddWithValue("disallowed_amount", deferral.DisallowedAmount);
         command.Parameters.AddWithValue("matched_quantity", deferral.MatchedReplacementQuantity);
         command.Parameters.AddWithValue("holding_period_carry_date", deferral.HoldingPeriodCarryDate);
-        command.Parameters.AddWithValue("policy_id", RequireLineageText(deferral.PolicyId, nameof(deferral.PolicyId)));
+        command.Parameters.AddWithValue("policy_id", LedgerPersistenceValues.RequireLineageText(deferral.PolicyId, nameof(deferral.PolicyId)));
         command.Parameters.AddWithValue("window_days", deferral.WindowDays);
         command.Parameters.AddWithValue("scope", deferral.Scope.ToString());
         command.Parameters.AddWithValue("recorded_at", deferral.RecordedAt.UtcDateTime);
