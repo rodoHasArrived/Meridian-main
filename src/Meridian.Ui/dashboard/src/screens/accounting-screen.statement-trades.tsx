@@ -7,6 +7,7 @@ import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { getLedgerStatementTrades, postLedgerStatementTrades, type LedgerStatementTradesChoice } from "@/lib/api/ledger-statement-trades.api";
 import { isApiError } from "@/lib/api-errors";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { formatTaxAmount, formatTaxDecimal } from "@/lib/ledger-tax-results-format";
 import { LedgerBookSelection } from "@/screens/accounting-screen.fiscal-year-close";
 import type { LedgerSaleMethod, LedgerStatementTrade, LedgerStatementTrades, LedgerStatementTradesReview } from "@/types/ledger-statement-trades";
@@ -138,6 +139,8 @@ const STATUS: Record<LedgerStatementTrade["status"], string> = {
   Ready: "Ready to post", Blocked: "Needs attention", Posted: "Posted", MatchedToOrder: "Posted from an order", Excluded: "Excluded"
 };
 const amount = (value: string | null) => value === null ? "Not known" : formatTaxAmount(value, "");
+/** A blocked trade could still get a figure. One booked elsewhere has none here. */
+const pending = (row: LedgerStatementTrade) => row.status === "Blocked" ? "Not known" : VALUE_STATE_LABELS.notApplicable;
 const lotsSold = (trade: LedgerStatementTrade) => trade.lots.map(lot => `${formatTaxDecimal(lot.quantity)} bought ${lot.acquiredDate}`).join(", ");
 const TRADE_COLUMNS: DenseDataTableColumn<LedgerStatementTrade>[] = [
   { id: "date", label: "Date", render: row => <LocalDateText value={row.tradeDate} /> },
@@ -145,8 +148,8 @@ const TRADE_COLUMNS: DenseDataTableColumn<LedgerStatementTrade>[] = [
   { id: "price", label: "Price", numeric: true, render: row => amount(row.price) },
   { id: "fees", label: "Fees", numeric: true, render: row => row.fees === null ? "None stated" : amount(row.fees) },
   { id: "cash", label: "Cash after fees", numeric: true, render: row => amount(row.netCash) },
-  { id: "cost", label: "Cost", numeric: true, render: row => row.cost === null ? "—" : amount(row.cost) },
-  { id: "gain", label: "Gain or loss", numeric: true, render: row => row.gain === null ? "—" : amount(row.gain) },
+  { id: "cost", label: "Cost", numeric: true, render: row => row.cost === null ? pending(row) : amount(row.cost) },
+  { id: "gain", label: "Gain or loss", numeric: true, render: row => row.gain === null ? (row.side === "Buy" ? VALUE_STATE_LABELS.notApplicable : pending(row)) : amount(row.gain) },
   { id: "status", label: "Status", render: row => <div className="max-w-md whitespace-normal">
     <span className="font-medium">{STATUS[row.status]}</span>
     {row.reason ? <p className="text-xs text-muted-foreground">{row.reason}</p> : null}
