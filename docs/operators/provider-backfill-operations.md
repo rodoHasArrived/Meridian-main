@@ -301,6 +301,23 @@ with **Reset to deployment default**. A relaxation requires a reason and confirm
 affected future jobs. The panel shows saved streaming values alongside effective ones while a
 host restart is pending. Saving and auditing a change use the same configuration write.
 
+### Yahoo Finance four-hour bars
+
+Yahoo supplies hourly observations. Meridian groups them from each reported
+regular session opening, including separate periods on split-session days.
+Hourly requests reserve two days of the 730-day limit for UTC boundary
+coverage and filter by exchange date. A missing expected hour, invalid OHLC
+or conflicting duplicate rejects the read. Inspect the timestamp in the error
+and retry the affected session.
+
+Check `IsPartial` before using a bar as a full four-hour observation. A
+shortened closing bucket can have a known quantity for the shorter interval.
+A still-open bucket or one without a verified session anchor has no certified
+total. Use `TradedQuantity` for decimal volume. A null result means the
+quantity is unknown, even when the legacy volume field contains zero. Yahoo
+chart quotes supply neither VWAP nor trade count. Respect `VwapUnavailable`
+and `TradeCountUnavailable` when reading the stored payload.
+
 ## Multi-symbol ordering and resume semantics
 
 Current `HistoricalBackfillService` behavior is deterministic only within the configured execution
