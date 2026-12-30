@@ -66,10 +66,41 @@ public sealed class ProviderFeedMetricsTests
 
         Update(Feed(provider, ProviderConnectionLifecycleState.Connected, parseFailures: 3, oversized: 1));
         Update(Feed(provider, ProviderConnectionLifecycleState.Connected, parseFailures: 5, oversized: 1));
-        Update(Feed(provider, ProviderConnectionLifecycleState.Connected, parseFailures: 2, oversized: 0));
+        Update(Feed(provider, ProviderConnectionLifecycleState.Connected, parseFailures: 2, oversized: 0, lifetime: new object()));
 
         (await ReadAsync("mdc_provider_parse_failures_total", provider)).Should().Be(7);
         (await ReadAsync("mdc_provider_oversized_messages_total", provider)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task DataQualityRejections_AreSeparateFromParseFailuresAndSurviveClientReplacement(int newTotal)
+    {
+        const string provider = "feedtest-validation";
+        Update(Feed(provider, ProviderConnectionLifecycleState.Connected, rejected: 3));
+        Update(Feed(provider, ProviderConnectionLifecycleState.Connected, rejected: 3));
+        Update(Feed(provider, ProviderConnectionLifecycleState.Connected, rejected: newTotal, lifetime: new object()));
+
+        (await ReadAsync("mdc_provider_data_quality_rejections_total", provider)).Should().Be(3 + newTotal);
+        (await ReadAsync("mdc_provider_parse_failures_total", provider)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task MultipleCollectors_ExportOnlyNewFailuresEvenAfterMissedOrReorderedScrapes()
+    {
+        const string provider = "feedtest-shared";
+        var second = new object();
+        var firstReading = Feed(provider, ProviderConnectionLifecycleState.Connected, rejected: 10);
+        var secondReading = Feed(provider, ProviderConnectionLifecycleState.Connected, rejected: 2, lifetime: second);
+        _sut.Update([firstReading, secondReading], Now);
+        Update(Feed(provider, ProviderConnectionLifecycleState.Connected, rejected: 5, lifetime: second));
+        _sut.Update([], Now);
+        _sut.Update([firstReading, secondReading], Now);
+        Update(Feed(provider, ProviderConnectionLifecycleState.Reconnecting, rejected: 5, lifetime: second));
+
+        (await ReadAsync("mdc_provider_data_quality_rejections_total", provider)).Should().Be(15);
     }
 
     [Fact]
@@ -91,14 +122,17 @@ public sealed class ProviderFeedMetricsTests
         DateTimeOffset? lastMessage = null,
         DateTimeOffset? lost = null,
         long parseFailures = 0,
-        long oversized = 0)
+        long oversized = 0,
+        long rejected = 0,
+        object? lifetime = null)
         => new(provider, new WebSocketConnectionDiagnostics(
             provider, state, WebSocketState.None,
             IsConnected: state == ProviderConnectionLifecycleState.Connected,
             IsReconnecting: state is ProviderConnectionLifecycleState.Reconnecting or ProviderConnectionLifecycleState.Failed,
             ReconnectAttempts: 0, LastConnectedAt: null, LastDisconnectedAt: lost, LastHeartbeatReceivedAt: null,
             LastMessageReceivedAt: lastMessage, LastReconnectAttemptAt: null, LastError: null, LastFailureKind: null,
-            ConnectionAge: null, IdleDuration: null, ParseFailures: parseFailures, OversizedMessages: oversized));
+            ConnectionAge: null, IdleDuration: null, ParseFailures: parseFailures, OversizedMessages: oversized)
+        { DataQualityRejections = rejected }, lifetime ?? provider);
 
     private Task<double?> ReadAsync(string series, string provider) => ReadAsync(_registry, series, provider);
 

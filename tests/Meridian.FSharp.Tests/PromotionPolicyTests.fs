@@ -129,3 +129,75 @@ let ``Paper promotion does not require live provider trust evidence`` () =
 
     decision.Eligible |> should equal true
     decision.Reasons.Length |> should equal 0
+
+open System
+open Meridian.Execution.Sdk
+open Meridian.FSharp.Promotion.PromotionEligibility
+
+let private brokerage state findings =
+    BrokerageValidationReport(state, "test", "Test", "Brokerage gap.", findings)
+
+[<Fact>]
+let ``A brokerage gap adds manual approval without overriding a higher priority policy summary`` () =
+    let report = brokerage BrokerageValidationState.Gap [| "Broker unavailable." |]
+    let input = { livePolicyInput false with SharpeRatio = 0.1 }
+    let blocked = evaluate { input with HasFreshTrustEvidence = false } report null "Review" "Selection"
+    let review = evaluate input report null "Review" "Selection"
+    let approvedPolicy = evaluate (livePolicyInput true) report null "Review" "Selection"
+    blocked.Reason |> should equal "Promotion is blocked by policy."
+    review.Reason |> should equal "Promotion requires operator promotion review."
+    approvedPolicy.Reason |> should equal "Brokerage gap."
+    for decision in [ blocked; review; approvedPolicy ] do
+        decision.IsEligible |> should equal false
+        decision.RequiresHumanApproval |> should equal true
+        decision.RequiresManualOverride |> should equal true
+        decision.RequiredManualOverrideKind |> should equal "AllowLivePromotion"
+
+[<Fact>]
+let ``Report diagnostics and nonblocking brokerage findings preserve eligibility and first spelling`` () =
+    let report = brokerage BrokerageValidationState.Required [| "REPORT"; "Warning" |]
+    let decision = evaluate (livePolicyInput true) report "Report" null null
+    decision.IsEligible |> should equal true
+    decision.RequiresHumanApproval |> should equal false
+    decision.BlockingReasons |> should equal [| "Report"; "Warning" |]
+    let held = evaluate (livePolicyInput true) report "Report" "Review" "Selection"
+    held.IsEligible |> should equal false
+    held.Reason |> should equal "Promotion is held by the latest retained review of the paper run."
+    held.BlockingReasons |> should equal [| "Report"; "Warning"; "Review"; "Selection" |]
+
+[<Fact>]
+let ``Paper promotion can be held by selection alone and has null reasons when clear`` () =
+    let input = { livePolicyInput false with IsLiveTarget = false }
+    let clear = evaluate input null null null null
+    clear.IsEligible |> should equal true
+    Assert.Null(clear.BlockingReasons)
+    Assert.Null(clear.RequiredManualOverrideKind)
+    let held = evaluate input null null null "Selection"
+    held.IsEligible |> should equal false
+    held.RequiresHumanApproval |> should equal false
+    held.Reason |> should equal "Promotion is held because the run was selected from variants and may be luck."
+
+[<Fact>]
+let ``Override scope requires both identifiers and retains simultaneous allow and block`` () =
+    let assess = assessOverrides "Strategy" "Run" "Block" "Allow"
+    let unrelated =
+        [ { Kind = "Allow"; StrategyId = "other"; RunId = "Run" }
+          { Kind = "Block"; StrategyId = "Strategy"; RunId = "other" } ]
+    assess unrelated |> should equal { Conflicting = false; Allowed = false }
+    let matching =
+        [ { Kind = "ALLOW"; StrategyId = "strategy"; RunId = "RUN" }
+          { Kind = "block"; StrategyId = null; RunId = " " } ]
+    assess matching |> should equal { Conflicting = true; Allowed = true }
+
+[<Fact>]
+let ``Trust is bound ordinally and expires exactly at the validity boundary`` () =
+    let now = DateTimeOffset.UnixEpoch
+    let assess = assessTrust "Run" "Hash" now
+    let later = now.AddSeconds 1.0
+    let earlier = now.AddSeconds -1.0
+    let unbound = { Complete = false; Fresh = false }
+    assess "run" "Hash" "source" now later true |> should equal unbound
+    assess "Run" "hash" "source" now later true |> should equal unbound
+    assess "Run" "Hash" " " now later true |> should equal unbound
+    assess "Run" "Hash" "source" earlier now true |> should equal { Complete = true; Fresh = false }
+    assess "Run" "Hash" "source" now later false |> should equal { Complete = false; Fresh = true }

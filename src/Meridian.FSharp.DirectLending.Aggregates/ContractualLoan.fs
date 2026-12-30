@@ -139,17 +139,38 @@ module ContractualLoan =
             let mutable outstanding = initial
             let mutable anchor = step.Advance(issue, first)
             let rows = Array.zeroCreate<LoanPayment> (last - first + 1)
+            // Adjacent coupons often have equal or alternating lengths. The divisor and
+            // rate are fixed for this projection. Compare exact day-count units (including
+            // leap-year weights), not calendar lengths or rounded year fractions.
+            let mutable previousUnits = 0m
+            let mutable penultimateUnits = 0m
             for index = first to last do
-                let start = max asOf anchor
+                let offset = index - first
+                let partial = index = first && asOf.DayNumber > anchor.DayNumber
+                let start = if partial then asOf else anchor
                 let due = if index = last then maturity else step.Advance(issue, index + 1)
-                let struct (units, divisor) = interval terms.DayCountBasis anchor start due
+                let struct (units, divisor) =
+                    if partial then interval terms.DayCountBasis anchor start due
+                    else dayUnits terms.DayCountBasis start due
+                let matchingRow =
+                    if offset >= 1 && units = previousUnits then offset - 1
+                    elif offset >= 2 && units = penultimateUnits then offset - 2
+                    else -1
                 let basis = outstanding
+                // The first principal payment still earns interest on the opening balance.
+                // After that payment only the year fraction can be reused.
+                let interest =
+                    if matchingRow >= 0 && index <= firstPrincipal then rows[matchingRow].Interest
+                    else round (basis * annual * units / divisor)
+                let fraction = if matchingRow >= 0 then rows[matchingRow].YearFraction else units / divisor
                 if index = last then outstanding <- 0m
                 elif index >= firstPrincipal then
                     outstanding <- initial - round (initial * decimal (index - firstPrincipal + 1) / payments)
-                rows[index - first] <-
+                rows[offset] <-
                     { Start = start; Due = due; Basis = basis; Rate = annual
-                      Interest = round (basis * annual * units / divisor); Principal = basis - outstanding; YearFraction = units / divisor }
+                      Interest = interest; Principal = basis - outstanding; YearFraction = fraction }
+                penultimateUnits <- previousUnits
+                previousUnits <- units
                 anchor <- due
             rows
 

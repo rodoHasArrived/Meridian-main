@@ -130,7 +130,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookEventRecogni
             """;
         command.Parameters.AddWithValue("ledger_book_id", ledgerBookId);
         if (applyTenantFilter)
-            ApplyTenantReadFilter(command, "tenant_id", ResolveCallerTenant());
+            ApplyBookScopedReadFilter(command, null, ResolveCallerTenant());
         command.CommandText += " order by accounting_policy_id, accounting_policy_version";
 
         var declarations = new List<LedgerBookEventRecognitionDeclarationRecord>();

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Core.Config;
 using Meridian.Core.Logging;
 using Meridian.Application.Config;
+using Meridian.Application.Subscriptions;
 using Meridian.Application.Wizard.Metadata;
 using Meridian.Storage;
 using Serilog;
@@ -676,12 +677,7 @@ public sealed class AutoConfigurationService
                 new SymbolConfig("LLY", SubscribeTrades: true, SubscribeDepth: false),
                 new SymbolConfig("PEP", SubscribeTrades: true, SubscribeDepth: false)
             },
-            SymbolPreset.Crypto => new[]
-            {
-                new SymbolConfig("BTC/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("ETH/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("SOL/USD", SubscribeTrades: true, SubscribeDepth: false)
-            },
+            SymbolPreset.Crypto => StreamingSymbolDefaults.Crypto("BTC/USD", "ETH/USD", "SOL/USD"),
             SymbolPreset.Custom or _ => new[]
             {
                 new SymbolConfig("SPY", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10)
@@ -906,17 +902,8 @@ public sealed class AutoConfigurationService
         return config with
         {
             DataSource = DataSourceKind.Alpaca,
-            Alpaca = config.Alpaca != null
-                ? config.Alpaca with { Feed = "crypto" }
-                : null,
-            Symbols = new[]
-            {
-                new SymbolConfig("BTC/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("ETH/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("SOL/USD", SubscribeTrades: true, SubscribeDepth: false),
-                new SymbolConfig("AVAX/USD", SubscribeTrades: true, SubscribeDepth: false),
-                new SymbolConfig("LINK/USD", SubscribeTrades: true, SubscribeDepth: false)
-            },
+            Alpaca = (config.Alpaca ?? new AlpacaOptions()) with { SubscribeQuotes = true },
+            Symbols = StreamingSymbolDefaults.Crypto("BTC/USD", "ETH/USD", "SOL/USD", "AVAX/USD", "LINK/USD"),
             Storage = new StorageConfig(
                 NamingConvention: "BySymbol",
                 DatePartition: "Daily",
@@ -1121,14 +1108,7 @@ public static class ConfigurationPresets
         return config with
         {
             DataSource = DataSourceKind.Alpaca,
-            Symbols = new[]
-            {
-                new SymbolConfig("BTC/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("ETH/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("SOL/USD", SubscribeTrades: true, SubscribeDepth: false),
-                new SymbolConfig("AVAX/USD", SubscribeTrades: true, SubscribeDepth: false),
-                new SymbolConfig("DOGE/USD", SubscribeTrades: true, SubscribeDepth: false)
-            },
+            Symbols = StreamingSymbolDefaults.Crypto("BTC/USD", "ETH/USD", "SOL/USD", "AVAX/USD", "DOGE/USD"),
             Storage = new StorageConfig(
                 Profile: StorageProfilePresets.DefaultProfile,
                 NamingConvention: "BySymbol",
@@ -1136,10 +1116,7 @@ public static class ConfigurationPresets
                 RetentionDays: 90
             ),
             Compress = true,
-            Alpaca = (config.Alpaca ?? new AlpacaOptions()) with
-            {
-                Feed = "crypto"
-            }
+            Alpaca = (config.Alpaca ?? new AlpacaOptions()) with { SubscribeQuotes = true }
         };
     }
 }
