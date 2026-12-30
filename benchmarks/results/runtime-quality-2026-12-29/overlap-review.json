@@ -1,0 +1,108 @@
+{
+  "reviewedBaseline": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+  "checkedAtUtc": "2026-12-30T01:00:51.371Z",
+  "openPrCount": 31,
+  "selectedSourceOverlap": [],
+  "sameStorageProject": [
+    {
+      "number": 5047,
+      "title": "[Level 3] Keep WAL recovery available after an uncertain JSONL sync",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5047",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5070,
+      "title": "[Level 3] Check Fund Structure migration receipts against reviewed replacements",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5070",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5069,
+      "title": "[Level 2] Validate the seven persisted fund account state codes",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5069",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5068,
+      "title": "[Level 3] Check Fund Accounts migration receipts against reviewed replacements",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5068",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5067,
+      "title": "[Level 2] Refuse migration drift before the Entity Master store opens",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5067",
+      "exactSelectedFileOverlap": [
+        "src/Meridian.Storage/README.md"
+      ]
+    },
+    {
+      "number": 5066,
+      "title": "[Level 3] Reject unrecognized Direct Lending migration drift and unsafe 005 replay",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5066",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5063,
+      "title": "[Level 2] Keep WAL membership with historical Parquet day files",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5063",
+      "exactSelectedFileOverlap": [
+        "src/Meridian.Storage/README.md"
+      ]
+    },
+    {
+      "number": 5062,
+      "title": "[Level 3] Verify the replacement as well as the historical ledger migration receipt",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5062",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5046,
+      "title": "[Level 2] Batch open reconciliation breaks with account ownership",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5046",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5050,
+      "title": "[Level 2] XA-03 P0 slice: guard scoped fill receipts and statement evidence across changes",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5050",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5040,
+      "title": "[Level 2] Fixed offered-arrival benchmarks and scoped financial read performance",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5040",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5017,
+      "title": "[Level 2] Preserve approval, cash-flow and historical input evidence across recovery",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5017",
+      "exactSelectedFileOverlap": []
+    },
+    {
+      "number": 5013,
+      "title": "[Level 2] Recover Parquet schema conflicts without losing checkpoint evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/5013",
+      "exactSelectedFileOverlap": [
+        "src/Meridian.Storage/README.md"
+      ]
+    },
+    {
+      "number": 4800,
+      "title": "[Level 3] Strategy, OMS and governance review follow-up: research parity, loss limits, netting, parity attribution, promotion evidence, decision traces",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4800",
+      "exactSelectedFileOverlap": []
+    }
+  ],
+  "existingWorkExcluded": [
+    5040,
+    5051,
+    5046,
+    5013,
+    5047,
+    5063,
+    5050,
+    4800
+  ]
+}

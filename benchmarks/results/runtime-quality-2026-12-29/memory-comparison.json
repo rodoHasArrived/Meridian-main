@@ -1,0 +1,113 @@
+{
+  "scope": "Separate matched memory diagnostic; original performance observations remain unchanged. Two processes per variant, each two warmups and four measurements, baseline/candidate/candidate/baseline order. Final forced collection occurs only after all operations and cleanup. No population-sized retention observed; transient managed/RSS neutrality is not established.",
+  "variants": {
+    "baseline": {
+      "stageMedians": {
+        "beforeScore": {
+          "workingSetBytes": 205178880.0,
+          "managedBytes": 61003700.0,
+          "heapSizeBytes": 64812732.0,
+          "totalCommittedBytes": 110014464.0,
+          "fragmentedBytes": 5990988.0
+        },
+        "afterScore": {
+          "workingSetBytes": 214630400.0,
+          "managedBytes": 60839124.0,
+          "heapSizeBytes": 59325816.0,
+          "totalCommittedBytes": 110104576.0,
+          "fragmentedBytes": 548480.0
+        },
+        "afterVerificationAndCleanup": {
+          "workingSetBytes": 214638592.0,
+          "managedBytes": 60987252.0,
+          "heapSizeBytes": 59325816.0,
+          "totalCommittedBytes": 110104576.0,
+          "fragmentedBytes": 548480.0
+        }
+      },
+      "sampledPeakRssMedian": 244410368.0,
+      "sampledPeakRssMaximum": 284975104,
+      "sampledPeakManagedMaximum": 175976320,
+      "afterForcedFullGc": [
+        {
+          "workingSetBytes": 202379264,
+          "managedBytes": 526000,
+          "heapSizeBytes": 518760,
+          "totalCommittedBytes": 41664512,
+          "fragmentedBytes": 984,
+          "collections": [
+            2669,
+            22,
+            13
+          ]
+        },
+        {
+          "workingSetBytes": 229785600,
+          "managedBytes": 480024,
+          "heapSizeBytes": 471992,
+          "totalCommittedBytes": 41275392,
+          "fragmentedBytes": 528,
+          "collections": [
+            2674,
+            25,
+            14
+          ]
+        }
+      ]
+    },
+    "candidate": {
+      "stageMedians": {
+        "beforeScore": {
+          "workingSetBytes": 184844288.0,
+          "managedBytes": 62719232.0,
+          "heapSizeBytes": 58490060.0,
+          "totalCommittedBytes": 109457408.0,
+          "fragmentedBytes": 116424.0
+        },
+        "afterScore": {
+          "workingSetBytes": 185022464.0,
+          "managedBytes": 62649740.0,
+          "heapSizeBytes": 58556224.0,
+          "totalCommittedBytes": 110434304.0,
+          "fragmentedBytes": 133756.0
+        },
+        "afterVerificationAndCleanup": {
+          "workingSetBytes": 185030656.0,
+          "managedBytes": 62842428.0,
+          "heapSizeBytes": 58556224.0,
+          "totalCommittedBytes": 110434304.0,
+          "fragmentedBytes": 133756.0
+        }
+      },
+      "sampledPeakRssMedian": 239804416.0,
+      "sampledPeakRssMaximum": 279519232,
+      "sampledPeakManagedMaximum": 203139336,
+      "afterForcedFullGc": [
+        {
+          "workingSetBytes": 226430976,
+          "managedBytes": 504896,
+          "heapSizeBytes": 505352,
+          "totalCommittedBytes": 64843776,
+          "fragmentedBytes": 456,
+          "collections": [
+            1747,
+            23,
+            14
+          ]
+        },
+        {
+          "workingSetBytes": 181202944,
+          "managedBytes": 477408,
+          "heapSizeBytes": 481176,
+          "totalCommittedBytes": 18661376,
+          "fragmentedBytes": 3768,
+          "collections": [
+            1746,
+            21,
+            15
+          ]
+        }
+      ]
+    }
+  }
+}

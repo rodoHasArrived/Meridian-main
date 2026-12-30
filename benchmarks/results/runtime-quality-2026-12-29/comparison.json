@@ -1,0 +1,2942 @@
+{
+  "schema": "meridian.quality-scoring-comparison.v1",
+  "sources": [
+    "controlled-1000-clean-baseline-1.json",
+    "controlled-1000-clean-baseline-2.json",
+    "controlled-1000-clean-candidate-1.json",
+    "controlled-1000-clean-candidate-2.json",
+    "controlled-2000000-clean-baseline-1.json",
+    "controlled-2000000-clean-baseline-2.json",
+    "controlled-2000000-clean-candidate-1.json",
+    "controlled-2000000-clean-candidate-2.json",
+    "controlled-50000-clean-baseline-1.json",
+    "controlled-50000-clean-baseline-2.json",
+    "controlled-50000-clean-candidate-1.json",
+    "controlled-50000-clean-candidate-2.json",
+    "controlled-500000-clean-baseline-1.json",
+    "controlled-500000-clean-baseline-2.json",
+    "controlled-500000-clean-candidate-1.json",
+    "controlled-500000-clean-candidate-2.json",
+    "controlled-500000-mixed-baseline-1.json",
+    "controlled-500000-mixed-baseline-2.json",
+    "controlled-500000-mixed-candidate-1.json",
+    "controlled-500000-mixed-candidate-2.json"
+  ],
+  "settings": {
+    "fixtureVersion": "quality-scoring-v1",
+    "samples": 7,
+    "warmups": 2,
+    "runtime": ".NET 10.0.0",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "processArchitecture": "X64",
+    "processorCount": 2,
+    "serverGc": true,
+    "build": {
+      "BuildSdkVersion": "10.0.100",
+      "BuildConfiguration": "Release"
+    },
+    "tieredCompilation": "0",
+    "gcHeapHardLimit": "0x20000000",
+    "cacheState": "Source generated and hashed before timing; filesystem warm; a fresh history store per operation.",
+    "measurementScope": "Public ScoreAsync includes snapshot copy, hash, quality analysis and durable history append. Service construction, independent verification/reopen and cleanup excluded.",
+    "resourceScope": "Process allocation/CPU include the existing 10 ms ResourceProbe sampler; sampled peaks are not exact maxima. No forced GC between observations.",
+    "verification": "Exact dimensions, weights, issue strings, overall score, terminal outcome, snapshot hash/length, source identity and one reopened durable evaluation matched."
+  },
+  "sharedAssemblies": {
+    "probeAssembly": {
+      "name": "Meridian.DataQuality.Probe",
+      "version": "1.0.0.0",
+      "informationalVersion": "1.0.0+9cec244bd86a7b720ed0b152c636832f59a815a0",
+      "moduleVersionId": "fd57e7b0-2dbd-4b00-879f-110bfbb66fcb",
+      "fileBytes": 53248,
+      "sha256": "c33d305a8c2f160bb2e1ba84b9591b7627f085af946abda0dcf4a9139c8712e9"
+    },
+    "contractsAssembly": {
+      "name": "Meridian.Contracts",
+      "version": "1.0.0.0",
+      "informationalVersion": "1.0.0+a04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+      "moduleVersionId": "6c3dd32c-9da3-49e4-b791-6432685becfd",
+      "fileBytes": 19788288,
+      "sha256": "bd2611120c34584cf3d314edf4ace58fdf3b79d37e7e76ee7c51fdf1e23e0f12"
+    }
+  },
+  "productionAssemblies": {
+    "baseline": {
+      "name": "Meridian.Storage",
+      "version": "1.0.0.0",
+      "informationalVersion": "1.0.0+a04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+      "moduleVersionId": "e3a40905-879b-4554-9f1a-7d4a70e5b16e",
+      "fileBytes": 4451840,
+      "sha256": "5f99c5d77ab2d8aa0ddfa3b91313e32019780f431c074779525f54214ff25add"
+    },
+    "candidate": {
+      "name": "Meridian.Storage",
+      "version": "1.0.0.0",
+      "informationalVersion": "1.0.0+9cec244bd86a7b720ed0b152c636832f59a815a0",
+      "moduleVersionId": "403a4b7a-02c2-4289-95c7-87230f1f8589",
+      "fileBytes": 4455424,
+      "sha256": "ab5c963d1b77f7bacc95d07173256cf1028f9a0e2c65775b3f31da5dd5618983"
+    }
+  },
+  "interpretation": "Pooled descriptive summaries contain two processes per variant/case; per-round results remain separate. Completion order is checked but does not establish absence of overlapping workloads. No p95, statistical independence, physical disk or production capacity claim.",
+  "changeConvention": "Candidate minus baseline is negative for a reduction. Direction compares medians without a significance claim; reductionPercent is null for a zero baseline.",
+  "comparisons": [
+    {
+      "fixture": {
+        "rows": 1000,
+        "pattern": "clean",
+        "sourceBytes": 99893,
+        "inputHashSha256": "6cfcd35d2b2f60fbeccc25a0a69fd0269dd463ee714448988ff0297df416f91a",
+        "expectedDimensions": [
+          {
+            "name": "Completeness",
+            "score": 0.02,
+            "weight": 0.2,
+            "issues": [
+              "Only 1000 events, expected ~50000"
+            ]
+          },
+          {
+            "name": "Accuracy",
+            "score": 0.95,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Timeliness",
+            "score": 0.8,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Consistency",
+            "score": 1,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Integrity",
+            "score": 0.9,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Continuity",
+            "score": 1,
+            "weight": 0.1,
+            "issues": []
+          }
+        ],
+        "expectedOverallScore": 0.749
+      },
+      "baseline": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 7.0183,
+            "minimum": 3.1898,
+            "maximum": 17.7039,
+            "mean": 7.025778571428571,
+            "sampleStandardDeviation": 3.9082291435810497,
+            "coefficientOfVariation": 0.5562699000327843
+          },
+          "cpuMs": {
+            "median": 7.212,
+            "minimum": 3.433,
+            "maximum": 20.05,
+            "mean": 8.292714285714286,
+            "sampleStandardDeviation": 4.934372821631656,
+            "coefficientOfVariation": 0.5950250607490497
+          },
+          "allocatedBytes": {
+            "median": 1781196.0,
+            "minimum": 1762696,
+            "maximum": 1991392,
+            "mean": 1815847.4285714286,
+            "sampleStandardDeviation": 73647.1595041721,
+            "coefficientOfVariation": 0.04055801073667963
+          },
+          "pauseMs": {
+            "median": 0.0,
+            "minimum": 0,
+            "maximum": 2.451,
+            "mean": 0.34721428571428575,
+            "sampleStandardDeviation": 0.882639936917517,
+            "coefficientOfVariation": 2.542061122576679
+          },
+          "peakManagedBytes": {
+            "median": 8876568.0,
+            "minimum": 5051792,
+            "maximum": 14570112,
+            "mean": 9243522.857142856,
+            "sampleStandardDeviation": 3410198.7254828345,
+            "coefficientOfVariation": 0.3689284678781999
+          },
+          "peakWorkingSetBytes": {
+            "median": 81127424.0,
+            "minimum": 78499840,
+            "maximum": 84135936,
+            "mean": 81153755.42857143,
+            "sampleStandardDeviation": 2093210.1195274105,
+            "coefficientOfVariation": 0.02579313931281686
+          },
+          "retainedBytes": {
+            "median": 102805.0,
+            "minimum": 102802,
+            "maximum": 102805,
+            "mean": 102804.57142857143,
+            "sampleStandardDeviation": 0.9376144618769908,
+            "coefficientOfVariation": 9.120357673281532e-06
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "candidate": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 2.9844,
+            "minimum": 2.4135,
+            "maximum": 7.1991,
+            "mean": 3.7379785714285716,
+            "sampleStandardDeviation": 1.5119720363605484,
+            "coefficientOfVariation": 0.40448921990013087
+          },
+          "cpuMs": {
+            "median": 4.372,
+            "minimum": 2.874,
+            "maximum": 8.627,
+            "mean": 4.7815,
+            "sampleStandardDeviation": 1.8008049802582948,
+            "coefficientOfVariation": 0.37661925760918014
+          },
+          "allocatedBytes": {
+            "median": 1400716.0,
+            "minimum": 1378560,
+            "maximum": 1549720,
+            "mean": 1431789.7142857143,
+            "sampleStandardDeviation": 62831.84920383632,
+            "coefficientOfVariation": 0.043883433842924084
+          },
+          "pauseMs": {
+            "median": 0.0,
+            "minimum": 0,
+            "maximum": 2.786,
+            "mean": 0.35314285714285715,
+            "sampleStandardDeviation": 0.9060829353399642,
+            "coefficientOfVariation": 2.565768829846177
+          },
+          "peakManagedBytes": {
+            "median": 6602276.0,
+            "minimum": 5015216,
+            "maximum": 11222792,
+            "mean": 7637060,
+            "sampleStandardDeviation": 2042086.1111939126,
+            "coefficientOfVariation": 0.267391654798301
+          },
+          "peakWorkingSetBytes": {
+            "median": 78841856.0,
+            "minimum": 77307904,
+            "maximum": 80719872,
+            "mean": 79139108.57142857,
+            "sampleStandardDeviation": 1146171.3804556665,
+            "coefficientOfVariation": 0.014482995842961345
+          },
+          "retainedBytes": {
+            "median": 102804.5,
+            "minimum": 102802,
+            "maximum": 102805,
+            "mean": 102804.21428571429,
+            "sampleStandardDeviation": 1.05090228108783,
+            "coefficientOfVariation": 1.0222365769628412e-05
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "changes": {
+        "elapsedMs": {
+          "candidateMinusBaseline": -4.0339,
+          "reductionPercent": 57.47688186597894,
+          "direction": "lower"
+        },
+        "cpuMs": {
+          "candidateMinusBaseline": -2.84,
+          "reductionPercent": 39.37881308929562,
+          "direction": "lower"
+        },
+        "allocatedBytes": {
+          "candidateMinusBaseline": -380480.0,
+          "reductionPercent": 21.360928275158937,
+          "direction": "lower"
+        },
+        "pauseMs": {
+          "candidateMinusBaseline": 0.0,
+          "reductionPercent": null,
+          "direction": "equal"
+        },
+        "peakManagedBytes": {
+          "candidateMinusBaseline": -2274292.0,
+          "reductionPercent": 25.621298682103262,
+          "direction": "lower"
+        },
+        "peakWorkingSetBytes": {
+          "candidateMinusBaseline": -2285568.0,
+          "reductionPercent": 2.817256961098629,
+          "direction": "lower"
+        },
+        "retainedBytes": {
+          "candidateMinusBaseline": -0.5,
+          "reductionPercent": 0.000486357667428627,
+          "direction": "lower"
+        }
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "completionOrder": [
+            "baseline",
+            "candidate"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 6.4492,
+                "minimum": 3.2758,
+                "maximum": 9.926,
+                "mean": 6.148328571428571,
+                "sampleStandardDeviation": 2.4649808002729525,
+                "coefficientOfVariation": 0.4009188467460533
+              },
+              "cpuMs": {
+                "median": 6.639,
+                "minimum": 3.489,
+                "maximum": 12.96,
+                "mean": 6.863714285714286,
+                "sampleStandardDeviation": 3.299280513197068,
+                "coefficientOfVariation": 0.4806844189397551
+              },
+              "allocatedBytes": {
+                "median": 1797632,
+                "minimum": 1762696,
+                "maximum": 1894800,
+                "mean": 1810584,
+                "sampleStandardDeviation": 58212.82021456557,
+                "coefficientOfVariation": 0.03215140541094231
+              },
+              "pauseMs": {
+                "median": 0,
+                "minimum": 0,
+                "maximum": 2.41,
+                "mean": 0.3442857142857143,
+                "sampleStandardDeviation": 0.9108943799522377,
+                "coefficientOfVariation": 2.6457513110645907
+              },
+              "peakManagedBytes": {
+                "median": 8755800,
+                "minimum": 5051792,
+                "maximum": 14512416,
+                "mean": 9149165.714285715,
+                "sampleStandardDeviation": 3558875.2948783184,
+                "coefficientOfVariation": 0.38898358670249134
+              },
+              "peakWorkingSetBytes": {
+                "median": 80814080,
+                "minimum": 78499840,
+                "maximum": 83959808,
+                "mean": 81002496,
+                "sampleStandardDeviation": 2251656.5534485937,
+                "coefficientOfVariation": 0.027797372484035476
+              },
+              "retainedBytes": {
+                "median": 102805,
+                "minimum": 102803,
+                "maximum": 102805,
+                "mean": 102804.71428571429,
+                "sampleStandardDeviation": 0.7559289460184545,
+                "coefficientOfVariation": 7.353057214064921e-06
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              0,
+              0,
+              0
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 2.9563,
+                "minimum": 2.7275,
+                "maximum": 7.1991,
+                "mean": 3.7944,
+                "sampleStandardDeviation": 1.711832791678751,
+                "coefficientOfVariation": 0.4511471620490067
+              },
+              "cpuMs": {
+                "median": 4.395,
+                "minimum": 2.961,
+                "maximum": 7.38,
+                "mean": 4.552428571428571,
+                "sampleStandardDeviation": 1.5582792707708992,
+                "coefficientOfVariation": 0.3422962593088868
+              },
+              "allocatedBytes": {
+                "median": 1381752,
+                "minimum": 1378560,
+                "maximum": 1549720,
+                "mean": 1429886.857142857,
+                "sampleStandardDeviation": 71729.03715936471,
+                "coefficientOfVariation": 0.05016413487616134
+              },
+              "pauseMs": {
+                "median": 0,
+                "minimum": 0,
+                "maximum": 2.786,
+                "mean": 0.398,
+                "sampleStandardDeviation": 1.0530090218037071,
+                "coefficientOfVariation": 2.6457513110645907
+              },
+              "peakManagedBytes": {
+                "median": 6489088,
+                "minimum": 5015216,
+                "maximum": 11047816,
+                "mean": 7569106.285714285,
+                "sampleStandardDeviation": 2120261.562212684,
+                "coefficientOfVariation": 0.28012046365558446
+              },
+              "peakWorkingSetBytes": {
+                "median": 78966784,
+                "minimum": 77369344,
+                "maximum": 80719872,
+                "mean": 79292123.42857143,
+                "sampleStandardDeviation": 1220932.9270300993,
+                "coefficientOfVariation": 0.015397909328660492
+              },
+              "retainedBytes": {
+                "median": 102804,
+                "minimum": 102802,
+                "maximum": 102805,
+                "mean": 102803.85714285714,
+                "sampleStandardDeviation": 1.3451854182690985,
+                "coefficientOfVariation": 1.3084970308067498e-05
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              0,
+              0,
+              0
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -3.4929,
+              "reductionPercent": 54.160205917012966,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -2.2440000000000007,
+              "reductionPercent": 33.80027112516946,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -415880,
+              "reductionPercent": 23.134879663913416,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": null,
+              "direction": "equal"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": -2266712,
+              "reductionPercent": 25.88811987482583,
+              "direction": "lower"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": -1847296,
+              "reductionPercent": 2.2858590978205777,
+              "direction": "lower"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": -1,
+              "reductionPercent": 0.000972715334857254,
+              "direction": "lower"
+            }
+          }
+        },
+        {
+          "round": 2,
+          "completionOrder": [
+            "candidate",
+            "baseline"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 7.8506,
+                "minimum": 3.1898,
+                "maximum": 17.7039,
+                "mean": 7.9032285714285715,
+                "sampleStandardDeviation": 5.022112344327596,
+                "coefficientOfVariation": 0.6354507273753072
+              },
+              "cpuMs": {
+                "median": 10.855,
+                "minimum": 3.433,
+                "maximum": 20.05,
+                "mean": 9.721714285714286,
+                "sampleStandardDeviation": 6.091310360239569,
+                "coefficientOfVariation": 0.6265675148662343
+              },
+              "allocatedBytes": {
+                "median": 1764760,
+                "minimum": 1762840,
+                "maximum": 1991392,
+                "mean": 1821110.857142857,
+                "sampleStandardDeviation": 91095.65228452375,
+                "coefficientOfVariation": 0.050022024703890805
+              },
+              "pauseMs": {
+                "median": 0,
+                "minimum": 0,
+                "maximum": 2.451,
+                "mean": 0.35014285714285714,
+                "sampleStandardDeviation": 0.926390923345616,
+                "coefficientOfVariation": 2.6457513110645907
+              },
+              "peakManagedBytes": {
+                "median": 8997336,
+                "minimum": 5237912,
+                "maximum": 14570112,
+                "mean": 9337880,
+                "sampleStandardDeviation": 3537058.889859766,
+                "coefficientOfVariation": 0.3787860724125568
+              },
+              "peakWorkingSetBytes": {
+                "median": 81440768,
+                "minimum": 78774272,
+                "maximum": 84135936,
+                "mean": 81305014.85714285,
+                "sampleStandardDeviation": 2090447.186769012,
+                "coefficientOfVariation": 0.025711171573389865
+              },
+              "retainedBytes": {
+                "median": 102805,
+                "minimum": 102802,
+                "maximum": 102805,
+                "mean": 102804.42857142857,
+                "sampleStandardDeviation": 1.1338934190276817,
+                "coefficientOfVariation": 1.1029616474545666e-05
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              0,
+              0,
+              0
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 3.23,
+                "minimum": 2.4135,
+                "maximum": 6.4497,
+                "mean": 3.6815571428571428,
+                "sampleStandardDeviation": 1.419622976776044,
+                "coefficientOfVariation": 0.3856039500922478
+              },
+              "cpuMs": {
+                "median": 4.349,
+                "minimum": 2.874,
+                "maximum": 8.627,
+                "mean": 5.010571428571429,
+                "sampleStandardDeviation": 2.1155631131484323,
+                "coefficientOfVariation": 0.4222199290653768
+              },
+              "allocatedBytes": {
+                "median": 1416408,
+                "minimum": 1380904,
+                "maximum": 1512848,
+                "mean": 1433692.5714285714,
+                "sampleStandardDeviation": 58310.82778483239,
+                "coefficientOfVariation": 0.04067177925510896
+              },
+              "pauseMs": {
+                "median": 0,
+                "minimum": 0,
+                "maximum": 2.158,
+                "mean": 0.3082857142857143,
+                "sampleStandardDeviation": 0.8156473327539123,
+                "coefficientOfVariation": 2.6457513110645907
+              },
+              "peakManagedBytes": {
+                "median": 6660240,
+                "minimum": 5178824,
+                "maximum": 11222792,
+                "mean": 7705013.714285715,
+                "sampleStandardDeviation": 2128136.9574008244,
+                "coefficientOfVariation": 0.27620157942809204
+              },
+              "peakWorkingSetBytes": {
+                "median": 78557184,
+                "minimum": 77307904,
+                "maximum": 80674816,
+                "mean": 78986093.71428572,
+                "sampleStandardDeviation": 1140640.310597183,
+                "coefficientOfVariation": 0.014441026982840683
+              },
+              "retainedBytes": {
+                "median": 102805,
+                "minimum": 102804,
+                "maximum": 102805,
+                "mean": 102804.57142857143,
+                "sampleStandardDeviation": 0.5345224838248488,
+                "coefficientOfVariation": 5.199403843594978e-06
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              0,
+              0,
+              0
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -4.6206,
+              "reductionPercent": 58.856647899523594,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -6.506,
+              "reductionPercent": 59.935513588208195,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -348352,
+              "reductionPercent": 19.739341326865976,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": null,
+              "direction": "equal"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": -2337096,
+              "reductionPercent": 25.97542205826258,
+              "direction": "lower"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": -2883584,
+              "reductionPercent": 3.5407131720565306,
+              "direction": "lower"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": 0.0,
+              "direction": "equal"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "fixture": {
+        "rows": 50000,
+        "pattern": "clean",
+        "sourceBytes": 5088894,
+        "inputHashSha256": "51f5a72c8b4b26df18ffcca9f337f23f11ab150a515fa06591699084a2142d83",
+        "expectedDimensions": [
+          {
+            "name": "Completeness",
+            "score": 1,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Accuracy",
+            "score": 0.95,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Timeliness",
+            "score": 0.8,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Consistency",
+            "score": 1,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Integrity",
+            "score": 0.9,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Continuity",
+            "score": 1,
+            "weight": 0.1,
+            "issues": []
+          }
+        ],
+        "expectedOverallScore": 0.945
+      },
+      "baseline": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 189.10895,
+            "minimum": 145.4573,
+            "maximum": 233.3613,
+            "mean": 187.45955714285714,
+            "sampleStandardDeviation": 29.43067657950209,
+            "coefficientOfVariation": 0.15699747203112127
+          },
+          "cpuMs": {
+            "median": 257.39599999999996,
+            "minimum": 172.673,
+            "maximum": 347.544,
+            "mean": 260.7302142857143,
+            "sampleStandardDeviation": 50.91745565457061,
+            "coefficientOfVariation": 0.1952878986198894
+          },
+          "allocatedBytes": {
+            "median": 56413116.0,
+            "minimum": 56216200,
+            "maximum": 56544352,
+            "mean": 56393080,
+            "sampleStandardDeviation": 98255.99614194623,
+            "coefficientOfVariation": 0.0017423413678051675
+          },
+          "pauseMs": {
+            "median": 7.099500000000001,
+            "minimum": 3.881,
+            "maximum": 17.696,
+            "mean": 7.476500000000001,
+            "sampleStandardDeviation": 3.462413892292264,
+            "coefficientOfVariation": 0.46310625189490584
+          },
+          "peakManagedBytes": {
+            "median": 12043360.0,
+            "minimum": 8973016,
+            "maximum": 16004200,
+            "mean": 12172252.57142857,
+            "sampleStandardDeviation": 1928317.7460777613,
+            "coefficientOfVariation": 0.1584191368657616
+          },
+          "peakWorkingSetBytes": {
+            "median": 87627776.0,
+            "minimum": 85295104,
+            "maximum": 90697728,
+            "mean": 87850715.42857143,
+            "sampleStandardDeviation": 1667624.6201262863,
+            "coefficientOfVariation": 0.018982481952377242
+          },
+          "retainedBytes": {
+            "median": 5091317.0,
+            "minimum": 5091313,
+            "maximum": 5091317,
+            "mean": 5091316.642857143,
+            "sampleStandardDeviation": 1.0818177620697815,
+            "coefficientOfVariation": 2.1248290726280334e-07
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          10.0,
+          0.0,
+          0.0
+        ]
+      },
+      "candidate": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 106.91565,
+            "minimum": 83.4833,
+            "maximum": 133.2322,
+            "mean": 109.12895714285715,
+            "sampleStandardDeviation": 17.58170629641522,
+            "coefficientOfVariation": 0.1611094502937436
+          },
+          "cpuMs": {
+            "median": 146.61649999999997,
+            "minimum": 95.646,
+            "maximum": 211.018,
+            "mean": 152.14935714285713,
+            "sampleStandardDeviation": 35.79864043315943,
+            "coefficientOfVariation": 0.23528617606676525
+          },
+          "allocatedBytes": {
+            "median": 37607012.0,
+            "minimum": 37467040,
+            "maximum": 37684784,
+            "mean": 37602587.428571425,
+            "sampleStandardDeviation": 58708.098958667186,
+            "coefficientOfVariation": 0.0015612781718860986
+          },
+          "pauseMs": {
+            "median": 4.714,
+            "minimum": 1.809,
+            "maximum": 10.396,
+            "mean": 5.180142857142857,
+            "sampleStandardDeviation": 2.223736178913001,
+            "coefficientOfVariation": 0.4292808596671633
+          },
+          "peakManagedBytes": {
+            "median": 11056552.0,
+            "minimum": 9344416,
+            "maximum": 14075536,
+            "mean": 11427781.142857144,
+            "sampleStandardDeviation": 1615215.931045318,
+            "coefficientOfVariation": 0.14134116770821234
+          },
+          "peakWorkingSetBytes": {
+            "median": 87058432.0,
+            "minimum": 84738048,
+            "maximum": 88150016,
+            "mean": 86816182.85714285,
+            "sampleStandardDeviation": 1084866.892781489,
+            "coefficientOfVariation": 0.012496136746378858
+          },
+          "retainedBytes": {
+            "median": 5091317.0,
+            "minimum": 5091316,
+            "maximum": 5091317,
+            "mean": 5091316.785714285,
+            "sampleStandardDeviation": 0.4258153136263201,
+            "coefficientOfVariation": 8.363559596627622e-08
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          6.5,
+          0.0,
+          0.0
+        ]
+      },
+      "changes": {
+        "elapsedMs": {
+          "candidateMinusBaseline": -82.1933,
+          "reductionPercent": 43.46346378635173,
+          "direction": "lower"
+        },
+        "cpuMs": {
+          "candidateMinusBaseline": -110.77949999999998,
+          "reductionPercent": 43.038547607577435,
+          "direction": "lower"
+        },
+        "allocatedBytes": {
+          "candidateMinusBaseline": -18806104.0,
+          "reductionPercent": 33.33640354133248,
+          "direction": "lower"
+        },
+        "pauseMs": {
+          "candidateMinusBaseline": -2.3855000000000004,
+          "reductionPercent": 33.60095781393056,
+          "direction": "lower"
+        },
+        "peakManagedBytes": {
+          "candidateMinusBaseline": -986808.0,
+          "reductionPercent": 8.19379309428598,
+          "direction": "lower"
+        },
+        "peakWorkingSetBytes": {
+          "candidateMinusBaseline": -569344.0,
+          "reductionPercent": 0.6497300581952462,
+          "direction": "lower"
+        },
+        "retainedBytes": {
+          "candidateMinusBaseline": 0.0,
+          "reductionPercent": 0.0,
+          "direction": "equal"
+        }
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "completionOrder": [
+            "baseline",
+            "candidate"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 194.9951,
+                "minimum": 145.4573,
+                "maximum": 222.8058,
+                "mean": 189.13262857142857,
+                "sampleStandardDeviation": 30.308796773858372,
+                "coefficientOfVariation": 0.1602515494168783
+              },
+              "cpuMs": {
+                "median": 257.763,
+                "minimum": 202.306,
+                "maximum": 323.586,
+                "mean": 265.5427142857143,
+                "sampleStandardDeviation": 45.147952440519695,
+                "coefficientOfVariation": 0.17002143162527947
+              },
+              "allocatedBytes": {
+                "median": 56435640,
+                "minimum": 56216200,
+                "maximum": 56505456,
+                "mean": 56392228.571428575,
+                "sampleStandardDeviation": 110988.85670020683,
+                "coefficientOfVariation": 0.00196815872526875
+              },
+              "pauseMs": {
+                "median": 8.079,
+                "minimum": 4.032,
+                "maximum": 17.696,
+                "mean": 8.814857142857143,
+                "sampleStandardDeviation": 4.245833150614511,
+                "coefficientOfVariation": 0.48166783440784355
+              },
+              "peakManagedBytes": {
+                "median": 10680272,
+                "minimum": 8973016,
+                "maximum": 12433584,
+                "mean": 10885580.57142857,
+                "sampleStandardDeviation": 1148699.956162452,
+                "coefficientOfVariation": 0.10552491423171766
+              },
+              "peakWorkingSetBytes": {
+                "median": 87314432,
+                "minimum": 86196224,
+                "maximum": 89161728,
+                "mean": 87485293.71428572,
+                "sampleStandardDeviation": 1149061.7615030846,
+                "coefficientOfVariation": 0.01313434193015061
+              },
+              "retainedBytes": {
+                "median": 5091317,
+                "minimum": 5091313,
+                "maximum": 5091317,
+                "mean": 5091316.285714285,
+                "sampleStandardDeviation": 1.4960264830861913,
+                "coefficientOfVariation": 2.938388422820812e-07
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              11,
+              0,
+              0
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 110.6213,
+                "minimum": 91.1609,
+                "maximum": 132.3272,
+                "mean": 110.9132,
+                "sampleStandardDeviation": 16.38055880914934,
+                "coefficientOfVariation": 0.14768809131058647
+              },
+              "cpuMs": {
+                "median": 125.731,
+                "minimum": 95.646,
+                "maximum": 211.018,
+                "mean": 150.39242857142858,
+                "sampleStandardDeviation": 46.03917935069775,
+                "coefficientOfVariation": 0.30612697585923704
+              },
+              "allocatedBytes": {
+                "median": 37603528,
+                "minimum": 37467040,
+                "maximum": 37682864,
+                "mean": 37591369.14285714,
+                "sampleStandardDeviation": 65016.760001886105,
+                "coefficientOfVariation": 0.0017295661606472812
+              },
+              "pauseMs": {
+                "median": 5.517,
+                "minimum": 1.809,
+                "maximum": 10.396,
+                "mean": 5.462142857142857,
+                "sampleStandardDeviation": 3.083307824862309,
+                "coefficientOfVariation": 0.5644868516813434
+              },
+              "peakManagedBytes": {
+                "median": 11204784,
+                "minimum": 9344416,
+                "maximum": 14075536,
+                "mean": 11626867.42857143,
+                "sampleStandardDeviation": 1841567.2392212434,
+                "coefficientOfVariation": 0.15838894272552254
+              },
+              "peakWorkingSetBytes": {
+                "median": 86573056,
+                "minimum": 84738048,
+                "maximum": 87261184,
+                "mean": 86272292.57142857,
+                "sampleStandardDeviation": 1048020.8054001691,
+                "coefficientOfVariation": 0.012147826076749581
+              },
+              "retainedBytes": {
+                "median": 5091317,
+                "minimum": 5091317,
+                "maximum": 5091317,
+                "mean": 5091317,
+                "sampleStandardDeviation": 0.0,
+                "coefficientOfVariation": 0.0
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              7,
+              0,
+              0
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -84.3738,
+              "reductionPercent": 43.26970267458003,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -132.03199999999998,
+              "reductionPercent": 51.2222467925963,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -18832112,
+              "reductionPercent": 33.36918301980805,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": -2.5620000000000003,
+              "reductionPercent": 31.71184552543632,
+              "direction": "lower"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": 524512,
+              "reductionPercent": -4.911035973615653,
+              "direction": "higher"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": -741376,
+              "reductionPercent": 0.8490875826804898,
+              "direction": "lower"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": 0.0,
+              "direction": "equal"
+            }
+          }
+        },
+        {
+          "round": 2,
+          "completionOrder": [
+            "candidate",
+            "baseline"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 182.7519,
+                "minimum": 148.2344,
+                "maximum": 233.3613,
+                "mean": 185.7864857142857,
+                "sampleStandardDeviation": 30.846971995396274,
+                "coefficientOfVariation": 0.16603453085836778
+              },
+              "cpuMs": {
+                "median": 255.859,
+                "minimum": 172.673,
+                "maximum": 347.544,
+                "mean": 255.91771428571428,
+                "sampleStandardDeviation": 59.370821859210395,
+                "coefficientOfVariation": 0.23199184169379933
+              },
+              "allocatedBytes": {
+                "median": 56383552,
+                "minimum": 56234120,
+                "maximum": 56544352,
+                "mean": 56393931.428571425,
+                "sampleStandardDeviation": 92721.64725107282,
+                "coefficientOfVariation": 0.0016441777493118048
+              },
+              "pauseMs": {
+                "median": 6.129,
+                "minimum": 3.881,
+                "maximum": 9.39,
+                "mean": 6.138142857142857,
+                "sampleStandardDeviation": 1.941161029605,
+                "coefficientOfVariation": 0.31624565846428654
+              },
+              "peakManagedBytes": {
+                "median": 14167208,
+                "minimum": 11123456,
+                "maximum": 16004200,
+                "mean": 13458924.57142857,
+                "sampleStandardDeviation": 1695332.025199278,
+                "coefficientOfVariation": 0.12596340934982522
+              },
+              "peakWorkingSetBytes": {
+                "median": 88162304,
+                "minimum": 85295104,
+                "maximum": 90697728,
+                "mean": 88216137.14285715,
+                "sampleStandardDeviation": 2096072.293488262,
+                "coefficientOfVariation": 0.023760644723015745
+              },
+              "retainedBytes": {
+                "median": 5091317,
+                "minimum": 5091317,
+                "maximum": 5091317,
+                "mean": 5091317,
+                "sampleStandardDeviation": 0.0,
+                "coefficientOfVariation": 0.0
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              10,
+              0,
+              0
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 103.21,
+                "minimum": 83.4833,
+                "maximum": 133.2322,
+                "mean": 107.34471428571429,
+                "sampleStandardDeviation": 19.84946512456768,
+                "coefficientOfVariation": 0.18491329784282912
+              },
+              "cpuMs": {
+                "median": 151.503,
+                "minimum": 123.436,
+                "maximum": 193.101,
+                "mean": 153.9062857142857,
+                "sampleStandardDeviation": 25.492492866948663,
+                "coefficientOfVariation": 0.16563646344031308
+              },
+              "allocatedBytes": {
+                "median": 37616520,
+                "minimum": 37538064,
+                "maximum": 37684784,
+                "mean": 37613805.71428572,
+                "sampleStandardDeviation": 54285.292537710084,
+                "coefficientOfVariation": 0.001443227865589058
+              },
+              "pauseMs": {
+                "median": 4.694,
+                "minimum": 3.713,
+                "maximum": 6.433,
+                "mean": 4.898142857142857,
+                "sampleStandardDeviation": 1.0108556488723515,
+                "coefficientOfVariation": 0.206375289238092
+              },
+              "peakManagedBytes": {
+                "median": 10807688,
+                "minimum": 9401000,
+                "maximum": 12797936,
+                "mean": 11228694.857142856,
+                "sampleStandardDeviation": 1472689.0531192059,
+                "coefficientOfVariation": 0.13115407194295525
+              },
+              "peakWorkingSetBytes": {
+                "median": 87805952,
+                "minimum": 86036480,
+                "maximum": 88150016,
+                "mean": 87360073.14285715,
+                "sampleStandardDeviation": 872606.4045779611,
+                "coefficientOfVariation": 0.00998861806297959
+              },
+              "retainedBytes": {
+                "median": 5091317,
+                "minimum": 5091316,
+                "maximum": 5091317,
+                "mean": 5091316.571428572,
+                "sampleStandardDeviation": 0.5345224838248488,
+                "coefficientOfVariation": 1.0498708464220822e-07
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              6,
+              0,
+              0
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -79.54190000000001,
+              "reductionPercent": 43.52452696798228,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -104.35600000000002,
+              "reductionPercent": 40.786526954299056,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -18767032,
+              "reductionPercent": 33.28458625664449,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": -1.4349999999999996,
+              "reductionPercent": 23.413281122532222,
+              "direction": "lower"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": -3359520,
+              "reductionPercent": 23.713352694475862,
+              "direction": "lower"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": -356352,
+              "reductionPercent": 0.40419996283218734,
+              "direction": "lower"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": 0.0,
+              "direction": "equal"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "fixture": {
+        "rows": 500000,
+        "pattern": "clean",
+        "sourceBytes": 51388895,
+        "inputHashSha256": "323d5ca05d98ae2ab5f5ca3a911e4c18b213ceb538d00eed5a033fd56d9aaad6",
+        "expectedDimensions": [
+          {
+            "name": "Completeness",
+            "score": 1,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Accuracy",
+            "score": 0.95,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Timeliness",
+            "score": 0.8,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Consistency",
+            "score": 1,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Integrity",
+            "score": 0.9,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Continuity",
+            "score": 1,
+            "weight": 0.1,
+            "issues": []
+          }
+        ],
+        "expectedOverallScore": 0.945
+      },
+      "baseline": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 1823.5358,
+            "minimum": 1576.5974,
+            "maximum": 2393.3216,
+            "mean": 1863.9261642857143,
+            "sampleStandardDeviation": 232.5800939729419,
+            "coefficientOfVariation": 0.12477967122805546
+          },
+          "cpuMs": {
+            "median": 2701.636,
+            "minimum": 2284.568,
+            "maximum": 3361.921,
+            "mean": 2699.412714285714,
+            "sampleStandardDeviation": 288.02962419980565,
+            "coefficientOfVariation": 0.1067008474382253
+          },
+          "allocatedBytes": {
+            "median": 563608548.0,
+            "minimum": 563197328,
+            "maximum": 564548000,
+            "mean": 563721741.1428572,
+            "sampleStandardDeviation": 393864.018138017,
+            "coefficientOfVariation": 0.0006986851657335756
+          },
+          "pauseMs": {
+            "median": 67.549,
+            "minimum": 45.5,
+            "maximum": 128.008,
+            "mean": 68.96042857142858,
+            "sampleStandardDeviation": 21.082203178964026,
+            "coefficientOfVariation": 0.3057145034579835
+          },
+          "peakManagedBytes": {
+            "median": 43284512.0,
+            "minimum": 25835952,
+            "maximum": 45990728,
+            "mean": 40070452.571428575,
+            "sampleStandardDeviation": 7080092.101032386,
+            "coefficientOfVariation": 0.17669109397782798
+          },
+          "peakWorkingSetBytes": {
+            "median": 116879360.0,
+            "minimum": 108367872,
+            "maximum": 121405440,
+            "mean": 116930267.42857143,
+            "sampleStandardDeviation": 3988228.191969379,
+            "coefficientOfVariation": 0.03410774882906726
+          },
+          "retainedBytes": {
+            "median": 51391318.0,
+            "minimum": 51391315,
+            "maximum": 51391318,
+            "mean": 51391317.428571425,
+            "sampleStandardDeviation": 1.0894095588038444,
+            "coefficientOfVariation": 2.1198319352641817e-08
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          107.0,
+          2.0,
+          1.0
+        ]
+      },
+      "candidate": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 1033.3018499999998,
+            "minimum": 874.1561,
+            "maximum": 1079.5717,
+            "mean": 997.3537714285715,
+            "sampleStandardDeviation": 67.29072907092063,
+            "coefficientOfVariation": 0.0674692681760615
+          },
+          "cpuMs": {
+            "median": 1425.7025,
+            "minimum": 1254.977,
+            "maximum": 1582.896,
+            "mean": 1425.0637142857142,
+            "sampleStandardDeviation": 105.02559202508583,
+            "coefficientOfVariation": 0.07369887463433723
+          },
+          "allocatedBytes": {
+            "median": 372226364.0,
+            "minimum": 372010056,
+            "maximum": 372459616,
+            "mean": 372234785.71428573,
+            "sampleStandardDeviation": 145575.30479257306,
+            "coefficientOfVariation": 0.0003910846336223706
+          },
+          "pauseMs": {
+            "median": 44.55,
+            "minimum": 22.025,
+            "maximum": 59.953,
+            "mean": 43.39478571428572,
+            "sampleStandardDeviation": 10.729638843865168,
+            "coefficientOfVariation": 0.2472564080511851
+          },
+          "peakManagedBytes": {
+            "median": 43994644.0,
+            "minimum": 27197552,
+            "maximum": 45848256,
+            "mean": 40077260,
+            "sampleStandardDeviation": 6931755.312609354,
+            "coefficientOfVariation": 0.17295981094040247
+          },
+          "peakWorkingSetBytes": {
+            "median": 117243904.0,
+            "minimum": 104828928,
+            "maximum": 121843712,
+            "mean": 116068644.57142857,
+            "sampleStandardDeviation": 4808705.734878097,
+            "coefficientOfVariation": 0.041429843112528314
+          },
+          "retainedBytes": {
+            "median": 51391318.0,
+            "minimum": 51391315,
+            "maximum": 51391318,
+            "mean": 51391317.71428572,
+            "sampleStandardDeviation": 0.825420305855557,
+            "coefficientOfVariation": 1.606147385526383e-08
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          69.0,
+          2.0,
+          1.0
+        ]
+      },
+      "changes": {
+        "elapsedMs": {
+          "candidateMinusBaseline": -790.2339500000003,
+          "reductionPercent": 43.33525834809496,
+          "direction": "lower"
+        },
+        "cpuMs": {
+          "candidateMinusBaseline": -1275.9334999999999,
+          "reductionPercent": 47.228179517892116,
+          "direction": "lower"
+        },
+        "allocatedBytes": {
+          "candidateMinusBaseline": -191382184.0,
+          "reductionPercent": 33.956579381049416,
+          "direction": "lower"
+        },
+        "pauseMs": {
+          "candidateMinusBaseline": -22.99900000000001,
+          "reductionPercent": 34.047876356422755,
+          "direction": "lower"
+        },
+        "peakManagedBytes": {
+          "candidateMinusBaseline": 710132.0,
+          "reductionPercent": -1.6406145459142523,
+          "direction": "higher"
+        },
+        "peakWorkingSetBytes": {
+          "candidateMinusBaseline": 364544.0,
+          "reductionPercent": -0.311897669528649,
+          "direction": "higher"
+        },
+        "retainedBytes": {
+          "candidateMinusBaseline": 0.0,
+          "reductionPercent": 0.0,
+          "direction": "equal"
+        }
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "completionOrder": [
+            "baseline",
+            "candidate"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 1712.5793,
+                "minimum": 1594.8899,
+                "maximum": 2094.9414,
+                "mean": 1768.4709142857143,
+                "sampleStandardDeviation": 167.17865488103274,
+                "coefficientOfVariation": 0.09453288348174854
+              },
+              "cpuMs": {
+                "median": 2577.445,
+                "minimum": 2363.822,
+                "maximum": 3039.027,
+                "mean": 2635.887,
+                "sampleStandardDeviation": 244.7779273184846,
+                "coefficientOfVariation": 0.09286358911382946
+              },
+              "allocatedBytes": {
+                "median": 563458616,
+                "minimum": 563233696,
+                "maximum": 563949288,
+                "mean": 563556826.2857143,
+                "sampleStandardDeviation": 245831.3791183666,
+                "coefficientOfVariation": 0.0004362140030111782
+              },
+              "pauseMs": {
+                "median": 64.793,
+                "minimum": 45.5,
+                "maximum": 87.744,
+                "mean": 64.32985714285715,
+                "sampleStandardDeviation": 14.259829807639962,
+                "coefficientOfVariation": 0.22166736319611582
+              },
+              "peakManagedBytes": {
+                "median": 42877416,
+                "minimum": 25835952,
+                "maximum": 45563816,
+                "mean": 39376880,
+                "sampleStandardDeviation": 7526178.754180105,
+                "coefficientOfVariation": 0.19113192193439665
+              },
+              "peakWorkingSetBytes": {
+                "median": 116486144,
+                "minimum": 108367872,
+                "maximum": 120446976,
+                "mean": 116428214.85714285,
+                "sampleStandardDeviation": 4262998.412996946,
+                "coefficientOfVariation": 0.036614822431380874
+              },
+              "retainedBytes": {
+                "median": 51391318,
+                "minimum": 51391315,
+                "maximum": 51391318,
+                "mean": 51391317.428571425,
+                "sampleStandardDeviation": 1.1338934190276817,
+                "coefficientOfVariation": 2.2063910321109697e-08
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              106,
+              1,
+              1
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 1041.7902,
+                "minimum": 978.3613,
+                "maximum": 1059.342,
+                "mean": 1035.5916,
+                "sampleStandardDeviation": 26.15386192999675,
+                "coefficientOfVariation": 0.02525499620699584
+              },
+              "cpuMs": {
+                "median": 1436.385,
+                "minimum": 1254.977,
+                "maximum": 1582.896,
+                "mean": 1421.0921428571428,
+                "sampleStandardDeviation": 121.04767011447535,
+                "coefficientOfVariation": 0.08517932543846583
+              },
+              "allocatedBytes": {
+                "median": 372277496,
+                "minimum": 372159240,
+                "maximum": 372459616,
+                "mean": 372290046.85714287,
+                "sampleStandardDeviation": 108731.29148414233,
+                "coefficientOfVariation": 0.00029206069945207343
+              },
+              "pauseMs": {
+                "median": 49.234,
+                "minimum": 42.232,
+                "maximum": 59.953,
+                "mean": 50.235285714285716,
+                "sampleStandardDeviation": 5.919265824809857,
+                "coefficientOfVariation": 0.11783083823740569
+              },
+              "peakManagedBytes": {
+                "median": 44147312,
+                "minimum": 31628904,
+                "maximum": 45848256,
+                "mean": 42518555.428571425,
+                "sampleStandardDeviation": 4938959.575979502,
+                "coefficientOfVariation": 0.1161600982487905
+              },
+              "peakWorkingSetBytes": {
+                "median": 118956032,
+                "minimum": 112492544,
+                "maximum": 120090624,
+                "mean": 117522432,
+                "sampleStandardDeviation": 2887814.593553633,
+                "coefficientOfVariation": 0.024572454334110726
+              },
+              "retainedBytes": {
+                "median": 51391318,
+                "minimum": 51391315,
+                "maximum": 51391318,
+                "mean": 51391317.571428575,
+                "sampleStandardDeviation": 1.1338934190276817,
+                "coefficientOfVariation": 2.2063910259776627e-08
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              69,
+              2,
+              1
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -670.7891000000002,
+              "reductionPercent": 39.168352671318644,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -1141.0600000000002,
+              "reductionPercent": 44.27097377441614,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -191181120,
+              "reductionPercent": 33.92993106702268,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": -15.559000000000005,
+              "reductionPercent": 24.01339650888214,
+              "direction": "lower"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": 1269896,
+              "reductionPercent": -2.96168966898565,
+              "direction": "higher"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": 2469888,
+              "reductionPercent": -2.1203277189774608,
+              "direction": "higher"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": 0.0,
+              "direction": "equal"
+            }
+          }
+        },
+        {
+          "round": 2,
+          "completionOrder": [
+            "candidate",
+            "baseline"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 1958.6223,
+                "minimum": 1576.5974,
+                "maximum": 2393.3216,
+                "mean": 1959.3814142857143,
+                "sampleStandardDeviation": 260.7551274788758,
+                "coefficientOfVariation": 0.13308033115846063
+              },
+              "cpuMs": {
+                "median": 2721.777,
+                "minimum": 2284.568,
+                "maximum": 3361.921,
+                "mean": 2762.9384285714286,
+                "sampleStandardDeviation": 332.2898348193722,
+                "coefficientOfVariation": 0.12026682584858828
+              },
+              "allocatedBytes": {
+                "median": 563922496,
+                "minimum": 563197328,
+                "maximum": 564548000,
+                "mean": 563886656,
+                "sampleStandardDeviation": 460673.438012945,
+                "coefficientOfVariation": 0.0008169610561115051
+              },
+              "pauseMs": {
+                "median": 71.94,
+                "minimum": 50.481,
+                "maximum": 128.008,
+                "mean": 73.59100000000001,
+                "sampleStandardDeviation": 26.638704986041148,
+                "coefficientOfVariation": 0.3619831906896379
+              },
+              "peakManagedBytes": {
+                "median": 44475032,
+                "minimum": 29732248,
+                "maximum": 45990728,
+                "mean": 40764025.14285714,
+                "sampleStandardDeviation": 7130513.696587725,
+                "coefficientOfVariation": 0.17492172746923068
+              },
+              "peakWorkingSetBytes": {
+                "median": 117211136,
+                "minimum": 109817856,
+                "maximum": 121405440,
+                "mean": 117432320,
+                "sampleStandardDeviation": 3962528.7727214466,
+                "coefficientOfVariation": 0.033743085146588664
+              },
+              "retainedBytes": {
+                "median": 51391318,
+                "minimum": 51391315,
+                "maximum": 51391318,
+                "mean": 51391317.428571425,
+                "sampleStandardDeviation": 1.1338934190276817,
+                "coefficientOfVariation": 2.2063910321109697e-08
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              108,
+              2,
+              1
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 964.8658,
+                "minimum": 874.1561,
+                "maximum": 1079.5717,
+                "mean": 959.1159428571428,
+                "sampleStandardDeviation": 75.59823676131289,
+                "coefficientOfVariation": 0.07882074875755975
+              },
+              "cpuMs": {
+                "median": 1410.834,
+                "minimum": 1312.892,
+                "maximum": 1578.375,
+                "mean": 1429.0352857142857,
+                "sampleStandardDeviation": 95.9677174778308,
+                "coefficientOfVariation": 0.06715559681219664
+              },
+              "allocatedBytes": {
+                "median": 372205680,
+                "minimum": 372010056,
+                "maximum": 372401568,
+                "mean": 372179524.5714286,
+                "sampleStandardDeviation": 164220.4435739322,
+                "coefficientOfVariation": 0.0004412398660647304
+              },
+              "pauseMs": {
+                "median": 39.466,
+                "minimum": 22.025,
+                "maximum": 52.195,
+                "mean": 36.55428571428571,
+                "sampleStandardDeviation": 10.257570662918287,
+                "coefficientOfVariation": 0.2806119846819916
+              },
+              "peakManagedBytes": {
+                "median": 42804320,
+                "minimum": 27197552,
+                "maximum": 44634136,
+                "mean": 37635964.571428575,
+                "sampleStandardDeviation": 8112142.698322617,
+                "coefficientOfVariation": 0.2155423088181183
+              },
+              "peakWorkingSetBytes": {
+                "median": 115740672,
+                "minimum": 104828928,
+                "maximum": 121843712,
+                "mean": 114614857.14285715,
+                "sampleStandardDeviation": 6068795.209860889,
+                "coefficientOfVariation": 0.05294946363102542
+              },
+              "retainedBytes": {
+                "median": 51391318,
+                "minimum": 51391317,
+                "maximum": 51391318,
+                "mean": 51391317.85714286,
+                "sampleStandardDeviation": 0.37796447300922725,
+                "coefficientOfVariation": 7.354636712370164e-09
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              69,
+              2,
+              1
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -993.7565,
+              "reductionPercent": 50.73752606615374,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -1310.943,
+              "reductionPercent": 48.16496722545601,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -191716816,
+              "reductionPercent": 33.99701507917854,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": -32.474,
+              "reductionPercent": 45.140394773422294,
+              "direction": "lower"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": -1670712,
+              "reductionPercent": 3.7565166900835507,
+              "direction": "lower"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": -1470464,
+              "reductionPercent": 1.2545429130556331,
+              "direction": "lower"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": 0.0,
+              "direction": "equal"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "fixture": {
+        "rows": 500000,
+        "pattern": "mixed",
+        "sourceBytes": 39188894,
+        "inputHashSha256": "f81826f86c91dc3b84f73b410542cb5f756a461c742b841fe5b08033dbb9a9ff",
+        "expectedDimensions": [
+          {
+            "name": "Completeness",
+            "score": 1,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Accuracy",
+            "score": 0.95,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Timeliness",
+            "score": 0.8,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Consistency",
+            "score": 0.7777777777777777,
+            "weight": 0.2,
+            "issues": [
+              "50000 duplicate events",
+              "50000 schema violations"
+            ]
+          },
+          {
+            "name": "Integrity",
+            "score": 0.9,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Continuity",
+            "score": 0.5,
+            "weight": 0.1,
+            "issues": [
+              "50000 sequence gaps detected"
+            ]
+          }
+        ],
+        "expectedOverallScore": 0.8506
+      },
+      "baseline": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 2844.8129,
+            "minimum": 2594.9733,
+            "maximum": 3267.1626,
+            "mean": 2859.5597214285713,
+            "sampleStandardDeviation": 213.58863262153176,
+            "coefficientOfVariation": 0.07469283855866725
+          },
+          "cpuMs": {
+            "median": 3733.4215000000004,
+            "minimum": 3454.264,
+            "maximum": 4189.202,
+            "mean": 3729.3929285714285,
+            "sampleStandardDeviation": 222.73081047186997,
+            "coefficientOfVariation": 0.05972307416724487
+          },
+          "allocatedBytes": {
+            "median": 599179076.0,
+            "minimum": 598374952,
+            "maximum": 600152064,
+            "mean": 599204100,
+            "sampleStandardDeviation": 443459.8087222787,
+            "coefficientOfVariation": 0.0007400813991798098
+          },
+          "pauseMs": {
+            "median": 69.40299999999999,
+            "minimum": 33.259,
+            "maximum": 97.273,
+            "mean": 69.35764285714286,
+            "sampleStandardDeviation": 20.788488299674757,
+            "coefficientOfVariation": 0.29972887548230503
+          },
+          "peakManagedBytes": {
+            "median": 24352160.0,
+            "minimum": 15468104,
+            "maximum": 27170880,
+            "mean": 23512396.57142857,
+            "sampleStandardDeviation": 3007668.8052787716,
+            "coefficientOfVariation": 0.12791842788725263
+          },
+          "peakWorkingSetBytes": {
+            "median": 103012352.0,
+            "minimum": 99799040,
+            "maximum": 106663936,
+            "mean": 103091931.42857143,
+            "sampleStandardDeviation": 2141950.7204989106,
+            "coefficientOfVariation": 0.02077709371448714
+          },
+          "retainedBytes": {
+            "median": 39191891.0,
+            "minimum": 39191888,
+            "maximum": 39191891,
+            "mean": 39191890.14285714,
+            "sampleStandardDeviation": 1.292412345317728,
+            "coefficientOfVariation": 3.29765250057294e-08
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          115.0,
+          2.0,
+          1.0
+        ]
+      },
+      "candidate": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 1446.9827,
+            "minimum": 1266.9771,
+            "maximum": 1861.4028,
+            "mean": 1476.6657142857143,
+            "sampleStandardDeviation": 169.34789246736509,
+            "coefficientOfVariation": 0.11468261965388778
+          },
+          "cpuMs": {
+            "median": 1936.38,
+            "minimum": 1711.524,
+            "maximum": 2453.857,
+            "mean": 1960.9647857142857,
+            "sampleStandardDeviation": 201.50294431068156,
+            "coefficientOfVariation": 0.10275704376674141
+          },
+          "allocatedBytes": {
+            "median": 373699520.0,
+            "minimum": 373226056,
+            "maximum": 374324704,
+            "mean": 373683510.28571427,
+            "sampleStandardDeviation": 286520.99435050896,
+            "coefficientOfVariation": 0.0007667477597056348
+          },
+          "pauseMs": {
+            "median": 42.8845,
+            "minimum": 22.742,
+            "maximum": 71.14,
+            "mean": 42.496857142857145,
+            "sampleStandardDeviation": 14.251948913189938,
+            "coefficientOfVariation": 0.3353647745121641
+          },
+          "peakManagedBytes": {
+            "median": 23206428.0,
+            "minimum": 16741776,
+            "maximum": 27026720,
+            "mean": 22215153.714285713,
+            "sampleStandardDeviation": 3379790.7733355653,
+            "coefficientOfVariation": 0.1521389776007785
+          },
+          "peakWorkingSetBytes": {
+            "median": 101027840.0,
+            "minimum": 95436800,
+            "maximum": 107261952,
+            "mean": 101198116.57142857,
+            "sampleStandardDeviation": 3266017.149174952,
+            "coefficientOfVariation": 0.03227349737156128
+          },
+          "retainedBytes": {
+            "median": 39191891.0,
+            "minimum": 39191890,
+            "maximum": 39191891,
+            "mean": 39191890.928571425,
+            "sampleStandardDeviation": 0.2672612419124244,
+            "coefficientOfVariation": 6.819299492323992e-09
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          72.0,
+          2.0,
+          1.0
+        ]
+      },
+      "changes": {
+        "elapsedMs": {
+          "candidateMinusBaseline": -1397.8301999999999,
+          "reductionPercent": 49.13610311595536,
+          "direction": "lower"
+        },
+        "cpuMs": {
+          "candidateMinusBaseline": -1797.0415000000003,
+          "reductionPercent": 48.13390344486954,
+          "direction": "lower"
+        },
+        "allocatedBytes": {
+          "candidateMinusBaseline": -225479556.0,
+          "reductionPercent": 37.631413550896426,
+          "direction": "lower"
+        },
+        "pauseMs": {
+          "candidateMinusBaseline": -26.51849999999999,
+          "reductionPercent": 38.20944339581862,
+          "direction": "lower"
+        },
+        "peakManagedBytes": {
+          "candidateMinusBaseline": -1145732.0,
+          "reductionPercent": 4.70484753713839,
+          "direction": "lower"
+        },
+        "peakWorkingSetBytes": {
+          "candidateMinusBaseline": -1984512.0,
+          "reductionPercent": 1.9264796516829361,
+          "direction": "lower"
+        },
+        "retainedBytes": {
+          "candidateMinusBaseline": 0.0,
+          "reductionPercent": 0.0,
+          "direction": "equal"
+        }
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "completionOrder": [
+            "baseline",
+            "candidate"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 2902.4556,
+                "minimum": 2635.54,
+                "maximum": 3267.1626,
+                "mean": 2927.2995857142855,
+                "sampleStandardDeviation": 203.74929837239875,
+                "coefficientOfVariation": 0.0696031589546658
+              },
+              "cpuMs": {
+                "median": 3767.171,
+                "minimum": 3454.264,
+                "maximum": 4189.202,
+                "mean": 3771.0772857142856,
+                "sampleStandardDeviation": 260.94908527700335,
+                "coefficientOfVariation": 0.06919749066547613
+              },
+              "allocatedBytes": {
+                "median": 599391640,
+                "minimum": 598901216,
+                "maximum": 600152064,
+                "mean": 599390490.2857143,
+                "sampleStandardDeviation": 427270.4701605742,
+                "coefficientOfVariation": 0.0007128415900574352
+              },
+              "pauseMs": {
+                "median": 68.323,
+                "minimum": 33.259,
+                "maximum": 89.992,
+                "mean": 67.52871428571429,
+                "sampleStandardDeviation": 19.669054414776237,
+                "coefficientOfVariation": 0.29126949361950505
+              },
+              "peakManagedBytes": {
+                "median": 24933624,
+                "minimum": 18530096,
+                "maximum": 27170880,
+                "mean": 24155894.85714286,
+                "sampleStandardDeviation": 2725916.26085881,
+                "coefficientOfVariation": 0.11284683415703646
+              },
+              "peakWorkingSetBytes": {
+                "median": 102023168,
+                "minimum": 99799040,
+                "maximum": 104943616,
+                "mean": 101688466.28571428,
+                "sampleStandardDeviation": 1707784.313661585,
+                "coefficientOfVariation": 0.016794277424375937
+              },
+              "retainedBytes": {
+                "median": 39191891,
+                "minimum": 39191889,
+                "maximum": 39191891,
+                "mean": 39191890.71428572,
+                "sampleStandardDeviation": 0.7559289460184545,
+                "coefficientOfVariation": 1.9287891761315644e-08
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              105,
+              1,
+              1
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 1441.114,
+                "minimum": 1266.9771,
+                "maximum": 1861.4028,
+                "mean": 1475.982742857143,
+                "sampleStandardDeviation": 196.5504352646063,
+                "coefficientOfVariation": 0.13316580848644108
+              },
+              "cpuMs": {
+                "median": 1897.513,
+                "minimum": 1711.524,
+                "maximum": 2453.857,
+                "mean": 1964.961857142857,
+                "sampleStandardDeviation": 252.43457507799823,
+                "coefficientOfVariation": 0.12846792631641687
+              },
+              "allocatedBytes": {
+                "median": 373720936,
+                "minimum": 373423464,
+                "maximum": 374324704,
+                "mean": 373753150.85714287,
+                "sampleStandardDeviation": 309282.4011435873,
+                "coefficientOfVariation": 0.0008275044650039679
+              },
+              "pauseMs": {
+                "median": 42.381,
+                "minimum": 34.215,
+                "maximum": 71.14,
+                "mean": 45.93571428571429,
+                "sampleStandardDeviation": 11.956269481103288,
+                "coefficientOfVariation": 0.260282650809277
+              },
+              "peakManagedBytes": {
+                "median": 22714248,
+                "minimum": 16741776,
+                "maximum": 27026720,
+                "mean": 21762299.42857143,
+                "sampleStandardDeviation": 3690914.268726691,
+                "coefficientOfVariation": 0.16960129975424101
+              },
+              "peakWorkingSetBytes": {
+                "median": 100933632,
+                "minimum": 95436800,
+                "maximum": 102744064,
+                "mean": 100059428.57142857,
+                "sampleStandardDeviation": 2379922.7008303483,
+                "coefficientOfVariation": 0.023785091867993362
+              },
+              "retainedBytes": {
+                "median": 39191891,
+                "minimum": 39191890,
+                "maximum": 39191891,
+                "mean": 39191890.85714286,
+                "sampleStandardDeviation": 0.37796447300922725,
+                "coefficientOfVariation": 9.643945845504973e-09
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              72,
+              1,
+              1
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -1461.3415999999997,
+              "reductionPercent": 50.34845666545252,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -1869.658,
+              "reductionPercent": 49.6302928643271,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -225670704,
+              "reductionPercent": 37.64995854797041,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": -25.941999999999993,
+              "reductionPercent": 37.969644190097036,
+              "direction": "lower"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": -2219376,
+              "reductionPercent": 8.901136874447133,
+              "direction": "lower"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": -1089536,
+              "reductionPercent": 1.0679299823349928,
+              "direction": "lower"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": 0.0,
+              "direction": "equal"
+            }
+          }
+        },
+        {
+          "round": 2,
+          "completionOrder": [
+            "candidate",
+            "baseline"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 2786.8895,
+                "minimum": 2594.9733,
+                "maximum": 3215.7172,
+                "mean": 2791.819857142857,
+                "sampleStandardDeviation": 215.9232283687257,
+                "coefficientOfVariation": 0.07734138999559273
+              },
+              "cpuMs": {
+                "median": 3724.983,
+                "minimum": 3456.41,
+                "maximum": 4020.702,
+                "mean": 3687.7085714285713,
+                "sampleStandardDeviation": 187.98246002739833,
+                "coefficientOfVariation": 0.05097541098660525
+              },
+              "allocatedBytes": {
+                "median": 598994776,
+                "minimum": 598374952,
+                "maximum": 599532408,
+                "mean": 599017709.7142857,
+                "sampleStandardDeviation": 403070.8698701815,
+                "coefficientOfVariation": 0.0006728863994061791
+              },
+              "pauseMs": {
+                "median": 73.986,
+                "minimum": 43.567,
+                "maximum": 97.273,
+                "mean": 71.18657142857143,
+                "sampleStandardDeviation": 23.273863272328633,
+                "coefficientOfVariation": 0.32694176451076334
+              },
+              "peakManagedBytes": {
+                "median": 23868136,
+                "minimum": 15468104,
+                "maximum": 24977192,
+                "mean": 22868898.285714287,
+                "sampleStandardDeviation": 3347087.1408306514,
+                "coefficientOfVariation": 0.14635978957156434
+              },
+              "peakWorkingSetBytes": {
+                "median": 103653376,
+                "minimum": 102576128,
+                "maximum": 106663936,
+                "mean": 104495396.57142857,
+                "sampleStandardDeviation": 1558215.9822830358,
+                "coefficientOfVariation": 0.014911814619679501
+              },
+              "retainedBytes": {
+                "median": 39191890,
+                "minimum": 39191888,
+                "maximum": 39191891,
+                "mean": 39191889.571428575,
+                "sampleStandardDeviation": 1.511857892036909,
+                "coefficientOfVariation": 3.8575784647522434e-08
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              117,
+              2,
+              1
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 1515.1385,
+                "minimum": 1298.3765,
+                "maximum": 1627.3688,
+                "mean": 1477.3486857142857,
+                "sampleStandardDeviation": 153.31027415285894,
+                "coefficientOfVariation": 0.10377392665343234
+              },
+              "cpuMs": {
+                "median": 1961.525,
+                "minimum": 1723.56,
+                "maximum": 2105.262,
+                "mean": 1956.9677142857142,
+                "sampleStandardDeviation": 155.6072593997619,
+                "coefficientOfVariation": 0.07951447449226721
+              },
+              "allocatedBytes": {
+                "median": 373678104,
+                "minimum": 373226056,
+                "maximum": 373864936,
+                "mean": 373613869.71428573,
+                "sampleStandardDeviation": 266268.8779096012,
+                "coefficientOfVariation": 0.0007126846712442056
+              },
+              "pauseMs": {
+                "median": 43.388,
+                "minimum": 22.742,
+                "maximum": 67.061,
+                "mean": 39.058,
+                "sampleStandardDeviation": 16.417774940594114,
+                "coefficientOfVariation": 0.420343462046037
+              },
+              "peakManagedBytes": {
+                "median": 24335096,
+                "minimum": 16858480,
+                "maximum": 25394968,
+                "mean": 22668008,
+                "sampleStandardDeviation": 3263194.9282366405,
+                "coefficientOfVariation": 0.14395596332225755
+              },
+              "peakWorkingSetBytes": {
+                "median": 103194624,
+                "minimum": 95989760,
+                "maximum": 107261952,
+                "mean": 102336804.57142857,
+                "sampleStandardDeviation": 3797642.839375975,
+                "coefficientOfVariation": 0.037109257566522065
+              },
+              "retainedBytes": {
+                "median": 39191891,
+                "minimum": 39191891,
+                "maximum": 39191891,
+                "mean": 39191891,
+                "sampleStandardDeviation": 0.0,
+                "coefficientOfVariation": 0.0
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              72,
+              2,
+              1
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -1271.7510000000002,
+              "reductionPercent": 45.63334857732968,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -1763.458,
+              "reductionPercent": 47.34137041699251,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -225316672,
+              "reductionPercent": 37.61579917351399,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": -30.598000000000006,
+              "reductionPercent": 41.35647284621415,
+              "direction": "lower"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": 466960,
+              "reductionPercent": -1.9564158675817835,
+              "direction": "higher"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": -458752,
+              "reductionPercent": 0.44258278669090334,
+              "direction": "lower"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 1,
+              "reductionPercent": -2.5515482922614857e-06,
+              "direction": "higher"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "fixture": {
+        "rows": 2000000,
+        "pattern": "clean",
+        "sourceBytes": 206888896,
+        "inputHashSha256": "b8a27ca9f265b34983ef96140d4f2f652c7dfac8fba24bd8f7438b5295035090",
+        "expectedDimensions": [
+          {
+            "name": "Completeness",
+            "score": 1,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Accuracy",
+            "score": 0.95,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Timeliness",
+            "score": 0.8,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Consistency",
+            "score": 1,
+            "weight": 0.2,
+            "issues": []
+          },
+          {
+            "name": "Integrity",
+            "score": 0.9,
+            "weight": 0.15,
+            "issues": []
+          },
+          {
+            "name": "Continuity",
+            "score": 1,
+            "weight": 0.1,
+            "issues": []
+          }
+        ],
+        "expectedOverallScore": 0.945
+      },
+      "baseline": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 7348.130300000001,
+            "minimum": 6532.1644,
+            "maximum": 8468.3832,
+            "mean": 7410.884907142858,
+            "sampleStandardDeviation": 498.3832561449387,
+            "coefficientOfVariation": 0.06725016814990344
+          },
+          "cpuMs": {
+            "median": 10769.824,
+            "minimum": 9876.682,
+            "maximum": 12280.204,
+            "mean": 10911.989,
+            "sampleStandardDeviation": 711.9175118610734,
+            "coefficientOfVariation": 0.06524177323319089
+          },
+          "allocatedBytes": {
+            "median": 2267884532.0,
+            "minimum": 2266365048,
+            "maximum": 2269764888,
+            "mean": 2267950677.714286,
+            "sampleStandardDeviation": 892871.1657626613,
+            "coefficientOfVariation": 0.00039369073346097884
+          },
+          "pauseMs": {
+            "median": 238.27300000000002,
+            "minimum": 161.601,
+            "maximum": 289.295,
+            "mean": 238.01128571428572,
+            "sampleStandardDeviation": 43.66989434633179,
+            "coefficientOfVariation": 0.1834782506857853
+          },
+          "peakManagedBytes": {
+            "median": 174792372.0,
+            "minimum": 116391096,
+            "maximum": 176057904,
+            "mean": 150654037.7142857,
+            "sampleStandardDeviation": 29626732.192121014,
+            "coefficientOfVariation": 0.19665408668507045
+          },
+          "peakWorkingSetBytes": {
+            "median": 233144320.0,
+            "minimum": 203698176,
+            "maximum": 285249536,
+            "mean": 240221330.2857143,
+            "sampleStandardDeviation": 25030792.047204368,
+            "coefficientOfVariation": 0.10419887366968313
+          },
+          "retainedBytes": {
+            "median": 206891319.0,
+            "minimum": 206891315,
+            "maximum": 206891319,
+            "mean": 206891318.2857143,
+            "sampleStandardDeviation": 1.2666473875533018,
+            "coefficientOfVariation": 6.12228390272074e-09
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          427.5,
+          2.0,
+          1.0
+        ]
+      },
+      "candidate": {
+        "sampleCount": 14,
+        "metrics": {
+          "elapsedMs": {
+            "median": 4133.9216,
+            "minimum": 3513.1208,
+            "maximum": 4869.3306,
+            "mean": 4113.254435714286,
+            "sampleStandardDeviation": 372.3256092685884,
+            "coefficientOfVariation": 0.09051849699249939
+          },
+          "cpuMs": {
+            "median": 6263.003500000001,
+            "minimum": 5372.538,
+            "maximum": 7071.97,
+            "mean": 6119.744,
+            "sampleStandardDeviation": 507.26064980820877,
+            "coefficientOfVariation": 0.08288919435326196
+          },
+          "allocatedBytes": {
+            "median": 1499766036.0,
+            "minimum": 1498754560,
+            "maximum": 1501116768,
+            "mean": 1499816636.5714285,
+            "sampleStandardDeviation": 668549.3038473119,
+            "coefficientOfVariation": 0.00044575402588919896
+          },
+          "pauseMs": {
+            "median": 147.0,
+            "minimum": 105.95,
+            "maximum": 218.183,
+            "mean": 150.69935714285714,
+            "sampleStandardDeviation": 27.262027738249753,
+            "coefficientOfVariation": 0.18090341097080068
+          },
+          "peakManagedBytes": {
+            "median": 173537044.0,
+            "minimum": 113436936,
+            "maximum": 175710160,
+            "mean": 149655490.85714287,
+            "sampleStandardDeviation": 29966657.909207515,
+            "coefficientOfVariation": 0.20023761064545828
+          },
+          "peakWorkingSetBytes": {
+            "median": 261933056.0,
+            "minimum": 208146432,
+            "maximum": 290578432,
+            "mean": 254058496,
+            "sampleStandardDeviation": 23799429.035712495,
+            "coefficientOfVariation": 0.09367696577922155
+          },
+          "retainedBytes": {
+            "median": 206891319.0,
+            "minimum": 206891318,
+            "maximum": 206891319,
+            "mean": 206891318.92857143,
+            "sampleStandardDeviation": 0.2672612419124244,
+            "coefficientOfVariation": 1.2917953411312317e-09
+          }
+        },
+        "medianGcCollectionsByGeneration": [
+          275.5,
+          3.0,
+          1.0
+        ]
+      },
+      "changes": {
+        "elapsedMs": {
+          "candidateMinusBaseline": -3214.208700000001,
+          "reductionPercent": 43.7418577076675,
+          "direction": "lower"
+        },
+        "cpuMs": {
+          "candidateMinusBaseline": -4506.8205,
+          "reductionPercent": 41.84674234230754,
+          "direction": "lower"
+        },
+        "allocatedBytes": {
+          "candidateMinusBaseline": -768118496.0,
+          "reductionPercent": 33.869382905602,
+          "direction": "lower"
+        },
+        "pauseMs": {
+          "candidateMinusBaseline": -91.27300000000002,
+          "reductionPercent": 38.30606069508506,
+          "direction": "lower"
+        },
+        "peakManagedBytes": {
+          "candidateMinusBaseline": -1255328.0,
+          "reductionPercent": 0.7181823701093776,
+          "direction": "lower"
+        },
+        "peakWorkingSetBytes": {
+          "candidateMinusBaseline": 28788736.0,
+          "reductionPercent": -12.34803232607168,
+          "direction": "higher"
+        },
+        "retainedBytes": {
+          "candidateMinusBaseline": 0.0,
+          "reductionPercent": 0.0,
+          "direction": "equal"
+        }
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "completionOrder": [
+            "baseline",
+            "candidate"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 7367.8936,
+                "minimum": 6532.1644,
+                "maximum": 7924.6054,
+                "mean": 7284.501228571428,
+                "sampleStandardDeviation": 529.6705281390773,
+                "coefficientOfVariation": 0.07271198281381189
+              },
+              "cpuMs": {
+                "median": 11080.578,
+                "minimum": 10016.357,
+                "maximum": 12081.181,
+                "mean": 10995.104714285715,
+                "sampleStandardDeviation": 742.6413682048951,
+                "coefficientOfVariation": 0.06754291000430368
+              },
+              "allocatedBytes": {
+                "median": 2268041120,
+                "minimum": 2266365048,
+                "maximum": 2268985280,
+                "mean": 2267775330.285714,
+                "sampleStandardDeviation": 964535.0551717848,
+                "coefficientOfVariation": 0.0004253221394071097
+              },
+              "pauseMs": {
+                "median": 224.718,
+                "minimum": 161.601,
+                "maximum": 289.295,
+                "mean": 221.338,
+                "sampleStandardDeviation": 48.17671905945168,
+                "coefficientOfVariation": 0.21766131012050202
+              },
+              "peakManagedBytes": {
+                "median": 118514664,
+                "minimum": 116714136,
+                "maximum": 175993448,
+                "mean": 142518097.14285713,
+                "sampleStandardDeviation": 30713694.297336116,
+                "coefficientOfVariation": 0.2155073279328825
+              },
+              "peakWorkingSetBytes": {
+                "median": 242569216,
+                "minimum": 203698176,
+                "maximum": 285249536,
+                "mean": 250832603.42857143,
+                "sampleStandardDeviation": 30372552.10616879,
+                "coefficientOfVariation": 0.12108693882299817
+              },
+              "retainedBytes": {
+                "median": 206891319,
+                "minimum": 206891315,
+                "maximum": 206891319,
+                "mean": 206891318.2857143,
+                "sampleStandardDeviation": 1.4960264830861913,
+                "coefficientOfVariation": 7.230977575483364e-09
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              427,
+              2,
+              2
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 4320.7683,
+                "minimum": 3811.0629,
+                "maximum": 4869.3306,
+                "mean": 4289.348185714286,
+                "sampleStandardDeviation": 380.58256324843825,
+                "coefficientOfVariation": 0.08872736527101531
+              },
+              "cpuMs": {
+                "median": 6378.026,
+                "minimum": 5372.538,
+                "maximum": 7071.97,
+                "mean": 6249.788571428571,
+                "sampleStandardDeviation": 616.8436583789169,
+                "coefficientOfVariation": 0.09869832416393556
+              },
+              "allocatedBytes": {
+                "median": 1500194400,
+                "minimum": 1499290248,
+                "maximum": 1501116768,
+                "mean": 1500074170.2857144,
+                "sampleStandardDeviation": 702033.1723628911,
+                "coefficientOfVariation": 0.00046799897383019206
+              },
+              "pauseMs": {
+                "median": 161.381,
+                "minimum": 120.08,
+                "maximum": 218.183,
+                "mean": 161.5137142857143,
+                "sampleStandardDeviation": 31.289340196059772,
+                "coefficientOfVariation": 0.1937255937332331
+              },
+              "peakManagedBytes": {
+                "median": 174600336,
+                "minimum": 113436936,
+                "maximum": 175255856,
+                "mean": 149509486.85714287,
+                "sampleStandardDeviation": 31794261.73046868,
+                "coefficientOfVariation": 0.21265715239092667
+              },
+              "peakWorkingSetBytes": {
+                "median": 252801024,
+                "minimum": 218529792,
+                "maximum": 281239552,
+                "mean": 249857170.2857143,
+                "sampleStandardDeviation": 23595574.69532453,
+                "coefficientOfVariation": 0.09443625199285953
+              },
+              "retainedBytes": {
+                "median": 206891319,
+                "minimum": 206891319,
+                "maximum": 206891319,
+                "mean": 206891319,
+                "sampleStandardDeviation": 0.0,
+                "coefficientOfVariation": 0.0
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              275,
+              3,
+              1
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -3047.1253000000006,
+              "reductionPercent": 41.356803795320836,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -4702.552,
+              "reductionPercent": 42.439591147682,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -767846720,
+              "reductionPercent": 33.855061675425006,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": -63.33699999999999,
+              "reductionPercent": 28.185103107005222,
+              "direction": "lower"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": 56085672,
+              "reductionPercent": -47.32382483909333,
+              "direction": "higher"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": 10231808,
+              "reductionPercent": -4.2180983097212135,
+              "direction": "higher"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": 0.0,
+              "direction": "equal"
+            }
+          }
+        },
+        {
+          "round": 2,
+          "completionOrder": [
+            "candidate",
+            "baseline"
+          ],
+          "baseline": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 7328.367,
+                "minimum": 7076.8308,
+                "maximum": 8468.3832,
+                "mean": 7537.268585714286,
+                "sampleStandardDeviation": 469.41300593915327,
+                "coefficientOfVariation": 0.062278927784111635
+              },
+              "cpuMs": {
+                "median": 10735.696,
+                "minimum": 9876.682,
+                "maximum": 12280.204,
+                "mean": 10828.873285714286,
+                "sampleStandardDeviation": 728.3466150530513,
+                "coefficientOfVariation": 0.06725968582658585
+              },
+              "allocatedBytes": {
+                "median": 2267727944,
+                "minimum": 2267339728,
+                "maximum": 2269764888,
+                "mean": 2268126025.142857,
+                "sampleStandardDeviation": 851608.7341644301,
+                "coefficientOfVariation": 0.00037546799636532183
+              },
+              "pauseMs": {
+                "median": 275.381,
+                "minimum": 201.521,
+                "maximum": 282.237,
+                "mean": 254.68457142857142,
+                "sampleStandardDeviation": 34.09256955142936,
+                "coefficientOfVariation": 0.13386193502102628
+              },
+              "peakManagedBytes": {
+                "median": 175228408,
+                "minimum": 116391096,
+                "maximum": 176057904,
+                "mean": 158789978.2857143,
+                "sampleStandardDeviation": 28354796.404667374,
+                "coefficientOfVariation": 0.17856792167102614
+              },
+              "peakWorkingSetBytes": {
+                "median": 228691968,
+                "minimum": 215687168,
+                "maximum": 256036864,
+                "mean": 229610057.14285713,
+                "sampleStandardDeviation": 13125598.272148302,
+                "coefficientOfVariation": 0.057164735880806436
+              },
+              "retainedBytes": {
+                "median": 206891319,
+                "minimum": 206891316,
+                "maximum": 206891319,
+                "mean": 206891318.2857143,
+                "sampleStandardDeviation": 1.1126972805283737,
+                "coefficientOfVariation": 5.378172896514453e-09
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              428,
+              3,
+              1
+            ]
+          },
+          "candidate": {
+            "sampleCount": 7,
+            "metrics": {
+              "elapsedMs": {
+                "median": 4003.3205,
+                "minimum": 3513.1208,
+                "maximum": 4291.1846,
+                "mean": 3937.1606857142856,
+                "sampleStandardDeviation": 288.3741849821016,
+                "coefficientOfVariation": 0.07324420007251604
+              },
+              "cpuMs": {
+                "median": 5873.143,
+                "minimum": 5392.758,
+                "maximum": 6477.718,
+                "mean": 5989.699428571429,
+                "sampleStandardDeviation": 370.8851816631202,
+                "coefficientOfVariation": 0.06192049969886018
+              },
+              "allocatedBytes": {
+                "median": 1499583392,
+                "minimum": 1498754560,
+                "maximum": 1500214792,
+                "mean": 1499559102.857143,
+                "sampleStandardDeviation": 566395.3544522967,
+                "coefficientOfVariation": 0.00037770792319764606
+              },
+              "pauseMs": {
+                "median": 145.225,
+                "minimum": 105.95,
+                "maximum": 166.698,
+                "mean": 139.885,
+                "sampleStandardDeviation": 18.931431923303283,
+                "coefficientOfVariation": 0.1353356823340836
+              },
+              "peakManagedBytes": {
+                "median": 172903080,
+                "minimum": 116219560,
+                "maximum": 175710160,
+                "mean": 149801494.85714287,
+                "sampleStandardDeviation": 30573568.941575464,
+                "coefficientOfVariation": 0.20409388418140775
+              },
+              "peakWorkingSetBytes": {
+                "median": 263004160,
+                "minimum": 208146432,
+                "maximum": 290578432,
+                "mean": 258259821.7142857,
+                "sampleStandardDeviation": 25085666.198434927,
+                "coefficientOfVariation": 0.09713344503965213
+              },
+              "retainedBytes": {
+                "median": 206891319,
+                "minimum": 206891318,
+                "maximum": 206891319,
+                "mean": 206891318.85714287,
+                "sampleStandardDeviation": 0.37796447300922725,
+                "coefficientOfVariation": 1.8268744918688893e-09
+              }
+            },
+            "medianGcCollectionsByGeneration": [
+              276,
+              3,
+              1
+            ]
+          },
+          "changes": {
+            "elapsedMs": {
+              "candidateMinusBaseline": -3325.0465000000004,
+              "reductionPercent": 45.37227052084046,
+              "direction": "lower"
+            },
+            "cpuMs": {
+              "candidateMinusBaseline": -4862.553,
+              "reductionPercent": 45.29331866327065,
+              "direction": "lower"
+            },
+            "allocatedBytes": {
+              "candidateMinusBaseline": -768144552,
+              "reductionPercent": 33.872870598625916,
+              "direction": "lower"
+            },
+            "pauseMs": {
+              "candidateMinusBaseline": -130.15599999999998,
+              "reductionPercent": 47.26397245997364,
+              "direction": "lower"
+            },
+            "peakManagedBytes": {
+              "candidateMinusBaseline": -2325328,
+              "reductionPercent": 1.3270268368813805,
+              "direction": "lower"
+            },
+            "peakWorkingSetBytes": {
+              "candidateMinusBaseline": 34312192,
+              "reductionPercent": -15.003671663711426,
+              "direction": "higher"
+            },
+            "retainedBytes": {
+              "candidateMinusBaseline": 0,
+              "reductionPercent": 0.0,
+              "direction": "equal"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

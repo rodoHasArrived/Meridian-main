@@ -1707,6 +1707,12 @@ lookup paths, and evidence trails those layers rely on.
   retries, malformed rows, and semantic edits instead of silently skipping them. Scores enter the
   process cache only after durable append succeeds; evaluation or retention failures return a
   validated Failed/Blocked receipt and retain the fallback receipt under `quality/outcomes/`.
+- `Services/DataQualityService.SequenceQuality.cs` - consistency and continuity share one streaming
+  JSON parse of the retained snapshot. Completeness keeps its physical-line scan. The observers
+  retain separate counters, failure issues and diagnostic line conventions; a shared scan failure
+  preserves continuity's independent retry after the integrity check. Scoring formulas and full
+  history validation remain unchanged. The [quality scoring probe](../../benchmarks/Meridian.DataQuality.Probe/README.md)
+  measures the complete public evaluation, including snapshot retention and history append.
 
 ## Accounting exports and portable evidence
 
@@ -2424,6 +2430,7 @@ retain append-only confirmation close-policy versions; the database refuses upda
 
 ```bash
 dotnet build src/Meridian.Storage/Meridian.Storage.csproj /p:EnableWindowsTargeting=true /p:NodeReuse=false
+dotnet test tests/Meridian.Storage.Tests/Meridian.Storage.Tests.csproj -c Release --filter "FullyQualifiedName~DataQualityScoringTests|FullyQualifiedName~QualityTrendCalculationTests|FullyQualifiedName~QualityTrendStoreTests" --logger "console;verbosity=normal"
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ReportingOperationalStoreTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~LeaseManagerTests|FullyQualifiedName~IngestionJobServiceCoordinationTests|FullyQualifiedName~SubscriptionOrchestratorCoordinationTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "Category!=Integration" --logger "console;verbosity=normal"

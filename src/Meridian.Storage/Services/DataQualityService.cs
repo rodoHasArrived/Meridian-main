@@ -15,7 +15,7 @@ namespace Meridian.Storage.Services;
 /// <summary>
 /// Service for data quality scoring, best-of-breed selection, and quality monitoring.
 /// </summary>
-public sealed class DataQualityService : IDataQualityService
+public sealed partial class DataQualityService : IDataQualityService
 {
     private readonly StorageOptions _options;
     private readonly ISourceRegistry? _sourceRegistry;
@@ -92,13 +92,17 @@ public sealed class DataQualityService : IDataQualityService
         var timeliness = await CalculateTimelinessAsync(scorePath, ct);
         dimensions.Add(new QualityDimension("Timeliness", timeliness.Score, 0.15, timeliness.Issues));
 
-        var consistency = await CalculateConsistencyAsync(scorePath, ct);
-        dimensions.Add(new QualityDimension("Consistency", consistency.Score, 0.20, consistency.Issues));
+        var sequenceQuality = await CalculateSequenceQualityAsync(scorePath, ct);
+        dimensions.Add(new QualityDimension("Consistency", sequenceQuality.Consistency.Score, 0.20, sequenceQuality.Consistency.Issues));
 
         var integrity = await CalculateIntegrityAsync(scorePath, ct);
         dimensions.Add(new QualityDimension("Integrity", integrity.Score, 0.15, integrity.Issues));
 
-        var continuity = await CalculateContinuityAsync(scorePath, ct);
+        // A failed shared read must preserve continuity's former independent attempt,
+        // after the integrity check. Successful evaluations need no second JSON pass.
+        var continuity = sequenceQuality.RetryContinuity
+            ? await CalculateContinuityAfterFailureAsync(scorePath, ct)
+            : sequenceQuality.Continuity;
         dimensions.Add(new QualityDimension("Continuity", continuity.Score, 0.10, continuity.Issues));
 
         // Calculate weighted overall score
@@ -883,66 +887,6 @@ public sealed class DataQualityService : IDataQualityService
         return Task.FromResult((score, issues.ToArray()));
     }
 
-    private async Task<(double Score, string[] Issues)> CalculateConsistencyAsync(string path, CancellationToken ct)
-    {
-        var issues = new List<string>();
-        var duplicates = 0;
-        var schemaViolations = 0;
-        var totalLines = 0;
-
-        try
-        {
-            var seenSequences = new HashSet<long>();
-
-            await foreach (var line in File.ReadLinesAsync(path, ct))
-            {
-                if (string.IsNullOrWhiteSpace(line))
-                    continue;
-                totalLines++;
-
-                try
-                {
-                    using var doc = JsonDocument.Parse(line);
-                    if (doc.RootElement.TryGetProperty("Sequence", out var seqProp))
-                    {
-                        var seq = seqProp.GetInt64();
-                        if (!seenSequences.Add(seq))
-                            duplicates++;
-                    }
-                }
-                catch (JsonException ex)
-                {
-                    schemaViolations++;
-                    _logger.LogDebug(ex, "Schema violation at line {LineNumber} in {FilePath}", totalLines, path);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Consistency check failed for {FilePath}", path);
-            return (0.5, new[] { "Could not read file for consistency check" });
-        }
-
-        if (totalLines == 0)
-            return (1.0, Array.Empty<string>());
-
-        var duplicateRate = (double)duplicates / totalLines;
-        var violationRate = (double)schemaViolations / totalLines;
-
-        var score = 1.0 - duplicateRate - violationRate;
-
-        if (duplicates > 0)
-            issues.Add($"{duplicates} duplicate events");
-        if (schemaViolations > 0)
-            issues.Add($"{schemaViolations} schema violations");
-
-        return (Math.Max(0, score), issues.ToArray());
-    }
-
     private async Task<(double Score, string[] Issues)> CalculateIntegrityAsync(string path, CancellationToken ct)
     {
         var issues = new List<string>();
@@ -977,58 +921,6 @@ public sealed class DataQualityService : IDataQualityService
         }
 
         return (0.9, issues.ToArray()); // Lower score without checksum verification
-    }
-
-    private async Task<(double Score, string[] Issues)> CalculateContinuityAsync(string path, CancellationToken ct)
-    {
-        var issues = new List<string>();
-        var gaps = 0;
-        long lastSeq = -1;
-        var lineNumber = 0;
-
-        try
-        {
-            await foreach (var line in File.ReadLinesAsync(path, ct))
-            {
-                lineNumber++;
-                if (string.IsNullOrWhiteSpace(line))
-                    continue;
-
-                try
-                {
-                    using var doc = JsonDocument.Parse(line);
-                    if (doc.RootElement.TryGetProperty("Sequence", out var seqProp))
-                    {
-                        var seq = seqProp.GetInt64();
-                        if (lastSeq >= 0 && seq != lastSeq + 1 && seq > lastSeq)
-                        {
-                            gaps++;
-                        }
-                        lastSeq = seq;
-                    }
-                }
-                catch (JsonException ex)
-                {
-                    _logger.LogDebug(ex, "JSON parsing error at line {LineNumber} during continuity check of {FilePath}", lineNumber, path);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Continuity check failed for {FilePath}", path);
-            return (0.5, new[] { "Could not read file for continuity check" });
-        }
-
-        var score = gaps == 0 ? 1.0 : Math.Max(0.5, 1.0 - (gaps * 0.1));
-
-        if (gaps > 0)
-            issues.Add($"{gaps} sequence gaps detected");
-
-        return (score, issues.ToArray());
     }
 
     private async Task<long> CountEventsAsync(string path, CancellationToken ct)
