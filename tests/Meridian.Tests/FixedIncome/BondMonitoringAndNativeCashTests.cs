@@ -1,3 +1,6 @@
+using Meridian.Contracts.Accounting.Lots;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Ledger;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.AssetOperations;
@@ -16,6 +19,75 @@ public sealed class BondMonitoringAndNativeCashTests
     private static readonly DateTimeOffset Recorded = new(2026, 11, 12, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid Security = Guid.Parse("c2dd2652-6547-447a-a62b-ded515988d35");
     private static readonly AccountCashForecastScopeDto Scope = new("tenant", "company", "account", "book", "USD");
+
+    [Fact]
+    public void X01_DeclaredPreferredAndLenderClaimRemainSeparateThroughNativeCash()
+    {
+        Assert.True(PreferredDividendDimensions.TryResolve(null, "Fixed", "Cumulative", out var terms, out var error), error);
+        Assert.True(terms.IsCumulative);
+        // The declaration and reviewed on-loan share are separate synthetic inputs.
+        // The borrower-side calculation cross-checks the claim and cannot establish receipt.
+        var loan = new ShortCarryInstruction(Security, "borrowed-lot", OpenLotDirection.Short,
+            ShortCarryKind.PaymentInLieu, Start.AddDays(-2), Start.AddDays(-1), 750m, null, null, null,
+            .40m, "USD", "USD", "declaration-1");
+        var substitute = ShortCarryProjector.TryComputeAmount(loan, out var refusal);
+        Assert.Null(refusal);
+        Assert.Equal(300m, substitute);
+        var direct = Flow("issuer", "declaration", AccountCashFlowStatus.Expected,
+            (1000m - loan.Quantity) * .40m, Start.AddDays(-1)) with
+        { FlowType = "Dividend" };
+        var claim = Flow("lender", "loan", AccountCashFlowStatus.Expected, substitute!.Value,
+            Start.AddDays(-1)) with
+        { FlowType = "PaymentInLieu" };
+        var received = Flow("issuer-deposit", "bank-1", AccountCashFlowStatus.Actual, 100m, Start)
+            with
+        { FlowType = direct.FlowType };
+        var paid = Flow("loan-deposit", "bank-2", AccountCashFlowStatus.Actual, 300m, Start)
+            with
+        { FlowType = claim.FlowType };
+        var issuer = new AccountCashPaymentAllocationDto("direct", direct.FlowId, received.VersionId, 100m, 100m);
+        var lender = new AccountCashPaymentAllocationDto("substitute", claim.FlowId, paid.VersionId, 300m, 300m);
+        var original = Request([claim, received, direct]) with { PaymentAllocations = [issuer] };
+        var first = AccountCashForecastEngine.Build(original);
+        first.Residuals!.Single(x => x.ExpectedFlowId == claim.FlowId).RemainingAmount.Should().Be(300m);
+        first.CurrencyLadders!.Single().Contributions.Sum(x => x.Amount).Should().Be(100m);
+        var next = Request([paid, direct, claim, received]) with { PaymentAllocations = [issuer, lender] };
+        var settled = AccountCashForecastEngine.Build(next);
+        settled.Residuals!.Should().OnlyContain(x => x.RemainingAmount == 0m);
+        settled.CurrencyLadders!.Single().Contributions.Sum(x => x.Amount).Should().Be(400m);
+        AccountCashForecastEngine.Build(next with { PaymentAllocations = [issuer, lender, lender] })
+            .Blockers.Should().Contain(x => x.Code == "cash-forecast.allocation-duplicate");
+        AccountCashForecastEngine.Build(next with { PaymentAllocations = [issuer, lender with { ActualVersionId = "bank-1" }] })
+            .Blockers.Should().Contain(x => x.Code == "cash-forecast.allocation-scope-mismatch");
+        Assert.Equal(first.EvidenceHash, AccountCashForecastEngine.Build(original).EvidenceHash);
+    }
+
+    [Fact]
+    public void A2_GrossCouponClearsOnceWhileOnlyNetCashFundsTheLadder()
+    {
+        var due = Flow("coupon", "contract", AccountCashFlowStatus.Expected, 30m, Start.AddDays(-1));
+        var bank = Flow("deposit", "statement", AccountCashFlowStatus.Actual, 18m, Start);
+        var allocation = new AccountCashPaymentAllocationDto("applied", due.FlowId, bank.VersionId,
+            18m, 20m, 2m, DeductionEvidence: Evidence("withholding"));
+        var observation = Request([due, bank]) with { PaymentAllocations = [allocation] };
+        var result = AccountCashForecastEngine.Build(observation);
+        var residual = result.Residuals!.Single();
+        Assert.Equal(10m, residual.RemainingAmount);
+        Assert.Equal(20m, residual.ReceivedGrossAmount);
+        Assert.Equal(18m, result.CurrencyLadders!.Single().Contributions.Sum(x => x.Amount));
+        var share = new BondCouponCashAllocationDto(allocation.AllocationId, bank.VersionId, 18m, 20m,
+            2m, DeductionEvidence: allocation.DeductionEvidence);
+        var lines = BondCouponRecognitionCalculator.LinesBySide("USD",
+            new("receivable", "payable", "income", "cash", "tax", "fee"), 0m, 0m, 30m, 0m, [share]);
+        Assert.Equal(residual.ReceivedGrossAmount, lines.Single(x => x.AccountId == "receivable").Credit);
+        Assert.Equal(bank.Amount, lines.Single(x => x.AccountId == "cash").Debit);
+        Assert.Equal(2m, lines.Single(x => x.AccountId == "tax").Debit);
+        Assert.DoesNotContain(lines, x => x.AccountId == "income");
+        var unsupported = AccountCashForecastEngine.Build(observation with
+        { PaymentAllocations = [allocation with { DeductionEvidence = null }] });
+        Assert.False(unsupported.IsCertified);
+        Assert.False(unsupported.CurrencyLadders!.Single().IsDecisionReady);
+    }
 
     [Theory]
     [InlineData(0)]

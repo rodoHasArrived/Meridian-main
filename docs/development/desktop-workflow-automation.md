@@ -1,6 +1,6 @@
 # Desktop Workflow Automation
 
-This guide covers the scripted desktop workflows that launch `Meridian.Desktop`, walk repeatable WPF workflow flows, capture screenshots, and generate manual-ready markdown. WPF is an active co-equal operator UI lane; its current focus is web-UI parity (`W8-WPF-PARITY-001`).
+This guide covers the scripted desktop workflows that launch `Meridian.Desktop`, walk repeatable WPF workflow flows, capture screenshots, and generate manual-ready markdown. New WPF work is paused (`DEC-UI-LANE-004`); these workflows remain for maintenance checks.
 
 ## What the Automation Covers
 

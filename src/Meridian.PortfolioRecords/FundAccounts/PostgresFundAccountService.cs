@@ -300,6 +300,19 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         return run;
     }
 
+    public async Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(
+        RecordStatementTieOutRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
+        var runId = Guid.NewGuid();
+        var results = AccountReconciliationChecks.BuildStatementTieOut(runId, request);
+        var run = AccountReconciliationChecks.BuildRunSummary(
+            runId, request.AccountId, request.StatementDate, request.RequestedBy, DateTimeOffset.UtcNow, results);
+        await _store.InsertReconciliationRunAsync(run, results, ct).ConfigureAwait(false);
+        return run;
+    }
+
     public Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(
         Guid accountId, CancellationToken ct = default)
         => _store.GetReconciliationRunsAsync(accountId, ct);

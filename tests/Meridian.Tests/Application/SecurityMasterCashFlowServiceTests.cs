@@ -1119,7 +1119,7 @@ public sealed partial class SecurityMasterCashFlowServiceTests
         var result = await BuildService(StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet), query)
             .GetProjectionAsync(securityId, StructuredCashFlowScenario.Base);
         result!.Schedule.Should().BeEmpty();
-        result.BlockedReason.Should().Contain("index fixing");
+        (result.Blocker?.Code).Should().Be("HistoricalFixingMissing");
     }
 
     [Theory]

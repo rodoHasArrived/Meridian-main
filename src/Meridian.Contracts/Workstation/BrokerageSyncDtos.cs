@@ -200,7 +200,7 @@ public sealed record WorkstationBrokerageSyncStatusDto(
     public Guid? LinkId { get; init; }
     /// <summary>Receipt is per attempt, independent of previously retained evidence and completeness.</summary>
     public bool? PortfolioReceived { get; init; }
-    /// <summary>When present, the observation is for comparison only. It is excluded from totals and accounting capture.</summary>
+    /// <summary>When present, the observation is for comparison only. It stays out of accounting capture, and out of totals until someone accepts it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ComparisonAsOf { get; init; }
     public bool? ActivityReceived { get; init; }

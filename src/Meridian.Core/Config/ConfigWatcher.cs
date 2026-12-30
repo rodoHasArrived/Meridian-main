@@ -14,7 +14,7 @@ public sealed class ConfigWatcher : IDisposable, IAsyncDisposable
 
     private readonly string _path;
     private readonly FileSystemWatcher _fsw;
-    private readonly Timer _debounce;
+    private readonly ITimer _debounce;
     private readonly object _gate = new();
     private readonly HashSet<Task> _flushTasks = [];
     private readonly CancellationTokenSource _disposeCts = new();
@@ -26,7 +26,11 @@ public sealed class ConfigWatcher : IDisposable, IAsyncDisposable
     public event Action<Exception>? Error;
 
     public ConfigWatcher(string path, TimeSpan? debounce = null)
+        : this(path, debounce, TimeProvider.System) { }
+
+    public ConfigWatcher(string path, TimeSpan? debounce, TimeProvider clock)
     {
+        ArgumentNullException.ThrowIfNull(clock);
         _path = Path.GetFullPath(path);
 
         var dir = Path.GetDirectoryName(_path) ?? ".";
@@ -41,7 +45,7 @@ public sealed class ConfigWatcher : IDisposable, IAsyncDisposable
         _fsw.Created += OnChanged;
         _fsw.Renamed += OnChanged;
 
-        _debounce = new Timer(_ => Flush(), state: null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _debounce = clock.CreateTimer(_ => Flush(), state: null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         DebounceInterval = debounce ?? TimeSpan.FromMilliseconds(350);
     }
 
@@ -64,6 +68,9 @@ public sealed class ConfigWatcher : IDisposable, IAsyncDisposable
 
         lock (_gate)
         {
+            // Disposal can win the race between the fast check and this lock.
+            if (_disposed)
+                return;
             _pending = true;
             _debounce.Change(DebounceInterval, Timeout.InfiniteTimeSpan);
         }
@@ -74,21 +81,16 @@ public sealed class ConfigWatcher : IDisposable, IAsyncDisposable
         if (_disposed)
             return;
 
-        bool doWork;
+        Task flushTask;
         lock (_gate)
         {
-            doWork = _pending;
-            _pending = false;
-        }
-        if (!doWork)
-            return;
-
-        var flushTask = FlushAsyncCore(_disposeCts.Token);
-        lock (_gate)
-        {
-            if (_disposed)
+            if (_disposed || !_pending)
                 return;
-
+            _pending = false;
+            var token = _disposeCts.Token;
+            // Register under the same gate as the shutdown snapshot. Always enter the
+            // cancellation-aware worker so shutdown cannot surface a cancelled Task.
+            flushTask = Task.Run(() => FlushAsyncCore(token), CancellationToken.None);
             _flushTasks.Add(flushTask);
         }
 

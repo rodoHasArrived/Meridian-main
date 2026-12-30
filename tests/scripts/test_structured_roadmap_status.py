@@ -52,6 +52,24 @@ class StructuredRoadmapStatusTests(unittest.TestCase):
         errors = self.errors_after(lambda d: d['items'][0].pop('status_detail'))
         self.assertEqual([], errors)  # New planned work may use existing evidence without a prose log.
 
+    def test_paused_rows_name_their_restart_event_and_leave_active_scope(self):
+        def pause(data, **fields):
+            row = next(item for item in data['items'] if item['id'] == 'W10-LOT-002')
+            row.pop('resume_when', None)
+            row.update(status='paused', **fields)
+
+        self.assertTrue(any('paused without resume_when' in e for e in self.errors_after(pause)))
+        errors = self.errors_after(lambda d: pause(d, resume_when='The restart event happens.'))
+        self.assertTrue(any('lists paused roadmap item W10-LOT-002' in e for e in errors), errors)
+        self.assertFalse(any('paused without resume_when' in e for e in errors), errors)
+        errors = self.errors_after(lambda d: next(
+            item for item in d['items'] if item['id'] == 'W10-LOT-002').update(resume_when='Never.'))
+        self.assertTrue(any('resume_when but is not paused' in e for e in errors), errors)
+
+        text = renderer.render_register(ROOT, {'program': {}}, {'items': [
+            {'id': 'W1-TEST-001', 'status': 'paused', 'status_note': 'Stopped.', 'resume_when': 'A loan is held.'}]}, [])
+        self.assertIn('**Resumes when:** A loan is held.', text)
+
     def test_scope_ids_and_queue_are_references_not_status_mirrors(self):
         errors = self.errors_after(
             lambda d: d['program']['active_scope'].update(work_queue=['W99-ABSENT-001']),

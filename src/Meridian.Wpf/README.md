@@ -534,10 +534,11 @@ the browser host. Standalone feature-module consumers without host configuration
 
 ## Purpose
 
-WPF workstation is an active Windows desktop operator workstation and a co-equal UI lane alongside
-the browser workstation. It projects the seven canonical workspaces over shared contracts and read
-models; its current lane focus is closing web-UI parity gaps (`W8-WPF-PARITY-001`, see
-`docs/engineering/plans/wpf-web-ui-alignment-plan.md`) without forking product state.
+WPF workstation is the Windows desktop operator workstation. New work on it is paused under
+`DEC-UI-LANE-004`: it keeps building and being tested, and gets fixes for breakage, security and
+shared-contract changes, but no new surfaces until `W8-WPF-PARITY-001` resumes (see
+`docs/engineering/plans/wpf-web-ui-alignment-plan.md`). It projects the seven canonical workspaces
+over shared contracts and read models without forking product state.
 
 ## Layer responsibility
 

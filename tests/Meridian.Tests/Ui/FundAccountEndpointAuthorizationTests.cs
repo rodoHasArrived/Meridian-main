@@ -2,8 +2,10 @@ using System.Net.Http.Json;
 using System.Net;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
@@ -1551,6 +1553,65 @@ public sealed partial class FundAccountEndpointAuthorizationTests
             coverage.GetProperty("status").GetString().Should().Be("Incomplete");
             coverage.GetProperty("untilExclusive").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 7, 4, 0, 0, 0, TimeSpan.Zero));
         }
+    }
+
+    [Fact]
+    public async Task StatementTieOut_IsScopedToTheAccount_AndRecordsUnderTheSignedInUser()
+    {
+        var account = BrokerLink("first", "TIE-01");
+        var hidden = BrokerLink("first", "TIE-02");
+        await using var app = await CreateAppAsync([account, hidden], [(AccessScopeKindDto.Account, account.AccountId)],
+            UserPermission.ManageDirectLending | UserPermission.ViewTrades, true, services =>
+            {
+                services.AddSingleton(sp => new StatementTieOutService(sp.GetRequiredService<InMemoryFundAccountService>(),
+                    (_, _, _) => Task.FromResult<RecordedPositions?>(null)));
+                services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
+                    _ => System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("test")));
+            });
+        using var client = app.GetTestClient();
+        static string Route(Guid id) => $"/api/fund-accounts/{id:D}/statement-tie-out";
+        var command = new StatementTieOutCommand(new DateOnly(2026, 11, 30));
+
+        (await client.GetAsync(Route(hidden.AccountId))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PostAsJsonAsync(Route(hidden.AccountId), command)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetAsync($"{Route(account.AccountId)}?date=30-11-2026")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(Route(account.AccountId), new StatementTieOutCommand(DateOnly.MaxValue)))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var review = await client.GetFromJsonAsync<JsonElement>($"{Route(account.AccountId)}?date=2026-11-30");
+        review.GetProperty("status").GetString().Should().Be("StatementMissing");
+        review.GetProperty("canRecord").GetBoolean().Should().BeTrue();
+        var recorded = await client.PostAsJsonAsync(Route(account.AccountId), command);
+        recorded.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await recorded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lastRecorded").GetProperty("recordedBy").GetString()
+            .Should().Be("fund-ops-user");
+    }
+
+    [Fact]
+    public async Task ObservedBalance_IsScopedToTheAccount_AndItsSourceCannotBeTypedByHand()
+    {
+        var account = BrokerLink("first", "OBS-01");
+        var hidden = BrokerLink("first", "OBS-02");
+        await using var app = await CreateAppAsync([account, hidden], [(AccessScopeKindDto.Account, account.AccountId)],
+            UserPermission.ManageDirectLending | UserPermission.ViewTrades, true, services =>
+            {
+                RegisterDiscovery(services);
+                services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
+                    _ => System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("test")));
+            });
+        using var client = app.GetTestClient();
+        static string Route(Guid id) => $"/api/fund-accounts/{id:D}/brokerage-sync/observed-balance";
+        var accept = new AcceptObservedBalanceRequest("token");
+
+        (await client.GetAsync(Route(hidden.AccountId))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PostAsJsonAsync(Route(hidden.AccountId), accept)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetAsync(Route(account.AccountId))).StatusCode.Should().Be(HttpStatusCode.NotFound, "nothing was observed for this account");
+        (await client.PostAsJsonAsync(Route(account.AccountId), accept)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var typed = await client.PostAsJsonAsync($"/api/fund-accounts/{account.AccountId:D}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(account.AccountId, new DateOnly(2026, 11, 30), "USD", 1m, " Read-Only:schwab"));
+        typed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await typed.Content.ReadAsStringAsync()).Should().Contain("reserved for a reviewed read-only balance");
     }
 
     private static void RegisterDiscovery(IServiceCollection services, params IBrokerageAccountCatalog[] catalogs)

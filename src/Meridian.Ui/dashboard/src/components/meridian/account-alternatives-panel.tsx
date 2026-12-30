@@ -1,4 +1,4 @@
-import { compareFundingStress, stressLevers } from "@/lib/alm-funding-stress";
+import { compareFundingStress, fullFundingDate, fundingChange, fundingPeaks, stressLevers } from "@/lib/alm-funding-stress";
 import { useEffect, useId, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -75,7 +75,7 @@ function positiveDecimal(label: string, value: string) {
   return text;
 }
 
-function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
+function AlternativeOutcome({ row, start, end }: { row: AlmAlternativeResult; start: string; end: string }) {
   const name = row.definition.name;
   return <section aria-label={`Alternative ${name}`} className="space-y-2">
     <h4 className="text-sm font-medium">{name}</h4>
@@ -95,8 +95,21 @@ function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
       ]}
     />)}
     {row.fundingStressComparisons?.length ? <DenseDataTable
-      ariaLabel={`${name} funding stresses`} caption="Same stress on both portfolios · closing change is alternative minus base · first breach dates do not measure peak need"
-      emptyText="No stress results." rows={row.fundingStressComparisons.map((pair) => ({ ...pair, comparison: compareFundingStress(pair) }))}
+      ariaLabel={`${name} maximum retained funding`} caption="Maximum cash top-up across listed stresses · held through horizon · each portfolio may peak under a different stress"
+      rows={fundingPeaks(row.fundingStressComparisons)} getRowId={item => item.currency} emptyText="No stress results."
+      columns={[
+        { id: "currency", label: "Currency", render: item => item.currency },
+        { id: "base", label: "Base maximum", render: ({ peaks }) => peaks
+          ? <>{decimalText(peaks.base.amount)}<div className="text-xs">{peaks.base.stresses.join(", ")}</div></> : VALUE_STATE_LABELS.unavailable },
+        { id: "alternative", label: "Alternative maximum", render: ({ peaks }) => peaks
+          ? <>{decimalText(peaks.alternative.amount)}<div className="text-xs">{peaks.alternative.stresses.join(", ")}</div></> : VALUE_STATE_LABELS.unavailable },
+        { id: "change", label: "Alternative minus base", render: ({ peaks, blocked }) => peaks
+          ? decimalText(peaks.change) : `Check funding evidence for ${blocked.join(", ")}` }
+      ]}
+    /> : null}
+    {row.fundingStressComparisons?.length ? <DenseDataTable
+      ariaLabel={`${name} funding stresses`} caption="Same stress on both portfolios · closing change is alternative minus base · Full amount by is the first day the entire rounded top-up is needed. Partial funding may be needed earlier."
+      emptyText="No stress results." rows={row.fundingStressComparisons.map((pair) => ({ ...pair, comparison: compareFundingStress(pair), fundingDelta: fundingChange(pair) }))}
       getRowId={(item) => JSON.stringify([item.definition.name, item.currency])}
       columns={[
         { id: "scenario", label: "Stress", render: (item) => <>
@@ -115,17 +128,22 @@ function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
           <div className="text-xs">Alternative {item.alternativeFirstShortfall ?? (item.comparison ? "None" : VALUE_STATE_LABELS.unavailable)}</div>
         </> },
         { id: "funding", label: "Retained funding change", align: "right", className: "font-mono", render: (item) =>
-          item.comparison && item.baseRequiredFunding != null && item.alternativeRequiredFunding != null ? <>
-            <div>{decimalText(item.requiredFundingChange)}</div>
+          item.fundingDelta !== null ? <>
+            <div>{decimalText(item.fundingDelta)}</div>
             <div className="text-xs">Base {decimalText(item.baseRequiredFunding)}</div>
             <div className="text-xs">Alternative {decimalText(item.alternativeRequiredFunding)}</div>
+          </> : VALUE_STATE_LABELS.unavailable },
+        { id: "fullFunding", label: "Full amount by", render: (item) =>
+          item.fundingDelta !== null ? <>
+            <div>Base {fullFundingDate(item.baseFullFundingDate, item.baseFirstShortfall, start, end)}</div>
+            <div>Alternative {fullFundingDate(item.alternativeFullFundingDate, item.alternativeFirstShortfall, start, end)}</div>
           </> : VALUE_STATE_LABELS.unavailable },
         { id: "close", label: "Closing change", align: "right", className: "font-mono", render: (item) => <>
           <div>{decimalText(item.comparison?.change)}</div>
           <div className="text-xs">Base {decimalText(item.baseClosing)}</div>
           <div className="text-xs">Alternative {decimalText(item.alternativeClosing)}</div>
         </> },
-        { id: "coverage", label: "Evidence", render: (item) => item.issues.join(" ") || (item.comparison ? "Complete" : VALUE_STATE_LABELS.unavailable) }
+        { id: "coverage", label: "Evidence", render: (item) => item.issues.join(" ") || (item.comparison ? (item.fundingDelta === null ? "Funding unavailable" : "Complete") : VALUE_STATE_LABELS.unavailable) }
       ]}
     /> : null}
     {row.trades.length ? <DenseDataTable
@@ -309,7 +327,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
       ]} /> : null}
     {result ? <section aria-label="Portfolio alternatives result" className="space-y-4">
       <p className="break-all text-xs text-muted-foreground">Run {result.runId} · {result.methodologyVersion} · base {result.baseRunId} · start {result.analysisStart} · liabilities {result.liabilityProfileId} {result.liabilityProfileVersion}</p>
-      {result.alternatives.map((row) => <AlternativeOutcome key={row.definition.name} row={row} />)}
+      {result.alternatives.map((row) => <AlternativeOutcome key={row.definition.name} row={row} start={result.analysisStart} end={result.horizonEnd} />)}
       <details><summary className="cursor-pointer text-sm">Methodology and limitations</summary><ul className="list-disc space-y-1 pl-5 pt-2 text-xs">{result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
     </section> : null}
   </div></details>;

@@ -67,6 +67,7 @@ export interface HoldingsLossSourceComparison {
 }
 
 export interface HoldingsLossStudy {
+  distribution?: HoldingsLossDistribution | null;
   status: "studied" | "partial" | "unavailable";
   summary: string;
   asOf: string;
@@ -92,4 +93,31 @@ export interface HoldingsLossStudy {
   checks: string[];
   limitations: string[];
   inputDigest: string | null;
+}
+
+export interface HoldingsLossStatistic {
+  value: number | null;
+  unavailable: string | null;
+}
+
+export interface HoldingsLossShape {
+  meanLoss: HoldingsLossStatistic;
+  standardDeviation: HoldingsLossStatistic;
+  skewness: HoldingsLossStatistic;
+  excessKurtosis: HoldingsLossStatistic;
+}
+
+export interface HoldingsLossDistribution {
+  method: string;
+  convention: string;
+  sessions: number;
+  from: string;
+  to: string;
+  currency: string | null;
+  coveredGrossShare: number | null;
+  skippedSessions: number;
+  current: HoldingsLossShape;
+  proposed: HoldingsLossShape | null;
+  change: HoldingsLossShape | null;
+  comparisonUnavailable: string | null;
 }

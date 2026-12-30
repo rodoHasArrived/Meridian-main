@@ -191,6 +191,33 @@ describe("JournalFileImportPanel", () => {
     await waitFor(() => expect(window.localStorage.getItem(storageKey)).toBeNull());
   });
 
+  it("offers columns by name, changes nothing until one is used, and leaves the sign convention to the operator", async () => {
+    mocked.listJournalImportProfiles.mockResolvedValue({ profiles: [], unreadable: 0 });
+    mocked.inspectJournalFile.mockResolvedValue({
+      ...layout, columns: ["je_id", "Date", "posting_date", "debit", "ccy"], sampleRows: [],
+      suggestions: [{ field: "journalIdColumn", columns: ["je_id"] }, { field: "accountingDateColumn", columns: ["Date", "posting_date"] },
+        { field: "debitColumn", columns: ["debit"] }, { field: "currencyColumn", columns: ["ccy"] }]
+    });
+    renderPanel();
+    await screen.findByText("No saved profile");
+    await chooseFile();
+    click("New profile");
+    const use = await screen.findByRole("button", { name: "Use je_id for Journal number" });
+    expect(screen.getByLabelText("Journal number")).toHaveValue("");
+    expect(screen.getByLabelText("Debits and credits")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Use debit for Debit" })).toBeNull();
+    expect(screen.getByText("Could be Date or posting_date.")).toBeInTheDocument();
+
+    fireEvent.click(use);
+    expect(screen.getByLabelText("Journal number")).toHaveValue("je_id");
+    expect(screen.queryByRole("button", { name: "Use je_id for Journal number" })).toBeNull();
+    expect(screen.getByLabelText("Accounting date")).toHaveValue("");
+    change("Debits and credits", "DebitCreditColumns");
+    expect(screen.getByRole("button", { name: "Use debit for Debit" })).toBeInTheDocument();
+    change("Or one currency for the whole file", "USD");
+    expect(screen.queryByRole("button", { name: /Use ccy/ })).toBeNull();
+  });
+
   it("fills a new profile from a file downloaded on another installation", async () => {
     mocked.listJournalImportProfiles.mockResolvedValue({ profiles: [], unreadable: 0 });
     renderPanel();

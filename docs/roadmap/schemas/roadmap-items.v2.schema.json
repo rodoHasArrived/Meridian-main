@@ -115,6 +115,7 @@
           "status": {
             "enum": [
               "planned",
+              "paused",
               "in_progress",
               "ready_for_acceptance",
               "accepted",
@@ -196,6 +197,12 @@
           "status_note": {
             "type": "string",
             "maxLength": 320
+          },
+          "resume_when": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 320,
+            "description": "The event that restarts a paused row. Required when status is paused and not allowed otherwise."
           },
           "decision_ids": {
             "type": "array",

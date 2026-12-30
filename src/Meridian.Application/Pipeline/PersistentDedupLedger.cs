@@ -688,7 +688,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
                 $"depth|{depth.Timestamp.UtcTicks}|{depth.SequenceNumber}|{(int)depth.Kind}|{depth.Position}|{(int)depth.Operation}|{(int)depth.Side}|{depth.StreamId?.Length}:{depth.StreamId}|{depth.Venue?.Length}:{depth.Venue}|{depth.Description}")),
 
             Contracts.Domain.Models.HistoricalBar historical when evt.Sequence <= 0 ||
-                historical.AggregateWindow?.MeasurementIdentitySuffix().Length > 0 =>
+                historical.MeasurementIdentitySuffix().Length > 0 =>
                 resolvedPrefix + $"daily:{BackfillBatchRevision.HashRow(evt)}",
 
             Contracts.Domain.Models.AggregateBarPayload bar when !AggregateRevision.IsStreaming(evt) =>

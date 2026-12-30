@@ -2,7 +2,7 @@
 
 **Status:** calculation capability; production terms write activation remains gated
 **Owner:** Security Master / Direct Lending
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-28
 
 The shared `ContractualCashFlowEngine` projects explicit exercise scenarios and deterministic
 prepayments. It reads a versioned calculation contract and request, without accessing the clock,
@@ -173,6 +173,8 @@ which adds explicit rate units, fees, comparison and amendment previews without 
 This calculation lane does not execute exercises, record actual notices/payments, post forecasts,
 change amortization accounting v1/v2/v3, value optimal exercise/OAS, model behavioral prepayment,
 or calculate deal waterfalls. Those operations retain their existing authorities and gates.
+The research-only [embedded-option study](../examples/embedded-options/README.md) values optimal exercise and
+option-adjusted spread by replaying retained runs. It leaves this engine and its hashes unchanged.
 
 ## Validation
 

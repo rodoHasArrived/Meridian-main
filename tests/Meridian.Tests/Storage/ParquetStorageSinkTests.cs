@@ -199,6 +199,33 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     }
 
     [Fact]
+    public async Task ExactVolume_IsStoredInTheExistingColumn_AndReadsTogetherWithEarlierFiles()
+    {
+        // DL-23: the column was already decimal, so exact values need no new file version.
+        HistoricalBar Bar(int day, decimal? exact) => new("NVDA", new DateOnly(2026, 11, day), 100, 101, 99, 100, 1_234,
+            "tiingo", PriceBasis: HistoricalPriceBasis.FullyAdjusted)
+        { ExactVolume = exact };
+        const decimal fraction = 1_234.567890123456789m;
+        await using (var sink = CreateSink())
+        {
+            foreach (var bar in new[] { Bar(19, null), Bar(20, fraction) })
+                await sink.AppendAsync(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, bar.Source));
+        }
+        await WriteLegacyBarFileAsync(Path.Combine(TestDataRoot, "NVDA_historicalbar_20261118.parquet"), Bar(18, null));
+
+        Directory.GetFiles(TestDataRoot, "*historicalbar_v2_*.parquet", SearchOption.AllDirectories).Should().HaveCount(2);
+        await using var connection = new DuckDB.NET.Data.DuckDBConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"select Volume from read_parquet('{TestDataRoot}/**/*historicalbar*.parquet', union_by_name = true) order by Timestamp";
+        await using var reader = await command.ExecuteReaderAsync();
+        var volumes = new List<decimal>();
+        while (await reader.ReadAsync())
+            volumes.Add(reader.GetDecimal(0));
+        volumes.Should().Equal(1_234m, 1_234m, fraction);
+    }
+
+    [Fact]
     public async Task FlushAsync_ReleasesEmptyBuffersAndLateWritesPreserveEarlierRows()
     {
         _sink = CreateSink();

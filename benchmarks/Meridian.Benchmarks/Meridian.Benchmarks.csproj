@@ -36,6 +36,10 @@
     <ProjectReference Include="..\..\src\Meridian.DataIntegration\Meridian.DataIntegration.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Instruments\Meridian.Instruments.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Strategies\Meridian.Strategies.csproj" />
+
+    <!-- The local validation probes share deterministic test draws without a test-project dependency. -->
+    <Compile Include="..\..\tests\Shared\SyntheticFinance\SyntheticRandom.cs" Link="SyntheticFinance\SyntheticRandom.cs" />
+    <Compile Include="..\..\tests\Shared\SyntheticFinance\SyntheticLossSamples.cs" Link="SyntheticFinance\SyntheticLossSamples.cs" />
   </ItemGroup>
 
   <!-- The CI pipeline budget lane (build/scripts/ci/benchmark-pipeline.py) measures one class, so it

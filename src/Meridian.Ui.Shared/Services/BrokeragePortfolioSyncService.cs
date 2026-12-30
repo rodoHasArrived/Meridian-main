@@ -276,7 +276,7 @@ public sealed partial class BrokeragePortfolioSyncService
         else
         {
             warnings.Add(portfolio is { ComparisonOnly: true }
-                ? "Portfolio comparison only. Activity is unavailable. Balances and holdings are excluded from totals and accounting history."
+                ? "Portfolio comparison only. Activity is unavailable. Balances and holdings are excluded from accounting history, and from totals until you review and accept them."
                 : $"Provider '{link.ProviderId}' has no activity sync adapter registered.");
             if (portfolio?.Account.Metadata?.GetValueOrDefault("currencyBasis") == "operator-confirmed")
                 warnings.Add("The operator confirmed USD as the account currency.");

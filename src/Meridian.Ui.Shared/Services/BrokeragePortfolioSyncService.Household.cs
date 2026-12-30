@@ -11,11 +11,7 @@ public sealed partial class BrokeragePortfolioSyncService
     // resolve to the underlying equity of a derivative, and cannot supply its unit.
     private static string? HouseholdQuantityUnit(string provider, string? assetClass)
     {
-        if (ProviderAssetClassCodeCatalog.TryResolveInput(provider, assetClass, out var code)
-            || ProviderAssetClassCodeCatalog.TryResolveInput(ProviderAssetClassCodeProviders.Meridian, assetClass, out code))
-            assetClass = code.CatalogAssetClass;
-
-        if (!SecurityAssetClassCatalog.TryGet(assetClass, out var descriptor))
+        if (!SecurityAssetClassCatalog.TryGet(CatalogAssetClass(provider, assetClass), out var descriptor))
             return null;
 
         return descriptor.LotUnit switch
@@ -25,6 +21,12 @@ public sealed partial class BrokeragePortfolioSyncService
             _ => null
         };
     }
+
+    /// <summary>The catalog name of a provider's asset class, or the reported text when it is not mapped.</summary>
+    internal static string? CatalogAssetClass(string provider, string? assetClass)
+        => ProviderAssetClassCodeCatalog.TryResolveInput(provider, assetClass, out var code)
+            || ProviderAssetClassCodeCatalog.TryResolveInput(ProviderAssetClassCodeProviders.Meridian, assetClass, out code)
+                ? code.CatalogAssetClass : assetClass;
 
     private static bool MatchesHouseholdScope(
         FundAccountBrokerageSyncActivityDto projection, string? tenantId, string? companyId)

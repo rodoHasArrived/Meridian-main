@@ -411,6 +411,29 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FullFundingDates_RetainFirstRoundedPeakSeparatelyForEachPortfolio()
+    {
+        var f = new Fixture { Stress = new("Delayed receipts", AssetReceiptDelayDays: 10) };
+        f.Hold((f.Short, 1_000m, 100m));
+        var run = await f.AnalyzeAsync(460m, ("near", Y1, 600.001m), ("extra", Y1.AddDays(2), 0.001m), ("later", Y2, 50m));
+        var sale = new AlmPortfolioAlternativeDto("Sell", [new(f.Short, -100m, 100m)]);
+        var request = new AssetLiabilityAlternativesRequest(run.Result.RunId, [sale]);
+        var result = await f.Service.EvaluateAsync(f.Scope, run, request);
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(f.Scope, "asset-liability-alternatives", result.RunId, new AssetLiabilityAlternativesSnapshotDto(request, result));
+        var reopened = await store.ReadAsync<AssetLiabilityAlternativesSnapshotDto>(f.Scope, "asset-liability-alternatives", result.RunId);
+        var pair = reopened!.Result.Alternatives.Single().FundingStressComparisons!.Single();
+
+        // 140.001 and 140.002 both require 140.01. The 50 coupon covers the later payment.
+        pair.BaseRequiredFunding.Should().Be(140.01m);
+        pair.BaseFullFundingDate.Should().Be(Y1);
+        // Sale adds 100 up front but only 45 arrives before the next 50 payment.
+        pair.AlternativeFirstShortfall.Should().Be(Y1);
+        pair.AlternativeRequiredFunding.Should().Be(45.01m);
+        pair.AlternativeFullFundingDate.Should().Be(Y2);
+    }
+
+    [Fact]
     public async Task ReopenedStress_RecomputesFundingOnTheResizedPositionAndRejectsChangedEvidence()
     {
         var f = new Fixture { Stress = new("Delayed receipts", AssetReceiptDelayDays: 10) };
@@ -430,6 +453,8 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         comparison.BaseFirstShortfall.Should().Be(Y1);
         comparison.BaseRequiredFunding.Should().Be(40m);
         comparison.AlternativeRequiredFunding.Should().Be(0m);
+        comparison.BaseFullFundingDate.Should().Be(Y1);
+        comparison.AlternativeFullFundingDate.Should().BeNull();
         comparison.RequiredFundingChange.Should().Be(-40m);
         comparison.AlternativeFirstShortfall.Should().BeNull();
         comparison.Definition.AssetReceiptDelayDays.Should().Be(10);

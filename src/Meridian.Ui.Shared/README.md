@@ -112,6 +112,15 @@ brokerage access. The host stores immutable comparisons and investigation claims
 `reconciliation/broker-statement-cash`. An operator can open one ordinary reconciliation case from a
 finding; the case queue owns it from then on, and no journal is created. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
+The statement-run holdings routes preview a statement as an account balance and accept it through
+`StatementHoldingPromotionService`. Household totals exclude paper accounts and simulated runs. See the
+[operator procedure](../../docs/operators/reconciliation-operations.md#use-a-statement-for-the-account-balance).
+
+`BrokeragePortfolioSyncService.ObservedBalance` reviews one read-only observation and, when an operator accepts it,
+records it as the account balance. A later sync is again only a comparison. The balance names the checksum of its retained
+read, which is verified before its positions are shown. See the
+[operator procedure](../../docs/operators/brokerage-account-sync.md#accept-a-read-only-balance).
+
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
 apply before retrieving fills. The response separates quote coverage from complete cost
@@ -3572,7 +3581,12 @@ Single-family-office workstation contracts live in `Contracts/FamilyOfficeContra
 matching `Serialization/FamilyOfficeJsonContext.cs` source-generated JSON context. The shared
 `FamilyOfficeReadService` assembles the workstation overview from fund-structure, fund-account,
 portfolio, ledger, and reconciliation read seams and exposes `/api/workstation/family-office/*`
-endpoint reads for overview, balance sheet, entities, and ownership graph. Family-office financial
+endpoint reads for overview, returns, balance sheet, entities, and ownership graph. `PublicAssets` lists an
+account's positions when they were reported with its current balance, and the part they do not explain as
+an `UnmatchedValue` line; a null market value means unknown, not zero. `StatementTieOutService` (Application) compares an
+account with its accepted statement for a declared date and never compares a statement with itself; the last
+recorded check decides the account's reconciliation status in `AccountCoverage`. `/family-office/returns` measures the total, each
+owner and each account through `HouseholdReturns` and the shared return kernel, and withholds a group's figure when any account in it lacks confirmed history. Family-office financial
 summaries must carry source-system, source-document, as-of, valuation, evidence completeness,
 reconciliation, review metadata, empty-state guidance, and degraded-state warnings so browser and
 WPF operators can trace values back to governed evidence without client-local schema forks.

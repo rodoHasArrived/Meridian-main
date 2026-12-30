@@ -14,6 +14,7 @@ namespace Meridian.Ui.Shared.Serialization;
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(FamilyOfficeOverviewDto))]
+[JsonSerializable(typeof(FamilyReturnsDto))]
 [JsonSerializable(typeof(FamilyOfficeEndpointStateDto))]
 [JsonSerializable(typeof(FamilyOfficeBalanceSheetResponseDto))]
 [JsonSerializable(typeof(FamilyOfficeEntitiesResponseDto))]
@@ -26,6 +27,8 @@ namespace Meridian.Ui.Shared.Serialization;
 [JsonSerializable(typeof(IReadOnlyList<FamilyOwnershipNodeDto>))]
 [JsonSerializable(typeof(FamilyOwnershipEdgeDto))]
 [JsonSerializable(typeof(IReadOnlyList<FamilyOwnershipEdgeDto>))]
+[JsonSerializable(typeof(FamilyAccountCoverageDto))]
+[JsonSerializable(typeof(IReadOnlyList<FamilyAccountCoverageDto>))]
 [JsonSerializable(typeof(FamilyAccountSummaryDto))]
 [JsonSerializable(typeof(IReadOnlyList<FamilyAccountSummaryDto>))]
 [JsonSerializable(typeof(FamilyAssetSummaryDto))]
