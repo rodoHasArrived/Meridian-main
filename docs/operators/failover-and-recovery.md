@@ -178,6 +178,29 @@ Roles, ownership, grants and server settings are not part of the backup, so noth
 Materialized view contents and extended statistics are not compared either. PostgreSQL rewrites brackets
 and casts in some definitions when it restores them, so a change to only those is not detected.
 
+**Check journal reads on the isolated restore.** Ledger migration 036 records the identities
+of earlier journals without certifying their contents. The audit command can return
+`not-started` when there are no chained events. Even a balanced, sealed journal can have a leg
+with a different description or instant. Meridian refuses to load such an entry.
+
+After restoring the database and checking the audit receipt, run the
+[journal metadata preflight](../../database/operations/check_journal_line_metadata.sql)
+as a maintenance role allowed to read the whole ledger. Use a fresh session, the isolated
+target and the deployed ledger schema. For example, from the repository root in PowerShell, run
+
+```powershell
+psql -X -d 'service=isolated_restore' -v schema=ledger -f database/operations/check_journal_line_metadata.sql
+if ($LASTEXITCODE -ne 0) { throw 'Journal metadata check failed. Keep the target isolated.' }
+```
+
+This read-only check scans both tables at one snapshot and reports counts only. It refuses a
+policy-filtered scan, missing headers or legs, blank header descriptions, mismatched instants
+and unequal description text. It holds read locks and can use temporary disk. The two-second
+cap applies to each lock wait. Allow time for full scans. On failure, preserve the source and
+backup, compare the retained evidence and investigate before release. Never rewrite immutable
+postings to satisfy the check. Verify balances, currencies, seals, metadata decoding and actual
+application replay separately.
+
 Supply `-MeridianPath` (the installed `Meridian` executable or `Meridian.dll`) to also verify the
 [ledger audit chain](../reference/cli-reference.md#reference-data-statements-ledger-and-runbooks) on
 the restored database; the receipt records it as `ledgerAudit`. The business checks after the example
