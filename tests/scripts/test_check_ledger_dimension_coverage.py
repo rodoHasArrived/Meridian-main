@@ -52,7 +52,9 @@ COMPLETE_CONTAINMENT = """
         values["externalGlDimensions"] = dimensions.ExternalGlDimensions;
         values["positionId"] = dimensions.PositionId;
     }
+"""
 
+COMPLETE_CANONICALIZATION = """
     internal static LedgerLineDimensionSet? CanonicalizeLineDimensions(LedgerLineDimensionSet? dimensions)
     {
         return new LedgerLineDimensionSet(
@@ -101,6 +103,7 @@ def build_tree(
         guard.CANONICAL_SOURCE: canonical,
         Path("src/Meridian.Contracts/Ledger/AccountingConfigurationDtos.cs"): dto,
         Path("src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.Serialization.cs"): containment,
+        Path("src/Meridian.Storage/Ledger/LedgerPersistenceValues.cs"): COMPLETE_CANONICALIZATION,
         Path("src/Meridian.Ui.Shared/Services/FinancialRecordExplorerReadService.LedgerAndPortfolio.cs"): explorer,
     }
     for relative, content in files.items():

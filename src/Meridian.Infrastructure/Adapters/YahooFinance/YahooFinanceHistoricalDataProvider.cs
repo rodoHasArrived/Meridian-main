@@ -257,6 +257,8 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             var low = GetDecimalValue(quote.Low, i);
             var close = GetDecimalValue(quote.Close, i);
             var volume = GetLongValue(quote.Volume, i);
+            if (volume < 0)
+                throw new DataProviderException("Negative Yahoo Finance volume.", provider: Name, symbol: symbol);
             if (open is null || high is null || low is null || close is null || !IsValidOhlc(open.Value, high.Value, low.Value, close.Value))
                 continue;
 
@@ -285,7 +287,8 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 DividendAmount: dividendAmount,
                 // Yahoo's ordinary historical OHLC already incorporates stock splits.
                 PriceBasis: HistoricalPriceBasis.SplitAdjusted,
-                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted));
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            { VolumeStatus = volume.HasValue ? VolumeAvailability.Available : VolumeAvailability.Unavailable });
         }
 
         if (hasRequestedQuote && bars.Count == 0)
@@ -483,6 +486,8 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             var low = GetDecimalValue(quote.Low, i);
             var close = GetDecimalValue(quote.Close, i);
             var volume = GetLongValue(quote.Volume, i);
+            if (volume < 0)
+                throw new DataProviderException("Negative Yahoo Finance volume.", provider: Name, symbol: symbol);
 
             if (open is null || high is null || low is null || close is null || !IsValidOhlc(open.Value, high.Value, low.Value, close.Value))
                 continue;
@@ -505,7 +510,12 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 TradeCount: 0,
                 Timeframe: timeframe,
                 Source: Name,
-                SequenceNumber: startTime.ToUnixTimeSeconds()));
+                SequenceNumber: startTime.ToUnixTimeSeconds())
+            {
+                VolumeStatus = volume.HasValue ? VolumeAvailability.Available : VolumeAvailability.Unavailable,
+                TradeCountUnavailable = true,
+                VwapUnavailable = true
+            });
         }
 
         return bars;
@@ -563,11 +573,13 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
     private AggregateBar BuildRolledBar(IReadOnlyList<AggregateBar> sourceBars)
     {
-        var volume = sourceBars.Sum(static bar => bar.Volume);
-        var tradeCount = sourceBars.Sum(static bar => bar.TradeCount);
-        var weightedPrice = sourceBars.Sum(bar => bar.Volume > 0 && bar.Vwap > 0m ? bar.Vwap * bar.Volume : 0m);
-        var weightedVolume = sourceBars.Sum(static bar => bar.Volume > 0 && bar.Vwap > 0m ? bar.Volume : 0L);
-        var vwap = weightedVolume > 0 ? weightedPrice / weightedVolume : 0m;
+        var complete = sourceBars.All(static bar => bar.TradedQuantity.HasValue);
+        var volume = complete ? sourceBars.Sum(static bar => bar.TradedQuantity!.Value) : 0m;
+        var whole = decimal.ToInt64(volume);
+        var hasVwap = volume > 0 && sourceBars.All(static bar =>
+            bar.TradedQuantity == 0 || (!bar.VwapUnavailable && bar.Vwap > 0));
+        var vwap = hasVwap ? sourceBars.Sum(static bar => bar.Vwap * bar.TradedQuantity!.Value) / volume : 0m;
+        var hasCount = sourceBars.All(static bar => !bar.TradeCountUnavailable);
 
         return new AggregateBar(
             Symbol: sourceBars[0].Symbol,
@@ -577,12 +589,18 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             High: sourceBars.Max(static bar => bar.High),
             Low: sourceBars.Min(static bar => bar.Low),
             Close: sourceBars[^1].Close,
-            Volume: volume,
+            Volume: whole,
             Vwap: vwap,
-            TradeCount: tradeCount,
+            TradeCount: hasCount ? sourceBars.Sum(static bar => bar.TradeCount) : 0,
             Timeframe: DomainAggregateTimeframe.Hour,
             Source: Name,
-            SequenceNumber: sourceBars[0].StartTime.ToUnixTimeSeconds());
+            SequenceNumber: sourceBars[0].StartTime.ToUnixTimeSeconds())
+        {
+            VolumeStatus = complete ? VolumeAvailability.Available : VolumeAvailability.Unavailable,
+            ExactVolume = volume == whole ? null : volume,
+            VwapUnavailable = !hasVwap,
+            TradeCountUnavailable = !hasCount
+        };
     }
 
     private static decimal? GetDecimalValue(decimal?[]? array, int index)

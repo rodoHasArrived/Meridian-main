@@ -78,7 +78,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             TimestampRule(plan),
             plan.Zone.Id, plan.InputKind.ToString(), plan.Interval, plan.Gap.ToString(), plan.MaxGap,
             input.Records.Values.Any(series => series.Any(record => record.Volume is null))
-                ? "Price carry and interpolation are limited to intraday gaps within one session. Quote-derived volume is unavailable."
+                ? "Price carry and interpolation are limited to intraday gaps within one session. Some observations have no trade volume."
                 : "Price carry and interpolation are limited to intraday gaps within one session. Filled volume is zero.",
             plan.Adjustment.ToString(), DuplicatePolicy, plan.Fields, plan.Slots.Count,
             summaries.Sum(x => x.SourceRecords), rows.Count, summaries.Sum(x => x.Gaps),
@@ -351,7 +351,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             HistoricalBar bar when evt.Type == MarketEventType.HistoricalBar => new(
                 id, $"day:{bar.SessionDate.DayNumber}", bar.ToTimestampUtc(), null, bar.SessionDate, evt.Sequence,
                 bar.IsAdjusted is true ? Basis.Adjusted : bar.IsAdjusted is false ? Basis.Raw : Basis.Unknown,
-                bar.Open, bar.High, bar.Low, bar.Close, bar.Volume),
+                bar.Open, bar.High, bar.Low, bar.Close, bar.TradedQuantity),
             AggregateBarPayload bar when evt.Type == MarketEventType.AggregateBar && bar.StartTime != default &&
                 bar.Open > 0 && bar.Close > 0 && bar.High >= Math.Max(bar.Open, bar.Close) &&
                 bar.Low > 0 && bar.Low <= Math.Min(bar.Open, bar.Close) && bar.Volume >= 0 => new(

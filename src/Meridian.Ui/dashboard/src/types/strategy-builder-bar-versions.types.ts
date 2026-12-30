@@ -7,6 +7,7 @@ export interface StrategyBuilderBarVersion {
   low: number;
   close: number;
   volume: number;
+  volumeStatus?: "Available" | "Unavailable" | "NotApplicable";
   exactVolume?: string | null;
   /** Null when the bar was stored without a receipt time. */
   receivedAtUtc: string | null;

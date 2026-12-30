@@ -14,6 +14,17 @@ namespace Meridian.QuantScript.Tests;
 /// </remarks>
 public sealed class TechnicalSeriesExtensionsTests
 {
+    [Fact]
+    public void MissingVolumeStopsWeightedCalculationsWithoutShorteningPriceHistory()
+    {
+        var bars = Series(6).Bars.ToArray();
+        bars[3] = bars[3] with { Volume = 0, VolumeStatus = Meridian.Contracts.Domain.Models.VolumeAvailability.Unavailable };
+        var series = new PriceSeries("ABC", bars);
+        Assert.Equal(3, series.Vwap().Count);
+        Assert.Equal(3, series.Obv().Count);
+        Assert.Equal(6, series.Sma(2).Count);
+    }
+
     private static PriceSeries Series(int bars = 120) => TestPriceSeriesBuilder.Build("SPY", bars);
 
     // ── Date alignment ───────────────────────────────────────────────────────

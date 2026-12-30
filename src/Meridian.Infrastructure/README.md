@@ -85,11 +85,24 @@ live-untested. See the [basis contract and provider table](../../docs/developmen
 
 IBKR daily and intraday trade bars and Twelve Data daily bars retain fractional quantities in
 `ExactVolume`. IBKR also supplies `ExactAdjustedVolume` for its adjusted daily projection.
-Read `Quantity` for calculations. The legacy `Volume` field drops the fractional part and
-whole observations omit the optional fields. Twelve Data accepts invariant decimal strings
-and rejects values that would round during parsing. Missing Twelve Data volume retains the
-legacy zero fallback, so zero alone cannot establish an inactive session. Simulated participation
-limits apply to the effective quantity before rounding down to executable whole shares.
+Use `TradedQuantity` for financial calculations. A reported zero is numeric. Missing
+Twelve Data, Alpha Vantage daily and Yahoo Finance volume is `Unavailable`. Polygon
+FX quote activity is `NotApplicable`. Both states have null trade quantity and no
+trade notional. Negative trade volume remains invalid on IBKR trade requests.
+The legacy whole-unit `Volume` field cannot establish availability by itself.
+`HistoricalBar.Quantity` requires a known quantity and throws when it is absent.
+
+Unmarked retained bars keep their numeric meaning. Availability is omitted for
+ordinary numeric bars to preserve existing receipt hashes. Non-numeric historical
+observations use the existing v3 Parquet event envelope, leaving typed v2 files
+unchanged. Consumers of both versions must read the envelope before interpreting
+volume. Rebuild clients for the nullable historical notional and chart totals,
+decimal reconciliation and breadth volumes, and optional plot volume.
+
+Cumulative VWAP and OBV stop at the first unavailable input. Price-only indicators
+continue. Missing volume blocks liquidity screens and participation fills.
+Twelve Data rejects values that would round during parsing. Simulated participation
+limits apply before rounding down to executable whole shares.
 
 Host backfill routing retains throttle and rotation counts by provider and UTC date beneath
 `DataRoot/_meta`. It writes the last seven UTC dates atomically and keeps recent individual

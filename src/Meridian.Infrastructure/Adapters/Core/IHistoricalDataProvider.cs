@@ -211,7 +211,7 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
         return bars.Select(b => new AdjustedHistoricalBar(
             b.Symbol, b.SessionDate, b.Open, b.High, b.Low, b.Close, b.Volume, b.Source, b.SequenceNumber,
             PriceBasis: b.PriceBasis)
-        { ExactVolume = b.ExactVolume, AggregateWindow = b.AggregateWindow }).ToList();
+        { VolumeStatus = b.VolumeStatus, ExactVolume = b.ExactVolume, AggregateWindow = b.AggregateWindow }).ToList();
     }
 
 

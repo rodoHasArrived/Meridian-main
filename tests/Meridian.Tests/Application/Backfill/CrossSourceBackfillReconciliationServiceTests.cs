@@ -15,6 +15,28 @@ namespace Meridian.Tests.Application.Backfill;
 public sealed class CrossSourceBackfillReconciliationServiceTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VolumeComparisonRequiresEvidenceAndUsesExactQuantities(bool missing)
+    {
+        var date = new DateOnly(2026, 6, 29);
+        var left = Bar("SPY", date, 100m, 0, "alpaca") with { ExactVolume = 0.75m };
+        var right = Bar("SPY", date, 100m, 0, "polygon") with
+        {
+            VolumeStatus = missing ? VolumeAvailability.Unavailable : VolumeAvailability.Available
+        };
+        var service = CreateService([new FakeHistoricalDataProvider("alpaca", [left]),
+            new FakeHistoricalDataProvider("polygon", [right])]);
+        var result = await service.ReconcileDailyAsync(new("SPY", date, date, "alpaca", ["polygon"]));
+        var row = Assert.Single(result.Discrepancies);
+        Assert.Equal(missing ? "VolumeMissingEvidence" : "VolumeDrift", row.Kind);
+        Assert.Equal(0.75m, row.BaselineVolume);
+        Assert.Equal(missing ? (decimal?)null : 1m, row.VolumeDifferenceRatio);
+        Assert.Equal(missing ? CrossSourceBackfillClosureStatus.BlockedByMissingEvidence
+            : CrossSourceBackfillClosureStatus.BlockedByDiscrepancy, result.ClosureDecision.Status);
+    }
+
+    [Theory]
     [InlineData(HistoricalPriceBasis.Unknown, HistoricalPriceBasis.Raw, "PriceBasisMissingEvidence")]
     [InlineData(HistoricalPriceBasis.Unknown, HistoricalPriceBasis.Unknown, "PriceBasisMissingEvidence")]
     [InlineData(HistoricalPriceBasis.Raw, HistoricalPriceBasis.SplitAdjusted, "PriceBasisMismatch")]

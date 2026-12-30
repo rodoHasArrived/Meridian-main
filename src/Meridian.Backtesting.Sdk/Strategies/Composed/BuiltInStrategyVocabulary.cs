@@ -180,15 +180,16 @@ internal static partial class BuiltInStrategyVocabulary
         // Volume is never carried forward: a day without a print traded nothing.
         extensions.Register(new StrategyInstrumentField(
             "volume", "Shares traded today; 0 on a day without a print.",
-            (instrument, _) => instrument.LastBar is null ? null : instrument.PrintedToday ? instrument.LastBar.Volume : 0d));
+            (instrument, _) => instrument.LastBar is null ? null : instrument.PrintedToday ? (double?)instrument.LastBar.TradedQuantity : 0d));
         extensions.Register(new StrategyInstrumentField(
             "dollar_volume", "Close times shares traded today; 0 on a day without a print.",
             (instrument, _) => instrument.LastBar is null
                 ? null
-                : instrument.PrintedToday ? (double)(instrument.LastBar.Close * instrument.LastBar.Volume) : 0d));
+                : instrument.PrintedToday ? (double?)instrument.LastBar.Notional : 0d));
         extensions.Register(new StrategyInstrumentField(
             "traded", "1 when the instrument printed volume today, otherwise 0.",
-            (instrument, _) => instrument is { PrintedToday: true, LastBar.Volume: > 0 } ? 1d : 0d));
+            (instrument, _) => instrument is { PrintedToday: true, LastBar.TradedQuantity: null }
+                ? null : instrument is { PrintedToday: true, LastBar.TradedQuantity: > 0 } ? 1d : 0d));
         extensions.Register(new StrategyInstrumentField(
             "stale_days", "Trading days since the instrument last printed.",
             (instrument, _) => instrument.LastBar is null ? null : instrument.StaleDays));

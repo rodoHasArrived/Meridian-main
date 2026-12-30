@@ -1043,7 +1043,7 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             Printed++;
             FirstBar ??= date;
             LastBar = date;
-            if (bar.Volume == 0)
+            if (bar.TradedQuantity == 0)
                 ZeroVolume++;
 
             var wholeCent = bar.Close * 100m == decimal.Truncate(bar.Close * 100m);

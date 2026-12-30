@@ -44,7 +44,7 @@ public sealed class ChartingService
                 High = bar.High,
                 Low = bar.Low,
                 Close = bar.Close,
-                Volume = bar.Volume
+                Volume = bar.TradedQuantity
             });
         }
 
@@ -53,7 +53,7 @@ public sealed class ChartingService
         {
             data.HighestPrice = data.Candles.Max(c => c.High);
             data.LowestPrice = data.Candles.Min(c => c.Low);
-            data.TotalVolume = data.Candles.Sum(c => c.Volume);
+            data.TotalVolume = data.Candles.All(c => c.Volume.HasValue) ? data.Candles.Sum(c => c.Volume) : null;
             data.AverageVolume = data.TotalVolume / data.Candles.Count;
         }
 
@@ -140,8 +140,10 @@ public sealed class ChartingService
         foreach (var candle in data.Candles)
         {
             var typicalPrice = (candle.High + candle.Low + candle.Close) / 3;
-            cumulativeTypicalPriceVolume += typicalPrice * candle.Volume;
-            cumulativeVolume += candle.Volume;
+            if (candle.Volume is not { } volume)
+                break;
+            cumulativeTypicalPriceVolume += typicalPrice * volume;
+            cumulativeVolume += volume;
 
             indicator.Values.Add(new IndicatorValue
             {
@@ -377,7 +379,7 @@ public sealed class ChartingService
     {
         var profile = new VolumeProfileData();
 
-        if (data.Candles.Count == 0)
+        if (data.Candles.Count == 0 || data.Candles.Any(c => c.Volume is null))
             return profile;
 
         var minPrice = data.Candles.Min(c => c.Low);
@@ -395,7 +397,7 @@ public sealed class ChartingService
             var lowBucket = (int)Math.Max(0, Math.Min(buckets - 1, (candle.Low - minPrice) / bucketSize));
             var highBucket = (int)Math.Max(0, Math.Min(buckets - 1, (candle.High - minPrice) / bucketSize));
 
-            var volumePerBucket = candle.Volume / (highBucket - lowBucket + 1);
+            var volumePerBucket = candle.Volume!.Value / (highBucket - lowBucket + 1);
             for (int i = lowBucket; i <= highBucket; i++)
             {
                 volumeByBucket[i] += volumePerBucket;
@@ -525,8 +527,8 @@ public sealed class CandlestickData
     public List<Candlestick> Candles { get; } = new();
     public decimal HighestPrice { get; set; }
     public decimal LowestPrice { get; set; }
-    public decimal TotalVolume { get; set; }
-    public decimal AverageVolume { get; set; }
+    public decimal? TotalVolume { get; set; }
+    public decimal? AverageVolume { get; set; }
 }
 
 /// <summary>
@@ -539,7 +541,7 @@ public sealed class Candlestick
     public decimal High { get; set; }
     public decimal Low { get; set; }
     public decimal Close { get; set; }
-    public decimal Volume { get; set; }
+    public decimal? Volume { get; set; }
 
     public bool IsBullish => Close >= Open;
     public decimal Body => Math.Abs(Close - Open);

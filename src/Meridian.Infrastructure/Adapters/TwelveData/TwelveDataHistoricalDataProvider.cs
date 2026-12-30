@@ -279,7 +279,7 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
                 throw InvalidResponse(symbol, "inconsistent daily prices");
 
             var volume = ParseVolume(value.Volume, symbol);
-            var whole = decimal.ToInt64(volume);
+            var whole = decimal.ToInt64(volume ?? 0m);
 
             bars.Add(new HistoricalBar(
                 Symbol: symbol.ToUpperInvariant(),
@@ -292,7 +292,10 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
                 Source: Name,
                 SequenceNumber: sessionDate.DayNumber,
                 PriceBasis: HistoricalPriceBasis.SplitAdjusted)
-            { ExactVolume = volume == whole ? null : volume });
+            {
+                VolumeStatus = volume.HasValue ? VolumeAvailability.Available : VolumeAvailability.Unavailable,
+                ExactVolume = volume == whole ? null : volume
+            });
         }
 
         if (response.Values.Count > 0 && bars.Count == 0)
@@ -300,10 +303,10 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
         return new HistoricalPage(bars, UnknownSymbol: false, Identity: identity);
     }
 
-    private decimal ParseVolume(string? text, string symbol)
+    private decimal? ParseVolume(string? text, string symbol)
     {
         if (string.IsNullOrEmpty(text))
-            return 0m;
+            return null;
 
         // TryParse can silently round an over-precise decimal. Require enough
         // scale for every significant fractional digit in the wire value.

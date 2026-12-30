@@ -1,3 +1,5 @@
+using Meridian.Contracts.Domain.Models;
+
 namespace Meridian.Backtesting.StrategyBuilder;
 
 /// <summary>One stored daily bar as a screen reads it.</summary>
@@ -6,6 +8,7 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <param name="Volume">Shares traded; 0 when the session printed nothing.</param>
 public readonly record struct StrategyBuilderDiscoveryBar(DateOnly Date, double Close, long Volume)
 {
+    public VolumeAvailability VolumeStatus { get; init; }
     internal decimal? ExactVolume { get; init; }
     internal decimal Quantity => ExactVolume ?? Volume;
 }
@@ -95,6 +98,8 @@ public static class StrategyBuilderDiscoveryMetrics
                 {
                     if (Tail(bars, window, out var tail) is { } reason)
                         return (null, reason);
+                    if (tail.Any(bar => bar.VolumeStatus != VolumeAvailability.Available))
+                        return (null, "Trade volume is unavailable in the window.");
                     var sorted = tail.Select(bar => bar.Close * (double)bar.Quantity).Order().ToArray();
                     var middle = sorted.Length / 2;
                     return (sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2d, null);
@@ -104,6 +109,8 @@ public static class StrategyBuilderDiscoveryMetrics
                 {
                     if (Tail(bars, window, out var tail) is { } reason)
                         return (null, reason);
+                    if (tail.Any(bar => bar.VolumeStatus != VolumeAvailability.Available))
+                        return (null, "Trade volume is unavailable in the window.");
                     return ((double)tail.Count(bar => bar.Quantity > 0) / tail.Count, null);
                 }
 
