@@ -35,7 +35,22 @@ public sealed class LiabilityProfileCsvAndDuplicateTests
         result.Warnings.Should().ContainSingle().Which.Row.Should().Be(4);
     }
 
+    [Fact]
+    public void ExactAmounts_AllowGroupingAndInsignificantZerosAtDecimalLimits()
+    {
+        var result = Read("paymentDate,amount,basis\n"
+            + "2027-01-31,000.000000000000000000000000000100,Contractual\n"
+            + "2027-02-28,\"79,228,162,514,264,337,593,543,950,335.00\",Contractual\n"
+            + "2027-03-31,000.000,Contractual", "USD");
+
+        result.Errors.Should().BeEmpty();
+        result.Profile!.Flows.Select(f => f.Amount).Should().Equal(0.0000000000000000000000000001m, decimal.MaxValue, 0m);
+    }
+
     [Theory]
+    [InlineData("2027-01-31,0.00000000000000000000000000001,Contractual", "rounding")]
+    [InlineData("2027-01-31,1234567890123456789012345678.91,Contractual", "rounding")]
+    [InlineData("2027-01-31,0.99999999999999999999999999999,Contractual", "rounding")]
     [InlineData("31/01/2027,100,Contractual", "YYYY-MM-DD")]
     [InlineData("2027-01-31,\"35,00\",Contractual", "not a plain number")]
     [InlineData("2027-01-31,1e5,Contractual", "not a plain number")]
