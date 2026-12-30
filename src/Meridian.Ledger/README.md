@@ -26,6 +26,16 @@ retain schedule selection, posting guards and account resolution.
 Provide shared accounting domain models and deterministic calculations for books, journals,
 reconciliation, financial statements, lot economics and governed reporting evidence.
 
+`LedgerTaxLotReliefProjector` orders adjusted lots and uses the shared `LotConsumption` walk.
+The F# `TaxLotRelief` module prices those slices and allocates proceeds at the disposal's
+retained precision. Unversioned discrete sales keep the historical final residual, version 1
+preserves each parcel's economic sign, and average cost allocates the pool's net result.
+
+The ledger filters, orders and deduplicates replacement acquisitions before calling
+`WashSaleMatching`. Its source indices refer to the loss-only selections in relief order.
+A zero-amount match consumes shares and must remain in the retained evidence. C# attaches
+the source selections, accounts, policy and carried holding periods and builds the journal.
+
 ## Layer responsibility
 
 Ledger owns accounting behavior and financial invariants. PostgreSQL transactions and persistence
