@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/design-system/status";
 import { readPhysicalAccountProfile } from "@/lib/api/treasury-review.api";
 import { formatEnumLabel } from "@/lib/display-labels";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import type { PhysicalAccountProfile, ProfileBrokerReport } from "@/types/physical-account-profile";
 import { calendarDay, Evidence, missing, money, secondary, useEvidence, when } from "./treasury-review.shared";
 
@@ -46,7 +47,7 @@ function ProfileRead({ profile, account }: { profile: string; account: string })
       <Evidence label="Base currency">{row.baseCurrency}</Evidence>
       <Evidence label="Operations">{row.isActive ? formatEnumLabel(row.operationalStatus) : "Deactivated"}</Evidence>
       <Evidence label="Readiness">{readiness ? <StatusBadge status={readiness.isReady ? "ready" : "review"}
-        label={readiness.isReady ? "Ready" : "Review required"} /> : "Unavailable"}</Evidence>
+        label={readiness.isReady ? "Ready" : "Review required"} /> : VALUE_STATE_LABELS.unavailable}</Evidence>
       <Evidence label="Open reconciliation breaks">{row.openBreaks}</Evidence>
       <Evidence label="Last successful sync">{when(readiness?.lastSuccessfulSyncAt)}</Evidence>
       <Evidence label="Latest sync">{formatEnumLabel(latestSync?.status, missing)}</Evidence>

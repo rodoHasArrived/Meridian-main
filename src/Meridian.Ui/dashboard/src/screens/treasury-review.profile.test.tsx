@@ -88,7 +88,7 @@ describe("physical account profile", () => {
   it("keeps a dated margin call and a transfer block visible when cash is missing", async () => {
     const user = userEvent.setup();
     vi.mocked(getJson).mockResolvedValue({
-      ...profile, balance: undefined, margin: {
+      ...profile, balance: undefined, readiness: undefined, margin: {
         marginSnapshotId: "margin-record", effectiveAt: at, recordedAt: at, currency: "CAD", marginType: "RegT",
         marginCallStatus: "Active", initialMargin: "120.135", excessLiquidity: "-11.25", loanBalance: "0"
       }
@@ -96,6 +96,7 @@ describe("physical account profile", () => {
     render(table());
     await user.click(screen.getByRole("button", { name: "View profile for Investment" }));
     expect(await screen.findByText(/No balance was recorded/)).toBeVisible();
+    expect(field("Readiness")).toHaveTextContent("Not available");
     expect(field("Transfers")).toHaveTextContent("Blocked");
     expect(field("Margin call")).toHaveTextContent("Active");
     expect(field("Loan balance")).toHaveTextContent("0.00 CAD");
