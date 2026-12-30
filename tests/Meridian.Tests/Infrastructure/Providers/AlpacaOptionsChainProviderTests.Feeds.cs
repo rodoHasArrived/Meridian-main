@@ -57,6 +57,56 @@ public sealed partial class AlpacaOptionsChainProviderTests
         observation.IsDelayed.Should().Be(delayed);
     }
 
+    [Theory]
+    [InlineData(false, "N")]
+    [InlineData(true, "N")]
+    [InlineData(false, "")]
+    [InlineData(true, null)]
+    public async Task IexUnderlying_ContradictoryVenueCannotSetOptionPriceOrStrikeRange(bool single, string? exchange)
+    {
+        using var timeout = Deadline();
+        var underlying = Underlying();
+        if (single)
+            underlying["feed"] = "iex";
+        underlying["trade"]!["x"] = exchange;
+        underlying["trade"]!["t"] = "2022-03-02T16:08:09.123456Z";
+        using var handler = Market(underlying: underlying);
+        using var http = new HttpClient(handler);
+        var provider = Create(http, underlyingFeed: "iex");
+
+        Func<Task> read = single
+            ? () => provider.GetOptionQuoteAsync(RequestedContract(), timeout.Token)
+            : () => provider.GetChainSnapshotAsync("ACME", Expiry, strikeRange: 0, ct: timeout.Token);
+
+        var error = (await read.Should().ThrowAsync<OptionsDataUnavailableException>()).Which;
+        error.Outcome.Should().Be(OptionsDataOutcome.Unavailable);
+        error.ReasonCode.Should().Be("underlying-exchange-mismatch");
+        var request = handler.Requests.Single(uri => uri.AbsolutePath == UnderlyingPath);
+        HttpUtility.ParseQueryString(request.Query)["feed"].Should().Be("iex");
+    }
+
+    [Theory]
+    [InlineData("sip", "N")]
+    [InlineData("delayed_sip", "N")]
+    [InlineData("iex", "V")]
+    public async Task UnderlyingVenueAgreesWithRequestedFeed_RetainsTheOriginalSaleTime(string feed, string exchange)
+    {
+        using var timeout = Deadline();
+        var underlying = Underlying();
+        underlying["trade"]!["x"] = exchange;
+        underlying["trade"]!["t"] = "2022-03-02T16:08:09.123456Z";
+        using var handler = Market(underlying: underlying);
+        using var http = new HttpClient(handler);
+
+        var chain = await Create(http, underlyingFeed: feed)
+            .GetChainSnapshotAsync("ACME", Expiry, strikeRange: 0, ct: timeout.Token);
+
+        var evidence = chain!.Observation!.Underlying!;
+        evidence.Feed.Should().Be(feed);
+        evidence.SourceTimestampText.Should().Be("2022-03-02T16:08:09.123456Z");
+        evidence.ReceiptTimestamp.Should().Be(ReceiptTime);
+    }
+
     [Fact]
     public async Task GetChainSnapshotAsync_OpraEntitlementDenied_DoesNotRetryIndicative()
     {

@@ -158,7 +158,7 @@ describe("authoritative ticket preview", () => {
     await act(async () => result.current.refreshServerPreview());
     await waitFor(() => expect(result.current.orderId).toBe(submitted.clientOrderId));
   });
-  it.each(["Filled", "Rejected", "Cancelled", "Expired"])("keeps the hold through checks until a matching %s outcome", async status => {
+  it.each(["Filled", "Rejected", "Cancelled", "Expired", "Interrupted"])("keeps the hold through checks until a matching %s outcome", async status => {
     const services = { submitOrder: vi.fn().mockRejectedValue(new Error("Lost reply")), previewOrder: vi.fn(checkedTicket) };
     const refresh = vi.fn().mockRejectedValue(new Error("Refresh failed"));
     const { result } = renderHook(() => useOrderTicketViewModel({ services, fundAccountId: account, onOrderAccepted: refresh }));
@@ -167,11 +167,14 @@ describe("authoritative ticket preview", () => {
     act(() => result.current.setAcknowledged(true));
     await act(async () => result.current.submitOrder());
     const id = services.submitOrder.mock.calls[0][0].clientOrderId;
-    const response = (orderId: string, value: string) => new Response(JSON.stringify({ orderId, accountId: account, status: value }));
+    const response = (orderId: string, value: string, scope = "local-paper:paper") => new Response(JSON.stringify({
+      orderId, accountId: account, status: value, scope, events: value === "Interrupted" ? [{ kind: "PaperOrderInterrupted" }] : []
+    }));
     const pending = deferredResponse();
     const fetchMock = vi.fn().mockReturnValueOnce(pending.promise)
       .mockRejectedValueOnce(new Error("Network failed"))
       .mockResolvedValueOnce(response("another-order", status))
+      .mockResolvedValueOnce(response(id, "Interrupted", "broker:paper:one"))
       .mockResolvedValueOnce(response(id, status));
     vi.stubGlobal("fetch", fetchMock);
     act(() => { result.current.refreshServerPreview(); result.current.refreshServerPreview(); });
@@ -191,9 +194,12 @@ describe("authoritative ticket preview", () => {
     expect(result.current.controls.symbol.value).toBe("SPY");
     expect(refresh).not.toHaveBeenCalled();
     await act(async () => result.current.refreshServerPreview());
+    expect(result.current.journalFeedback?.state).toBe("nonterminal");
+    expect(result.current.canSubmit).toBe(false);
+    await act(async () => result.current.refreshServerPreview());
     expect(result.current.journalFeedback?.state).toBe("terminal");
     expect(result.current.statusAnnouncement).toContain(`${id}: ${status}`);
-    expect(result.current.phase).toBe(status === "Filled" ? "submitted" : "error");
+    expect(result.current.phase).toBe(status === "Filled" ? "submitted" : status === "Interrupted" ? "interrupted" : "error");
     expect(result.current.controls.symbol.value).toBe("");
     expect(result.current.canSubmit).toBe(false);
     expect(refresh).toHaveBeenCalledTimes(1);

@@ -109,13 +109,20 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
 
     private readonly Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? _assetProfileCatalog;
 
+    private bool WasDecided(Guid id) =>
+        _conflicts.TryGetValue(id, out var existing) && existing.Status is "Resolved" or "Dismissed";
+
+    private SecurityMasterConflict KeepDecisionHistory(SecurityMasterConflict candidate) =>
+        SecurityMasterConflictDetection.CurrentOccurrence(candidate, WasDecided);
+
     public async Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct)
     {
         await _identifierConflictGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var all = await _store.LoadAllAsync(ct).ConfigureAwait(false);
-            var detected = SecurityMasterConflictDetection.DetectAll(all, DateTimeOffset.UtcNow);
+            IReadOnlyList<SecurityMasterConflict> detected = SecurityMasterConflictDetection.DetectAll(all, DateTimeOffset.UtcNow)
+                .Select(KeepDecisionHistory).ToArray();
 
             foreach (var conflict in detected)
             {
@@ -188,18 +195,19 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
     public Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
         => ResolveCoreAsync(request, expected ?? throw new ArgumentNullException(nameof(expected)), ct);
 
-    private Task<SecurityMasterConflict?> ResolveCoreAsync(ResolveConflictRequest request, SecurityMasterConflict? expected, CancellationToken ct)
+    private async Task<SecurityMasterConflict?> ResolveCoreAsync(ResolveConflictRequest request, SecurityMasterConflict? expected, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (!_conflicts.TryGetValue(request.ConflictId, out var existing) || (expected is not null && existing != expected))
-            return Task.FromResult<SecurityMasterConflict?>(null);
+            return null;
 
         // Only an Open conflict can be resolved. Returning null when the conflict was already
         // resolved or dismissed lets a governed caller detect a concurrent/duplicate decision
         // instead of silently overwriting the first operator's winner.
         if (!string.Equals(existing.Status, "Open", StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult<SecurityMasterConflict?>(null);
+            return null;
 
+        await SecurityMasterConflictDetection.RequireIdentityRepairAsync(_store, existing, WasDecided, ct).ConfigureAwait(false);
         var newStatus = request.Resolution.Equals("Dismiss", StringComparison.OrdinalIgnoreCase)
             ? "Dismissed"
             : "Resolved";
@@ -225,14 +233,14 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
         // (Open) record wins. A concurrent resolver that lost the race observes null and must not
         // re-apply its decision.
         if (!_conflicts.TryUpdate(request.ConflictId, updated, existing))
-            return Task.FromResult<SecurityMasterConflict?>(null);
+            return null;
 
         _logger.LogInformation(
             "Conflict {ConflictId} for security {SecurityId} {Status} by {ResolvedBy}",
             request.ConflictId, existing.SecurityId, newStatus,
             Regex.Replace(request.ResolvedBy ?? string.Empty, @"[\r\n\p{Cc}\u2028\u2029]+", " "));
 
-        return Task.FromResult<SecurityMasterConflict?>(updated);
+        return updated;
     }
 
     public async Task RecordConflictsForProjectionAsync(SecurityProjectionRecord projection, CancellationToken ct)
@@ -263,7 +271,7 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
         await _identifierConflictGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var identifiers = projections.SelectMany(static projection => projection.Identifiers).ToArray();
+            var identifiers = projections.SelectMany(SecurityMasterConflictDetection.IdentityClaims).ToArray();
             var excludedSecurityIds = projections.Select(static projection => projection.SecurityId).ToArray();
             var existingCandidates = await _store
                 .FindIdentifierCandidatesAsync(identifiers, excludedSecurityIds, ct)
@@ -271,7 +279,7 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
             var candidates = SecurityMasterConflictDetection.DetectForProjections(
                 projections,
                 existingCandidates,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow).Select(KeepDecisionHistory).ToArray();
 
             int newConflicts = 0;
             foreach (var conflict in candidates)

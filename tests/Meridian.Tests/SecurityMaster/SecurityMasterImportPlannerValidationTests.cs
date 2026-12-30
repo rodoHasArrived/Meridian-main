@@ -90,6 +90,26 @@ public sealed class SecurityMasterImportPlannerValidationTests
     }
 
     [Fact]
+    public async Task BareJsonArray_ReportsInvalidGuidAndKeepsBothValidSourceItems()
+    {
+        var (planner, _, _) = CreatePlanner();
+        var invalid = Row("BAD");
+        var input = Json([Row("FIRST"), invalid, Row("LAST")])
+            .Replace(invalid.SecurityId.ToString("D"), "invalid-security-id", StringComparison.OrdinalIgnoreCase);
+        var staged = new List<string>();
+        var result = await planner.PlanAsync(input, ".json", "ops.importer", (request, _) =>
+        {
+            staged.Add(request.Identifiers.Single().Value);
+            return Task.FromResult(Guid.NewGuid());
+        });
+
+        result.FileError.Should().BeNull();
+        result.ParseRefusals.Should().ContainSingle().Which.SourceRowNumber.Should().Be(2);
+        result.Rows.Select(row => row.SourceRowNumber).Should().Equal(1, 3);
+        staged.Should().Equal("FIRST", "LAST");
+    }
+
+    [Fact]
     public async Task EmptyJsonArrayCompletesAndNullItemsRetainTheirSourceOrdinal()
     {
         var (planner, _, _) = CreatePlanner();

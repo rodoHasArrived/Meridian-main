@@ -25,7 +25,7 @@ public sealed partial class PostgresLedgerJournalStore
         await using var transaction = await connection
             .BeginTransactionAsync(IsolationLevel.ReadCommitted, ct)
             .ConfigureAwait(false);
-        var retained = await LoadAtomicTaxLotBatchAsync(connection, transaction, mutationBatchId, ct)
+        var retained = await _lotReader.LoadBatchAsync(connection, transaction, new LedgerMutationBatchId(mutationBatchId), ct)
             .ConfigureAwait(false);
         if (retained is null)
         {
@@ -96,7 +96,7 @@ public sealed partial class PostgresLedgerJournalStore
             await AcquireAtomicTaxLotIdentityLocksAsync(connection, transaction, command, ct)
                 .ConfigureAwait(false);
 
-            var collisions = await LoadAtomicTaxLotBatchCollisionsAsync(connection, transaction, command, ct)
+            var collisions = await _lotReader.LockCollisionsAsync(connection, transaction, command, ct)
                 .ConfigureAwait(false);
             if (collisions.Count > 0)
             {
@@ -349,7 +349,7 @@ public sealed partial class PostgresLedgerJournalStore
             throw new LedgerValidationException("A tax-lot mutation batch cannot correct itself.");
         }
 
-        var idempotencyKey = RequireLineageText(command.IdempotencyKey, nameof(command.IdempotencyKey));
+        var idempotencyKey = LedgerPersistenceValues.RequireLineageText(command.IdempotencyKey, nameof(command.IdempotencyKey));
         var reliefMethod = NormalizeOptional(command.ReliefMethod);
         var policyRevision = NormalizeOptional(command.PolicyRevision);
         if ((reliefMethod is null) != (policyRevision is null))
@@ -563,9 +563,9 @@ public sealed partial class PostgresLedgerJournalStore
                 "Atomic acquisition lot currency must match the durable journal functional currency.");
         }
 
-        _ = RequireLineageText(lot.LotId, nameof(lot.LotId));
-        _ = RequireLineageText(lot.Currency, nameof(lot.Currency));
-        var evidenceId = RequireLineageText(lot.EvidenceRef ?? string.Empty, nameof(lot.EvidenceRef));
+        _ = LedgerPersistenceValues.RequireLineageText(lot.LotId, nameof(lot.LotId));
+        _ = LedgerPersistenceValues.RequireLineageText(lot.Currency, nameof(lot.Currency));
+        var evidenceId = LedgerPersistenceValues.RequireLineageText(lot.EvidenceRef ?? string.Empty, nameof(lot.EvidenceRef));
         if (!evidenceIds.Contains(evidenceId))
         {
             throw new LedgerValidationException(
@@ -712,56 +712,6 @@ public sealed partial class PostgresLedgerJournalStore
         }
     }
 
-    private async Task<IReadOnlyList<StoredAtomicTaxLotBatch>> LoadAtomicTaxLotBatchCollisionsAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        AtomicTaxLotJournalCommand command,
-        CancellationToken ct)
-    {
-        await using var query = connection.CreateCommand();
-        query.Transaction = transaction;
-        query.CommandText =
-            $"""
-            select mutation_batch_id,
-                   ledger_book_id,
-                   period_id,
-                   journal_entry_id,
-                   source_event_id,
-                   idempotency_key,
-                   canonical_fingerprint,
-                   expected_period_version,
-                   mutation_kind,
-                   retained_evidence::text,
-                   corrects_mutation_batch_id,
-                   relief_method,
-                   policy_revision,
-                   created_at,
-                   security_id,
-                   book_position_id,
-                   corporate_action_instruction::text,
-                   capital_return_instruction::text,
-                   factor_paydown_instruction::text,
-                   account_rekey_instruction::text
-            from {Qualified("atomic_tax_lot_posting_batches")}
-            where mutation_batch_id = @mutation_batch_id
-               or journal_entry_id = @journal_entry_id
-               or (ledger_book_id = @ledger_book_id and source_event_id = @source_event_id)
-               or (ledger_book_id = @ledger_book_id and lower(trim(idempotency_key)) = lower(trim(@idempotency_key)))
-            order by mutation_batch_id
-            for update;
-            """;
-        AddAtomicBatchIdentityParameters(query, command);
-
-        var batches = new List<StoredAtomicTaxLotBatch>();
-        await using var reader = await query.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            batches.Add(ReadStoredAtomicTaxLotBatch(reader));
-        }
-
-        return batches;
-    }
-
     private async Task ValidateCorrectionBatchAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
@@ -773,10 +723,10 @@ public sealed partial class PostgresLedgerJournalStore
             return;
         }
 
-        var corrected = await LoadAtomicTaxLotBatchAsync(
+        var corrected = await _lotReader.LoadBatchAsync(
                 connection,
                 transaction,
-                command.CorrectsMutationBatchId.Value,
+                new LedgerMutationBatchId(command.CorrectsMutationBatchId.Value),
                 ct)
             .ConfigureAwait(false);
         if (corrected is null || corrected.LedgerBookId != command.LedgerBookId)
@@ -1160,7 +1110,7 @@ public sealed partial class PostgresLedgerJournalStore
                 @factor_paydown_instruction,
                 @account_rekey_instruction);
             """;
-        AddAtomicBatchIdentityParameters(insert, command);
+        LedgerPersistenceValues.AddAtomicBatchIdentityParameters(insert, command);
         insert.Parameters.AddWithValue("period_id", command.Journal.PeriodId);
         insert.Parameters.AddWithValue("canonical_fingerprint", command.CanonicalFingerprint);
         insert.Parameters.AddWithValue("expected_period_version", command.ExpectedPeriodVersion);
@@ -1715,7 +1665,7 @@ public sealed partial class PostgresLedgerJournalStore
         bool isExactReplay,
         CancellationToken ct)
     {
-        var batch = await LoadAtomicTaxLotBatchAsync(connection, transaction, mutationBatchId, ct)
+        var batch = await _lotReader.LoadBatchAsync(connection, transaction, new LedgerMutationBatchId(mutationBatchId), ct)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException(
                 $"Atomic tax-lot posting batch '{mutationBatchId}' was not retained.");
@@ -1732,7 +1682,7 @@ public sealed partial class PostgresLedgerJournalStore
                 $"Atomic tax-lot posting batch '{mutationBatchId}' does not resolve to exactly one balanced journal.");
         }
 
-        var mutations = await LoadTaxLotMutationsAsync(connection, transaction, mutationBatchId, ct)
+        var mutations = await _lotReader.LoadMutationsAsync(connection, transaction, new LedgerMutationBatchId(mutationBatchId), ct)
             .ConfigureAwait(false);
         if (mutations.Count == 0)
         {
@@ -1758,127 +1708,6 @@ public sealed partial class PostgresLedgerJournalStore
             batch.AccountRekey);
     }
 
-    private async Task<StoredAtomicTaxLotBatch?> LoadAtomicTaxLotBatchAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        Guid mutationBatchId,
-        CancellationToken ct)
-    {
-        await using var query = connection.CreateCommand();
-        query.Transaction = transaction;
-        query.CommandText =
-            $"""
-            select mutation_batch_id,
-                   ledger_book_id,
-                   period_id,
-                   journal_entry_id,
-                   source_event_id,
-                   idempotency_key,
-                   canonical_fingerprint,
-                   expected_period_version,
-                   mutation_kind,
-                   retained_evidence::text,
-                   corrects_mutation_batch_id,
-                   relief_method,
-                   policy_revision,
-                   created_at,
-                   security_id,
-                   book_position_id,
-                   corporate_action_instruction::text,
-                   capital_return_instruction::text,
-                   factor_paydown_instruction::text,
-                   account_rekey_instruction::text
-            from {Qualified("atomic_tax_lot_posting_batches")}
-            where mutation_batch_id = @mutation_batch_id;
-            """;
-        query.Parameters.AddWithValue("mutation_batch_id", mutationBatchId);
-
-        await using var reader = await query.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        return await reader.ReadAsync(ct).ConfigureAwait(false)
-            ? ReadStoredAtomicTaxLotBatch(reader)
-            : null;
-    }
-
-    private async Task<IReadOnlyList<LedgerTaxLotMutationRecord>> LoadTaxLotMutationsAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        Guid mutationBatchId,
-        CancellationToken ct)
-    {
-        await using var query = connection.CreateCommand();
-        query.Transaction = transaction;
-        query.CommandText =
-            $"""
-            select mutation_record_id,
-                   mutation_batch_id,
-                   mutation_kind,
-                   tax_lot_record_id,
-                   lot_id,
-                   selection_ordinal,
-                   quantity_before,
-                   quantity_delta,
-                   quantity_after,
-                   unit_cost,
-                   cost_basis,
-                   expected_version,
-                   result_version,
-                   selection_evidence_id,
-                   retained_evidence::text,
-                   journal_entry_id,
-                   source_event_id,
-                   corrects_mutation_batch_id,
-                   relief_method,
-                   policy_revision,
-                   lot_snapshot_before::text,
-                   lot_snapshot_after::text,
-                   recorded_at,
-                   security_id,
-                   book_position_id
-            from {Qualified("tax_lot_mutations")}
-            where mutation_batch_id = @mutation_batch_id
-            order by selection_ordinal;
-            """;
-        query.Parameters.AddWithValue("mutation_batch_id", mutationBatchId);
-
-        var mutations = new List<LedgerTaxLotMutationRecord>();
-        await using var reader = await query.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            var lotBefore = reader.IsDBNull(20)
-                ? null
-                : DeserializeTaxLotSnapshot(reader.GetString(20));
-            var lotAfter = DeserializeTaxLotSnapshot(reader.GetString(21));
-            mutations.Add(new LedgerTaxLotMutationRecord(
-                reader.GetGuid(0),
-                reader.GetGuid(1),
-                Enum.Parse<AtomicTaxLotMutationKind>(reader.GetString(2), ignoreCase: false),
-                reader.GetGuid(3),
-                reader.GetString(4),
-                reader.GetInt32(5),
-                reader.GetDecimal(6),
-                reader.GetDecimal(7),
-                reader.GetDecimal(8),
-                reader.GetDecimal(9),
-                reader.GetDecimal(10),
-                reader.GetInt64(11),
-                reader.GetInt64(12),
-                reader.GetString(13),
-                reader.GetGuid(15),
-                reader.GetGuid(16),
-                DeserializeRetainedEvidence(reader.GetString(14)),
-                ReadUtcDateTimeOffset(reader, 22),
-                lotBefore,
-                lotAfter,
-                reader.IsDBNull(17) ? null : reader.GetGuid(17),
-                reader.IsDBNull(18) ? null : reader.GetString(18),
-                reader.IsDBNull(19) ? null : reader.GetString(19),
-                reader.GetGuid(23),
-                reader.GetGuid(24)));
-        }
-
-        return mutations;
-    }
-
     private static bool IsExactBatchIdentity(
         StoredAtomicTaxLotBatch retained,
         AtomicTaxLotJournalCommand command)
@@ -1890,40 +1719,6 @@ public sealed partial class PostgresLedgerJournalStore
            retained.SecurityId == ResolveAtomicAssetScope(command.Journal).SecurityId &&
            retained.BookPositionId == ResolveAtomicAssetScope(command.Journal).BookPositionId &&
            string.Equals(retained.IdempotencyKey, command.IdempotencyKey, StringComparison.Ordinal);
-
-    private static StoredAtomicTaxLotBatch ReadStoredAtomicTaxLotBatch(NpgsqlDataReader reader)
-        => new(
-            reader.GetGuid(0),
-            reader.GetGuid(1),
-            reader.GetGuid(2),
-            reader.GetGuid(3),
-            reader.GetGuid(4),
-            reader.GetString(5),
-            reader.GetString(6),
-            reader.GetInt64(7),
-            Enum.Parse<AtomicTaxLotMutationKind>(reader.GetString(8), ignoreCase: false),
-            DeserializeRetainedEvidence(reader.GetString(9)),
-            reader.IsDBNull(10) ? null : reader.GetGuid(10),
-            reader.IsDBNull(11) ? null : reader.GetString(11),
-            reader.IsDBNull(12) ? null : reader.GetString(12),
-            ReadUtcDateTimeOffset(reader, 13),
-            reader.GetGuid(14),
-            reader.GetGuid(15),
-            reader.IsDBNull(16) ? null : JsonSerializer.Deserialize<OpenLotSuccessorInstructionDto>(reader.GetString(16), JsonOptions),
-            reader.IsDBNull(17) ? null : JsonSerializer.Deserialize<OpenLotCapitalReturnInstructionDto>(reader.GetString(17), JsonOptions),
-            reader.IsDBNull(18) ? null : JsonSerializer.Deserialize<OpenLotFactorPaydownInstructionDto>(reader.GetString(18), JsonOptions),
-            reader.IsDBNull(19) ? null : JsonSerializer.Deserialize<LedgerAccountRekeyInstruction>(reader.GetString(19), JsonOptions));
-
-    private static void AddAtomicBatchIdentityParameters(
-        NpgsqlCommand databaseCommand,
-        AtomicTaxLotJournalCommand command)
-    {
-        databaseCommand.Parameters.AddWithValue("mutation_batch_id", command.MutationBatchId);
-        databaseCommand.Parameters.AddWithValue("journal_entry_id", command.Journal.Entry.JournalEntryId);
-        databaseCommand.Parameters.AddWithValue("ledger_book_id", command.LedgerBookId);
-        databaseCommand.Parameters.AddWithValue("source_event_id", command.SourceEventId);
-        databaseCommand.Parameters.AddWithValue("idempotency_key", command.IdempotencyKey);
-    }
 
     private static void AddAtomicTaxLotParameters(NpgsqlCommand databaseCommand, LedgerTaxLotRecord lot)
     {
@@ -1964,33 +1759,6 @@ public sealed partial class PostgresLedgerJournalStore
     private static string SerializeRetainedEvidence(IReadOnlyList<RetainedEvidenceIdentityDto> evidence)
         => JsonSerializer.Serialize(evidence, JsonOptions);
 
-    private static IReadOnlyList<RetainedEvidenceIdentityDto> DeserializeRetainedEvidence(string json)
-        => JsonSerializer.Deserialize<RetainedEvidenceIdentityDto[]>(json, JsonOptions)
-           ?? throw new InvalidOperationException("Stored atomic tax-lot evidence is invalid.");
-
     private static LedgerTaxLotRecord DeserializeTaxLotSnapshot(string json)
-        => JsonSerializer.Deserialize<LedgerTaxLotRecord>(json, JsonOptions)
-           ?? throw new InvalidOperationException("Stored atomic tax-lot snapshot is invalid.");
-
-    private sealed record StoredAtomicTaxLotBatch(
-        Guid MutationBatchId,
-        Guid LedgerBookId,
-        Guid PeriodId,
-        Guid JournalEntryId,
-        Guid SourceEventId,
-        string IdempotencyKey,
-        string CanonicalFingerprint,
-        long ExpectedPeriodVersion,
-        AtomicTaxLotMutationKind MutationKind,
-        IReadOnlyList<RetainedEvidenceIdentityDto> RetainedEvidence,
-        Guid? CorrectsMutationBatchId,
-        string? ReliefMethod,
-        string? PolicyRevision,
-        DateTimeOffset CreatedAt,
-        Guid SecurityId,
-        Guid BookPositionId,
-        OpenLotSuccessorInstructionDto? CorporateAction,
-        OpenLotCapitalReturnInstructionDto? CapitalReturn,
-        OpenLotFactorPaydownInstructionDto? FactorPaydown,
-        LedgerAccountRekeyInstruction? AccountRekey);
+        => LedgerPersistenceValues.DeserializeTaxLotSnapshot(json, JsonOptions);
 }

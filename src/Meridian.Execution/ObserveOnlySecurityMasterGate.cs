@@ -20,6 +20,9 @@ public sealed class ObserveOnlySecurityMasterGate(ISecurityMasterGate inner, ILo
     private readonly ISecurityMasterGate _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     private readonly ILogger<ObserveOnlySecurityMasterGate> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
+    internal ObserveOnlySecurityMasterGate ForPaperOrders() =>
+        new(SecurityMasterGateFactory.ForPaperOrders(_inner), _logger);
+
     /// <inheritdoc />
     public async Task<SecurityMasterGateResult> CheckAsync(string symbol, CancellationToken ct = default)
     {
@@ -69,6 +72,13 @@ internal sealed class UnavailableSecurityMasterGate : ISecurityMasterGate
 /// <summary>Composes the gate for the configured mode. Both hosts register it through <c>AddBrokerageExecution</c>.</summary>
 internal static class SecurityMasterGateFactory
 {
+    internal static ISecurityMasterGate ForPaperOrders(ISecurityMasterGate gate) => gate switch
+    {
+        SecurityMasterGate enforcing => enforcing.ForPaperOrders(),
+        ObserveOnlySecurityMasterGate observing => observing.ForPaperOrders(),
+        _ => gate
+    };
+
     internal static ISecurityMasterGate Create(IServiceProvider services)
     {
         var resolver = services.GetService<ISecurityResolver>();

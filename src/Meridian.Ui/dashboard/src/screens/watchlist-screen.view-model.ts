@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiRequestOptions } from "@/lib/api";
 import { describeApiError, isAbortError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { useQuotesStream } from "@/hooks/use-quotes-stream";
-import { isOlderSnapshot, quoteFeedLabel, retainLatestQuote } from "@/lib/quote-publication";
+import { formatMarketPrice, formatPriceSize, isDelayedQuote, isOlderSnapshot, quoteFeedLabel, quoteSideSize, retainLatestQuote } from "@/lib/quote-publication";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
 import { isIsoDate } from "@/lib/reporting-periods";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
@@ -802,6 +802,8 @@ export function buildWatchlistRows(
       const historyLabel = record.hasHistoricalData ? "Available" : "Missing";
       const quote = quotes[record.symbol.toUpperCase()];
       const providerLabel = quoteFeedLabel(quote, record.provider ?? "No provider");
+      const bidLabel = quote ? formatPriceSize(quote.bidPrice, quoteSideSize(quote, "bid"), quote.origin?.sizesUnavailable, record.symbol) : WATCHLIST_EMPTY_VALUE;
+      const askLabel = quote ? formatPriceSize(quote.askPrice, quoteSideSize(quote, "ask"), quote.origin?.sizesUnavailable, record.symbol) : WATCHLIST_EMPTY_VALUE;
       const hasBid = !!quote && quote.bidPrice > 0;
       const hasAsk = !!quote && quote.askPrice > 0;
       const hasQuote = hasBid || hasAsk;
@@ -810,15 +812,17 @@ export function buildWatchlistRows(
       const observedAt = typeof quote?.timestamp === "string" && QUOTE_INSTANT.test(quote.timestamp)
         && isIsoDate(quote.timestamp.slice(0, 10)) ? Date.parse(quote.timestamp) : NaN;
       const quoteAgeMs = hasQuote && receivedAt !== null && observedAt <= receivedAt && observedAt <= now ? now - observedAt : null;
-      const quoteStale = quoteAgeMs !== null && quoteAgeMs > QUOTE_STALE_THRESHOLD_MS;
-      const quoteAgeLabel = !quote ? WATCHLIST_NO_QUOTE_LABEL : !hasQuote ? EMPTY_MARKET_LABEL : quoteAgeMs === null ? "Age unknown" : formatRelative(quote.timestamp, now);
+      const delayed = isDelayedQuote(quote);
+      const quoteStale = quoteAgeMs !== null && (delayed || quoteAgeMs > QUOTE_STALE_THRESHOLD_MS);
+      const quoteAgeLabel = !quote ? WATCHLIST_NO_QUOTE_LABEL : !hasQuote ? EMPTY_MARKET_LABEL : quoteAgeMs === null ? "Age unknown"
+        : (delayed ? "Delayed · " : "") + formatRelative(quote.timestamp, now);
       const quoteAgeDescription = !quote ? WATCHLIST_NO_QUOTE_LABEL : !hasQuote ? EMPTY_MARKET_LABEL : quoteAgeMs === null ? "Quote age unknown"
         : (quoteStale ? "Stale quote, " : "Quote observed ") + quoteAgeLabel;
       const lastTone = resolveLastTone(quote, priorMid);
       const session = quote?.session ?? null;
-      const changeLabel = session ? formatChange(session.change) : WATCHLIST_EMPTY_VALUE;
+      const changeLabel = session ? formatChange(session.change, record.symbol) : WATCHLIST_EMPTY_VALUE;
       const changePercentLabel = session ? formatChangePercent(session.changePercent) : WATCHLIST_EMPTY_VALUE;
-      const dayRangeLabel = session ? formatDayRange(session.high, session.low) : WATCHLIST_EMPTY_VALUE;
+      const dayRangeLabel = session ? formatDayRange(session.high, session.low, record.symbol) : WATCHLIST_EMPTY_VALUE;
       const changeTone = resolveChangeTone(session?.change);
 
       return {
@@ -830,13 +834,13 @@ export function buildWatchlistRows(
         eventCountLabel,
         historyLabel,
         hasHistoricalData: record.hasHistoricalData,
-        bidLabel: quote ? formatPriceSize(quote.bidPrice, quote.bidSize) : WATCHLIST_EMPTY_VALUE,
-        askLabel: quote ? formatPriceSize(quote.askPrice, quote.askSize) : WATCHLIST_EMPTY_VALUE,
-        lastPriceLabel: quote ? formatPrice(quote.lastPrice) : WATCHLIST_EMPTY_VALUE,
+        bidLabel,
+        askLabel,
+        lastPriceLabel: quote ? formatMarketPrice(quote.lastPrice, record.symbol) : WATCHLIST_EMPTY_VALUE,
         changeLabel,
         changePercentLabel,
         dayRangeLabel,
-        spreadLabel: hasBid && hasAsk ? formatSpread(quote.spread, quote.midPrice) : WATCHLIST_EMPTY_VALUE,
+        spreadLabel: hasBid && hasAsk ? formatSpread(quote.spread, quote.midPrice, record.symbol) : WATCHLIST_EMPTY_VALUE,
         quoteAgeLabel,
         hasQuote,
         quoteStale,
@@ -859,7 +863,7 @@ export function buildWatchlistRows(
             : `Remove ${record.symbol} from watchlist`,
         removeDisabledReason: isRemoving ? `${record.symbol} removal is already running.` : null,
         rowSelectAriaLabel: `Select ${record.symbol} watchlist row. ${record.symbol}. Status ${record.status}. ${quoteAgeDescription}.${removeConfirmationPending ? " Remove confirmation pending." : ""}`,
-        ariaLabel: `${record.symbol}. Status ${record.status}. ${quoteAgeDescription}. Bid ${hasBid ? formatPriceSize(quote.bidPrice, quote.bidSize) : "not available"}. Ask ${hasAsk ? formatPriceSize(quote.askPrice, quote.askSize) : "not available"}. Last ${quote ? formatPrice(quote.lastPrice) : "not available"}. Change ${changeLabel}. Change percent ${changePercentLabel}. Day high low ${dayRangeLabel}. Provider ${providerLabel}. Last event ${lastEventLabel}. ${eventCountLabel} events. History ${historyLabel}.${removeConfirmationPending ? " Remove confirmation pending." : ""}`,
+        ariaLabel: `${record.symbol}. Status ${record.status}. ${quoteAgeDescription}. Bid ${hasBid ? bidLabel : "not available"}. Ask ${hasAsk ? askLabel : "not available"}. Last ${quote ? formatMarketPrice(quote.lastPrice, record.symbol) : "not available"}. Change ${changeLabel}. Change percent ${changePercentLabel}. Day high low ${dayRangeLabel}. Provider ${providerLabel}. Last event ${lastEventLabel}. ${eventCountLabel} events. History ${historyLabel}.${removeConfirmationPending ? " Remove confirmation pending." : ""}`,
         lastPriceValue: toFiniteNumber(quote?.lastPrice),
         changeValue: toFiniteNumber(session?.change),
         changePercentValue: toFiniteNumber(session?.changePercent),
@@ -1419,47 +1423,27 @@ function formatCount(value: number): string {
   return formatCountValue(value);
 }
 
-function formatPrice(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return WATCHLIST_EMPTY_VALUE;
-  }
-
-  return formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-}
-
-function formatSize(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return WATCHLIST_EMPTY_VALUE;
-  }
-
-  return formatCountValue(value);
-}
-
-function formatPriceSize(price: number | null | undefined, size: number | null | undefined): string {
-  if (!price || price <= 0) return WATCHLIST_EMPTY_VALUE;
-  return `${formatPrice(price)} x ${formatSize(size)}`;
-}
-
-function formatSpread(spread: number | null | undefined, mid: number | null | undefined): string {
+function formatSpread(spread: number | null | undefined, mid: number | null | undefined, symbol: string): string {
   if (spread === null || spread === undefined || Number.isNaN(spread)) {
     return WATCHLIST_EMPTY_VALUE;
   }
 
+  const label = symbol.includes("/") ? formatMarketPrice(spread, symbol) : formatDecimal(spread, 2);
   if (mid && mid > 0) {
     const basisPoints = (spread / mid) * 10_000;
-    return `${formatDecimal(spread, 2)} (${formatDecimal(basisPoints, 1)} bps)`;
+    return `${label} (${formatDecimal(basisPoints, 1)} bps)`;
   }
 
-  return formatDecimal(spread, 2);
+  return label;
 }
 
-function formatChange(value: number | null | undefined): string {
+function formatChange(value: number | null | undefined, symbol: string): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return WATCHLIST_EMPTY_VALUE;
   }
 
   const sign = value > 0 ? "+" : "";
-  return `${sign}${formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+  return `${sign}${formatMarketPrice(value, symbol)}`;
 }
 
 function formatChangePercent(value: number | null | undefined): string {
@@ -1471,8 +1455,8 @@ function formatChangePercent(value: number | null | undefined): string {
   return `${sign}${formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 }
 
-function formatDayRange(high: number | null | undefined, low: number | null | undefined): string {
-  return `${formatPrice(high)} / ${formatPrice(low)}`;
+function formatDayRange(high: number | null | undefined, low: number | null | undefined, symbol: string): string {
+  return `${formatMarketPrice(high, symbol)} / ${formatMarketPrice(low, symbol)}`;
 }
 
 function resolveLastTone(quote: QuotesSnapshotItem | undefined, previousMid: number | undefined): WatchlistPriceTone {

@@ -18,10 +18,13 @@ public sealed class QuoteCollector : IQuoteStateStore
 
     // The payload and the provider that sent it are stored together so a reader never pairs one
     // provider's quote with another provider's source.
-    private readonly ConcurrentDictionary<SymbolId, LatestQuote> _latest = new();
-
-    private sealed record LatestQuote(BboQuotePayload Payload, string? Source);
+    private readonly ConcurrentDictionary<SymbolId, QuoteSelection> _latest = new();
     private readonly ConcurrentDictionary<SymbolId, long> _seq = new();
+    // Serialize the nonblocking publish decision with its projection per symbol.
+    // Bounded striping avoids keeping locks for unsubscribed symbols.
+    private readonly Lock[] _publicationGates = Enumerable.Range(0, 64).Select(_ => new Lock()).ToArray();
+
+    private Lock PublicationGate(SymbolId symbol) => _publicationGates[symbol.GetHashCode() & (_publicationGates.Length - 1)];
 
     public QuoteCollector(IMarketEventPublisher publisher, IQuoteUpdateNotifier? updates = null)
     {
@@ -59,9 +62,7 @@ public sealed class QuoteCollector : IQuoteStateStore
             return;
         }
 
-        var payload = Upsert(update);
-        _publisher.TryPublish(MarketEvent.BboQuote(payload.Timestamp, payload.Symbol, payload, update.Source!)
-            .StampReceiveTime(exchangeTs: update.Timestamp));
+        Record(update, publish: true);
     }
 
     public bool TryGet(string symbol, out BboQuotePayload? quote)
@@ -77,6 +78,7 @@ public sealed class QuoteCollector : IQuoteStateStore
         quote = null;
         if (string.IsNullOrWhiteSpace(source)
             || !_latest.TryGetValue(new SymbolId(symbol), out var latest)
+            || !latest.Admitted
             || !string.Equals(latest.Source, source, StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -86,7 +88,9 @@ public sealed class QuoteCollector : IQuoteStateStore
         return true;
     }
 
-    public BboQuotePayload Upsert(MarketQuoteUpdate update)
+    public BboQuotePayload Upsert(MarketQuoteUpdate update) => Record(update, publish: false);
+
+    private BboQuotePayload Record(MarketQuoteUpdate update, bool publish)
     {
         if (update is null)
             throw new ArgumentNullException(nameof(update));
@@ -113,15 +117,25 @@ public sealed class QuoteCollector : IQuoteStateStore
         }
 
         var payload = BboQuotePayload.FromUpdate(update, seq, isProviderSequence);
-        var incoming = new LatestQuote(payload, update.Source);
-        var selected = _latest.AddOrUpdate(symbolId, incoming, (_, prior) =>
+        lock (PublicationGate(symbolId))
         {
-            // A reconnect can replay a two-sided quote after a withdrawal. Retain it as
-            // evidence, but never let an older snapshot restore the withdrawn sides.
-            return payload.Supersedes(prior.Payload, prior.Source == update.Source) ? incoming : prior;
-        });
-        if (!ReferenceEquals(selected, incoming))
-            return payload;
+            _latest.TryGetValue(symbolId, out var prior);
+            if (publish && prior?.ConflictsWithRefusal(payload, update.Source) == true)
+            {
+                var problem = IntegrityEvent.InvalidSequenceNumber(payload.Timestamp, payload.Symbol, seq,
+                    "Quote conflicts with a refused publication at the same source time.", update.StreamId, update.Venue);
+                _publisher.TryPublish(MarketEvent.Integrity(payload.Timestamp, payload.Symbol, problem, update.Source!));
+                return payload;
+            }
+
+            // Only the ledger knows whether an identical retry reached durable storage.
+            var admitted = !publish || _publisher.TryPublish(MarketEvent.BboQuote(payload.Timestamp, payload.Symbol, payload, update.Source!)
+                .StampReceiveTime(exchangeTs: update.Timestamp));
+            var selected = QuoteSelection.Select(prior, payload, update.Source, admitted);
+            _latest[symbolId] = selected;
+            if (!ReferenceEquals(selected.Payload, payload))
+                return payload;
+        }
 
         // Fan-out signal for out-of-band consumers (UI quote stream). Guarded at the
         // call site so a faulty notifier can never surface on the ingestion path.
@@ -146,11 +160,13 @@ public sealed class QuoteCollector : IQuoteStateStore
         }
 
         var key = new SymbolId(symbol.Trim());
-        var removedLatest = _latest.TryRemove(key, out var latest);
-        removed = latest?.Payload;
-        _seq.TryRemove(key, out _);
-
-        return removedLatest;
+        lock (PublicationGate(key))
+        {
+            var removedLatest = _latest.TryRemove(key, out var latest);
+            removed = latest?.Payload;
+            _seq.TryRemove(key, out _);
+            return removedLatest;
+        }
     }
 
     public IReadOnlyDictionary<string, BboQuotePayload> Snapshot()

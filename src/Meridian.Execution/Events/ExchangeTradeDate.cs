@@ -31,6 +31,13 @@ public static class ExchangeTradeDate
     public static DateOnly CalendarDate(DateTimeOffset instant)
         => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, ExchangeZone).DateTime);
 
+    /// <summary>The last instant whose fills belong to the Eastern date.</summary>
+    public static DateTimeOffset SessionEnd(DateOnly date)
+    {
+        var local = date.ToDateTime(TimeOnly.FromTimeSpan(SessionCutoff)).AddTicks(-1);
+        return new DateTimeOffset(local, ExchangeZone.GetUtcOffset(local)).ToUniversalTime();
+    }
+
     private static bool IsTradingDay(DateOnly date, IOperationalTradingCalendar? calendar) =>
         calendar?.IsTradingDay(date, Market)
         ?? date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);

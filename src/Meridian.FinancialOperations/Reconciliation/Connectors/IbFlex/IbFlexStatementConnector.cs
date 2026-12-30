@@ -4,6 +4,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.DependencyInjection;
@@ -337,6 +338,8 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                 {
                     return EmptyResult(profileId, issues);
                 }
+                if (records.Count > recordsBefore)
+                    records[^1] = records[^1] with { Instrument = ReadInstrument(position, profile) };
 
                 // Charged after the appends, on what the row actually produced. MapRecord returns null for
                 // a row it rejects, so predicting one record per position over-charges every
@@ -351,7 +354,11 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             }
 
             var accountInformationElements = Descendants(statement, "AccountInformation").ToArray();
-            var cashReportElements = Descendants(statement, "CashReportCurrency").ToArray();
+            // BASE_SUMMARY restates the currency rows as one converted total. It is neither a currency nor
+            // a further balance, so it is not read as one.
+            var cashReportElements = Descendants(statement, "CashReportCurrency")
+                .Where(static element => !string.Equals(Attribute(element, "currency"), "BASE_SUMMARY", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
             var marginReportElements = Descendants(
                     statement,
                     "MarginReport",
@@ -1117,6 +1124,21 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             RelatedTransactionId: activity.RelatedEventId,
             OrderId: activity.OrderId,
             Description: activity.Description);
+
+    private static StatementInstrumentTerms? ReadInstrument(XElement position, StatementMappingProfileDocument profile)
+    {
+        if (Attribute(position, "assetCategory") is not { } category)
+            return null;
+        // Flex reports Treasury bills under their own category, which the gateway's codes do not have.
+        var assetClass = string.Equals(category, "BILL", StringComparison.OrdinalIgnoreCase) ? SecurityAssetClassNames.TreasuryBill
+            : ProviderAssetClassCodeCatalog.TryResolveInput(ProviderAssetClassCodeProviders.InteractiveBrokers, category, out var code)
+                ? code.CatalogAssetClass : null;
+        return new(assetClass, Attribute(position, "description"), Attribute(position, "cusip"), Attribute(position, "isin"),
+            DecimalAttribute(position, profile, "multiplier"),
+            TryDateAttribute(position, profile, out var expiry, "expiry", "expirationDate") ? expiry : null,
+            DecimalAttribute(position, profile, "principalAdjustFactor"),
+            DecimalAttribute(position, profile, "accruedInt"));
+    }
 
     private static BrokerageOptionLifecycleSnapshotDto? BuildOptionTerms(
         XElement element,

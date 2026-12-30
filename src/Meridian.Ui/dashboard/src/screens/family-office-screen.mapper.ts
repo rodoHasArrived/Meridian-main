@@ -16,15 +16,13 @@ import type {
   FamilyOfficeCommitmentSummary,
   FamilyOfficeEntityNode,
   FamilyOfficeEntityStructure,
+  FamilyOfficeHoldingNode,
   FamilyOfficePrivateAssetSummary
 } from "@/screens/family-office-screen.view-model";
 import type { FamilyOfficeOverview, PrivateAssetSummary } from "@/types/family-office.types";
 
 /** Reconciliation status the account read model reports for a clean account. */
 const RECONCILED_STATUS = "Reconciled";
-
-/** Evidence completeness that means an independent valuation is on file. */
-const COMPLETE_EVIDENCE = "Complete";
 
 /**
  * Maps the consolidated overview onto the screen read model, or null when the
@@ -37,13 +35,18 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
   }
 
   const descendants = buildDescendantIndex(overview);
+  // The server withholds possible duplicate links and paper accounts from its totals, so roll-ups do too.
+  const accountsIn = (...states: string[]) => new Set((overview.accountCoverage ?? [])
+    .filter((row) => states.includes(row.state)).map((row) => row.accountId));
+  const leftOutIds = accountsIn("DuplicateLink", "Paper");
+  const paperIds = accountsIn("Paper");
   const privateAssets = overview.privateAssets.map(toPrivateAssetSummary);
   const staleAssetsByEntity = groupCount(
     privateAssets.filter((asset) => asset.valuationStatus !== "current"),
     (asset) => asset.entityId
   );
   const brokenAccountsByEntity = groupCount(
-    overview.accounts.filter((account) => account.reconciliationStatus !== RECONCILED_STATUS),
+    overview.accounts.filter((account) => account.reconciliationStatus !== RECONCILED_STATUS && !paperIds.has(account.accountId)),
     (account) => account.entityId
   );
 
@@ -51,7 +54,8 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     const scope = descendants.get(entity.entityId) ?? new Set([entity.entityId]);
     const accounts = overview.accounts.filter((account) => scope.has(account.entityId));
     // Entity figures are shown in the family's base currency, so other currencies are not added in.
-    const baseAccounts = accounts.filter((account) => isBaseCurrency(account.currency, overview));
+    const baseAccounts = accounts.filter((account) =>
+      isBaseCurrency(account.currency, overview) && !leftOutIds.has(account.accountId));
     const isRoot = entity.entityId === overview.familyOfficeId;
 
     const node: FamilyOfficeEntityNode = {
@@ -85,7 +89,8 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     baseCurrency: overview.baseCurrency,
     asOfDate: overview.asOfDate,
     ownershipGraph: overview.ownershipGraph,
-    publicAssets: overview.publicAssets,
+    publicAssets: groupHoldingsByAccount(overview),
+    holdings: overview.publicAssets,
     warnings: overview.readiness.blockers,
     ownershipSource: { graph: overview.ownershipGraph, publicAssets: overview.publicAssets, privateAssets: overview.privateAssets },
     capitalLifecycle: { commitments: overview.capitalCommitments, activities: overview.recentCapitalActivity, asOfDate: overview.asOfDate },
@@ -93,8 +98,9 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     entities: hasRoot(entities, overview.familyOfficeId)
       ? entities
       : [buildSyntheticRoot(overview, entities, privateAssets), ...entities],
-    assetClassExposures: buildAssetClassExposures(overview),
+    assetClassExposures: buildAssetClassExposures(overview, leftOutIds),
     privateAssets,
+    accountCoverage: overview.accountCoverage ?? undefined,
     otherCurrencyBalances: overview.balanceSheet.otherCurrencyBalances ?? [],
     consolidatedNetWorth: { amount: overview.balanceSheet.netWorth, currency: overview.balanceSheet.baseCurrency },
     commitments: overview.capitalCommitments.map<FamilyOfficeCommitmentSummary>((commitment) => ({
@@ -156,11 +162,41 @@ function buildSyntheticRoot(
   );
 }
 
+/**
+ * One ownership-map entry per account that holds several positions; a node for every position would
+ * bury the structure. The account's own reported value is used, never a re-added one.
+ */
+function groupHoldingsByAccount(overview: FamilyOfficeOverview): FamilyOfficeHoldingNode[] {
+  const counts = groupCount(overview.publicAssets, (asset) => asset.accountId ?? "");
+  const accounts = new Map(overview.accounts.map((account) => [account.accountId, account]));
+  const grouped = new Set<string>();
+  return overview.publicAssets.flatMap<FamilyOfficeHoldingNode>((asset) => {
+    const account = asset.accountId ? accounts.get(asset.accountId) : undefined;
+    const count = counts.get(asset.accountId ?? "") ?? 0;
+    if (!account || count < 2) {
+      return [asset];
+    }
+    if (grouped.has(account.accountId)) {
+      return [];
+    }
+    grouped.add(account.accountId);
+    return [{
+      assetId: `account-holdings:${account.accountId}`,
+      entityId: asset.entityId,
+      displayName: `${account.displayName}: ${count} holdings`,
+      currency: account.currency,
+      marketValue: account.marketValue,
+      evidenceCompleteness: account.evidenceCompleteness
+    }];
+  });
+}
+
 /** Asset-class exposure in the base currency, rolled up from the public asset register. */
-function buildAssetClassExposures(overview: FamilyOfficeOverview): FamilyOfficeAssetClassExposure[] {
+function buildAssetClassExposures(overview: FamilyOfficeOverview, excludedAccountIds: ReadonlySet<string>): FamilyOfficeAssetClassExposure[] {
   const totals = new Map<string, number>();
-  for (const asset of overview.publicAssets.filter((entry) => isBaseCurrency(entry.currency, overview))) {
-    totals.set(asset.assetClass, (totals.get(asset.assetClass) ?? 0) + asset.marketValue);
+  for (const asset of overview.publicAssets.filter((entry) =>
+    isBaseCurrency(entry.currency, overview) && !(entry.accountId && excludedAccountIds.has(entry.accountId)))) {
+    totals.set(asset.assetClass, (totals.get(asset.assetClass) ?? 0) + (asset.marketValue ?? 0));
   }
 
   return [...totals.entries()]
@@ -169,23 +205,19 @@ function buildAssetClassExposures(overview: FamilyOfficeOverview): FamilyOfficeA
 }
 
 /**
- * Valuation confidence for a private mark. "missing-evidence" and "stale" are the
- * two states the screen escalates; anything with complete evidence and a valuation
- * date is treated as current.
+ * Valuation confidence for a private mark, as the server decided it. Only a value the
+ * server put in the total is added here; one in another currency is carried beside it.
  */
 function toPrivateAssetSummary(asset: PrivateAssetSummary): FamilyOfficePrivateAssetSummary {
+  const isValued = asset.valuationState === "Current" || asset.valuationState === "Stale";
   return {
     assetId: asset.privateAssetId,
     entityId: asset.entityId,
     displayName: asset.displayName,
     assetType: asset.assetType,
-    value: asset.currentValue,
-    valuationStatus:
-      asset.evidenceCompleteness !== COMPLETE_EVIDENCE
-        ? "missing-evidence"
-        : asset.valuationDate
-          ? "current"
-          : "stale"
+    value: asset.isInTotal ? asset.currentValue : 0,
+    otherCurrencyValue: isValued && !asset.isInTotal ? { amount: asset.currentValue, currency: asset.currency } : undefined,
+    valuationStatus: asset.valuationState === "Current" ? "current" : asset.valuationState === "Stale" ? "stale" : "missing-evidence"
   };
 }
 

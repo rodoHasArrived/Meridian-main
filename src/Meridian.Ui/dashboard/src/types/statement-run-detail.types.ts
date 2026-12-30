@@ -140,6 +140,10 @@ export interface StatementMatchCandidate {
   comparedAs?: string | null;
   quantity: string;
   recordId: string;
+  /** Absent when the source states none, and on matches retained before it was recorded. */
+  settlementDate?: string | null;
+  /** The source's own ID for the transaction. Absent under the same conditions. */
+  externalTransactionId?: string | null;
 }
 
 export interface StatementManualMatchGroup {

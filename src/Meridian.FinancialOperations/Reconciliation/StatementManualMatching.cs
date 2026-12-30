@@ -50,7 +50,11 @@ public static class StatementManualMatching
                     return null;
                 return new(item.BreakId, item.Version, statement, row.EvidenceReference, row.Amount, row.Currency,
                     row.TransactionType ?? "Transaction", date, row.Instrument?.Trim(), row.Quantity, row.RecordId)
-                { ComparedAs = row.ComparedAs };
+                {
+                    ComparedAs = row.ComparedAs,
+                    SettlementDate = row.SettlementDate,
+                    ExternalTransactionId = string.IsNullOrWhiteSpace(row.ExternalTransactionId) ? null : row.ExternalTransactionId.Trim()
+                };
             }
         }
 

@@ -244,6 +244,26 @@ public class TechnicalIndicatorServiceTests
     }
 
     [Fact]
+    public void UnsequencedQuoteReplay_LeavesTheLastDistinctMidpointOnTheSameClockTick()
+    {
+        using var service = new TechnicalIndicatorService(new IndicatorConfiguration
+        {
+            EnabledIndicators = [IndicatorType.SMA],
+            SmaPeriods = [2]
+        });
+        var at = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
+        foreach (var days in new[] { -5, -4, -3, 0 })
+            service.ProcessTrade(CreateTrade("PREF", 20m, 100, at.AddDays(days)));
+        var first = new MarketQuoteUpdate(at, "PREF", 24m, 100, 26m, 200, Source: "ALPACA")
+        {
+            Origin = new("sip", QuoteSizeUnit.RoundLots, null, null, null, null, null, null)
+        };
+        service.ProcessQuote(first)!.Indicators["LastPrice"].Should().Be(25);
+        service.ProcessQuote(first with { BidPrice = 25 })!.Indicators["LastPrice"].Should().Be(25.5m);
+        service.ProcessQuote(first)!.Indicators["LastPrice"].Should().Be(25.5m);
+    }
+
+    [Fact]
     public void ProviderSession_RetainsDecimalVolumeAcrossUtcMidnight_WithoutStaleMidpointOrQuoteBasedClose()
     {
         using var service = new TechnicalIndicatorService(new IndicatorConfiguration

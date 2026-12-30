@@ -13,7 +13,7 @@ import {
 } from "./trading-screen.order-ticket-text";
 
 export type OrderTicketField = "symbol" | "side" | "type" | "quantity" | "limitPrice" | "stopPrice";
-export type OrderTicketPhase = "idle" | "submitting" | "submitted" | "parked" | "reconciliation" | "error";
+export type OrderTicketPhase = "idle" | "submitting" | "submitted" | "interrupted" | "parked" | "reconciliation" | "error";
 
 export interface OrderTicketFieldControl {
   field: OrderTicketField;

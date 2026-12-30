@@ -224,7 +224,7 @@ export function OwnedProviderCredentialPanel({ row, session, requestedConnection
   return <section ref={panel} className="mb-3 grid gap-3 rounded-md border border-border/70 bg-secondary/20 px-3 py-3" aria-label={`${row.displayName} inline provider actions`}>
     {snapshot ? <div className="grid gap-1 text-xs">
       <p className="font-semibold">{row.displayName} · <span>Read-only comparison</span></p>
-      <p className="text-muted-foreground">Cash and positions stay outside household totals. Account activity, trading and transfers are unavailable.</p>
+      <p className="text-muted-foreground">Cash and positions stay outside household totals until you accept a read. Account activity, trading and transfers are unavailable.</p>
       <p>{snapshot.access}</p>
     </div> : null}
     <div className="flex flex-wrap items-end gap-2">

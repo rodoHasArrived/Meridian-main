@@ -119,6 +119,9 @@ public sealed class ApprovedIdentifierChangeHandler : ISecurityMasterRevisionPub
             NormalizedProvider = null
         };
 
+        await SecurityMasterIdentifierChange.EnsureAvailableAsync(_projectionStore, evt.SecurityId,
+            change.Kind, change.NewValue, change.Provider, change.EffectiveAt, ct).ConfigureAwait(false);
+
         var amendRequest = new AmendSecurityTermsRequest(
             SecurityId: evt.SecurityId,
             ExpectedVersion: projection.Version,

@@ -46,6 +46,8 @@ public sealed class CanonicalStatementSourceEvidenceTests : IDisposable
         File.Delete(path);
 
         var restarted = Store();
+        (await restarted.GetVerifiedImportAsync(imported.Import.ImportId, _ => false, default)).Should().BeNull();
+        (await restarted.GetVerifiedImportAsync(imported.Import.ImportId, _ => true, default))!.Rows.Should().BeEquivalentTo(imported.Rows);
         var replay = await restarted.ReadSourceEvidenceAsync(imported.Import.ImportId);
         replay.Source.Should().Equal(source);
         replay.ParserInput.Should().Equal(source);
@@ -210,6 +212,7 @@ public sealed class CanonicalStatementSourceEvidenceTests : IDisposable
 
         var retained = (await Store().GetImportAsync(imported.Import.ImportId))!;
         retained.Import.NormalizedRowCount.Should().Be(1);
+        (await Store().GetVerifiedImportAsync(imported.Import.ImportId, _ => true, default)).Should().BeNull();
         retained.Rows.Should().BeEmpty();
         (await Store().ListImportsAsync()).Should().ContainSingle().Which.ImportId.Should().Be(imported.Import.ImportId);
     }

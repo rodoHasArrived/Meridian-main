@@ -36,6 +36,31 @@ public sealed class LiveDataEndpointTests : IDisposable, IClassFixture<EndpointT
     }
 
     [Theory]
+    [InlineData("trades")]
+    [InlineData("quotes")]
+    [InlineData("orderbook")]
+    public async Task LiveRead_UsesTheSamePairAsTheSnapshotQuery(string endpoint)
+    {
+        var response = await _client.GetAsync($"/api/data/{endpoint}/SYN%2FUSD");
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.ServiceUnavailable);
+        using var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        payload.RootElement.GetProperty("symbol").GetString().Should().Be("SYN/USD");
+    }
+
+    [Theory]
+    [InlineData(Meridian.Contracts.Api.UiApiRoutes.DataBbo)]
+    [InlineData(Meridian.Contracts.Api.UiApiRoutes.DataOrderflow)]
+    public async Task MissingPair_UsesOneEncodedSegmentAndIdentifiesTheMarketInTheReply(string template)
+    {
+        var path = Meridian.Contracts.Api.UiApiRoutes.WithParam(template, "symbol", "SYN/USD");
+        path.Should().EndWith("/SYN%2FUSD");
+        var response = await _client.GetAsync(path);
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.ServiceUnavailable);
+        using var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        payload.RootElement.GetProperty("symbol").GetString().Should().Be("SYN/USD");
+    }
+
+    [Theory]
     [InlineData("/api/data/trades/SPY")]
     [InlineData("/api/data/quotes/SPY")]
     [InlineData("/api/data/orderbook/SPY")]

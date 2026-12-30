@@ -10,6 +10,23 @@ describe("exact financial values", () => {
     expect(sumExactDecimals(["0.1", "0.2", "-0.3"])).toBe("0.0");
   });
 
+  it("retains source scale and sign across plain decimal forms", () => {
+    expect(parseExactDecimal("  −00012.3400 ")).toEqual({ coefficient: -123400n, scale: 4 });
+    expect(parseExactDecimal("+001.")).toEqual({ coefficient: 1n, scale: 0 });
+    expect(parseExactDecimal("-0.00")).toEqual({ coefficient: 0n, scale: 2 });
+    expect(parseExactDecimal("0." + "0".repeat(27) + "1")).toEqual({ coefficient: 1n, scale: 28 });
+    expect(parseExactDecimal("9".repeat(512))?.coefficient).toBe(10n ** 512n - 1n);
+    expect(parseExactDecimal("9".repeat(513))).toBeNull();
+  });
+
+  it("keeps display tokens out of strict values and bounds shared exponents", () => {
+    for (const value of [".5", "1,000", "(1)", "1 USD", "1 2", "1e401", "1e-401"]) {
+      expect(parseExactDecimal(value)).toBeNull();
+    }
+    expect(parseExactDecimal("-1.20e-2")).toEqual({ coefficient: -120n, scale: 4 });
+    expect(parseExactDecimal("1e-400")).toEqual({ coefficient: 1n, scale: 400 });
+  });
+
   it("subtracts exact operands and preserves missing inputs", () => {
     expect(subtractExactDecimals("9007199254740993.00000001", "9007199254740993.00000000")).toBe("0.00000001");
     expect(subtractExactDecimals("0.3", "0.2")).toBe("0.1");

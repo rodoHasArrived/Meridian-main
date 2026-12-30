@@ -38,7 +38,7 @@ public partial class AlpacaMarketDataClient
             }
             : AggressorSide.Unknown;
 
-    private string[]? TradeConditions(JsonElement element)
+    private string[]? ReadConditions(JsonElement element)
     {
         if (!element.TryGetProperty("c", out var conditions))
             return null;
@@ -60,6 +60,23 @@ public partial class AlpacaMarketDataClient
             element.TryGetProperty("z", out var tape) ? tape.GetString() : null);
     }
 
+    // TryReadSourceTime has validated the RFC 3339 timestamp and retained the
+    // first seven fractional digits. Alpaca can distinguish quotes inside a tick.
+    private static byte QuoteNanosecondRemainder(JsonElement element)
+    {
+        var text = element.GetProperty("t").GetString()!;
+        if (text[19] != '.')
+            return 0;
+        var fraction = text.AsSpan(20, text.Length - 20 - (text[^1] == 'Z' ? 1 : 6));
+        return fraction.Length switch
+        {
+            <= 7 => 0,
+            8 => (byte)((fraction[7] - '0') * 10),
+            9 => (byte)((fraction[7] - '0') * 10 + fraction[8] - '0'),
+            _ => throw new JsonException("Unsupported quote timestamp precision.")
+        };
+    }
+
     private QuoteOrigin QuoteProvenance(JsonElement element, decimal? bid, decimal? ask)
     {
         var unit = AssetClass switch
@@ -74,6 +91,10 @@ public partial class AlpacaMarketDataClient
             AskExchangeCode = element.TryGetProperty("ax", out var askVenue) ? askVenue.GetString() : null,
             ConditionCode = AssetClass == MarketDataAssetClass.Options && element.TryGetProperty("c", out _)
                 ? RequiredText(element, "c") : null,
+            RawConditions = AssetClass == MarketDataAssetClass.Equities ? ReadConditions(element) : null,
+            TapeCode = AssetClass == MarketDataAssetClass.Equities && element.TryGetProperty("z", out _)
+                ? RequiredText(element, "z") : null,
+            NanosecondRemainder = QuoteNanosecondRemainder(element),
             ExactBidSize = bid,
             ExactAskSize = ask
         };

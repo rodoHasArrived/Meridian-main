@@ -19,6 +19,59 @@ public sealed class InstrumentCapabilityAvailabilityTests
     private static readonly DateTimeOffset AsOf = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData("stocks", "Equities", "stocks:live", 1, 1, null, false)]
+    [InlineData("stocks", "Forex", "forex:live", 1, 1, null, false)]
+    [InlineData("forex", "Forex", "forex:live", 0, 0, null, false)]
+    [InlineData("forex", "Forex", "forex:live", 1, 0, null, false)]
+    [InlineData("forex", "Forex", "forex:live", 2, 1, null, false)]
+    [InlineData("forex", "Forex", "forex:live", 1, 1, "NotAuthorized", false)]
+    [InlineData("forex", "Forex", "forex:delayed", 1, 1, null, false)]
+    [InlineData("forex", "Forex", "forex:live", 1, 1, null, true)]
+    public void Polygon_ReadinessIsBoundToTheSelectedAssetAndAcknowledgments(
+        string configured, string asset, string observed, int requested, int acknowledged, string? error, bool ready)
+    {
+        var matrix = Matrix(Row("polygon", Cell("Forex", stream: true)));
+        var config = new AppConfig(Polygon: new PolygonOptions(Feed: configured, SubscribeQuotes: true));
+        var provider = Ready("polygon", "Polygon");
+        string State(ProviderReadinessRowDto row) => Workflow(Single(InstrumentCapabilityAvailability.Compose(
+            matrix, Readiness(row), "Forex", AsOf, config)), InstrumentWorkflowNames.Streaming).State;
+        State(provider).Should().Be(InstrumentWorkflowAvailabilityStates.Impaired);
+        var stream = new ProviderStreamStatusResponse(asset, observed, "Unconfirmed", "Connected", true, false, null)
+        {
+            RequestedSubscriptions = requested,
+            AcknowledgedSubscriptions = acknowledged,
+            LastControlRejection = error
+        };
+        State(provider with { Streams = [stream] }).Should().Be(ready
+            ? InstrumentWorkflowAvailabilityStates.Available : InstrumentWorkflowAvailabilityStates.Impaired);
+        State(provider with { Streams = [stream with { IsConnected = false }] }).Should().Be(InstrumentWorkflowAvailabilityStates.Impaired);
+    }
+
+    [Theory]
+    [InlineData("Equity", "Equities", "iex", false)]
+    [InlineData("Equity", "Equities", "delayed_sip", true)]
+    [InlineData("EquityOption", "Equities", "delayed_sip", false)]
+    [InlineData("IndexOption", "Options", "opra", true)]
+    [InlineData("EquityOption", "Options", "indicative", false)]
+    [InlineData("Crypto", "Crypto", "eu-1", false)]
+    [InlineData("Crypto", "Crypto", "us", true)]
+    public void Alpaca_AccessToOneFeedCannotQualifyAnother(string type, string asset, string feed, bool ready)
+    {
+        var matrix = Matrix(Row("alpaca", Cell(type, stream: true)));
+        var config = new AppConfig(Alpaca: new AlpacaOptions(Feed: "iex", OptionsFeed: "opra"),
+            ProviderModules: new ProviderModulesConfig(new() { ["alpaca"] = new(Settings: new() { ["feed"] = "delayed_sip" }) }));
+        var stream = new ProviderStreamStatusResponse(asset, feed, feed, "Connected", true, false, null)
+        {
+            RequestedSubscriptions = 1,
+            AcknowledgedSubscriptions = 1
+        };
+        var row = Ready("alpaca", "Alpaca") with { Streams = [stream] };
+        var result = Single(InstrumentCapabilityAvailability.Compose(matrix, Readiness(row), type, AsOf, config));
+        Workflow(result, InstrumentWorkflowNames.Streaming).State.Should().Be(ready
+            ? InstrumentWorkflowAvailabilityStates.Available : InstrumentWorkflowAvailabilityStates.Impaired);
+    }
+
+    [Theory]
     [InlineData(ProviderCredentialStateDto.Configured, ProviderVerificationStateDto.Failed, false, true, InstrumentWorkflowProviderStates.Ready)]
     [InlineData(ProviderCredentialStateDto.Partial, ProviderVerificationStateDto.NotVerified, false, true, InstrumentWorkflowProviderStates.Ready)]
     [InlineData(ProviderCredentialStateDto.Missing, ProviderVerificationStateDto.NotVerified, false, true, InstrumentWorkflowProviderStates.Ready)]

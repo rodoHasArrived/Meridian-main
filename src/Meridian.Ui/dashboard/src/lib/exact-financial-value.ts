@@ -22,6 +22,13 @@ export function parseExactDecimal(value: string | number | null | undefined): Ex
   if (text.length > 512) return null;
   const match = /^([+-]?)(\d+)(?:\.(\d*))?(?:[eE]([+-]?\d{1,3}))?$/.exec(text);
   if (!match) return null;
+  // Plain decimals already matched the entire strict grammar. Reuse those digits
+  // without scanning for a money token again. Keep exponent expansion shared.
+  if (match[4] === undefined) {
+    const [, sign, whole, fraction = ""] = match;
+    const units = BigInt(whole + fraction);
+    return { coefficient: sign === "-" ? -units : units, scale: fraction.length };
+  }
   const parsed = parseSharedDecimal(text);
   return parsed ? { coefficient: parsed.negative ? -parsed.units : parsed.units, scale: parsed.scale } : null;
 }

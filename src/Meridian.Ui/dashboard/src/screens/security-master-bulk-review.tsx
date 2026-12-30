@@ -45,7 +45,9 @@ export function SecurityMasterBulkReview({ review }: { review: BulkReview }) {
         <section className="mb-4 space-y-2 rounded-lg border border-border p-3" aria-label="Selected security conflict review">
           <h3 className="text-sm font-semibold">Selected security</h3>
           <p className="text-sm">
-            {review.eligible.length} of {review.rows.length} conflicts qualify for bulk resolution
+            {review.eligible.length > 0
+              ? `${review.eligible.length} of ${review.rows.length} conflicts qualify for bulk resolution`
+              : review.rows.length === 1 ? "This conflict requires individual review" : "These conflicts require individual review"}
             {review.fundProfileId ? ` in ${review.fundProfileId}` : ""}.
           </p>
           <ul className="space-y-1 text-sm text-muted-foreground">
@@ -56,11 +58,11 @@ export function SecurityMasterBulkReview({ review }: { review: BulkReview }) {
               </li>
             ))}
           </ul>
-          <Button type="button" variant="outline" size="sm" disabled={!!review.disabledReason}
+          {review.eligible.length > 0 && <Button type="button" variant="outline" size="sm" disabled={!!review.disabledReason}
             disabledReason={review.disabledReason}
             onClick={() => { setNote(""); setOutcome(IDLE_DECISION_REVIEW); setOpened(review); }}>
             Review eligible conflicts
-          </Button>
+          </Button>}
         </section>
       )}
       {opened && (

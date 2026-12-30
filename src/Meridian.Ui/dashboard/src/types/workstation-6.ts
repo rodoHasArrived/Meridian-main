@@ -1927,6 +1927,8 @@ export interface SecurityIdentifierEntry {
   validFrom: string;
   validTo: string | null;
   provider: string | null;
+  normalizedValue?: string | null;
+  normalizedProvider?: string | null;
 }
 
 export interface SecurityAliasEntry {

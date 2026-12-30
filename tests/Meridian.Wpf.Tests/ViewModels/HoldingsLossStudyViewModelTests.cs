@@ -112,6 +112,23 @@ public sealed class HoldingsLossStudyViewModelTests
             null, [], [], null);
     }
 
+    [Fact]
+    public async Task Study_DistributionIsScopedToTheCurrentRead()
+    {
+        var study = Study(proposed: true);
+        var shape = new HoldingsLossShapeDto(new(0, null), new(0, null), new(null, "Zero variance"), new(null, "Zero variance"));
+        var distribution = new HoldingsLossDistributionDto("distribution/1", "Equal sessions, population moments (N)", 250, study.From!.Value,
+            study.To!.Value, "USD", 1, 0, shape, shape, shape, null);
+        using var api = Api(_ => Task.FromResult(Json(study with { Distribution = distribution })));
+        using var vm = new HoldingsLossStudyViewModel(api);
+        await vm.StudyCommand.ExecuteAsync(null);
+        vm.HasDistribution.Should().BeTrue();
+        vm.DistributionTable.Columns.Should().HaveCount(4);
+        vm.View!.DistributionRows[2].Now.Should().Be("Zero variance");
+        vm.FundAccountId = Account;
+        vm.HasDistribution.Should().BeFalse();
+    }
+
     private static ApiClientService Api(Func<HttpRequestMessage, Task<HttpResponseMessage>> handle) => new(new StubFactory(handle));
 
     private static HttpResponseMessage Json(object payload) => new(HttpStatusCode.OK)

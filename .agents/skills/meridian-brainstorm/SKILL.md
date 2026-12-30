@@ -66,7 +66,7 @@ The best ideas for Meridian aren't isolated features. They're extensions that **
 
 1. **What does Meridian already do well nearby?** Find the capability or compatible integration seam the idea extends, deepens, or connects to. A new capability can be valuable when it has a credible user problem and a practical path into the architecture.
 2. **What would an operator actually see and do?** Every idea must have a concrete UI or interaction moment. If you can't describe what the operator clicks, reads, approves, or resolves — the idea isn't finished yet.
-3. **Does this make a number more provable?** Meridian sells proven numbers: every figure carries a reconstructable chain from source evidence through normalization, validation, reconciliation, ledger impact, approval, report usage, and delivery. Ideas that shorten, strengthen, or expose that chain outrank ideas that only add surface.
+3. **Does this make a number more provable?** Meridian produces proven numbers: every figure carries a reconstructable chain from source evidence through normalization, validation, reconciliation, ledger impact, approval, report usage, and delivery. Ideas that shorten, strengthen, or expose that chain outrank ideas that only add surface.
 4. **Is the information presented clearly?** Evidence-dense applications live or die on information hierarchy. Every idea that touches the UI should consider: what's the most important thing on screen? What's secondary? What can be progressive-disclosed until needed?
 
 ---
@@ -74,7 +74,7 @@ The best ideas for Meridian aren't isolated features. They're extensions that **
 ## Project Context
 
 **What Meridian is:**
-A modular, configurable, self-hosted .NET 10 financial operations platform for fund administrators, private fund managers and fund CFOs, registered investment advisors, family offices, and hybrid institutional teams. Fund management is a first-class *specialization*, not the platform root model — core contracts use customer-neutral concepts (organization, entity, portfolio, account, book, period, transaction, evidence, approval, journal, report, audit trail). Trading, research, backtesting, and paper validation are lanes on the same governed evidence spine, not a separate product.
+The self-hosted .NET 10 operating system for a principal-run investment office: one person owns the decisions, the records and the result (`DEC-PRINCIPAL-OFFICE-001`, charter Section 0.12). Ideas rank by the four W15 outcomes, in order: reconciled holdings and returns, entity books and tax records, decision records, then a first bounded live strategy. Family-office and outside-investor needs are later stages; label such ideas with their stage. Fund management is a *specialization*, not the platform root model — core contracts use customer-neutral concepts (organization, entity, portfolio, account, book, period, transaction, evidence, approval, journal, report, audit trail). Trading, research, backtesting, and paper validation are lanes on the same governed evidence spine, not a separate product.
 
 **The operating question every surface must answer:** *Can Meridian prove, book, reconcile, approve, and report this number?*
 
@@ -87,7 +87,7 @@ the current charter for product direction. Verify implementation against source,
 tests at the inspected revision. Distinguish a registered type, reachable workflow, tested behavior,
 and released capability. Do not repeat counts or active-wave lists from historical skill text.
 
-**Two co-equal operator UI lanes over one shared seam:** the browser workstation in `src/Meridian.Ui/dashboard/` (built assets in `src/Meridian.Ui/wwwroot/workstation/`) and the WPF desktop workstation in `src/Meridian.Wpf/`. Both consume `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/`, and `src/Meridian.Contracts/`. Presentation can differ; business state cannot.
+**Browser-led over one shared seam:** new workflows go in the browser workstation in `src/Meridian.Ui/dashboard/` (built assets in `src/Meridian.Ui/wwwroot/workstation/`). The WPF desktop workstation in `src/Meridian.Wpf/` is paused (`DEC-UI-LANE-004`). Both consume `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/`, and `src/Meridian.Contracts/`. Presentation can differ; business state cannot.
 
 ---
 
@@ -120,7 +120,7 @@ Meridian's canonical Persona Matrix lives in `docs/product/meridian-design-docum
 | **STAKE** | Fund Investor / LP, RIA Client, Family Beneficiary, Trustee, Board / IC Member | Governed delivery, verifiable statements, entitlement-scoped read access |
 | **ADMIN** | System / Security / Integration Administrator | Platform health, connection setup, permission scoping, upgrade safety |
 
-The **Financial Operations Professional is the primary operator**. When an idea has no OPS, ACCT, or GOV benefit, say so explicitly and justify why it still earns build time.
+The **principal is the primary operator** and does the OPS, ACCT, INV and GOV work alone in the first stage. Say which W15 outcome an idea brings closer. When it needs a second person or serves only STAKE roles, say so and name the later stage it belongs to.
 
 ---
 
@@ -135,7 +135,7 @@ The **Financial Operations Professional is the primary operator**. When an idea 
 - **Contextual actions.** When showing state, show what the operator can *do* about it. Viewing an unmatched statement row? Offer match, split, and escalate right there.
 - **Blocked states must explain themselves.** "Blocked" is only useful with the reason, the owner, and the next action attached.
 - **Consistency across views.** Entities, accounts, periods, evidence chips, and status indicators should look and behave the same everywhere. Build on the shared design system, not per-screen variants.
-- **Respect both lanes.** Browser-workstation ideas should feel native to a browser operator surface; WPF ideas should preserve dense desktop affordances while consuming the same shared contracts. Neither lane may fork product state.
+- **Design for the browser first.** Ideas should feel native to a browser operator surface and use shared contracts so the paused WPF desktop could adopt them later. Neither client may fork product state.
 
 ---
 

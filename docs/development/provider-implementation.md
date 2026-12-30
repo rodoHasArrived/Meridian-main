@@ -132,6 +132,13 @@ The probe reports channel timestamps and control state. Keep run output private.
 response, an authenticated WebSocket and a channel acknowledgment answer different questions.
 None of these establishes complete historical coverage or access for another credential.
 
+On explicit disconnect, the shared WebSocket manager stops dispatching new observations
+and allows a pending read to receive the peer's close reply. The default shutdown budget
+is ten seconds. An earlier caller cancellation, a blocked write or an unresponsive peer
+can force an abort. A frame still decoding on the old socket cannot establish activity
+or readiness for its replacement. [Loopback tests](../../tests/Meridian.Tests/Infrastructure/Resilience/WebSocketReceiveLifetimeTests.cs)
+cover rejection during initialization and delayed frames during reconnect.
+
 Stream diagnostics retain the legacy `Entitlement` label. Alpaca fills it from configuration.
 Compare `RequestedSubscriptions` with `AcknowledgedSubscriptions` on the observed stream.
 Each count refers to local subscription IDs. A request counts as acknowledged only when
@@ -150,14 +157,24 @@ Alpaca's [latest bars](https://docs.alpaca.markets/us/reference/stocklatestbars-
 the observation's age. [Select a separate historical feed](../reference/appsettings-schema.md)
 before testing reconciliation. Access to older SIP data cannot certify real-time SIP.
 
+For option pricing, check the underlying stock trade independently of the options feed.
+[Alpaca identifies IEX by exchange code `V`](https://docs.alpaca.markets/us/docs/market-data-faq).
+When a latest-trade response to an IEX request supplies a different or invalid `x`, Meridian
+reports `underlying-exchange-mismatch` before selecting strikes or returning an option quote.
+SIP can include multiple venues. Older responses that omit `x` remain readable but provide
+no independent venue confirmation. The original sale timestamp still determines age.
+
 Alpaca's [stock quote REST schema](https://docs.alpaca.markets/us/reference/stockquotes-1)
 reports sizes in shares from November 3, 2025, and round lots before that Eastern date.
 The [stock WebSocket guide](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data)
 still describes round lots. Meridian preserves each reported number and the unit documented
 for its interface. Confirm the unit with the vendor before comparing across interfaces.
 An absent side or crossed historical quote cannot supply a usable midpoint or spread.
-Alpaca timestamps must carry an offset. Meridian truncates fractional seconds to 100 ns
+Alpaca timestamps must carry an offset. Meridian truncates the base clock to 100 ns
 at ingestion, so a publication cannot round into the following minute or trading date.
+Streaming quotes retain the final two digits as `nanosecondRemainder` in their origin.
+When execution time resolves only to the same clock tick, a nonzero remainder means
+that the quote cannot establish trade direction.
 
 [Massive stock sale conditions](https://massive.com/glossary/conditions-indicators) are
 separate from trade direction. For example, code 29 corresponds to `R`, the seller's
@@ -259,6 +276,30 @@ before aggregation. Preserve the raw files when reproducing earlier research.
   list. A future replay that discovers an unsealed partition fails closed. Seal the wider scope
   under a new working-set ID to include the revision.
 
+#### Retain Alpaca quote conditions
+
+Alpaca reports an array of stock quote conditions in `c` and a text tape in `z`. The quote
+origin keeps them as `rawConditions` and `tapeCode`. Two updates with the same timestamp,
+prices and sizes can differ in either field. Meridian retains both and suppresses a repeated
+copy of either. A legacy quote without these extensions keeps its existing identity. Its missing
+metadata cannot prove whether a later, more complete update is a duplicate. A zero price
+withdraws that side of the book. Neither midpoint nor spread is available on a one-sided quote.
+
+Deploy the adapter, contracts, ledger and Meridian.Core serializer from the same build.
+An older source-generated serializer can omit these fields during persistence. Check a
+round trip before admitting retained observations for condition or tape research.
+
+For Alpaca and Polygon quotes with native origins that share a timestamp, a provider sequence can prove a new
+publication. Without that sequence, the active book keeps the latest distinct observation.
+For example, bids of 24, 25 and a replay of the original 24 at the same timestamp leave 25
+on screen. A withdrawn side stays unavailable until a later time or an advancing sequence
+establishes a replacement. Once the clock advances, the same bid can be a new observation.
+
+An identical retry can recover a rejected write. While a quote awaits admission, monitoring
+can show the raw observation, but it cannot establish an executable price or trade direction.
+A conflicting retry or a lower sequence from that feed at the same time generates integrity
+event 1004. Recording the conflicting price would make replay disagree with the live book.
+
 #### Apply trade changes once
 
 [Alpaca equity streams](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data)
@@ -284,6 +325,19 @@ Raw replay preserves the recorded date and identity. Earlier sessions retain the
 Daily updates are partial. `Polygon.SubscribeAggregates` includes both `A` and `AM` with trades.
 Select one resolution before summing any interval. An absent aggregate alone cannot establish
 an outage.
+
+#### Compare a retained chart with a provider bar
+
+Meridian's trade chart uses every effective stored execution for prices, volume, count
+and VWAP. Alpaca can apply a different eligibility rule to each measurement. In a minute
+with an odd lot of 10 shares at 26 followed by 1,000 regular shares at 25, both views
+can report 1,010 shares and two prints. The chart opens at 26 and its VWAP is
+25,260 ÷ 1,010. A provider bar that excludes condition `I` from prices and VWAP opens
+at 25 with a VWAP of 25. An odd-lot-only minute can have prints without a bar.
+
+Compare a single feed and time window after applying revisions and cancellations.
+Keep the [two measurements](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.Chart.cs)
+separate. Check conditions and eligible trades before treating a difference as a gap.
 
 #### Preserve native measurements
 

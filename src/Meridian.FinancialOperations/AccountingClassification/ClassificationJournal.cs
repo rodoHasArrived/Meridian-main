@@ -32,13 +32,15 @@ public sealed record ClassificationChange(
     Guid CommandId, string RequestDigest, string Actor, DateTimeOffset RecordedAtUtc,
     string Rationale, string EvidenceId,
     IReadOnlyList<AccountingRuleRevision>? Rules = null, ClassificationReview? Review = null,
-    StatementRecognition? Claim = null, Guid? EnrolledPeriod = null)
+    StatementRecognition? Claim = null, Guid? EnrolledPeriod = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SeparateActivity? Separate = null)
 {
     public void Validate()
     {
         if (CommandId == Guid.Empty || string.IsNullOrWhiteSpace(RequestDigest) || RecordedAtUtc == default ||
             (Rules is { Count: > 0 } ? 1 : 0) + (Review is null ? 0 : 1) + (Claim is null ? 0 : 1)
-                + (EnrolledPeriod is not null && EnrolledPeriod != Guid.Empty ? 1 : 0) != 1)
+                + (EnrolledPeriod is not null && EnrolledPeriod != Guid.Empty ? 1 : 0)
+                + (Separate is { Others.Count: > 0 } ? 1 : 0) != 1)
             throw new ArgumentException("A scoped, single-purpose classification change is required.");
         AccountingRuleBook.Text(Actor, 256);
         AccountingRuleBook.Text(Rationale, 512);

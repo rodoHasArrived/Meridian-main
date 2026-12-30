@@ -143,7 +143,7 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
         if (bar.PriceBasis != HistoricalPriceBasis.Unknown)
             retained += $"|price-basis:v1:{bar.PriceBasis}";
 
-        return Sha256Digest.ComputeUtf8(retained + bar.AggregateWindow?.MeasurementIdentitySuffix());
+        return Sha256Digest.ComputeUtf8(retained + bar.MeasurementIdentitySuffix());
     }
 
     public void Validate()

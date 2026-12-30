@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--cases", choices=CASES, nargs="+", default=list(CASES))
     parser.add_argument("--cancel-listing", action="store_true")
+    parser.add_argument("--unread-listing", action="store_true", help="read every stress run again for each response")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("runs must be positive")
@@ -50,6 +51,8 @@ def main():
                 cmd.append("--no-ingestion")
             if args.cancel_listing:
                 cmd.append("--cancel-listing")
+            if args.unread_listing:
+                cmd.append("--unread-listing")
             result = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False)
             path = args.output / f"{case}-{trial}.json"
             path.write_text(result.stdout)

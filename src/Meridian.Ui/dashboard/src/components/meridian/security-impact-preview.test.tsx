@@ -33,6 +33,33 @@ const correction: SecurityImpactPreviewReceipt = {
 };
 
 describe("impact evidence inspection", () => {
+  it.each([
+    { fundProfileId: "other-fund", expected: "fund", bound: true, readable: false, ready: false },
+    { fundProfileId: null, expected: null, bound: true, readable: true, ready: false },
+    { fundProfileId: null, expected: null, bound: false, readable: true, ready: false },
+    { fundProfileId: null, expected: "fund", bound: false, readable: true, ready: false },
+    { fundProfileId: null, expected: "fund", bound: true, readable: true, ready: true }
+  ])("checks the fund and retained binding before inspection ($fundProfileId, expected=$expected, bound=$bound)", async ({ fundProfileId, expected, bound, readable, ready }) => {
+    const digest = "e".repeat(64);
+    const inspected = vi.fn();
+    vi.mocked(getSecurityImpactPreview).mockResolvedValueOnce({
+      contentSha256: digest, dependencyFingerprint: "b".repeat(64), capturedAt: "2026-11-14T00:00:00Z",
+      asOf: "2026-11-01T00:00:00Z", securityId: "security", revisionId: "revision", canonicalVersion: 3,
+      fundProfileId, books: { completeness: "Complete", bookIds: [], basis: "Fund books", issues: [] },
+      periods: [], reports: { completeness: "Complete", runIds: [], issues: [] }, before: null, after: null, issues: []
+    });
+    render(<SecurityImpactPreview receiptId={digest} expectedSecurityId="security" expectedRevisionId="revision"
+      expectedFundProfileId={expected} boundReceiptId={bound ? digest : "another-receipt"} onInspected={inspected} />);
+    if (readable) {
+      expect(await screen.findByRole("region", { name: "Retained edit impact" })).toBeVisible();
+      expect(screen.getByText(ready ? /linked to the retained revision/ : /receipt is read-only/)).toBeVisible();
+    } else {
+      expect(await screen.findByRole("alert")).toHaveTextContent("does not match");
+      expect(screen.queryByRole("region", { name: "Retained edit impact" })).not.toBeInTheDocument();
+    }
+    expect(inspected).toHaveBeenCalledTimes(ready ? 1 : 0);
+  });
+
   it("shows unavailable prior calculation and incomplete coverage without a zero delta", async () => {
     const receipt: SecurityImpactPreviewReceipt = {
       contentSha256: "a".repeat(64), dependencyFingerprint: "b".repeat(64), capturedAt: "2026-11-14T00:00:00Z",
@@ -48,6 +75,7 @@ describe("impact evidence inspection", () => {
     const view = render(<SecurityImpactPreview receiptId={receipt.contentSha256} onInspected={inspected} />);
     expect(await screen.findByText("Missing rate unit")).toBeInTheDocument();
     expect(screen.getByText("Hard closed")).toBeInTheDocument();
+    expect(screen.getByText(/1 candidate book\./)).toBeVisible();
     expect(screen.getByText(/zero-impact conclusion is unavailable/)).toBeInTheDocument();
     await waitFor(() => expect(inspected).toHaveBeenCalledWith(receipt));
     expect(screen.getByText(/Accounting owns restatement decisions/)).toBeVisible();

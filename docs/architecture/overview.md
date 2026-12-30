@@ -35,7 +35,7 @@ This is an expansion of the existing architecture, not a replacement of it.
 ### Presentation layer
 
 - browser workstation dashboard
-- WPF desktop application — active desktop workstation (co-equal UI lane); current focus is web-UI parity
+- WPF desktop application — maintained desktop workstation; new work is paused (`DEC-UI-LANE-004`)
 - desktop-local API host and workstation API surfaces
 - CLI and operator tooling
 

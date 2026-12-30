@@ -83,6 +83,86 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task RepeatedRepairsPreserveEachDecisionAndSurfaceEveryReturningClaim()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var ticker = "R" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var a = MakeProjection(Guid.Parse("33229180-e43d-48dc-a471-10c16e23957d"), "Ticker", ticker, "exchange");
+        var b = MakeProjection(Guid.Parse("d4759ee7-ac84-4171-8ca4-a485d302493b"), "Ticker", ticker, "feed", primaryValue: Guid.NewGuid().ToString("N"));
+        await store.UpsertProjectionAsync(a);
+        var decisions = new List<Guid>();
+        for (int cycle = 0; cycle < 4; cycle++)
+        {
+            b = b with { Version = cycle * 2 + 1, Status = SecurityStatusDto.Active };
+            await store.UpsertProjectionAsync(b);
+            var service = NewService(store);
+            // The first scoped scan deliberately puts the higher ID first. Vary the
+            // subject, refresh globally and scan the other side on every occurrence.
+            var subject = cycle % 2 == 0 ? b : a;
+            var opened = (await service.RecordAndCollectConflictIdsAsync(subject, default))
+                .Should().ContainSingle("cycle {0} must have a fresh case", cycle + 1).Which;
+            (await service.RecordAndCollectConflictIdsAsync(cycle % 2 == 0 ? a : b, default)).Should().BeEmpty();
+            decisions.Should().NotContain(opened);
+            var current = (await NewService(store).GetOpenConflictsAsync(default))
+                .Should().ContainSingle(row => IsPairConflict(row, a.SecurityId, b.SecurityId)).Which;
+            current.ConflictId.Should().Be(opened);
+            current.ContestedIdentifier.Should().Be(ticker);
+            (await service.GetConflictAsync(opened, default))!.ContestedIdentifier.Should().Be(ticker);
+            var proposal = new SecurityLifecycleProposal(b.SecurityId, b.Version, "Merge", "duplicate listing", a.SecurityId,
+                a.Version, Actor: "steward", ConflictId: opened, OtherSecurityId: a.SecurityId, OtherVersion: a.Version);
+            await proposal.ValidateAsync(store, DateTimeOffset.UtcNow, default, service);
+            if (decisions.Count > 0)
+            {
+                var stale = () => (proposal with { ConflictId = decisions[0] }).ValidateAsync(store, DateTimeOffset.UtcNow, default, service);
+                await stale.Should().ThrowAsync<ArgumentException>().WithMessage("*conflict*");
+            }
+            var request = new ResolveConflictRequest(opened, "AcceptA", "steward");
+            var unresolved = () => service.ResolveAsync(request, default);
+            await unresolved.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*overlapping identifier*");
+
+            b = b with { Version = b.Version + 1, Status = SecurityStatusDto.Inactive };
+            await store.UpsertProjectionAsync(b);
+            (await service.ResolveAsync(request, default))!.Status.Should().Be("Resolved");
+            decisions.Add(opened);
+            (await service.GetOpenConflictsAsync(default)).Should().NotContain(row => IsPairConflict(row, a.SecurityId, b.SecurityId));
+            foreach (var id in decisions)
+                (await NewService(store).GetConflictAsync(id, default))!.Status.Should().Be("Resolved");
+        }
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task OnePairSharingTwoTickersKeepsTheRecordedDecisionOnItsOriginalTicker()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var first = "AA" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var second = "BB" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var a = MakeProjection(Guid.NewGuid(), "Ticker", first, "exchange");
+        var b = MakeProjection(Guid.NewGuid(), "Ticker", first, "feed", primaryValue: Guid.NewGuid().ToString("N"));
+        await store.UpsertProjectionAsync(a);
+        await store.UpsertProjectionAsync(b);
+        var service = NewService(store);
+        var oldId = (await service.RecordAndCollectConflictIdsAsync(b, default)).Single();
+        await store.UpsertProjectionAsync(b with { Version = 2, Status = SecurityStatusDto.Inactive });
+        (await service.ResolveAsync(new(oldId, "AcceptA", "first-ticker-reviewer"), default))!.Status.Should().Be("Resolved");
+
+        var another = new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, second, false, DateTimeOffset.UtcNow.AddHours(-1));
+        await store.UpsertProjectionAsync(a with { Version = 2, Identifiers = [.. a.Identifiers, another] });
+        await store.UpsertProjectionAsync(b with { Version = 3, Identifiers = [.. b.Identifiers, another] });
+        var secondId = SecurityMasterConflictDetection.DeterministicConflictId("Ticker", second, a.SecurityId, b.SecurityId);
+        for (var scan = 0; scan < 2; scan++)
+        {
+            var open = (await NewService(store).GetOpenConflictsAsync(default))
+                .Where(row => IsPairConflict(row, a.SecurityId, b.SecurityId)).ToArray();
+            open.Should().HaveCount(2);
+            var decision = await service.GetConflictAsync(oldId, default);
+            decision!.ResolvedBy.Should().Be("first-ticker-reviewer");
+            open.Single(row => row.ContestedIdentifier == first).ConflictId
+                .Should().Be(SecurityMasterConflictDetection.FollowUp(decision).ConflictId);
+            open.Single(row => row.ContestedIdentifier == second).ConflictId.Should().Be(secondId);
+        }
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task DelayedProjectionScan_RejectsStaleSubjectBeforeSupersedingNewerConflicts()
     {
         var store = new PostgresSecurityMasterStore(_fixture.Options);
@@ -116,13 +196,79 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task ResolvingOnePairRequiresCheckingEveryOtherCurrentOrScheduledOwnerOfTheSameTicker()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var service = NewService(store);
+        var ticker = "THREE" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var a = MakeProjection(Guid.NewGuid(), "Ticker", ticker, "exchange");
+        var b = MakeProjection(Guid.NewGuid(), "Ticker", ticker, "feed", primaryValue: Guid.NewGuid().ToString("N"));
+        var c = MakeProjection(Guid.NewGuid(), "Ticker", ticker, "vendor", primaryValue: Guid.NewGuid().ToString("N"));
+        await store.UpsertProjectionAsync(a);
+        await store.UpsertProjectionAsync(b);
+        var id = (await service.RecordAndCollectConflictIdsAsync(a, default)).Single();
+        await store.UpsertProjectionAsync(c);
+        await store.UpsertProjectionAsync(b with { Status = SecurityStatusDto.Inactive, Version = 2 });
+
+        var resolver = new SecurityResolver(store);
+        var request = new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, ticker, null, null, ActiveOnly: true);
+        (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
+        var close = () => service.ResolveAsync(new(id, "AcceptA", "reviewer", "Verified retirement"), default);
+        await FluentActions.Invoking(close).Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        (await service.GetConflictAsync(id, default))!.Status.Should().Be("Open");
+
+        var scheduled = c with { Identifiers = [c.Identifiers[0] with { ValidFrom = DateTimeOffset.UtcNow.AddDays(1) }], Version = 2 };
+        await store.UpsertProjectionAsync(scheduled);
+        await FluentActions.Invoking(close).Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        await store.UpsertProjectionAsync(scheduled with { Status = SecurityStatusDto.Inactive, Version = 3 });
+        (await close())!.Status.Should().Be("Resolved");
+        (await resolver.ResolveCanonicalAsync(request)).SecurityId.Should().Be(a.SecurityId);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task ActiveAliasKeepsAnExpiredTickerConflictOpenUntilTheResolverIsUnambiguous()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var resolver = new SecurityResolver(store);
+        var service = NewService(store);
+        var ticker = "ACTIVE" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var start = DateTimeOffset.UtcNow.AddDays(-3);
+        var expired = start.AddDays(1);
+        var a = MakeProjection(Guid.NewGuid(), "Ticker", ticker, "exchange");
+        var b = MakeProjection(Guid.NewGuid(), "InternalCode", Guid.NewGuid().ToString("N"), "feed");
+        b = b with { Identifiers = [.. b.Identifiers, new(SecurityIdentifierKind.Ticker, ticker, false, start, expired)] };
+        await store.UpsertProjectionAsync(a);
+        await store.UpsertProjectionAsync(b);
+        var alias = new SecurityAliasDto(Guid.NewGuid(), b.SecurityId, "tIcKeR", ticker.ToLowerInvariant(), "feed",
+            SecurityAliasScope.Execution, "Legacy symbol", "operator", start, start, null, true);
+        await store.UpsertAliasAsync(alias);
+        var request = new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, ticker, null, null, ActiveOnly: true);
+        (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
+
+        var conflictId = (await service.RecordAndCollectConflictIdsAsync(a, default)).Should().ContainSingle().Subject;
+        var conflict = await service.GetConflictAsync(conflictId, default);
+        conflict!.ContestedIdentifier.Should().Be(ticker);
+        await FluentActions.Invoking(() => service.ResolveAsync(new(conflictId, "Dismiss", "operator", "Ended ticker"), default))
+            .Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        await service.RecordConflictsForProjectionAsync((await store.GetProjectionAsync(b.SecurityId))!, default);
+        (await service.GetConflictAsync(conflictId, default))!.Status.Should().Be("Open");
+
+        await store.UpsertAliasAsync(alias with { ValidTo = expired, Reason = "Legacy alias also ended" });
+        await service.RecordConflictsForProjectionAsync(a, default);
+        (await service.GetConflictAsync(conflictId, default))!.Status.Should().Be("Superseded");
+        (await resolver.ResolveCanonicalAsync(request)).SecurityId.Should().Be(a.SecurityId);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ResolveAssessedAsync_RejectsAChangedOpenConflictWithoutWritingAResolution()
     {
         var securityA = Guid.NewGuid();
         var securityB = Guid.NewGuid();
-        var store = StoreReturning(
-            MakeProjection(securityA, "Isin", "US0378331005", "first"),
-            MakeProjection(securityB, "Isin", "US0378331005", "second"));
+        var first = MakeProjection(securityA, "Isin", "US0378331005", "first");
+        var second = MakeProjection(securityB, "Isin", "US0378331005", "second");
+        var store = StoreReturning(first, second);
+        store.GetProjectionAsync(securityA, Arg.Any<CancellationToken>()).Returns(first);
+        store.GetProjectionAsync(securityB, Arg.Any<CancellationToken>()).Returns(second);
         var service = NewService(store);
         var current = (await service.GetOpenConflictsAsync(default)).Single(c => IsPairConflict(c, securityA, securityB));
         var request = new ResolveConflictRequest(current.ConflictId, "Dismiss", "operator", "bulk review");
@@ -131,6 +277,9 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         (await NewService(store).GetConflictAsync(current.ConflictId, default)).Should().Be(current);
 
         var persisted = await service.GetConflictAsync(current.ConflictId, default);
+        await FluentActions.Invoking(() => service.ResolveAssessedAsync(persisted!, request, default))
+            .Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        store.GetProjectionAsync(securityB, Arg.Any<CancellationToken>()).Returns(second with { Status = SecurityStatusDto.Inactive });
         (await service.ResolveAssessedAsync(persisted!, request, default))!.Status.Should().Be("Dismissed");
         (await NewService(store).ResolveAssessedAsync(persisted!, request, default)).Should().BeNull();
     }
@@ -172,15 +321,21 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         var securities = new[] { Guid.NewGuid(), Guid.NewGuid() }.Order().ToArray();
         var securityA = securities[reverseClaimants ? 1 : 0];
         var securityB = securities[reverseClaimants ? 0 : 1];
-        var store = StoreReturning(
+        var projections = new[]
+        {
             MakeProjection(securityA, "Cusip", "037833100", "provA"),
-            MakeProjection(securityB, "Cusip", "037833100", "provB"));
+            MakeProjection(securityB, "Cusip", "037833100", "provB")
+        };
+        var store = StoreReturning(projections);
+        store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => projections.Single(p => p.SecurityId == call.ArgAt<Guid>(0)));
 
         // Instance A detects and resolves.
         var serviceA = NewService(store);
         var open = await serviceA.GetOpenConflictsAsync(CancellationToken.None);
         var conflictId = open.Single(c => IsPairConflict(c, securityA, securityB)).ConflictId;
 
+        projections[1] = projections[1] with { Status = SecurityStatusDto.Inactive };
         var resolved = await serviceA.ResolveAsync(
             new ResolveConflictRequest(conflictId, "Resolve", "operator@meridian.test", "Edgar is golden.", ChosenWinnerSource: "Edgar",
                 PolicyWinnerSource: "Bloomberg", PolicyRule: "source-precedence", IsPolicyDeviation: true),
@@ -773,6 +928,44 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task LegacyProviderDecisionCannotMoveToAnotherNamespaceUsingTheSameSymbol()
+    {
+        var symbol = "SHARED" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var first = MakeProjection(Guid.NewGuid(), "ProviderSymbol", symbol, "current", primaryValue: $"{symbol}-A");
+        var second = MakeProjection(Guid.NewGuid(), "ProviderSymbol", symbol, "current", primaryValue: $"{symbol}-B");
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        await store.UpsertProjectionAsync(first);
+        await store.UpsertProjectionAsync(second);
+        var legacyId = SecurityMasterConflictDetection.DeterministicConflictId("ProviderSymbol", symbol, first.SecurityId, second.SecurityId);
+        await using (var connection = new Npgsql.NpgsqlConnection(_fixture.Options.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var insert = connection.CreateCommand();
+            insert.CommandText = $"""
+                insert into {_fixture.Options.Schema}.security_master_conflicts (
+                    conflict_id, security_id, conflict_kind, field_path,
+                    provider_a, value_a, provider_b, value_b, detected_at, status,
+                    resolved_by, resolved_reason, resolved_at)
+                values (@id, @owner, 'IdentifierAmbiguity', 'Identifiers.ProviderSymbol',
+                    'previous', @left_id, 'previous', @right_id, now(), 'Resolved',
+                    'previous-reviewer', 'Previous namespace', now());
+                """;
+            insert.Parameters.AddWithValue("id", legacyId);
+            insert.Parameters.AddWithValue("owner", first.SecurityId);
+            insert.Parameters.AddWithValue("left_id", first.SecurityId.ToString());
+            insert.Parameters.AddWithValue("right_id", second.SecurityId.ToString());
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        var service = NewService(store);
+        var open = (await service.GetOpenConflictsAsync(default)).Should()
+            .ContainSingle(row => IsPairConflict(row, first.SecurityId, second.SecurityId)).Which;
+        open.ContestedProvider.Should().Be("CURRENT");
+        open.ConflictId.Should().Be(SecurityMasterConflictDetection.DetectAll([first, second], DateTimeOffset.UtcNow).Single().ConflictId);
+        (await service.GetConflictAsync(legacyId, default))!.ResolvedBy.Should().Be("previous-reviewer");
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ProviderScopedIdentifier_DoesNotConflictAcrossProviders()
     {
         var value = $"SCOPED-{Guid.NewGuid():N}";
@@ -970,13 +1163,26 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         first.Should().HaveCount(46 * 45 / 2);
         first.Select(static conflict => conflict.ConflictId).Should().OnlyHaveUniqueItems();
         var dismissed = first[^1];
-        await service.ResolveAsync(new ResolveConflictRequest(
-            dismissed.ConflictId, "Dismiss", "operator@meridian.test", "Reviewed duplicate."), CancellationToken.None);
+        // Simulate a legacy dismissal saved before the overlap check was introduced.
+        await using (var connection = new Npgsql.NpgsqlConnection(_fixture.Options.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                update {_fixture.Options.Schema}.security_master_conflicts
+                set status = 'Dismissed', resolved_by = 'operator@meridian.test', resolved_at = now(),
+                    resolved_reason = 'Reviewed duplicate.' where conflict_id = @id;
+                """;
+            command.Parameters.AddWithValue("id", dismissed.ConflictId);
+            (await command.ExecuteNonQueryAsync()).Should().Be(1);
+        }
 
         var second = Mine(await service.GetOpenConflictsAsync(CancellationToken.None));
 
+        var followUp = SecurityMasterConflictDetection.FollowUp(dismissed);
         second.Select(static conflict => conflict.ConflictId).Should().BeEquivalentTo(
-            first.Select(static conflict => conflict.ConflictId).Where(id => id != dismissed.ConflictId));
+            first.Select(static conflict => conflict.ConflictId).Where(id => id != dismissed.ConflictId).Append(followUp.ConflictId));
+        (await service.GetConflictAsync(dismissed.ConflictId, default))!.Status.Should().Be("Dismissed");
 
         SecurityMasterConflict[] Mine(IReadOnlyList<SecurityMasterConflict> conflicts)
             => conflicts.Where(conflict => ids.Contains(conflict.ValueA)).ToArray();
@@ -1062,5 +1268,16 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         reconciled!.Status.Should().Be("Resolved");
         reconciled.ResolvedBy.Should().Be("operator@meridian.test");
         reconciled.ResolvedReason.Should().Be("Legacy adjudication.");
+        var followUp = open.Single(c => IsPairConflict(c, first.SecurityId, second.SecurityId));
+        followUp.ConflictId.Should().Be(SecurityMasterConflictDetection.FollowUp(reconciled).ConflictId);
+        var close = () => service.ResolveAsync(new(followUp.ConflictId, "AcceptA", "operator"), default);
+        await close.Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        await service.RecordConflictsForProjectionAsync(first, default);
+        (await service.GetStoredOpenConflictsAsync(first.SecurityId, default)).Should().ContainSingle(c => c.ConflictId == followUp.ConflictId);
+        var retired = first with { Status = SecurityStatusDto.Inactive, Version = first.Version + 1 };
+        await store.UpsertProjectionAsync(retired, default);
+        await service.RecordConflictsForProjectionAsync(retired, default);
+        (await service.GetConflictAsync(followUp.ConflictId, default))!.Status.Should().Be("Superseded");
+        (await service.GetConflictAsync(canonicalId, default))!.Status.Should().Be("Resolved");
     }
 }

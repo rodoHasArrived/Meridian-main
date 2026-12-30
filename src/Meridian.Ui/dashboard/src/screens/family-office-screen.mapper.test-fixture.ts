@@ -67,6 +67,11 @@ export function buildFamilyOfficeOverviewFixture(
       account("account-trust", TRUST_ID, 4_500_000, 31_000_000, "Reconciled"),
       account("account-llc", LLC_ID, 5_000_000, 22_000_000, "OpenBreaks")
     ],
+    accountCoverage: [
+      coverage("account-trust", TRUST_ID, "Included", true),
+      coverage("account-llc", LLC_ID, "Stale", true),
+      coverage("account-unlinked", null, "Unassigned", false)
+    ],
     publicAssets: [
       asset("asset-equity", TRUST_ID, "Public equity", 28_000_000),
       asset("asset-credit", LLC_ID, "Fixed income", 20_000_000),
@@ -83,11 +88,14 @@ export function buildFamilyOfficeOverviewFixture(
         commitmentAmount: 30_000_000,
         calledCapital: 26_000_000,
         distributedCapital: 1_000_000,
-        valuationMethod: "AssignmentReference",
-        sourceSystem: "fund-structure-assignment",
+        valuationMethod: "Fund or manager statement",
+        valuationState: "Stale",
+        isInTotal: true,
+        valuationAgeDays: 149,
+        sourceSystem: "private-asset-valuation",
         sourceDocumentId: "pe-vii",
         asOfDate: "2026-05-29",
-        valuationDate: null,
+        valuationDate: "2025-12-31",
         evidenceCompleteness: "Partial",
         reconciliationStatus: "NotReconciled",
         lastReviewedBy: null,
@@ -185,6 +193,26 @@ function account(
     reconciliationStatus,
     lastReviewedBy: null,
     lastReviewedAtUtc: null
+  };
+}
+
+export function coverage(accountId: string, ownerEntityId: string | null, state: string, isInTotal: boolean) {
+  const hasBalance = isInTotal || state === "DuplicateLink";
+  return {
+    accountId,
+    displayName: `${accountId} custody`,
+    ownerEntityId,
+    ownerName: ownerEntityId ? "Ridgeline owner" : null,
+    custodian: "Example Custody",
+    currency: "USD",
+    state,
+    isInTotal,
+    isStale: state === "Stale",
+    sourceSystem: hasBalance ? "fund-accounts" : null,
+    asOfDate: hasBalance ? "2026-05-20" : null,
+    reconciliationStatus: "NotReconciled",
+    reason: state === "Included" ? null : `${state} reason.`,
+    nextAction: state === "Included" ? null : `${state} action.`
   };
 }
 

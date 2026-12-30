@@ -74,6 +74,11 @@ of the host runtime configuration. Inspect the saved configs and effective threa
 The runner retains JSON even on budget failures, completes the matrix and returns nonzero
 if any trial missed a limit. Use `--runs 1 --cases control representative` for a smoke test.
 
+Since the [December 28 reopening change](../../benchmarks/results/stress-history-reopen-2026-12-28/README.md) a host
+reads a retained run once and keeps its row, so only the first response of an ordinary trial reads files. To compare
+with earlier matrices, or to measure how background work slows file reads, pass `--unread-listing`. It reads every
+file for each response. The probe also accepts `--listing-only --reopen` to time repeated listings on one host.
+
 For individual runs use `--workflow --studies 0|1|2|4` with optional `--no-ingestion`.
 Disabled ingestion metrics are null. With no background work both distributions describe
 the idle control. The optional cancellation pass requests cancellation of an additional
@@ -108,6 +113,10 @@ so compare sampled managed peaks separately from RSS. Disk reads and total alloc
 remain high even when the live record population falls. The path still fully deserializes each
 selected file. Invalid JSON and incomplete records count as unreadable. Nested summary errors
 surface only on a visible page, preserving the prior authorization and failure boundary.
+
+One store keeps the projected rows and owners of the files it has listed, and reads a file again when its length or
+modification time differs. Owners are still checked against the caller on every request. The timed comparison above
+uses a new store for each trial, so both paths read every file. `--reopen` times listings from kept rows.
 
 ## Historical chart projections
 
@@ -183,7 +192,7 @@ original baseline. Account for these changes before selecting more work.
 | Area | Already implemented | Next evidence needed |
 | --- | --- | --- |
 | Workstation (#4934) | Detached stress summaries, authorized hydration reuse, typed catalog copying, symbol keys, preflight reuse and optional chart projections | Compare the two interaction populations and phase times across the matrix before changing admission or runtime settings |
-| Retention (#4934) | Reduced live stress history and reusable chart projections | Profile parsing allocations with malformed and unauthorized records. Measure projection growth before designing a quota restricted to reconstructible files |
+| Retention (#4934) | Reduced live stress history, stress rows kept between listings and reusable chart projections | Profile parsing allocations with malformed and unauthorized records. Measure projection growth before designing a quota restricted to reconstructible files |
 | Posting (#4887, #4888, #4893) | Balance validation, posting admission, batched journal and lending writes | Test sustained saturation through admission timeout with a disposable database |
 | Storage and streaming (#4860, #4873, #4930) | Fewer paper-order syncs, single archive conversion and pipeline stall visibility | Track durable tail latency and recovery separately in #4933 |
 | Data and UI (#4894, #4906) | Reduced repeated reads and improved comparison sorting | Repeat startup pairs and measure browser and WPF responsiveness on physical workstations |

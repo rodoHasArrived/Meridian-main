@@ -35,6 +35,35 @@ When changing persistence-facing behavior, keep loan state, accrual, cash-flow, 
 and servicer-report projections tied to Security Master identity and lineage so loan planning,
 servicing, and accounting evidence can reconcile through the same instrument source of truth.
 
+## Contractual calculations
+
+Two independent loan terms opt in. Omitting both retains the original JSON and hash.
+Apply direct-lending migration 018 before deploying the new readers and writers.
+
+- `ProjectionVersion = 2` selects `dl-engine-v2` for both stores. It projects the current
+  outstanding balance forward from the as-of date. Coupon boundaries stay anchored to
+  origination, with a short maturity stub. An initial partial coupon excludes interest
+  already earned. Straight-line principal is split over remaining eligible payment dates
+  after the interest-only window. Bullet and interest-only principal settle at maturity.
+  Projected interest uses the bounded fixed rate or holds the current effective reset flat.
+  The trace records the assumption. A missing, future, overdue or wrong-index reset, a custom
+  repayment schedule or a PIK election requiring a forecast prevents a cash projection.
+  This is a current-balance estimate and cannot reconstruct a historical balance.
+- `AccrualFormulaVersion = 2` posts the change in the rounded cumulative interest and
+  commitment fee for explicitly accrued dates. Each period carries the unrounded weighted
+  numerators, currency and day count. ACT/ACT ISDA uses a common denominator of 365 × 366.
+  30/360 uses differences of period-to-date bond-basis day counts. The last calendar
+  day may therefore post zero. The period includes its start and excludes maturity.
+  A scheduled maturity capitalization settles after the last interest-bearing day.
+  The PIK share is allocated cumulatively from posted gross interest.
+- Terms, event replay and normalized PostgreSQL projections retain this evidence.
+  Version 1 records keep null period totals. A version change starts a new calculation
+  from the next requested posting and never rewrites old entries. For fully reconciled
+  coupons, change versions at coupon boundaries. Missing days are never inferred by the
+  calculator. The daily worker retains its bounded catch-up policy.
+
+See [contractual and option benchmarks](../../benchmarks/contractual-pricing.md).
+
 ## Audit hardening (2026-11)
 
 - **Manual payment breakdowns.** Each manual line is capped at the amount requested, the cash still unallocated, and the bucket's outstanding balance, so a breakdown can never book interest, fee, penalty or principal that is not owed. Excess is reported as `UnappliedAmount`, as in the automatic waterfall. Term-driven handling of that excess (principal prepayment, prepaid interest, tracked unapplied cash) is tracked as `PRD-115`.

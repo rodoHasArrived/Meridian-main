@@ -360,7 +360,7 @@ public sealed class BondConsistencyTests
             .Returns(call => Task.FromResult(retained.GetValueOrDefault(call.Arg<string>())));
         var service = CashFlows(security, receipts: receipts);
         var current = (await service.CaptureProjectionAsync(security.SecurityId, StructuredCashFlowScenario.Base, new(date)))!;
-        current.ModelVersion.Should().Be("bond-cash-flow-context-v5");
+        current.ModelVersion.Should().Be(SecurityMasterCashFlowService.ContextCalculationVersion);
         current.Projection.BlockedReason.Should().BeNull();
         current.Projection.Schedule.Should().NotBeEmpty();
         current.Projection.Schedule.Should().OnlyContain(row => row.RowVersion == 2);

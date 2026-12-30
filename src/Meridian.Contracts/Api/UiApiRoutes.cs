@@ -568,6 +568,8 @@ public static class UiApiRoutes
     public const string SecurityMasterFactorRecovery = "/api/security-master/{securityId:guid}/factor-observations/recovery";
     public const string SecurityMasterFactorRecoverCase = "/api/security-master/{securityId:guid}/factor-observations/recovery/{observationId:guid}";
     public const string SecurityMasterExceptionCases = "/api/security-master/exception-cases";
+    public const string SecurityMasterChangeBacklog = "/api/security-master/exception-cases/change-backlog";
+    public const string SecurityMasterRestatementReview = "/api/security-master/exception-cases/{caseId:guid}/review";
     public const string SecurityMasterExceptionCasesSync = "/api/security-master/exception-cases/sync";
     public const string SecurityMasterExceptionCaseAssign = "/api/security-master/exception-cases/{caseId:guid}/assign";
     public const string EntityMasterEntities = "/api/entity-master/entities";
@@ -581,6 +583,7 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchHistoricalIdentifierWindow = "/api/security-master/{securityId:guid}/workbench/historical-identifier-window";
     public const string SecurityMasterWorkbenchCreate = "/api/security-master/workbench/create";
     public const string SecurityMasterWorkbenchIdentifierChange = "/api/security-master/{securityId:guid}/workbench/identifier-change";
+    public const string SecurityMasterWorkbenchLifecycle = "/api/security-master/{securityId:guid}/workbench/lifecycle";
     public const string SecurityMasterWorkbenchResolveConflict = "/api/security-master/{securityId:guid}/workbench/resolve-conflict";
     public const string SecurityMasterWorkbenchSubmit = "/api/security-master/{securityId:guid}/workbench/submit";
     public const string SecurityMasterWorkbenchApprove = "/api/security-master/{securityId:guid}/workbench/approve";
@@ -591,6 +594,7 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchPendingRevisions = "/api/security-master/workbench/revisions";
     public const string SecurityMasterImport = "/api/security-master/import";
     public const string SecurityMasterImportPlan = "/api/security-master/import/plan";
+    public const string SecurityMasterImportBatches = "/api/security-master/import/batches";
     public const string SecurityMasterExchangePackage = "/api/security-master/exchange/package";
     public const string SecurityMasterExchangeReconcile = "/api/security-master/exchange/reconcile";
     public const string SecurityMasterIngestStatus = "/api/security-master/ingest/status";
@@ -1241,6 +1245,7 @@ public static class UiApiRoutes
     public const string ReconciliationStatementRunBrokerCash = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash";
     public const string ReconciliationStatementRunBrokerCashInvestigate = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/investigate";
     public const string ReconciliationStatementRunBrokerCashCases = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/cases";
+    public const string ReconciliationStatementRunHoldings = "/api/workstation/reconciliation/statement-runs/{runId}/holdings";
     public const string ReconciliationStatementRunBreaks = "/api/workstation/reconciliation/statement-runs/{runId}/breaks";
     public const string ReconciliationStatementRunManualMatch = "/api/workstation/reconciliation/statement-runs/{runId}/manual-match";
     public const string ReconciliationStatementRunReconcile = "/api/workstation/reconciliation/statement-runs/{runId}/reconcile";
@@ -1389,6 +1394,8 @@ public static class UiApiRoutes
     public const string LedgerBookFxSettlementSet = "/api/ledger/book-fx-settlement-sets/{setId:guid}";
     public const string LedgerBookFxSettlementCapture = "/api/ledger/book-fx-settlement-sets/{setId:guid}/capture";
     public const string LedgerFiscalYearClosePlan = "/api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-plan";
+    public const string LedgerAccountOpening = "/api/ledger/books/{ledgerBookId:guid}/account-opening";
+    public const string LedgerYearTaxRecord = "/api/ledger/books/{ledgerBookId:guid}/tax-record/{year:int}";
     public const string LedgerFiscalYearCloseReceipts = "/api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-receipts";
     public const string LedgerAccountCashReconciliationRuns = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-reconciliation/runs";
     public const string LedgerAccountCashReconciliationReplay = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-reconciliation/runs/{runId}/replay";
@@ -1676,6 +1683,10 @@ public static class UiApiRoutes
     public const string WorkstationFamilyOfficeOverview = "/api/workstation/family-office/overview";
     public const string WorkstationFamilyOfficeBalanceSheet = "/api/workstation/family-office/balance-sheet";
     public const string WorkstationFamilyOfficeEntities = "/api/workstation/family-office/entities";
+    public const string WorkstationFamilyOfficePrivateAssets = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets";
+    public const string WorkstationFamilyOfficePrivateAssetValuations = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets/{privateAssetId:guid}/valuations";
+    public const string WorkstationFamilyOfficePrivateAssetDocument = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets/{privateAssetId:guid}/valuations/{valuationId:guid}/document";
+    public const string WorkstationFamilyOfficeReturns = "/api/workstation/family-office/returns";
     public const string WorkstationFamilyOfficeOwnershipGraph = "/api/workstation/family-office/ownership-graph";
     public const string ReconciliationCalibrationSummary = "/api/workstation/reconciliation/calibration-summary";
     public const string ReconciliationBreakQueue = "/api/workstation/reconciliation/break-queue";
@@ -1789,10 +1800,13 @@ public static class UiApiRoutes
     public const string FundAccountBrokerageSyncLink = "/api/fund-accounts/{accountId}/brokerage-sync/link";
     public const string FundAccountBrokerageSyncRun = "/api/fund-accounts/{accountId}/brokerage-sync/run";
     public const string FundAccountBrokerageSyncPositions = "/api/fund-accounts/{accountId}/brokerage-sync/positions";
+    public const string FundAccountBrokerageContractMultipliers = "/api/fund-accounts/{accountId}/brokerage-sync/contract-multipliers";
     public const string FundAccountBrokerageSyncActivity = "/api/fund-accounts/{accountId}/brokerage-sync/activity";
     public const string FundAccountBrokerageSyncReconcileLedger = "/api/fund-accounts/{accountId}/brokerage-sync/reconcile-ledger";
     public const string FundAccountBrokerageSyncReconciliationLatest = "/api/fund-accounts/{accountId}/brokerage-sync/reconciliation/latest";
     public const string FundAccountValueBridge = "/api/fund-accounts/{accountId}/value-bridge";
+    public const string FundAccountObservedBalance = "/api/fund-accounts/{accountId:guid}/brokerage-sync/observed-balance";
+    public const string FundAccountStatementTieOut = "/api/fund-accounts/{accountId:guid}/statement-tie-out";
     public const string FundAccountCloseReadiness = "/api/fund-accounts/{accountId}/close-readiness";
     public const string FundAccountBankBalanceReview = "/api/fund-accounts/{accountId}/bank-balance-review";
 

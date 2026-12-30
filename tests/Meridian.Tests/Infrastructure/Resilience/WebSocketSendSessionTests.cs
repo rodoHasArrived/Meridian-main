@@ -42,15 +42,105 @@ public sealed class WebSocketSendSessionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.ConnectAsync(
             uri, configureSocket: null, initializeConnection: _ =>
             {
+                manager.StartReceiveLoop(_ => Task.CompletedTask);
                 cancellation.Cancel();
                 return Task.CompletedTask;
-            }, ct: cancellation.Token));
+            }, ct: cancellation.Token).WaitAsync(TimeSpan.FromSeconds(10)));
 
         manager.State.Should().Be(WebSocketState.None);
         manager.IsTransportConnected.Should().BeFalse();
         await Assert.ThrowsAsync<WebSocketException>(() => manager.SendAsync("after cancellation"));
         using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         await application.StopAsync(shutdown.Token);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ManagerDisconnect_PendingReceive_SendsNormalCloseAndBoundsTheReply(
+        bool protocolKeepAlive, bool reply)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var close = new TaskCompletionSource<WebSocketCloseStatus?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var replyComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        await using var application = builder.Build();
+        application.UseWebSockets();
+        application.Run(async context =>
+        {
+            try
+            {
+                using var socket = await context.WebSockets.AcceptWebSocketAsync();
+                await socket.SendAsync("active"u8.ToArray(), WebSocketMessageType.Text, true, ct);
+                await stopping.Task.WaitAsync(ct);
+                // A peer can still have data in flight before it reads our close frame.
+                await socket.SendAsync("late"u8.ToArray(), WebSocketMessageType.Text, true, ct);
+                var frame = await socket.ReceiveAsync(new ArraySegment<byte>(new byte[128]), ct);
+                close.TrySetResult(frame.CloseStatus);
+                await release.Task.WaitAsync(ct);
+                if (reply)
+                {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", ct);
+                    replyComplete.TrySetResult();
+                }
+            }
+            catch (Exception error)
+            {
+                close.TrySetException(error);
+                if (reply)
+                    replyComplete.TrySetException(error);
+                throw;
+            }
+        });
+        await application.StartAsync(ct);
+        var config = new WebSocketConnectionConfig { UseProtocolKeepAlive = protocolKeepAlive };
+        await using var manager = new WebSocketConnectionManager("test", config, logger: null,
+            shutdownTimeout: TimeSpan.FromSeconds(reply ? 12 : 1));
+        var messages = new ConcurrentQueue<string>();
+        var lost = 0;
+        manager.ConnectionLost += () =>
+        {
+            Interlocked.Increment(ref lost);
+            return Task.CompletedTask;
+        };
+        var uri = new UriBuilder(application.Urls.Single()) { Scheme = "ws" }.Uri;
+        await manager.ConnectAsync(uri, ct: ct);
+        manager.StartReceiveLoop(message =>
+        {
+            messages.Enqueue(message);
+            first.TrySetResult();
+            return Task.CompletedTask;
+        });
+        await first.Task.WaitAsync(ct);
+        var disconnect = manager.DisconnectAsync(ct);
+        stopping.TrySetResult();
+        try
+        {
+            (await close.Task.WaitAsync(ct)).Should().Be(WebSocketCloseStatus.NormalClosure);
+            if (reply)
+            {
+                disconnect.IsCompleted.Should().BeFalse("the peer has not answered the close yet");
+                release.TrySetResult();
+                await replyComplete.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            }
+            await disconnect.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            manager.IsConnected.Should().BeFalse();
+            manager.State.Should().Be(WebSocketState.None);
+            messages.Should().Equal("active");
+            lost.Should().Be(0);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await application.StopAsync(ct);
+        }
     }
 
     [Fact]

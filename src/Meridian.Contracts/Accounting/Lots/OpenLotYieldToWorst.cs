@@ -20,23 +20,51 @@ public sealed record OpenLotYieldToWorstDto(OpenLotRedemptionYieldDto Selected,
 public static class OpenLotYieldToWorst
 {
     public static OpenLotYieldToWorstDto Select(OpenLotDto lot, SecurityProjectionRecord security)
+        => Select(lot, security, legacyPercent: false);
+
+    internal static OpenLotYieldToWorstDto Select(OpenLotDto lot, SecurityProjectionRecord security, bool legacyPercent)
     {
         try
-        { return SelectCore(lot, security); }
+        { return SelectCore(lot, security, legacyPercent); }
         catch (ArithmeticException exception)
         { throw new ArgumentException("Redemption yields exceed supported decimal calculation bounds.", nameof(lot), exception); }
     }
 
-    private static OpenLotYieldToWorstDto SelectCore(OpenLotDto lot, SecurityProjectionRecord security)
+    internal static decimal CouponPercent(SecurityDetailDto detail, decimal coupon)
+    {
+        var declared = SecurityVersionedTerms.ReadDeclaredScheduleConventions(detail.AssetClass, detail.AssetSpecificTerms);
+        if (declared.Status == SecurityDeclaredConventionsStatus.Unreadable)
+            throw new ArgumentException("The coupon unit is not readable by this host.");
+        var block = declared.Block;
+        var unit = RateUnitNormalizer.ParseCouponRateUnit(block.CouponRateUnit);
+        if (declared.Status == SecurityDeclaredConventionsStatus.Declared)
+        {
+            // A unit does not authorize a stub, payment lag or other change to the regular grid.
+            if (unit is null || block.AccrualAdjusted == true || block.CouponCashBasis is not (null or "Level")
+                || !(block with { CouponRateUnit = null, AccrualAdjusted = null, CouponCashBasis = null }).IsEmpty)
+                throw new ArgumentException("Redemption yields support only regular level coupons with an explicit unit.");
+        }
+        var field = SecurityRateFieldUnits.CouponFieldKey(detail.AssetClass);
+        var rate = RateUnitNormalizer.Normalize(detail.AssetClass, field, coupon, unit);
+        if (!rate.TryGetFraction(out var fraction))
+            throw new ArgumentException(RateUnitNormalizer.DescribeRefusal(rate, detail.AssetClass, field));
+        return fraction * 100m;
+    }
+
+    private static OpenLotYieldToWorstDto SelectCore(OpenLotDto lot, SecurityProjectionRecord security, bool legacyPercent)
     {
         OpenLotValidation.Validate(lot);
         if (lot.SecurityId != security.SecurityId || lot.Acquisition.FaceValueTerms is not { } terms)
             throw new ArgumentException("Redemption yields require matching Security Master identity and retained face terms.");
         var detail = security.ToDetail();
-        OpenLotAmortization.ValidateBulletReference(detail, automaticRedemption: true, remainingFace: true);
+        if (!legacyPercent && SecurityBondCalculationSupport.UnsupportedStructure(detail) is { } unsupported)
+            throw new ArgumentException(unsupported.Reason);
+        OpenLotAmortization.ValidateBulletReference(detail, automaticRedemption: true, remainingFace: true, unitAwareRedemption: !legacyPercent);
         var reference = StructuredCashFlowTermsResolver.Resolve(detail);
         if (reference.MaturityDate is not { } maturity || reference.CouponRate is not { } coupon || coupon < 0m)
             throw new ArgumentException("Redemption yields require explicit maturity and fixed coupon terms.");
+        if (!legacyPercent)
+            coupon = CouponPercent(detail, coupon);
         var frequency = OpenLotAmortization.Frequency(reference.PaymentFrequency, "Redemption yields require an explicit regular coupon frequency.");
         var candidates = new List<OpenLotRedemptionYieldDto> { Price("Maturity", maturity, 100m) };
         foreach (var kind in new[] { "Call", "Put" })

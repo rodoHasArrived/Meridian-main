@@ -130,7 +130,7 @@ module Scenarios =
             // Convert each per-unit quote once and scale in decimal. Equal and opposite
             // economic holdings then cancel exactly across different contract counts.
             let quote inputs =
-                if steps = 0 then BlackScholes.european inputs else BinomialTree.american inputs steps
+                OptionPricing.value inputs steps
             let normal = quote terms
             let changed = quote (OptionMove.apply terms shock.EquityReturn shock.VolatilityChange shock.RateBps 0.0)
             let greeks =

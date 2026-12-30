@@ -28,6 +28,7 @@ import { AssetFinancialSummary } from "@/components/meridian/asset-financial-sum
 import { AssetPassportSummary } from "@/components/meridian/asset-passport-summary";
 import { useAssetDetailResource } from "./asset-detail-resource";
 import { AssetDetailEvents } from "./asset-detail-events";
+import { SecurityFactorPanel, supportsPoolFactors } from "@/components/meridian/security-factor-panel";
 import { SecurityInstrumentTerms } from "@/components/meridian/security-instrument-terms";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import { StatusBanner } from "@/components/ui/status-banner";
@@ -542,6 +543,8 @@ export function AssetDetailPanel({ securityId, embedded = false }: { securityId:
         <TabPanel>
           {keepTab("reference") ? (
             <div className="space-y-4">
+              {supportsPoolFactors(entry.classification.assetClass) &&
+                <SecurityFactorPanel key={securityId} securityId={securityId} />}
               {activeTab === "reference" ? (
                 <SecurityInstrumentTerms
                   securityId={securityId}

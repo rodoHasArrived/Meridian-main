@@ -16,6 +16,22 @@ public sealed record TradeResolution(TradeDisposition Status, Trade? Effective, 
 /// </summary>
 internal static class TradeSession
 {
+    public static bool CoversQuote(string? source, TradeOrigin last, DateTimeOffset quoteTime)
+    {
+        var date = (source, last.Feed) switch
+        {
+            (MarketDataSources.Alpaca, var feed) when UsEquityTradeDate.IsAlpacaStockFeed(feed) =>
+                UsEquityTradeDate.ResolveAlpaca(quoteTime),
+            (MarketDataSources.Polygon, "stocks:live" or "stocks:delayed") => UsEquityTradeDate.Resolve(quoteTime),
+            (MarketDataSources.Alpaca, "opra") or (MarketDataSources.Polygon, "options:live" or "options:delayed") =>
+                UsEquityTradeDate.CalendarDate(quoteTime),
+            (MarketDataSources.Alpaca, "us" or "us-1" or "eu-1") or (MarketDataSources.Polygon, "crypto:live") =>
+                DateOnly.FromDateTime(quoteTime.UtcDateTime),
+            _ => last.TradingDate
+        };
+        return date == last.TradingDate;
+    }
+
     private static bool UsesLegacyDate(string source, string feed, DateTimeOffset at, DateOnly stored) =>
         source == MarketDataSources.Alpaca && UsEquityTradeDate.IsAlpacaStockFeed(feed) &&
         stored >= UsEquityTradeDate.FirstOvernightDate.AddDays(-1) &&
@@ -293,15 +309,66 @@ public sealed class TradeMarkProjection
 /// <summary>Redelivery guard for chronological projections. A raw replay always preserves every record.</summary>
 public sealed class NativeTradeIndex
 {
+    /// <summary>
+    /// Orders prints at the same execution instant for restated charts. Massive's
+    /// sequence is scoped to the ticker. Alpaca IDs are venue-local, so keep the
+    /// original receipt clock even when a later amendment changes the print.
+    /// </summary>
+    public static (long Sequence, long ReceiptTicks, long Monotonic) TimestampOrder(MarketEvent item, Trade trade)
+    {
+        if (trade.Origin is null)
+            return (item.Sequence, 0, 0);
+        var sequence = item.Source == MarketDataSources.Alpaca ? 0 :
+            item.Source == MarketDataSources.Polygon ? trade.SequenceNumber : item.Sequence;
+        return (sequence, item.ReceivedAtUtc.UtcTicks, item.ReceivedAtUtc == default ? 0 : item.ReceivedAtMonotonic);
+    }
+
     private readonly record struct Namespace(string Source, string Symbol, string Feed, string? Venue,
-        int? Exchange, int? Facility, string? Tape, string Id);
-    private readonly Dictionary<DateOnly, HashSet<Namespace>> _prints = [];
+        int? Exchange, int? Facility, string? Tape, string? TradeId, string? ArrivalId, long Sequence);
+    private readonly Dictionary<DateOnly, Session> _prints = [];
+    private readonly bool _verifyDuplicateContent;
     private DateOnly _latest;
+
+    public NativeTradeIndex() : this(false) { }
+
+    /// <summary>
+    /// Restated charts must distinguish true retransmissions from conflicting
+    /// originals without a correction. Other readers keep their identity-only index.
+    /// </summary>
+    public NativeTradeIndex(bool verifyDuplicateContent) => _verifyDuplicateContent = verifyDuplicateContent;
+
+    private sealed class Session(bool verify)
+    {
+        private readonly HashSet<Namespace>? _ids = verify ? null : [];
+        private readonly Dictionary<Namespace, (long Ticks, decimal Price, decimal Quantity)>? _values =
+            verify ? [] : null;
+
+        public bool Add(Namespace id, Trade trade)
+        {
+            if (_values is null)
+                return _ids!.Add(id);
+            var value = (trade.Timestamp.UtcTicks, trade.Price, trade.Quantity);
+            if (_values.TryAdd(id, value))
+                return true;
+            if (_values[id] != value)
+                throw new InvalidDataException("Conflicting original executions share a native trade identity.");
+            return false;
+        }
+    }
 
     public bool Add(string source, Trade trade)
     {
         trade = TradeSession.Project(source, trade);
-        if (trade.Origin is not { TradeId: { } id } origin)
+        // An unsequenced options print retains its own arrival ID. A second arrival
+        // can be economically identical. Only another copy of that same ID is a replay.
+        if (trade.Origin is not { } origin)
+            return true;
+        // Massive option prints can have q without i. Keep a sequence separate
+        // from a native ID or arrival ID that happens to have the same digits.
+        var arrival = origin.TradeId is null ? trade.ArrivalId : null;
+        var sequence = origin.TradeId is null && arrival is null &&
+            source == MarketDataSources.Polygon && trade.SequenceNumber > 0 ? trade.SequenceNumber : 0L;
+        if (origin.TradeId is null && arrival is null && sequence == 0)
             return true;
 
         if (origin.TradingDate > _latest)
@@ -312,8 +379,8 @@ public sealed class NativeTradeIndex
                 _prints.Remove(day);
         }
         if (!_prints.TryGetValue(origin.TradingDate, out var prints))
-            _prints.Add(origin.TradingDate, prints = []);
+            _prints.Add(origin.TradingDate, prints = new Session(_verifyDuplicateContent));
         return prints.Add(new(source, trade.Symbol, origin.Feed, origin.Exchange is null ? trade.Venue : null,
-            origin.Exchange?.Id, origin.ReportingFacilityId, origin.Tape, id));
+            origin.Exchange?.Id, origin.ReportingFacilityId, origin.Tape, origin.TradeId, arrival, sequence), trade);
     }
 }

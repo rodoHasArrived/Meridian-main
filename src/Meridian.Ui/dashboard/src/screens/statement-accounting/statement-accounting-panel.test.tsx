@@ -106,6 +106,26 @@ describe("statement accounting journal workbench", () => {
     expect(post.mock.calls[1][0]).toEqual(post.mock.calls[0][0]);
   });
 
+  it("resolves a match from another import as a named copy or as separate activity", async () => {
+    const held: api.StatementRow = { ...transaction, status: "PossibleDuplicate", duplicateCount: 1, duplicateFingerprint: "reviewed-set",
+      duplicates: [{ economicId: "interest-2", institution: "Bank feed", runId: "file", externalTransactionId: "FEED-9",
+        date: "2026-03-15", status: "PossibleDuplicate" }] };
+    get.mockResolvedValue({ ...workspace, rows: [held] });
+    render(panel());
+    await screen.findByText(/FEED-9/);
+    expect(screen.queryByRole("checkbox", { name: "Select B-123" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Both occurred" })).toBeDisabled();
+    evidence();
+    fireEvent.click(screen.getByRole("button", { name: "Exclude this activity as a copy of FEED-9" }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post.mock.calls[0][0]).toMatchObject({ action: "RequestExclusion", events: [event], counterpartyEconomicId: "interest-2" });
+    await screen.findByText(/FEED-9/);
+    evidence();
+    fireEvent.click(screen.getByRole("button", { name: "Both occurred" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][0]).toMatchObject({ action: "ConfirmSeparate", events: [event], duplicateFingerprint: "reviewed-set" });
+  });
+
   it("ignores an obsolete account read and preserves a current failure as unavailable", async () => {
     let finish: (data: api.StatementWorkspace) => void = () => undefined;
     get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
