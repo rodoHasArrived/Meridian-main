@@ -12,6 +12,21 @@ public static class ProviderDataQualityValidator
 {
     private static readonly TimeSpan DefaultFutureSkew = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// Check the source clock before a notice changes the trade tape or a ticker sequence.
+    /// An amendment can refer to an old execution and a partial bar to the start of the day.
+    /// Those timestamps do not measure delivery latency.
+    /// </summary>
+    internal static IReadOnlyList<ProviderDataQualityIssue> ValidateObservationClock(
+        string providerName, string symbol, DateTimeOffset timestamp, ProviderValidationProfile profile,
+        bool enforceLatency)
+    {
+        var issues = new List<ProviderDataQualityIssue>(capacity: 2);
+        ValidateCommon(providerName, symbol, timestamp, null, null, issues, profile: profile,
+            enforceLatency: enforceLatency);
+        return issues;
+    }
+
     public static IReadOnlyList<ProviderDataQualityIssue> ValidateTrade(
         string providerName,
         MarketTradeUpdate update,

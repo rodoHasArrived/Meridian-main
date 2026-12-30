@@ -1891,6 +1891,15 @@
       "sha256": "e0ee74ec124f989145e4cf4596feb121e51f9d80dd2e1837f244998abc31f803"
     },
     {
+      "filename": "V_ledger_105__journal_accounting_date.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_105__journal_accounting_date.sql",
+      "schema": "ledger",
+      "sha256": "507bc76a1fd66412339e3bcc860c36978f63b2d8e5770dd371a3e701329cf45b"
+    },
+    {
       "filename": "V_ledger_108__coupon_receipt_lookups.sql",
       "immutable": true,
       "migration_set_id": "ledger",
@@ -2810,7 +2819,7 @@
       ],
       "directory": "src/Meridian.Storage/EntityMaster/Migrations",
       "display_name": "Entity Master",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "entity-master",
       "immutable": true,

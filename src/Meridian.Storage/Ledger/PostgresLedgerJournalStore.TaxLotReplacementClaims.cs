@@ -50,11 +50,11 @@ public sealed partial class PostgresLedgerJournalStore
         {
             var batchId = reader.GetGuid(0);
             var recipientId = reader.GetGuid(1);
-            var matched = reader.GetDecimal(2);
+            var matched = reader.ReadLedgerDecimal(2);
             if (matched <= 0m || reader.GetGuid(3) != ledgerBookId || reader.IsDBNull(4) ||
                 reader.GetGuid(4) != ledgerBookId || reader.IsDBNull(5) || reader.GetGuid(5) != ledgerBookId ||
                 reader.IsDBNull(7) || reader.GetGuid(7) != reader.GetGuid(8) ||
-                reader.GetGuid(8) != reader.GetGuid(9) || reader.GetDecimal(6) <= 0m)
+                reader.GetGuid(8) != reader.GetGuid(9) || reader.ReadLedgerDecimal(6) <= 0m)
                 throw new LedgerValidationException("Retained replacement claims lack consistent source, recipient, or quantity evidence.");
 
             if (!claims.TryGetValue(batchId, out var claim))
@@ -66,7 +66,7 @@ public sealed partial class PostgresLedgerJournalStore
             if (reader.GetBoolean(10))
             {
                 if (!recipients.TryGetValue(recipientId, out var recipient))
-                    recipients[recipientId] = recipient = new(reader.GetDecimal(6), []);
+                    recipients[recipientId] = recipient = new(reader.ReadLedgerDecimal(6), []);
                 recipient.SourceBatches.Add(batchId);
             }
         }

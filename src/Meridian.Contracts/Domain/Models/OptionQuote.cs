@@ -82,6 +82,10 @@ public sealed record OptionQuote : MarketEventPayload
     /// </summary>
     public decimal? Vega { get; }
 
+    /// <summary>Rate sensitivity in the provider's units. A missing value supplies no rate evidence.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Rho { get; init; }
+
     /// <summary>
     /// Gets the current open interest for this contract.
     /// </summary>

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Meridian.Storage.Backfill;
 
 namespace Meridian.Storage.Lifecycle;
 
@@ -62,8 +63,8 @@ public enum ResearchWorkingSetUsageRights : byte
 /// as evidence; nothing else about it changes after sealing.
 /// </summary>
 /// <remarks>
-/// <see cref="DatasetIdentity"/> is a content identity: it depends only on the layout and the sealed
-/// partitions (path, size, hash), so two sealings of the same bytes share it. <see cref="ContentHash"/>
+/// <see cref="DatasetIdentity"/> binds the layout, sealed partitions (path, size, hash)
+/// and any adjusted-series download evidence used to choose their rows. <see cref="ContentHash"/>
 /// covers the whole manifest and detects a tampered or damaged manifest file.
 /// </remarks>
 public sealed record ResearchWorkingSetManifest(
@@ -95,6 +96,17 @@ public sealed record ResearchWorkingSetManifest(
     /// <summary>True until an operator retires the working set.</summary>
     [JsonIgnore]
     public bool IsActive => RetiredAtUtc is null;
+
+    /// <summary>Empty pins the absence of downloads. Only manifests made before this snapshot can omit it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SeriesDownloadPart>? DailyDownloads { get; init; }
+
+    /// <summary>
+    /// Sealed replays never consult changing download records. Older seals
+    /// cannot resolve competing adjusted versions without their original evidence.
+    /// </summary>
+    public SeriesDownloads OpenSeriesDownloads(string dataRoot, DateTimeOffset receivedThrough) =>
+        new(dataRoot, receivedThrough < SealedAtUtc ? receivedThrough : SealedAtUtc, DailyDownloads);
 }
 
 /// <summary>A working-set manifest that could not be read, reported instead of being skipped silently.</summary>

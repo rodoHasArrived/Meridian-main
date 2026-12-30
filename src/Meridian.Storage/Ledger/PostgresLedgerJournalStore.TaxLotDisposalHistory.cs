@@ -216,7 +216,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
 
             // A disposal mutation records a negative quantity delta; relief works in positive
             // relieved quantities.
-            var quantity = Math.Abs(reader.GetDecimal(4));
+            var quantity = Math.Abs(reader.ReadLedgerDecimal(4));
 
             // A carried holding-period start earlier than acquisition means an earlier wash sale
             // capitalized into this lot; anything else leaves the period starting at acquisition.
@@ -236,9 +236,9 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
                     : JsonSerializer.Deserialize<OpenLotAcquisitionDto>(reader.GetString(14), JsonOptions)),
                 SecurityId = before.SecurityId != Guid.Empty ? before.SecurityId : reader.IsDBNull(15) ? Guid.Empty : reader.GetGuid(15),
                 BookPositionId = before.BookPositionId != Guid.Empty ? before.BookPositionId : reader.IsDBNull(16) ? Guid.Empty : reader.GetGuid(16),
-                OriginalFace = before.OriginalFace ?? (reader.IsDBNull(18) ? null : reader.GetDecimal(18)),
-                BookedFactor = before.BookedFactor ?? (reader.IsDBNull(19) ? null : reader.GetDecimal(19)),
-                ParBasis = before.ParBasis ?? (reader.IsDBNull(20) ? null : reader.GetDecimal(20))
+                OriginalFace = before.OriginalFace ?? (reader.IsDBNull(18) ? null : reader.ReadLedgerDecimal(18)),
+                BookedFactor = before.BookedFactor ?? (reader.IsDBNull(19) ? null : reader.ReadLedgerDecimal(19)),
+                ParBasis = before.ParBasis ?? (reader.IsDBNull(20) ? null : reader.ReadLedgerDecimal(20))
             };
             var canonical = before.ToOpenLot();
             if (reader.GetGuid(25) != canonical.SecurityId)
@@ -248,8 +248,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
                 acquiredDate,
                 holdingPeriodStart,
                 quantity,
-                reader.GetDecimal(5),
-                reader.GetDecimal(6));
+                reader.ReadLedgerDecimal(5),
+                reader.ReadLedgerDecimal(6));
 
             if (batches.TryGetValue(batchId, out var accumulator))
             {
@@ -271,7 +271,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
                 new List<LedgerTaxLotDisposalHistoryLot> { lot },
                 new List<OpenLotDto> { canonical },
                 reader.IsDBNull(21) ? null : reader.GetInt32(21),
-                reader.IsDBNull(22) ? null : reader.GetDecimal(22),
+                reader.IsDBNull(22) ? null : reader.ReadLedgerDecimal(22),
                 reader.IsDBNull(23) ? null : reader.GetString(23),
                 ReadUtcDateTimeOffset(reader, 24),
                 canonical.SecurityId,
@@ -454,10 +454,10 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
 
             if (!recipientQuantities.TryGetValue(batchId, out var quantities))
                 recipientQuantities[batchId] = quantities = new Dictionary<Guid, decimal>();
-            quantities[reader.GetGuid(14)] = reader.GetDecimal(23);
+            quantities[reader.GetGuid(14)] = reader.ReadLedgerDecimal(23);
             var increase = new WashSaleBasisIncrease(
                 reader.GetString(1),
-                reader.GetDecimal(2),
+                reader.ReadLedgerDecimal(2),
                 DateOnly.FromDateTime(reader.GetDateTime(4)),
                 ReadLedgerAccount(reader, 19, "recipient_account_security_id"))
             {
@@ -474,7 +474,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
 
             if (byBatch.TryGetValue(batchId, out var existing))
             {
-                if (reader.GetDecimal(3) != existing.MatchedQuantity)
+                if (reader.ReadLedgerDecimal(3) != existing.MatchedQuantity)
                     throw new LedgerValidationException("Retained wash-sale deferrals disagree on the disposal's aggregate matched replacement quantity.");
                 existing.Increases.Add(increase);
                 existing.Recipients.Add(recipient);
@@ -483,7 +483,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
 
             // Matched quantity is a disposal aggregate repeated on every deferral row. Retain it
             // once and certify agreement across all rows before exposing it as saturation evidence.
-            byBatch[batchId] = (new List<WashSaleBasisIncrease> { increase }, reader.GetDecimal(3),
+            byBatch[batchId] = (new List<WashSaleBasisIncrease> { increase }, reader.ReadLedgerDecimal(3),
                 new List<LedgerTaxLotDisposalRecipientEvidence> { recipient });
         }
 

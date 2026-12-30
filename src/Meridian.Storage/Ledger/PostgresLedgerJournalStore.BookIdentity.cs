@@ -178,7 +178,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
             where ledger_book_id = @ledger_book_id
             """;
         command.Parameters.AddWithValue("ledger_book_id", ledgerBookId);
-        ApplyTenantReadFilter(command, "tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, null, ResolveCallerTenant());
         command.CommandText += " order by revision_no";
 
         var revisions = new List<LedgerBookIdentityRevisionRecord>();

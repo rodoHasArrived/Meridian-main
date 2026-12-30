@@ -11,7 +11,7 @@ using Npgsql;
 namespace Meridian.Tests.Storage;
 
 [Trait("Category", "Integration")]
-public sealed class StrictTenantMutationPostgresTests
+public sealed partial class StrictTenantMutationPostgresTests
 {
     [LedgerDatabaseFact]
     public async Task WashSaleResolver_SameLotIdAcrossAccounts_ExcludesOnlyDisposingAccount()

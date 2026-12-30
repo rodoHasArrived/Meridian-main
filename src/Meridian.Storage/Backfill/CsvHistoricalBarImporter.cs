@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
@@ -241,7 +240,7 @@ public static class CsvHistoricalBarImporter
         }
 
         ct.ThrowIfCancellationRequested();
-        var lines = events.Select(evt => JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
+        var lines = events.Select(evt => StoredMarketEventWriter.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
         await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
 
         return new CsvHistoricalBarImportResult(

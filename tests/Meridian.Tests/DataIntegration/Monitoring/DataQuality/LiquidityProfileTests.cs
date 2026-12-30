@@ -19,6 +19,28 @@ public sealed class LiquidityProfileTests
     [InlineData(LiquidityProfile.Low, 600)]
     [InlineData(LiquidityProfile.VeryLow, 1800)]
     [InlineData(LiquidityProfile.Minimal, 3600)]
+    public void ClassifyGapSeverity_ChangesExactlyAtEachBoundary(LiquidityProfile profile, int seconds)
+    {
+        void AssertBoundary(int multiple, GapSeverity below, GapSeverity at)
+        {
+            var duration = TimeSpan.FromSeconds(seconds * multiple);
+            LiquidityProfileProvider.ClassifyGapSeverity(duration - TimeSpan.FromTicks(1), profile)
+                .Should().Be(below);
+            LiquidityProfileProvider.ClassifyGapSeverity(duration, profile).Should().Be(at);
+        }
+
+        AssertBoundary(1, GapSeverity.Minor, GapSeverity.Moderate);
+        AssertBoundary(5, GapSeverity.Moderate, GapSeverity.Significant);
+        AssertBoundary(30, GapSeverity.Significant, GapSeverity.Major);
+        AssertBoundary(60, GapSeverity.Major, GapSeverity.Critical);
+    }
+
+    [Theory]
+    [InlineData(LiquidityProfile.High, 60)]
+    [InlineData(LiquidityProfile.Normal, 120)]
+    [InlineData(LiquidityProfile.Low, 600)]
+    [InlineData(LiquidityProfile.VeryLow, 1800)]
+    [InlineData(LiquidityProfile.Minimal, 3600)]
     public void GetThresholds_ReturnsExpectedGapThreshold(LiquidityProfile profile, int expectedGapSeconds)
     {
         var thresholds = LiquidityProfileProvider.GetThresholds(profile);

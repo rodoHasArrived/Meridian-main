@@ -39,9 +39,9 @@ public sealed partial class PostgresLedgerJournalStore
         return new LedgerEntryCurrency(
             reader.GetString(transactionCurrencyOrdinal),
             reader.GetString(functionalCurrencyOrdinal),
-            reader.GetDecimal(transactionDebitOrdinal),
-            reader.GetDecimal(transactionCreditOrdinal),
-            reader.GetDecimal(fxRateOrdinal));
+            reader.ReadLedgerDecimal(transactionDebitOrdinal),
+            reader.ReadLedgerDecimal(transactionCreditOrdinal),
+            reader.ReadLedgerDecimal(fxRateOrdinal));
     }
 
     private static LedgerLineDimensionSet DeserializeLineDimensions(string json)

@@ -694,6 +694,8 @@ public sealed partial class StrategyBuilderDiscoveryService(
                 sources);
         }
 
+        if (HistoricalBarVersions.ProjectionProblem(stored) is { } problem)
+            return Empty(problem, sources);
         var sessions = stored.GroupBy(bar => bar.SessionDate).OrderBy(group => group.Key).ToArray();
         var revised = sessions.Count(group => group.Count() > 1);
         var chosen = sessions.Select(group => group.OrderBy(bar => bar.SequenceNumber).Last()).ToArray();
@@ -711,7 +713,8 @@ public sealed partial class StrategyBuilderDiscoveryService(
                 .Select(bar => bar.PriceBasis);
         }
         var bases = selectedBases.Distinct().Order().ToArray();
-        var bars = chosen.Select(bar => new StrategyBuilderDiscoveryBar(bar.SessionDate, (double)bar.Close, bar.Volume)).ToArray();
+        var bars = chosen.Select(bar => new StrategyBuilderDiscoveryBar(bar.SessionDate, (double)bar.Close, bar.Volume)
+        { ExactVolume = bar.ExactVolume }).ToArray();
 
         var findings = new List<string>();
         if (excluded is not null)

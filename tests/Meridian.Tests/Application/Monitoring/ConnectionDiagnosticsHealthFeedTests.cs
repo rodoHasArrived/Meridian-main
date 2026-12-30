@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Application.Composition.Startup;
 using Meridian.Application.Monitoring;
 using Meridian.Application.UI;
 using Meridian.Contracts.Domain.Models;
@@ -83,6 +84,26 @@ public sealed class ConnectionDiagnosticsHealthFeedTests
 
         Meridian.Application.Composition.Startup.StreamingProviderActivation.ReadFeeds()
             .Should().NotContain(feed => feed.ProviderId == id);
+    }
+
+    [Fact]
+    public void TheMetricsScrape_KeepsOneCounterIdentityUntilTheClientIsReplaced()
+    {
+        var configPath = Path.Combine(Path.GetTempPath(), $"feed-{Guid.NewGuid():N}.json");
+        var id = $"feedtest-{Guid.NewGuid():N}";
+        var client = new DiagnosticsClient(ProviderConnectionLifecycleState.Connected);
+        StreamingProviderActivation Register(IMarketDataClient source) =>
+            new(configPath, new Dictionary<string, IMarketDataClient> { [id] = source }, [], null, null);
+        object ReadIdentity() => StreamingProviderActivation.ReadFeeds().Single(f => f.ProviderId == id).CounterLifetime;
+
+        using var initial = Register(client);
+        var identity = ReadIdentity();
+        client.Raise(ProviderConnectionLifecycleState.Reconnecting);
+        ReadIdentity().Should().BeSameAs(identity);
+        using var refreshed = Register(client);
+        ReadIdentity().Should().BeSameAs(identity);
+        using var replacement = Register(new DiagnosticsClient(ProviderConnectionLifecycleState.Connected));
+        ReadIdentity().Should().NotBeSameAs(identity);
     }
 
     [Fact]

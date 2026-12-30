@@ -1,6 +1,11 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Web;
 using FluentAssertions;
+using Meridian.Application.Pipeline;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Xunit;
 
@@ -156,6 +161,42 @@ public sealed class AlpacaHistoricalTickDataTests
             "the local clock time must not be sent with a UTC designator");
     }
 
+    [Theory]
+    [InlineData("trades")]
+    [InlineData("quotes")]
+    public async Task TickWindow_InsideOneSecond_PreservesBothUtcBoundsOnEveryPage(string dataset)
+    {
+        var from = Start.AddTicks(1_000_001).ToOffset(TimeSpan.FromHours(-5));
+        var to = from.AddMilliseconds(7);
+        var handler = new RecordingHandler(request =>
+        {
+            var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            var start = DateTimeOffset.Parse(query["start"]!, CultureInfo.InvariantCulture);
+            var end = DateTimeOffset.Parse(query["end"]!, CultureInfo.InvariantCulture);
+            var observation = Start.AddMilliseconds(103);
+            if (observation < start || observation > end)
+                return $$"""{"{{dataset}}":{},"next_page_token":null}""";
+            if (query["page_token"] is null)
+                return $$"""{"{{dataset}}":{},"next_page_token":"more"}""";
+
+            return dataset == "trades"
+                ? """{"trades":{"SPY":[{"i":7,"p":25,"s":1,"t":"2026-11-06T15:00:00.103Z"}]},"next_page_token":null}"""
+                : """{"quotes":{"SPY":[{"bp":24,"bs":2,"ap":26,"as":1,"t":"2026-11-06T15:00:00.103Z"}]},"next_page_token":null}""";
+        });
+        using var sut = CreateSut(handler);
+
+        var coverage = dataset == "trades"
+            ? (await sut.GetHistoricalTradesAsync("SPY", from, to)).Coverage
+            : (await sut.GetHistoricalQuotesAsync("SPY", from, to)).Coverage;
+
+        var instrument = coverage.Should().ContainSingle().Subject;
+        instrument.ProvesNoActivity.Should().BeFalse("a rounded window could falsely certify an empty market");
+        instrument.ObservationCount.Should().Be(1);
+        handler.Requests.Should().HaveCount(2).And.OnlyContain(request =>
+            request.Query.Contains("start=2026-11-06T15:00:00.1000001Z", StringComparison.Ordinal)
+            && request.Query.Contains("end=2026-11-06T15:00:00.1070001Z", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task GetHistoricalAuctionsAsync_EndDate_IsSentAsRequestedBecauseItIsInclusive()
     {
@@ -167,6 +208,56 @@ public sealed class AlpacaHistoricalTickDataTests
         handler.Requests.Should().ContainSingle().Which.Query.Should()
             .Contain("start=2026-11-05").And.Contain("end=2026-11-06",
                 "asking for the following day reaches into data some plans may not query");
+    }
+
+    [Theory]
+    [InlineData("trades")]
+    [InlineData("quotes")]
+    public async Task SeparateRequests_RowNumbersNeitherSuppressOtherTicksNorDefeatOverlapDetection(string dataset)
+    {
+        string Row(int second) => dataset == "trades"
+            ? $$"""{"i":{{second}},"p":25,"s":10,"x":"V","z":"A","t":"2026-11-06T15:00:0{{second}}Z"}"""
+            : $$"""{"ap":26,"as":1,"bp":24,"bs":2,"ax":"V","bx":"V","z":"A","t":"2026-11-06T15:00:0{{second}}Z"}""";
+
+        async Task<MarketEvent> ReadLast(string feed, params int[] seconds)
+        {
+            var rows = string.Join(",", seconds.Select(Row));
+            var body = $$"""{"{{dataset}}":{"SPY":[{{rows}}]},"next_page_token":null}""";
+            using var sut = CreateSut(new RecordingHandler(_ => body), feed);
+            if (dataset == "trades")
+            {
+                var trade = (await sut.GetHistoricalTradesAsync("SPY", Start, Start.AddMinutes(1))).Trades.Last();
+                return new(trade.Timestamp, trade.Symbol, MarketEventType.HistoricalTrade, trade, trade.SequenceNumber, sut.Name);
+            }
+            var quote = (await sut.GetHistoricalQuotesAsync("SPY", Start, Start.AddMinutes(1))).Quotes.Last();
+            return new(quote.Timestamp, quote.Symbol, MarketEventType.HistoricalQuote, quote, quote.SequenceNumber, sut.Name);
+        }
+
+        var first = await ReadLast("iex", 1, 2);
+        var next = await ReadLast("iex", 3, 4);
+        var overlapping = await ReadLast("iex", 2);
+        var consolidated = await ReadLast("sip", 1, 2);
+        first.Sequence.Should().Be(next.Sequence).And.NotBe(overlapping.Sequence);
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            await using (var ledger = new PersistentDedupLedger(root.FullName))
+            {
+                await ledger.InitializeAsync();
+                var claim = await ledger.TryReserveAsync(first, DedupLookupScope.LiveIngress);
+                claim.Status.Should().Be(DedupReservationStatus.Reserved);
+                await ledger.CommitDurableAsync([claim.Reservation]);
+            }
+            await using var restored = new PersistentDedupLedger(root.FullName);
+            await restored.InitializeAsync();
+            (await restored.TryReserveAsync(next, DedupLookupScope.WalRecovery)).Status.Should().Be(DedupReservationStatus.Reserved);
+            (await restored.TryReserveAsync(overlapping, DedupLookupScope.WalRecovery)).Status.Should().Be(DedupReservationStatus.Duplicate);
+            (await restored.TryReserveAsync(consolidated, DedupLookupScope.WalRecovery)).Status.Should().Be(DedupReservationStatus.Reserved);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     private static AlpacaHistoricalDataProvider CreateSut(HttpMessageHandler handler, string feed = "iex") =>

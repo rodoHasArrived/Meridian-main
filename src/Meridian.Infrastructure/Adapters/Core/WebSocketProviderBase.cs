@@ -297,6 +297,19 @@ public abstract class WebSocketProviderBase :
     protected void RecordParseFailure()
         => _connectionManager.RecordParseFailure();
 
+    /// <summary>Count a decoded observation once, even when multiple checks fail. Warnings alone are admissible.</summary>
+    protected bool RejectForDataQuality(string kind, IReadOnlyList<ProviderDataQualityIssue> issues)
+    {
+        if (issues.Count == 0 || !issues.Any(static issue => issue.Severity == ProviderDataQualitySeverity.Error))
+            return false;
+
+        _connectionManager.RecordDataQualityRejection();
+        Log.Warning("Rejected {Provider} {Kind} for {Symbol}. Coverage uncertain. {Issues}",
+            ProviderId, kind, issues[0].Entity,
+            string.Join(", ", issues.Select(static issue => $"{issue.FieldPath} {issue.Message}")));
+        return true;
+    }
+
     private async Task InitializeConnectionAsync(CancellationToken ct)
     {
         LastControlRejection = StreamControlRejection.None;
