@@ -139,12 +139,18 @@ public sealed class LedgerYearTaxRecordTests
 
         record.Income.Single().Postings.Single().SelfAttested.Should().BeTrue();
 
-        // An opening that one person prepared and posted says so in its own words.
-        var opened = Journal("Opening", new JournalEntryMetadata(Tags: new Dictionary<string, string>
+        // An opening or a statement trade that one person prepared and posted says so in its own words.
+        foreach (var (tag, value) in new[]
         {
-            [LedgerAccountOpeningMetadata.AttestationTag] = LedgerAccountOpeningMetadata.SelfAttested
-        }), (LedgerAccounts.Cash, 5m, 0m), (LedgerAccounts.DividendIncome, 0m, 5m));
-        Build([opened], []).Income.Single().Postings.Single().SelfAttested.Should().BeTrue();
+            (LedgerAccountOpeningMetadata.AttestationTag, LedgerAccountOpeningMetadata.SelfAttested),
+            (LedgerStatementTradeMetadata.AttestationTag, LedgerStatementTradeMetadata.SelfAttested)
+        })
+        {
+            var posted = Journal("Posted", new JournalEntryMetadata(Tags: new Dictionary<string, string> { [tag] = value }),
+                (LedgerAccounts.Cash, 5m, 0m), (LedgerAccounts.DividendIncome, 0m, 5m));
+            Build([posted], []).Income.Single().Postings.Single().SelfAttested.Should().BeTrue();
+        }
+
         record.Gaps.Single(gap => gap.Code == "self-attested").Message.Should().Contain("not independently reviewed");
     }
 
