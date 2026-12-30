@@ -1,5 +1,9 @@
 namespace Meridian.Contracts.Backfill;
 
+/// <summary>The identifier window used to select the provider ticker, before canonical retagging.</summary>
+public sealed record BackfillTickerWindow(Guid SecurityId, long SecurityVersion, string Ticker,
+    DateTimeOffset ValidFrom, DateTimeOffset? ValidTo);
+
 /// <summary>Immutable evidence for a backfill response whose accepted rows reached storage.</summary>
 public sealed record BackfillBatchReceipt(
     string RevisionId,
@@ -17,6 +21,9 @@ public sealed record BackfillBatchReceipt(
     IReadOnlyList<DateOnly>? ExpectedSessions,
     IReadOnlyList<DateOnly> ReceivedSessions)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BackfillTickerWindow? TickerWindow { get; init; }
+
     /// <summary>Optional source quality snapshot bound by the content-addressed receipt.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Operations.MarketDataInputEvidence? InputEvidence { get; init; }

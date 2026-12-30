@@ -23,6 +23,7 @@ public sealed class SecurityMasterMigrationRunner
         // configuration object must not change the identifiers used by the apply check.
         var applyOptions = new SecurityMasterOptions
         {
+            ConnectionString = options.ConnectionString,
             Schema = options.Schema,
             IdentifierHistoryMigrationWritersStopped = options.IdentifierHistoryMigrationWritersStopped,
             IdentifierHistoryMigrationLegacyWritersRetired = options.IdentifierHistoryMigrationLegacyWritersRetired,

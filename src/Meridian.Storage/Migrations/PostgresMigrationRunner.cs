@@ -191,17 +191,19 @@ public sealed class PostgresMigrationRunner
                 }
             }
 
+            var equivalent = new List<string>();
             var bundled = scriptSql.Select(script =>
             {
                 var checksum = Sha256Digest.ComputeUtf8(script.Sql);
-                // Report the recorded checksum when only line endings differ, as a start would skip it.
-                return (script.FileName,
-                    MatchLineEndings(applied.GetValueOrDefault(script.FileName), checksum, script.Sql) == checksum
-                        ? applied.GetValueOrDefault(script.FileName) ?? checksum
-                        : checksum,
-                    script.Ordinal);
+                if (applied.TryGetValue(script.FileName, out var recorded) && recorded is not null
+                    && recorded != checksum && MatchLineEndings(recorded, checksum, script.Sql) == checksum)
+                {
+                    equivalent.Add(script.FileName);
+                    checksum = recorded;
+                }
+                return (script.FileName, checksum, script.Ordinal);
             }).ToList();
-            return CompareWithLedger(bundled, applied, ledgerExists);
+            return CompareWithLedger(bundled, applied, ledgerExists) with { EquivalentLineEndings = equivalent };
         }
         finally
         {
@@ -276,7 +278,11 @@ public sealed class PostgresMigrationRunner
             changed,
             ChangedScriptsBlockStartup: _options.DriftPolicy == MigrationDriftPolicy.Throw && hasUnrecognizedChange,
             unknown,
-            ordinalRefusal);
+            ordinalRefusal)
+        {
+            MissingChecksums = bundled.Where(script => applied.TryGetValue(script.FileName, out var value) && value is null)
+                .Select(script => script.FileName).ToArray()
+        };
     }
 
     private string RenderedSchema

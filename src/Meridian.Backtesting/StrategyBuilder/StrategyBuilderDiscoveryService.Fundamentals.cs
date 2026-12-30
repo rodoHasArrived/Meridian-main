@@ -183,6 +183,9 @@ public sealed partial class StrategyBuilderDiscoveryService
             };
         }
 
+        if (source.IssuerLink is { } link)
+            foreach (var key in keys)
+                values[key] = values[key] with { IssuerLink = link };
         return values;
     }
 
