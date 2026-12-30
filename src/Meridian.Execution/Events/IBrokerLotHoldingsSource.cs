@@ -7,7 +7,7 @@ public interface IBrokerLotHoldingsSource
     /// When the account's opening lots were declared, or null when this source does not keep lots for
     /// the account in that ledger book. Broker activity up to this instant is part of the opening.
     /// </summary>
-    DateTimeOffset? DeclaredAsOf(Guid ledgerBookId, string financialAccountId);
+    Task<DateTimeOffset?> DeclaredAsOfAsync(Guid ledgerBookId, string financialAccountId, CancellationToken ct = default);
 
     /// <summary>
     /// The lots left after every fill given lots by <paramref name="asOf"/>. A holding that cannot be

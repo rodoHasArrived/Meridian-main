@@ -782,7 +782,13 @@ Portfolio Cash Ladder adds account/book/date income planning, separate native-cu
 collection/watch history, reviewed-staging holdings acceptance and portfolio risk coverage.
 Missing opening cash and FX remain explicit. US GAAP income previews read the server-owned
 lot and book election; previews, imports and saved comparisons create no journals or payments.
-Receipt corrections retain the original plan and prior snapshot with new immutable identities.
+In Bond income, load collection and watch history for the account and ledger book. Select a
+coupon to see gross collections, deductions, net receipts, outstanding cash and payment versions.
+Use Compare with to check a correction against an earlier snapshot. Enter the version and
+allocation IDs from accepted source documents. Advanced JSON import replaces only the selected
+arrays. Review the proposed evidence and rationale before confirming. A newer parent blocks
+retention and leaves the draft available for comparison. After a lost response, check scoped
+history for the run before retrying. Monitoring creates no accounting journal or bank receipt.
 Historical performance keeps observed mark/cash changes, model attribution and accounting
 income separate, with missing transaction coverage and unexplained residuals visible.
 Coupon recognition keeps retry-stable requests and reviewed fingerprints; preparing a canonical
@@ -1787,8 +1793,10 @@ case disposition and sign-off have separate labels.
 Waive, supersede, sign-off and reopen bind the reviewed case version. After a conflict, reload the case and
 review a new preview. The browser tab retains unconfirmed command IDs for audit lookup. Statement
 decisions also require the paired handoff event. After checking the outcome, the operator can resume
-the exact reviewed request while it is available in workbench memory. The bulk bar shows a sample of
-eligible cases, blocked cases and per-case queue receipts. It reports any outstanding statement handoff
+the exact reviewed request while it is available in workbench memory. Filters leave checked breaks selected. **Review selected** shows each visible
+and hidden break. Remove individual breaks, remove all hidden breaks, or clear the selection.
+The toolbar and palette check the same selection. Confirmation lists every eligible and excluded
+case and checks again before submission. The bulk bar retains per-case queue receipts. It reports any outstanding statement handoff
 alongside the retained batch result. Match allocations, full run-diff classifications and atomic binding
 to the bulk preview versions depend on further service contracts.
 

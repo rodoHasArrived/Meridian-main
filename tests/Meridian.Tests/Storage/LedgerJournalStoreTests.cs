@@ -1094,20 +1094,42 @@ public sealed class LedgerJournalStoreTests
     }
 
     [Fact]
-    public void JournalEntryQueryFilterSql_UsesMatchingEntrySubqueryToPreserveBalancedEntries()
+    public void JournalEntryQueryFilterSql_HeaderOnlyAvoidsLegScanAndDistinct()
     {
         var sql = PostgresLedgerJournalStore.BuildJournalEntryQueryFilterSql(
-            "ledger.journal_entries",
-            "ledger.journal_legs",
-            "ledger.accounting_periods");
+            "ledger.journal_entries", "ledger.journal_legs", "ledger.accounting_periods",
+            new LedgerJournalEntryQuery(PeriodId: Guid.NewGuid()));
 
-        sql.Should().Contain("where je.journal_entry_id in");
-        sql.Should().Contain("select distinct je_filter.journal_entry_id");
+        sql.Should().Contain("select je_filter.*");
         sql.Should().Contain("from ledger.journal_entries je_filter");
-        sql.Should().Contain("join ledger.journal_legs jl_filter on jl_filter.journal_entry_id = je_filter.journal_entry_id");
         sql.Should().Contain("join ledger.accounting_periods p_filter on p_filter.period_id = je_filter.period_id");
+        sql.Should().NotContain("journal_legs");
+        sql.Should().NotContain("distinct");
+    }
+
+    [Fact]
+    public void JournalEntryQueryFilterSql_LineConstraintsShareOneCandidateLeg()
+    {
+        var query = new LedgerJournalEntryQuery(AccountName: "Cash") { FinancialAccountIds = ["bank"] };
+        var sql = PostgresLedgerJournalStore.BuildJournalEntryQueryFilterSql(
+            "ledger.journal_entries", "ledger.journal_legs", "ledger.accounting_periods",
+            query, hasLineDimensions: true);
+
+        sql.Should().Contain("exists (select 1 from ledger.journal_legs jl_filter " +
+            "where jl_filter.journal_entry_id = je_filter.journal_entry_id " +
+            "and jl_filter.account_name = @account_name " +
+            "and jl_filter.financial_account_id = any(@financial_account_ids) " +
+            "and jl_filter.dimensions @> cast(@line_dimensions as jsonb))");
         sql.Should().NotContain("where jl.");
         sql.Should().NotContain("where p.");
+
+        var legacy = PostgresLedgerJournalStore.BuildJournalEntryQueryFilterSql(
+            "ledger.journal_entries", "ledger.journal_legs", "ledger.accounting_periods",
+            query, hasLineDimensions: true, legacy: true);
+        legacy.Should().Contain("where je.journal_entry_id in");
+        legacy.Should().Contain("select distinct je_filter.journal_entry_id");
+        legacy.Should().Contain("join ledger.journal_legs jl_filter on jl_filter.journal_entry_id = je_filter.journal_entry_id");
+        legacy.Should().Contain("jl_filter.dimensions @>");
     }
 
     [Fact]
