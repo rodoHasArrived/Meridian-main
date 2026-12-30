@@ -88,6 +88,8 @@ def render_register(root: Path, program: dict, roadmap: dict, inputs: list[Path]
         if "status_note" in item:
             parts.append(f"{item.get('id')}: {item.get('status')}; health {item.get('health')}; evidence {item.get('evidence_posture')}. ")
             parts.append(str(item.get("status_note", "")))
+            if item.get("resume_when"):
+                parts.append(f"\n\n**Resumes when:** {item['resume_when']}")
             parts.append("\n\n### Status References\n\n")
             parts.append(f"- Decisions: {', '.join(item.get('decision_ids', [])) or 'none recorded'}\n")
             prs = [f"[#{number}](https://github.com/rodoHasArrived/Meridian-main/pull/{number})" for number in item.get("pr_references", [])]
@@ -122,6 +124,7 @@ README_STATUS_ORDER = [
     ("ready_for_acceptance", "Ready for acceptance", "#7A6B52"),
     ("in_progress", "In progress", "#986717"),
     ("planned", "Planned", "#AAA49A"),
+    ("paused", "Paused", "#606870"),
 ]
 
 
@@ -171,7 +174,7 @@ def render_readme_snapshot(program: dict, roadmap: dict) -> str:
     waves: dict[str, list[dict]] = {}
     for item in items:
         waves.setdefault(str(item.get("wave", "-")), []).append(item)
-    headers = ["Wave", "Items", "Done or accepted", "Ready or in progress", "Planned", "Lead items"]
+    headers = ["Wave", "Items", "Done or accepted", "Ready or in progress", "Planned", "Paused", "Lead items"]
     rows = []
     for wave in sorted(waves, key=_wave_sort_key):
         wave_items = sorted(waves[wave], key=roadmap_item_sort_key)
@@ -186,6 +189,7 @@ def render_readme_snapshot(program: dict, roadmap: dict) -> str:
                 count("done", "accepted"),
                 count("ready_for_acceptance", "in_progress"),
                 count("planned"),
+                count("paused"),
                 lead,
             ]
         )
@@ -214,6 +218,7 @@ CHARTER_STATUS_END = "<!-- END AUTO-GENERATED: CHARTER-OPEN-ROWS -->"
 CHARTER_RANK_DECISIONS = (
     ("DEC-DEPTH-SLATE-001", "adopted rank is"),
     ("DEC-CHARTER-DIRECTION-001", "in this rank -"),
+    ("DEC-PRINCIPAL-OFFICE-001", "in this rank -"),
 )
 # W9 rank is encoded in the numeric suffix of the 2026-07 first-order slate (DEC-PRIORITY-SLATE-001).
 CHARTER_W9_SLATE_MAX_RANK = 11

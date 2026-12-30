@@ -32,6 +32,14 @@ public sealed record AdjustedHistoricalBar(
     HistoricalPriceBasis AdjustedPriceBasis = HistoricalPriceBasis.Unknown
 ) : MarketEventPayload
 {
+    /// <summary>The reported primary volume when <see cref="Volume"/> dropped a fraction of it; otherwise null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
+    /// <summary>The reported adjusted volume when <see cref="AdjustedVolume"/> dropped a fraction of it; otherwise null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactAdjustedVolume { get; init; }
+
     /// <summary>Native window start and session at that instant, when supplied by an aggregate feed.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HistoricalAggregateWindow? AggregateWindow { get; init; }
@@ -75,7 +83,7 @@ public sealed record AdjustedHistoricalBar(
     private HistoricalBar CreatePrimaryBar() => new HistoricalBar(
         Symbol, SessionDate, Open, High, Low, Close, Volume, Source, SequenceNumber,
         PriceBasis: PriceBasis)
-    { AggregateWindow = AggregateWindow };
+    { AggregateWindow = AggregateWindow, ExactVolume = ExactVolume };
 
     private HistoricalBar CreateAdjustedBar()
     {
@@ -96,7 +104,11 @@ public sealed record AdjustedHistoricalBar(
         return new HistoricalBar(
             Symbol, SessionDate, open, high, low, close, AdjustedVolume ?? Volume, Source, SequenceNumber,
             PriceBasis: AdjustedPriceBasis)
-        { AggregateWindow = AggregateWindow };
+        {
+            AggregateWindow = AggregateWindow,
+            // The exact value belongs to whichever whole volume was used above.
+            ExactVolume = AdjustedVolume.HasValue ? ExactAdjustedVolume : ExactVolume
+        };
     }
 }
 

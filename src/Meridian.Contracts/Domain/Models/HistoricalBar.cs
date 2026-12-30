@@ -44,6 +44,24 @@ public sealed record HistoricalBar : MarketEventPayload
     public long Volume { get; }
 
     /// <summary>
+    /// Gets the volume the source reported when <see cref="Volume"/> had to drop a fraction of it,
+    /// as adjusted volumes and fractional-share totals can. Null means <see cref="Volume"/> is all
+    /// the evidence there is. It is omitted when null, so whole volumes keep their serialized bytes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume
+    {
+        get;
+        init => field = value is not < 0
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(ExactVolume), "Volume cannot be negative.");
+    }
+
+    /// <summary>Gets the most precise volume available.</summary>
+    [JsonIgnore]
+    public decimal Quantity => ExactVolume ?? Volume;
+
+    /// <summary>
     /// Gets the data source identifier (e.g., "stooq", "alpaca").
     /// </summary>
     public string Source { get; }
@@ -150,6 +168,15 @@ public sealed record HistoricalBar : MarketEventPayload
         => new DateTimeOffset(SessionDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
 
     /// <summary>
+    /// Binds the measurements a legacy bar did not carry into a row identity. It is empty for a
+    /// legacy bar, so hashes already retained for one stay valid.
+    /// </summary>
+    public string MeasurementIdentitySuffix()
+        => AggregateWindow?.MeasurementIdentitySuffix() + (ExactVolume is { } exact
+            ? FormattableString.Invariant($"|exact-volume:v1|{exact:G29}")
+            : string.Empty);
+
+    /// <summary>
     /// Gets the trading range (High minus Low) for this bar.
     /// </summary>
     public decimal Range => High - Low;
@@ -185,8 +212,8 @@ public sealed record HistoricalBar : MarketEventPayload
     public decimal TypicalPrice => (High + Low + Close) / 3m;
 
     /// <summary>
-    /// Gets the approximate dollar volume (Close price multiplied by Volume).
+    /// Gets the approximate dollar volume (Close price multiplied by the most precise volume).
     /// Useful for liquidity analysis and position sizing.
     /// </summary>
-    public decimal Notional => Close * Volume;
+    public decimal Notional => Close * Quantity;
 }

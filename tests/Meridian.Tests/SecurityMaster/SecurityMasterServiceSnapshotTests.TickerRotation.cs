@@ -99,9 +99,19 @@ public sealed partial class SecurityMasterServiceSnapshotTests
             .Returns(async call =>
             {
                 var ct = call.Arg<CancellationToken>();
-                using var registration = ct.Register(() => cancelled.TrySetResult());
                 started.TrySetResult();
-                await Task.Delay(Timeout.Infinite, ct);
+                // Signal from the call's own observed cancellation. A disposable registration can
+                // be unregistered by this call's resumption before Cancel() reaches it (callbacks
+                // run newest-first), so it would miss a cancellation that did happen.
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    cancelled.TrySetResult();
+                    throw;
+                }
             });
         var logger = new RecordingLogger<CorporateActionRefreshQueue>();
         using var queue = new CorporateActionRefreshQueue(adapter, logger);

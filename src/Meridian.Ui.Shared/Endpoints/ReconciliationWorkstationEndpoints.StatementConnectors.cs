@@ -33,6 +33,7 @@ internal static partial class ReconciliationWorkstationEndpoints
         MapStatementInbox(group, jsonOptions);
         MapStatementLineageEndpoints(group, jsonOptions);
         MapBrokerStatementCashEndpoints(group, jsonOptions);
+        MapStatementHoldingEndpoints(group, jsonOptions);
         MapFinancingCostEndpoints(group, jsonOptions);
         MapMarginStressEndpoints(group, jsonOptions);
         MapCashTransferTraceEndpoints(group, jsonOptions);

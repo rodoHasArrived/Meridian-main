@@ -5,7 +5,12 @@ namespace Meridian.Contracts.AssetOperations;
 /// <summary>Server-resolved ownership; tenant and company are never supplied as mutation authority by a client.</summary>
 public sealed record BookReceiptScopeDto(string TenantId, string CompanyId, Guid LedgerBookId);
 
-public sealed record BookReceiptQueryDto(BookReceiptScopeDto Scope, DateOnly AsOfDate);
+public sealed record BookReceiptQueryDto(BookReceiptScopeDto Scope, DateOnly AsOfDate)
+{
+    // Derived from the retained book on capture only. Never accept a client coverage boundary.
+    [JsonIgnore]
+    public DateOnly? RetainedCoverageStart { get; init; }
+}
 
 /// <summary>An accepted holding-sized expectation. ObligationKey is independent of terms and run revisions.</summary>
 public sealed record BookReceiptExpectationDto(

@@ -96,7 +96,7 @@ describe("Brokerage access and retained account evidence", () => {
     render(<BrokerageAccountReview account={{ ...account, comparisonAsOf, providerId: "snaptrade" }} />);
     expect(screen.getByText(/Cash flow and performance history are unavailable/)).toBeVisible();
     expect(screen.getByText(/Comparison as of/).querySelector("time")).toHaveAttribute("datetime", comparisonAsOf);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Review this balance"]);
     expect(screen.queryByText(/Cash flow and performance dates/)).not.toBeInTheDocument();
   });
 

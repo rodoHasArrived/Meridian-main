@@ -45,7 +45,8 @@ public static partial class AccountingSystemEndpoints
                 return EndpointHelpers.Forbidden();
             try
             {
-                return Results.Json(LedgerFileInspector.Inspect(request, TrialBalanceFileParser.MaxContentBytes, context.RequestAborted), jsonOptions);
+                var layout = LedgerFileInspector.Inspect(request, TrialBalanceFileParser.MaxContentBytes, context.RequestAborted);
+                return Results.Json(layout with { Suggestions = LedgerColumnSuggester.ForTrialBalance(layout.Columns) }, jsonOptions);
             }
             catch (ArgumentException ex)
             {

@@ -139,6 +139,9 @@ public static class BondCouponRecognitionCalculator
 
     public static bool IsBoundedShare(BondCouponCashAllocationDto share, AccountCashPaymentAllocationDto source)
         => share.AllocationId == source.AllocationId && share.PaymentVersionId == source.ActualVersionId
+            && !string.IsNullOrWhiteSpace(source.ExpectedFlowId)
+            && !string.IsNullOrWhiteSpace(source.AllocationId) && !string.IsNullOrWhiteSpace(source.ActualVersionId)
+            && source.GrossAmount == source.NetAmount + source.WithholdingTax + source.Fees
             && share.NetAmount != 0m && share.GrossAmount != 0m
             && Math.Sign(share.NetAmount) == Math.Sign(source.NetAmount)
             && Math.Sign(share.GrossAmount) == Math.Sign(source.GrossAmount)
@@ -151,6 +154,7 @@ public static class BondCouponRecognitionCalculator
     public static bool IsAvailableShare(BondCouponCashAllocationDto share, AccountCashPaymentAllocationDto source,
         BondCouponAllocationConsumptionDto consumed)
         => IsBoundedShare(share, source)
+            && consumed.GrossAmount == consumed.NetAmount + consumed.WithholdingTax + consumed.Fees
             && Within(consumed.NetAmount, source.NetAmount) && Within(consumed.GrossAmount, source.GrossAmount)
             && consumed.WithholdingTax >= 0m && consumed.Fees >= 0m
             && Within(consumed.NetAmount + share.NetAmount, source.NetAmount)

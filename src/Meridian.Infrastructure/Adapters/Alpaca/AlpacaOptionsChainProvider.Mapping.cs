@@ -20,6 +20,12 @@ public sealed partial class AlpacaOptionsChainProvider
             throw Failure(0, "underlying-feed-mismatch");
         if (result.Value.Trade?.Price is not > 0m)
             throw Failure(0, "underlying-price-unavailable");
+        // The latest-trade route can return a sale from another venue even on an
+        // explicit IEX request. Check the native venue before selecting strikes.
+        if (_underlyingFeed == "iex" && result.Value.Trade.AdditionalFields is { } fields &&
+            fields.TryGetValue("x", out var exchange) &&
+            (exchange.ValueKind != JsonValueKind.String || !exchange.ValueEquals("V")))
+            throw Failure(0, "underlying-exchange-mismatch");
         return result;
     }
 

@@ -1,0 +1,21 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LegacyIntercompanyAttributionDto["LegacyIntercompanyAttributionDto"] {
+        +Guid AccountBindingRevisionId
+        +Guid AccountingArrangementId
+        +Guid AccountingArrangementRevisionId
+        +DateTimeOffset ApprovedAt
+        +string ApprovedBy
+        +Guid AttributionId
+        +string ChartAccountNodeId
+        +string? CompanyId
+        +string EvidenceReference
+        +Guid IntercompanyAgreementId
+        +string IntercompanyAgreementPayloadHash
+        +int IntercompanyAgreementVersion
+    }
+    class Meridian_Contracts_Ledger_LegacyIntercompanyAttributionJsonContext["LegacyIntercompanyAttributionJsonContext"] {
+    }
+    class Meridian_Contracts_Ledger_LegacyIntercompanyReviewModeDto["LegacyIntercompanyReviewModeDto"] {
+    }
+    Meridian_Contracts_Ledger_LegacyIntercompanyAttributionDto --> Meridian_Contracts_Ledger_LegacyIntercompanyReviewModeDto

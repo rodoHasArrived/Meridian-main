@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 330,
-    "warning": 330
+    "total": 329,
+    "warning": 329
   },
   "failed": false,
   "findings": [
@@ -3090,20 +3090,6 @@
     {
       "details": {
         "columns": [
-          "contract_symbol"
-        ],
-        "constraint": "option_series_projection_contract_symbol_fkey",
-        "schema": "security_master",
-        "table": "option_series_projection"
-      },
-      "message": "Foreign key security_master.option_series_projection.option_series_projection_contract_symbol_fkey is not covered by a left-prefix index.",
-      "object": "security_master.option_series_projection.option_series_projection_contract_symbol_fkey",
-      "rule_id": "foreign-key-must-be-indexed",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "columns": [
           "security_id"
         ],
         "constraint": "otc_collateral_balances_security_id_fkey",
@@ -3638,5 +3624,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "b102912b704369846419c3ca34070757eebb7cf5a5002d685330751f43b981cf"
+  "fingerprint": "f6d7d9c9b61214e1ebc5761619fc692c53443b3ee1abece7c061861f926bf487"
 }

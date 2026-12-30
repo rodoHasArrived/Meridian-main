@@ -10,7 +10,7 @@ namespace Meridian.FinancialOperations.AccountingClassification;
 public enum ClassificationStatus
 {
     Unmatched, Ambiguous, MissingEvidence, Unsupported, Classified, Rejected,
-    ExclusionPending, Excluded, CorrectionRequired, Reserved, AwaitingApproval, Posted
+    ExclusionPending, Excluded, CorrectionRequired, Reserved, AwaitingApproval, Posted, PossibleDuplicate
 }
 
 /// <summary>One reproducible decision. Source values remain as received, including the sign of cash.</summary>

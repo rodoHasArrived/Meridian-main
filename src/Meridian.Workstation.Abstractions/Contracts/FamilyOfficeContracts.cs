@@ -1,3 +1,5 @@
+using Meridian.Contracts.Workstation;
+
 namespace Meridian.Ui.Shared.Contracts;
 
 /// <summary>
@@ -18,7 +20,85 @@ public sealed record FamilyOfficeOverviewDto(
     IReadOnlyList<CapitalActivityDto> RecentCapitalActivity,
     FamilyOfficeReadinessDto Readiness,
     IReadOnlyList<FamilyOfficeEvidenceLinkDto> EvidenceLinks,
-    IReadOnlyList<FamilyOfficeClientOptionDto>? AvailableClients = null);
+    IReadOnlyList<FamilyOfficeClientOptionDto>? AvailableClients = null,
+    IReadOnlyList<FamilyAccountCoverageDto>? AccountCoverage = null);
+
+/// <summary>
+/// Whether one visible account counts in the household totals, and why. Every account linked to the
+/// selected client has exactly one row; an account linked to no client is listed as unassigned.
+/// <paramref name="State"/> is one of <see cref="FamilyAccountCoverageStates"/>.
+/// <paramref name="AsOfDate"/> is <see langword="null"/> when no balance is retained.
+/// <paramref name="StatementCheckStatus"/> is the outcome of the last recorded statement check for
+/// <paramref name="StatementCheckDate"/>; both are <see langword="null"/> when none was recorded.
+/// </summary>
+public sealed record FamilyAccountCoverageDto(
+    string AccountId,
+    string DisplayName,
+    string? OwnerEntityId,
+    string? OwnerName,
+    string? Custodian,
+    string? Currency,
+    string State,
+    bool IsInTotal,
+    bool IsStale,
+    string? SourceSystem,
+    DateOnly? AsOfDate,
+    string ReconciliationStatus,
+    string? Reason,
+    string? NextAction,
+    DateOnly? StatementCheckDate = null,
+    string? StatementCheckStatus = null);
+
+/// <summary>Coverage states for <see cref="FamilyAccountCoverageDto"/>.</summary>
+public static class FamilyAccountCoverageStates
+{
+    public const string Included = "Included";
+    public const string Stale = "Stale";
+    public const string CashOnly = "CashOnly";
+    public const string Missing = "Missing";
+    public const string ComparisonOnly = "ComparisonOnly";
+    public const string OtherCurrency = "OtherCurrency";
+    public const string CurrencyUnknown = "CurrencyUnknown";
+    public const string DuplicateLink = "DuplicateLink";
+    public const string Unassigned = "Unassigned";
+
+    /// <summary>A paper account or simulated run. Its money is not real, so it is never in the total.</summary>
+    public const string Paper = "Paper";
+}
+
+/// <summary>
+/// Investment returns for the accounts counted in the household total: the total first, then each owner,
+/// then each account. <paramref name="Notes"/> says which accounts are outside the measurement.
+/// </summary>
+public sealed record FamilyReturnsDto(
+    string FamilyOfficeId,
+    string DisplayName,
+    string BaseCurrency,
+    IReadOnlyList<FamilyReturnScopeDto> Scopes,
+    IReadOnlyList<string> Notes,
+    DateTimeOffset GeneratedAtUtc);
+
+/// <summary>
+/// The return of one group of accounts over the longest period that all of them support.
+/// <paramref name="Figures"/> is empty when no period can be measured, and
+/// <paramref name="MissingHistory"/> then names the accounts and dates that prevent it.
+/// </summary>
+/// <param name="ScopeKind"><c>Total</c>, <c>Entity</c> or <c>Account</c>.</param>
+/// <param name="NetPaidIn">Money paid in less money taken out, without transfers inside the group.</param>
+public sealed record FamilyReturnScopeDto(
+    string ScopeKind,
+    string ScopeId,
+    string DisplayName,
+    int AccountCount,
+    string Currency,
+    DateOnly? PeriodStart,
+    DateOnly? PeriodEnd,
+    decimal? OpeningValue,
+    decimal? ClosingValue,
+    decimal? NetPaidIn,
+    IReadOnlyList<PerformanceReturnFigureDto> Figures,
+    IReadOnlyList<string> MissingHistory,
+    IReadOnlyList<string> Notes);
 
 public sealed record FamilyOfficeClientOptionDto(string ClientId, string DisplayName);
 
@@ -159,7 +239,7 @@ public sealed record FamilyAssetSummaryDto(
     string? Symbol,
     string Currency,
     decimal Quantity,
-    decimal MarketValue,
+    decimal? MarketValue,
     decimal? CostBasis,
     decimal? UnrealizedGainLoss,
     decimal? PercentOfNetWorth,

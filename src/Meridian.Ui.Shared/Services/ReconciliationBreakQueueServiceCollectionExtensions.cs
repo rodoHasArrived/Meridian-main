@@ -34,6 +34,7 @@ public static class ReconciliationBreakQueueServiceCollectionExtensions
         services.TryAddSingleton<FinancialImportReader>();
         services.TryAddSingleton<IAcceptedFinancialPopulationReader>(sp => sp.GetRequiredService<FinancialImportReader>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFinancialCloseContributor, FinancialImportReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFinancialCloseContributor, StatementContinuityCheck>());
 
         var connectionString = configuration[ConnectionStringSetting];
         if (!string.IsNullOrWhiteSpace(connectionString))

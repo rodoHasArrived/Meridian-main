@@ -158,14 +158,17 @@ Actions remains the merge authority.
 
 ## Current Direction
 
-- Meridian is a .NET 10 operational-finance and trading-platform codebase; fund management is a first-class specialization, not the root model for every workflow.
+- Meridian is the self-hosted .NET 10 operating system for a principal-run investment office (`DEC-PRINCIPAL-OFFICE-001`, charter Section 0.12). Fund management is a specialization kept for a later stage, not the root model for every workflow.
+- Rank work by the four W15 outcomes: reconciled holdings, entity books and tax records, decision records, then a first bounded live strategy. Security, backup and data-integrity work always qualifies.
+- Do not extend rows with status `paused` until their `resume_when` event; fix breakage only.
+- This repository is public. Never put real account data, holdings or personal financial detail in source, fixtures, docs, issues or PRs.
 - Resolve the checkout and repository root from the active workspace; do not assume a fixed absolute
   path such as `D:\Meridian-main`.
 - Position roadmap and docs work from current source evidence, the roadmap registry, and the current [Meridian Design Document](docs/product/meridian-design-document.md).
 - Treat prior baselines and named productization targets as roadmap/status evidence, not development ceilings. Expansion lanes can proceed when current source, roadmap, or user direction supports them.
 - Use the current [Meridian Design Document](docs/product/meridian-design-document.md) as the canonical product scope reference.
-- `src/Meridian.Ui/dashboard/` (browser workstation) and `src/Meridian.Wpf/` (desktop workstation) are two active, co-equal operator UI lanes.
-- `src/Meridian.Wpf/` is reactivated as an active product/UI lane; its immediate focus is closing web-UI parity gaps (`W8-WPF-PARITY-001`, see `docs/engineering/plans/wpf-web-ui-alignment-plan.md`). Existing shell compatibility, tests, and release workflows continue.
+- `src/Meridian.Ui/dashboard/` (browser workstation) is the lead operator UI lane; deliver new workflows there.
+- `src/Meridian.Wpf/` (desktop workstation) is paused (`DEC-UI-LANE-004`): keep it building and tested and fix breakage, but add no new surfaces or parity work until `W8-WPF-PARITY-001` resumes.
 - `src/Meridian.Ui/wwwroot/workstation/` remains the built browser workstation asset lane served by the local host.
 - Keep `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/` as shared API/read-model support surfaces that both the browser and WPF workstations consume so neither forks product state.
 - No mobile development lane: do not create mobile applications, mobile-specific product surfaces, native iOS/Android clients, MAUI clients, React Native clients, Flutter clients, or mobile-first workflows. Responsive browser validation is allowed only for the browser workstation.

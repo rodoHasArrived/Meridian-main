@@ -53,6 +53,28 @@ public sealed class TiingoHistoricalDataProviderTests
     }
 
     [Fact]
+    public async Task FractionalVolume_IsKeptExactlyBesideTheWholeShareField()
+    {
+        // DL-23: an odd volume before a 3-for-2 split adjusts to a fraction.
+        const string response = """
+            [{"date":"2024-01-02T00:00:00Z","open":150,"high":153,"low":147,"close":150,"volume":1001,
+              "adjOpen":100,"adjHigh":102,"adjLow":98,"adjClose":100,"adjVolume":1501.5,"splitFactor":1,"divCash":0},
+             {"date":"2024-01-03T00:00:00Z","open":150,"high":153,"low":147,"close":150,"volume":1000.0,
+              "adjOpen":100,"adjHigh":102,"adjLow":98,"adjClose":100,"adjVolume":1500.0,"splitFactor":1,"divCash":0}]
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var http = new HttpClient(handler);
+        using var provider = new TiingoHistoricalDataProvider(ApiToken, http);
+
+        var bars = await provider.GetAdjustedDailyBarsAsync("NVDA", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3));
+
+        bars.Select(bar => (bar.Volume, bar.ExactVolume)).Should().Equal((1001L, null), (1000L, null));
+        bars.Select(bar => (bar.AdjustedVolume, bar.ExactAdjustedVolume)).Should().Equal((1501L, 1501.5m), (1500L, null));
+        bars[0].ToHistoricalBar().Quantity.Should().Be(1501.5m);
+        bars[0].ToHistoricalBar(preferAdjusted: false).Quantity.Should().Be(1001m);
+    }
+
+    [Fact]
     public async Task DeclaredSplit_IsPreservedEvenWhenAdjustedRatioDiffers()
     {
         // Split and dividend history combined: adjusted/raw is 0.49, the declared split is 2.
