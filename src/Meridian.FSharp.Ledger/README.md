@@ -49,6 +49,7 @@ This layer should express ledger calculations in functional form while keeping p
   unrepresentable difference lowers confidence. A future session always needs review.
 - `AccrualTypes.fs` - direct-lending accrual entry validation and deterministic period summaries.
 - `WorkflowTransitions.fs` - which step may follow which for journal approvals, ledger report packs, operator report packs and corporate-action cases. The two report-pack lifecycles differ on purpose.
+- `ReconciliationBreakRules.fs` - classify strategy breaks and governance severity from portfolio and ledger check results. C# supplies source metadata and balance availability, maps the decisions to contract enums and owns identity, queue updates and persistence.
 - `ReconciliationMatching.fs` - best-first assignment and one-to-many split search shared by the reconciliation engines. Pure; hosts supply candidates, tolerances and any extra acceptance check.
 - `SnapshotMatching.fs` - which positions and cash rows from different sources match: exact groups, scored pairs, splits and reference hints. Pure; the host supplies rows, tolerances and business-day distance.
 - `StatementMatching.fs` - which broker statement positions, cash balances and transactions match internal rows, and which need review. Pure; the host supplies rows, tolerances and the statement window.
