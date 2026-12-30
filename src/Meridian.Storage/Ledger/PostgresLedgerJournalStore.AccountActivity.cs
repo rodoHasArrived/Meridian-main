@@ -35,7 +35,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAccountActivityR
         command.Parameters.AddWithValue("account_name", account.Name);
         command.Parameters.AddWithValue("occurred_to", occurredTo.UtcDateTime);
         command.Parameters.AddWithValue("effective_to", effectiveTo.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
         command.CommandText += " group by jl.account_type, jl.symbol, jl.financial_account_id, jl.account_security_id;";
 
         var total = new LedgerAccountActivity(0, 0, 0m);
@@ -49,7 +49,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAccountActivityR
                 reader.IsDBNull(3) ? null : reader.GetGuid(3));
             if (retained == account)
                 total = new(total.LineCount + reader.GetInt64(4), total.UnprovenCurrencyLineCount + reader.GetInt64(5),
-                    total.Balance + reader.GetDecimal(6));
+                    total.Balance + reader.ReadLedgerDecimal(6));
         }
         return total;
     }

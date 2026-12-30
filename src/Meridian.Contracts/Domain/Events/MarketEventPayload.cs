@@ -15,6 +15,7 @@ namespace Meridian.Contracts.Domain.Events;
 [JsonDerivedType(typeof(HeartbeatPayload), "heartbeat")]
 [JsonDerivedType(typeof(Trade), "trade")]
 [JsonDerivedType(typeof(TradeAmendment), "trade_amendment")]
+[JsonDerivedType(typeof(EquityPriceReport), "equity_price_report")]
 [JsonDerivedType(typeof(LOBSnapshot), "l2")]
 [JsonDerivedType(typeof(OrderFlowStatistics), "orderflow")]
 [JsonDerivedType(typeof(IntegrityEvent), "integrity")]

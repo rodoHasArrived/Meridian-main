@@ -24,11 +24,8 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
 /// Alpaca equities market-data stream adapter (WebSocket) that implements the IMarketDataClient abstraction.
 /// Extends <see cref="WebSocketProviderBase"/>, which centralises connection lifecycle,
 /// resilience (retry + circuit breaker), heartbeat monitoring, and automatic reconnection.
-/// ~80 LOC of WebSocket boilerplate removed compared to the previous direct implementation.
-///
-/// Current support:
-/// - Trades: YES (streams "t" messages and forwards to TradeDataCollector)
-/// - Depth (L2): NO (Alpaca stock stream provides quotes/BBO, not full L2 updates; method returns -1)
+/// <see cref="SubscribeMarketDepth"/> requests best bid and offer when quotes are enabled.
+/// The equity stream has no level-two book. A local subscription ID does not prove access.
 ///
 /// Notes:
 /// - Alpaca typically limits to 1 active stream connection per user per endpoint.
@@ -48,7 +45,7 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
     EnvironmentVariables = new[] { "ALPACA_SECRET_KEY", "APCA_API_SECRET_KEY", "ALPACA__SECRETKEY" },
     DisplayName = "API Secret Key",
     Description = "Alpaca API secret key from https://app.alpaca.markets/brokerage/papers")]
-public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream, ISubscriptionReadiness
+public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream, ISubscriptionReadiness, ISubscriptionRoute
 {
     private readonly TradeDataCollector _tradeCollector;
     private Func<bool>? _canPublish;
@@ -305,7 +302,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 foreach (var element in doc.RootElement.EnumerateArray())
                     AdmitElement(element, admitted, inspectNames);
             }
-            else if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            else
             {
                 AdmitElement(doc.RootElement, admitted, inspectNames);
             }
@@ -639,18 +636,18 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
         {
             JsonElement? rejection = null;
             foreach (var element in root.EnumerateArray())
-                if (IsMessageType(element, "error") &&
+                if (IsMessageType(element, "error"u8) &&
                     (rejection == null || ControlPriority(element) > ControlPriority(rejection.Value)))
                     rejection = element;
             return rejection.HasValue ? CreateControlError(rejection.Value) : null;
         }
-        return IsMessageType(root, "error") ? CreateControlError(root) : null;
+        return IsMessageType(root, "error"u8) ? CreateControlError(root) : null;
     }
 
     private bool ValidateSubscriptionAcknowledgment(JsonElement element, PendingSubscription? pending,
         ref bool acknowledged)
     {
-        if (!IsMessageType(element, "subscription"))
+        if (!IsMessageType(element, "subscription"u8))
             return true;
         var expected = pending?.Expected ?? _sentSubscriptions;
         var required = pending?.RequiredChannels ?? expected.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -678,9 +675,8 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
         return true;
     }
 
-    private static bool IsMessageType(JsonElement element, string expected)
-        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty("T", out var type) &&
-            type.ValueKind == JsonValueKind.String && type.ValueEquals(expected);
+    private static bool IsMessageType(JsonElement element, ReadOnlySpan<byte> expected)
+        => StreamControlFields.IsType(element, "T"u8, expected);
 
     private static bool SubscriptionMatches(JsonElement element, Dictionary<string, HashSet<string>> expected,
         HashSet<string> requiredChannels)
@@ -862,7 +858,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
 
             // Reject events with unparseable timestamps rather than recording the wrong time.
             // Substituting UtcNow silently corrupts time-series integrity.
-            if (!TryReadSourceTime(el, out var dto))
+            if (!AlpacaObservationTime.TryRead(el, out var dto, out var remainder))
             {
                 RecordParseFailure();
                 Log.Warning("Alpaca trade message for {Symbol} has an invalid source time", sym);
@@ -870,7 +866,24 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             }
 
             var conditions = ReadConditions(el);
-            var origin = TradeProvenance(el, dto, tradeId);
+            var origin = TradeProvenance(el, dto, tradeId, remainder, venue);
+            if (AssetClass == MarketDataAssetClass.Equities)
+            {
+                if (AlpacaPriceReports.Read(origin.Feed, sym, dto, remainder, venue, origin.Tape,
+                        origin.TradeId, conditions, price, size, historical: false, origin.ReportingFacilityCode) is { } report)
+                {
+                    if (RejectForDataQuality("price report", ProviderDataQualityValidator.ValidateObservationClock(
+                        ProviderId, report.Symbol, report.Timestamp, _validationProfile, enforceLatency: true)))
+                    {
+                        _tradeCollector.RejectObservation(MarketDataSources.Alpaca, "price report", sym);
+                        return;
+                    }
+                    _tradeCollector.PublishPriceReport(MarketDataSources.Alpaca, report);
+                    return;
+                }
+                if (size <= 0)
+                    throw new JsonException("A stock execution requires positive size.");
+            }
             var update = new MarketTradeUpdate(
                 Timestamp: dto,
                 Symbol: sym!,
@@ -897,11 +910,8 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             };
 
             var issues = ProviderDataQualityValidator.ValidateTrade(ProviderId, update, profile: _validationProfile);
-            if (HasBlockingIssues(issues))
-            {
-                LogDataQualityRejection("trade", sym!, issues);
+            if (RejectForDataQuality("trade", issues))
                 return;
-            }
 
             _recentTrades.Publish(_tradeCollector, update);
         }
@@ -921,7 +931,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             var exactAsk = CryptoQuantity(el, "as");
             var askSize = exactAsk.HasValue ? (long)exactAsk.Value : el.GetProperty("as").GetInt64();
             // Reject events with unparseable timestamps rather than recording the wrong time.
-            if (!TryReadSourceTime(el, out var dto))
+            if (!AlpacaObservationTime.TryRead(el, out var dto, out var remainder))
             {
                 RecordParseFailure();
                 Log.Warning("Alpaca quote message for {Symbol} has an invalid source time", sym);
@@ -941,33 +951,15 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 Source: MarketDataSources.Alpaca
             )
             {
-                Origin = QuoteProvenance(el, exactBid, exactAsk)
+                Origin = QuoteProvenance(el, exactBid, exactAsk, remainder)
             };
 
             var issues = ProviderDataQualityValidator.ValidateQuote(ProviderId, quoteUpdate, profile: _validationProfile);
-            if (HasBlockingIssues(issues))
-            {
-                LogDataQualityRejection("quote", sym!, issues);
+            if (RejectForDataQuality("quote", issues))
                 return;
-            }
 
             _quoteCollector.OnQuote(quoteUpdate);
         }
-    }
-
-    private static bool HasBlockingIssues(IReadOnlyList<ProviderDataQualityIssue> issues)
-        => issues.Any(issue => issue.Severity == ProviderDataQualitySeverity.Error);
-
-    private void LogDataQualityRejection(
-        string messageType,
-        string symbol,
-        IReadOnlyList<ProviderDataQualityIssue> issues)
-    {
-        Log.Warning(
-            "Rejected Alpaca {MessageType} for {Symbol} due to provider data quality issues: {Issues}",
-            messageType,
-            symbol,
-            string.Join("; ", issues.Select(issue => $"{issue.FieldPath}: {issue.Message}")));
     }
 
 }

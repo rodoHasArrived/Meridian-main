@@ -51,6 +51,6 @@ public sealed partial class WriteAheadLog
     }
 
     private static string SerializePayload<T>(T data) => data is MarketEvent marketEvent
-        ? JsonSerializer.Serialize(marketEvent, MarketDataJsonContext.Default.MarketEvent)
+        ? StoredMarketEventWriter.Serialize(marketEvent)
         : JsonSerializer.Serialize(data, MarketDataJsonContext.HighPerformanceOptions);
 }

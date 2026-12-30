@@ -59,7 +59,7 @@ public sealed class JsonlBackfillBarWriter(string dataRoot, TimeProvider? timePr
         if (events.Length == 0)
             return PublishedPath(path);
 
-        var lines = events.Select(evt => JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions)).ToArray();
+        var lines = events.Select(evt => StoredMarketEventWriter.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions)).ToArray();
         if (!await PublishedJsonlArchive.TryAppendAsync(path, stream => WriteLinesAsync(stream, lines), logger: null, checksumFault: null, ct).ConfigureAwait(false))
             await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
         return PublishedPath(path);
@@ -72,6 +72,20 @@ public sealed class JsonlBackfillBarWriter(string dataRoot, TimeProvider? timePr
         ArgumentNullException.ThrowIfNull(bars);
         return new SeriesDownloads(dataRoot).RecordAsync(downloadId, from, to, _clock.GetUtcNow(), bars.Select(bar => ToEvent(bar, fallbackSource)), ct);
     }
+
+    /// <inheritdoc />
+    public Task RecordDownloadAsync(
+        string downloadId, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
+        IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default) =>
+        new SeriesDownloads(dataRoot).RecordAsync(downloadId, from, to, startedAtUtc, _clock.GetUtcNow(),
+            bars.Select(bar => ToEvent(bar, fallbackSource)), ct);
+
+    /// <inheritdoc />
+    public Task RecordIncompleteDownloadAsync(
+        string downloadId, string symbol, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
+        IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default) =>
+        new SeriesDownloads(dataRoot).RecordIncompleteAsync(downloadId, symbol, from, to, startedAtUtc,
+            _clock.GetUtcNow(), bars.Select(bar => ToEvent(bar, fallbackSource)), ct);
 
     private static MarketEvent ToEvent(HistoricalBar bar, string fallbackSource) => MarketEvent.HistoricalBar(
         bar.ToTimestampUtc(), bar.Symbol, bar,

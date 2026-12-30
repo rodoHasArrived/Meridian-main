@@ -324,9 +324,16 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
             // directly, where the bar schema's legacy-file handling applies.
             var eventType = events[0].Type;
             var dayPath = GetFilePath(events[0]);
-            var path = eventType == MarketEventType.HistoricalBar ? dayPath :
-                _windowId is null ? GetPartPath(dayPath) : NewWindowPart(dayPath, events);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var appendToDay = eventType == MarketEventType.HistoricalBar;
+            Directory.CreateDirectory(Path.GetDirectoryName(dayPath)!);
+            // Take the logical day lock before the seal lease. A concurrent seal can redirect
+            // both writers to a new destination while they are waiting for the day.
+            await using var partition = appendToDay
+                ? await ArchiveAppendLock.AcquireAsync(dayPath, TimeSpan.FromMinutes(5), ct).ConfigureAwait(false)
+                : null;
+            var path = _windowId is not null
+                ? PrepareWindowWrite(dayPath, events, appendToDay)
+                : appendToDay ? dayPath : GetPartPath(dayPath);
 
             switch (eventType)
             {
@@ -355,7 +362,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
                     break;
             }
 
-            if (_windowId is not null && eventType != MarketEventType.HistoricalBar)
+            if (_windowId is not null && !appendToDay)
                 _windowParts.Enqueue((CurrentHourKey(), path, dayPath));
 
             _log.Debug("Flushed {Count} events to Parquet part file: {Path}", events.Count, path);
@@ -583,7 +590,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
             highs[idx] = bar.High;
             lows[idx] = bar.Low;
             closes[idx] = bar.Close;
-            // The column has always been decimal, so an exact volume needs no new file version.
+            // RetainEnvelope already checked the scale and range of every bar in this buffer.
             volumes[idx] = bar.Quantity;
             sequences[idx] = bar.SequenceNumber;
             sources[idx] = evt.Source;
@@ -634,7 +641,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
             timestamps[i] = e.Timestamp.UtcDateTime;
             symbols[i] = e.EffectiveSymbol;
             types[i] = e.Type.ToString();
-            payloads[i] = JsonSerializer.Serialize(e, MarketDataJsonContext.Default.MarketEvent);
+            payloads[i] = StoredMarketEventWriter.Serialize(e);
             sequences[i] = e.Sequence;
             sources[i] = e.Source;
         }
@@ -673,6 +680,9 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     {
         var appendToExisting = File.Exists(path) && await CanAppendToExistingFileAsync(path, schema, ct).ConfigureAwait(false);
 
+        var metadata = path.EndsWith(PartFileExtension, StringComparison.Ordinal)
+            ? _windowMetadata
+            : await DayMetadataAsync(path, appendToExisting, ct).ConfigureAwait(false);
         await _writeAtomicallyAsync(path, async tempStream =>
         {
             if (appendToExisting)
@@ -697,8 +707,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
                 new ParquetOptions { CompressionMethod = _parquetOptions.CompressionMethod },
                 append: appendToExisting,
                 cancellationToken: ct).ConfigureAwait(false);
-            if (_windowMetadata is not null && path.EndsWith(PartFileExtension, StringComparison.Ordinal))
-                groupWriter.CustomMetadata = _windowMetadata;
+            if (metadata is { Count: > 0 })
+                groupWriter.CustomMetadata = metadata;
             using var rowGroupWriter = groupWriter.CreateRowGroup();
 
             foreach (var column in columns)
@@ -845,7 +855,15 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     // complete envelope, including decimal evidence, native clocks and venue rows.
     private static bool RetainEnvelope(MarketEvent evt) =>
         evt.Payload is Trade { Origin: not null } or Trade { ExactSize: not null } or BboQuotePayload { Origin: not null } ||
-        evt.Payload is HistoricalBar { AggregateWindow: { } window } && window.MeasurementIdentitySuffix().Length > 0;
+        evt.Payload is HistoricalBar bar &&
+            (bar.AggregateWindow is { } window && window.MeasurementIdentitySuffix().Length > 0 ||
+             !FitsBarColumn(bar.Open) || !FitsBarColumn(bar.High) || !FitsBarColumn(bar.Low) ||
+             !FitsBarColumn(bar.Close) || !FitsBarColumn(bar.Quantity));
+
+    // Parquet.Net writes the v2 bar amounts as DECIMAL(38,18). Choose the
+    // existing envelope file before buffering so mixed batches stay lossless.
+    private static bool FitsBarColumn(decimal value) =>
+        value is > -1e20m and < 1e20m && (value.Scale <= 18 || decimal.Round(value, 18) == value);
 
     private string GetFilePath(MarketEvent evt)
     {

@@ -28,23 +28,67 @@ internal static class StreamControlFields
             inspectNames = false;
             return JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
             inspectNames = true;
             return JsonDocument.Parse(json);
         }
     }
 
-    public static bool HasDuplicateNames(JsonElement element)
+    // System.Text.Json defers decoding some escaped text until GetString or ValueEquals.
+    // A malformed event name must not prevent the control scan from finding a later refusal.
+    public static bool IsType(JsonElement row, ReadOnlySpan<byte> key, ReadOnlySpan<byte> expected)
+    {
+        try
+        {
+            return row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var field) &&
+                field.ValueKind == JsonValueKind.String && field.ValueEquals(expected);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    public static string? ReadToken(JsonElement row, ReadOnlySpan<byte> key)
+    {
+        try
+        {
+            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty(key, out var field) ||
+                field.ValueKind != JsonValueKind.String)
+                return null;
+            var token = field.GetString();
+            if (string.IsNullOrEmpty(token))
+                return null;
+            foreach (var c in token)
+                if (char.IsWhiteSpace(c) || char.IsControl(c))
+                    return null;
+            return token;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    public static bool HasAmbiguousNames(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Array)
-            return element.EnumerateArray().Any(HasDuplicateNames);
+            return element.EnumerateArray().Any(HasAmbiguousNames);
         if (element.ValueKind != JsonValueKind.Object)
             return false;
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in element.EnumerateObject())
-            if (!names.Add(property.Name) || HasDuplicateNames(property.Value))
-                return true;
+        try
+        {
+            foreach (var property in element.EnumerateObject())
+                if (!names.Add(property.Name) || HasAmbiguousNames(property.Value))
+                    return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // The JSON string is syntactically valid but its name cannot be decoded.
+            return true;
+        }
         return false;
     }
 
@@ -67,13 +111,19 @@ internal static class StreamControlFields
         // later success or financial record cannot hide an earlier rejection.
         foreach (var field in element.EnumerateObject())
         {
-            if (!field.NameEquals(discriminator) || field.Value.ValueKind != JsonValueKind.String)
-                continue;
-            var type = field.Value;
-            if (!type.ValueEquals("status"u8) && !type.ValueEquals("subscription"u8) &&
-                !type.ValueEquals("error"u8) && !type.ValueEquals("success"u8))
-                continue;
-            return HasDuplicateNames(element);
+            try
+            {
+                if (!field.NameEquals(discriminator) || field.Value.ValueKind != JsonValueKind.String)
+                    continue;
+                var type = field.Value;
+                if (type.ValueEquals("status"u8) || type.ValueEquals("subscription"u8) ||
+                    type.ValueEquals("error"u8) || type.ValueEquals("success"u8))
+                    return HasAmbiguousNames(element);
+            }
+            catch (InvalidOperationException)
+            {
+                // Keep looking for recognizable control evidence in the rest of this row.
+            }
         }
         return false;
     }

@@ -126,7 +126,7 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
                 DateOnly.FromDateTime(reader.GetDateTime(1)),
                 // Replacement magnitude is the quantity *acquired*, not what remains open: a lot
                 // bought and partly sold again inside the window still replaced the loss shares.
-                reader.GetDecimal(2),
+                reader.ReadLedgerDecimal(2),
                 reader.IsDBNull(3) ? null : reader.GetGuid(3),
                 ReadLedgerAccount(reader, 4, "account_security_id")));
         }
@@ -182,7 +182,7 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
         {
             adjustments.Add(new LedgerTaxLotBasisAdjustment(
                 LedgerTaxLotBasisAdjustmentKind.WashSale,
-                reader.GetDecimal(2),
+                reader.ReadLedgerDecimal(2),
                 DateOnly.FromDateTime(reader.GetDateTime(3)),
                 reader.GetGuid(5),
                 reader.GetString(1),
@@ -288,7 +288,7 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
         command.Parameters.AddWithValue("disallowed_amount", deferral.DisallowedAmount);
         command.Parameters.AddWithValue("matched_quantity", deferral.MatchedReplacementQuantity);
         command.Parameters.AddWithValue("holding_period_carry_date", deferral.HoldingPeriodCarryDate);
-        command.Parameters.AddWithValue("policy_id", RequireLineageText(deferral.PolicyId, nameof(deferral.PolicyId)));
+        command.Parameters.AddWithValue("policy_id", LedgerPersistenceValues.RequireLineageText(deferral.PolicyId, nameof(deferral.PolicyId)));
         command.Parameters.AddWithValue("window_days", deferral.WindowDays);
         command.Parameters.AddWithValue("scope", deferral.Scope.ToString());
         command.Parameters.AddWithValue("recorded_at", deferral.RecordedAt.UtcDateTime);
@@ -363,8 +363,8 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
                 ReadLedgerAccount(reader, 5, "disposal_account_security_id"),
                 reader.GetGuid(9),
                 reader.GetString(10),
-                reader.GetDecimal(11),
-                reader.GetDecimal(12),
+                reader.ReadLedgerDecimal(11),
+                reader.ReadLedgerDecimal(12),
                 DateOnly.FromDateTime(reader.GetDateTime(13)),
                 reader.GetString(14),
                 reader.GetInt32(15),
