@@ -19,6 +19,7 @@ public sealed class ReceiveTimeScope : IDisposable
     private readonly long _monotonic = Stopwatch.GetTimestamp();
     private int _stamped = -1;
     private volatile bool _ended;
+    private TaskCompletionSource? _completion;
 
     private ReceiveTimeScope()
     {
@@ -36,6 +37,33 @@ public sealed class ReceiveTimeScope : IDisposable
     {
         _ended = true;
         Current.Value = null;
+        Interlocked.Exchange(ref _completion, null)?.TrySetResult();
+    }
+
+    /// <summary>
+    /// Capture inside a publisher and await outside the handler to include earlier and later rows
+    /// from the same socket message in a diagnostics snapshot. Already complete outside a message.
+    /// Completion records the end of dispatch, including failures. It conveys no acceptance decision.
+    /// </summary>
+    public static Task CurrentMessageCompletion
+    {
+        get
+        {
+            if (Current.Value is not { _ended: false } scope)
+                return Task.CompletedTask;
+
+            // Only observers that request a boundary need a task. An asynchronous observer
+            // can race disposal after reading the scope, so recheck after installing it.
+            var completion = Volatile.Read(ref scope._completion);
+            if (completion is null)
+            {
+                var created = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                completion = Interlocked.CompareExchange(ref scope._completion, created, null) ?? created;
+            }
+            if (scope._ended)
+                completion.TrySetResult();
+            return completion.Task;
+        }
     }
 
     /// <summary>

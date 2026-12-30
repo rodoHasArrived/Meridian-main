@@ -13,6 +13,7 @@ namespace Meridian.Domain.Events;
 [JsonDerivedType(typeof(Contracts.Domain.Events.MarketEventPayload.HeartbeatPayload), "heartbeat")]
 [JsonDerivedType(typeof(Trade), "trade")]
 [JsonDerivedType(typeof(TradeAmendment), "trade_amendment")]
+[JsonDerivedType(typeof(EquityPriceReport), "equity_price_report")]
 [JsonDerivedType(typeof(LOBSnapshot), "l2")]
 [JsonDerivedType(typeof(OrderFlowStatistics), "orderflow")]
 [JsonDerivedType(typeof(IntegrityEvent), "integrity")]

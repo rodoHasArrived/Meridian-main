@@ -75,8 +75,8 @@ describe("Strategy Builder data cutoff", () => {
   });
 });
 
-describe("Changed prices", () => {
-  const check = () => userEvent.click(screen.getByRole("button", { name: "Check for changed prices" }));
+describe("Revised daily bars", () => {
+  const check = () => userEvent.click(screen.getByRole("button", { name: "Check for revised bars" }));
 
   it("lists each version, marks the one a run uses and says when the list is cut short", async () => {
     list.mockResolvedValue(listing);
@@ -84,16 +84,68 @@ describe("Changed prices", () => {
     expect(list).not.toHaveBeenCalled();
     await check();
 
-    const table = await screen.findByRole("table", { name: "Sessions with changed prices" });
+    const table = await screen.findByRole("table", { name: "Revised daily bars" });
     expect(list.mock.calls[0].slice(0, 4)).toEqual([["AAPL"], "2024-01-02", "2024-06-28", CUTOFF]);
-    expect(screen.getByText(/700 sessions changed\. The latest 1 are listed\./)).toBeInTheDocument();
+    expect(screen.getByText(/700 daily bars changed\. The latest 1 are listed\./)).toBeInTheDocument();
     const [old, latest] = within(table).getAllByRole("listitem");
     expect(old).toHaveTextContent("Close 185.00");
+    expect(old).toHaveTextContent("Volume 1,000");
+    expect(old).not.toHaveTextContent("VWAP");
     expect(old).toHaveTextContent("Receipt time not recorded");
     expect(within(old).queryByText("Used")).not.toBeInTheDocument();
     expect(latest).toHaveTextContent("Close 186.50");
     expect(within(latest).getByText("Used")).toBeInTheDocument();
     expect(within(table).getByText("As traded")).toBeInTheDocument();
+  });
+
+  it("keeps distinct feeds and decimal revisions when the displayed prices are unchanged", async () => {
+    const first = listing.bars[0];
+    const version = { ...first.versions[0], volume: 0 };
+    const iex = { feed: "iex", tradeCount: 3 };
+    const projectionProblem = "Different feeds supply bars for the same session.";
+    list.mockResolvedValueOnce({ changedSessions: 2, bars: [
+      { ...first, source: "ALPACA", projectionProblem, versions: [
+        { ...version, exactVolume: "0.5", aggregateWindow: iex },
+        { ...version, exactVolume: "0.5000000000000000000000000001", aggregateWindow: { ...iex, tradeCount: 4 }, selectedWithinSeries: true }
+      ] },
+      { ...first, source: "ALPACA", projectionProblem, versions: [
+        { ...version, volume: 75, aggregateWindow: { feed: "sip", tradeCount: 9 }, selectedWithinSeries: true },
+        { ...version, volume: 80, aggregateWindow: { feed: "sip", tradeCount: 10 }, afterCutoff: true }
+      ] }
+    ] });
+    render(<ChangedBarsPanel form={dated} symbols={["AAPL"]} />);
+    await check();
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("ALPACA · IEX")).toBeInTheDocument();
+    expect(within(table).getByText("ALPACA · SIP")).toBeInTheDocument();
+    const [early, revised, , later] = within(table).getAllByRole("listitem");
+    expect(early).toHaveTextContent("Trades 3");
+    expect(revised).toHaveTextContent("Trades 4");
+    expect(revised).toHaveTextContent("Volume 0.5000000000000000000000000001");
+    expect(revised).toHaveTextContent("Selected within series");
+    expect(table).toHaveTextContent(projectionProblem);
+    expect(within(table).queryByText("Used")).not.toBeInTheDocument();
+    expect(later).toHaveTextContent("After the cutoff");
+  });
+
+  it("shows the price, VWAP and volume sessions and retains zero counts", async () => {
+    const bar = listing.bars[0];
+    list.mockResolvedValueOnce({ changedSessions: 1, bars: [
+      { ...bar, source: "POLYGON", versions: [
+        { ...bar.versions[0], exactVolume: "1000.5", vwapText: "185.000000000000000000000001",
+          aggregateWindow: { delayed: true, priceSession: "regular", vwapSession: "regular", volumeSession: "full", tradeCount: 8 } },
+        { ...bar.versions[1], aggregateWindow: { tradeCount: 0 } }
+      ] }
+    ] });
+    render(<ChangedBarsPanel form={dated} symbols={["AAPL"]} />);
+    await check();
+    const [observed, empty] = within(await screen.findByRole("table")).getAllByRole("listitem");
+    expect(observed).toHaveTextContent("Close 185.00 (regular session)");
+    expect(observed).toHaveTextContent("Volume 1000.5 (full session)");
+    expect(observed).toHaveTextContent("VWAP 185.000000000000000000000001 (regular session)");
+    expect(observed).toHaveTextContent("Delayed");
+    expect(empty).toHaveTextContent("Trades 0");
+    expect(empty).not.toHaveTextContent("VWAP");
   });
 
   it("clears the list when the dates change, because another version may then be used", async () => {
@@ -110,7 +162,7 @@ describe("Changed prices", () => {
       .mockRejectedValueOnce(new Error("offline"));
     render(<ChangedBarsPanel form={dated} symbols={["AAPL"]} />);
     await check();
-    expect(await screen.findByText("No stored prices changed for these instruments and dates.")).toBeInTheDocument();
+    expect(await screen.findByText("No stored bars changed for these instruments and dates.")).toBeInTheDocument();
     await check();
     expect(await screen.findByText(/could not be listed\. The stored bars could not be read: damaged\./)).toBeInTheDocument();
     await check();
@@ -119,7 +171,7 @@ describe("Changed prices", () => {
 
   it("asks for dates before it can check", () => {
     render(<ChangedBarsPanel form={createBacktestForm()} symbols={["AAPL"]} />);
-    expect(screen.getByRole("button", { name: "Check for changed prices" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check for revised bars" })).toBeDisabled();
     expect(screen.getAllByText("Choose the run's dates first.").length).toBeGreaterThan(0);
   });
 });

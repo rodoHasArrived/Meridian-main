@@ -228,7 +228,7 @@ public static class HistoricalBarIncrementalImport
             }
 
             ct.ThrowIfCancellationRequested();
-            var lines = events.Select(evt => JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
+            var lines = events.Select(evt => StoredMarketEventWriter.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
             await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
 
             var appliedAt = clock.GetUtcNow();
@@ -299,6 +299,7 @@ public static class HistoricalBarIncrementalImport
             .ToDictionary(group => group.Key, group => group.ToArray());
         var newBars = new List<HistoricalBar>();
         var revisions = new List<HistoricalBarRevision>();
+        var warnings = new List<string>();
         var identical = 0;
         foreach (var bar in incoming)
         {
@@ -309,17 +310,25 @@ public static class HistoricalBarIncrementalImport
             }
 
             var values = HistoricalBarValues.From(bar);
-            if (existing.Any(candidate => HistoricalBarValues.From(candidate) == values))
+            if (existing.Any(candidate => candidate.Quantity == bar.Quantity && HistoricalBarValues.From(candidate) == values))
+            {
                 identical++;
-            else
-                revisions.Add(new HistoricalBarRevision(bar.SessionDate, HistoricalBarValues.From(existing[0]), values));
+                continue;
+            }
+
+            var storedBar = existing.FirstOrDefault(candidate => HistoricalBarValues.From(candidate) == values) ?? existing[0];
+            revisions.Add(new HistoricalBarRevision(bar.SessionDate, HistoricalBarValues.From(storedBar), values));
+            // The public receipt has whole-volume fields. Retain the source quantities
+            // in its existing warnings so a volume-only revision is intelligible.
+            if (storedBar.ExactVolume.HasValue || bar.ExactVolume.HasValue)
+                warnings.Add(FormattableString.Invariant(
+                    $"Volume on {bar.SessionDate:yyyy-MM-dd} was {storedBar.Quantity:G29} in storage and {bar.Quantity:G29} in the file. The revision fields show whole units."));
         }
 
         var storedBases = stored.Select(bar => bar.PriceBasis).Distinct().Order().ToArray();
         var storedFirst = stored.Count == 0 ? (DateOnly?)null : stored.Min(bar => bar.SessionDate);
         var storedLast = stored.Count == 0 ? (DateOnly?)null : stored.Max(bar => bar.SessionDate);
         var blockers = new List<HistoricalBarImportBlocker>();
-        var warnings = new List<string>();
         var effectiveBasis = parsed.PriceBasis;
 
         if (storedBases.Length > 1)
@@ -435,10 +444,7 @@ public static class HistoricalBarIncrementalImport
                 .Append(bar.Close.ToString(CultureInfo.InvariantCulture)).Append('|')
                 .Append(bar.Volume.ToString(CultureInfo.InvariantCulture)).Append('|')
                 .Append(bar.PriceBasis).Append('|')
-                .Append(bar.Source);
-            if (bar.ExactVolume is { } exact)
-                builder.Append("|exact-volume:v1|").Append(exact.ToString("G29", CultureInfo.InvariantCulture));
-            builder.Append('\n');
+                .Append(bar.Source).Append(bar.MeasurementIdentitySuffix()).Append('\n');
         }
 
         return Sha256Digest.ComputeUtf8(builder.ToString());
@@ -446,18 +452,23 @@ public static class HistoricalBarIncrementalImport
 
     private static decimal? CommonCloseRatio(IReadOnlyList<HistoricalBarRevision> revisions)
     {
-        if (revisions.Count == 0 || revisions.Any(revision => revision.Stored.Close == 0m))
-            return null;
-
-        var first = revisions[0].Incoming.Close / revisions[0].Stored.Close;
-        foreach (var revision in revisions.Skip(1))
+        decimal? first = null;
+        foreach (var revision in revisions)
         {
+            // A difference only in the retained fraction is new evidence for the
+            // receipt. Do not let its unchanged close mask a price rebase.
+            if (revision.Stored == revision.Incoming)
+                continue;
+            if (revision.Stored.Close == 0m)
+                return null;
+
             var ratio = revision.Incoming.Close / revision.Stored.Close;
-            if (Math.Abs(ratio - first) > RebaseRatioTolerance * Math.Abs(first))
+            first ??= ratio;
+            if (Math.Abs(ratio - first.Value) > RebaseRatioTolerance * Math.Abs(first.Value))
                 return null;
         }
 
-        return Math.Round(first, 10);
+        return first.HasValue ? Math.Round(first.Value, 10) : null;
     }
 
     private static JsonlStoragePolicy CreatePolicy(string dataRoot) => new(new StorageOptions

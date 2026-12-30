@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Meridian.Core.Logging;
+using Meridian.FSharp.Calculations;
 using Serilog;
 
 namespace Meridian.DataIntegration.Monitoring.DataQuality;
@@ -718,90 +719,40 @@ public sealed class SequenceErrorTracker : IDisposable
                 _totalEvents++;
                 _lastActivityTime = observedAt;
 
-                var lastSeq = _lastSequence;
+                var decision = DataQualityRules.ClassifySequence(
+                    _lastSequence, sequence, _recentSequences.Contains(sequence),
+                    config.GapThreshold, config.ResetThreshold);
+                var kind = decision.Classification;
                 error = null;
-
-                // First event - just record it
-                if (lastSeq == -1)
+                if (!kind.IsAccepted)
                 {
-                    _lastSequence = sequence;
-                    AddToHistory(sequence);
-                    return true;
-                }
-
-                // Check for duplicate
-                if (_recentSequences.Contains(sequence))
-                {
+                    var errorType = kind switch
+                    {
+                        { IsDuplicate: true } => SequenceErrorType.Duplicate,
+                        { IsReset: true } => SequenceErrorType.Reset,
+                        { IsOutOfOrder: true } => SequenceErrorType.OutOfOrder,
+                        { IsGap: true } => SequenceErrorType.Gap,
+                        _ => throw new InvalidOperationException("Unknown sequence classification.")
+                    };
                     error = new SequenceError(
                         Timestamp: timestamp,
                         Symbol: Symbol,
                         EventType: EventType,
-                        ErrorType: SequenceErrorType.Duplicate,
-                        ExpectedSequence: SaturatingIncrement(lastSeq),
+                        ErrorType: errorType,
+                        ExpectedSequence: decision.ExpectedSequence,
                         ActualSequence: sequence,
-                        GapSize: 0,
+                        GapSize: decision.GapSize,
                         StreamId: StreamId,
                         Provider: provider
                     );
                 }
-                // Check for sequence reset (large backwards jump)
-                else if (sequence < lastSeq &&
-                         UnsignedDistance(lastSeq, sequence) > (ulong)config.ResetThreshold)
+
+                if (kind.IsReset)
                 {
-                    error = new SequenceError(
-                        Timestamp: timestamp,
-                        Symbol: Symbol,
-                        EventType: EventType,
-                        ErrorType: SequenceErrorType.Reset,
-                        ExpectedSequence: SaturatingIncrement(lastSeq),
-                        ActualSequence: sequence,
-                        GapSize: SaturatingGapSize(UnsignedDistance(lastSeq, sequence)),
-                        StreamId: StreamId,
-                        Provider: provider
-                    );
-                    // Accept the reset
-                    _lastSequence = sequence;
                     _recentSequences.Clear();
                     _sequenceHistory.Clear();
                 }
-                // Check for out-of-order (small backwards)
-                else if (sequence < lastSeq)
-                {
-                    error = new SequenceError(
-                        Timestamp: timestamp,
-                        Symbol: Symbol,
-                        EventType: EventType,
-                        ErrorType: SequenceErrorType.OutOfOrder,
-                        ExpectedSequence: SaturatingIncrement(lastSeq),
-                        ActualSequence: sequence,
-                        GapSize: SaturatingGapSize(UnsignedDistance(lastSeq, sequence)),
-                        StreamId: StreamId,
-                        Provider: provider
-                    );
-                }
-                // Check for gap (skip in sequence)
-                else if (sequence > lastSeq &&
-                         UnsignedDistance(sequence, lastSeq) > (ulong)config.GapThreshold)
-                {
-                    error = new SequenceError(
-                        Timestamp: timestamp,
-                        Symbol: Symbol,
-                        EventType: EventType,
-                        ErrorType: SequenceErrorType.Gap,
-                        ExpectedSequence: SaturatingIncrement(lastSeq),
-                        ActualSequence: sequence,
-                        GapSize: SaturatingGapSize(UnsignedDistance(sequence, lastSeq) - 1),
-                        StreamId: StreamId,
-                        Provider: provider
-                    );
-                    _lastSequence = sequence;
-                }
-                else
-                {
-                    // Normal sequence progression
-                    _lastSequence = sequence;
-                }
-
+                _lastSequence = decision.NextSequence;
                 AddToHistory(sequence);
                 return true;
             }
@@ -846,15 +797,6 @@ public sealed class SequenceErrorTracker : IDisposable
                 _recentSequences.Remove(old);
             }
         }
-
-        private static ulong UnsignedDistance(long higher, long lower)
-            => unchecked((ulong)(higher - lower));
-
-        private static long SaturatingGapSize(ulong distance)
-            => distance > long.MaxValue ? long.MaxValue : (long)distance;
-
-        private static long SaturatingIncrement(long value)
-            => value == long.MaxValue ? long.MaxValue : value + 1;
     }
 }
 

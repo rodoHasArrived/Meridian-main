@@ -158,9 +158,9 @@ public sealed partial class PostgresLedgerJournalStore
             // Snapshots are web JSON (camelCase); a row written before the factor existed, or for a
             // lot still at its booked factor, carries no currentFactor and reads null.
             mutations.Add(new(reader.GetGuid(0), reader.GetGuid(1), kind,
-                reader.GetDecimal(3), reader.GetDecimal(4), reader.GetDecimal(5),
+                reader.ReadLedgerDecimal(3), reader.ReadLedgerDecimal(4), reader.ReadLedgerDecimal(5),
                 reader.GetInt64(6), reader.GetInt64(7), effectiveDate, reader.GetGuid(9), reader.GetGuid(10),
-                reader.IsDBNull(13) ? null : reader.GetDecimal(13)));
+                reader.IsDBNull(13) ? null : reader.ReadLedgerDecimal(13)));
         }
         return mutations;
     }

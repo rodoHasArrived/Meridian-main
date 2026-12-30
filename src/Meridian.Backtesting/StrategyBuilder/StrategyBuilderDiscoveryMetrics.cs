@@ -3,8 +3,15 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <summary>One stored daily bar as a screen reads it.</summary>
 /// <param name="Date">Session date.</param>
 /// <param name="Close">Close.</param>
-/// <param name="Volume">Shares traded; 0 when the session printed nothing.</param>
-public readonly record struct StrategyBuilderDiscoveryBar(DateOnly Date, double Close, long Volume);
+/// <param name="Volume">The whole-share field retained for existing callers.</param>
+public readonly record struct StrategyBuilderDiscoveryBar(DateOnly Date, double Close, long Volume)
+{
+    /// <summary>Volume reported with finer precision, when available.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
+    internal decimal Quantity => ExactVolume ?? Volume;
+}
 
 /// <summary>
 /// The screening calculations, over bars that end on or before the screen date. Each needs a
@@ -91,7 +98,7 @@ public static class StrategyBuilderDiscoveryMetrics
                 {
                     if (Tail(bars, window, out var tail) is { } reason)
                         return (null, reason);
-                    var sorted = tail.Select(bar => bar.Close * bar.Volume).Order().ToArray();
+                    var sorted = tail.Select(bar => bar.Close * (double)bar.Quantity).Order().ToArray();
                     var middle = sorted.Length / 2;
                     return (sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2d, null);
                 }
@@ -100,7 +107,7 @@ public static class StrategyBuilderDiscoveryMetrics
                 {
                     if (Tail(bars, window, out var tail) is { } reason)
                         return (null, reason);
-                    return ((double)tail.Count(bar => bar.Volume > 0) / tail.Count, null);
+                    return ((double)tail.Count(bar => bar.Quantity > 0) / tail.Count, null);
                 }
 
             default:
