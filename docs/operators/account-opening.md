@@ -55,4 +55,5 @@ Activity on or before the statement date is refused. A lot whose cost does not d
 appears as two or three lots with the same dates and the same total.
 
 If broker fills post to this book, they use these lots without a restart. See
-[Post broker fills](./execution-evidence-review.md#post-broker-fills).
+[Post broker fills](./execution-evidence-review.md#post-broker-fills). Otherwise post each month's trades in
+[Purchases and sales](./statement-trades.md).

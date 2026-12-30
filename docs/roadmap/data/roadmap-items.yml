@@ -5165,7 +5165,7 @@ items:
     health: green
     priority: high
     evidence_posture: planned_evidence
-    status_note: "Slices 1 and 2 of 8, the year-to-date tax record and account opening balances, are implemented and not yet used on a real book. Statement trades and labeled one-person approval of the close are not built, so no month can close from statements yet."
+    status_note: "Slices 1 to 3 of 8, the year-to-date tax record, account opening balances and purchases and sales from statements, are implemented and not yet used on a real book. Labeled one-person approval of the close is not built, so one person cannot close a month yet."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5194,10 +5194,14 @@ items:
       - type: test
         path: tests/Meridian.Tests/Storage/AccountOpeningTests.cs
       - type: source
+        path: src/Meridian.Application/Accounting/StatementTrades/StatementTradeService.cs
+      - type: test
+        path: tests/Meridian.Tests/Storage/StatementTradesTests.cs
+      - type: source
         path: src/Meridian.FinancialOperations/README.md
       - type: source
         path: src/Meridian.Reporting/README.md
-    last_reviewed: 2026-12-29
+    last_reviewed: 2026-12-30
   - id: W15-DECIDE-001
     title: Decision record for every meaningful position
     wave: W15

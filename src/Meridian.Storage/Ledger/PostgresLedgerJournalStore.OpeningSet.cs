@@ -46,7 +46,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAccountOpeningSt
         ValidateOpeningSet(lots, writes);
         await LedgerPostingRetry.RunAsync(async token =>
         {
-            await PostAccountOpeningOnceAsync(cash, lots, writes, token).ConfigureAwait(false);
+            await PostLotSetOnceAsync(cash, lots, writes, "account opening", token).ConfigureAwait(false);
             return true;
         }, ct).ConfigureAwait(false);
     }
@@ -79,8 +79,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAccountOpeningSt
             throw new LedgerValidationException("The lots of an opening were reviewed against different versions of the period.");
     }
 
-    private async Task PostAccountOpeningOnceAsync(LedgerJournalEntryWrite? cash, AtomicTaxLotJournalCommand[] lots,
-        LedgerJournalEntryWrite[] writes, CancellationToken ct)
+    private async Task PostLotSetOnceAsync(LedgerJournalEntryWrite? cash, AtomicTaxLotJournalCommand[] lots,
+        LedgerJournalEntryWrite[] writes, string subject, CancellationToken ct)
     {
         // Same order of admission, barriers, queue and locks as one atomic lot posting.
         var bookId = writes[0].LedgerBookId!.Value;
@@ -99,25 +99,25 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAccountOpeningSt
         {
             await AcquireAtomicTaxLotIdentityLocksAsync(connection, transaction, lot, ct).ConfigureAwait(false);
             if ((await _lotReader.LockCollisionsAsync(connection, transaction, lot, ct).ConfigureAwait(false)).Count > 0)
-                throw new LedgerValidationException("This account opening, or part of it, is already posted.");
+                throw new LedgerValidationException($"This {subject}, or part of it, is already posted.");
         }
 
         // Npgsql reuses its transaction objects, so the exemption must end with this transaction.
         using var opening = new OpeningJournalScope(_openingJournals, transaction, [.. writes.Select(static write => write.Entry.JournalEntryId)]);
         await using var postingAuthority = await AcquirePostingAuthorityAsync(connection, transaction, writes, ct).ConfigureAwait(false);
         var book = await LoadLedgerBookAsync(connection, transaction, bookId, ct).ConfigureAwait(false)
-            ?? throw new LedgerValidationException("The ledger book of the opening was not found.");
+            ?? throw new LedgerValidationException($"The ledger book of the {subject} was not found.");
         var period = await LoadPeriodAsync(connection, transaction, writes[0].PeriodId, forUpdate: true,
             callerTenantId: _tenantScope.IsFailClosed ? ResolveCallerTenant() : null, ct: ct).ConfigureAwait(false);
         if (period is null || period.LedgerBookId != book.LedgerBookId)
-            throw new LedgerValidationException("The accounting period of the opening does not belong to its ledger book.");
+            throw new LedgerValidationException($"The accounting period of the {subject} does not belong to its ledger book.");
         if (lots.Length > 0 && lots[0].ExpectedPeriodVersion != period.Version)
-            throw new LedgerValidationException("The accounting period changed after this opening was reviewed. Review it again.");
+            throw new LedgerValidationException($"The accounting period changed after this {subject} was reviewed. Review it again.");
 
         if (cash is not null)
         {
             if (await TryResolveCommittedReplayAsync(connection, transaction, cash, ct).ConfigureAwait(false))
-                throw new LedgerValidationException("This account opening, or part of it, is already posted.");
+                throw new LedgerValidationException($"This {subject}, or part of it, is already posted.");
             await AppendJournalWithinTransactionAsync(connection, transaction, cash, ct).ConfigureAwait(false);
         }
 

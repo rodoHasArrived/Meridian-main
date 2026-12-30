@@ -571,7 +571,8 @@ public sealed class UiServer : IAsyncDisposable
                         {
                             LedgerBookId = tradeFillPostingOptions.LedgerBookId,
                             LedgerScopeSource = ledgerScope is null ? null : ledgerScope.ReadAsync,
-                            LedgerOpeningSource = ledgerScope is null ? null : ledgerScope.ReadOpeningAsync
+                            LedgerOpeningSource = ledgerScope is null ? null : ledgerScope.ReadOpeningAsync,
+                            LedgerStatementTradesSource = ledgerScope is null ? null : ledgerScope.HasStatementTradesAsync
                         };
                     });
                     builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());

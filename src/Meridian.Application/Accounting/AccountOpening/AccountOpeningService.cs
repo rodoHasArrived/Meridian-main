@@ -62,7 +62,8 @@ public sealed class AccountOpeningService(
 
         var held = new Dictionary<Guid, BookPositionDto>();
         foreach (var securityId in plan.Draft.Lots.Select(static lot => lot.Security.SecurityId).Distinct())
-            held[securityId] = await PositionAsync(plan.Scope, securityId, ct).ConfigureAwait(false);
+            held[securityId] = await AccountBookPosition.FindOrCreateAsync(positions, plan.Scope, securityId,
+                plan.Scope.SelfAttested ? SelfAttestation : SeparateUsers, "AccountOpening", ct).ConfigureAwait(false);
         await openings.PostAccountOpeningAsync(AccountOpeningCommandBuilder.Build(plan.Scope, plan.Draft.Cash!.Value, plan.Draft.Lots, held), ct).ConfigureAwait(false);
         return await ReviewAsync(ledgerBookId, request.AccountId, request.StatementDate, request.LotFileId, tenantId, companyId, actor, ct).ConfigureAwait(false);
     }
@@ -205,21 +206,6 @@ public sealed class AccountOpeningService(
     // Statements call an exchange ticker a symbol.
     private static string? Kind(string? type) => Same(type, "Symbol") ? nameof(SecurityIdentifierKind.Ticker) : type;
 
-    private async Task<BookPositionDto> PositionAsync(AccountOpeningScope scope, Guid securityId, CancellationToken ct)
-    {
-        var existing = (await positions.GetSecurityAsync(securityId, ct).ConfigureAwait(false)).BookPositions
-            .Where(position => position.BookContext.LedgerBookId == scope.Book.LedgerBookId && Same(position.PrimaryAccountId, scope.Account)
-                && Same(position.Status, "Active") && position.PositionSide is BookPositionSides.Long or BookPositionSides.Asset
-                && position.EffectiveFrom <= scope.OpeningDate && (position.EffectiveTo is null || position.EffectiveTo >= scope.OpeningDate)).ToArray();
-        if (existing.Length > 1)
-            throw new AccountOpeningReviewException("The book has more than one active position for a security in this account. Correct that before opening it.");
-        if (existing.Length == 1)
-            return existing[0];
-        var (role, position) = AccountOpeningCommandBuilder.NewPosition(scope, securityId);
-        return await positions.UpsertAsync(role, position, null, 0, new AssetOperationsWriteApprovalDto(scope.Actor, scope.LotFile!.Uri,
-            scope.SelfAttested ? SelfAttestation : SeparateUsers, scope.PostedAt), ct).ConfigureAwait(false);
-    }
-
     private static LedgerAccountOpeningReviewDto View(PostedAccountOpening posted)
     {
         var cost = posted.Lots.Sum(static lot => lot.Cost);
@@ -252,7 +238,7 @@ public sealed class AccountOpeningService(
             Lots = draft.Lots.Select(static lot => new { lot.Security.SecurityId, SecurityVersion = lot.Security.Version, lot.LotId, lot.AcquiredDate, lot.HoldingPeriodStart, lot.Part })
         }));
 
-    private static string Hash(string value)
+    internal static string Hash(string value)
         => (value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? value[7..] : value).ToLowerInvariant();
 
     private static bool Same(string? left, string? right)

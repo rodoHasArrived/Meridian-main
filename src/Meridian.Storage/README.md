@@ -445,6 +445,8 @@ eligible. This protects the approval interval and concurrent postings as well as
 `ILedgerAccountOpeningStore` posts an account's opening cash and all its lots in one serializable
 transaction. Such an opening names its closing statement date, and activity on the next day, when the
 books start, is allowed.
+`ILedgerPurchaseSetStore` posts the lots of one purchase in one serializable transaction, so a purchase whose cost
+needs two or three lots is never half posted.
 Declared line functional currencies must match the retained ledger book's base currency.
 Mixed-security prior-period adjustments require the retained hard-closed root, exact same-book
 predecessor, approved typed correction and complete native inverse. Rebook replacements balance

@@ -13,6 +13,12 @@ classDiagram
         +string ReviewToken
         +DateOnly StatementDate
     }
+    class Meridian_Contracts_Ledger_PostLedgerStatementTradesRequest["PostLedgerStatementTradesRequest"] {
+        +Guid AccountId
+        +Guid PeriodId
+        +string ReviewToken
+        +OpenLotReliefMethod SaleMethod
+    }
     class Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto["PostPostingRuleJournalCandidateRequestDto"] {
         +AssetAcquisitionTermsCompletionDto? AcquisitionTermsCompletion
         +OperationsActionOriginDto ActionOrigin
