@@ -186,6 +186,35 @@ class SecretRedactionTests(unittest.TestCase):
 
 
 class ContainerLifecycleTests(unittest.TestCase):
+    def test_readiness_waits_for_the_final_server_even_when_the_bootstrap_socket_accepts(self):
+        target = {"container": "meridian-integration-pg-55433", "port": 55433}
+        probes = []
+
+        def probe(command, **kwargs):
+            probes.append(command)
+            # During initdb the socket is up, but the final TCP listener is still absent.
+            tcp = "-h" in command and command[command.index("-h") + 1] == "127.0.0.1"
+            return subprocess.CompletedProcess(command, 2 if tcp and len(probes) == 1 else 0)
+
+        pause = mock.Mock()
+        env.wait_until_ready(probe, target, timeout=90, sleep=pause)
+        pause.assert_called_once_with(1)
+        self.assertEqual(len(probes), 2)
+        for command in probes:
+            self.assertEqual(command[:6], ["docker", "exec", "-u", "postgres", target["container"], "pg_isready"])
+            self.assertEqual(command[command.index("-h") + 1], "127.0.0.1")
+            self.assertEqual(command[command.index("-p") + 1], "5432")
+
+    def test_readiness_raises_at_deadline_if_the_final_server_never_appears(self):
+        target = {"container": "meridian-integration-pg-55433", "port": 55433}
+        probe = mock.Mock(return_value=subprocess.CompletedProcess([], 2))
+        pause = mock.Mock()
+        with mock.patch.object(env.time, "monotonic", side_effect=[1.0, 2.0]):
+            with self.assertRaisesRegex(env.Unavailable, "did not become ready"):
+                env.wait_until_ready(probe, target, timeout=1, sleep=pause)
+        probe.assert_called_once()
+        pause.assert_not_called()
+
     def test_missing_docker_is_reported_without_side_effects(self):
         docker = FakeDocker(daemon=False)
         code, _, err = invoke(arguments("up"), docker)
