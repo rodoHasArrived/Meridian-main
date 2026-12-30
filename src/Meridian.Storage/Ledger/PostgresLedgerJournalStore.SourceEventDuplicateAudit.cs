@@ -19,26 +19,21 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerSourceEventDupli
         // A journal belongs to a book through a period that book owns.
         command.CommandText =
             $"""
-            select je.source_event_id,
-                   je.journal_entry_id,
-                   je.aggregate_id,
-                   je.posting_kind
-            from {Qualified("journal_entries")} je
-            join {Qualified("accounting_periods")} p on p.period_id = je.period_id
-            where p.ledger_book_id = @ledger_book_id
-              and je.source_event_id is not null
-              and je.source_event_id in (
-                  select je2.source_event_id
-                  from {Qualified("journal_entries")} je2
-                  join {Qualified("accounting_periods")} p2 on p2.period_id = je2.period_id
-                  where p2.ledger_book_id = @ledger_book_id
-                    and je2.source_event_id is not null
-                  group by je2.source_event_id
-                  having count(*) > 1)
+            with visible as (
+                select je.source_event_id, je.journal_entry_id, je.aggregate_id, je.posting_kind,
+                       count(*) over (partition by je.source_event_id) as occurrences
+                from {Qualified("journal_entries")} je
+                join {Qualified("accounting_periods")} p on p.period_id = je.period_id
+                where p.ledger_book_id = @ledger_book_id and je.source_event_id is not null
             """;
         command.Parameters.AddWithValue("ledger_book_id", ledgerBookId);
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
-        command.CommandText += " order by je.source_event_id, je.journal_entry_id";
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
+        // Count after scoping. A foreign period must not reveal the existence of a duplicate.
+        command.CommandText += """
+            )
+            select source_event_id, journal_entry_id, aggregate_id, posting_kind
+            from visible where occurrences > 1 order by source_event_id, journal_entry_id;
+            """;
 
         var rows = new List<(Guid SourceEventId, Guid JournalEntryId, Guid AggregateId, string PostingKind)>();
         await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))

@@ -1521,6 +1521,13 @@ another tenant's edge. This keeps ordinary post-cutover writes ready for the nex
 The additive tenant-aware store overloads refuse a supplied tenant unless the implementation
 explicitly supports the atomic scoped-write contract; they cannot fall back to an unscoped write.
 
+In fail-closed mode, journal, balance, book history and period reads check the retained
+book and fund registry in the same statement as the row stamp. A missing book, a conflicting
+owner or a stale period stamp cannot authorize a read. Counts and duplicate groups use only
+visible entries. A missing caller is rejected. Deployment-boundary imports keep their existing
+legacy visibility. On a mismatch, inspect the ownership chain and run the cutover inspector
+before attempting a governed repair. Do not restamp audited periods to restore visibility.
+
 Strict ledger mutations require current caller authority matching the retained period, book,
 and fund ownership. Book and tax-lot policy upserts also check retained ownership in their
 conflict clauses, so a caller cannot acquire a foreign identifier by racing its first insert.
