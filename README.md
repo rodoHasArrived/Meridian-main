@@ -6,8 +6,8 @@
 
 <p align="center">
   <strong>Decide with consequences, execute under control, prove the result.</strong><br>
-  A self-hosted .NET 10 platform that connects market data, research, governed trading, and
-  investment accounting on one evidence trail.
+  The self-hosted operating system for a principal-run investment office: holdings, books,
+  decisions and trading on one evidence trail.
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
   <a href="#project-status-and-roadmap">Roadmap</a>
 </p>
 
-**Documentation snapshot:** 2026-12-25. Current status is registry-owned; the generated roadmap
+**Documentation snapshot:** 2026-12-28. Current status is registry-owned; the generated roadmap
 snapshot below remains authoritative at its rendered date.
 
 <p align="center">
@@ -52,17 +52,28 @@ a fill count after the individual rows are gone. Start with four questions.
 - **What still needs work?** Which breaks, approvals, or missing evidence block it?
 - **What depends on it?** Which ledger entry, close, or report uses it?
 
-Meridian runs locally on your own machine and data. It is built for small investment teams that
-run research, trading and the books together: fund managers and administrators, family offices,
-registered investment advisors, and their researchers, portfolio managers, traders and financial
-operators. Fund operations are a first-class specialization within a customer-neutral model of
-entities, portfolios, accounts, books and periods.
+### Who it is for
 
-**What Meridian is not.** It is not a retail investing app, an algorithmic execution venue, or an
+Meridian is built for a **principal-run investment office**: one person who owns the decisions, the
+records and the result. It runs on your own machine and data. Work is ranked by four outcomes, in
+this order:
+
+1. **See.** Every account and entity in one view that matches its statements, with true returns.
+2. **Books.** A monthly close for each entity, and lots, gains and income ready for an accountant.
+3. **Decide.** A thesis, size, risk limit and later review for every meaningful position.
+4. **Trade.** One strategy taken from backtest to paper to small live orders, reconciled to the books.
+
+These outcomes are planned; much of the machinery beneath them exists, as
+[What works today](#what-works-today) shows. The same records are designed to support a family office or outside investors
+later. Work that serves only those stages is paused until they open. The
+[operating direction](docs/product/meridian-design-document.md#012-operating-direction-a-principal-run-investment-office)
+explains the stages and what opens each one.
+
+**What Meridian is not.** It is not a mass-market retail investing app, an algorithmic execution venue, or an
 autonomous accounting agent. AI features can draft, match and summarize, but they never bypass approvals, period locks or ledger controls. See
 [What Meridian Is — and Is Not](docs/product/meridian-design-document.md#13-what-meridian-is--and-is-not).
-An individual running their own capital is supported only as a labeled self-directed principal
-(`W14-ATTEST-001`, in progress).
+When one person both prepares and approves, the result is always labeled as not independently
+reviewed (`W14-ATTEST-001`, in progress).
 
 ### Why Meridian?
 
@@ -128,8 +139,8 @@ flowchart TB
 
 ## Application experience
 
-Meridian develops two operator clients: a **browser workstation** (React) and a **Windows
-desktop workstation** (WPF). Both organize work under Trading, Portfolio, Accounting, Reporting,
+New work is delivered in the **browser workstation** (React). The **Windows desktop workstation**
+(WPF) is paused: it still builds and is tested, but receives no new screens for now. Both organize work under Trading, Portfolio, Accounting, Reporting,
 Strategy, Data and Settings. Consult the [workstation parity plan](docs/engineering/plans/wpf-web-ui-alignment-plan.md)
 for differences in workflow coverage.
 
@@ -148,7 +159,7 @@ show synthetic fixture data.
 | Provider backfill jobs with status, progress and review state | Storage health, data-quality and canonical-match scores with alerts |
 | **Governed report packs** | **Desktop workstation (WPF)** |
 | [![Report packs awaiting approval, with distribution attempts, publication review and restatement status](docs/screenshots/web/web-reporting-report-packs.png)](docs/screenshots/web/web-reporting-report-packs.png) | [![WPF desktop reporting dashboard in labeled demo data mode, with seeded-data banner, quality exceptions and upcoming maturities](docs/screenshots/desktop/wpf-dashboard.png)](docs/screenshots/desktop/wpf-dashboard.png) |
-| Report-pack approval, publication and restatement lifecycle | The Windows client in labeled demo mode; it is closing parity gaps with the browser |
+| Report-pack approval, publication and restatement lifecycle | The Windows client in labeled demo mode; new desktop work is paused |
 
 ## What works today
 
@@ -332,47 +343,51 @@ in waves:
 | Wave | Focus |
 | --- | --- |
 | W1–W7 | Provider trust, paper trading, research-to-paper continuity, reconciliation, report packs, evidence vault, live-readiness governance |
-| W8 | Browser screen consolidation and WPF parity with the browser |
+| W8 | Browser screen consolidation; WPF parity with the browser (paused) |
 | W9 | Truthful demo and data labeling, paper realism, kill switch, route authorization, hash-chained audit, NAV economics, statement ingestion |
-| W10–W12 | Stale-mark policy, break lineage, close readiness, returns, intercompany accounting, investor capital, year-end, external GL |
-| W13–W14 | Governed order management, strategy lifecycle, self-directed principal attestation |
+| W10–W12 | Stale-mark policy, break lineage, close readiness, returns, year-end; intercompany, investor capital and external GL work is paused |
+| W13–W14 | Governed order management, strategy lifecycle, labeled self-approval |
+| **W15** | **Current priority:** reconciled holdings, entity books and tax records, decision records, first bounded live strategy |
 
 The counts below are generated from the [roadmap registry](docs/roadmap/README.md) whenever
 `buildctl.py regen` runs, so they match the registry. The
 [generated summary](docs/roadmap/generated/ROADMAP_SUMMARY.md) lists every item, and
-[Product Plans](docs/product/plans/README.md) says what comes next.
+the [operating direction](docs/product/meridian-design-document.md#012-operating-direction-a-principal-run-investment-office)
+says what comes next.
 
 <!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 <!-- Rendered by build/scripts/docs/render-roadmap-docs.py from docs/roadmap/data/*.yml; edit the registry, not this block. -->
 
-Registry snapshot 2026-12-23: 90 roadmap items.
+Registry snapshot 2026-12-28: 94 roadmap items.
 
 ```mermaid
-%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","pie1":"#2E7655","pie2":"#2F648A","pie3":"#986717","pie4":"#AAA49A","pieStrokeColor":"#F2F0EB","pieOuterStrokeColor":"#D2CDC3","pieTitleTextColor":"#20252B","pieSectionTextColor":"#FFFFFF"}}}%%
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","pie1":"#2E7655","pie2":"#2F648A","pie3":"#986717","pie4":"#AAA49A","pie5":"#606870","pieStrokeColor":"#F2F0EB","pieOuterStrokeColor":"#D2CDC3","pieTitleTextColor":"#20252B","pieSectionTextColor":"#FFFFFF"}}}%%
 pie showData title Roadmap items by status
     "Done" : 17
     "Accepted" : 20
-    "In progress" : 41
-    "Planned" : 12
+    "In progress" : 35
+    "Planned" : 13
+    "Paused" : 9
 ```
 
-| Wave | Items | Done or accepted | Ready or in progress | Planned | Lead items |
-| --- | --- | --- | --- | --- | --- |
-| W1 | 7 | 1 | 5 | 1 | `W1-DATA-001`, `W1-DATA-ALIGN-001`, `W1-DATA-DEDUP-001`, … |
-| W2 | 2 | 2 | 0 | 0 | `W2-PROMO-001`, `W2-TRD-001` |
-| W3 | 1 | 1 | 0 | 0 | `W3-CONT-001` |
-| W4 | 2 | 2 | 0 | 0 | `W4-RECON-001`, `W4-RPT-001` |
-| W5 | 2 | 2 | 0 | 0 | `W5-ACCT-001`, `W5-MASSET-001` |
-| W5X | 6 | 5 | 0 | 1 | `W5X-CONNECT-001`, `W5X-EVIDENCE-001`, `W5X-FINOPS-001`, … |
-| W6 | 1 | 1 | 0 | 0 | `W6-BTSTUDIO-001` |
-| W7 | 1 | 1 | 0 | 0 | `W7-LIVE-001` |
-| W8 | 3 | 0 | 3 | 0 | `W8-UX-CONSOL-001`, `W8-UX-TRUST-001`, `W8-WPF-PARITY-001` |
-| W9 | 12 | 11 | 1 | 0 | `W9-TRUTH-001`, `W9-DEMO-002`, `W9-PAPER-003`, … |
-| W10 | 19 | 0 | 15 | 4 | `W10-ALM-001`, `W10-ARRANGE-001`, `W10-BOND-001`, … |
-| W11 | 7 | 1 | 1 | 5 | `W11-PASSPORT-001`, `W11-COVER-001`, `W11-STAKE-001`, … |
-| W12 | 22 | 10 | 11 | 1 | `W12-BOOK-001`, `W12-CAPITAL-001`, `W12-CREDIT-001`, … |
-| W13 | 4 | 0 | 4 | 0 | `W13-CONNECT-001`, `W13-INTEROP-001`, `W13-OMS-001`, … |
-| W14 | 1 | 0 | 1 | 0 | `W14-ATTEST-001` |
+| Wave | Items | Done or accepted | Ready or in progress | Planned | Paused | Lead items |
+| --- | --- | --- | --- | --- | --- | --- |
+| W1 | 7 | 1 | 5 | 1 | 0 | `W1-DATA-001`, `W1-DATA-ALIGN-001`, `W1-DATA-DEDUP-001`, … |
+| W2 | 2 | 2 | 0 | 0 | 0 | `W2-PROMO-001`, `W2-TRD-001` |
+| W3 | 1 | 1 | 0 | 0 | 0 | `W3-CONT-001` |
+| W4 | 2 | 2 | 0 | 0 | 0 | `W4-RECON-001`, `W4-RPT-001` |
+| W5 | 2 | 2 | 0 | 0 | 0 | `W5-ACCT-001`, `W5-MASSET-001` |
+| W5X | 6 | 5 | 0 | 1 | 0 | `W5X-CONNECT-001`, `W5X-EVIDENCE-001`, `W5X-FINOPS-001`, … |
+| W6 | 1 | 1 | 0 | 0 | 0 | `W6-BTSTUDIO-001` |
+| W7 | 1 | 1 | 0 | 0 | 0 | `W7-LIVE-001` |
+| W8 | 3 | 0 | 2 | 0 | 1 | `W8-UX-CONSOL-001`, `W8-UX-TRUST-001`, `W8-WPF-PARITY-001` |
+| W9 | 12 | 11 | 1 | 0 | 0 | `W9-TRUTH-001`, `W9-DEMO-002`, `W9-PAPER-003`, … |
+| W10 | 19 | 0 | 14 | 4 | 1 | `W10-ALM-001`, `W10-ARRANGE-001`, `W10-BOND-001`, … |
+| W11 | 7 | 1 | 1 | 4 | 1 | `W11-PASSPORT-001`, `W11-COVER-001`, `W11-STAKE-001`, … |
+| W12 | 22 | 10 | 5 | 1 | 6 | `W12-BOOK-001`, `W12-CAPITAL-001`, `W12-CREDIT-001`, … |
+| W13 | 4 | 0 | 4 | 0 | 0 | `W13-CONNECT-001`, `W13-INTEROP-001`, `W13-OMS-001`, … |
+| W14 | 1 | 0 | 1 | 0 | 0 | `W14-ATTEST-001` |
+| W15 | 4 | 0 | 2 | 2 | 0 | `W15-HOLDINGS-001`, `W15-BOOKS-001`, `W15-DECIDE-001`, … |
 
 <!-- END AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 

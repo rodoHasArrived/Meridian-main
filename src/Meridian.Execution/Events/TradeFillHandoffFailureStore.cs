@@ -147,7 +147,7 @@ public interface ITradeFillHandoffFailureStore : IAsyncDisposable
 }
 
 /// <summary>Atomic snapshot implementation of the independent OMS handoff-failure state.</summary>
-public sealed class AtomicTradeFillHandoffFailureStore : ITradeFillHandoffFailureStore
+public sealed partial class AtomicTradeFillHandoffFailureStore : ITradeFillHandoffFailureStore
 {
     private const int LegacySnapshotVersion = 1;
     private const int ScopeWithoutPolicySnapshotVersion = 2;

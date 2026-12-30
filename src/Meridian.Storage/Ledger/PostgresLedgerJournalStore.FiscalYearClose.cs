@@ -134,7 +134,7 @@ public sealed partial class PostgresLedgerJournalStore : IFiscalYearCloseReceipt
             from {Qualified("accounting_periods")} p where p.ledger_book_id = @book
             """;
         command.Parameters.AddWithValue("book", book.LedgerBookId);
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
         var periods = new List<LedgerAccountingPeriod>();
         await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {

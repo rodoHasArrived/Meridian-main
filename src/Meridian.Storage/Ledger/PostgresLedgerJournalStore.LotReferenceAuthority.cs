@@ -36,9 +36,14 @@ public sealed partial class PostgresLedgerJournalStore
         var date = command.Journal.Entry.Metadata.EffectiveDate
             ?? throw new LedgerValidationException("Acquisition/disposal reference authority requires a governed journal effective date.");
         if (security is null || security.SecurityId != scope.SecurityId || security.Version != versions.SecurityMasterVersion
-            || security.Status != SecurityStatusDto.Active || security.EffectiveFrom > timestamp
-            || (security.EffectiveTo is { } securityEnd && securityEnd < timestamp))
+            || security.EffectiveFrom > timestamp
+            || !(security.Status == SecurityStatusDto.Active && (security.EffectiveTo is null || security.EffectiveTo >= timestamp)
+                || command.MutationKind == AtomicTaxLotMutationKind.Disposal && security.Status == SecurityStatusDto.Inactive))
             throw new LedgerValidationException("Acquisition/disposal Security Master reference authority is missing, inactive or stale; rebuild and review the draft.");
+        if (command.MutationKind == AtomicTaxLotMutationKind.Acquisition && security.Version > 1
+            && await securities.WasRetiredAtAcquisitionAsync(connection, transaction, security.SecurityId,
+                security.Version, date, timestamp, ct).ConfigureAwait(false))
+            throw new LedgerValidationException("The acquisition falls inside a Security Master retirement interval.");
         if (position is null || book is null || position.PositionId != scope.BookPositionId
             || position.SecurityId != scope.SecurityId || position.Version != versions.BookPositionVersion
             || (command.Direction == OpenLotDirection.Short

@@ -18,6 +18,8 @@ import {
 import { createIndicatorsWorker } from "@/lib/historical-chart/indicators-worker-client";
 import { useOffThreadCompute } from "@/lib/perf/off-thread-compute";
 import { formatFixed, formatDecimal } from "@/lib/format";
+import { formatMarketPrice, formatMarketSize } from "@/lib/quote-publication";
+import { sumAmounts } from "@/lib/exact-decimal";
 
 // Re-exported for backward compatibility with existing importers/tests.
 export {
@@ -736,15 +738,15 @@ export function useHistoricalChartViewModel(symbol: string): HistoricalChartView
   return {
     eyebrow: "Historical price",
     title: `${symbol || "Symbol"} · ${activeTimeframe.label}`,
-    description: `OHLCV bars aggregated from stored trade events. Each bar covers ${formatIntervalLabel(activeTimeframe.intervalMinutes)}.`,
+    description: `Each ${formatIntervalLabel(activeTimeframe.intervalMinutes)} bar uses all effective stored trades. Provider bars may exclude some trades from prices and VWAP.`,
     activeTimeframeLabel: activeTimeframe.label,
     timeframeOptions,
     chartModeOptions,
     activeChartMode: chartMode,
     indicatorOptions,
     indicators,
-    lastPriceText: formatPrice(stats.last),
-    changeText: `${formatChange(stats.change)} (${formatChangePct(stats.changePct)})`,
+    lastPriceText: formatPrice(stats.last, symbol),
+    changeText: `${formatChange(stats.change, symbol)} (${formatChangePct(stats.changePct)})`,
     changeToneClass: chartChangeToneClass(stats.change),
     statePanel,
     chart: sparklineChart,
@@ -781,10 +783,10 @@ export function useHistoricalChartViewModel(symbol: string): HistoricalChartView
     compareChips,
     compareErrorMessage,
     statTiles: [
-      { id: "open", label: "Open", value: formatPrice(stats.open) },
-      { id: "high", label: "High", value: formatPrice(stats.high) },
-      { id: "low", label: "Low", value: formatPrice(stats.low) },
-      { id: "vwap", label: "VWAP", value: formatPrice(stats.vwap) },
+      { id: "open", label: "Open", value: formatPrice(stats.open, symbol) },
+      { id: "high", label: "High", value: formatPrice(stats.high, symbol) },
+      { id: "low", label: "Low", value: formatPrice(stats.low, symbol) },
+      { id: "vwap", label: "VWAP", value: formatPrice(stats.vwap, symbol) },
       { id: "volume", label: "Volume", value: formatVolume(stats.volume) }
     ],
     retry
@@ -868,7 +870,9 @@ export function buildCandlestickChartViewModel({
   const upperBound = Number.isFinite(bollingerExtremes.max)
     ? Math.max(stats.high, bollingerExtremes.max)
     : stats.high;
-  const priceSpan = Math.max(upperBound - lowerBound, Math.max(upperBound * 0.001, 0.01));
+  const priceSpan = symbol.includes("/")
+    ? Math.max(upperBound - lowerBound, upperBound * 0.000001, Number.MIN_VALUE)
+    : Math.max(upperBound - lowerBound, upperBound * 0.001, 0.01);
   const plotH = priceAreaHeight - padY * 2;
   const yForPrice = (price: number): number =>
     padY + (1 - (price - lowerBound) / priceSpan) * plotH;
@@ -992,19 +996,19 @@ export function buildCandlestickChartViewModel({
 
   return {
     viewBox: `0 0 ${width} ${totalHeight}`,
-    ariaLabel: `${symbol} ${timeframe} candlestick chart, ${n} bars from ${formatPrice(stats.low)} to ${formatPrice(stats.high)}.`,
+    ariaLabel: `${symbol} ${timeframe} candlestick chart, ${n} bars from ${formatPrice(stats.low, symbol)} to ${formatPrice(stats.high, symbol)}.`,
     bars: candleBars,
     highGuideY: yForPrice(stats.high),
     lowGuideY: yForPrice(stats.low),
     guideX1: padX,
     guideX2: width - padX,
     highLabel: {
-      value: formatPrice(stats.high),
+      value: formatPrice(stats.high, symbol),
       x: width - padX,
       y: Math.max(yForPrice(stats.high) - 4, 10)
     },
     lowLabel: {
-      value: formatPrice(stats.low),
+      value: formatPrice(stats.low, symbol),
       x: width - padX,
       y: Math.min(yForPrice(stats.low) + 12, priceAreaHeight - 4)
     },
@@ -1501,7 +1505,9 @@ export function buildHistoricalChartSparklineViewModel({
   const startMs = chartBars[0]!.timestamp;
   const endMs = chartBars[chartBars.length - 1]!.timestamp;
   const tsSpan = Math.max(1, endMs - startMs);
-  const priceSpan = Math.max(stats.high - stats.low, Math.max(stats.high * 0.0005, 0.01));
+  const priceSpan = symbol.includes("/")
+    ? Math.max(stats.high - stats.low, stats.high * 0.000001, Number.MIN_VALUE)
+    : Math.max(stats.high - stats.low, stats.high * 0.0005, 0.01);
   const xFor = (ms: number) => padX + ((ms - startMs) / tsSpan) * (width - padX * 2);
   const yFor = (price: number) => padY + (1 - (price - stats.low!) / priceSpan) * (height - padY * 2);
 
@@ -1528,7 +1534,7 @@ export function buildHistoricalChartSparklineViewModel({
     width,
     height,
     viewBox: `0 0 ${width} ${height}`,
-    ariaLabel: `${symbol} ${timeframe} closing prices, ${chartBars.length} bars from ${formatPrice(stats.low)} to ${formatPrice(stats.high)}.`,
+    ariaLabel: `${symbol} ${timeframe} closing prices, ${chartBars.length} bars from ${formatPrice(stats.low, symbol)} to ${formatPrice(stats.high, symbol)}.`,
     highGuideY: yFor(stats.high),
     lowGuideY: yFor(stats.low),
     guideX1: padX,
@@ -1537,12 +1543,12 @@ export function buildHistoricalChartSparklineViewModel({
     points,
     lastPoint,
     highLabel: {
-      value: formatPrice(stats.high),
+      value: formatPrice(stats.high, symbol),
       x: width - padX,
       y: Math.max(yFor(stats.high) - 4, 12)
     },
     lowLabel: {
-      value: formatPrice(stats.low),
+      value: formatPrice(stats.low, symbol),
       x: width - padX,
       y: Math.min(yFor(stats.low) + 12, height - 4)
     },
@@ -1571,22 +1577,31 @@ export function computeChartStats(bars: readonly HistoricalBarPoint[]): Historic
   const last = chartBars[chartBars.length - 1]!.bar.close;
   let high = -Infinity;
   let low = Infinity;
-  let volume = 0;
+  const quantities: number[] = [];
   let pxVolume = 0;
+  let hasEveryVwap = true;
 
   for (const { bar } of chartBars) {
     if (bar.high > high) high = bar.high;
     if (bar.low < low) low = bar.low;
     if (Number.isFinite(bar.volume) && bar.volume > 0) {
-      volume += bar.volume;
-      const vw = Number.isFinite(bar.vwap) && bar.vwap > 0 ? bar.vwap : bar.close;
-      pxVolume += vw * bar.volume;
+      quantities.push(bar.volume);
+      if (Number.isFinite(bar.vwap) && bar.vwap > 0) {
+        pxVolume += bar.vwap * bar.volume;
+      } else if ((bar.vwap == null || bar.vwap === 0) && bar.tradeCount === 1 && bar.open > 0
+        && bar.open === bar.high && bar.open === bar.low && bar.open === bar.close) {
+        // A single observed execution has one price. A close alone cannot recover a missing VWAP.
+        pxVolume += bar.open * bar.volume;
+      } else {
+        hasEveryVwap = false;
+      }
     }
   }
 
   const change = last - open;
   const changePct = open !== 0 ? (change / open) * 100 : null;
-  const vwap = volume > 0 ? pxVolume / volume : null;
+  const volume = sumAmounts(quantities);
+  const vwap = volume > 0 && hasEveryVwap ? pxVolume / volume : null;
 
   return {
     open,
@@ -1655,15 +1670,15 @@ function chartChangeToneClass(change: number | null): string {
   return "text-foreground";
 }
 
-function formatPrice(value: number | null | undefined): string {
+function formatPrice(value: number | null | undefined, symbol: string): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "-";
-  return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  return formatMarketPrice(value, symbol);
 }
 
-function formatChange(value: number | null): string {
+function formatChange(value: number | null, symbol: string): string {
   if (value === null || !Number.isFinite(value)) return "-";
   const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+  return `${sign}${formatMarketPrice(value, symbol)}`;
 }
 
 function formatChangePct(value: number | null): string {
@@ -1676,5 +1691,5 @@ function formatVolume(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "-";
   if (value >= 1_000_000) return `${formatDecimal(value / 1_000_000, 2)}M`;
   if (value >= 1_000) return `${formatDecimal(value / 1_000, 1)}K`;
-  return value.toLocaleString();
+  return formatMarketSize(value);
 }

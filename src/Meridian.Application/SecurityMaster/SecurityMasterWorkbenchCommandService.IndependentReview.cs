@@ -16,6 +16,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 {
     private bool RequiresIndependentReview(SecurityMasterRevisionRecord revision)
         => _requireIndependentReviewer()
+            || SecurityLifecycleProposal.IsPath(revision.FieldPath)
+            || revision.ImportMember is not null
             || revision.RepairBatchId is not null
             || SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(revision)
             || SecurityMasterIdentifierChange.IsChangeRevision(revision);
@@ -61,6 +63,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         if (maker.Any(m => !string.IsNullOrEmpty(m)
             && (string.Equals(approvingReviewer, m, StringComparison.OrdinalIgnoreCase)
                 || ((SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(submitted)
+                        || submitted.ImportMember is not null
+                        || SecurityLifecycleProposal.IsPath(submitted.FieldPath)
                         || SecurityMasterIdentifierChange.IsChangeRevision(submitted))
                     && string.Equals(approvingActor, m, StringComparison.OrdinalIgnoreCase)))))
         {

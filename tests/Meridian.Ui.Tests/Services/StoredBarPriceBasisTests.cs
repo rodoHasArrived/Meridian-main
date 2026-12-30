@@ -24,6 +24,18 @@ public sealed class StoredBarPriceBasisTests
         Assert.Equal(original.Close, bar.Close);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2_000.5)]
+    public async Task ReadingStoredBarPreservesExactVolume(double? exact)
+    {
+        var original = new HistoricalBar("NVDA", new DateOnly(2026, 1, 2), 49m, 51m, 48m, 50m, 2_000) { ExactVolume = (decimal?)exact };
+
+        var restored = Assert.Single(await ReadAsync(JsonSerializer.Serialize(original)));
+
+        Assert.Equal((2_000L, (decimal?)exact), (restored.Volume, restored.ExactVolume));
+    }
+
     [Fact]
     public async Task LegacyRawFlagDoesNotEstablishRawBasis()
     {

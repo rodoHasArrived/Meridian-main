@@ -77,6 +77,61 @@ public sealed class SecurityInstrumentTermsEndpointsTests
         field.State.Should().Be(SecurityInstrumentTermState.Invalid);
     }
 
+    [Theory]
+    [InlineData("StructuredCredit", "FixedIncome", "SecuritizedCredit")]
+    [InlineData("Bond", "FixedIncome", "CorporateDebt")]
+    [InlineData("Option", "Derivative", "ListedDerivative")]
+    [InlineData("Future", "Derivative", "ListedDerivative")]
+    public void Projection_MatchesTheRecordedInstrumentWithinItsEconomicClass(string instrument, string assetClass, string family)
+    {
+        var detail = Detail(Guid.NewGuid(), instrument, """{"termsFormat":"flat"}""");
+        var definition = Economic(detail) with { TypeName = instrument, AssetClass = assetClass, AssetFamily = family };
+
+        var result = SecurityInstrumentTermsReadService.Project(detail, definition, null, Effective);
+        result.Source.Status.Should().Be(SecurityInstrumentTermsSourceStatus.Matched);
+        result.Source.ProvenanceJson.Should().Contain("custodian-file-17");
+    }
+
+    [Theory]
+    [InlineData("", null, true)]
+    [InlineData("Equity", "CommonEquity", true)]
+    [InlineData("PrivateCompanyEquity", "PrivateCompanyEquity", false)]
+    [InlineData("PrivateCompanyEquity", null, false)]
+    [InlineData("Equity", "PrivateCompanyEquity", false)]
+    public void Projection_ChecksConcreteEquityEvenWhenTheEconomicClassHasTheSameName(
+        string typeName, string? family, bool matches)
+    {
+        var detail = Detail(Guid.NewGuid(), "Equity", """{"termsFormat":"flat"}""");
+        var definition = Economic(detail) with { LegacyAssetClass = null, TypeName = typeName, AssetFamily = family };
+        var result = SecurityInstrumentTermsReadService.Project(detail, definition, null, Effective);
+        result.Source.Status.Should().Be(matches
+            ? SecurityInstrumentTermsSourceStatus.Matched : SecurityInstrumentTermsSourceStatus.VersionMismatch);
+        (result.Source.ProvenanceJson is not null).Should().Be(matches);
+    }
+
+    [Fact]
+    public void Projection_WithholdsSourceWhenOnlyTheBroadEconomicClassMatches()
+    {
+        var detail = Detail(Guid.NewGuid(), "Option", """{"termsFormat":"flat"}""");
+        var definition = Economic(detail) with { TypeName = "Option", AssetClass = "Derivative", AssetFamily = "ListedDerivative" };
+        SecurityEconomicDefinitionRecord[] conflicting =
+        [
+            definition with { TypeName = "Future" },
+            definition with { LegacyAssetClass = "Future" },
+            definition with { AssetClass = "FixedIncome" },
+            definition with { AssetFamily = "SecuritizedCredit" },
+            definition with { Currency = "EUR" },
+            definition with { EffectiveFrom = Effective.AddDays(-1) },
+            definition with { EffectiveTo = Effective.AddDays(1) }
+        ];
+        foreach (var record in conflicting)
+        {
+            var result = SecurityInstrumentTermsReadService.Project(detail, record, null, Effective);
+            result.Source.Status.Should().Be(SecurityInstrumentTermsSourceStatus.VersionMismatch);
+            result.Source.ProvenanceJson.Should().BeNull();
+        }
+    }
+
     [Fact]
     public void Projection_WithholdsForeignOrDifferentVersionProvenanceAndBindsFingerprintToTerms()
     {

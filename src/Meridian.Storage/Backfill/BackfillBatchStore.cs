@@ -133,7 +133,7 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
         _ => throw new ArgumentException("Backfill batch evidence requires a historical or aggregate bar.", nameof(item))
     };
 
-    private static string HashHistoricalRow(HistoricalBar bar)
+    internal static string HashHistoricalRow(HistoricalBar bar)
     {
         var retained = FormattableString.Invariant(
             $"daily|{bar.SessionDate:yyyy-MM-dd}|{bar.Open:G29}|{bar.High:G29}|{bar.Low:G29}|{bar.Close:G29}|{bar.Volume}|{bar.IsAdjusted}");
@@ -144,7 +144,7 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
         if (bar.PriceBasis != HistoricalPriceBasis.Unknown)
             retained += $"|price-basis:v1:{bar.PriceBasis}";
 
-        return Sha256Digest.ComputeUtf8(retained + bar.AggregateWindow?.MeasurementIdentitySuffix());
+        return Sha256Digest.ComputeUtf8(retained + bar.MeasurementIdentitySuffix());
     }
 
     public void Validate()

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
@@ -241,7 +240,7 @@ public static class CsvHistoricalBarImporter
         }
 
         ct.ThrowIfCancellationRequested();
-        var lines = events.Select(evt => JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
+        var lines = events.Select(evt => StoredMarketEventWriter.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
         await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
 
         return new CsvHistoricalBarImportResult(
@@ -321,10 +320,14 @@ public static class CsvHistoricalBarImporter
     {
         if (text is null)
             return 0L;
-        if (decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var value) &&
-            value >= 0m && value == decimal.Truncate(value))
+        // Check the source before numeric conversion. A tiny fractional tail can
+        // disappear when a decimal parser rounds to the nearest whole unit.
+        var point = text.IndexOf('.');
+        if (!text.Contains('\0') &&
+            (point < 0 || text.AsSpan(point + 1).IndexOfAnyInRange('1', '9') < 0) &&
+            long.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var value) && value >= 0)
         {
-            return (long)value;
+            return value;
         }
 
         throw new FormatException($"Line {lineNumber}: volume '{text}' is not a non-negative whole number.");

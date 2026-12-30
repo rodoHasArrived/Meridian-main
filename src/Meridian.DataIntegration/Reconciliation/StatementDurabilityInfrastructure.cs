@@ -184,7 +184,11 @@ public sealed class FileStatementRunMatchArtifactStore : IStatementRunMatchArtif
         _root = Path.Combine(dataRoot, "reconciliation", "statement-runs");
     }
 
-    public async Task<StatementRunMatchArtifact?> GetAsync(string runId, CancellationToken ct = default)
+    public Task<StatementRunMatchArtifact?> GetAsync(string runId, CancellationToken ct = default)
+        => GetBoundedAsync(runId, long.MaxValue, ct);
+
+    /// <summary>Return no artifact when the retained comparison exceeds the caller's read budget.</summary>
+    public async Task<StatementRunMatchArtifact?> GetBoundedAsync(string runId, long maxBytes, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         var path = ArtifactPath(runId);
@@ -200,6 +204,8 @@ public sealed class FileStatementRunMatchArtifactStore : IStatementRunMatchArtif
             FileShare.Read,
             64 * 1024,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length > maxBytes)
+            return null;
         return await JsonSerializer
             .DeserializeAsync(stream, StatementDurabilityJsonContext.Default.StatementRunMatchArtifact, ct)
             .ConfigureAwait(false);

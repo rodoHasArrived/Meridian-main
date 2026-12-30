@@ -14,6 +14,33 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 {
     [LedgerDatabaseFact]
     [Trait("Category", "Integration")]
+    public async Task WashSaleLookup_ExcludesSplitAncestryAndSyntheticAcquisitions_ButKeepsSeparateBuy()
+    {
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
+        var original = await AcquireSplitAncestryUnitsAsync(fixture);
+        var separateBuy = await AcquireSplitAncestryUnitsAsync(fixture);
+        var date = OpenLotSuccessorTestData.EffectiveDate;
+        var split = await SplitAncestryCommandAsync(fixture, original, Guid.NewGuid(), date, 2m, false);
+        var first = (await fixture.Store.AppendAssetPostingAsync(split)).Mutations.Single(m => m.LotBefore is null).LotAfter;
+        var reverse = await SplitAncestryCommandAsync(fixture, first, Guid.NewGuid(), date.AddDays(1), 0.5m, false);
+        var current = (await fixture.Store.AppendAssetPostingAsync(reverse)).Mutations.Single(m => m.LotBefore is null).LotAfter;
+
+        async Task<string[]> ReplacementsAsync(string lotId)
+        {
+            var lookup = await fixture.Restart().ResolveAsync(new WashSaleReplacementQuery(
+                fixture.BookId, original.Account, fixture.Security.SecurityId, original.AcquiredDate,
+                WashSalePolicy.UnitedStates, [lotId]));
+            return lookup.Replacements.Select(row => row.LotId).ToArray();
+        }
+
+        (await ReplacementsAsync(current.LotId)).Should().Contain(separateBuy.LotId)
+            .And.NotContain([original.LotId, first.LotId, current.LotId]);
+        (await ReplacementsAsync(separateBuy.LotId)).Should().Contain(original.LotId)
+            .And.NotContain([first.LotId, current.LotId, separateBuy.LotId]);
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_SplitChainRejectsRepeatedSourceActionAfterRestartAndReplaysOriginal()
         => await AssertSplitAncestryRefusalAsync(legacyProjection: false);
 

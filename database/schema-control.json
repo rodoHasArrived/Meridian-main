@@ -268,7 +268,7 @@
       ],
       "directory": "src/Meridian.Storage/FundStructure/Migrations",
       "display_name": "Fund Structure",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "fund-structure",
       "ledger": {
@@ -431,7 +431,7 @@
       ],
       "directory": "src/Meridian.Storage/EntityMaster/Migrations",
       "display_name": "Entity Master",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "entity-master",
       "ledger": {

@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-12-28
 
 ## Scope
 
@@ -14,10 +14,12 @@ This policy defines contribution and validation expectations for desktop surface
 
 ## Support Level
 
-### WPF (Primary)
+### WPF (Paused)
 
-WPF is the sole desktop implementation and is co-equal with the browser workstation. Desktop
-workflow improvements target WPF; shared business behavior and read models must serve both clients.
+WPF is the sole desktop implementation. New desktop work is paused under `DEC-UI-LANE-004`. The
+client keeps building, keeps its tests, and gets fixes for breakage, security and shared-contract
+changes. New surfaces and parity work wait until `W8-WPF-PARITY-001` resumes. Shared business
+behavior and read models must stay usable by both clients.
 
 Expected for WPF-affecting changes:
 - Build validation of WPF project

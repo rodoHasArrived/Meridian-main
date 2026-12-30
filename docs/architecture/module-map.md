@@ -117,7 +117,7 @@ writes and grants no posting, approval, publication, or close authority.
   contract can change without recompiling them.
 - Browser workstation logic should prefer view-model/read-model seams instead of
   hardcoding workflow state in React components.
-- Browser workstation work and WPF desktop workstation work are two active co-equal operator UI lanes over shared contracts; WPF's current focus is web-UI parity (`W8-WPF-PARITY-001`).
+- The browser workstation leads operator UI work over shared contracts; the WPF desktop workstation is paused and maintained (`DEC-UI-LANE-004`).
 - Browser and WPF surfaces should consume shared DTOs, services, and route definitions for strategy, order, accounting, reporting, private-capital, and identity workflows instead of duplicating business rules.
 - Security Master query, command, resolver and live-position adjustment contracts are owned by
   `Meridian.Contracts.SecurityMaster`. Execution and Backtesting have no Application project

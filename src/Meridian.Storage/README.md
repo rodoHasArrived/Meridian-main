@@ -55,7 +55,30 @@ legacy flag, while existing v1 files remain unchanged and discoverable. Catalog 
 both filename generations. Structured research exports retain basis companions with exported OHLC;
 legacy data is explicitly Unknown. See the [migration notes](../../docs/development/provider-implementation.md#historical-price-bases).
 
-Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
+Security Master migrations 085 through 088 add indexed identifier lookups, retained conflict
+decisions, file review evidence and withdrawal reasons. Apply the historical cash-flow and
+quote currency migrations (083 and 084) first. Governed creation, identifier replacement
+and restoration take ordered PostgreSQL transaction locks on normalized identifier
+claims. Provider names form part of the key only for provider symbols. The ownership check
+runs again after the locks are acquired and before the event and projection commit together.
+
+For a request naming a particular feed, `FindExactIdentityClaimsAsync` checks the normalized
+provider across identifiers and enabled aliases. Two active owners prevent a match. A missing
+feed stays missing. For a canonical ticker request, `FindIdentityClaimsAsync` considers every
+feed. Both paths use the indexed claim set. The dated compatibility lookup can backfill an
+identifier before its first recorded assignment only when the assignment has begun and the
+entire claim history identifies a single owner. It cannot extend a closed interval or fill
+a gap between assignments.
+
+The storage method `GetByIdentifierAsync` preserves the ranked projection lookup for legacy
+callers. It prefers identifiers over aliases, primary assignments over secondary ones and
+newer start dates over older ones. The lowest security ID breaks ties. Public resolution
+and trading check all eligible owners before accepting an identity.
+
+Retiring a security preserves existing lot keys. A disposal, paydown, capital return or
+predecessor relief can reduce an existing position after the identity, version, book and
+remaining lot checks pass. Purchases and new successor lots still require an active security.
+See [Security Master repairs and evidence](../../docs/operators/security-master-repairs-and-evidence.md).
 
 Security Master migration `070_rate_repair_governance.sql` stores immutable rate-repair batch
 manifests and versioned per-item progress. Triggers reject manifest UPDATE/DELETE/TRUNCATE and
@@ -236,11 +259,39 @@ query, export, retention, quota and tier services on day files only, so a day fi
 newest rows by up to about an hour; JSONL remains the real-time copy. Historical bars are backfill
 batches rather than a streaming flush, so they append to their day file directly, where the v2 bar
 schema's legacy-file handling applies.
+
+The v2 bar file stores OHLC and volume as `DECIMAL(38,18)`. A bar that needs
+more than 20 integer digits or more than 18 fractional places uses the existing
+`*_historicalbar_v3_*` envelope file, as do bars with non-default window evidence.
+The same session can have both files. When reading with DuckDB, include all
+versions with `union_by_name = true`. Select the fields present in the dataset.
+A single-version glob may have only one representation. For rows with
+`PayloadJson`, read that
+whole event with `StoredMarketEventJson.Deserialize` and use the bar's `Quantity`.
+For typed rows use `Volume`. Merge by session and bar sequence after decoding.
+Selecting only the typed columns misses envelope values. If a calculated value
+such as notional overflows, the envelope retains the source fields and omits
+change percent, typical price and notional. WAL, JSONL, backfill and external
+replay sorting use that same fallback. Existing files are unchanged.
+Earlier lost digits can only be recovered from retained source evidence.
+
 Typed quote and order-book files are named `*_bboquote_v3_*` and `*_l2snapshot_v3_*`. Their `Spread`,
 `BestBid` and `BestAsk` are empty when the market had none. Files without a version in the name store
 those as zero; they stay readable beside the new ones and are never rewritten.
-Only a damaged or incompatible Parquet file is quarantined as `.corrupt-*`. A file that cannot be read
-at the moment (locked, access denied, device error) stays in place; the write fails and is retried.
+Readable files with an incompatible schema stay in place. The sink fails that append and keeps
+the batch for retry. Access errors also leave files in place. Damaged files can be quarantined as
+`.corrupt-*`.
+
+When a composite sink tracks WAL positions, the same
+atomic publication records each historical batch's exact positions in the day footer. A restart
+uses the WAL generation and those positions to distinguish a missed delivery from an identical
+bar at another sequence. Late standalone appends preserve that evidence. Old files without this
+metadata remain readable and cannot prove which uncommitted WAL records they contain.
+Writers lock the logical day before taking the seal lease and hold that exclusive `.append-lock`
+handle across copying and replacing the file. Each tracked batch has a name in the same footer
+list as a compacted part, with matching WAL positions.
+The empty lock file is reusable. Cancellation or a five-minute wait limit leaves the batch
+buffered for retry. A committed sequence can still be checked for a pending sink backlog.
 
 `CompositeSink` in `FailOnAnyFailure` mode
 retains per-child acknowledgements for the same in-process event admission, preventing retries
@@ -391,6 +442,9 @@ after the shared ledger audit-head lock. Prior account activity at or before the
 blocks the opening; once an opening posts, backdated originating activity at or before that
 cutoff requires a governed adjustment. Later activity and independently scoped accounts remain
 eligible. This protects the approval interval and concurrent postings as well as draft preparation.
+`ILedgerAccountOpeningStore` posts an account's opening cash and all its lots in one serializable
+transaction. Such an opening names its closing statement date, and activity on the next day, when the
+books start, is allowed.
 Declared line functional currencies must match the retained ledger book's base currency.
 Mixed-security prior-period adjustments require the retained hard-closed root, exact same-book
 predecessor, approved typed correction and complete native inverse. Rebook replacements balance
@@ -1467,6 +1521,13 @@ another tenant's edge. This keeps ordinary post-cutover writes ready for the nex
 The additive tenant-aware store overloads refuse a supplied tenant unless the implementation
 explicitly supports the atomic scoped-write contract; they cannot fall back to an unscoped write.
 
+In fail-closed mode, journal, balance, book history and period reads check the retained
+book and fund registry in the same statement as the row stamp. A missing book, a conflicting
+owner or a stale period stamp cannot authorize a read. Counts and duplicate groups use only
+visible entries. A missing caller is rejected. Deployment-boundary imports keep their existing
+legacy visibility. On a mismatch, inspect the ownership chain and run the cutover inspector
+before attempting a governed repair. Do not restamp audited periods to restore visibility.
+
 Strict ledger mutations require current caller authority matching the retained period, book,
 and fund ownership. Book and tax-lot policy upserts also check retained ownership in their
 conflict clauses, so a caller cannot acquire a foreign identifier by racing its first insert.
@@ -1579,6 +1640,8 @@ lookup paths, and evidence trails those layers rely on.
   file per id. Of several writers racing for an id exactly one succeeds. Margin stress runs and kept
   holdings scenarios and replays use it. `ListAsync` returns whole records; `ProjectAsync` keeps only what
   its caller makes of each, for records too large to hold together.
+  `ListProjectedAsync` can keep each file's row in a `WriteOnceProjections` between calls and read only files whose
+  length or modification time changed. Do not use that where a list must check file content every time.
 - `Store/`, `Policies/`, and `Replay/` - JSONL market-data storage, rules for using it, and readers
   that can play saved data back. `JsonlReplayer` external-sorts physical partitions by full UTC
   timestamp with ordinal file and physical-line tie-breakers, or explicit symbol ranks for grouped
@@ -2355,12 +2418,19 @@ store.
 
 Migration 079 indexes `security_aliases (security_id)` and changes no data. `LoadAllAsync`,
 `LoadActiveAsync` and `FindIdentifierCandidatesAsync` read complete projections in batches of 500 ids
-within one repeatable-read snapshot.
+within one repeatable-read snapshot. So do the two `ISecurityProjectionBatchReader` reads:
+`GetProjectionsAsync` for a rebuild's readback, and `LoadPossibleIdentifierClaimantsAsync` for the
+conflict queue, which finds the securities that may share a claim in one query and reads only those.
+A projection write inserts all of a security's identifiers in one statement.
 
 `EntityMaster/EntityMasterStores.cs` holds the entity-master stores. Its migration set
 (`EntityMaster/Migrations/001_entity_master.sql`, schema `entity_master`) is applied on first use and
 is registered in `database/schema-control.json`
-([ADR-033](../../docs/adr/033-entity-master-bounded-context.md)).
+([ADR-033](../../docs/adr/033-entity-master-bounded-context.md)). Startup refuses a changed script
+when its checksum is recorded. Before deploying, verify any pre-checksum installations against a
+trusted backup. The runner records missing checksums without replay. A mismatch rolls back the
+migration transaction under the existing advisory lock. Recover with the reviewed build matching
+the receipt and use a new migration for the intended change. This policy adds no database DDL.
 
 ## TODO checklist
 

@@ -213,23 +213,28 @@ public sealed class SecurityMasterRebuildOrchestrator
         }
     }
 
-    private async Task<int> RebuildAssetClassCoreAsync(string assetClass, CancellationToken ct)
+    /// <summary>Run the same guarded rebuild, readback and conflict checks for one security only.</summary>
+    internal async Task<bool> RebuildSecurityAsync(Guid securityId, string assetClass, CancellationToken ct)
     {
-        var seeds = await _store.LoadAllAsync(ct).ConfigureAwait(false);
-        var rebuiltRecords = new List<SecurityProjectionRecord>();
-        foreach (var seed in seeds)
+        await _rebuildGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            if (!string.Equals(seed.AssetClass, assetClass, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var rebuilt = await _rebuilder.RebuildAsync(seed.SecurityId, seed, ct).ConfigureAwait(false);
-            if (rebuilt is not null)
-            {
-                rebuiltRecords.Add(rebuilt);
-            }
+            var seed = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
+            return seed is not null && await RebuildAssetClassCoreAsync(assetClass, ct, [seed]).ConfigureAwait(false) == 1;
         }
+        finally
+        {
+            _rebuildGate.Release();
+        }
+    }
+
+    private async Task<int> RebuildAssetClassCoreAsync(string assetClass, CancellationToken ct,
+        IReadOnlyList<SecurityProjectionRecord>? seeds = null)
+    {
+        seeds ??= await _store.LoadAllAsync(ct).ConfigureAwait(false);
+        var rebuiltRecords = await _rebuilder.RebuildManyAsync(
+            seeds.Where(seed => string.Equals(seed.AssetClass, assetClass, StringComparison.OrdinalIgnoreCase)).ToArray(),
+            ct).ConfigureAwait(false);
 
         // The scoped rebuild upserts terms-carrying projections: verify the floor before the first write.
         await _termsCapabilityVerifier.VerifyAsync(ct).ConfigureAwait(false);
@@ -264,8 +269,17 @@ public sealed class SecurityMasterRebuildOrchestrator
     private async Task<IReadOnlyList<SecurityProjectionRecord>> ReadBackProjectionsAsync(
         IReadOnlyList<SecurityProjectionRecord> preparedRecords, CancellationToken ct)
     {
+        var securityIds = preparedRecords.Select(record => record.SecurityId).Distinct().ToArray();
+        if (_store is ISecurityProjectionBatchReader batch)
+        {
+            var current = await batch.GetProjectionsAsync(securityIds, ct).ConfigureAwait(false);
+            foreach (var missing in securityIds.Except(current.Select(record => record.SecurityId)))
+                _cache.Remove(missing);
+            return current;
+        }
+
         var persistedRecords = new List<SecurityProjectionRecord>(preparedRecords.Count);
-        foreach (var securityId in preparedRecords.Select(record => record.SecurityId).Distinct())
+        foreach (var securityId in securityIds)
         {
             var persisted = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
             if (persisted is null)

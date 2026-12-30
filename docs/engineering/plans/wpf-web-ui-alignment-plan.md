@@ -2,7 +2,11 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-08-05
+**Reviewed:** 2026-12-28
+
+> **Paused 2026-12-28.** `DEC-UI-LANE-004` pauses `W8-WPF-PARITY-001`. Do not deliver items from this
+> plan until the row resumes. Keep recording browser changes that the desktop does not have, so the
+> gap is known when work restarts.
 
 ## Browser UX program delta — 2026-11-11
 
@@ -128,8 +132,8 @@ view-model tests (`SecurityMasterReviewQueueViewModelTests`, `SecurityPassportEd
 harness that compiles the view-model sources directly. The full WPF build (XAML included) and the WPF test project run
 on Windows CI only.
 
-This plan operationalizes the v0.25 design-charter decision to reactivate the WPF desktop
-workstation as an active, co-equal operator UI lane and bring it up to parity with the browser
+Before the pause, this plan operationalized the v0.25 design-charter decision to reactivate the WPF desktop
+workstation as an active operator UI lane and bring it up to parity with the browser
 workstation. It is the working companion to roadmap item `W8-WPF-PARITY-001`.
 
 - Charter decision: [current design charter](../../product/meridian-design-document.md) (decision originated in the Version 0.25 reactivation statement; consult the charter's active-surfaces policy and version history for the current wording).

@@ -13,6 +13,69 @@ namespace Meridian.Application.SecurityMaster;
 /// </summary>
 public sealed partial class SecurityMasterWorkbenchCommandService
 {
+    private async Task VerifyBlockedIdentifierWithdrawalAsync(SecurityMasterRevisionRecord revision,
+        DiscardSecurityMasterRevisionRequest request, CancellationToken ct)
+    {
+        var change = SecurityMasterIdentifierChange.IsChangeRevision(revision)
+            ? SecurityMasterIdentifierChange.Parse(revision.RevisionId, revision.FieldValue) : null;
+        var proposer = change?.ProposedBy ?? SecurityLifecycleProposal.Read(revision).Actor;
+        // Earlier hosts recorded a reconciliation caller in Actor after interrupted approval.
+        // Only the bound workflow identifies the reviewer who actually approved the change.
+        var workflow = revision.WorkflowId is Guid workflowId
+            ? await _approvalWorkflow.GetAsync(workflowId, ct).ConfigureAwait(false) : null;
+        var reviewer = workflow?.ApprovalState == OperationsApprovalStateDto.Approved
+            ? workflow.Approvals.LastOrDefault(approval => approval.Status == OperationsApprovalStateDto.Approved)?.Reviewer
+            : null;
+        if (string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.Actor)
+            || !string.Equals(request.Actor.Trim(), reviewer?.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.Actor.Trim(), proposer.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.Actor.Trim(), revision.DraftedBy?.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.Actor.Trim(), revision.SubmittedBy?.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                "only the independent approving reviewer may withdraw a blocked identifier change or restore, with a reason.");
+
+        // A Submitted revision cannot publish. If a concurrent retry promotes it, the withdrawal's
+        // compare-and-set on Submitted fails. An Approved revision can publish and must be locked.
+        if (revision.State == SecurityMasterRevisionStateDto.Approved && _revisions is PostgresSecurityMasterRevisionStore durable)
+            await durable.LockApprovedRevisionAsync(request.SecurityId, request.RevisionId, ct).ConfigureAwait(false);
+        var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
+        var store = _projectionStore ?? throw new InvalidOperationException("Security Master unavailable.");
+        var current = await store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
+        if (current is null || history.Any(e => SecurityMasterWriteAuthority.BelongsToRevision(e, request.RevisionId)))
+            throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                "withdrawal requires an unapplied change. Retry publication for an applied change.");
+        if (change is null)
+        {
+            if (current.Status != SecurityStatusDto.Inactive
+                || !await SecurityLifecycleProposal.HasRestoreConflictAsync(store, current, DateTimeOffset.UtcNow, ct).ConfigureAwait(false))
+                throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                    "withdrawal requires an unapplied restore blocked by an overlapping identifier or alias.");
+            return;
+        }
+        if (SecurityMasterIdentifierChange.FindClosedAt(current.Identifiers, change.Kind, change.OldValue,
+                change.Provider, change.EffectiveAt) is not null
+            || (current.Status == SecurityStatusDto.Active
+                && !await SecurityMasterIdentifierChange.HasOtherClaimAsync(store, request.SecurityId, change.Kind,
+                    change.NewValue, change.Provider, change.EffectiveAt, ct).ConfigureAwait(false)))
+            throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                "withdrawal requires an unapplied replacement blocked by retirement or another owner. Retry publication for an applied change.");
+    }
+
+    private async Task EnsureDraftCanBeDiscardedAsync(SecurityMasterRevisionRecord revision, CancellationToken ct)
+    {
+        // Check under the same mutation gate as submission, including when retiring a sibling.
+        // The external submission can survive a rollback of the revision binding. Do not
+        // leave a separate workflow approvable after its unbound draft has been discarded.
+        if (revision is { State: SecurityMasterRevisionStateDto.Draft, WorkflowId: null, RepairBatchId: null, ImportMember: null }
+            && await _approvalWorkflow.GetAsync(revision.RevisionId, ct).ConfigureAwait(false) is
+            {
+                Purpose: OperationsWorkflowPurposeDto.SecurityMasterRevision,
+                ApprovalState: OperationsApprovalStateDto.Submitted or OperationsApprovalStateDto.ReviewerAssigned or OperationsApprovalStateDto.Approved
+            })
+            throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                "the approval submission was interrupted. Retry submission with the original accounting workflow and reviewer before discarding.");
+    }
+
     public async Task<SecurityMasterEditResultDto> DiscardRevisionAsync(
         DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default)
     {
@@ -22,7 +85,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // bound workflow rejects (Submitted). Without it, any staged sibling defers the
         // security-level override decision forever — the overlay stays Pending and no later
         // approved revision can ever converge it, blocking governed runs indefinitely.
-        var revision = await _revisions.GetAsync(request.RevisionId, ct).ConfigureAwait(false);
+        var revision = await GetVisibleRevisionAsync(request.RevisionId, ct).ConfigureAwait(false);
         if (revision is null)
         {
             throw new SecurityMasterRevisionStateException(request.RevisionId, "no such revision.");
@@ -36,7 +99,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // its withdrawal failed or was canceled, the retry skips the transition and reconciles
         // the withdrawal instead of stranding a Pending overlay value behind an unretryable
         // state precondition.
-        if (revision.State is not (SecurityMasterRevisionStateDto.Draft
+        var withdrawBlockedChange = revision.State == SecurityMasterRevisionStateDto.Approved
+            && SecurityLifecycleProposal.IsWithdrawalCandidate(revision);
+        if (!withdrawBlockedChange && revision.State is not (SecurityMasterRevisionStateDto.Draft
             or SecurityMasterRevisionStateDto.Submitted
             or SecurityMasterRevisionStateDto.Approved
             or SecurityMasterRevisionStateDto.Rejected))
@@ -58,6 +123,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         {
             var boundWorkflow = await _approvalWorkflow.GetAsync(boundWorkflowId, ct).ConfigureAwait(false);
             approved = boundWorkflow?.ApprovalState == OperationsApprovalStateDto.Approved;
+            if (approved && SecurityLifecycleProposal.IsWithdrawalCandidate(revision))
+                withdrawBlockedChange = true;
 
             if (boundWorkflow is { ApprovalState: OperationsApprovalStateDto.Submitted or OperationsApprovalStateDto.ReviewerAssigned })
             {
@@ -109,12 +176,14 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             {
                 // A historical identifier window proposal stages no overlay value, so its discard is
                 // the transition alone: there is no key to withdraw, restore, or re-attribute.
+                await EnsureDraftCanBeDiscardedAsync(revision, ct).ConfigureAwait(false);
                 var governsOverlayValue = !string.IsNullOrWhiteSpace(revision.FieldPath)
                     && !SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(revision)
+                    && !SecurityLifecycleProposal.IsPath(revision.FieldPath)
                     && !SecurityMasterIdentifierChange.IsChangeRevision(revision)
                     && !SecurityMasterSecurityCreation.IsCreationRevision(revision);
 
-                if (approved)
+                if (approved && !withdrawBlockedChange)
                 {
                     if (!governsOverlayValue || revision.WorkflowId is not Guid workflowId
                         || await _approvalWorkflow.GetAsync(workflowId, ct).ConfigureAwait(false) is not
@@ -225,7 +294,16 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                     }
                 }
 
-                if (revision.State is SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved)
+                foreach (var sibling in supersededDraftSiblings)
+                    await EnsureDraftCanBeDiscardedAsync(sibling, ct).ConfigureAwait(false);
+
+                if (withdrawBlockedChange)
+                {
+                    await VerifyBlockedIdentifierWithdrawalAsync(revision, request, ct).ConfigureAwait(false);
+                    await _revisions.WithdrawBlockedIdentifierAsync(request.RevisionId, request.Actor, request.Reason!, revision.State, ct)
+                        .ConfigureAwait(false);
+                }
+                else if (revision.State is SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved)
                 {
                     await _revisions.TransitionAsync(
                         request.RevisionId,
@@ -504,7 +582,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 
         return BuildLifecycleResult(request.SecurityId, request.RevisionId, currentVersion,
             SecurityMasterRevisionStateDto.Rejected, request.Actor, request.Reason, "operator-field-edit-discarded",
-            "Staged revision discarded; the staged override value was withdrawn.");
+            withdrawBlockedChange ? "The blocked identity proposal was withdrawn before publication."
+                : "Staged revision discarded; the staged override value was withdrawn.");
     }
 
     /// <summary>

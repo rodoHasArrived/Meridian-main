@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.Integrity;
 using Meridian.Storage.Migrations;
 using Meridian.TestSupport;
 using Npgsql;
@@ -61,6 +62,79 @@ public sealed class PostgresMigrationInspectionTests
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [LedgerDatabaseFact]
+    public async Task EarlierReceipt_OnlyPermitsTheReviewedReplacementForThatFile()
+    {
+        await using var server = await PostgresTestServer.CreateAsync(ConnectionVariable);
+        var schema = server.CreateSchemaName("upgrade");
+        var relative = $"upgrade-fixture-{Guid.NewGuid():N}";
+        var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, relative));
+        const string name = "001_widgets.sql";
+        const string bundled = "create table __SCHEMA__.widgets (id integer);\n";
+        var earlier = Sha256Digest.ComputeUtf8("select 1;");
+        var current = Sha256Digest.ComputeUtf8(bundled);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, name), bundled);
+            await ExecuteAsync(server.ConnectionString, $"""
+                create schema {schema};
+                create table {schema}.schema_migrations (
+                    filename text primary key, checksum text, applied_at timestamptz not null default now());
+                insert into {schema}.schema_migrations (filename, checksum) values ('{name}', '{earlier}');
+                """);
+            var receipt = $"select checksum from {schema}.schema_migrations where filename = '{name}'";
+            var tableExists = $"select to_regclass('{schema}.widgets') is not null";
+
+            PostgresMigrationRunner WithTarget(string file, string target) =>
+                new(new PostgresMigrationRunnerOptions
+                {
+                    ConnectionString = server.ConnectionString,
+                    Schema = schema,
+                    ScriptsSubdirectory = relative,
+                    DisplayName = "Upgrade fixture",
+                    LockScopeName = "upgrade-fixture",
+                    ConnectionStringSettingName = ConnectionVariable,
+                    EarlierScriptChecksums = new Dictionary<string, IReadOnlySet<string>>
+                    {
+                        [name] = new HashSet<string>(StringComparer.Ordinal) { earlier }
+                    },
+                    UpgradeTargetChecksums = new Dictionary<string, IReadOnlySet<string>>
+                    {
+                        [file] = new HashSet<string>(StringComparer.Ordinal) { target }
+                    }
+                });
+
+            foreach (var refused in new[] { WithTarget(name, Sha256Digest.ComputeUtf8("select 2;")), WithTarget("002_other.sql", current) })
+            {
+                var inspection = await refused.InspectAsync();
+                inspection.ChangedScripts.Should().Equal(name);
+                inspection.ChangedScriptsBlockStartup.Should().BeTrue();
+                var run = () => refused.EnsureMigratedAsync();
+                await run.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{name}*has changed*");
+                (await ScalarAsync(server.ConnectionString, receipt)).Should().Be(earlier);
+                (await ScalarAsync(server.ConnectionString, tableExists)).Should().Be(false);
+            }
+
+            var approved = WithTarget(name, current);
+            (await approved.InspectAsync()).ChangedScriptsBlockStartup.Should().BeFalse();
+            await approved.EnsureMigratedAsync();
+            (await ScalarAsync(server.ConnectionString, receipt)).Should().Be(current);
+            (await ScalarAsync(server.ConnectionString, tableExists)).Should().Be(true);
+            await approved.EnsureMigratedAsync();
+            (await approved.InspectAsync()).IsCurrent.Should().BeTrue();
+
+            // A database predating checksums already has the table. Reapplying the SQL would fail.
+            await ExecuteAsync(server.ConnectionString, $"update {schema}.schema_migrations set checksum = null where filename = '{name}'");
+            await approved.EnsureMigratedAsync();
+            (await ScalarAsync(server.ConnectionString, receipt)).Should().Be(current);
+            (await ScalarAsync(server.ConnectionString, tableExists)).Should().Be(true);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 

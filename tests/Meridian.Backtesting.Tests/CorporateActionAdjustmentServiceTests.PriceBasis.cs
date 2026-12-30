@@ -106,6 +106,53 @@ public sealed partial class CorporateActionAdjustmentServiceTests
     }
 
     [Fact]
+    public async Task Apply_BindsTheMeasuredPopulationAndCannotReuseRawVwapAfterASplit()
+    {
+        SetBasisActions(splits: true, dividends: false);
+        HistoricalBar Measured(DateOnly day)
+        {
+            var bar = BasisBar(HistoricalPriceBasis.Raw, day);
+            return bar with
+            {
+                AggregateWindow = new(bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false)
+                { Feed = "iex", TradeCount = 14, Vwap = 99m, VolumeSession = "full", VwapSession = "regular" }
+            };
+        }
+        var before = Measured(new DateOnly(2024, 1, 2));
+        var after = Measured(new DateOnly(2024, 3, 1));
+        var revised = before with { AggregateWindow = before.AggregateWindow! with { TradeCount = 15 } };
+        var plan = await _service.PrepareAsync([before, after], "SPY", BasisCutoff);
+        var other = await _service.PrepareAsync([revised, after], "SPY", BasisCutoff);
+        other.ContentVersion.Should().NotBe(plan.ContentVersion);
+        var adjusted = plan.Apply(before);
+        adjusted.AggregateWindow!.Feed.Should().Be("iex");
+        adjusted.AggregateWindow.VolumeSession.Should().Be("full");
+        adjusted.AggregateWindow.TradeCount.Should().Be(14);
+        adjusted.AggregateWindow.Vwap.Should().BeNull();
+        plan.Apply(after).AggregateWindow.Should().Be(after.AggregateWindow);
+        var captured = CorporateActionAdjustmentPlan.FromAdjustedBars("SPY", BasisCutoff, [before], [adjusted]);
+        var mismatch = () => captured.Apply(revised);
+        mismatch.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Apply_AdjustsTheExactVolumeAndBindsItIntoThePlan()
+    {
+        SetBasisActions(splits: true, dividends: false);
+        var whole = BasisBar(HistoricalPriceBasis.Raw, new DateOnly(2024, 1, 2));
+        var exact = whole with { ExactVolume = 1_000.25m };
+
+        var wholePlan = await _service.PrepareAsync([whole], "SPY", BasisCutoff);
+        var exactPlan = await _service.PrepareAsync([exact], "SPY", BasisCutoff);
+
+        wholePlan.Apply(whole).ExactVolume.Should().BeNull();
+        var adjusted = exactPlan.Apply(exact);
+        adjusted.ExactVolume.Should().Be(2_000.5m);
+        adjusted.Volume.Should().Be(wholePlan.Apply(whole).Volume, "the whole-share result is unchanged");
+        exactPlan.ContentVersion.Should().NotBe(wholePlan.ContentVersion);
+    }
+
+    [Fact]
     public void FromAdjustedBars_LegacyUnknownIdentityPreservesItsHistoricalDigest()
     {
         var legacy = BasisBar(HistoricalPriceBasis.Unknown, new DateOnly(2024, 1, 2), legacyAdjusted: false);

@@ -52,18 +52,26 @@ public sealed partial class SecurityTermsAppliedThenPostgresTests
     [SecurityMasterDatabaseFact]
     public async Task RunStartingBeforeTheOwnersTicker_DoesNotApplyALaterHoldersSplit()
     {
-        var symbol = "OG" + _tag;
-        // Both are recorded before the run starts, so the opening-day lookup can find the later holder.
-        var start = new DateTimeOffset(AfterLoad, TimeOnly.MinValue, TimeSpan.Zero);
+        // After load both records are known but only one has the ticker during
+        // the run. Rehearse retirement too, using a past date so that it is real.
+        await CheckHolderAsync(AfterLoad, retired: false);
+        await CheckHolderAsync(BeforeLoad, retired: true);
+    }
+
+    private async Task CheckHolderAsync(DateOnly runDate, bool retired)
+    {
+        var symbol = (retired ? "OG" : "OH") + _tag;
+        var start = new DateTimeOffset(runDate, TimeOnly.MinValue, TimeSpan.Zero);
         var owner = Guid.NewGuid();
         await _writer.CreateAsync(new CreateSecurityRequest(owner, "Equity", Common(symbol, null), JsonSerializer.SerializeToElement(new { shareClass = "Common" }),
             [new(SecurityIdentifierKind.InternalCode, owner.ToString("N"), true, Listed), new(SecurityIdentifierKind.Ticker, symbol, false, start.AddDays(1), start.AddDays(2))],
             Listed, "test", "steward", null, null));
-        await _writer.DeactivateAsync(new(owner, 1, start.AddDays(90), "test", "steward", null, "delisted"));
+        if (retired)
+            await _writer.DeactivateAsync(new(owner, 1, start.AddDays(90), "test", "steward", null, "delisted"));
         var later = await CreateWithSecondaryTickerAsync("Equity", symbol, start.AddDays(60));
-        await StoreAsync(later, CorporateActionEventTypes.StockSplit, split: 4m, from: AfterLoad);
+        await StoreAsync(later, CorporateActionEventTypes.StockSplit, split: 4m, from: runDate);
 
-        var result = await RunAsync(symbol, AfterLoad, 100m, quantity: 10);
+        var result = await RunAsync(symbol, runDate, 100m, quantity: 10);
 
         Input(result).SecurityId.Should().Be(owner);
         result.Snapshots[^1].Positions[symbol].Quantity.Should().Be(10);

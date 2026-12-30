@@ -84,7 +84,7 @@ public sealed class PostgresMigrationRunner
                     checksum,
                     _options.DriftPolicy,
                     _options.RepeatableMigrationFileNames.Contains(script.FileName),
-                    IsEarlierVersion(script.FileName, appliedChecksum));
+                    IsApprovedUpgrade(script.FileName, appliedChecksum, checksum));
                 switch (action)
                 {
                     case AppliedMigrationAction.Skip:
@@ -221,6 +221,7 @@ public sealed class PostgresMigrationRunner
     {
         var pending = new List<string>();
         var changed = new List<string>();
+        var hasUnrecognizedChange = false;
         foreach (var script in bundled)
         {
             if (!applied.TryGetValue(script.FileName, out var recorded))
@@ -233,6 +234,7 @@ public sealed class PostgresMigrationRunner
             if (!repeatable && recorded is not null && !string.Equals(recorded, script.Checksum, StringComparison.Ordinal))
             {
                 changed.Add(script.FileName);
+                hasUnrecognizedChange |= !IsApprovedUpgrade(script.FileName, recorded, script.Checksum);
             }
         }
 
@@ -270,8 +272,7 @@ public sealed class PostgresMigrationRunner
             applied.Count,
             pending,
             changed,
-            ChangedScriptsBlockStartup: _options.DriftPolicy == MigrationDriftPolicy.Throw
-                && changed.Any(name => !IsEarlierVersion(name, applied[name])),
+            ChangedScriptsBlockStartup: _options.DriftPolicy == MigrationDriftPolicy.Throw && hasUnrecognizedChange,
             unknown,
             ordinalRefusal)
         {
@@ -453,10 +454,12 @@ public sealed class PostgresMigrationRunner
         }
     }
 
-    private bool IsEarlierVersion(string fileName, string? appliedChecksum)
+    private bool IsApprovedUpgrade(string fileName, string? appliedChecksum, string bundledChecksum)
         => appliedChecksum is not null
            && _options.EarlierScriptChecksums.TryGetValue(fileName, out var earlier)
-           && earlier.Contains(appliedChecksum);
+           && earlier.Contains(appliedChecksum)
+           && (_options.UpgradeTargetChecksums is not { } targets
+               || (targets.TryGetValue(fileName, out var reviewed) && reviewed.Contains(bundledChecksum)));
 
     /// <summary>
     /// Returns <paramref name="currentChecksum"/> when the recorded checksum is the same script with

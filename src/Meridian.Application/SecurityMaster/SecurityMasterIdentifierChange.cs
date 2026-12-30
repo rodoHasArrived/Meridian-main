@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster;
 
@@ -82,7 +83,7 @@ public static class SecurityMasterIdentifierChange
         Guid? corporateActionId,
         string? justification)
     {
-        if (!Enum.IsDefined(kind))
+        if (!Enum.IsDefined(kind) || kind == SecurityIdentifierKind.Unknown)
         {
             return $"identifier kind '{kind}' is not recognized.";
         }
@@ -91,6 +92,9 @@ public static class SecurityMasterIdentifierChange
         {
             return "both the current and the new identifier value are required.";
         }
+
+        if (!SecurityIdentifierNormalizer.TryValidateFormat(kind, newValue, out var formatProblem))
+            return formatProblem ?? "the new identifier has an invalid format.";
 
         if (string.Equals(
                 SecurityIdentifierNormalizer.NormalizeValue(kind, oldValue),
@@ -116,6 +120,33 @@ public static class SecurityMasterIdentifierChange
         }
 
         return null;
+    }
+
+    /// <summary>Recheck the new claim when staging and again at publication.</summary>
+    internal static async Task EnsureAvailableAsync(ISecurityMasterStore store, Guid securityId, SecurityIdentifierKind kind,
+        string value, string? provider, DateTimeOffset effectiveAt, CancellationToken ct, DateTimeOffset? validTo = null)
+    {
+        if (await HasOtherClaimAsync(store, securityId, kind, value, provider, effectiveAt, ct, validTo).ConfigureAwait(false))
+            throw new ArgumentException($"Another security already claims the proposed {kind}. Verify ownership before changing the assignment.");
+    }
+
+    internal static async Task<bool> HasOtherClaimAsync(ISecurityMasterStore store, Guid securityId,
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset effectiveAt, CancellationToken ct,
+        DateTimeOffset? validTo = null)
+    {
+        if (SecurityIdentifierNormalizer.IsExcludedFromAmbiguityPairing(kind))
+            return false;
+        var reassignable = kind == SecurityIdentifierKind.Ticker || SecurityIdentifierNormalizer.IsProviderScoped(kind);
+        var claims = reassignable && store is ISecurityIdentityClaimGuard intervals
+            ? await intervals.FindOverlappingClaimsAsync(kind, value, provider, effectiveAt, validTo, ct).ConfigureAwait(false)
+            : kind == SecurityIdentifierKind.Ticker
+                ? await store.FindTickerOwnersAsync(value, effectiveAt, validTo?.AddTicks(-1) ?? DateTimeOffset.MaxValue, ct).ConfigureAwait(false)
+                : null;
+        // Without an interval reader be conservative about scheduled claims.
+        claims ??= await store.FindIdentityClaimsAsync(kind, value, provider, effectiveAt,
+            ignoreValidityWindow: true, ct)
+            .ConfigureAwait(false);
+        return claims.Any(owner => owner.SecurityId != securityId && (owner.IsActive || !reassignable));
     }
 
     /// <summary>

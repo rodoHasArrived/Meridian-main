@@ -128,6 +128,21 @@ public sealed class ClassificationPopulationTests : IDisposable
     }
 
     [Fact]
+    public async Task OneCreditDeliveredByABatchAndAFileUnderDifferentIdsIsHeldForReview()
+    {
+        await CommitAsync("file-id");
+        var record = (await LoadAsync()).Transactions.Single().Record with { ExternalTransactionId = "batch-id" };
+        var accepted = new AcceptedFinancialTransaction("batch-event", FinancialEventIdentity.Revision(record),
+            "accepted", "Bank", Guid.NewGuid(), record);
+        _batches.ReadAcceptedAsync("tenant", "company", Subject.ForPeriod(Period), default).Returns(new[] { accepted });
+        var population = await LoadAsync();
+        population.CoverageIssues.Should().BeEmpty();
+        population.Transactions.Should().HaveCount(2);
+        var disposition = new ClassificationDisposition(population, [], []);
+        population.Transactions.Select(t => disposition.Evaluate(t).Status).Should().AllBeEquivalentTo(ClassificationStatus.PossibleDuplicate);
+    }
+
+    [Fact]
     public async Task UnknownOrForeignScopeNeverFallsBackToAnotherFund()
     {
         var foreign = () => _source.LoadAsync(Subject with { TenantId = "foreign" }, Period, default);

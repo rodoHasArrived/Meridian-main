@@ -298,12 +298,15 @@ public sealed partial class BrokeragePortfolioSyncService
         Guid fundAccountId,
         DateOnly? from,
         DateOnly? to,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool closingBalances = false)
     {
         ct.ThrowIfCancellationRequested();
 
         var projection = await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false);
         var timeline = await GetBalanceHistoryAsync(fundAccountId, from, to, ct).ConfigureAwait(false);
+        if (closingBalances)
+            timeline = ClosingBalances(timeline);
         var warnings = new List<string>();
         if (projection is null && timeline.Count == 0)
             warnings.Add("No current brokerage sync projection exists for this fund account.");
@@ -384,7 +387,7 @@ public sealed partial class BrokeragePortfolioSyncService
             .ToDictionary(static group => group.Key, static group => group.Sum(entry => entry.Amount));
         static decimal Equity(AccountBalanceSnapshotDto snapshot)
             => snapshot.CashBalance + (snapshot.SecuritiesMarketValue ?? 0m)
-                + (HasDisjointBalanceComponents(snapshot.Source) ? snapshot.AccruedInterest ?? 0m : 0m);
+                + (HasDisjointBalanceComponents(snapshot.Source) || StatementBalanceSource.IsStatement(snapshot.Source) ? snapshot.AccruedInterest ?? 0m : 0m);
 
         var points = timeline
             .OrderBy(static snapshot => snapshot.AsOfDate)

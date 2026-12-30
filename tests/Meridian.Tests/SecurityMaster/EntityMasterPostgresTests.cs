@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.EntityMaster;
 using Meridian.Storage.EntityMaster;
 using Meridian.TestSupport;
+using Npgsql;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -9,6 +10,40 @@ namespace Meridian.Tests.SecurityMaster;
 [Trait("Category", "Integration")]
 public sealed class EntityMasterPostgresTests
 {
+    [SecurityMasterDatabaseFact]
+    public async Task ChangedScript_StopsStartupAndPreservesTheEntityAndReceipt()
+    {
+        await using var server = await PostgresTestServer.CreateAsync("MERIDIAN_SECURITY_MASTER_CONNECTION_STRING");
+        var schema = server.CreateSchemaName("drift");
+        var options = new EntityMasterOptions { ConnectionString = server.ConnectionString, Schema = schema };
+        var runner = new EntityMasterMigrationRunner(options);
+        await runner.EnsureMigratedAsync();
+        IEntityMasterStore store = new PostgresEntityMasterStore(options);
+        var entity = await store.CreateEntityAsync(new CreateLegalEntityRequest("Recorded", null, null, "US"), "ops");
+        await runner.EnsureMigratedAsync();
+
+        await using var connection = new NpgsqlConnection(server.ConnectionString);
+        await connection.OpenAsync();
+        await using var change = new NpgsqlCommand($"""
+            update {schema}.entity_master_schema_migrations set checksum = repeat('0', 64)
+            where filename = '001_entity_master.sql'
+            """, connection);
+        (await change.ExecuteNonQueryAsync()).Should().Be(1);
+        var start = () => runner.EnsureMigratedAsync();
+        await start.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*001_entity_master.sql*has changed*new migration*");
+
+        await using var read = new NpgsqlCommand($"""
+            select receipt.checksum
+            from {schema}.entity_master_schema_migrations receipt
+            where receipt.filename = '001_entity_master.sql'
+              and exists (select from {schema}.legal_entities
+                          where entity_id = @id and legal_name = 'Recorded' and recorded_by = 'ops')
+            """, connection);
+        read.Parameters.AddWithValue("id", entity.EntityId);
+        (await read.ExecuteScalarAsync()).Should().Be(new string('0', 64));
+    }
+
     [SecurityMasterDatabaseFact]
     public async Task Hierarchy_And_IssuerLinks_AreValidDated()
     {

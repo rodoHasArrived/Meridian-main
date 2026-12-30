@@ -511,3 +511,129 @@ class RenameAcrossAllowlistCoverageTests(unittest.TestCase):
                 self.assertNotIn(target, set().union(*(self.added_paths(repo, opts) for _, opts in SCANNER.PASSES[:2])),
                                  'the first two passes alone miss it (the case this pass exists for)')
                 self.assertIn(target, self.added_paths(repo, SCANNER.PASSES[2][1]))
+
+
+class ReshownClearedFindingTests(unittest.TestCase):
+    """cicd-optimization-030: a merge that re-shows a line .gitleaksignore already clears does not fail the nightly.
+
+    Builds a real repository: main adds a cleared placeholder line, a branch that predates it
+    merges main, and the first-parent pass shows the line again under the merge's own SHA. A
+    stand-in gitleaks reports whatever FAKE_FINDINGS names for each pass's log options.
+    """
+
+    FAKE = """import json, os, sys
+args = dict(a.split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
+findings = json.loads(os.environ['FAKE_FINDINGS']).get(args['--log-opts'].rsplit(' ', 1)[0], [])
+results = [{'ruleId': rule, 'partialFingerprints': {'commitSha': commit}, 'locations': [{'physicalLocation': {
+    'artifactLocation': {'uri': path}, 'region': {'startLine': line, 'snippet': {'text': 'REDACTED'}}}}]}
+    for commit, path, rule, line in findings]
+json.dump({'version': '2.1.0', 'runs': [{'results': results}]}, open(args['--report-path'], 'w'))
+sys.exit(2 if results else 0)
+"""
+    PLACEHOLDER = 'var KEY = "meridian.prefs.v1";'
+
+    def git(self, *args):
+        return subprocess.run(['git', '-C', self.repo, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files, message):
+        for name, text in files.items():
+            Path(self.repo, name).parent.mkdir(parents=True, exist_ok=True)
+            Path(self.repo, name).write_text(text, encoding='utf-8')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', message)
+        return self.git('rev-parse', 'HEAD')
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.out = Path(temp.name)
+        self.repo = str(self.out / 'repo')
+        Path(self.repo).mkdir()
+        for args in (('init', '-q', '-b', 'main'), ('config', 'user.email', 'ci@example.invalid'),
+                     ('config', 'user.name', 'ci'), ('config', 'commit.gpgsign', 'false')):
+            self.git(*args)
+        self.commit({'root.txt': 'root\n'}, 'root')
+        self.git('checkout', '-q', '-b', 'feature')
+        self.commit({'feature.txt': 'feature\n'}, 'feature')
+        self.git('checkout', '-q', 'main')
+        # Line 2 of each file is the placeholder; scaffold/copy.js is the same text at another path.
+        self.cleared = self.commit({'scaffold/prefs.js': f'// prefs\n{self.PLACEHOLDER}\n',
+                                    'scaffold/copy.js': f'// copy\n{self.PLACEHOLDER}\n'}, 'add placeholder')
+        self.git('checkout', '-q', 'feature')
+        self.git('merge', '-q', '--no-ff', 'main', '-m', 'Merge main into feature')
+        self.merge = self.git('rev-parse', 'HEAD')
+        self.ignore = Path(self.repo, '.gitleaksignore')
+        self.ignore.write_text(f'# cleared placeholder\n{self.cleared}:scaffold/prefs.js:generic-api-key:2\n', encoding='utf-8')
+        self.binary = self.out / 'gitleaks'
+        self.binary.write_text(f'#!{sys.executable}\n{self.FAKE}', encoding='utf-8')
+        self.binary.chmod(0o755)
+        self.report, self.summary = self.out / 'result.sarif', self.out / 'summary.md'
+
+    def scan(self, findings_by_pass):
+        options = {opts: [list(finding) for finding in findings_by_pass.get(name, [])] for name, opts in SCANNER.PASSES}
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            with patch.dict(os.environ, {'FAKE_FINDINGS': json.dumps(options), 'GITHUB_STEP_SUMMARY': str(self.summary)}):
+                return SCANNER.scan(str(self.binary), self.merge, self.report)
+        finally:
+            os.chdir(cwd)
+
+    def third_pass(self):
+        runs = json.loads(self.report.read_text(encoding='utf-8'))['runs']
+        return next(run for run in runs if run['properties']['meridianScanPass'] == SCANNER.RESHOWING_PASS)
+
+    def test_the_first_parent_pass_really_re_shows_the_cleared_line_under_the_merge(self):
+        patch_text = self.git('log', '-p', '-U0', *SCANNER.PASSES[2][1].split(), 'HEAD')
+        self.assertIn(f'commit {self.merge}', patch_text)
+        self.assertIn(f'+{self.PLACEHOLDER}', patch_text)
+
+    def test_a_re_shown_cleared_line_is_set_aside_and_listed(self):
+        reshown = (self.merge, 'scaffold/prefs.js', 'generic-api-key', 2)
+        self.assertEqual(self.scan({SCANNER.RESHOWING_PASS: [reshown]}), 0)
+        run = self.third_pass()
+        self.assertEqual((run['results'], run['properties']['meridianExitCode']), ([], 0))
+        self.assertEqual(run['properties']['meridianReshownClearedFindings'], [{
+            'fingerprint': f'{self.merge}:scaffold/prefs.js:generic-api-key:2',
+            'clearedBy': f'{self.cleared}:scaffold/prefs.js:generic-api-key:2'}])
+        summary = self.summary.read_text(encoding='utf-8')
+        self.assertIn(f'`{self.merge}:scaffold/prefs.js:generic-api-key:2` re-shows `{self.cleared}:', summary)
+        self.assertIn('No new findings.', summary)
+
+    def test_anything_but_the_same_path_rule_and_line_text_still_fails(self):
+        cases = {
+            'different line text': (self.merge, 'scaffold/prefs.js', 'generic-api-key', 1),
+            # The rename case the first-parent pass exists for: identical text at a path never cleared.
+            'same text at another path': (self.merge, 'scaffold/copy.js', 'generic-api-key', 2),
+            'another rule': (self.merge, 'scaffold/prefs.js', 'aws-access-token', 2),
+            'commit git cannot show': ('f' * 40, 'scaffold/prefs.js', 'generic-api-key', 2),
+        }
+        for name, finding in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.scan({SCANNER.RESHOWING_PASS: [finding]}), 2)
+                run = self.third_pass()
+                self.assertEqual(len(run['results']), 1)
+                self.assertEqual(run['properties']['meridianReshownClearedFindings'], [])
+
+    def test_a_cleared_fingerprint_whose_commit_cannot_be_read_clears_nothing(self):
+        self.ignore.write_text(f'{"e" * 40}:scaffold/prefs.js:generic-api-key:2\n', encoding='utf-8')
+        self.assertEqual(self.scan({SCANNER.RESHOWING_PASS: [(self.merge, 'scaffold/prefs.js', 'generic-api-key', 2)]}), 2)
+
+    def test_a_new_finding_beside_a_re_shown_one_still_fails_and_is_the_only_result(self):
+        reshown = (self.merge, 'scaffold/prefs.js', 'generic-api-key', 2)
+        new = (self.merge, 'scaffold/prefs.js', 'generic-api-key', 1)
+        self.assertEqual(self.scan({SCANNER.RESHOWING_PASS: [reshown, new]}), 2)
+        run = self.third_pass()
+        self.assertEqual([result['locations'][0]['physicalLocation']['region']['startLine'] for result in run['results']], [1])
+        self.assertEqual(len(run['properties']['meridianReshownClearedFindings']), 1)
+        self.assertNotIn('No new findings.', self.summary.read_text(encoding='utf-8'))
+
+    def test_other_passes_are_never_set_aside(self):
+        reshown = (self.merge, 'scaffold/prefs.js', 'generic-api-key', 2)
+        for name, _ in SCANNER.PASSES[:2]:
+            with self.subTest(name):
+                self.assertEqual(self.scan({name: [reshown]}), 2)
+                run = next(r for r in json.loads(self.report.read_text(encoding='utf-8'))['runs']
+                           if r['properties']['meridianScanPass'] == name)
+                self.assertEqual(len(run['results']), 1)
+                self.assertNotIn('meridianReshownClearedFindings', run['properties'])

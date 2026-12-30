@@ -88,6 +88,28 @@ describe("AccountingTrialBalanceFileScreen", () => {
     expect(screen.getByRole("table", { name: "Paired accounts" })).toHaveTextContent("Cash at bank");
   });
 
+  it("offers a CSV column by name and still works when suggestions cannot be read", async () => {
+    mocked.inspectTrialBalanceFile.mockResolvedValue({
+      format: "DelimitedText", delimiter: ",", columns: [], sampleRows: [], notes: [],
+      suggestions: [{ field: "account_name", columns: ["Description"] }, { field: "currency", columns: ["currency"] }]
+    });
+    renderScreen();
+    await screen.findByLabelText("Trial-balance file");
+    chooseFile();
+    const use = await screen.findByRole("button", { name: "Use Description for Account name" });
+    expect(mocked.inspectTrialBalanceFile).toHaveBeenCalledWith(btoa(csv), ",");
+    expect(screen.getByLabelText("Account name")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: /Use currency/ })).toBeNull();
+    expect(screen.getByLabelText("What the balances measure")).toHaveValue("");
+    fireEvent.click(use);
+    expect(screen.getByLabelText("Account name")).toHaveValue("Description");
+
+    mocked.inspectTrialBalanceFile.mockRejectedValue(new Error("offline"));
+    chooseFile(csv.replace("Description", "Title"));
+    expect((await screen.findAllByRole("option", { name: "Title" })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("reads a workbook's columns on the server and sends its bytes, not text", async () => {
     mocked.inspectTrialBalanceFile.mockResolvedValue({
       format: "Workbook", delimiter: null, columns: ["account_code", "account_name", "account_type", "currency", "debit", "credit", "as_of_date"], sampleRows: [], notes: []

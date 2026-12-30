@@ -32,6 +32,36 @@ describe("ExecutionJournalPanel", () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it("filters interrupted paper attempts and keeps their original time, origin and filled quantity visible", async () => {
+    const restart = "2026-11-11T09:30:00Z";
+    const order: JournalOrder = {
+      ...fill, status: "Interrupted", scope: "local-paper:paper", quantity: 5, filledQuantity: 2, updatedAt: restart,
+      events: [{ eventId: "interruption", kind: "PaperOrderInterrupted", recordedAt: restart,
+        state: { origin: "StrategyRun" }, detail: "No order was resubmitted." }],
+    };
+    vi.mocked(getJournal).mockResolvedValue([order]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), { target: { value: "Interrupted" } });
+    const row = await screen.findByRole("row", { name: /reused SPY Buy Interrupted · Paper 2 \/ 5/ });
+    expect(getJournal).toHaveBeenLastCalledWith(accountId, expect.objectContaining({ status: "Interrupted" }), expect.any(Object));
+    fireEvent.click(within(row).getByRole("button", { name: "reused" }));
+    const history = screen.getByRole("region", { name: "Order reused history" });
+    expect(history).toHaveTextContent("Paper order interrupted · 2 of 5 filled");
+    expect(history).toHaveTextContent("Origin: Strategy · Created");
+    expect(history.querySelector("time")).toHaveAttribute("datetime", recordedAt);
+    expect(history).toHaveTextContent("No order was resubmitted.");
+  });
+
+  it("does not infer the origin of a linked interruption or use its restart time as the creation time", async () => {
+    window.history.replaceState(null, "", "/?orderId=reused&attemptId=prior");
+    vi.mocked(getJournalOrder).mockResolvedValue({ ...fill, attemptId: "prior", status: "Interrupted", createdAt: "",
+      events: [{ eventId: "interruption", kind: "PaperOrderInterrupted", recordedAt }] });
+    render(<ExecutionJournalPanel accountId={accountId} />);
+    const history = await screen.findByRole("region", { name: "Order reused history" });
+    expect(history).toHaveTextContent("Origin: Not available · Created Not available");
+    expect(history).not.toHaveTextContent(/Ticket|Invalid Date|Filled SPY attempt/);
+  });
+
   it("collapses an unscoped journal to one row without issuing requests or exposing inactive controls", async () => {
     vi.useFakeTimers();
     render(<ExecutionJournalPanel />);

@@ -25,7 +25,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         await using var dependencies = await service.AcquireFinalizationLeaseAsync(revision, scope, ct).ConfigureAwait(false);
         return await ExecuteMutationAsync(request.SecurityId, async () =>
         {
-            await LockImpactSourceAsync(request.SecurityId, lockCanonical: true, ct).ConfigureAwait(false);
+            await LockImpactSourceAsync(request.SecurityId, lockCanonical: true, ct, revision).ConfigureAwait(false);
             var receipt = await service.ValidateAsync(revision, scope, receiptId!, ct: ct).ConfigureAwait(false);
             if (receipt.Books.Completeness == SecurityImpactCompleteness.Unavailable)
                 throw new SecurityMasterImpactPreviewException("ImpactBookCoverageUnavailable", "Book coverage must be established before approval; unavailable prior cash flows remain explicit and do not imply zero impact.");
@@ -37,13 +37,15 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 throw new SecurityMasterImpactPreviewException("ImpactApprovalMismatch", "The existing workflow approval did not review this exact impact receipt. Create a new governed draft and workflow.");
             await _revisions.BindImpactPreviewAsync(revision.RevisionId, revision.SecurityId,
                 SecurityMasterRevisionStateDto.Submitted, receipt.ContentSha256, receipt.CanonicalVersion, ct).ConfigureAwait(false);
-            return await ApproveRevisionCoreAsync(request with { Rationale = request.Rationale + " " + evidenceMarker }, ct).ConfigureAwait(false);
+            return await ApproveRevisionCoreAsync(request with { Rationale = request.Rationale + " " + evidenceMarker, ImpactReceiptId = receipt.ContentSha256 }, ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
     }
 
     public async Task<SecurityMasterPublishResultDto> PublishRevisionAsync(PublishSecurityMasterRevisionRequest request, CancellationToken ct = default)
     {
         var revision = await EnsureRevisionInStateAsync(request.RevisionId, request.SecurityId, SecurityMasterRevisionStateDto.Approved, ct).ConfigureAwait(false);
+        if (revision.ImportMember is { } member)
+            await EnsureRevisionWorkflowPurposeAsync(revision, member.WorkflowId, ct).ConfigureAwait(false);
         var receiptId = request.ImpactReceiptId ?? revision.ReviewedImpactReceiptId;
         if (!RequiresImpact(revision, receiptId))
             return await PublishRevisionCoreAsync(request, ct).ConfigureAwait(false);
@@ -53,7 +55,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         await using var dependencies = await service.AcquireFinalizationLeaseAsync(revision, scope, ct).ConfigureAwait(false);
         return await ExecuteMutationAsync(request.SecurityId, async () =>
         {
-            await LockImpactSourceAsync(request.SecurityId, lockCanonical: true, ct).ConfigureAwait(false);
+            await LockImpactSourceAsync(request.SecurityId, lockCanonical: true, ct, revision).ConfigureAwait(false);
             try
             { await service.ValidateAsync(revision, scope, receiptId!, ct: ct).ConfigureAwait(false); }
             catch (SecurityMasterImpactPreviewException ex) when (ex.Code == "ImpactSecurityChanged")
@@ -88,7 +90,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         if (!RequiresImpact(revision, receiptId))
             return;
         var (service, scope) = RequiredImpactContext(receiptId);
-        await LockImpactSourceAsync(request.SecurityId, lockCanonical: true, ct).ConfigureAwait(false);
+        await LockImpactSourceAsync(request.SecurityId, lockCanonical: true, ct, revision).ConfigureAwait(false);
         await service.ValidateAsync(revision, scope, receiptId!, canonicalMergeApplied: true, ct).ConfigureAwait(false);
     }
 
@@ -105,7 +107,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         return receipt.Books.BookIds;
     }
 
-    private async Task LockImpactSourceAsync(Guid securityId, bool lockCanonical, CancellationToken ct, bool lockSource = true)
+    private async Task LockImpactSourceAsync(Guid securityId, bool lockCanonical, CancellationToken ct, SecurityMasterRevisionRecord revision, bool lockSource = true)
     {
         if (_revisions is not ISecurityMasterMutationParticipant participant)
             throw new SecurityMasterImpactPreviewException("ImpactMutationGuardUnavailable", "Impact finalization requires durable revision and canonical version guards.");
@@ -117,6 +119,15 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             command.CommandText += $" lock table {schema}.security_cashflow_source_assignments in share mode;";
         if (lockCanonical)
         {
+            // Opposing merges must take the same ordered stream locks even when impact
+            // review fences the source before the publication handler runs.
+            if (SecurityLifecycleProposal.IsPath(revision.FieldPath)
+                && SecurityLifecycleProposal.Read(revision).SurvivorSecurityId is { } survivor)
+            {
+                command.Parameters.AddWithValue("first", securityId.CompareTo(survivor) < 0 ? securityId : survivor);
+                command.Parameters.AddWithValue("second", securityId.CompareTo(survivor) < 0 ? survivor : securityId);
+                command.CommandText += " select pg_advisory_xact_lock(hashtext(@first::text)); select pg_advisory_xact_lock(hashtext(@second::text));";
+            }
             command.CommandText += $" select pg_advisory_xact_lock(hashtext(@security::text)); select version from {schema}.securities where security_id = @security for share;";
             command.Parameters.AddWithValue("security", securityId);
         }

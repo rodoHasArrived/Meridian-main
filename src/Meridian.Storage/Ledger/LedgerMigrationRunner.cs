@@ -27,6 +27,7 @@ public sealed class LedgerMigrationRunner
             // running an edited old script again would restore outdated posting controls.
             DriftPolicy = MigrationDriftPolicy.Throw,
             EarlierScriptChecksums = LedgerEarlierMigrationVersions.Checksums,
+            UpgradeTargetChecksums = LedgerEarlierMigrationVersions.Targets,
             RepeatableMigrationFileNames = new HashSet<string>(StringComparer.Ordinal)
             {
                 // V020/V021 remain immutable first-install history. Their replacement runs

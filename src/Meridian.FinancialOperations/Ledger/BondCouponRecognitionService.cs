@@ -167,6 +167,9 @@ public sealed class BondCouponRecognitionService(IBondIncomeService income, IBon
             BondIncomeBookedPrecision.RequireRepresentable(amount);
         var history = await monitoring.GetHistoryAsync(scope, ct).ConfigureAwait(false);
         var selected = history.LastOrDefault(s => s.Inputs.RecordedAtUtc <= request.KnownAt);
+        if (request.CashAllocations.Count > 0 && selected is not null
+            && (selected.Inputs.Scope != scope || selected.Issues.Count != 0))
+            throw new InvalidOperationException("Coupon cash requires a valid monitoring snapshot in the exact account and book scope.");
         var recognizedCash = new List<BondCouponRecognizedCashDto>();
         foreach (var allocation in request.CashAllocations.OrderBy(a => a.AllocationId, StringComparer.Ordinal))
         {
@@ -174,13 +177,19 @@ public sealed class BondCouponRecognitionService(IBondIncomeService income, IBon
                 && !selected.Inputs.Payments.Any(next => next.SupersedesVersionId == p.VersionId));
             if (payment is null || payment.Status != AccountCashFlowStatus.Actual || payment.SecurityId != lot.SecurityId
                 || payment.AccountId != scope.AccountId || payment.BookId != scope.BookId || payment.Currency != scope.BaseCurrency
-                || payment.FlowType != "Coupon" || payment.CashReceiptDate > request.ThroughDate
+                || payment.FlowType != "Coupon" || payment.CashReceiptDate is not { } paidOn
+                || paidOn == default || paidOn > request.ThroughDate
                 || payment.Provenance.Evidence.RetainedAtUtc > request.KnownAt
+                || payment.Provenance.Evidence.ReviewedAtUtc > request.KnownAt
                 || Math.Sign(payment.Amount) != Math.Sign(allocation.NetAmount))
                 throw new InvalidOperationException("Coupon clearing requires an active, already observed account/book/security bank payment.");
             var retainedAllocation = selected!.Inputs.Allocations.SingleOrDefault(a => a.AllocationId == allocation.AllocationId
                 && a.ActualVersionId == allocation.PaymentVersionId);
-            if (retainedAllocation is null || JsonSerializer.Serialize(retainedAllocation.DeductionEvidence)
+            if (retainedAllocation is null
+                || (retainedAllocation.WithholdingTax != 0m || retainedAllocation.Fees != 0m)
+                    && (retainedAllocation.DeductionEvidence?.Evidence is not { } proof || proof.RetainedAtUtc > request.KnownAt
+                        || proof.ReviewedAtUtc > request.KnownAt)
+                || JsonSerializer.Serialize(retainedAllocation.DeductionEvidence)
                 != JsonSerializer.Serialize(allocation.DeductionEvidence)
                 || !BondCouponRecognitionCalculator.IsBoundedShare(allocation, retainedAllocation))
                 throw new InvalidOperationException("Coupon clearing must retain a bounded lot share of the reviewed source gross/net allocation and deduction evidence.");

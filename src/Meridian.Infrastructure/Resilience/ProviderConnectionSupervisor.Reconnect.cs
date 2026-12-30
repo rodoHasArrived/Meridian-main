@@ -102,10 +102,10 @@ public sealed partial class ProviderConnectionSupervisor
                 {
                     await reconnectTransaction(attemptCts.Token).ConfigureAwait(false);
                     transactionCompleted = true;
-                    reconnectCts.Token.ThrowIfCancellationRequested();
 
                     lock (_sync)
                     {
+                        reconnectCts.Token.ThrowIfCancellationRequested();
                         if (_stopping)
                             return false;
 
@@ -138,7 +138,7 @@ public sealed partial class ProviderConnectionSupervisor
                 catch (OperationCanceledException) when (reconnectCts.IsCancellationRequested)
                 {
                     var initializationFailure = EndInitialization();
-                    if (initializationFailure != null && transactionCompleted)
+                    if (transactionCompleted && (initializationFailure != null || callerToken.IsCancellationRequested))
                         await CleanupRejectedInitializationAsync(cleanupRejectedInitialization).ConfigureAwait(false);
                     throw;
                 }
@@ -159,6 +159,8 @@ public sealed partial class ProviderConnectionSupervisor
                     bool restart;
                     lock (_sync)
                     {
+                        if (IsStoppedLocked)
+                            return false;
                         restart = _restartAttempt && retryable;
                         _attemptCts = null;
                         // The caller that asked for a restart waits for the attempt that follows.
@@ -391,7 +393,7 @@ public sealed partial class ProviderConnectionSupervisor
         ProviderConnectionSupervisorSnapshot snapshot;
         lock (_sync)
         {
-            if (_stopping)
+            if (IsStoppedLocked)
                 return;
             _lifecycleState = ProviderConnectionLifecycleState.Failed;
             snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);

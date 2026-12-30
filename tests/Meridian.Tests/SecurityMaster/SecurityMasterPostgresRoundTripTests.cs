@@ -57,7 +57,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
                 new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "ACME", true, DateTimeOffset.UtcNow.AddDays(-1), null, null),
                 new SecurityIdentifierDto(SecurityIdentifierKind.Isin, "US0000000001", false, DateTimeOffset.UtcNow.AddDays(-1), null, null)
             },
-            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddMinutes(-2),
             "test",
             "codex",
             null,
@@ -82,7 +82,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             null,
             Array.Empty<SecurityIdentifierDto>(),
             Array.Empty<SecurityIdentifierDto>(),
-            DateTimeOffset.UtcNow.AddMinutes(1),
+            DateTimeOffset.UtcNow.AddMinutes(-1),
             "test",
             "codex",
             null,
@@ -91,14 +91,18 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         amended.Version.Should().Be(2);
         amended.DisplayName.Should().Be("Acme Common Updated");
 
-        await service.DeactivateAsync(new DeactivateSecurityRequest(
+        var future = new DeactivateSecurityRequest(
             securityId,
             2,
             DateTimeOffset.UtcNow.AddMinutes(2),
             "test",
             "codex",
             null,
-            "deactivate"));
+            "deactivate");
+        var premature = () => service.DeactivateAsync(future);
+        await premature.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*Future*");
+        (await store.GetDetailAsync(securityId))!.Status.Should().Be(SecurityStatusDto.Active);
+        await service.DeactivateAsync(future with { EffectiveTo = DateTimeOffset.UtcNow });
 
         var detail = await store.GetDetailAsync(securityId);
         detail.Should().NotBeNull();
@@ -1442,6 +1446,15 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         var tied = await store.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, now, includeInactive: false);
         tied.Should().NotBeNull();
         tied!.SecurityId.Should().Be(tieBreakerLow, "equal claims fall back to the lowest security id");
+
+        // A ranked projection alone cannot establish ownership for a public lookup or trade.
+        var query = new SecurityMasterQueryService(eventStore, store, rebuilder);
+        var resolver = new SecurityResolver(store);
+        var request = new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, sharedTicker, null, now, ActiveOnly: true);
+        (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
+        (await resolver.ResolveAsync(request)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, sharedTicker, null)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, asOfUtc: now)).Should().BeNull();
     }
 
     private static async Task CreateWithTickersAsync(

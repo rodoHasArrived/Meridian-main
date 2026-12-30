@@ -45,6 +45,20 @@ public sealed partial class OperationsContinuityWorkflowService
             return Failure("REVISION_WORKFLOW_ID_REQUIRED", "A prepared workflow identity, revision and authenticated actor are required.", []);
         var authority = _revisionWorkflowAuthority is null ? null
             : await _revisionWorkflowAuthority.ResolveAsync(revisionId, actor, ct).ConfigureAwait(false);
+        return await StartRevisionWorkflowAsync(workflowId, revisionId, actor, authority, ct).ConfigureAwait(false);
+    }
+
+    private static bool MatchesAuthority(OperationsContinuityWorkflow workflow, SecurityMasterRevisionWorkflowAuthority authority)
+        => workflow.Purpose == OperationsWorkflowPurposeDto.SecurityMasterRevision
+            && workflow.WorkflowId == authority.WorkflowId && workflow.SubjectRevisionId == authority.RevisionId
+            && workflow.SubjectMaker == authority.Maker && workflow.SubjectEvidenceId == authority.EvidenceId
+            && workflow.SubjectEvidenceSha256 == authority.EvidenceSha256
+            && workflow.FundAccountId == authority.FundAccountId && workflow.LedgerBookId == authority.LedgerBookId
+            && workflow.PeriodId == authority.PeriodId;
+
+    private async Task<OperationsTransitionResultDto> StartRevisionWorkflowAsync(Guid workflowId, Guid revisionId,
+        string actor, SecurityMasterRevisionWorkflowAuthority? authority, CancellationToken ct)
+    {
         if (authority is null || authority.WorkflowId != workflowId || authority.RevisionId != revisionId || authority.FundAccountId == Guid.Empty
             || authority.LedgerBookId == Guid.Empty || string.IsNullOrWhiteSpace(authority.PeriodId)
             || string.IsNullOrWhiteSpace(authority.Maker) || string.IsNullOrWhiteSpace(authority.EvidenceId)
@@ -54,11 +68,7 @@ public sealed partial class OperationsContinuityWorkflowService
         var retained = await _repository.GetAsync(workflowId, ct).ConfigureAwait(false);
         if (retained is not null)
         {
-            if (retained.Purpose != OperationsWorkflowPurposeDto.SecurityMasterRevision
-                || retained.SubjectRevisionId != revisionId || retained.SubjectMaker != authority.Maker
-                || retained.SubjectEvidenceId != authority.EvidenceId || retained.SubjectEvidenceSha256 != authority.EvidenceSha256
-                || retained.FundAccountId != authority.FundAccountId || retained.LedgerBookId != authority.LedgerBookId
-                || retained.PeriodId != authority.PeriodId)
+            if (!MatchesAuthority(retained, authority))
                 return Failure("REVISION_WORKFLOW_ID_CONFLICT", "The prepared workflow identity already names another subject or scope.", []);
             return Success(await ToDtoAsync(retained, ct).ConfigureAwait(false));
         }
@@ -74,6 +84,8 @@ public sealed partial class OperationsContinuityWorkflowService
             $"Retained revision {revisionId:D}; evidence {authority.EvidenceId}; sha256 {authority.EvidenceSha256}.",
             null, []);
         var committed = await _workflowStartCommitStore.CommitWorkflowStartAsync(workflow, audit, ct).ConfigureAwait(false);
+        if (!MatchesAuthority(committed.Workflow, authority))
+            return Failure("REVISION_WORKFLOW_ID_CONFLICT", "The committed revision workflow has a different subject or scope.", []);
         return Success(await ToDtoAsync(committed.Workflow, ct).ConfigureAwait(false));
     }
 

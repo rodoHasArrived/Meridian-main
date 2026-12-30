@@ -1,4 +1,5 @@
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
@@ -19,10 +20,10 @@ internal static class SecurityMasterOperatorServiceRegistration
                 ? new PostgresSecurityRateRepairStore(store.ImpactGuardOptions)
                 : null!);
         services.TryAddSingleton<ISecurityMasterRevisionWorkflowAuthority>(provider =>
-            provider.GetService<ISecurityRateRepairStore>() is { } batches
-                && provider.GetService<ILedgerJournalStore>() is { } ledger
+            provider.GetService<ILedgerJournalStore>() is { } ledger
                 ? new SecurityRateRepairWorkflowAuthority(provider.GetRequiredService<ISecurityMasterRevisionStore>(),
-                    batches, provider.GetRequiredService<ISecurityMasterImpactScopeAccessor>(), ledger)
+                    provider.GetService<ISecurityRateRepairStore>(), provider.GetRequiredService<ISecurityMasterImpactScopeAccessor>(),
+                    ledger, provider.GetService<IFundProfileTenancyRegistry>())
                 : null!);
         services.TryAddScoped<ISecurityRateRepairEvidenceResolver, WorkstationRateRepairEvidenceResolver>();
         services.TryAddScoped<SecurityRateRepairService>(provider =>
@@ -35,6 +36,17 @@ internal static class SecurityMasterOperatorServiceRegistration
                     provider.GetRequiredService<IOperationsContinuityWorkflowService>(),
                     provider.GetRequiredService<ISecurityRateRepairEvidenceResolver>(), impacts, ledger,
                     provider.GetService<ISecurityFieldProvenanceStore>())
+                : null!);
+        services.TryAddScoped<SecurityMasterImportBatchService>(provider =>
+            provider.GetService<ISecurityMasterRevisionStore>() is PostgresSecurityMasterRevisionStore revisions
+                && provider.GetService<ISecurityMasterStore>() is PostgresSecurityMasterStore store
+                && provider.GetService<ISecurityMasterWorkbenchCommandService>() is SecurityMasterWorkbenchCommandService workbench
+                && provider.GetService<ILedgerJournalStore>() is { } ledger
+                && provider.GetService<ISecurityMasterRevisionWorkflowAuthority>() is not null
+                ? new SecurityMasterImportBatchService(revisions, provider.GetRequiredService<SecurityMasterImportPlanner>(),
+                    workbench, provider.GetRequiredService<IOperationsContinuityWorkflowService>(), ledger,
+                    provider.GetRequiredService<ISecurityMasterCreateValidator>(), store,
+                    provider.GetRequiredService<ISecurityMasterImpactScopeAccessor>())
                 : null!);
         return services;
     }

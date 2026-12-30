@@ -11,6 +11,7 @@ using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Plaid;
+using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Resilience;
@@ -29,6 +30,119 @@ namespace Meridian.Tests.Ui;
 
 public sealed class ProviderReadinessEndpointTests
 {
+    [Theory]
+    [InlineData("alpaca-options-stream", MarketDataAssetClass.Options, "opra", "EquityOption", true)]
+    [InlineData("alpaca-options-stream", MarketDataAssetClass.Options, "opra", "EquityOption", false)]
+    [InlineData("alpaca-crypto-stream", MarketDataAssetClass.Crypto, "us", "Crypto", true)]
+    [InlineData("alpaca-crypto-stream", MarketDataAssetClass.Crypto, "us", "Crypto", false)]
+    public async Task InstrumentAvailability_ReadsTheIndependentAlpacaSocketWhenEquitiesAreDown(
+        string id, MarketDataAssetClass asset, string feed, string type, bool viaRegistry)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        var provider = Substitute.For<IAlpacaAssetStream>();
+        provider.ProviderId.Returns(id);
+        provider.ProviderDisplayName.Returns("Independent asset");
+        provider.ProviderCapabilities.Returns(ProviderCapabilities.Streaming());
+        provider.IsSubscriptionAvailable.Returns(true);
+        provider.AssetClass.Returns(asset);
+        var observed = new ProviderStreamDiagnostics(asset, feed, "Configured",
+            ProviderConnectionLifecycleState.Connected, true, false, null)
+        {
+            RequestedSubscriptions = 1,
+            AcknowledgedSubscriptions = 1
+        };
+        // A profile placeholder for another product has no authority over that product.
+        var unrelated = observed with { AssetClass = MarketDataAssetClass.Equities, Feed = "iex" };
+        var socket = new WebSocketConnectionDiagnostics(id, ProviderConnectionLifecycleState.Connected,
+            WebSocketState.Open, true, false, 0, null, null, null, null, null, null, null, null, null,
+            ActiveSubscriptions: 1, Streams: [observed, unrelated]);
+        provider.GetConnectionDiagnosticsSnapshot().Returns(socket);
+        var equities = Substitute.For<IProviderMetadata, IProviderConnectionDiagnosticsSource>();
+        equities.ProviderId.Returns("alpaca");
+        equities.ProviderDisplayName.Returns("Alpaca");
+        equities.ProviderCapabilities.Returns(ProviderCapabilities.Streaming());
+        ((IProviderConnectionDiagnosticsSource)equities).GetConnectionDiagnosticsSnapshot().Returns(
+            socket with { IsConnected = false, Streams = [unrelated], LifecycleState = ProviderConnectionLifecycleState.Disconnected });
+        await using var app = await CreateAppAsync(services =>
+        {
+            if (!viaRegistry)
+                services.AddSingleton<IAlpacaAssetStream>(provider);
+            services.AddSingleton(_ =>
+            {
+                var registry = new ProviderRegistry();
+                registry.Register(equities);
+                if (viaRegistry)
+                    registry.Register(provider);
+                return registry;
+            });
+        });
+        var configuration = app.Services.GetRequiredService<ConfigStore>();
+        await configuration.SaveAsync(configuration.Load() with { Alpaca = new AlpacaOptions(Feed: "iex", OptionsFeed: "opra") });
+        await app.Services.GetRequiredService<IProviderCredentialStore>().SaveAsync(new ProviderCredentialSaveRequest(
+            "alpaca", new Dictionary<string, string?> { ["KeyId"] = "test-key", ["SecretKey"] = "test-secret" },
+            Environment: "paper", Actor: "test"));
+        using var client = app.GetTestClient();
+        async Task<string> State(string target)
+        {
+            var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(
+                UiApiRoutes.ProviderInstrumentAvailability, JsonOptions);
+            return report!.InstrumentTypes.Single(item => item.InstrumentType == target)
+                .Workflows.Single(workflow => workflow.Workflow == InstrumentWorkflowNames.Streaming)
+                .Providers.Single(row => row.ProviderId == "alpaca").State;
+        }
+
+        (await State(type)).Should().Be(InstrumentWorkflowProviderStates.Ready);
+        (await State("Equity")).Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+        (await State(type == "Crypto" ? "EquityOption" : "Crypto")).Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+        provider.GetConnectionDiagnosticsSnapshot().Returns(socket with { IsConnected = false });
+        (await State(type)).Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+        await provider.DidNotReceive().ConnectAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0, null, InstrumentWorkflowProviderStates.NotConnected)]
+    [InlineData(1, "NotAuthorized", InstrumentWorkflowProviderStates.Degraded)]
+    [InlineData(1, null, InstrumentWorkflowProviderStates.Ready)]
+    public async Task InstrumentAvailability_BindsThePolygonGrantToTheConnectedRoute(
+        int acknowledged, string? rejection, string expected)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        var provider = Substitute.For<IProviderMetadata, IProviderConnectionDiagnosticsSource>();
+        provider.ProviderId.Returns("polygon");
+        provider.ProviderDisplayName.Returns("Polygon");
+        provider.ProviderCapabilities.Returns(ProviderCapabilities.Streaming());
+        var stream = new ProviderStreamDiagnostics(MarketDataAssetClass.Equities, "stocks:live", "Unconfirmed",
+            ProviderConnectionLifecycleState.Connected, true, false, null)
+        {
+            RequestedSubscriptions = 1,
+            AcknowledgedSubscriptions = acknowledged,
+            LastControlRejection = rejection
+        };
+        ((IProviderConnectionDiagnosticsSource)provider).GetConnectionDiagnosticsSnapshot().Returns(
+            new WebSocketConnectionDiagnostics("Polygon", ProviderConnectionLifecycleState.Connected,
+                WebSocketState.Open, true, false, 0, null, null, null, null, null, null, null, null, null,
+                ActiveSubscriptions: acknowledged, Streams: [stream]));
+        await using var app = await CreateAppAsync(services => services.AddSingleton(_ =>
+        {
+            var registry = new ProviderRegistry();
+            registry.Register(provider);
+            return registry;
+        }));
+        var configuration = app.Services.GetRequiredService<ConfigStore>();
+        await configuration.SaveAsync(configuration.Load() with { Polygon = new PolygonOptions(Feed: "stocks") });
+        await app.Services.GetRequiredService<IProviderCredentialStore>().SaveAsync(new ProviderCredentialSaveRequest(
+            "polygon", new Dictionary<string, string?> { ["ApiKey"] = "synthetic-test-key" }, Actor: "test"));
+        using var client = app.GetTestClient();
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(UiApiRoutes.ProviderInstrumentAvailability, JsonOptions);
+        string State(string type) => report!.InstrumentTypes.Single(item => item.InstrumentType == type)
+            .Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Streaming)
+            .Providers.Single(p => p.ProviderId == "polygon").State;
+        State("Equity").Should().Be(expected);
+        State("Forex").Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+        State("Crypto").Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+        State("EquityOption").Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+    }
+
     [Theory]
     [InlineData(false, false, InstrumentWorkflowProviderStates.Disabled)]
     [InlineData(false, true, InstrumentWorkflowProviderStates.NotConnected)]

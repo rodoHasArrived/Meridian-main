@@ -1480,11 +1480,14 @@
       "docLabel": "Data — Market Data (Live Quotes view)",
       "waitForText": "Live quotes",
       "requiredApiRoutes": [
-        "/api/workstation/data"
+        "/api/workstation/data",
+        "/api/data/quotes-snapshot"
       ],
       "waitForTexts": [
         "Live quotes",
-        "CONNECTION: CONNECTED"
+        "Connection: Meridian responding",
+        "Coverage: 0/4 live",
+        "Quote age"
       ]
     },
     {

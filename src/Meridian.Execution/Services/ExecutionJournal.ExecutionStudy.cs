@@ -115,9 +115,12 @@ public sealed partial class ExecutionJournal
                 OrderStatus.Filled => ExecutionExit.Filled,
                 _ => ExecutionExit.Censored
             };
-            if (exit == ExecutionExit.Censored)
+            // After a local restart the remainder cannot fill. Censor at detection, since
+            // neither the last price update nor the query time dates the interruption.
+            var interrupted = e.Kind == "PaperOrderInterrupted" && e.State?.Status == OrderStatus.Interrupted;
+            if (exit == ExecutionExit.Censored && !interrupted)
                 continue;
-            var at = e.Report?.Timestamp ?? e.State?.LastUpdatedAt ?? e.RecordedAt;
+            var at = interrupted ? e.RecordedAt : e.Report?.Timestamp ?? e.State?.LastUpdatedAt ?? e.RecordedAt;
             if (at < start || at > asOf || fills.Count > 0 && fills[^1].Report.Timestamp > at
                 || (exit == ExecutionExit.Filled) != (order.FilledQuantity == request.Quantity)
                 || terminal.Cause != ExecutionExit.Censored && terminal.Cause != exit)

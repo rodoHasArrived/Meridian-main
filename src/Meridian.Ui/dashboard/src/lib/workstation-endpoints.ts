@@ -204,7 +204,8 @@ export const FUND_STRUCTURE_API_ENDPOINTS = {
 } as const;
 
 export const FAMILY_OFFICE_API_ENDPOINTS = {
-  overview: UI_API_ROUTES.WorkstationFamilyOfficeOverview
+  overview: UI_API_ROUTES.WorkstationFamilyOfficeOverview,
+  returns: UI_API_ROUTES.WorkstationFamilyOfficeReturns
 } as const;
 
 export const WORKSTATION_API_ENDPOINT_TEMPLATES = {
@@ -361,6 +362,13 @@ export function securityMasterCorporateActionCaseConflictEndpoint(
   return UI_API_ROUTES.SecurityMasterCorporateActionCaseConflict
     .replace("{caseId:guid}", encodeURIComponent(caseId))
     .replace("{conflictId:guid}", encodeURIComponent(conflictId));
+}
+
+export function securityMasterCorporateActionSourceProposalRejectEndpoint(proposalId: string): string {
+  return UI_API_ROUTES.SecurityMasterCorporateActionSourceProposalReject.replace(
+    "{proposalId:guid}",
+    encodeURIComponent(proposalId)
+  );
 }
 
 export function securityMasterCorporateActionSourceProposalAcceptEndpoint(proposalId: string): string {
@@ -2064,4 +2072,12 @@ export function portfolioImportRunEndpoint(runId: string): string {
 
 export function workstationRunPortfolioDrillInEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.RunsPortfolioDrillIn, "runId", runId);
+}
+
+export function securityLifecycleEndpoint(securityId: string): string {
+  return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchLifecycle, "securityId", securityId);
+}
+
+export function securityIdentifierChangeEndpoint(securityId: string): string {
+  return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchIdentifierChange, "securityId", securityId);
 }

@@ -18,7 +18,7 @@ namespace Meridian.Application.SecurityMaster.Valuation;
 public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
 {
     public const string Key = "discounted-cash-flow";
-    public const string Version = "v2";
+    public const string Version = "v3";
     public const string DiscountRole = "Discount";
 
     private const string FlatForwardRateSource = "flatForward:lastFixing";
@@ -187,7 +187,13 @@ public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
         }
 
         // 4. Discount the net schedule; a payment past the curve's last pillar blocks.
-        var valuation = BondPricing.Discount(version, asOfDate, projection.Schedule, 0m, 0m);
+        // Closing basis. The receipt still contains today's entitlement for cash reconciliation.
+        var remaining = projection.Schedule.Where(row => DateOnly.FromDateTime(row.PeriodDate.UtcDateTime) > asOfDate).ToArray();
+        var dueToday = projection.Schedule.Where(row => DateOnly.FromDateTime(row.PeriodDate.UtcDateTime) == asOfDate).ToArray();
+        if (dueToday.Length > 0)
+            diagnostics.Add(FormattableString.Invariant(
+                $"CashDueToday: {dueToday.Sum(row => row.PrincipalAmount + row.InterestAmount)} {security.Currency} excluded from closing value."));
+        var valuation = BondPricing.Discount(version, asOfDate, remaining, 0m, 0m);
         if (valuation.PresentValue is not { } rawValue)
         {
             var lastPillar = version.Points.Max(static point => point.Date);
@@ -213,7 +219,7 @@ public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
             // percent-of-par price is per 100 of that face, and the market value scales the quantity
             // by the same outstanding over the principal face, so the factor is applied exactly once.
             var face = terms?.PrincipalFace;
-            var outstanding = projection.Schedule.Sum(static entry => entry.PrincipalAmount);
+            var outstanding = remaining.Sum(static entry => entry.PrincipalAmount);
             priceUnit = SecurityPriceUnit.PercentOfPar;
             if (face is > 0m && outstanding > 0m)
             {

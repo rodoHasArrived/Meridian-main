@@ -58,7 +58,9 @@ internal sealed partial class OrderAdmissionPolicy
         _executionMode = gateway is IExecutionGatewayModeProvider modeProvider
             ? modeProvider.ExecutionMode
             : BrokerageOrderPlacementGate.ResolveExecutionMode(configuration, gateway.GatewayId);
-        _securityMasterGate = securityMasterGate;
+        _securityMasterGate = gateway is PaperTradingGateway && securityMasterGate is not null
+            ? SecurityMasterGateFactory.ForPaperOrders(securityMasterGate)
+            : securityMasterGate;
         _operatorControls = operatorControls;
         _portfolioState = portfolioState;
         _sessionPolicy = sessionPolicy;
@@ -68,7 +70,7 @@ internal sealed partial class OrderAdmissionPolicy
         _liveStrategyAuthorization = liveStrategyAuthorization;
         _requireLiveStrategyAuthorization = requireLiveStrategyAuthorization;
         _authority = new OrderAuthorityResolver(
-            _executionMode, liveReadinessGate, runAuthority, authorityOptions, _clock, securityMasterGate);
+            _executionMode, liveReadinessGate, runAuthority, authorityOptions, _clock, _securityMasterGate);
     }
 
     /// <summary>
@@ -85,7 +87,14 @@ internal sealed partial class OrderAdmissionPolicy
         request = request.ClientOrderId is null ? request with { ClientOrderId = orderId } : request;
         if (_portfolioState is PaperTradingPortfolio { UsesCanonicalAccounting: true } canonical && request.FundAccountId is null)
             request = request with { FundAccountId = Guid.Parse(canonical.PrimaryAccountId) };
-        request = StripInternalRiskMetadata(request);
+        request = StripInternalRiskMetadata(request) with
+        {
+            PaperConvention = null,
+            ResolvedMultiplier = null,
+            PaperLookupCompleted = false,
+            PaperReferencePrice = null,
+            PaperNotionalLimit = null
+        };
         var brokerName = _gateway.GatewayId;
 
         string? actor = null;
@@ -133,6 +142,16 @@ internal sealed partial class OrderAdmissionPolicy
         if (_portfolioState is PaperTradingPortfolio paper && !paper.CanAdmitCanonicalOrders(_clock.GetUtcNow(), out var recoveryBlocker))
             return new OrderAdmissionDecision(prepared.SafeRequest, false, null, null,
                 new OrderAdmissionRefusal(recoveryBlocker, "canonical accounting recovery", "CANONICAL_RECOVERY_NOT_READY"));
+
+        if (_gateway is PaperTradingGateway paperGateway)
+        {
+            var (lot, refusal) = await paperGateway.ResolvePaperLotAsync(validated.Request, ct).ConfigureAwait(false);
+            if (refusal is not null)
+                return new OrderAdmissionDecision(validated.Request, false, null, null,
+                    new OrderAdmissionRefusal(refusal, "paper lot convention", "PAPER_LOT_UNAVAILABLE"));
+            validated = validated.WithPaperConvention(lot, paperGateway.GetAdmissionPrice(validated.Request),
+                _configuration?.MaxOrderNotional);
+        }
 
         var safeRequest = validated.Request;
         prepared = prepared with { SafeRequest = safeRequest };
@@ -219,7 +238,8 @@ internal sealed partial class OrderAdmissionPolicy
                 ControlRefusal(controlDecision, "operator controls"));
         }
 
-        Guid? accountingSecurityId = null;
+        // Only a server-resolved convention or an explicit gate decision may key the accounting handoff.
+        Guid? accountingSecurityId = safeRequest.PaperConvention?.SecurityId;
         if (_securityMasterGate is not null)
         {
             var securityDecision = await _securityMasterGate.CheckAsync(safeRequest.Symbol, ct).ConfigureAwait(false);
@@ -234,6 +254,13 @@ internal sealed partial class OrderAdmissionPolicy
             // identity must agree with what the gate resolved for the ticker.
             if (securityDecision.SecurityId is { } admittedSecurityId)
             {
+                if (_gateway is PaperTradingGateway { HasIdentityLookup: true } && safeRequest.PaperConvention is null)
+                {
+                    return new OrderAdmissionDecision(riskRequest, usesFaceValue, controlDecision, readiness,
+                        new OrderAdmissionRefusal("Security Master identity changed during sizing. Review the listing and resubmit.",
+                            "Security Master gate", "SECURITY_IDENTITY_MISMATCH"));
+                }
+
                 if (safeRequest.SecurityId is { } requested && requested != admittedSecurityId)
                 {
                     return new OrderAdmissionDecision(riskRequest, usesFaceValue, controlDecision, readiness,
@@ -246,7 +273,8 @@ internal sealed partial class OrderAdmissionPolicy
                 resolved = resolved.WithSecurityId(admittedSecurityId);
             }
 
-            accountingSecurityId = securityDecision.SecurityId is { } id && id != Guid.Empty ? id : null;
+            if (securityDecision.SecurityId is { } id && id != Guid.Empty)
+                accountingSecurityId = id;
         }
 
         return new OrderAdmissionDecision(riskRequest, usesFaceValue, controlDecision, readiness, null, resolved)
@@ -391,7 +419,10 @@ internal sealed partial class OrderAdmissionPolicy
 
     /// <summary>Used under the caller's reservation gate for placements and amendments.</summary>
     internal string? EvaluateBrokerageNotionalLimit(OrderRequest request) =>
-        EvaluateBrokerageNotionalLimit(() => OrderRiskSizingPolicy.ResolveBrokerageOrderNotional(request));
+        EvaluateBrokerageNotionalLimit(() => OrderRiskSizingPolicy.ResolveBrokerageOrderNotional(
+            _gateway is PaperTradingGateway paper
+                ? request with { PaperReferencePrice = paper.GetAdmissionPrice(request) }
+                : request));
 
     private string? EvaluateBrokerageNotionalLimit(Func<decimal?> measure)
     {

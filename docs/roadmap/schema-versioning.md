@@ -23,6 +23,13 @@ schema:
 
 Validators must fail on unknown schema IDs, unsupported major versions, duplicate IDs, broken references, and accepted or done work without evidence.
 
+## Paused status (2026-12-28)
+
+Roadmap-items **2.1.0** adds the status value `paused` and the optional field `resume_when`. Both are
+additive, so the renderer requirement stays at 3.0.0. A paused row must state `resume_when`; other
+rows must not. A paused row cannot appear in the program's `active_scope`. The status records an
+owner decision to stop work and says nothing about the quality of what exists.
+
 ## Structured status migration (2026-11-14)
 
 The canonical roadmap-items and program-state registries use **2.0.0** and require

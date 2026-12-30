@@ -6,7 +6,7 @@ module_id: SRC-EXECUTION
 path: src/Meridian.Execution
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-27
 ---
 
 # src/Meridian.Execution
@@ -179,6 +179,27 @@ capabilities and order validation from that gateway. Native paper matches market
 stop-market, and stop-limit orders in full by default. The canonical synthetic configuration accepts
 immediate market orders with explicit simulated prices.
 
+For a native paper order, admission resolves the active Security Master identity, lot unit,
+multiplier and currency before applying risk limits. Sizing, the admission gate and the
+dispatch gate look up an OCC option symbol first. They try the ticker only when the OCC
+claim is absent. This order of lookups applies only to the native paper simulator.
+Other gateways keep their existing ticker check, including when the host shares a gate.
+A gateway constructed with the native query service alone also uses canonical resolution.
+A duplicate or inactive listing is refused even under the observing gate.
+An unknown symbol without a supplied ID keeps the existing sizing fallback.
+When the master is configured, it must confirm a supplied security ID against the current
+symbol before the order can enter the paper book. A newly identified order needs fresh sizing.
+Ambiguous or inactive claims, lookup failures, missing required terms and non-USD settlement
+are refused. The paper book has no FX conversion. Multi-leg packages cannot be matched by
+the single-instrument simulator.
+
+A USD future at 5,000 with a multiplier of 50 reserves 250,000 per contract. A bond order
+for 100,000 face at 98 reserves 98,000. The paper gateway checks the admitted convention
+again when it builds a fill. A changed identity, class, unit or multiplier produces a
+rejection. A price move that takes cumulative execution value above the configured order
+limit also rejects the remaining order. Cancellation and amendment races are checked before
+claiming a resting order. See `PaperMasterAdmissionTests` for examples.
+
 Paper matching reads the live feed cache as it is by default, however old the last quote or print.
 `PaperTrading:Gateway:RequireBondAccruedInterest=true` opts the hosted execution gateway into
 required bond settlement economics. Before emitting an immediate or resting face-value fill,
@@ -212,8 +233,7 @@ and contracts with multiplier one preserve their denomination after session repl
 without class or lot metadata retain the existing share assumption. Contradictory units on an open
 position are refused before booking.
 Cash, realised and unrealised P&L, market value and ledger postings are scaled by the position's
-money multiplier while lot prices and cost basis stay quoted per contract (see the premium-contract
-section below for which fills scale). A new position takes the fill's exact contract multiplier,
+money multiplier while lot prices and cost basis stay quoted per contract. A new position takes the fill's exact contract multiplier,
 including values below 1, and a fill whose multiplier differs from the open position's is refused.
 `TradeExecutedEvent` carries the booked `ContractMultiplier`, so its `GrossValue` and the multiplied
 realized P&L reach the ledger handoff in the same money terms; events serialized before the member
@@ -617,6 +637,18 @@ leaves nine purchased. Replaying either quote supplies no further shares.
   orders and quote budgets live in memory for the gateway lifetime. Restarting clears
   them. Native durable sessions refuse new orders across a shared-mode change.
 
+On startup the in-process paper gateway uses the execution journal to identify acknowledged
+orders that still had a working quantity at the previous shutdown. Before admitting orders,
+the OMS records one `PaperOrderInterrupted` event per retained attempt and updates matching
+active, writable paper sessions. Original order IDs, creation times, origins and partial fills
+stay visible. The new event records when the interruption was detected. Reopening the same
+ticket or scoped intent returns its receipt with the interrupted status. Recovery never submits
+the remainder, books another fill or marks a broker order cancelled.
+
+This requires retained execution evidence. A dispatch alone cannot establish that an order
+was resting. Brokerage accounts, including broker sandboxes, keep their reconciliation rules.
+See the [restart tests](../../tests/Meridian.Execution.Tests/PaperOrderRestartTests.cs).
+
 New shared sessions and gateway capabilities identify `paper-match/shared-bbo/1`.
 Run the [synthetic tests](../../tests/Meridian.Execution.Tests/SharedPaperLiquidityTests.cs)
 with `dotnet test tests/Meridian.Execution.Tests --filter FullyQualifiedName~SharedPaperLiquidityTests`.
@@ -900,8 +932,9 @@ Fills of listed premium contracts (options and warrants, whose catalog descripto
 value and P&L move at quote × quantity × contract multiplier, the same scale `OrderNotionalResolver`
 sizes the order at. Cost basis, lot entry prices and marks stay per-unit quotes, because readers
 apply the multiplier themselves; the aggregate position view carries the multiplier its P&L used,
-and `PortfolioStatePositionTracker` divides by it when recovering a mark. Face-value fills and every
-other asset class stay at 1×.
+and `PortfolioStatePositionTracker` divides by it when recovering a mark. Commodity contracts
+use the recorded contract size on both cash and exposure. Face-value fills use the quoted
+percentage of par. Futures follow the separate variation-margin rule below.
 Paper bond fills settle at the dirty price when the composed `IBondAnalyticsService` prices accrued
 interest at the clean fill price and a T+1 weekday settlement date (`PaperBondSettlement`); the
 report carries `AccruedInterestPer100` and `SettlementDate`. Purchased interest goes to Accrued
@@ -1096,7 +1129,8 @@ remains pending for reconciliation instead of inferring direction or basis from 
 realized result. A live portfolio is read-only, so broker fills are always accepted without evidence.
 When an `ITradeFillLotEvidenceSource` is composed, `LedgerPostingConsumer` asks it for the evidence as
 it posts each fill. `BrokerFillLotBook` is that source for long USD equity fills. It starts from the
-opening lots declared for each account in `Execution:TradeFillLedgerPosting:BrokerLots`, relieves FIFO,
+opening lots declared for each account in `Execution:TradeFillLedgerPosting:BrokerLots` or, when settings do
+not declare the account, from the opening posted in a PostgreSQL ledger (`LedgerOpeningSource`). It relieves FIFO
 and belongs to the ledger book, so lots carry across a period rollover. Its write-ahead log retains
 each fill's evidence and the lots left after it before anything posts; a retry reads that answer back
 instead of relieving the lots again. A fill it cannot resolve is recorded as held, and later fills in

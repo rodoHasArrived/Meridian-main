@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Meridian.Contracts.PrivateCapital;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Ui.Shared.Contracts;
 
@@ -14,6 +15,7 @@ namespace Meridian.Ui.Shared.Serialization;
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(FamilyOfficeOverviewDto))]
+[JsonSerializable(typeof(FamilyReturnsDto))]
 [JsonSerializable(typeof(FamilyOfficeEndpointStateDto))]
 [JsonSerializable(typeof(FamilyOfficeBalanceSheetResponseDto))]
 [JsonSerializable(typeof(FamilyOfficeEntitiesResponseDto))]
@@ -26,12 +28,16 @@ namespace Meridian.Ui.Shared.Serialization;
 [JsonSerializable(typeof(IReadOnlyList<FamilyOwnershipNodeDto>))]
 [JsonSerializable(typeof(FamilyOwnershipEdgeDto))]
 [JsonSerializable(typeof(IReadOnlyList<FamilyOwnershipEdgeDto>))]
+[JsonSerializable(typeof(FamilyAccountCoverageDto))]
+[JsonSerializable(typeof(IReadOnlyList<FamilyAccountCoverageDto>))]
 [JsonSerializable(typeof(FamilyAccountSummaryDto))]
 [JsonSerializable(typeof(IReadOnlyList<FamilyAccountSummaryDto>))]
 [JsonSerializable(typeof(FamilyAssetSummaryDto))]
 [JsonSerializable(typeof(IReadOnlyList<FamilyAssetSummaryDto>))]
 [JsonSerializable(typeof(PrivateAssetSummaryDto))]
 [JsonSerializable(typeof(IReadOnlyList<PrivateAssetSummaryDto>))]
+[JsonSerializable(typeof(PrivateAssetRegisterDto))]
+[JsonSerializable(typeof(PrivateAssetValuationDto))]
 [JsonSerializable(typeof(CapitalCommitmentDto))]
 [JsonSerializable(typeof(PrivateCapitalLifecycleDocumentDto))]
 [JsonSerializable(typeof(PrivateCapitalSnapshotDto))]

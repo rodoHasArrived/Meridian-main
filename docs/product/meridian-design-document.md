@@ -1,25 +1,27 @@
-# Meridian Design Document — Version 1.8
+# Meridian Design Document — Version 1.9
 
 **Status:** active
 **Placement:** canonical
 **Owner:** core-team
-**Reviewed:** 2026-12-08 (baseline `origin/main` at `cd586881`)
-**Supersedes:** Version 1.7 (full text at
-[`cd586881`](https://github.com/rodoHasArrived/Meridian-main/blob/cd5868812585bd99d1b107c9515f921771b9202a/docs/product/meridian-design-document.md))
+**Reviewed:** 2026-12-28 (baseline `origin/main` at `5d124f17`)
+**Supersedes:** Version 1.8 (full text at
+[`5d124f17`](https://github.com/rodoHasArrived/Meridian-main/blob/5d124f17467208d8eb80fa66d25d55ada0d74adc/docs/product/meridian-design-document.md))
 and every earlier version; Version 0.25 is preserved at
 [`8a420730`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/design/meridian-design-document-v0.25.md).
 **Source:** Roadmap registry (`docs/roadmap/data/*.yml`), implementation and readiness tracker,
 source-module registry, ADRs, and source at the reviewed baseline. Per-version narratives, the
 rewrite discipline, and retired measurement snapshots are in the
 [charter version history](history/design-charter-version-history.md).
-**This version:** Version 1.8 restructures the charter into seven parts, adds Section 0 (identity,
-lifecycle, maturity, strategy, decision principles, invariants), and generates the Section 5.3
-open-row table from the registry. Under the owner's 2026-12-08 direction it is accompanied by `DEC-FOUNDATION-BOUND-001`
-(three bounded, unranked `in_progress` rows) and `DEC-DECIDE-ACT-PROVE-001` (the adopted
-decide–act–prove framing); neither changes any other rank, status, acceptance, deployment
-envelope, or release authority. The owner's 2026-12-14 direction `DEC-SCOPE-EXPANSION-001` moves
-research-data provision, investment advice, and enterprise risk into project scope (Sections 0.2
-and 1.3); it registers no row and changes no rank or status.
+**This version:** Version 1.9 reframes Meridian as the operating system of a **principal-run
+investment office** under the owner's 2026-12-28 direction (`DEC-PRINCIPAL-OFFICE-001`). It
+restates the mission, users, priorities and growth stages (Sections 0.1–0.3, 1.3, 2.5, 3), adds
+Section 0.12, registers the four ranked W15 outcomes, and pauses work that serves later stages.
+`DEC-UI-LANE-004` makes the browser workstation the lead client and pauses the WPF desktop. The
+financial invariants, authority rules and release gates are unchanged.
+
+**How to read older text.** Sections not named above were written for a product sold to investment
+firms. Their domain models, invariants and acceptance rules still hold. Where they speak of
+customers, buyers or selling, Section 0.12 decides priority.
 
 > **Status facts in this charter are snapshots.** Where a registry row and this document disagree,
 > the registry (`docs/roadmap/data/roadmap-items.yml`) wins; fix this document rather than citing
@@ -34,7 +36,7 @@ it as reference.
 | Part | Sections | Answers |
 | --- | --- | --- |
 | [0 — Executive summary](#part-0--executive-summary) | 0 | What Meridian is, how mature it is, and how to decide what to build |
-| [I — Why](#part-i--why-meridian-exists) | 1–3 | Problem, promise, metrics, delivery strategy, customers |
+| [I — Why](#part-i--why-meridian-exists) | 1–3 | Problem, promise, metrics, delivery strategy, users by stage |
 | [II — Who and what exists](#part-ii--who-uses-it-and-what-exists-today) | 4–5 | Journeys, acceptance contract, current baseline and registry status |
 | [III — Domains](#part-iii--domains-contexts-and-objects) | 6–10 | Domain catalog, contexts, ownership, object model |
 | [IV — Invariants](#part-iv--invariants-and-platform-strategy) | 11–21 | System of record, architecture, tenancy, permissions, integration, reporting, evidence, AI |
@@ -47,7 +49,8 @@ Detailed lookup:
 | If you need… | Read |
 | --- | --- |
 | The short read: mission, identity, lifecycle, maturity, and how to decide what to build | [Executive summary and product identity](#0-executive-summary-and-product-identity) |
-| What Meridian sells and why it wins | [Value proposition](#1-value-proposition), [delivery strategy](#2-value-delivery-strategy), [customers](#3-market-and-customers) |
+| What decides priority, and how Meridian grows | [Operating direction](#012-operating-direction-a-principal-run-investment-office) |
+| What Meridian promises and for whom | [Value proposition](#1-value-proposition), [delivery strategy](#2-value-delivery-strategy), [users by stage](#3-users-by-growth-stage) |
 | The three questions every surface answers, and how each is proven | [Product promise](#12-the-product-promise) |
 | Who uses it and what each decision must retain | [Operating journeys](#4-users-stakeholders-and-operating-journeys) |
 | What is built, accepted, and in flight today | [Implementation baseline](#5-current-implementation-baseline) and [current roadmap](../roadmap/generated/ROADMAP_SUMMARY.md) |
@@ -87,15 +90,16 @@ changes no registry status; where it summarizes status it points to Section 5.3.
 
 ### 0.1 Mission and Strategic Thesis
 
-**Mission.** Give a small investment and financial-operations team one self-hosted system in which
-every decision, order, position, entry, and reported number can be traced to its sources,
-reproduced as of any date, and shown honestly when it cannot yet be proven.
+**Mission.** Give the principal of an investment office one self-hosted system that shows what is
+owned across every account and entity, keeps books that can be relied on, records why each decision
+was made, and runs strategies under control, with every number traceable to its source and shown
+honestly when it cannot yet be proven.
 
 **Strategic thesis.** Investment work is fragmented by function: research in notebooks, data in
 vendor terminals, orders in broker portals, positions with custodians, terms in documents, books in
 a general ledger, and reports in spreadsheets. Each tool can be good on its own. The cost appears
 at the joins: re-keying, reconciling after the fact, and reconstructing why a number is what it is.
-Meridian's bet is that the joins are where a small team loses the most time and the most trust, and
+Meridian's bet is that the joins are where one person or a small team loses the most time and trust, and
 that one shared model of instruments, events, evidence, and authority makes the joins cheap. The
 thesis has three parts:
 
@@ -105,10 +109,11 @@ thesis has three parts:
 2. **Proof as a by-product.** Provenance, reconciliation, approval, and evidence are recorded while
    work happens, so audit-ready support is not a separate project (Sections 1.2, 19, 22.1).
 3. **Truthful states.** Missing, stale, simulated, and unsupported data is shown as such. Honesty is
-   cheaper to build in than to retrofit, and it is the property buyers can check (Section 2.3).
+   cheaper to build in than to retrofit, and it can be checked (Section 2.3).
 
-This is a positioning hypothesis tested through customer discovery and operator acceptance. It is
-not evidence of demand, product-market fit, or superiority over any named product.
+The thesis is tested by use: Meridian succeeds when the office is run on it and its figures agree
+with outside statements. It is not a claim of better returns or of superiority over any named
+product.
 
 ### 0.2 Product Identity in Tiers
 
@@ -119,29 +124,29 @@ maturity and status.
 
 | Tier | Capabilities | Why it sits here |
 | --- | --- | --- |
+| **Priority outcomes** (`DEC-PRINCIPAL-OFFICE-001`) | Reconciled holdings and returns, entity books and tax records, decision records, first bounded live strategy (Section 0.12) | These decide what is built next; the tiers below supply them |
 | **Core identity** | Evidence-backed financial records: provenance, reconciliation, ledger authority, Number Passport, truthful states | This is what makes the other capabilities trustworthy and what differs most from a stack of separate tools |
 | **Established peer objectives** (`DEC-TRADING-STRATEGY-DIRECTION-001`) | Financial operations; strategy formulation and validation; order management; governed strategy execution | Registered outcomes with their own acceptance (Section 22.7) |
-| **First-class specialization** (`DEC-FUND-OPERATIONS-DIRECTION-001`) | Fund and private-capital operations: NAV, capital activity, fees, waterfalls, investor statements, intercompany | Deepest demonstrated accounting workflows; customer-neutral core stays the root model (Section 1.3) |
+| **Later-stage specialization** (`DEC-FUND-OPERATIONS-DIRECTION-001`) | Fund and private-capital operations: NAV, capital activity, fees, waterfalls, investor statements, intercompany | Deep, tested accounting workflows kept ready for the outside-investor stage; the neutral core stays the root model (Section 1.3) |
 | **Demonstrated supporting capabilities** | Market-data ingestion, backfill, cross-provider validation, Security Master, instrument economics, statement connectors, Evidence Vault, governed reporting | Feed the core; valuable alone but not the reason to choose Meridian |
 | **Emerging foundations** (source evidence, partial or bounded registry row) | Asset-liability views and funding ladders (`W10-ALM-001`), cash-flow scenarios (`W10-CFSCEN-001`), contract-economics builder (`W10-ARRANGE-001`), multi-book comparison, external GL posting, setup assistant, sealed research working sets, read-only MCP investigation tools | Built and tested; operator reachability, acceptance, and scope boundaries still to be settled (Section 0.8) |
 | **Adopted expansion scope** (`DEC-SCOPE-EXPANSION-001`) | Research-data provision (licensed and redistributable research content delivered to users), investment advice, enterprise risk (stress and scenario analysis, cross-portfolio risk, risk cockpit) | In project scope since 2026-12-14; delivery enters through registry rows with their own licensing, regulatory, and acceptance evidence |
 | **Deferred** | Live payment execution, forecasting engines, complex capital structure, broad portal, no-code workflow designer, broad collaboration | Reopen only through `docs/product/deferred-expansion-boundaries.md` |
-| **Excluded** | Mobile clients, retail investing, strategy marketplace, EMS/algorithmic venue, CRM/cap table, outsourced services, autonomous accounting agents | Section 1.3 and Section 24 |
+| **Excluded** | Mobile clients, a mass-market retail app, strategy marketplace, EMS/algorithmic venue, CRM/cap table, outsourced services, autonomous accounting agents | Section 1.3 and Section 24 |
 
 ### 0.3 Who Meridian Serves
 
-| User | Adopted or exploratory | Value available from current and intended capability |
+| User | Standing | Value available from current and intended capability |
 | --- | --- | --- |
-| Fund CFO / controller / fund accountant | Adopted (Section 3.1) | Close readiness, reconciliation, NAV support, governed reports with line provenance |
-| Fund administrator and operations analyst | Adopted | Statement intake, break management, evidence packages |
-| Private fund manager, family office, RIA | Adopted customer types | Consolidated records across entities and accounts; single-principal attestation for self-directed operation (`W14-ATTEST-001`) |
-| Portfolio manager and trader | Adopted objective users (Section 22.7) | Governed orders, pre-trade controls, broker-confirmed lifecycle, positions that reconcile to the books |
-| Quantitative researcher | Adopted objective user | Reproducible backtests over retained data, research-to-paper continuity, provider-sensitivity evidence |
-| Treasury and liquidity specialist | Exploratory | Cash and funding views exist as foundations; treasury payment execution is deferred |
-| Developer / system administrator | Supporting | Local install, setup assistant, provider SDK, MCP tools, diagnostics |
-| Auditor, tax adviser, investor (external reviewer) | Collaborative, bounded | Read-only verification of delivered packages (`W11-STAKE-001`, planned) |
+| **Principal** (first user) | Decides priority | One view of holdings and returns, books per entity, decision records, and controlled trading. One person decides, trades, records and reviews, so self-approval is always labeled (`W14-ATTEST-001`) |
+| The principal's own accountant or tax adviser | Supported through exported packages | Lots, gains, income and source documents that agree with the books |
+| Family members and trustees | Opens with the family-office stage | Separate ownership and access, household reporting |
+| Outside investors, administrator, independent reviewer | Opens with the outside-investor stage | Investor records, NAV support, independent approval, read-only verification (`W11-STAKE-001`, paused) |
+| Developer and system administrator | Supporting | Local install, setup assistant, provider SDK, MCP tools, diagnostics |
 
-No new customer segment or commercial commitment is introduced by this table.
+The specialist roles in Section 4.2 describe kinds of work. In the first stage the principal does
+all of them, so a workflow that needs a second person must offer a truthful single-person path or
+say that it is unavailable.
 
 ### 0.4 Jobs to Be Done
 
@@ -281,8 +286,9 @@ the entity and consolidation work but at an enterprise service scale Meridian sh
 
 ### 0.9 Development Decision Principles
 
-Use these to evaluate any proposal, including those made by AI coding agents. A proposal that fails
-P1–P3 should not proceed without an explicit owner decision.
+Start with one question: which Section 0.12 outcome does this bring closer? If none, it waits, unless
+it protects security, durability or data integrity. Then use these principles to evaluate any
+proposal, including those made by AI coding agents. A proposal that fails P1–P3 should not proceed without an explicit owner decision.
 
 | # | Principle | Test |
 | --- | --- | --- |
@@ -291,7 +297,7 @@ P1–P3 should not proceed without an explicit owner decision.
 | P3 | **Scope enters through the registry** | Is there a row, or is this a bounded slice of one? Documentation alone adopts nothing |
 | P4 | **Activate before expanding** | Is there built capability this could wire instead of new infrastructure? |
 | P5 | **Finish a join before adding a domain** | Does it connect two existing stages (Section 0.5) or open a new one? Prefer the join |
-| P6 | **Reuse the shared seam** | Do browser and WPF consume the same contract? No client-owned product state |
+| P6 | **Reuse the shared seam** | Does the browser use a shared contract the paused desktop could adopt later? No client-owned product state |
 | P7 | **Configurable within declared invariants** | Is the variability a governed declaration (policy, profile, pack) rather than arbitrary code? |
 | P8 | **Local first** | Does it work single-node with local storage, without new required services or data egress? |
 | P9 | **Honest by default** | Does every new number have a truthful unproven state? |
@@ -334,16 +340,63 @@ Candidates only (Section 24 claim rules). Each would need a registry row before 
 | **Obligation and liquidity horizon** | Known contractual cash obligations and funding over a declared horizon from posted terms only | Contract economics, ALM foundation, bond schedules | Must stay contractual, not forecasting (deferred lane) |
 | **Workflow rehearsal** | Run a close or order workflow against a synthetic world before live use | Synthetic financial worlds, `W9-REHEARSAL-012` | Synthetic results must never count as verified |
 
+### 0.12 Operating Direction: A Principal-Run Investment Office
+
+*Added in Version 1.9 under `DEC-PRINCIPAL-OFFICE-001`. This section decides priority where other
+sections differ.*
+
+**Who it is for.** Meridian is built for the person who runs it. A feature earns priority by
+improving that person's own operation. Selling Meridian to other firms is a possible later option;
+it ranks no work now.
+
+**What it does, in build order.** Status and exit criteria are in the registry.
+
+| Order | Outcome | Finished when | Row |
+| --- | --- | --- | --- |
+| 1. See | One reconciled view | Every account and entity appears in one view that matches its statements, with true returns | `W15-HOLDINGS-001` |
+| 2. Books | Entity books and tax records | Each entity closes monthly, and lots, gains and income are ready for an accountant | `W15-BOOKS-001` |
+| 3. Decide | Decision records | Every meaningful position has a thesis, size, risk limit and later review | `W15-DECIDE-001` |
+| 4. Trade | First bounded live strategy | One strategy goes from backtest to paper to small live orders and reconciles to the books | `W15-LIVE-001` |
+
+Each outcome relies on the one before. A decision review is only as good as the returns it uses, and
+live trading waits until the first two outcomes are met for the traded account. It then starts with
+one strategy and a small fixed limit.
+
+**Assets.** Listed equities, funds and cash come first, then options and bonds as separate slices.
+Private assets use dated valuations with a stated method and a retained document.
+
+**Growth stages.** A stage opens on a real event, not on a date.
+
+| Stage | Opens when | Adds |
+| --- | --- | --- |
+| **Own capital** (open) | Now | Any number of accounts and entities; labeled self-approval |
+| **Family office** | Capital belonging to family members is managed | Separate ownership and access, household reporting |
+| **Outside investors** | A recorded decision to accept them, after legal and compliance advice | Investor records, NAV, fees, independent approval |
+
+Neither later stage is favored. When two designs are equal for the open stage, choose the one that
+serves both later stages: entities, consolidated records, returns, reporting and scoped access.
+Opening a stage is an owner decision in the decision log. The software does not establish that any
+legal, regulatory or tax duty is met.
+
+**Paused work.** A paused row keeps its code, tests and evidence, still gets fixes for breakage, and
+names the event that restarts it (`resume_when`, listed in the
+[roadmap register](../roadmap/generated/roadmap-register.md)). Pursuit of commercial release
+certification is also paused; its gate is unchanged. Security, backup, durability and data-integrity
+work is never paused under this direction.
+
+**Privacy.** The repository is public. Real account data, holdings and personal financial detail
+never belong in source, fixtures, documentation, issues or pull requests.
+
 ---
 
 
 # Part I — Why Meridian Exists
 
-*The problem, the promise, how value is delivered, and who buys it (Sections 1–3).*
+*The problem, the promise, how value is delivered, and who it serves at each stage (Sections 1–3).*
 
 ## 1. Value Proposition
 
-### 1.1 The Problem Meridian Sells Against
+### 1.1 The Problem Meridian Solves
 
 Investment organizations run on numbers nobody can cheaply verify. Positions live with custodians,
 cash lives with banks, terms live in documents, economics live in spreadsheets, entries live in a
@@ -351,8 +404,8 @@ general ledger, and deliverables are re-typed into spreadsheets and PDF at the e
 is assembled by hand: operators reconcile after the fact, controllers sign what they cannot fully
 trace, and auditors reconstruct lineage months later at billable rates.
 
-Meridian's positioning hypothesis is that customers still spend too much effort assembling proof
-across otherwise capable tools:
+Anyone running their own investments meets the same gap at a smaller scale. Proof still has to be
+assembled across otherwise capable tools:
 
 * Portfolio systems show holdings and performance; cross-system evidence may require separate work.
 * Accounting systems record entries; operational source evidence may live outside the ledger.
@@ -363,8 +416,8 @@ across otherwise capable tools:
 
 The opportunity includes investment decisions whose financial consequences are visible before
 commitment, decisions carried through a verifiable strategy and order lifecycle, and financial
-numbers delivered with their proof. These are customer-discovery hypotheses, not verified claims
-that every competing product lacks a capability.
+numbers delivered with their proof. These are working assumptions, not verified claims
+that every other product lacks a capability.
 
 ### 1.2 The Product Promise
 
@@ -386,9 +439,9 @@ governed system underneath the dashboard. Its honesty is part of the promise: a 
 whose support is incomplete is shown as unproven, never as implicitly complete (Section 2.3).
 
 Every Meridian surface answers one of three questions. Each answer has a proof object and a test
-a buyer can run:
+the principal can run:
 
-| Question | What Meridian does | Proof object | Buyer-checkable test | Workspaces |
+| Question | What Meridian does | Proof object | Checkable test | Workspaces |
 | --- | --- | --- | --- | --- |
 | **What happens if I do this?** | Previews a proposed trade's cash, accrued income, exposure, limit verdicts, and projected journal lines from the same terms, marks, lot method, and rules that will book it | Retained preview on the order intent, labeled `Projected` and never posted (candidate, Section 25.3.8) | Preview Fidelity (candidate, Section 1.5): the retained preview, re-evaluated at the actual fill terms, reproduces the posted effects or names the divergence | `Strategy`, `Portfolio`, `Trading` |
 | **What actually happened?** | One governed OMS for operator-directed and strategy-generated orders, broker-confirmed lifecycle, and recovery without duplicate effects (Section 22.7) | Decision Trace (candidate, Section 25.3.9) | Every executed order resolves a complete trace, or names the missing link | `Trading` |
@@ -443,10 +496,9 @@ And the design law for every operator action remains:
 ### 1.3 What Meridian Is — and Is Not
 
 Meridian is a modular, configurable, self-hosted platform for financial operations, strategy
-formulation and validation, order management, and governed strategy execution. It serves fund
-administrators, private fund managers and fund CFOs, registered investment advisors, family
-offices, and hybrid institutional teams, including their researchers, portfolio managers, traders,
-and financial operators. Fund management is a first-class **specialization**, not
+formulation and validation, order management, and governed strategy execution. It is built to run a
+principal-run investment office (Section 0.12), with a design that can later support a family office
+or outside investors. Fund management is a **specialization** kept for that later stage, not
 the platform root model: core language, contracts, and new architecture use customer-neutral
 concepts — organization, entity, portfolio, account, book, period, transaction, operational event,
 obligation, strategy, strategy run, order, execution report, evidence, approval, journal, report,
@@ -454,7 +506,7 @@ audit trail — and reserve fund, investor, capital
 account, and fund event for workflows that are explicitly fund/private-capital specific.
 
 For Meridian-posted books, **Meridian is the source of all ledger truth**. During shadow adoption,
-the customer's external official books retain their authority until a governed cutover; Meridian
+any external official books retain their authority until a governed cutover; Meridian
 owns the parallel records it posts and the evidence it retains. External accounting imports never
 overwrite Meridian-posted entries. Section 11.3 defines the authority boundary by adoption phase.
 
@@ -472,7 +524,7 @@ Meridian is **not**:
 * an outsourced services operation,
 * a marketplace that distributes third-party executable strategies,
 * an algorithmic execution venue,
-* a retail investing application,
+* a mass-market retail investing application,
 * an autonomous accounting agent. AI may extract, match, summarize, detect discrepancies, and
   draft — it must never bypass operator approval, retained evidence, ledger controls, period
   locks, segregation of duties, report release checks, or payment controls (Section 21).
@@ -487,16 +539,16 @@ declare their data-licensing and redistribution terms, regulatory posture, retai
 acceptance criteria. Advice and risk outputs are recommendations and measurements; they never place
 orders, post entries, or release reports without the authority Section 0.10 requires.
 
-A **self-directed principal** — one person who both prepares and approves, typically inside the
-Single Family Office profile — is a supported operating posture only through the explicit,
-labeled single-principal attestation registered as `W14-ATTEST-001` under
-`DEC-SINGLE-PRINCIPAL-001` (Section 25.3.12; status in Section 5.3). It is not a retail product
-segment, and it never presents a self-attested result as independently reviewed.
+The **principal** — one person who both prepares and approves — is the first user, not an exception.
+Self-approval is available only through the explicit, labeled single-principal attestation
+registered as `W14-ATTEST-001` under `DEC-SINGLE-PRINCIPAL-001` (Section 25.3.12; status in
+Section 5.3). It never presents a self-attested result as independently reviewed, and it does not
+satisfy a duty that needs an independent person.
 
 ### 1.4 Differentiation
 
 Meridian's value must be demonstrated through seven product requirements. Each is evaluated through
-the complete operator workflow, its retained proof, and the customer's observed operating result:
+the complete operator workflow, its retained proof, and the observed operating result:
 
 1. **Verifiable financial data.** Provenance, evidence retention, reconciliation state, approvals,
    and report-line lineage are first-class, user-visible product objects — culminating in the
@@ -537,7 +589,7 @@ claims until the roadmap registry accepts them.
 
 | Metric | What it drives |
 | --- | --- |
-| **Verified Coverage** (primary) | The product promise itself; the sales demo; the renewal story. |
+| **Verified Coverage** (primary) | The product promise itself; whether the figures can be relied on. |
 | Time to First Proof | Onboarding quality; the one-command seeded demo on durable storage (`W9-DEMO-002`) is the baseline it is measured from. |
 | Proof Latency | Operational speed; close compression. |
 | Governed Touchless Rate | Operating leverage without governance erosion. |
@@ -707,28 +759,14 @@ verification views are governed, entitlement-scoped, read-only surfaces attached
 packages — inexpensive to grant, cheap to operate. A broad self-service portal remains deferred
 (Section 24); governed package delivery with verifiable drill-through is the wedge.
 
-### 2.5 Packaging and Monetization Posture
+### 2.5 Commercial Posture
 
-Design-level posture, not committed pricing:
-
-* **Retain the Close, Data and Evidence Control Tower package** (Section 22): sit above existing
-  spreadsheets, GLs, portfolio systems, banks, custodians, and document stores in shadow mode;
-  prove value through reconciliations, close readiness, and verified reporting before owning
-  official books.
-* **Price the governed estate, not the operator seat.** Value scales with entities, books,
-  accounts, and certified outputs under governance — the measures Verified Coverage is computed
-  over — not with the number of operators. Charging per seat would punish the operating leverage
-  the product creates.
-* **Make verification cheap to spread.** Stakeholder and reviewer access (auditor, LP, trustee,
-  advisor) should be inexpensive or free; each grant extends the proof network and seeds the next
-  customer.
-* **Stage financial-operations adoption.** Within that package, control tower first; native
-  multi-book ledger and private-capital accounting second; ecosystem (connector SDK, certified
-  packs, template marketplace) third (Section 22).
-
-Strategy formulation and order management are additional product objectives, with their bounded
-delivery direction in Section 22.7. The financial package sequence does not rank or defer those
-objectives. This revision establishes no new commercial entry order, pricing, or market claim.
+Selling Meridian is a possible later option under `DEC-PRINCIPAL-OFFICE-001`. No packaging, pricing
+or buyer research ranks work now, and the commercial package described in Section 22 is background,
+not a plan. Two habits keep the option open at no extra cost: keep the core model neutral about who
+the user is, and keep personal data and settings out of the code. Reopening commercial work needs
+an owner decision with its own evidence. The earlier posture is retained in
+[Version 1.8](https://github.com/rodoHasArrived/Meridian-main/blob/5d124f17467208d8eb80fa66d25d55ada0d74adc/docs/product/meridian-design-document.md#25-packaging-and-monetization-posture).
 
 ### 2.6 Depth After Activation (W10)
 
@@ -760,33 +798,24 @@ views), but its governed exit criteria are not met and it must not be described 
 
 ---
 
-## 3. Market and Customers
+## 3. Users by Growth Stage
 
-### 3.1 Primary Customer Types and the Outcome Each Buys
+### 3.1 What Each Stage Needs
 
-| Customer type | Primary needs | Headline outcome purchased |
+| Stage | Main needs | Result |
 | --- | --- | --- |
-| Fund Administrators | Reconciliation, NAV support, investor reporting, capital activity, audit evidence, workflow management | Administrator-grade control plane whose every deliverable is evidence-backed |
-| Private Fund Managers / Fund CFOs | Fund operations, capital accounts, fund events, portfolio valuations, tax/audit support, LP reporting, data exports | Shadow books and close cockpit that prove the administrator's numbers — then become the books |
-| Registered Investment Advisors | Portfolio operations, client reporting, data aggregation, performance review, advisor workflows, compliance support | Aggregated, reconciled client records with governed report delivery |
-| Single Family Offices | Entity management, trust and beneficiary reporting, alternative assets, treasury, consolidated reporting | Whole-balance-sheet visibility across entities with verifiable consolidation |
-| Hybrid / Institutional Users | Configurable workflows across operations, reporting, financing, planning, governance | One governed operational record across desks and functions |
+| Own capital (open) | Reconciled holdings, true returns, books per entity, tax records, decision records, controlled trading | One person can trust and explain every figure without rebuilding it |
+| Family office | Ownership kept separate by person, trust and entity; access by person; household reporting; private assets | A household view that never blurs who owns what |
+| Outside investors | NAV, capital accounts, fees, investor statements, independent approval, administrator and auditor support | Records an independent party can check |
 
-**First-buyer discovery hypothesis (not an adopted segment or ranking).** Section 22 requires
-product discovery to select the first buyer with recorded evidence. The current evidence points to
-**small investment teams that run the front office and the books themselves** — emerging managers,
-single family offices, and independent advisers — where the person who decides a trade and the
-person who books it work side by side, separate front- and back-office suites are unaffordable,
-and the connected chain in Section 1.2 is the whole value. That shape fits the single-node local
-envelope in Section 12.3 better than a multi-client administrator, which needs remote, multi-user
-access the v1 envelope excludes. The table order above is unchanged; validating or rejecting this
-hypothesis is a product decision with its own evidence.
+Fund administrators, investment advisers and institutional teams were the customer types of earlier
+versions. They are not current users. Their requirements remain useful tests of the shared model.
 
 ### 3.2 Product Strategy
 
-One platform with configurable tenant profiles — not separate applications per customer type.
-Example profiles: Fund Administrator, RIA, Single Family Office, Private Credit / Alternative
-Asset, Hybrid Institutional.
+One platform with configurable profiles, not separate applications per stage. Example profiles:
+Principal, Single Family Office, Private Fund. Moving to a later stage adds scopes, people and
+controls to the same records; it never needs a migration to a second system.
 
 Authority is scoped inside profiles: production authorization must answer whether a user holds a
 role or permission **for a specific tenant, organization, fund, portfolio, legal entity, account,
@@ -802,6 +831,9 @@ book, period, document, report package, delivery record, or amount limit** — n
 ## 4. Users, Stakeholders, and Operating Journeys
 
 ### 4.1 Primary Operator
+
+The primary operator is the **principal** of the office (Section 0.12). The two roles below are the
+work the principal does, and the roles other people may take over in later stages.
 
 The **Financial Operations Professional**: responsible for ensuring financial data is accurate,
 complete, reconciled, auditable, and available to support decisions. The persona includes fund
@@ -1032,8 +1064,8 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W1 · unranked | `W1-DATA-RETAIN-001` | `in_progress` | — | Dependency-aware market-data retention and sealed research working sets |
 | W1 · unranked | `W1-DATA-SYNTH-001` | `in_progress` | — | Synthetic financial worlds with an independent oracle and fault-detection coverage |
 | W5X · unranked | `W5X-OEG-001` | `planned` | — | Operational evidence graph product surface |
-| W8 · unranked | `W8-WPF-PARITY-001` | `in_progress` | `DEC-UI-LANE-003`, `DEC-UI-CONSOLIDATION-001` | WPF desktop workstation reactivation and web-UI parity |
-| W8 · unranked | `W8-UX-CONSOL-001` | `in_progress` | `DEC-UI-LANE-003`, `DEC-UI-CONSOLIDATION-001` | Browser workstation screen consolidation |
+| W8 · unranked | `W8-WPF-PARITY-001` | `paused` | `DEC-UI-LANE-004`, `DEC-UI-LANE-003`, `DEC-UI-CONSOLIDATION-001` | WPF desktop workstation reactivation and web-UI parity |
+| W8 · unranked | `W8-UX-CONSOL-001` | `in_progress` | `DEC-UI-LANE-003`, `DEC-UI-CONSOLIDATION-001`, `DEC-UI-LANE-004` | Browser workstation screen consolidation |
 | W8 · unranked | `W8-UX-TRUST-001` | `in_progress` | `DEC-UI-CONSOLIDATION-001` | Workstation trust-and-figures UX program |
 | W9 · 1 | `W9-TRUTH-001` | `accepted` | `DEC-W9-ACCEPTANCE-001`, `DEC-W9-ACCEPTANCE-005`, `DEC-PRIORITY-SLATE-001` | Loud fail-closed handling of simulated data and in-memory persistence |
 | W9 · 3 | `W9-PAPER-003` | `accepted` | `DEC-W9-ACCEPTANCE-001`, `DEC-PRIORITY-SLATE-001` | Paper-trading realism with limit/stop matching and costs |
@@ -1055,7 +1087,7 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W10 · 8 | `W10-RECON-003` | `in_progress` | `DEC-DEPTH-SLATE-001` | Unified tolerance model and what-if replay workbench |
 | W10 · 9 | `W10-RECON-004` | `planned` | `DEC-DEPTH-SLATE-001` | Operator-taught match rules with promotion gate |
 | W10 · 10 | `W10-PERF-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Portfolio and investor return measurement |
-| W10 · 11 | `W10-CONSOL-001` | `in_progress` | `DEC-CONSOL-MAJORITY-001`, `DEC-DEPTH-SLATE-001`, `DEC-W13-STATUS-001` | Intercompany elimination on consolidated ledger views |
+| W10 · 11 | `W10-CONSOL-001` | `paused` | `DEC-PRINCIPAL-OFFICE-001`, `DEC-CONSOL-MAJORITY-001`, `DEC-DEPTH-SLATE-001`, `DEC-W13-STATUS-001` | Intercompany elimination on consolidated ledger views |
 | W10 · unranked | `W10-LOT-002` | `in_progress` | `DEC-W10-BOND-REGISTER-001` | Security-identified open-lot convergence |
 | W10 · unranked | `W10-DEBT-001` | `planned` | — | God-file burn-down against the file-size ratchet |
 | W10 · unranked | `W10-BOND-001` | `in_progress` | `DEC-W10-BOND-REGISTER-001`, `DEC-VALUE-PROPOSITION-001` | Bond analytics, declared-schedule migration and contractual cash-flow projection |
@@ -1066,38 +1098,42 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W10 · unranked | `W10-VERIFY-001` | `in_progress` | — | Independent numerical verification of analytics kernels (QLNet and HiGHS) |
 | W11 · 1 | `W11-PASSPORT-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001`, `DEC-DECIDE-ACT-PROVE-001` | Number Passport contract across amount surfaces |
 | W11 · 2 | `W11-COVER-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001`, `DEC-DECIDE-ACT-PROVE-001` | Verified Coverage measurement and operator surface |
-| W11 · 3 | `W11-STAKE-001` | `planned` | `DEC-CHARTER-DIRECTION-001` | Governed stakeholder verification access on delivered packages |
+| W11 · 3 | `W11-STAKE-001` | `paused` | `DEC-PRINCIPAL-OFFICE-001`, `DEC-CHARTER-DIRECTION-001` | Governed stakeholder verification access on delivered packages |
 | W11 · 4 | `W11-SHADOW-001` | `in_progress` | `DEC-CHARTER-DIRECTION-001` | Shadow-mode onboarding with opening-balance reconciliation |
 | W11 · 5 | `W11-PACK-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-PACK-SPLIT-001` | Runtime contract-pack governance for profile-backed Security Master classes |
 | W11 · 6 | `W11-EXEC-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-TRADING-STRATEGY-DIRECTION-001` | Trading and Execution bounded-context ownership |
 | W11 · unranked | `W11-PACK-002` | `accepted` | `DEC-PACK-SPLIT-001`, `DEC-PACK-CODEGEN-001`, `DEC-PACK-ACCEPT-001` | Generated Security Master class plumbing from one declaration |
 | W12 · unranked | `W12-BOOK-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Accounting book, basis, and FX control workbench |
-| W12 · unranked | `W12-CAPITAL-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Governed investor capital and allocation lifecycle |
+| W12 · unranked | `W12-CAPITAL-001` | `paused` | `DEC-PRINCIPAL-OFFICE-001`, `DEC-FUND-OPERATIONS-DIRECTION-001` | Governed investor capital and allocation lifecycle |
 | W12 · unranked | `W12-YEND-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Fiscal year-end close and opening-balance roll-forward |
 | W12 · unranked | `W12-FINRPT-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Ledger-backed financial statement control pack |
-| W12 · unranked | `W12-CREDIT-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | DirectLoan operations and evidence reconciliation |
+| W12 · unranked | `W12-CREDIT-001` | `paused` | `DEC-PRINCIPAL-OFFICE-001`, `DEC-FUND-OPERATIONS-DIRECTION-001` | DirectLoan operations and evidence reconciliation |
 | W12 · unranked | `W12-ICAGREE-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-FLOAT-001`, `DEC-IC-FEE-001` | Intercompany accounting profiles and legacy attribution |
 | W12 · unranked | `W12-ENTITY-001` | `accepted` | `DEC-ENTITY-MASTER-001` | Effective entity lifecycle and audited book-control migration |
 | W12 · unranked | `W12-ICPAIR-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-CONFIRM-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | W12 · unranked | `W12-ICINCOME-001` | `accepted` | — | Policy-governed intercompany revenue and expense elimination |
 | W12 · unranked | `W12-ICACCRUAL-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-FLOAT-001`, `DEC-IC-FEE-001`, `DEC-IC-COMPOUND-001`, `DEC-IC-SCHEDULE-001` | Governed intercompany loan-interest accrual from structured terms |
 | W12 · unranked | `W12-ICCONFIRM-001` | `accepted` | `DEC-IC-CONFIRM-001`, `DEC-IC-CONFIRM-002`, `DEC-IC-CONFIRM-003`, `DEC-IC-SETTLE-001` | Reciprocal intercompany balance confirmation, advisory |
-| W12 · unranked | `W12-ICAMEND-001` | `in_progress` | `DEC-IC-AMEND-001` | Intercompany amendment and renewal workflow from obligation findings |
+| W12 · unranked | `W12-ICAMEND-001` | `paused` | `DEC-PRINCIPAL-OFFICE-001`, `DEC-IC-AMEND-001` | Intercompany amendment and renewal workflow from obligation findings |
 | W12 · unranked | `W12-ICFLOAT-001` | `accepted` | `DEC-IC-FLOAT-001`, `DEC-IC-FLOAT-002` | Floating-rate intercompany loan interest from reviewed fixings |
 | W12 · unranked | `W12-ICFEE-001` | `accepted` | `DEC-IC-FEE-001` | Governed fixed intercompany management fees from declared terms |
 | W12 · unranked | `W12-ICCOMPOUND-001` | `accepted` | `DEC-IC-COMPOUND-001` | Periodic compounding of governed intercompany interest on posted accruals |
 | W12 · unranked | `W12-ICSCHEDULE-001` | `accepted` | `DEC-IC-SCHEDULE-001` | Opt-in, reviewed intercompany accrual schedules |
-| W12 · unranked | `W12-ICBOUND-001` | `in_progress` | `DEC-IC-FLOAT-002` | Index floors and caps on floating intercompany loan interest |
-| W12 · unranked | `W12-ICSETTLE-001` | `in_progress` | `DEC-IC-SETTLE-001` | Governed intercompany settlement and netting from confirmed balances |
+| W12 · unranked | `W12-ICBOUND-001` | `paused` | `DEC-PRINCIPAL-OFFICE-001`, `DEC-IC-FLOAT-002` | Index floors and caps on floating intercompany loan interest |
+| W12 · unranked | `W12-ICSETTLE-001` | `paused` | `DEC-PRINCIPAL-OFFICE-001`, `DEC-IC-SETTLE-001` | Governed intercompany settlement and netting from confirmed balances |
 | W12 · unranked | `W12-ENTMASTER-001` | `in_progress` | `DEC-ENTITY-MASTER-001` | Entity master adoption for OTC counterparties and fund-structure legal entities |
-| W12 · unranked | `W12-EXTGL-001` | `in_progress` | — | Governed external GL posting (QuickBooks Online) |
+| W12 · unranked | `W12-EXTGL-001` | `paused` | `DEC-PRINCIPAL-OFFICE-001` | Governed external GL posting (QuickBooks Online) |
 | W12 · unranked | `W12-INTEROP-001` | `in_progress` | — | File-based financial interoperability for ledgers, holdings, statements and reference data |
 | W12 · unranked | `W12-RULES-001` | `in_progress` | — | Governed accounting rules with retained revisions and explainable policy selection |
 | W13 · unranked | `W13-STRAT-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001`, `DEC-DECIDE-ACT-PROVE-001` | Governed strategy formulation and execution lifecycle |
 | W13 · unranked | `W13-OMS-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001`, `DEC-DECIDE-ACT-PROVE-001` | Governed order management and broker execution workbench |
 | W13 · unranked | `W13-CONNECT-001` | `in_progress` | — | Truthful broker, bank and reference-rate connectivity |
 | W13 · unranked | `W13-INTEROP-001` | `in_progress` | — | External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader) |
-| W14 · unranked | `W14-ATTEST-001` | `in_progress` | `DEC-SINGLE-PRINCIPAL-001` | Single-principal attestation for governed approvals in the single-operator envelope |
+| W14 · unranked | `W14-ATTEST-001` | `in_progress` | `DEC-SINGLE-PRINCIPAL-001`, `DEC-PRINCIPAL-OFFICE-001` | Single-principal attestation for governed approvals in the single-operator envelope |
+| W15 · 1 | `W15-HOLDINGS-001` | `in_progress` | `DEC-PRINCIPAL-OFFICE-001` | One reconciled view of every account and entity with true returns |
+| W15 · 2 | `W15-BOOKS-001` | `in_progress` | `DEC-PRINCIPAL-OFFICE-001` | Monthly entity close and accountant-ready tax package |
+| W15 · 3 | `W15-DECIDE-001` | `planned` | `DEC-PRINCIPAL-OFFICE-001` | Decision record for every meaningful position |
+| W15 · 4 | `W15-LIVE-001` | `planned` | `DEC-PRINCIPAL-OFFICE-001` | First bounded live strategy that reconciles to the books |
 
 <!-- END AUTO-GENERATED: CHARTER-OPEN-ROWS -->
 
@@ -1110,7 +1146,8 @@ W13 rows for the user's expanded objectives. `DEC-W10-BOND-REGISTER-001` (2026-1
 `W10-BOND-001` as an unranked in-progress depth row, and `DEC-VALUE-PROPOSITION-001` (2026-11-01)
 restates the value proposition without registering a row. `DEC-SINGLE-PRINCIPAL-001` (2026-11-01)
 registers `W14-ATTEST-001` as an unranked planned row for the single-principal attestation
-direction in Section 25.3.12; W14 has no adopted rank. These decisions accept planning scope, not
+direction in Section 25.3.12; W14 has no adopted rank. `DEC-PRINCIPAL-OFFICE-001` (2026-12-28)
+registers the four ranked W15 rows and pauses the rows it names. These decisions accept planning scope, not
 implementation or operator acceptance; prior acceptance records and release gates remain unchanged.
 
 The W9 ordering is strategy, not backlog trivia: truth before demonstration, honest gates before
@@ -1121,12 +1158,14 @@ is already proven before widening. The W11 direction rows build on W10 rather th
 
 ### 5.4 Active Product Surfaces
 
-Two co-equal operator UI lanes run over one shared seam:
+The browser workstation leads; the WPF desktop is paused. Both use one shared seam
+(`DEC-UI-LANE-004`):
 
-* `src/Meridian.Ui/dashboard/` — the browser workstation (built assets served from
-  `src/Meridian.Ui/wwwroot/workstation/`).
-* `src/Meridian.Wpf/` — the active WPF desktop workstation, projecting the same seven canonical
-  workspaces; its current focus is closing web-UI parity gaps (`W8-WPF-PARITY-001`).
+* `src/Meridian.Ui/dashboard/` — the browser workstation, where new operator workflows are delivered
+  (built assets served from `src/Meridian.Ui/wwwroot/workstation/`).
+* `src/Meridian.Wpf/` — the paused WPF desktop workstation. It keeps building, keeps its tests, and
+  gets fixes for breakage, security and shared-contract changes. It receives no new surfaces or
+  parity work until `W8-WPF-PARITY-001` resumes.
 * `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/`, and `src/Meridian.Contracts/` provide the
   shared endpoint, read-model, and DTO seam. Both workstations consume the same product state;
   neither forks it. Presentation can differ; business state cannot.
@@ -2447,13 +2486,12 @@ line-level proof and a truthful list of unresolved blockers; an incomplete packa
 advertised as a completed close. This bounded workflow is the first proof of the broader Control
 Tower, not a claim that its full inventory ships at once.
 
-Product discovery must still select the first buyer segment from Section 3, validate source access
-and customer effort, and establish willingness to pay. Product owns that decision; domain owners
-and the operator sponsor own the bounded acceptance. No numerical onboarding target, pricing,
-competitive superiority, or segment preference is established without recorded evidence. Strategy
-formulation, order management, and governed execution are peer product objectives under Section
-22.7. Specific OMS replacement coverage and live use require their own supported workflow,
-account/provider envelope, and acceptance evidence; the scope revision creates no such claim.
+Section 0.12 decides which parts of this architecture are built now. The Fund Administration package
+serves the outside-investor stage and the Family Office package serves the family-office stage;
+neither ranks work until its stage opens. The bounded workflow above is the shape of
+`W15-BOOKS-001`, with the principal as preparer and labeled self-reviewer. Specific order-management
+coverage and live use require their own supported workflow, account and provider envelope, and
+acceptance evidence.
 
 The north-star metric is **Verified Coverage** (Section 1.5).
 
@@ -2866,8 +2904,8 @@ Fragmented data
 | Implemented behavior and physical ownership | Owning source, tests, and [source documentation mesh](../source/README.md) |
 | Historical rationale and evaluation inputs | Dated product reviews and plans; recheck against current evidence |
 
-**Active scope gate.** A capability belongs in active scope when current source evidence, roadmap
-status, or user direction supports it. Financial operations, strategy formulation and validation,
+**Active scope gate.** A capability belongs in active scope when it brings a Section 0.12 outcome
+closer for the open growth stage, or protects security, durability or data integrity. Financial operations, strategy formulation and validation,
 order management, and governed strategy execution are explicit objectives. Work must strengthen
 a declared operator outcome while retaining data confidence, scoped authority, risk controls,
 reconciliation, financial integrity, and evidence where applicable. Reuse and activation remain
@@ -2944,7 +2982,8 @@ The per-version rewrite notes are in the
 | 0.15–0.25 | Draft lineage: operational record baseline, private capital, explorers, proof layer, provider manifests, customer-neutral architecture, Number Passport, WPF reactivation |
 | 1.0–1.3 | Ground-up rewrite; registry refreshes; status consolidated into Section 5.3; exact metric definitions; registered W11 direction |
 | 1.4–1.7 | Financial authority and candidates; fund-operations delivery; strategy and OMS objectives; value-proposition restatement |
-| **1.8** | **Restructured into seven parts; Section 0 executive summary and product identity; Section 5.3 open rows generated from the registry; dated history moved to the version-history companion. Owner direction registers `W10-ALM-001`, `W10-CFSCEN-001`, `W10-ARRANGE-001` (`DEC-FOUNDATION-BOUND-001`) and adopts decide–act–prove (`DEC-DECIDE-ACT-PROVE-001`); no other rank, status, acceptance, formula, envelope, or release change** |
+| 1.8 | Restructured into seven parts; Section 0 executive summary and product identity; Section 5.3 open rows generated from the registry; dated history moved to the version-history companion. Owner direction registers `W10-ALM-001`, `W10-CFSCEN-001`, `W10-ARRANGE-001` (`DEC-FOUNDATION-BOUND-001`) and adopts decide–act–prove (`DEC-DECIDE-ACT-PROVE-001`); no other rank, status, acceptance, formula, envelope, or release change |
+| **1.9** | **Reframed as the operating system of a principal-run investment office (`DEC-PRINCIPAL-OFFICE-001`): Section 0.12, growth stages, four ranked W15 outcomes, paused later-stage work, browser-led delivery (`DEC-UI-LANE-004`). Invariants, authority and release gates unchanged** |
 
 Full per-version entries: [charter version history](history/design-charter-version-history.md).
 

@@ -216,6 +216,7 @@ function buildFixtureHistoricalBars(symbol: string, path: string): HistoricalBar
       volume,
       vwap: roundMarketPrice((open + high + low + close) / 4),
       tradeCount: 40 + index * 3,
+      exactSizeTradeCount: 0,
       source: "fixture",
       isAdjusted: null
     };

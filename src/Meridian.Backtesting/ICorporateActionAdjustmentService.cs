@@ -106,7 +106,15 @@ public sealed class CorporateActionAdjustmentPlan
             Volume: adjustedBar.Volume,
             Source: bar.Source,
             SequenceNumber: bar.SequenceNumber,
-            PriceBasis: _outputPriceBasis);
+            PriceBasis: _outputPriceBasis)
+        {
+            ExactVolume = bar.ExactVolume * splitDivisor,
+            // An observed VWAP belongs to the unadjusted price scale. Keep
+            // counts and session provenance without manufacturing a model VWAP.
+            AggregateWindow = bar.AggregateWindow is { } window && (splitDivisor != 1m || dividendFactor != 1m)
+                ? window with { Vwap = null }
+                : bar.AggregateWindow
+        };
     }
 
     /// <summary>
@@ -177,7 +185,9 @@ public sealed class CorporateActionAdjustmentPlan
         string? Source,
         long SequenceNumber,
         bool? IsAdjusted,
-        HistoricalPriceBasis PriceBasis)
+        HistoricalPriceBasis PriceBasis,
+        decimal? ExactVolume,
+        string Measurements)
     {
         public static BarKey From(HistoricalBar bar) => new(
             bar.Symbol,
@@ -190,7 +200,9 @@ public sealed class CorporateActionAdjustmentPlan
             bar.Source,
             bar.SequenceNumber,
             bar.IsAdjusted,
-            bar.PriceBasis);
+            bar.PriceBasis,
+            bar.ExactVolume,
+            bar.AggregateWindow?.MeasurementIdentitySuffix() ?? string.Empty);
     }
 }
 
@@ -227,6 +239,16 @@ internal static class CorporateActionContentHasher
         {
             AppendValue(hash, "price-basis-v1");
             AppendValue(hash, ((int)bar.PriceBasis).ToString(invariant));
+        }
+        if (bar.ExactVolume is { } exactVolume)
+        {
+            AppendValue(hash, "exact-volume-v1");
+            AppendValue(hash, exactVolume.ToString("G29", invariant));
+        }
+        if (bar.AggregateWindow?.MeasurementIdentitySuffix() is { Length: > 0 } measurements)
+        {
+            AppendValue(hash, "window-measurements-v1");
+            AppendValue(hash, measurements);
         }
     }
 

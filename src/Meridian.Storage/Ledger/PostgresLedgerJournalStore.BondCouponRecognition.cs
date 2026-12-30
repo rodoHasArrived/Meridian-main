@@ -87,7 +87,7 @@ public sealed partial class PostgresLedgerJournalStore : IBondCouponRecognitionS
         command.Parameters.AddWithValue("allocation", allocationId);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
-        return new(reader.GetDecimal(0), reader.GetDecimal(1), reader.GetDecimal(2), reader.GetDecimal(3));
+        return new(reader.ReadLedgerDecimal(0), reader.ReadLedgerDecimal(1), reader.ReadLedgerDecimal(2), reader.ReadLedgerDecimal(3));
     }
 
     public async Task<IReadOnlyList<BondCouponObligationConsumptionDto>> GetConsumedCouponObligationsAsync(AccountCashForecastScopeDto scope,
@@ -107,7 +107,7 @@ public sealed partial class PostgresLedgerJournalStore : IBondCouponRecognitionS
         var rows = new List<BondCouponObligationConsumptionDto>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            rows.Add(new(reader.GetString(0), reader.GetDecimal(1)));
+            rows.Add(new(reader.GetString(0), reader.ReadLedgerDecimal(1)));
         return rows;
     }
 
@@ -159,7 +159,7 @@ public sealed partial class PostgresLedgerJournalStore : IBondCouponRecognitionS
         command.Parameters.AddWithValue("book", Guid.Parse(scope.BookId));
         command.Parameters.AddWithValue("account", Guid.Parse(scope.AccountId));
         command.Parameters.AddWithValue("version", version);
-        return (decimal)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        return await command.ReadLedgerTotalAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<decimal> CouponObligationTotalAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction,
@@ -172,7 +172,7 @@ public sealed partial class PostgresLedgerJournalStore : IBondCouponRecognitionS
         command.Parameters.AddWithValue("account", Guid.Parse(scope.AccountId));
         command.Parameters.AddWithValue("lot", lot);
         command.Parameters.AddWithValue("flow", flow);
-        return (decimal)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        return await command.ReadLedgerTotalAsync(ct).ConfigureAwait(false);
     }
 
     private async Task ValidateAndRecordCouponRecognitionAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
@@ -312,10 +312,10 @@ public sealed partial class PostgresLedgerJournalStore : IBondCouponRecognitionS
                 await using (var reader = await used.ExecuteReaderAsync(ct).ConfigureAwait(false))
                 {
                     await reader.ReadAsync(ct).ConfigureAwait(false);
-                    usedNet = reader.GetDecimal(0);
-                    usedGross = reader.GetDecimal(1);
-                    usedTax = reader.GetDecimal(2);
-                    usedFees = reader.GetDecimal(3);
+                    usedNet = reader.ReadLedgerDecimal(0);
+                    usedGross = reader.ReadLedgerDecimal(1);
+                    usedTax = reader.ReadLedgerDecimal(2);
+                    usedFees = reader.ReadLedgerDecimal(3);
                 }
                 var shared = claim.RetainedAllocation;
                 if (direction > 0m)

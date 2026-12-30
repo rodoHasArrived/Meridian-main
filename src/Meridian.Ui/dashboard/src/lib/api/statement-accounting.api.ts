@@ -49,6 +49,16 @@ export interface StatementSelection {
   revisionId: string;
   fingerprint: string;
 }
+export interface StatementDuplicate {
+  economicId: string;
+  institution: string;
+  runId: string;
+  batchId?: string | null;
+  externalTransactionId?: string | null;
+  date: string;
+  description?: string | null;
+  status: string;
+}
 export interface StatementRow {
   event: StatementSelection;
   institution: string;
@@ -71,6 +81,10 @@ export interface StatementRow {
   ruleRevision?: number | null;
   reviewer?: string | null;
   evidenceId?: string | null;
+  /** The first matches from other imports. duplicateCount and duplicateFingerprint cover all of them. */
+  duplicates?: StatementDuplicate[];
+  duplicateCount?: number;
+  duplicateFingerprint?: string | null;
 }
 export interface StatementWorkspace {
   scope: StatementScope;
@@ -110,7 +124,7 @@ export interface AccountingSimulation {
 }
 export interface AccountingIntent extends SimulationInput {
   action: "EnrollFiles" | "SaveRule" | "ApproveRule" | "RetireRule" | "Adjudicate" | "Reject" |
-    "RequestExclusion" | "ApproveExclusion" | "Prepare";
+    "RequestExclusion" | "ApproveExclusion" | "Prepare" | "ConfirmSeparate";
   ruleRevision?: number;
   retireFrom?: string;
   treatment?: Treatment;
@@ -118,6 +132,7 @@ export interface AccountingIntent extends SimulationInput {
   counterpartyEconomicId?: string;
   relatedJournalEntryId?: string;
   positionRunId?: string;
+  duplicateFingerprint?: string;
   shortCarry?: {
     taxLotRecordId: string; lotId: string; accrualStart: string; accrualEnd: string;
     quantity: string; referencePrice?: string; annualRate?: string; daysPerYear?: number; amountPerUnit?: string;

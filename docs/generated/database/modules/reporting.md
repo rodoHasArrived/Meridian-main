@@ -2,8 +2,8 @@
 
 # `reporting` schema
 
-- Relations: 22
-- Functions/procedures: 19
+- Relations: 23
+- Functions/procedures: 22
 - Triggers: 22
 - Row-level security policies: 2
 
@@ -73,6 +73,12 @@ erDiagram
         text package_payload
         integer artifact_count
         timestamp_with_time_zone stored_at_utc
+    }
+    reporting_reporting_database_principals {
+        oid login_oid PK
+        name login_name
+        text access_kind
+        text tenant_id
     }
     reporting_reporting_delivery_jobs {
         text job_id PK
@@ -297,6 +303,7 @@ erDiagram
 | `reporting_artifact_blobs` | table | 5 | `tenant_id`, `content_hash_sha256` | 0 | 2 | - |
 | `reporting_artifact_catalog` | table | 6 | `tenant_id`, `package_id`, `artifact_id` | 1 | 1 | - |
 | `reporting_artifact_packages` | table | 6 | `tenant_id`, `package_id` | 0 | 1 | - |
+| `reporting_database_principals` | table | 4 | `login_oid` | 0 | 2 | Owner-managed login bindings for the opt-in reporting database boundary. The role name and OID must both match the authenticated PostgreSQL session. |
 | `reporting_delivery_jobs` | table | 22 | `job_id` | 0 | 7 | - |
 | `reporting_delivery_receipts` | table | 11 | `job_id`, `receipt_id` | 1 | 2 | - |
 | `reporting_delivery_receipts_receipt_sequence_seq` | sequence | 0 | - | 0 | 0 | - |

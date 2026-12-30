@@ -200,7 +200,7 @@ public sealed record WorkstationBrokerageSyncStatusDto(
     public Guid? LinkId { get; init; }
     /// <summary>Receipt is per attempt, independent of previously retained evidence and completeness.</summary>
     public bool? PortfolioReceived { get; init; }
-    /// <summary>When present, the observation is for comparison only. It is excluded from totals and accounting capture.</summary>
+    /// <summary>When present, the observation is for comparison only. It stays out of accounting capture, and out of totals until someone accepts it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ComparisonAsOf { get; init; }
     public bool? ActivityReceived { get; init; }
@@ -452,6 +452,30 @@ public sealed record FundAccountBrokeragePositionDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ValuationBasis { get; init; }
 }
+
+/// <summary>Evidence only. A difference never changes the contract, risk, or the broker position.</summary>
+public sealed record BrokerageContractDifferenceDto(
+    Guid SecurityId,
+    long SecurityVersion,
+    string Symbol,
+    string AssetClass,
+    string Currency,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal Quantity,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal MarketPrice,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal MarketValue,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal StoredMultiplier,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal ImpliedMultiplier);
+
+public sealed record BrokerageContractReviewDto(
+    Guid FundAccountId,
+    Guid? LinkId,
+    string ProviderId,
+    DateTimeOffset SyncedAt,
+    DateTimeOffset RetrievedAt,
+    int PositionsScanned,
+    int ContractsCompared,
+    int ContractsSkipped,
+    IReadOnlyList<BrokerageContractDifferenceDto> Differences);
 
 public sealed record FundAccountBrokerageOrderDto(
     string OrderId,

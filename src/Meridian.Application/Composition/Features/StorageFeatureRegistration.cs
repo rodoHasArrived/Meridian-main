@@ -453,6 +453,8 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.TryAddSingleton<Meridian.Contracts.Banking.IBankTransactionSource>(sp => sp.GetRequiredService<InMemoryBankingService>());
         }
         // ── Money Market Fund ─────────────────────────────────────────────────
+        if (configuration.IsConfigured(SecurityMasterStartup.ConnectionStringVariable))
+            services.TryAddSingleton<IMoneyMarketFundDirectory, SecurityMasterMoneyMarketFundDirectory>();
         if (configuration.IsConfigured(MoneyMarketStartup.ConnectionStringVariable))
         {
             if (configuration.UsesEnvironment)
@@ -470,8 +472,13 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         else
         {
             services.TryAddSingleton<InMemoryMoneyMarketFundService>();
-            services.TryAddSingleton<IMoneyMarketFundService>(sp => sp.GetRequiredService<InMemoryMoneyMarketFundService>());
-            services.TryAddSingleton<IMmfLiquidityService>(sp => sp.GetRequiredService<InMemoryMoneyMarketFundService>());
+            services.TryAddSingleton<IMoneyMarketFundService>(sp =>
+                sp.GetService<IMoneyMarketFundDirectory>() is { } directory
+                    ? new PostgresMoneyMarketFundService(null, directory)
+                    : sp.GetRequiredService<InMemoryMoneyMarketFundService>());
+            services.TryAddSingleton<IMmfLiquidityService>(sp =>
+                sp.GetRequiredService<IMoneyMarketFundService>() as IMmfLiquidityService
+                    ?? sp.GetRequiredService<InMemoryMoneyMarketFundService>());
         }
         services.TryAddSingleton<EnvironmentDesignerService>(sp =>
         {

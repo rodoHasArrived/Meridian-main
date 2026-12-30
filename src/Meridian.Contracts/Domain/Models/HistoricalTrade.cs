@@ -42,6 +42,33 @@ public sealed record HistoricalTrade : MarketEventPayload
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TradeOrigin? Origin { get; init; }
 
+    /// <summary>Source nanoseconds after the last complete 100 ns tick.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte NanosecondRemainder { get; init; }
+
+    /// <summary>Use the nanoseconds in the original SIP time when it is available.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public byte SourceNanosecondRemainder => Origin?.SipNanoseconds is { } ns ? (byte)(ns % 100) : NanosecondRemainder;
+
+    /// <summary>Alpaca's u field. A canceled or incorrect observation remains part of the raw history.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProviderUpdate { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsInvalidated => ProviderUpdate switch
+    {
+        "canceled" or "incorrect" => true,
+        null or "corrected" => false,
+        _ => throw new InvalidDataException("Unsupported historical trade update.")
+    };
+
+    /// <summary>
+    /// Identifies a retained arrival when the trade has no scoped native ID. Replaying a saved
+    /// row preserves this value. Another retrieval cannot prove it is the same print.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ArrivalId { get; init; }
+
     /// <summary>
     /// Gets the identifier for this trade. Whether it is the provider's own transaction identity
     /// or a placeholder assigned during one retrieval is stated by <see cref="TradeIdSource"/>.

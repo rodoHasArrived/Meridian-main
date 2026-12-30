@@ -43,16 +43,16 @@ internal sealed class MarketImpactFillModel(
 
         var isBuy = order.Quantity > 0;
         var (trigger, price, bound, slippage) = OrderFillRules.EvaluateBar(order, bar, conservatism, slippageBasisPoints);
-        if (price is not { } baseFillPrice || bar.Volume <= 0)
+        if (price is not { } baseFillPrice || bar.Quantity <= 0)
             return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        var quantity = FillLiquidity.BarQuantity(order.RemainingQuantity, bar.Volume,
+        var quantity = FillLiquidity.BarQuantityExact(order.RemainingQuantity, bar.Quantity,
             availableVolume, maxParticipationRate, BarTimeInForce.AllowsPartialFill(order));
         if (quantity == 0)
             return BarTimeInForce.NoFillThisBar(order, trigger);
 
         var tick = TickHistory?.TickAt(order.Symbol, evt.Timestamp) ?? 0m;
-        var plan = FillLiquidity.PlanImpact(quantity, bar.Volume, impactCoefficient, maxPartialFills);
+        var plan = FillLiquidity.PlanImpactExact(quantity, bar.Quantity, impactCoefficient, maxPartialFills);
         var fills = new List<FillEvent>();
         var commissionOrder = order;
         for (var i = 0; i < plan.Slices; i++)

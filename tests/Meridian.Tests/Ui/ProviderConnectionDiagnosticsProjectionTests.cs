@@ -11,6 +11,30 @@ namespace Meridian.Tests.Ui;
 
 public sealed class ProviderConnectionDiagnosticsProjectionTests
 {
+    [Fact]
+    public void StreamStatus_SeparatesRequestedProductFromProviderEvidence()
+    {
+        var configured = new ProviderStreamDiagnostics(MarketDataAssetClass.Equities, "sip", "sip",
+            ProviderConnectionLifecycleState.Configured, false, false, null);
+        var refused = configured with
+        {
+            RequestedSubscriptions = 2,
+            AcknowledgedSubscriptions = 0,
+            LastControlRejection = nameof(StreamControlRejection.InsufficientSubscription)
+        };
+        var status = ProviderEndpoints.ToStreamResponses([configured, refused,
+            refused with { LastControlRejection = "server-private-text" },
+            refused with { LastControlRejection = "0" },
+            refused with { LastControlRejection = nameof(StreamControlRejection.None) }])!;
+        status[0].Entitlement.Should().Be("sip");
+        status[0].RequestedSubscriptions.Should().BeNull();
+        status[0].AcknowledgedSubscriptions.Should().BeNull();
+        status[1].RequestedSubscriptions.Should().Be(2);
+        status[1].AcknowledgedSubscriptions.Should().Be(0);
+        status[1].LastControlRejection.Should().Be("InsufficientSubscription");
+        status.Skip(2).Should().OnlyContain(row => row.LastControlRejection == null);
+    }
+
     [Theory]
     [InlineData("ibkr", "interactive-brokers")]
     [InlineData("interactive-brokers", " IBKR ")]

@@ -83,6 +83,18 @@ describe("Period close workspace", () => {
     expect(screen.getByText("Journals").nextElementSibling).toHaveTextContent(VALUE_STATE_LABELS.unavailable);
   });
 
+  it("reports statements whose balance continuity could not be verified without adding a blocker", () => {
+    const control = { contributorId: "statement-continuity", status: "Ready", owner: "Statement operations", evaluatedAtUtc: null,
+      recordIds: ["account:a:statement/run/unverified/hash", "account:a:unverified/run/hash", "unverified/other/hash"] };
+    open(query.toString(), { ...readiness, blockers: [], contributors: [control] });
+    expect(screen.getByRole("note")).toHaveTextContent("not verified for 2 statements. This does not block close.");
+    expect(link("Open statement imports").pathname).toBe(routes.accountingStatementImport);
+    expect(screen.getByText("Sources").nextElementSibling).toHaveTextContent("Ready");
+    cleanup();
+    open(query.toString(), { ...readiness, contributors: [{ ...control, recordIds: ["statement/run/hash"] }] });
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
   it("rejects duplicate parameters in return links", () => {
     render(<MemoryRouter initialEntries={["/elsewhere?" + query + "&closeReturn=1&entityId=other"]}><CloseReturnLink /></MemoryRouter>);
     expect(screen.queryByRole("link")).toBeNull();

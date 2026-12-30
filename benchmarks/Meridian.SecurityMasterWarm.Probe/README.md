@@ -10,7 +10,7 @@ dotnet build benchmarks/Meridian.SecurityMasterWarm.Probe -c Release
 dotnet benchmarks/Meridian.SecurityMasterWarm.Probe/bin/Release/net10.0/Meridian.SecurityMasterWarm.Probe.dll 1000 5
 ```
 
-Arguments are the number of securities and the number of timed runs. Each security has four identifiers, a snapshot at version 1 and three events, and every fifth has an alias. One untimed run per operation warms up, counts commands and hashes the serialized output. `load-all` is the projection load every warm starts with, so the difference between the two rows is the replay. `allocated_mb` is process-wide allocation per run, not peak memory.
+Arguments are the number of securities, the number of timed runs and, optionally, the operations to run, separated by commas: `load-all`, `cache-warm`, `conflict-queue`, `scoped-rebuild`. The last two were added on [2026-12-29](../results/conflict-queue-2026-12-29/README.md) and run after one shared ISIN per 500 securities is added. A scoped rebuild takes about 12 s per 1,000 securities. Each security has four identifiers, a snapshot at version 1 and three events, and every fifth has an alias. One untimed run per operation warms up, counts commands and hashes the serialized output. `load-all` is the projection load every warm starts with, so the difference between the two rows is the replay. `allocated_mb` is process-wide allocation per run, not peak memory.
 
 The `commands` column comes from Npgsql activities and misses one command per security in the single-security projection read. The PostgreSQL statement log shows four. Query counts below include it.
 
@@ -35,4 +35,4 @@ The projection load alone took 11.8–13.5 s at 5,000 securities until #4586, so
 
 ## Not changed
 
-`SecurityMasterRebuildOrchestrator` still replays one security at a time. Decoding term documents dominates the allocation that remains.
+The incremental replay in `SecurityMasterRebuildOrchestrator` still reads one security at a time. Its scoped rebuild was grouped on 2026-12-29. Decoding term documents dominates the allocation that remains.

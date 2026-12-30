@@ -1275,7 +1275,7 @@ modules:
     layer: UI Surface
     status: active
     owner_lane: Workstation Shell and UX
-    purpose: Active Windows desktop operator workstation and co-equal UI lane alongside the browser workstation. Projects the seven canonical workspaces over shared contracts and read models, including governed reporting parameters/readiness, maker-checker actions, immutable evidence, restatements, transport capability, delivery history, and scoped access-grant management; current lane focus is closing web-UI parity gaps (W8-WPF-PARITY-001) without forking product state.
+    purpose: Windows desktop operator workstation, paused under DEC-UI-LANE-004 and maintained without new surfaces. Projects the seven canonical workspaces over shared contracts and read models, including governed reporting parameters/readiness, maker-checker actions, immutable evidence, restatements, transport capability, delivery history, and scoped access-grant management, without forking product state. Parity work waits for W8-WPF-PARITY-001 to resume.
     readme: src/Meridian.Wpf/README.md
     roadmap_items:
       - W1-DATA-RETAIN-001

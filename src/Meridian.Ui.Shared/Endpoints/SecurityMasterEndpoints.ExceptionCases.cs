@@ -41,6 +41,18 @@ public static partial class SecurityMasterEndpoints
         .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
         .Produces<IReadOnlyList<SecurityMasterExceptionCaseQueueItemDto>>(StatusCodes.Status200OK);
 
+        group.MapGet(UiApiRoutes.SecurityMasterChangeBacklog, async (
+            HttpContext context, CancellationToken ct) =>
+        {
+            if (context.RequestServices.GetService(typeof(ISecurityMasterChangeOutbox)) is not ISecurityMasterChangeDelivery delivery)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return Results.Json(await delivery.ReadBacklogAsync(ct).ConfigureAwait(false), jsonOptions);
+        })
+        .WithName("GetSecurityMasterChangeBacklog")
+        .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<SecurityChangeBacklog>()
+        .Produces(StatusCodes.Status503ServiceUnavailable);
+
         group.MapPost(UiApiRoutes.SecurityMasterExceptionCasesSync, async (
             HttpContext context, [FromServices] AppSecurityMaster.SecurityMasterExceptionCaseSync sync, CancellationToken ct) =>
         {
@@ -52,6 +64,25 @@ public static partial class SecurityMasterEndpoints
         })
         .WithName("SyncSecurityMasterExceptionCases").RequirePermission(UserPermission.ModifySecurityMaster)
         .Produces<SecurityMasterExceptionSyncResultDto>(StatusCodes.Status200OK);
+
+        group.MapPost(UiApiRoutes.SecurityMasterRestatementReview, async (
+            Guid caseId, ReviewSecurityMasterRestatementRequest request, HttpContext context,
+            [FromServices] ISecurityMasterExceptionCaseStore cases, CancellationToken ct) =>
+        {
+            var authorization = RequireSecurityMasterMutationPermission(context);
+            if (authorization is not null)
+                return authorization;
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return Results.Unauthorized();
+            if (string.IsNullOrWhiteSpace(request.Reason))
+                return Results.Problem("Record the review outcome before closing this prompt.", statusCode: StatusCodes.Status400BadRequest);
+            return await cases.ReviewRestatementAsync(caseId, actor, request.Reason, ct).ConfigureAwait(false)
+                ? Results.NoContent()
+                : Results.Conflict(new { error = "The case is not an open restatement prompt. Refresh before continuing." });
+        })
+        .WithName("ReviewSecurityMasterRestatement").RequirePermission(UserPermission.ModifySecurityMaster)
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status409Conflict);
 
         group.MapPost(UiApiRoutes.SecurityMasterExceptionCaseAssign, async (
             Guid caseId, AssignSecurityMasterExceptionCaseRequest request, HttpContext context,

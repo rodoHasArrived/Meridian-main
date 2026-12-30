@@ -621,7 +621,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
             if (account.Positions.TryGetValue(report.Symbol, out var remainingPosition))
             {
                 remainingPosition.RetainAccountingIdentity(report.AccountingSecurityId, report.AccountingRunId,
-                    PaperSessionFillRecord.ComputeCanonicalFillId(report), report.Timestamp,
+                    PaperSessionFillRecord.ComputeCanonicalFillId(report), report.Timestamp, quantityBefore,
                     opensNewHistory: !hadPreviousExposure || allocation.IsReversal);
                 if (!closesExisting || allocation.IsReversal)
                 {
@@ -794,10 +794,9 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
     /// Face-value fills are already converted to dollars per unit of face, so they stay at 1.
     /// Futures booked under variation margin use the contract multiplier too, but only to scale
     /// the price changes they settle; no notional moves (see <c>ApplyVariationMarginFill</c>).
-    /// A futures position restored from notional-model records stays at 1× until flat. Other
-    /// resolved asset classes keep the 1× behaviour they had. An unresolved report that carries an option
-    /// identity or a non-unit multiplier is the order-management option path: the OMS only
-    /// records a multiplier above 1 from an option contract.
+    /// A futures position restored from notional-model records stays at 1× until flat.
+    /// Fully funded commodity contracts move the quote times the catalogued contract size.
+    /// A retained booking scale always takes precedence over these rules.
     /// </remarks>
     private static decimal ResolveEconomicMultiplier(
         ExecutionReport report,
@@ -816,7 +815,8 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
         {
             // Read the catalog fact rather than the class name (the asset-class comparison
             // ratchet forbids spelling classes outside the catalog).
-            return descriptor.UsesOccOptionSymbols ? multiplier : 1m;
+            return !descriptor.SettlesDailyVariationMargin && (descriptor.LotMultiplierTermKey is not null || descriptor.UsesOccOptionSymbols)
+                ? multiplier : 1m;
         }
 
         return report.OptionContract is not null || multiplier != 1m ? multiplier : 1m;

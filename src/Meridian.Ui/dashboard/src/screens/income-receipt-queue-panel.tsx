@@ -11,6 +11,7 @@ import { getLedgerBooks } from "@/lib/ledger-reports-api";
 import { getBookReceiptRun, getBookReceiptRuns, runBookReceiptQueue } from "@/lib/api/income-receipt-queue.api";
 import type { LedgerBook } from "@/types";
 import type { BookReceiptQueueItem, BookReceiptRun } from "@/types/income-receipt-queue.types";
+import { CouponReview, queueCovered, unresolvedCoupons } from "./coupon-review";
 import { IncomeReceiptDetails, receiptAmount } from "./income-receipt-queue.details";
 
 const statuses: Record<string, { label: string; severity: string }> = {
@@ -133,8 +134,11 @@ function ReceiptRunView({ run }: { run: BookReceiptRun }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const detailId = useId();
-  const rows = run.items.filter(item => (!status || (status === "evidence" ? !item.evidenceComplete : item.status === status)) && `${item.displayName} ${item.flowType} ${item.owner ?? "Unassigned"} ${item.currency} ${item.obligationKey}`.toLowerCase().includes(search.toLowerCase()));
+  const reviewing = status === "coupons";
+  const population = useMemo(() => reviewing ? unresolvedCoupons(run) : run.items, [reviewing, run]);
+  const rows = population.filter(item => (!status || reviewing || (status === "evidence" ? !item.evidenceComplete : item.status === status)) && `${item.displayName} ${item.flowType} ${item.owner ?? "Unassigned"} ${item.currency} ${item.obligationKey}`.toLowerCase().includes(search.toLowerCase()));
   const selected = rows.find(item => item.obligationKey === selectedKey);
+  const covered = queueCovered(run.coverage);
   const incomplete = run.coverage.filter(coverage => !coverage.isComplete);
   const columns = useMemo<TableWorkbenchColumn<BookReceiptQueueItem>[]>(() => [
     { id: "instrument", label: "Instrument / owner", rowHeader: true, wrap: true, render: item => <div><span className="font-medium">{item.displayName}</span><div className="text-xs text-muted-foreground">{item.flowType} · {item.currency} · <span>{item.owner || "Unassigned"}</span></div></div>, exportValue: item => `${item.displayName} / ${item.flowType} / ${item.currency} / ${item.owner || "Unassigned"}` },
@@ -143,12 +147,13 @@ function ReceiptRunView({ run }: { run: BookReceiptRun }) {
     ...(["expectedAmount", "receivedAmount", "postedAmount", "remainingAmount"] as const).map((field, index) => ({ id: field, label: ["Expected", "Received", "Posted", "Remaining"][index]!, numeric: true, render: (item: BookReceiptQueueItem) => receiptAmount(item[field], item.currency), exportValue: (item: BookReceiptQueueItem) => item[field], exportType: "decimal" as const }))
   ], []);
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">As of {run.asOfDate} · {run.items.length} obligations</p><StatusBadge status={incomplete.length || run.items.some(item => !item.evidenceComplete) ? "action" : "ready"} label={incomplete.length || run.items.some(item => !item.evidenceComplete) ? "Incomplete evidence" : "Evidence complete"} /></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">As of {run.asOfDate} · {run.items.length} obligations</p><StatusBadge status={!covered || run.items.some(item => !item.evidenceComplete) ? "action" : "ready"} label={!covered || run.items.some(item => !item.evidenceComplete) ? "Incomplete evidence" : "Evidence complete"} /></div>
     {incomplete.length ? <div role="status" className="rounded-[var(--radius-card)] border border-border p-3 text-sm"><p className="font-medium">Provider coverage is incomplete</p><ul className="list-disc pl-5">{incomplete.map((coverage, index) => <li key={`${coverage.area}:${index}`}>{coverage.area}: {coverage.reason || "Required evidence is unavailable."}</li>)}</ul></div> : null}
     <div className="flex flex-wrap gap-3">
-      <label className="min-w-64 space-y-1 text-xs font-medium">Obligation status<Select value={status} aria-label="Receipt status" onChange={event => setStatus(event.target.value)}><option value="">All statuses</option>{Object.entries(statuses).map(([value, entry]) => <option key={value} value={value}>{entry.label}</option>)}<option value="evidence">Any incomplete evidence</option></Select></label>
+      <label className="min-w-64 space-y-1 text-xs font-medium">Obligation status<Select value={status} aria-label="Receipt status" onChange={event => setStatus(event.target.value)}><option value="">All statuses</option>{Object.entries(statuses).map(([value, entry]) => <option key={value} value={value}>{entry.label}</option>)}<option value="coupons">Unresolved due coupons</option><option value="evidence">Any incomplete evidence</option></Select></label>
       <label className="min-w-64 flex-1 space-y-1 text-xs font-medium">Find instrument, owner or currency<Input aria-label="Find receipt obligations" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search this retained run" /></label>
     </div>
+    {reviewing && <CouponReview row={selected} items={population} covered={covered && population.every(item => item.evidenceComplete)} />}
     <TableWorkbench workbenchId="book-income-receipts" sourceKey={`${run.scope.tenantId}:${run.scope.companyId}:${run.scope.ledgerBookId}:${run.runId}`} columns={columns} rows={rows} getRowId={item => item.obligationKey} getRowSelectAriaLabel={item => `Inspect ${item.displayName} ${item.flowType} receipt`} getRowAriaControls={() => detailId} getRowAriaExpanded={item => item.obligationKey === selected?.obligationKey} onRowSelect={item => setSelectedKey(item.obligationKey)} selectedRowId={selected?.obligationKey} emptyText={run.items.length ? "No obligations match these filters." : "No expected obligations were established. Review source coverage before concluding nothing is due."} ariaLabel="Book receipt obligations" sourceDescription={`Retained receipt run ${run.runId}, as of ${run.asOfDate}`} completePopulation exportContext={{ ledgerBookId: run.scope.ledgerBookId, runId: run.runId, asOfDate: run.asOfDate, currency: "Per obligation; no currency conversion", status: status || "All", search }} compactToolbar />
     {selected ? <IncomeReceiptDetails id={detailId} item={selected} bookId={run.scope.ledgerBookId} /> : <p className="text-xs text-muted-foreground">Select an obligation to inspect expectation history, receipt allocations, posted journals and source evidence.</p>}
     <TechnicalDetails label="Daily run provenance"><dl className="grid gap-2 text-xs sm:grid-cols-2">{Object.entries({ "Run": run.runId, "Engine": run.engineVersion, "Observation": run.sequence, "Input hash": run.inputHash, "Ledger book": run.scope.ledgerBookId, "Tenant": run.scope.tenantId, "Company": run.scope.companyId }).map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-all">{value}</dd></div>)}</dl><ul className="mt-3 space-y-1 text-xs">{run.coverage.map((coverage, index) => <li key={`${coverage.area}:${index}`}>{coverage.area}: {coverage.isComplete ? "Complete" : "Incomplete"}{coverage.reason ? ` · ${coverage.reason}` : ""}</li>)}</ul></TechnicalDetails>

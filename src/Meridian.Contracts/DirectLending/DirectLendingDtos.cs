@@ -179,6 +179,14 @@ public sealed record DirectLendingTermsDto(
     /// <remarks>Expand-only, hash-stable member: omitted from JSON (and the terms hash) while null.</remarks>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FloatingRateResetSchedule? RateResetSchedule { get; init; }
+
+    /// <summary>2 selects contractual forward cash flows. Unspecified preserves legacy engine and terms hash.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ProjectionVersion { get; init; }
+
+    /// <summary>2 selects period-to-date accrual. Unspecified preserves the original daily formula.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AccrualFormulaVersion { get; init; }
 }
 
 public sealed record DirectLendingSecurityMasterReferenceDto(
@@ -293,7 +301,22 @@ public sealed record DailyAccrualEntryDto(
     decimal AnnualRateApplied,
     DateTimeOffset RecordedAt,
     decimal PikInterestAmount = 0m,
-    bool PikCapitalizationDeferred = false);
+    bool PikCapitalizationDeferred = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AccrualPeriodTotals? PeriodTotals { get; init; }
+}
+
+/// <summary>Unrounded amounts for explicitly posted days in this period, for deterministic continuation.</summary>
+public sealed record AccrualPeriodTotals(
+    int FormulaVersion,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    DayCountBasis Basis,
+    CurrencyCode Currency,
+    decimal InterestNumerator,
+    decimal FeeNumerator,
+    decimal DeferredPik);
 
 public sealed record LoanServicingStateDto(
     Guid LoanId,

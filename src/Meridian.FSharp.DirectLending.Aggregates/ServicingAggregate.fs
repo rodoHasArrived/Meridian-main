@@ -537,31 +537,51 @@ module internal ServicingAggregate =
         // Use the date-aware day-count helpers so Act/Act accrues against the actual
         // year length of the accrual date (366 in leap years); other conventions
         // keep their fixed denominators.
-        let accruedInterest =
-            if servicing.Balances.PrincipalOutstanding > 0m then
-                Math.Round(
-                    (if isPikAccrual then
-                        DirectLendingInterop.CalculatePikAccrual(
-                            servicing.Balances.PrincipalOutstanding,
-                            annualRate,
-                            int terms.DayCountBasis,
-                            accrualDate)
-                     else
-                        DirectLendingInterop.CalculateDailyAccrualAmountForDate(
-                            servicing.Balances.PrincipalOutstanding,
-                            annualRate,
-                            int terms.DayCountBasis,
-                            accrualDate)),
-                    2,
-                    MidpointRounding.AwayFromZero)
-            else
-                0m
+        let struct (accruedInterest, commitmentFeeAmount, deferredPik, totals) =
+            match terms.AccrualFormulaVersion.GetValueOrDefault(1) with
+            | 2 -> ContractualLoan.accrue terms servicing accrualDate pikShare
+            | 1 ->
+                let accruedInterest =
+                    if servicing.Balances.PrincipalOutstanding > 0m then
+                        Math.Round(
+                            (if isPikAccrual then
+                                DirectLendingInterop.CalculatePikAccrual(
+                                    servicing.Balances.PrincipalOutstanding,
+                                    annualRate,
+                                    int terms.DayCountBasis,
+                                    accrualDate)
+                             else
+                                DirectLendingInterop.CalculateDailyAccrualAmountForDate(
+                                    servicing.Balances.PrincipalOutstanding,
+                                    annualRate,
+                                    int terms.DayCountBasis,
+                                    accrualDate)),
+                            2,
+                            MidpointRounding.AwayFromZero)
+                    else
+                        0m
 
-        let deferredPik =
-            if hasCapitalizationPolicy && pikShare > 0m then
-                Math.Round(accruedInterest * pikShare, 2, MidpointRounding.AwayFromZero)
-            else
-                0m
+                let deferredPik =
+                    if hasCapitalizationPolicy && pikShare > 0m then
+                        Math.Round(accruedInterest * pikShare, 2, MidpointRounding.AwayFromZero)
+                    else
+                        0m
+
+                let commitmentFeeAmount =
+                    if terms.CommitmentFeeRate.HasValue then
+                        Math.Round(
+                            DirectLendingInterop.CalculateDailyAccrualAmountForDate(
+                                max 0m (servicing.CurrentCommitment - servicing.TotalDrawn),
+                                terms.CommitmentFeeRate.Value,
+                                int terms.DayCountBasis,
+                                accrualDate),
+                            2,
+                            MidpointRounding.AwayFromZero)
+                    else
+                        0m
+
+                struct (accruedInterest, commitmentFeeAmount, deferredPik, null)
+            | _ -> invalidArg "terms" "Unsupported accrual formula version."
 
         let interestAmount = if isPikAccrual then 0m else accruedInterest - deferredPik
         let pikInterestAmount = if isPikAccrual then accruedInterest else deferredPik
@@ -570,19 +590,6 @@ module internal ServicingAggregate =
         // PRD-115: the day's cash interest is settled from prepaid interest first; only the rest
         // becomes a receivable. PIK interest never consumes prepaid interest.
         let prepaidInterestConsumed = min (max 0m servicing.Balances.PrepaidInterest) (max 0m interestAmount)
-
-        let commitmentFeeAmount =
-            if terms.CommitmentFeeRate.HasValue then
-                Math.Round(
-                    DirectLendingInterop.CalculateDailyAccrualAmountForDate(
-                        max 0m (servicing.CurrentCommitment - servicing.TotalDrawn),
-                        terms.CommitmentFeeRate.Value,
-                        int terms.DayCountBasis,
-                        accrualDate),
-                    2,
-                    MidpointRounding.AwayFromZero)
-            else
-                0m
 
         let entry =
             DailyAccrualEntryDto(
@@ -594,7 +601,8 @@ module internal ServicingAggregate =
                 annualRate,
                 DateTimeOffset.UtcNow,
                 pikInterestAmount,
-                hasCapitalizationPolicy && deferredPik > 0m)
+                hasCapitalizationPolicy && deferredPik > 0m,
+                PeriodTotals = totals)
 
         let nextRevision = servicing.ServicingRevision + 1L
         let balances =
@@ -661,8 +669,13 @@ module internal ServicingAggregate =
         if not (DirectLendingServicingSchedule.isCapitalizationDate policy terms capitalizationDate) then
             failwithf "%O is not a PIK capitalization date under the loan's policy." capitalizationDate
 
-        if not servicing.LastAccrualDate.HasValue || servicing.LastAccrualDate.Value < capitalizationDate then
-            failwithf "Accrual must be posted through %O before PIK is capitalized." capitalizationDate
+        // The contractual term is half-open. The maturity instant settles PIK without another day's interest.
+        let requiredThrough =
+            if terms.AccrualFormulaVersion.GetValueOrDefault(1) = 2 && capitalizationDate = terms.MaturityDate then
+                capitalizationDate.AddDays(-1)
+            else capitalizationDate
+        if not servicing.LastAccrualDate.HasValue || servicing.LastAccrualDate.Value < requiredThrough then
+            failwithf "Accrual must be posted through %O before PIK is capitalized." requiredThrough
 
         if servicing.LastPikCapitalizationDate.HasValue && servicing.LastPikCapitalizationDate.Value >= capitalizationDate then
             failwithf "PIK has already been capitalized through %O." servicing.LastPikCapitalizationDate.Value

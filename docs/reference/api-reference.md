@@ -547,6 +547,29 @@ or plan hash. Requires a ledger read permission (`ViewLedgerReports`, `ManageLed
 atomic period-close store returns `503`. Readiness rules, plan sections and remaining scope are in
 [Fiscal-year close](../domain/fiscal-year-close.md).
 
+### Year-to-date tax record
+
+`GET /api/ledger/books/{ledgerBookId:guid}/tax-record/{year:int}` returns a read-only
+`LedgerYearTaxRecordDto` (`W15-BOOKS-001`): gains by holding period, closed and open lots, income and
+expenses by type with their postings, a check against the realized gain and loss accounts, open items
+and limits. Amounts and quantities are plain decimal text. Optional `through=yyyy-MM-dd` ends the
+range earlier than today or year end. It supports preparation by a tax professional and is not tax
+advice. Requires a ledger read permission and access to the book. A year or date outside the range
+returns `400`, an inaccessible book `404`, evidence that cannot be read consistently `409`, and a
+host without a consistent ledger snapshot `501`.
+
+### Account opening balances
+
+`GET /api/ledger/books/{ledgerBookId:guid}/account-opening` returns a `LedgerAccountOpeningDto`
+(`W15-BOOKS-001`): the accounts of the book's owner and, with `accountId`, the opening that would post.
+Optional `statementDate=yyyy-MM-dd` picks an accepted statement (default: the latest) and `lotFileId` a
+retained lot file. Reading needs a ledger read permission. `POST` to the same route takes the
+`accountId`, `statementDate`, `lotFileId` and `reviewToken` of the review and posts the cash journal and
+every lot in one transaction. Posting needs `AdminMaintenance` and a signed-in session. Repeating a
+posted opening returns it unchanged. An inaccessible book or account returns `404`; an opening that is
+blocked, or that changed after its review, `409`; a host without a PostgreSQL ledger and Security
+Master `501`. See the [operator guide](../operators/account-opening.md).
+
 ### Ledger account oversight (`/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/*`)
 
 These bounded shared routes require an authenticated workstation session with tenant and company
@@ -1752,6 +1775,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs](../../src/Mer
 | `/api/fund-accounts/{accountId}/brokerage-sync/link/history` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<BrokerageAccountLinkHistoryDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.NotFound`; `Results.Json` | `WithName("GetAccountBrokerageLinkHistory")` |
 | `/api/fund-accounts/{accountId}/brokerage-sync/run` | POST | `async (Guid accountId, HttpContext context) => …` | `Produces<WorkstationBrokerageSyncStatusDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.Json` | `WithName("RunAccountBrokerageSync")` |
 | `/api/fund-accounts/{accountId}/brokerage-sync/positions` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<IReadOnlyList<FundAccountBrokeragePositionDto>>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.Json` | `WithName("GetAccountBrokerageSyncPositions")` |
+| `/api/fund-accounts/{accountId}/brokerage-sync/contract-multipliers` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<BrokerageContractReviewDto>()`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.Problem`; `Results.Json` | `WithName("ReviewAccountBrokerageContractMultipliers")` |
 | `/api/fund-accounts/{accountId}/brokerage-sync/activity` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<FundAccountBrokerageSyncActivityDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.NotFound`; `Results.Json` | `WithName("GetAccountBrokerageSyncActivity")` |
 | `/api/fund-accounts/{accountId}/brokerage-sync/reconcile-ledger` | POST | `async (Guid accountId, HttpContext context) => …` | `Produces<ProviderLedgerReconciliationDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("RunProviderLedgerReconciliation")` |
 | `/api/fund-accounts/{accountId}/brokerage-sync/reconciliation/latest` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<ProviderLedgerReconciliationDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.NotFound`; `Results.Json` | `WithName("GetLatestProviderLedgerReconciliation")` |
@@ -2271,7 +2295,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/MoneyMarketFundEndpoints.cs](../../src
 | `/api/security-master/money-market-funds/liquidity/liquid` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<MmfLiquidityDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetAllLiquidMoneyMarketFunds")` |
 | `/api/security-master/money-market-funds/{securityId}/sweep-profile` | GET | `async (Guid securityId, HttpContext context) => …` | `Produces<MmfSweepProfileDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetMoneyMarketFundSweepProfile")` |
 | `/api/security-master/money-market-funds/family/{familyName}` | GET | `async (string familyName, HttpContext context) => …` | `Produces<MmfFundFamilyDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetMoneyMarketFundFamily")` |
-| `/api/security-master/money-market-funds/{securityId}/rebuild` | POST | `async (Guid securityId, HttpContext context) => …` | `Produces(StatusCodes.Status204NoContent)`; `Results.NoContent` | `WithName("RebuildMoneyMarketFundProjections")` |
+| `/api/security-master/money-market-funds/{securityId}/rebuild` | POST | `async (Guid securityId, HttpContext context) => …` | `Produces(StatusCodes.Status204NoContent)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NoContent`; `Results.NotFound` | `WithName("RebuildMoneyMarketFundProjections")` |
 | `/api/security-master/money-market-funds/rebuild/checkpoints` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<MmfRebuildCheckpointDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetMoneyMarketFundRebuildCheckpoints")` |
 
 ### OmsIntegrationEndpoints
@@ -2441,6 +2465,16 @@ Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Imp
 | `/api/security-master/impact-previews/{receiptId}/report-references` | GET | `async (string receiptId, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope, [FromServices]ReportPackWorkflowService? workflow, [FromServices]ISecurityTermsValidTimeReader? reader) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | `WithName("GetSecurityMasterImpactReportReferences")` |
 | `/api/security-master/impact-previews/{receiptId}/research-lineage` | GET | `async (string receiptId, string? cursor, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? previews, [FromServices]ISecurityMasterImpactScopeAccessor? scopeAccessor, [FromServices]StrategyBuilderEvidenceStore? research) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Problem`; `Results.BadRequest` | `WithName("GetSecurityMasterImpactResearchLineage")` |
 | `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
+
+### SecurityMasterWorkstationEndpoints.Imports
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Imports.cs](../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Imports.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/security-master/import/batches` | POST | `async (StartSecurityImportRequest? request, HttpContext context, [FromServices]SecurityMasterImportBatchService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Produces<SecurityImportStageResult>()`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(409)`; `Produces(422)`; `Produces(501)`; `Produces(503)`; `Results.Json` | `WithName("StageSecurityImportBatch")` |
+| `/api/security-master/import/batches/{batchId}` | GET | `async (Guid batchId, HttpContext context, [FromServices]SecurityMasterImportBatchService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Produces<SecurityImportReview>()`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(409)`; `Produces(422)`; `Produces(501)`; `Produces(503)`; `Results.Json` | `WithName("GetSecurityImportBatch")` |
+| `/api/security-master/import/batches/{{batchId}}/{command}` | POST | `async (Guid batchId, ReviewSecurityImportRequest? request, HttpContext context, [FromServices]SecurityMasterImportBatchService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Produces<SecurityImportReview>()`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(409)`; `Produces(422)`; `Produces(501)`; `Produces(503)`; `Results.Json` | `WithName(name)` |
 
 ### SecurityMasterWorkstationEndpoints.PublishedImpacts
 

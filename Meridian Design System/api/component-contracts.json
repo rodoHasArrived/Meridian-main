@@ -835,10 +835,7 @@
       ],
       "accessibility": "Name the chart and provide the maximum drawdown as text.",
       "financialSemantics": "State the peak-definition and period used by the caller.",
-      "limitations": "Browser adapter only.",
-      "browser": [
-        "src/Meridian.Ui/dashboard/src/components/charts/DrawdownChart.tsx"
-      ]
+      "limitations": "Available in the design system package only."
     },
     "CandleChart": {
       "purpose": "Show open, high, low and close observations.",
@@ -848,10 +845,7 @@
       ],
       "accessibility": "Provide a readout of the focused bar as text.",
       "financialSemantics": "Observations carry provider, session and adjustment basis from the caller.",
-      "limitations": "Browser adapter only.",
-      "browser": [
-        "src/Meridian.Ui/dashboard/src/components/charts/CandleChart.tsx"
-      ]
+      "limitations": "Available in the design system package only."
     },
     "CorrelationHeatmap": {
       "purpose": "Show pairwise correlation across instruments.",

@@ -1,7 +1,10 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage.Ledger;
+using NSubstitute;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -20,6 +23,89 @@ public sealed class SecurityMasterSourceAdmissionPostgresTests : IClassFixture<S
     public SecurityMasterSourceAdmissionPostgresTests(SecurityMasterDatabaseFixture fixture)
     {
         _fixture = fixture;
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task DirectCorrection_UsesEffectivePeriodAndOpensOneDurableClosedPeriodCase()
+    {
+        var (service, _, _, _) = Compose(["Bloomberg"]);
+        var securityId = await CreateEquityAsync(service, "Bloomberg", countryOfRisk: "US");
+        var effective = DateTimeOffset.UtcNow.AddHours(-12);
+        await service.AmendTermsAsync(CountryAmendment(securityId, 1, "Bloomberg", "DE") with { EffectiveFrom = effective });
+        var outbox = new PostgresSecurityMasterChangeOutbox(_fixture.Options);
+        var cases = new PostgresSecurityMasterExceptionCaseStore(_fixture.Options);
+        var events = new PostgresSecurityMasterEventStore(_fixture.Options, NullLogger<PostgresSecurityMasterEventStore>.Instance);
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        var book = Guid.NewGuid();
+        ledger.ListLedgerBookIdsHoldingSecurityAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Guid>>([book]));
+        var locks = Substitute.For<ILedgerPeriodLockReader>();
+        var day = DateOnly.FromDateTime(effective.UtcDateTime);
+        locks.GetPeriodStatusAsync(book, day, Arg.Any<CancellationToken>()).Returns(LedgerPeriodStatusDto.HardClosed);
+        var periods = new PeriodAwareRestatementResolver(locks, new IndeterminateRestatementCandidateResolver(),
+            NullLogger<PeriodAwareRestatementResolver>.Instance, new SecurityMasterValidTimeQuery(events));
+        var dispatcher = new SecurityMasterChangeDispatcher(outbox, events, ledger, periods, cases,
+            NullLogger<SecurityMasterChangeDispatcher>.Instance);
+        var backlog = await outbox.ReadBacklogAsync();
+        backlog.Undecided.Should().BeGreaterThanOrEqualTo(2);
+        backlog.OldestUndecidedAgeSeconds.Should().BeGreaterThanOrEqualTo(0);
+
+        await dispatcher.DispatchAsync();
+        await dispatcher.DispatchAsync();
+
+        var changes = await outbox.ListAsync(securityId);
+        changes.Should().OnlyContain(row => row.ProcessedAt != null);
+        var correction = changes.Single(row => row.StreamVersion == 2);
+        using var evidence = JsonDocument.Parse(correction.RestatementDecisionJson!);
+        evidence.RootElement.GetProperty("restatementRequired").GetBoolean().Should().BeTrue();
+        evidence.RootElement.GetProperty("governedFrom").GetDateTime().Date.Should().Be(day.ToDateTime(TimeOnly.MinValue));
+        var prompts = await cases.FindEventsAsync(securityId, SecurityMasterChangeDispatcher.Category, [correction.ChangeId]);
+        prompts.Should().ContainSingle().Which.Detail.Should().NotContain(book.ToString());
+        await locks.Received(1).GetPeriodStatusAsync(book, day, Arg.Any<CancellationToken>());
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task ConcurrentRetries_ReuseOneOpenHold_WithoutCollapsingOtherAmendments()
+    {
+        var (service, _, held, _) = Compose(["Bloomberg", "Polygon"]);
+        var securityId = await CreateEquityAsync(service, "Bloomberg", countryOfRisk: "US");
+        var request = CountryAmendment(securityId, 1, "Polygon", "GB");
+
+        async Task<Guid> RetryAsync(AmendSecurityTermsRequest input)
+        {
+            var amend = () => service.AmendTermsAsync(input);
+            return (await amend.Should().ThrowAsync<SecurityMasterAmendmentHeldException>()).Which.HeldAmendmentId;
+        }
+
+        var ids = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => RetryAsync(request)));
+        ids.Distinct().Should().ContainSingle();
+        (await RetryAsync(CountryAmendment(securityId, 1, "Polygon", "DE"))).Should().NotBe(ids[0]);
+        (await held.ListAsync(securityId, SecurityMasterHeldAmendmentStatus.Held)).Should().HaveCount(2);
+        (await held.CloseAsync(ids[0], SecurityMasterHeldAmendmentStatus.Discarded, "reviewer")).Should().BeTrue();
+        (await RetryAsync(request)).Should().NotBe(ids[0], "a new review must preserve the earlier decision");
+        (await held.ListAsync(securityId, null)).Should().HaveCount(3);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task SuccessfulReplay_ClosesOnlyTheExactRequestAtTheVersionThatWasHeld()
+    {
+        var (service, _, held, _) = Compose(["Bloomberg", "Polygon"]);
+        var id = await CreateEquityAsync(service, "Bloomberg", "US");
+        var request = CountryAmendment(id, 1, "Polygon", "GB");
+        var different = request with { EffectiveFrom = request.EffectiveFrom.AddHours(-1) };
+        async Task<Guid> HoldAsync(AmendSecurityTermsRequest input)
+        {
+            var amend = () => service.AmendTermsAsync(input);
+            return (await amend.Should().ThrowAsync<SecurityMasterAmendmentHeldException>()).Which.HeldAmendmentId;
+        }
+        var replayed = await HoldAsync(request);
+        var outstanding = await HoldAsync(different);
+        var (trusted, _, _, _) = Compose(["Polygon", "Bloomberg"]);
+        (await trusted.AmendTermsAsync(request)).Version.Should().Be(2);
+        var closed = await held.GetAsync(replayed);
+        closed!.Status.Should().Be(SecurityMasterHeldAmendmentStatus.Replayed);
+        closed.ClosedBy.Should().Be(request.UpdatedBy);
+        (await held.GetAsync(outstanding))!.Status.Should().Be(SecurityMasterHeldAmendmentStatus.Held);
     }
 
     [SecurityMasterDatabaseFact]

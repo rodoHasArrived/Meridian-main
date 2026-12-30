@@ -253,6 +253,52 @@ public sealed class SecurityMasterQueryServiceEquityTermsTests
     }
 
     [Fact]
+    public async Task CompleteClaims_EmptyOrReusedWindowsDoNotSelectAnUndatedHistoricalOwner()
+    {
+        var at = DateTimeOffset.UtcNow;
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.HasCompleteIdentityClaims.Returns(true);
+        store.FindIdentityClaimWindowsAsync(SecurityIdentifierKind.Ticker, "MISS", null, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<SecurityIdentityClaimWindow>());
+        store.FindIdentityClaimWindowsAsync(SecurityIdentifierKind.Ticker, "REUSED", null, Arg.Any<CancellationToken>())
+            .Returns(new SecurityIdentityClaimWindow[]
+            {
+                new(Guid.NewGuid(), false, at.AddYears(-1), at.AddMonths(-1)),
+                new(Guid.NewGuid(), true, at.AddMonths(1), null)
+            });
+        var service = CreateQueryService(store);
+        foreach (var value in new[] { "MISS", "REUSED" })
+        {
+            (await service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, value, null, asOfUtc: at)).Should().BeNull();
+            await store.Received(1).FindIdentityClaimWindowsAsync(SecurityIdentifierKind.Ticker, value, null, Arg.Any<CancellationToken>());
+            await store.DidNotReceive().FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, value, null, at, true, Arg.Any<CancellationToken>());
+        }
+        await store.DidNotReceive().GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CompleteClaims_MissingAndAmbiguousTickersNeverFallBackToAnArbitraryRowOrAFullLoad()
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.HasCompleteIdentityClaims.Returns(true);
+        // Exercise a claims index without the optional historical assignment-window reader.
+        store.FindIdentityClaimWindowsAsync(SecurityIdentifierKind.Ticker, "MISS", null, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<SecurityIdentityClaimWindow>?)null);
+        store.FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, "DUP", null, Arg.Any<DateTimeOffset>(),
+            false, Arg.Any<CancellationToken>()).Returns([new(Guid.NewGuid(), true), new(Guid.NewGuid(), true)]);
+        var service = CreateQueryService(store);
+        (await service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "DUP", null)).Should().BeNull();
+        (await service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "MISS", null)).Should().BeNull();
+        (await service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "MISS", null, asOfUtc: DateTimeOffset.UtcNow)).Should().BeNull();
+        await store.Received(1).FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, "MISS", null,
+            Arg.Any<DateTimeOffset>(), true, Arg.Any<CancellationToken>());
+        await store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
+        await store.DidNotReceive().GetByIdentifierAsync(Arg.Any<SecurityIdentifierKind>(), Arg.Any<string>(),
+            Arg.Any<string?>(), Arg.Any<DateTimeOffset>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task GetByIdentifierAsync_FallsBackToNormalizedUniverseMatch_WhenExactStoreLookupMisses()
     {
         var securityId = Guid.NewGuid();
@@ -370,6 +416,32 @@ public sealed class SecurityMasterQueryServiceEquityTermsTests
         result.Identifiers.Should().ContainSingle(identifier =>
             identifier.NormalizedValue == "US0378331005"
             && identifier.NormalizedProvider == "XNAS");
+    }
+
+    [Fact]
+    public async Task GetByIdentifierAsync_UniverseBackfillRequiresAStartedAssignmentAndOneOwnerIncludingRetiredFeeds()
+    {
+        var at = DateTimeOffset.UtcNow.AddDays(-20);
+        var listing = CreateIsinProjection(Guid.NewGuid(), provider: "XNAS", includeIdentifier: true);
+        var pending = listing with
+        {
+            Identifiers = [listing.Identifiers.Single() with { ValidFrom = DateTimeOffset.UtcNow.AddDays(1) }]
+        };
+        var retired = CreateIsinProjection(Guid.NewGuid(), provider: "ARCX", includeIdentifier: true) with
+        {
+            Status = SecurityStatusDto.Inactive
+        };
+
+        async Task<Guid?> ResolveAsync(params SecurityProjectionRecord[] rows)
+        {
+            var service = CreateQueryService(CreateUniverseFallbackStore(rows));
+            var match = await service.GetByIdentifierAsync(SecurityIdentifierKind.Isin, "US0378331005", "xnas", asOfUtc: at);
+            return match?.SecurityId;
+        }
+
+        (await ResolveAsync(listing)).Should().Be(listing.SecurityId);
+        (await ResolveAsync(pending)).Should().BeNull("a scheduled assignment has no current evidence");
+        (await ResolveAsync(retired, listing)).Should().BeNull("active status today does not establish ownership before both feeds");
     }
 
     [Fact]

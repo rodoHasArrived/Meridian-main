@@ -142,9 +142,7 @@ internal static partial class HoldingPricing
         var steps = line.European ? 0 : AmericanSteps;
         var (quote, spot, strike) = ((double)line.UnitQuote!.Value, (double)line.Spot!.Value, (double)line.Strike);
         var tolerance = Math.Max(1e-9, spot * 1e-10);
-        var solved = line.European
-            ? BlackScholes.ImpliedVolatility(line.Right, quote, spot, strike, rate, yield, years, tolerance, 200)
-            : BinomialTree.ImpliedVolatility(line.Right, quote, spot, strike, rate, yield, years, steps, tolerance);
+        var solved = OptionPricing.Calibrate(line.Right, quote, spot, strike, rate, yield, years, steps, tolerance);
         if (solved.Volatility is not { } volatility)
         {
             line.Excluded = string.Create(CultureInfo.InvariantCulture,

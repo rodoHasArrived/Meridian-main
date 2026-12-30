@@ -16,6 +16,52 @@ namespace Meridian.Tests.FinancialOperations.Ledger;
 
 public sealed class BondCouponRecognitionServiceTests
 {
+    [Theory]
+    [InlineData("undated")]
+    [InlineData("default-date")]
+    [InlineData("foreign")]
+    [InlineData("invalid-snapshot")]
+    [InlineData("missing-proof")]
+    [InlineData("late-proof")]
+    public async Task CashRequiresObservedDateAndDeductionProofAtKnowledgeCutoff(string defect)
+    {
+        using var f = new Fixture();
+        var request = f.AddObservedPayment();
+        var original = (await f.Monitoring.GetHistoryAsync(f.Scope, CancellationToken.None)).Single();
+        var payment = original.Inputs.Payments.Single();
+        var allocation = original.Inputs.Allocations.Single();
+        if (defect is "undated" or "default-date" or "foreign" or "invalid-snapshot")
+            payment = payment with { CashReceiptDate = defect == "undated" ? null : DateOnly.MinValue };
+        else
+        {
+            var evidence = allocation.DeductionEvidence!;
+            var proof = defect == "missing-proof" ? null : evidence with
+            {
+                Evidence = evidence.Evidence with { RetainedAtUtc = request.KnownAt.AddTicks(1) }
+            };
+            allocation = allocation with { DeductionEvidence = proof };
+            request = request with { CashAllocations = [request.CashAllocations.Single() with { DeductionEvidence = proof }] };
+        }
+        var revised = original.Inputs with { Payments = [payment], Allocations = [allocation] };
+        if (defect == "foreign")
+            revised = original.Inputs with { Scope = f.Scope with { CompanyId = "different" } };
+        if (defect == "invalid-snapshot")
+        {
+            revised = original.Inputs;
+            original = original with { Issues = [new("invalid", "unresolved source")] };
+        }
+        f.Monitoring.GetHistoryAsync(f.Scope, Arg.Any<CancellationToken>())
+            .Returns(new[] { original with { Inputs = revised } });
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => f.Service.PreviewAsync(f.Scope, request));
+        Assert.Contains(defect switch
+        {
+            "undated" or "default-date" => "already observed",
+            "foreign" or "invalid-snapshot" => "monitoring snapshot",
+            _ => "deduction evidence"
+        }, refusal.Message);
+        await f.Ledger.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task NegativeCouponPreparesIncomeEvenWhenLotCarryingValueDoesNotMove()
     {
