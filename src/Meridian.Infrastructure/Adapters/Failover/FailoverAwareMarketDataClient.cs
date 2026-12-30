@@ -29,7 +29,7 @@ namespace Meridian.Infrastructure.Adapters.Failover;
 [ImplementsAdr("ADR-001", "Failover-aware composite streaming client")]
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
-public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, IReconnectionGapSource
+public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, IReconnectionGapSource, ISubscriptionRoute
 {
     private readonly ILogger _log = LoggingSetup.ForContext<FailoverAwareMarketDataClient>();
     private readonly Dictionary<string, IMarketDataClient> _providers;
@@ -287,7 +287,7 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
         {
             return -1;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _log.Warning(ex, "SubscribeMarketDepth failed for {Symbol} on {Provider}", cfg.Symbol, _activeProviderId);
             _failoverService.RecordFailure(_activeProviderId, $"SubscribeMarketDepth failed: {ex.Message}");
@@ -311,22 +311,15 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
                 return;
             }
 
+            // This is the last subscriber. Keep both handles for retry if the upstream cancel fails.
+            if (_depthSubIds.TryGetValue(symbol, out var upstreamId))
+                _activeClient.UnsubscribeMarketDepth(upstreamId);
+
+            _depthSubIds.TryRemove(symbol, out _);
             _depthSubscriberCounts.TryRemove(symbol, out _);
             _activeDepthSubscriptions.TryRemove(symbol, out _);
             _depthSubscriptionHandles.Remove(symbol);
             _depthSymbolsByHandle.Remove(subscriptionId);
-
-            if (_depthSubIds.TryRemove(symbol, out var upstreamId))
-            {
-                try
-                {
-                    _activeClient.UnsubscribeMarketDepth(upstreamId);
-                }
-                catch (Exception ex)
-                {
-                    _log.Debug(ex, "UnsubscribeMarketDepth failed for subscription {Id}", subscriptionId);
-                }
-            }
         }
     }
 
@@ -368,7 +361,7 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
         {
             return -1;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _log.Warning(ex, "SubscribeTrades failed for {Symbol} on {Provider}", cfg.Symbol, _activeProviderId);
             _failoverService.RecordFailure(_activeProviderId, $"SubscribeTrades failed: {ex.Message}");
@@ -392,28 +385,23 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
                 return;
             }
 
+            // This is the last subscriber. Keep both handles for retry if the upstream cancel fails.
+            if (_tradeSubIds.TryGetValue(symbol, out var upstreamId))
+                _activeClient.UnsubscribeTrades(upstreamId);
+
+            _tradeSubIds.TryRemove(symbol, out _);
             _tradeSubscriberCounts.TryRemove(symbol, out _);
             _activeTradeSubscriptions.TryRemove(symbol, out _);
             _tradeSubscriptionHandles.Remove(symbol);
             _tradeSymbolsByHandle.Remove(subscriptionId);
-
-            if (_tradeSubIds.TryRemove(symbol, out var upstreamId))
-            {
-                try
-                {
-                    _activeClient.UnsubscribeTrades(upstreamId);
-                }
-                catch (Exception ex)
-                {
-                    _log.Debug(ex, "UnsubscribeTrades failed for subscription {Id}", subscriptionId);
-                }
-            }
         }
     }
 
 
 
     public string ProviderId => $"failover-{_ruleId}";
+    public bool CanServeSubscription(SymbolConfig symbol) =>
+        _activeClient is not ISubscriptionRoute route || route.CanServeSubscription(symbol);
     public string ProviderDisplayName => $"Failover ({_activeProviderId})";
     public string ProviderDescription => $"Failover-aware composite provider, currently active: {_activeProviderId}";
     public int ProviderPriority => _activeClient is IProviderMetadata meta ? meta.ProviderPriority : 50;
@@ -849,6 +837,14 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
         IMarketDataClient newClient,
         CancellationToken ct)
     {
+        // A symbol can request both products, but each handle represents one. Check
+        // each required product separately before allocating anything on the backup.
+        ct.ThrowIfCancellationRequested();
+        if (newClient is ISubscriptionRoute route &&
+            (_activeDepthSubscriptions.Values.Any(s => !route.CanServeSubscription(s with { SubscribeDepth = true, SubscribeTrades = false })) ||
+             _activeTradeSubscriptions.Values.Any(s => !route.CanServeSubscription(s with { SubscribeDepth = false, SubscribeTrades = true }))))
+            throw new InvalidOperationException("The backup cannot serve every required subscription.");
+
         var depth = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var trades = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 

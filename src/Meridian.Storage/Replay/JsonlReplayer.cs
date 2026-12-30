@@ -189,7 +189,11 @@ public sealed partial class JsonlReplayer
         SpoolRunWriter? spoolWriter = null;
         SpoolPageReader? pages = null;
         var lifecycle = EffectiveObservations ? new TradeLifecycle() : null;
+        // Receipt-order output still emits the original amendments. Its index
+        // below is only used to check the provenance of legacy flow summaries.
+        var amendmentEvidence = lifecycle;
         var history = EffectiveObservations ? new HistoricalReplay() : null;
+        LegacyPriceReports? priceReports = null;
         var originals = EffectiveObservations || OrderByReceipt
             ? new NativeTradeIndex(verifyDuplicateContent: TradePartitions is not null) : null;
         var replayCompleted = false;
@@ -230,28 +234,37 @@ public sealed partial class JsonlReplayer
                         item = WithOptionReceipt(item);
                     if (KnownBy is { } cutoff && (item.ReceivedAtUtc == default || item.ReceivedAtUtc > cutoff))
                         continue;
-                    // A same-session correction can be stored on the next UTC date.
-                    if (lifecycle is not null && item.Payload is TradeAmendment change)
+                    // A previous adapter could publish both a price-only print and
+                    // its derived flow. The summary can be in a different file.
+                    if (originals is not null && item.Payload is Trade oldPrint &&
+                        NativeTradeIndex.IsPriceReport(item.Source, oldPrint))
                     {
-                        lifecycle.Add(item.Source, change, item.ReceivedAtUtc);
+                        (priceReports ??= new()).Observe(item, oldPrint);
                         continue;
                     }
-                    if (TradePartitions is not null)
+                    // A same-session correction can be stored on the next UTC date.
+                    if (originals is not null && item.Payload is TradeAmendment change)
                     {
-                        if (item.Payload is not Trade trade || nativeOnly && trade.Origin is null)
+                        (amendmentEvidence ??= new()).Add(item.Source, change, item.ReceivedAtUtc, item.ReceivedAtMonotonic);
+                        if (LegacyPriceReports.IsLegacyCorrection(item.Source, change))
+                            (priceReports ??= new()).ObserveCorrection(item, change);
+                        if (lifecycle is not null)
                             continue;
-                        // The chart buckets executions. Sort and filter on the same
-                        // timestamp even if an older envelope used the receipt time.
-                        if (item.Timestamp != trade.Timestamp)
-                            item = item with { Timestamp = trade.Timestamp };
                     }
+                    if (TradePartitions is not null && (item.Payload is not Trade trade || nativeOnly && trade.Origin is null))
+                        continue;
+                    // Every restated trade view uses the execution day. Some
+                    // legacy envelopes used the receipt (even across midnight).
+                    // Leave raw and receipt-ordered replays on their own clocks.
+                    if (EffectiveObservations && item.Payload is Trade fill && item.Timestamp != fill.Timestamp)
+                        item = item with { Timestamp = fill.Timestamp };
                     if (originals is not null && item.Payload is AggregateBarPayload { IsPartial: true })
                         continue;
                     if (originals is not null && AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload bar)
                         item = item with { Timestamp = bar.EndTime };
                     if (OrderByReceipt && item.ReceivedAtUtc > item.Timestamp &&
                         (item.Payload is Trade { Origin: not null } or BboQuotePayload { Origin: not null } or TradeAmendment or
-                            HistoricalTrade { Origin: not null } or HistoricalQuote { Feed: not null } or
+                            HistoricalTrade { Origin: not null } or HistoricalQuote { Feed: not null } or EquityPriceReport or
                             OptionQuote or OptionChainSnapshot or
                             OrderFlowStatistics { CauseId: not null } ||
                             AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload { Feed: not null }))
@@ -298,6 +311,12 @@ public sealed partial class JsonlReplayer
                 pages.Rewind();
             }
 
+            if (priceReports is { HasCorrections: true })
+            {
+                await priceReports.LinkOriginalsAsync(pages, amendmentEvidence!, ct).ConfigureAwait(false);
+                pages.Rewind();
+            }
+
             // The existing external sort puts all publications with the same economic
             // timestamp together, including those straddling a page boundary.
             List<MarketEvent>? pending = null;
@@ -309,6 +328,9 @@ public sealed partial class JsonlReplayer
                 {
                     ct.ThrowIfCancellationRequested();
                     if (originals is not null && evt.Payload is Trade print && !originals.Add(evt.Source, print))
+                        continue;
+                    if (priceReports is not null && evt.Payload is OrderFlowStatistics flow &&
+                        priceReports.Affects(evt, flow))
                         continue;
                     if (lifecycle is null)
                     {
@@ -443,6 +465,7 @@ public sealed partial class JsonlReplayer
     {
         MarketEventType.Trade => evt.Payload is Trade,
         MarketEventType.TradeAmendment => evt.Payload is TradeAmendment,
+        MarketEventType.EquityPriceReport => evt.Payload is EquityPriceReport,
         MarketEventType.L2Snapshot or MarketEventType.Depth => evt.Payload is LOBSnapshot or L2SnapshotPayload,
         MarketEventType.BboQuote or MarketEventType.Quote => evt.Payload is BboQuotePayload,
         MarketEventType.OrderFlow => evt.Payload is OrderFlowStatistics,
@@ -694,7 +717,7 @@ public sealed partial class JsonlReplayer
 
     private SpoolKey SortKey(MarketEvent evt, int fileIndex, long lineNumber) =>
         new(evt.Timestamp.UtcTicks, OrderByReceipt ? (byte)0 : SourceRemainder(evt), SymbolRank(evt),
-            TradePartitions is not null && evt.Payload is Trade trade
+            EffectiveObservations && evt.Payload is Trade trade && (TradePartitions is not null || trade.Origin is not null)
                 ? NativeTradeIndex.TimestampOrder(evt, trade)
                 : (0L, 0L, OrderByReceipt && evt.ReceivedAtUtc != default ? evt.ReceivedAtMonotonic : 0L),
             fileIndex, lineNumber);
@@ -778,6 +801,7 @@ public sealed partial class JsonlReplayer
     private static byte SourceRemainder(MarketEvent evt) => evt.Payload switch
     {
         HistoricalTrade trade when trade.Timestamp == evt.Timestamp => trade.SourceNanosecondRemainder,
+        EquityPriceReport report when report.Timestamp == evt.Timestamp => report.NanosecondRemainder,
         HistoricalQuote quote when quote.Timestamp == evt.Timestamp => quote.NanosecondRemainder,
         _ => 0
     };

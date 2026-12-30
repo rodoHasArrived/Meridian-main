@@ -397,7 +397,8 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
 
     /// <summary>
     /// Fetch historical trades for multiple symbols. Trades are admitted only with a timestamp,
-    /// a positive price and a positive size, and only for requested instruments. A trade without
+    /// a positive price and a positive size, and only for requested instruments. Official prices
+    /// on the same route count against the row limit and are retained separately. A trade without
     /// Alpaca's own identifier is marked <see cref="HistoricalTradeIdSource.RetrievalLocal"/>.
     /// <see cref="HistoricalTradesResult.Coverage"/> says which instruments were examined completely.
     /// </summary>
@@ -419,7 +420,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         // A remaining page token tells the caller the window holds more than was returned.
         var coverage = DescribeCoverage(symbolList, ordered.Select(static t => t.Symbol),
             truncated: trimmed || !string.IsNullOrEmpty(nextPageToken));
-        return new HistoricalTradesResult(ordered, nextPageToken, ordered.Count, coverage);
+        return HistoricalTradeRow.Split(ordered, nextPageToken, coverage);
     }
 
     /// <summary>

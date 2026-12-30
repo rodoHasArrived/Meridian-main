@@ -237,11 +237,11 @@ public sealed partial class AlpacaHistoricalDataProvider
     }
 
     /// <summary>
-    /// Reads one trade. Price, size and timestamp are required. A trade without Alpaca's own
+    /// Reads one trade channel row. Price, size and timestamp are required. A trade without Alpaca's own
     /// identifier keeps a placeholder that is marked retrieval-local, so it cannot be taken for
     /// a provider transaction identity.
     /// </summary>
-    private HistoricalTrade AdmitTrade(JsonElement record, string symbol, long sequenceNumber, DateTimeOffset start, DateTimeOffset end)
+    private HistoricalTradeRow AdmitTrade(JsonElement record, string symbol, long sequenceNumber, DateTimeOffset start, DateTimeOffset end)
     {
         if (record.ValueKind != JsonValueKind.Object)
             throw Reject(AlpacaHistoricalRejection.MalformedEnvelope, TradesDataset, symbol, "a trade is not a JSON object");
@@ -249,8 +249,8 @@ public sealed partial class AlpacaHistoricalDataProvider
         var (timestamp, remainder) = ReadTickTime(record, TradesDataset, symbol, start, end);
         var price = RequireDecimal(record, "p", TradesDataset, symbol);
         var size = RequireNonNegativeInteger(record, "s", TradesDataset, symbol);
-        if (price <= 0m || size == 0)
-            throw Reject(AlpacaHistoricalRejection.InvalidObservation, TradesDataset, symbol, "a trade has a non-positive price or size");
+        if (price <= 0m)
+            throw Reject(AlpacaHistoricalRejection.InvalidObservation, TradesDataset, symbol, "a trade has a non-positive price");
 
         var (tradeId, idSource) = record.TryGetProperty("i", out var id) ? id.ValueKind switch
         {
@@ -271,16 +271,30 @@ public sealed partial class AlpacaHistoricalDataProvider
         if (record.TryGetProperty("u", out _) && update is not ("canceled" or "incorrect" or "corrected"))
             throw Reject(AlpacaHistoricalRejection.InvalidObservation, TradesDataset, symbol, "unknown trade update");
         var native = idSource == HistoricalTradeIdSource.ProviderNative;
+        var conditions = OptionalStrings(record, "c", TradesDataset, symbol);
+        try
+        {
+            if (AlpacaPriceReports.Read(_feed, symbol, timestamp, remainder, exchange, tape,
+                    native ? tradeId : null, conditions, price, size, historical: true, facility, update) is { } report)
+                return new(report);
+        }
+        catch (JsonException)
+        {
+            throw Reject(AlpacaHistoricalRejection.InvalidObservation, TradesDataset, symbol, "invalid official equity price report");
+        }
+        if (size == 0)
+            throw Reject(AlpacaHistoricalRejection.InvalidObservation, TradesDataset, symbol, "a trade has a non-positive size");
+
         var date = UsEquityTradeDate.IsAlpacaStockFeed(_feed)
             ? UsEquityTradeDate.ResolveAlpaca(timestamp) : UsEquityTradeDate.CalendarDate(timestamp);
-        return new HistoricalTrade(
+        var trade = new HistoricalTrade(
             Symbol: symbol,
             Timestamp: timestamp,
             Exchange: exchange,
             Price: price,
             Size: size,
             TradeId: tradeId,
-            Conditions: OptionalStrings(record, "c", TradesDataset, symbol),
+            Conditions: conditions,
             Tape: tape,
             Source: Name,
             SequenceNumber: sequenceNumber,
@@ -292,6 +306,7 @@ public sealed partial class AlpacaHistoricalDataProvider
             ArrivalId = native && !string.IsNullOrWhiteSpace(exchange) && !string.IsNullOrWhiteSpace(tape)
                 ? null : Guid.NewGuid().ToString("N")
         };
+        return new(trade);
     }
 
     // Prefixed so it can never equal a numeric Alpaca identifier, even if TradeIdSource is ignored.

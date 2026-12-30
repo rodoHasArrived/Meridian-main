@@ -668,6 +668,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         return evt.Payload switch
         {
             Contracts.Domain.Models.TradeAmendment amendment => resolvedPrefix + amendment.Identity(),
+            Contracts.Domain.Models.EquityPriceReport report => resolvedPrefix + "price-report:" + report.Identity(),
 
             Contracts.Domain.Models.OrderFlowStatistics { CauseId: { } cause } when Sha256Digest.IsCanonical(cause) =>
                 resolvedPrefix + "flow:v1:" + cause,

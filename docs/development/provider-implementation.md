@@ -116,15 +116,18 @@ choose `live` or `delayed`. Access to individual channels can differ.
 The probe uses one SPY subscription group and the real market-data adapters. It opens no
 brokerage session and writes no market events or account settings. Alpaca bar requests include
 trades, corrections, cancellations and the three bar channels. Polygon requests both second
-and minute aggregates. The probe rechecks acknowledgment after observing messages for up to
-15 seconds, or 75 seconds with bars. The clock comparison shifts the observation window back
+and minute aggregates. The probe waits up to 15 seconds for delivery, or 75 seconds with bars.
+When the last required channel arrives, it finishes processing that entire message before
+rechecking acknowledgment and rejection counts. The `delivered` field records whether all
+required channels supplied timely observations. A later malformed row in that same message
+still fails the check. The clock comparison shifts the observation window back
 15 minutes on delayed feeds. A late revision, daily partial or old snapshot alone cannot prove
 timely delivery. Check the host clock before interpreting a quiet window.
 
 | Exit | Evidence |
 | --- | --- |
 | 0 | The provider acknowledged the requested channels and Meridian observed each expected tick or bar type in the sampling window. |
-| 1 | A connection, acknowledgment, parsing or feed-identity check failed. An unconfirmed subscription alone cannot establish the reason. |
+| 1 | A connection, acknowledgment, parsing, data quality or feed identity check failed. An unconfirmed subscription alone cannot establish the reason. |
 | 2 | The arguments or required credentials were missing or invalid. No connection was attempted. |
 | 3 | The subscription was acknowledged. At least one expected observation was missing or outside the window. |
 
@@ -160,6 +163,127 @@ Both bounds are inclusive. A record even one nanosecond past the end invalidates
 the result. To establish no activity, the response must contain a symbol map, and
 the last page must supply a null continuation token. A 404, duplicate keys,
 repeated symbol groups or a blank token cannot establish an empty interval.
+
+#### Official equity prices on the trades route
+
+Alpaca and Polygon/Massive send some price announcements on their stock
+trades channels. The [Alpaca bar condition table](https://docs.alpaca.markets/us/docs/market-data-faq)
+and the [Massive stock glossary](https://massive.com/glossary/conditions-indicators)
+identify three reports that do not contribute to execution volume.
+
+| Alpaca stock condition | Massive stock modifier | Evidence |
+| --- | --- | --- |
+| `Q` | `16` | Market center official open |
+| `M` | `15` | Market center official close |
+| `9` | `38` | Corrected consolidated close |
+
+The codes are provider and asset specific. On Alpaca tapes A, B and C,
+the opening trade `O` and closing trade `6` remain executions. An exchange
+code of `Q` has no bearing on the condition. On Massive the stock modifier
+`9` is a cross trade. The auction modifiers `8`, `17`, `18` and `19` remain
+executions. A report can have zero size or repeat the full auction size.
+Neither form contributes to notional, simulated fills or order flow.
+An ordinary stock execution must still have positive size.
+
+An official price must pass the live trade clock checks before it can advance
+the ticker sequence. A rejected announcement leaves an integrity event.
+Alpaca corrections, cancellations and partial daily bars also respect the
+configured future clock limit. An old execution time or the start of a
+partial day cannot establish a late delivery on those channels.
+The connection's `DataQualityRejections` and the provider metric
+`mdc_provider_data_quality_rejections_total` count decoded observations
+that fail the shared validation checks. Each failed observation counts once
+even when several checks fail. Warnings alone do not block a publication.
+The connection count covers that client across reconnects. Prometheus adds
+each client's observed increases to its provider total, including the first
+reading from a replacement client. Check this count alongside `ParseFailures`
+before concluding a subscription delivered usable data.
+
+Missing or unreadable event types count as malformed rows. Each such row
+leaves coverage evidence and later valid observations in the same message
+can still pass. Both adapters ignore unfamiliar, well-formed event types.
+The full control scan comes first. A malformed financial row cannot hide
+an explicit refusal that follows it in the same message.
+
+On a stream the report has its own `EquityPriceReport` event. The historical
+result puts it in `PriceReports` and excludes it from `Trades` and
+`TotalCount`. Both kinds of row count towards the requested limit and
+instrument coverage. Check the continuation token even when the page
+contains only reports. For Massive, check each instrument's coverage for
+truncation. A page of reports cannot certify an empty market. Massive
+reports retain the exact decimal amount when supplied, native sequence,
+exchange reference and separate participant, reporting facility and SIP clocks.
+
+Report time is the publication clock. A corrected close just after the
+evening boundary cannot establish an execution in the new session. A
+report alone does not authorize revising OHLC. Use the provider's
+versioned bars for that comparison. Effective trade replay excludes
+identifiable legacy reports, order-flow summaries linked by source and
+cause, and potentially affected ten-second rolling summaries. A summary
+received before the report stays available. Raw replay and earlier seals
+are unchanged.
+
+An older correction could also replace an execution with a positive-size
+official price. An effective or receipt-ordered read withholds that legacy
+summary and subsequent summaries that could include its quantity. The
+rolling window starts at the original execution time. A change can only
+apply once all links back to that execution are available. Use the latest
+required receipt, including its monotonic reading when UTC times tie.
+If a filter omits the original, the
+reader conservatively checks the window following the correction itself.
+New Alpaca amendments carry the recognized `CorrectedPriceReport` kind
+so their correctly computed summaries remain available. This derived
+classification leaves the source amendment identity unchanged.
+
+Previously exported statistics require separate recomputation. The
+backtest clock ignores price reports and derived order-flow summaries
+with a cause ID. Only the underlying activity can establish coverage.
+
+#### FINRA trade IDs on tape C
+
+The [UTP specification](https://www.utpplan.com/DOC/UtpBinaryOutputSpec.pdf)
+defines the trade ID within a participant, sub-market, symbol and session.
+On the SIP and delayed SIP feeds, venue `D` identifies FINRA. For tape C,
+two sub-markets can use the same ID in one second. Keep a supplied `f`
+code verbatim, including a single space for the ADF. The
+[Alpaca stock stream](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data)
+does not guarantee that field. Its absence proves nothing about the facility.
+
+When `f` is missing, Meridian distinguishes ordinary prints by their
+original SIP timestamp, including the final two nanosecond digits when
+available. Copies at the same clock with matching economics can be
+redeliveries. A conflicting quantity, price or overlapping mix of qualified
+and unqualified prints cannot prove additional volume. The same ID at a
+known facility retains its normal uniqueness checks. Other venues, tapes
+and feeds keep their existing rules.
+
+A legacy receipt without the last two clock digits can be matched to one
+identical print in that tick. A receipt-ordered replay keeps the original
+receipt and its precision. Only a restated view can complete the clock
+from another copy within the cutoff. A ledger written by a build that
+stored sub-tick clocks without including them in the UTP key can admit an
+extra raw copy on upgrade. The effective view counts the execution once.
+Do not use a coarser fallback key to discard a second distinct print.
+
+QuantScript and Lean stage each requested UTC day by execution time.
+They check adjacent receipt partitions for legacy envelopes that cross
+midnight. A redelivery can complete a missing clock even if a separate
+facility's print appears between the copies in the archive. It preserves
+the first receipt for ordering equal execution times. Remaining ambiguity
+blocks the series or ZIP. A live reader cannot use this later evidence.
+QuantScript exposes the final two digits as `NanosecondRemainder`. Lean
+writes a nine-digit UTC fractional second when those digits are nonzero.
+The Lean preview counts matching source rows before redelivery and
+amendment resolution. Only the finished ZIP contains the restated series.
+
+A correction's publication clock cannot identify the original execution.
+If a UTP amendment and the affected print cannot be matched to the same
+sub-market, keep the evidence unresolved. Withhold ambiguous candidates
+from the effective tape. The live collector records an integrity event.
+Charts, QuantScript trade series and Lean exports stop when an ambiguous
+change could alter the quantity. A historical update lacking
+the required facility or native trade ID blocks effective replay. Never assign a reporting
+facility using price, size or the order in which the messages arrived.
 
 Meridian numbers rows afresh on each Alpaca retrieval. For these ticks the
 persistent ledger checks the requested feed, source instant and observed content.
@@ -263,10 +387,19 @@ the public greetings for OPRA, news and all three crypto locations on production
 sandbox. Only the greeting was **live-verified**. Authenticated delivery remains
 **live-untested**. Keep channel access evidence separate for each endpoint.
 
-The default Alpaca factory creates a stock client. Select the asset-specific adapter for
-options, crypto or news. Requests that explicitly name an incompatible security type
-are refused. Legacy requests with the default `STK` and `Equity` values leave routing
-to the caller. Use an explicit type for mixed watchlists.
+The Alpaca factory selects the crypto stream when every configured symbol declares
+`InstrumentType.Crypto` with a compatible security type. Use pairs such as `BTC/USD`.
+The crypto preset sets both `Crypto` and `CRYPTO` and preserves the separate equity
+feed choice. A slash in a legacy stock symbol cannot change the selected endpoint.
+Use separate asset-specific adapters for mixed watchlists, options and news.
+On a running client, Meridian checks the requested assets before removing existing
+subscriptions. Restart the collector to switch to a different asset endpoint.
+
+Day Trader on Alpaca requests stock trades and best quotes. Set `SubscribeQuotes`
+on the client and `SubscribeDepth` on the symbol to receive best quotes. These
+level-one requests do not register a depth book. First-time Alpaca setup defaults
+to IEX unless a feed is supplied. Credentials alone cannot establish SIP access.
+Use the read-only probe to check the configured feed and channels.
 
 * [Alpaca options](https://docs.alpaca.markets/us/docs/real-time-option-data) use
   `/v1beta1/opra` and `application/msgpack`. Meridian decodes the complete binary
@@ -308,6 +441,18 @@ adds second and minute channels to a trade subscription or to the quote subscrip
 for forex. Acknowledgment must cover every requested channel, including after reconnect.
 Use slash-separated pairs and bare compact OCC symbols in watchlists and retained queries.
 Only the subscription layer translates provider-specific wire names.
+
+If no symbols are configured, the stock collector requests SPY only on enabled
+trade and quote channels. Supply explicit symbols for options, crypto and forex.
+Use the provider's `SubscribeAggregates` method directly for standalone bars.
+The ordinary collector requires the accompanying trade channel or forex quotes.
+
+When coordination is enabled, one collector at a time requests the initial
+trade and quote pair for a symbol. Each channel retains its own lease. A refused
+request releases that lease for retry. If cancellation interrupts removal, retry
+the change on the same collector so it can finish releasing the original handle.
+The [coordination tests](../../tests/Meridian.Tests/Application/Coordination/SubscriptionOrchestratorCoordinationTests.cs)
+exercise these transitions. A local handle never certifies provider acceptance.
 
 [Forex aggregates](https://massive.com/docs/websocket/forex/aggregates-per-minute) use
 quotes. Preserve raw `v` in `QuoteActivity`. Use `TradedQuantity` for financial work.
@@ -397,6 +542,12 @@ Raw replay preserves the recorded date and identity. Earlier sessions retain the
 Daily updates are partial. `Polygon.SubscribeAggregates` includes both `A` and `AM` with trades.
 Select one resolution before summing any interval. An absent aggregate alone cannot establish
 an outage.
+
+If the publisher declines a valid stock bar, both adapters attempt to record
+the symbol, source, timeframe and window start in an integrity event. The
+parser continues with the following message. A full queue can also decline
+the notice. Check pipeline drop metrics and the drop audit when investigating
+missing updates. A parse failure count of zero does not establish full coverage.
 
 #### Compare a retained chart with a provider bar
 
