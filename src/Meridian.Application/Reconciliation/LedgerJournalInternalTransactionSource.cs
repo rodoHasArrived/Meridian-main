@@ -129,6 +129,7 @@ public sealed class LedgerJournalInternalTransactionSource(
     {
         "trade",
         "execution.trade-fill",
+        LedgerStatementTradeMetadata.ActivityType,
         "buy",
         "sell",
         "short_sell",
@@ -275,6 +276,7 @@ public sealed class LedgerJournalInternalTransactionSource(
             : query.BaseCurrency.Trim().ToUpperInvariant();
 
         var transactions = new List<InternalLedgerTransaction>();
+        var statementTrades = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var record in scopedRecords)
         {
             var entry = record.Entry;
@@ -330,6 +332,24 @@ public sealed class LedgerJournalInternalTransactionSource(
                 var transactionId = currencyGroups.Length == 1
                     ? $"internal-txn:{query.AccountLabel}:{journalId}"
                     : $"internal-txn:{query.AccountLabel}:{journalId}:{currency}";
+                // The ledger keeps some purchases as several lots with a journal each. The statement shows one trade.
+                var statementTrade = currencyGroups.Length == 1 && entry.Metadata.ActivityType == LedgerStatementTradeMetadata.ActivityType
+                    ? entry.Metadata.Tags?.GetValueOrDefault(LedgerStatementTradeMetadata.EventTag) : null;
+                if (statementTrade is not null && statementTrades.TryGetValue(statementTrade, out var index))
+                {
+                    var first = transactions[index];
+                    transactions[index] = first with
+                    {
+                        Quantity = first.Quantity + quantity,
+                        NetAmount = first.NetAmount + netAmount,
+                        LedgerEntryIds = [.. first.LedgerEntryIds, .. entries],
+                        LedgerOperand = null
+                    };
+                    continue;
+                }
+
+                if (statementTrade is not null)
+                    statementTrades.Add(statementTrade, transactions.Count);
                 transactions.Add(new InternalLedgerTransaction(
                     transactionId,
                     externalTransactionId,

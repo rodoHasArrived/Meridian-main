@@ -1,8 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.IO.Compression;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using Meridian.Contracts.Integrity;
 using Meridian.Domain.Events;
@@ -102,7 +100,7 @@ public enum JsonlWriteMode : byte
 [StorageSink("jsonl", "JSONL Storage",
     Description = "Writes market events to newline-delimited JSON files (.jsonl / .jsonl.gz).",
     EnabledByDefault = true)]
-public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableStorageSink
+public sealed partial class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableStorageSink
 {
     // Counted for failed writes to the JSONL files, whatever triggered them (size, periodic,
     // explicit or disposal flush, or an unbatched append). Cancellation during shutdown is not a
@@ -124,7 +122,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
     private readonly JsonlSinkCheckpointFile? _checkpointFile;
     private readonly JsonlSinkFileRecord? _ownFiles;
     private readonly Func<IReadOnlyList<string>, CancellationToken, Task>? _compressClosedFiles;
-    private readonly Dictionary<string, HashSet<string>> _recoveryIdentities = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, JsonlSinkCheckpointFile.RecoveredFile> _recoveryIdentities = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposalCts = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     private int _disposed;
@@ -145,6 +143,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
 
     // Per-instance test seam: throws in place of a physical sync that the disk refused.
     internal Action? FsyncFault { get; init; }
+    private readonly FileSyncStatus _fileSync = new();
     private readonly Func<string, MarketEventBuffer> _bufferFactory;
 
     // Test seam mirroring ParquetStorageSink's injectable atomic-write delegate: when set,
@@ -157,6 +156,10 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
     private long _eventsWritten;
     private long _batchesWritten;
     private long _writeFailures;
+    // Only an explicit FlushAsync reports a buffered failure to the caller.
+    // Disposal retries it. A new batch or a different fault must surface.
+    private volatile bool _bufferedSinceExplicitFlush;
+    private (Type Type, string Message)? _reportedBatchFailure;
 
     /// <summary>
     /// Total events currently buffered across all paths.
@@ -249,7 +252,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
         // strand later WAL replay members behind an unreadable member.
         var copyOnWrite = _batchOptions.WriteMode == JsonlWriteMode.CopyOnWrite || compress;
         _writerFactory = p => new Lazy<WriterState>(
-            () => WriterState.Create(p, compress, copyOnWrite, _logger, ArchiveChecksumFault, FsyncFault),
+            () => WriterState.Create(p, compress, copyOnWrite, _logger, ArchiveChecksumFault, FsyncFault, _fileSync),
             LazyThreadSafetyMode.ExecutionAndPublication);
         _bufferFactory = _ => new MarketEventBuffer(batchSize);
 
@@ -285,6 +288,9 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
         if (Volatile.Read(ref _disposed) != 0)
             throw new ObjectDisposedException(nameof(JsonlStorageSink));
 
+        // Once the durability barrier has failed, stop accepting more work into buffers
+        // that cannot be acknowledged. A composite can still use its other destinations.
+        _fileSync.ThrowIfFailed();
         EventSchemaValidator.Validate(evt);
         var path = _policy.GetPath(evt);
 
@@ -302,6 +308,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
             buffer = _buffers.GetOrAdd(path, _bufferFactory);
         }
         while (!buffer.TryAdd(evt));
+        _bufferedSinceExplicitFlush = true;
         Interlocked.Increment(ref _eventsBuffered);
 
         // Flush if buffer is full
@@ -406,7 +413,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
             _buffers.TryRemove(new KeyValuePair<string, MarketEventBuffer>(path, buffer));
     }
 
-    private async Task FlushAllBuffersAsync(CancellationToken ct = default)
+    private async Task FlushAllBuffersAsync(CancellationToken ct, bool explicitFlush = false)
     {
         if (Volatile.Read(ref _disposed) != 0 || _disposalCts.IsCancellationRequested)
             return;
@@ -414,7 +421,15 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
         await _flushGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (explicitFlush)
+                _bufferedSinceExplicitFlush = false;
             await FlushBufferedBatchesUnderGateAsync(ct).ConfigureAwait(false);
+            _reportedBatchFailure = null;
+        }
+        catch (Exception ex) when (explicitFlush)
+        {
+            _reportedBatchFailure = (ex.GetType(), ex.Message);
+            throw;
         }
         finally
         {
@@ -544,7 +559,9 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
 
     /// <inheritdoc />
     public Task SaveCheckpointAsync(SinkCheckpoint checkpoint, CancellationToken ct = default) =>
-        _checkpointFile?.SaveAsync(checkpoint, ct) ?? Task.CompletedTask;
+        // A composite may have delivered elsewhere. Do not move our own recovery
+        // boundary past bytes that this sink could not confirm.
+        _fileSync.Failed ? Task.CompletedTask : _checkpointFile?.SaveAsync(checkpoint, ct) ?? Task.CompletedTask;
 
     /// <inheritdoc />
     public async ValueTask<bool> HoldsSinceCheckpointAsync(
@@ -556,18 +573,28 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
         // The writer is looked up by the same spelling the append path uses; a second writer for one
         // file would keep its own position and overwrite the first one's bytes.
         var target = await _seals.WritablePathAsync(_policy.GetPath(evt), ct).ConfigureAwait(false);
-        if (!_recoveryIdentities.TryGetValue(target, out var stored))
+        _fileSync.ThrowIfFailed();
+        _recoveryIdentities.TryGetValue(target, out var cached);
+        var ownEnd = cached is not null && _writers.TryGetValue(target, out var writer) && writer.IsValueCreated
+            ? writer.Value.ContiguousEndSince(cached.Length) : 0;
+        var stored = await _checkpointFile.ReadIdentitiesAsync(
+            Path.GetFullPath(target), identity, cached, key, ownEnd, ct).ConfigureAwait(false);
+        if (stored is null)
         {
-            stored = await _checkpointFile.ReadIdentitiesAsync(Path.GetFullPath(target), identity, ct).ConfigureAwait(false);
-            _recoveryIdentities[target] = stored;
+            _recoveryIdentities.Remove(target);
+            return false;
         }
-
-        if (!stored.Contains(key))
+        _recoveryIdentities[target] = stored;
+        if (!stored.Identities.Contains(key))
             return false;
 
-        // The crash may have left these bytes only in the operating system's cache. Recovery is about
-        // to acknowledge them, so the next flush has to force the file to disk.
-        await _writers.GetOrAdd(target, _writerFactory).Value.RequireFsyncAsync(ct).ConfigureAwait(false);
+        // Archives are published durably. Plain bytes can still be in the OS
+        // cache and their directory entries can be outstanding after a crash.
+        if (!stored.Compressed)
+        {
+            await _writers.GetOrAdd(target, _writerFactory).Value
+                .RequireFsyncAsync(stored, _options.RootPath, ct).ConfigureAwait(false);
+        }
         return true;
     }
 
@@ -606,10 +633,11 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
+        _fileSync.ThrowIfFailed();
         // First flush all buffers (if batching enabled)
         if (_batchOptions.Enabled)
         {
-            await FlushAllBuffersAsync(ct).ConfigureAwait(false);
+            await FlushAllBuffersAsync(ct, explicitFlush: true).ConfigureAwait(false);
         }
 
         // Then flush all writers to disk (only those that have been realized)
@@ -620,6 +648,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
         }
         await RecordOwnFilesAsync(ct).ConfigureAwait(false);
         await CloseIdleWritersAsync().ConfigureAwait(false);
+        _fileSync.ThrowIfFailed();
     }
 
     /// <inheritdoc />
@@ -662,16 +691,19 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
         // Whether it survives a power loss depends on this last step.
         try
         {
+            if (_fileSync.Failed)
+                return false;
+
             var confirmed = true;
             foreach (var writer in _writers.Values)
             {
                 if (!writer.IsValueCreated)
                     continue;
-                confirmed &= !writer.Value.LastFsyncFailed;
+                confirmed &= !writer.Value.LastDirectorySyncFailed;
                 await writer.Value.FlushAsync(ct).ConfigureAwait(false);
             }
 
-            return confirmed;
+            return confirmed && !_fileSync.Failed;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -704,6 +736,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
             await _compressionLoop.ConfigureAwait(false);
         }
 
+        Exception? firstError = null;
         // 3. Final flush — guaranteed no concurrent timer flushes after timer disposal
         if (_batchOptions.Enabled)
         {
@@ -727,15 +760,27 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
             }
             catch (Exception ex)
             {
+                // Retrying an already reported failure (for example a
+                // truncated archive) must not mask the caller's exception.
+                if (_bufferedSinceExplicitFlush || _reportedBatchFailure != (ex.GetType(), ex.Message))
+                    firstError = ex;
                 _logger.LogWarning(ex, "Final buffer flush during disposal failed");
             }
         }
 
-        // 4. Dispose all writers (only those that have been realized)
+        // Release every writer even if the first physical sync failure occurs at shutdown.
         foreach (var kv in _writers)
         {
-            if (kv.Value.IsValueCreated)
+            if (!kv.Value.IsValueCreated)
+                continue;
+            try
+            {
                 await kv.Value.Value.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                firstError ??= ex;
+            }
         }
 
         _writers.Clear();
@@ -744,6 +789,8 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
         // 5. Dispose remaining resources
         _flushGate.Dispose();
         _disposalCts.Dispose();
+        if (firstError is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstError).Throw();
     }
 
     /// <summary>
@@ -774,555 +821,6 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink, IReclaimableSto
             Timestamp: DateTimeOffset.UtcNow,
             FsyncCount: fsyncCount,
             OpenWriterHandles: openHandles);
-    }
-
-    private sealed class WriterState : IAsyncDisposable
-    {
-        private static readonly JsonWriterOptions JsonWriterOptions = new()
-        {
-            SkipValidation = true
-        };
-        private static readonly ReadOnlyMemory<byte> NewlineBytes = "\n"u8.ToArray();
-
-        private readonly string _path;
-        private readonly SemaphoreSlim _gate = new(1, 1);
-        private readonly bool _compressed;
-        private readonly bool _copyOnWrite;
-        private FileStream? _stream;
-        // Held while _stream is open so compression cannot delete a source we append to.
-        private IDisposable? _fenceLease;
-        // Held with the fence while the append stream is open, so compression in another process
-        // sharing the data root cannot delete this source while it can still be appended to.
-        private FileStream? _writerLock;
-        private static readonly TimeSpan WriterLockTimeout = TimeSpan.FromMinutes(5);
-        private bool _dirtySinceFsync;
-        // Directories whose entries are not yet durable: the day file's own directory when this
-        // writer created the file, plus the parent of every directory created for it. Fsynced
-        // with the file at the next durability barrier, then cleared. Guarded by _gate.
-        private List<string>? _pendingDirectorySyncs;
-        private bool _compressedFileValidated;
-        private long _fsyncCount;
-        private DateTimeOffset _lastWriteUtc;
-
-        private readonly ILogger _logger;
-        private readonly Action? _archiveChecksumFault;
-        private readonly Action? _fsyncFault;
-        private volatile bool _fsyncFailed;
-
-        private WriterState(
-            string path, bool compressed, bool copyOnWrite, ILogger logger, Action? archiveChecksumFault,
-            Action? fsyncFault, List<string>? pendingDirectorySyncs)
-        {
-            _pendingDirectorySyncs = pendingDirectorySyncs;
-            _path = path;
-            _compressed = compressed;
-            _copyOnWrite = copyOnWrite;
-            _logger = logger;
-            _archiveChecksumFault = archiveChecksumFault;
-            _fsyncFault = fsyncFault;
-        }
-
-        public static WriterState Create(string path, bool compress, bool copyOnWrite, ILogger logger,
-            Action? archiveChecksumFault, Action? fsyncFault)
-        {
-            var directory = Path.GetDirectoryName(path)!;
-
-            // A directory created here exists only in its parent's in-memory entry list until
-            // that parent is fsynced. Record each such parent so power loss cannot drop a new
-            // symbol/date directory together with the day file fsynced inside it.
-            List<string>? pendingDirectorySyncs = null;
-            for (var missing = directory; !string.IsNullOrEmpty(missing) && !Directory.Exists(missing);)
-            {
-                var parent = Path.GetDirectoryName(missing);
-                if (string.IsNullOrEmpty(parent))
-                    break;
-                (pendingDirectorySyncs ??= new List<string>()).Add(parent);
-                missing = parent;
-            }
-
-            Directory.CreateDirectory(directory);
-            return new WriterState(path, compress, copyOnWrite, logger, archiveChecksumFault, fsyncFault, pendingDirectorySyncs);
-        }
-
-        // Caller holds _gate and has just fsynced the file. Makes the new file's directory entry
-        // (and any directories created for it) durable; without this a crash can lose a whole
-        // new day file even though its bytes were fsynced.
-        private void SyncPendingDirectories()
-        {
-            if (_pendingDirectorySyncs is not { Count: > 0 } pending)
-                return;
-
-            // Innermost first is not required for correctness; every listed directory is synced
-            // before the list is cleared, so a failure part-way retries all of them.
-            foreach (var directory in pending)
-            {
-                // Strict: this runs before the flush is acknowledged, so an unconfirmed entry
-                // fails the flush (and is retried) instead of acknowledging a file that can vanish.
-                AtomicFileWriter.SyncDirectoryOrThrowAsync(directory, CancellationToken.None).GetAwaiter().GetResult();
-            }
-
-            _pendingDirectorySyncs = null;
-        }
-
-        public long FsyncCount => Interlocked.Read(ref _fsyncCount);
-
-        private long _writtenLength;
-
-        /// <summary>End of the last complete write to the plain file; 0 before the first one.</summary>
-        public long WrittenLength => Interlocked.Read(ref _writtenLength);
-
-        /// <summary>Makes the next flush fsync the plain file although this process has not written to it.</summary>
-        public async Task RequireFsyncAsync(CancellationToken ct)
-        {
-            await _gate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                // Archives are replaced atomically and are already on disk.
-                if (!_copyOnWrite && File.Exists(_path))
-                    await WriteAppendStreamAsync(static _ => Task.CompletedTask, ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-
-        public bool HasOpenHandle => _stream is not null;
-
-        /// <summary>
-        /// The last physical sync failed. The operating system may have dropped those bytes and still
-        /// report the next sync as good, so that success alone does not prove they are on disk.
-        /// </summary>
-        public bool LastFsyncFailed => _fsyncFailed;
-
-        // Persistent append stream (audit finding P10): the previous implementation routed
-        // every flush through AtomicFileWriter.AppendAsync, which copies the ENTIRE existing
-        // day file into a temp file per batch — O(day-file) I/O thousands of times per day.
-        // Appending to a long-lived FileStream writes only the new bytes. Durability contract:
-        // batches reach the OS on every write (FlushAsync); physical fsync happens in
-        // FlushToDiskAsync, which the sink invokes from IStorageSink.FlushAsync — the barrier
-        // EventPipeline awaits before committing the WAL. A crash between batch write and
-        // sink flush can tear the file tail; those events are uncommitted in the WAL and
-        // replay on startup. Plain JSONL tails are repaired before reopening; compressed
-        // files use copy-on-write so an incomplete gzip member is never published.
-        private FileStream EnsureStream()
-        {
-            if (_stream is not null)
-                return _stream;
-
-            var stream = new FileStream(
-                _path,
-                FileMode.OpenOrCreate,
-                FileAccess.ReadWrite,
-                // Other appenders may hold the file open too; JsonlSourceAppendLease orders the writes.
-                FileShare.ReadWrite | FileShare.Delete,
-                bufferSize: 64 * 1024,
-                FileOptions.Asynchronous);
-
-            try
-            {
-                if (stream.Length == 0)
-                {
-                    // Newly created (or never durably written): its directory entry must be
-                    // fsynced along with the first fsync of its contents.
-                    var directory = Path.GetDirectoryName(_path);
-                    if (!string.IsNullOrEmpty(directory))
-                    {
-                        _pendingDirectorySyncs ??= new List<string>();
-                        if (!_pendingDirectorySyncs.Contains(directory))
-                            _pendingDirectorySyncs.Insert(0, directory);
-                    }
-                }
-
-                JsonlAppendWriter.RepairTornTail(stream);
-                stream.Position = stream.Length;
-                _stream = stream;
-                return stream;
-            }
-            catch
-            {
-                stream.Dispose();
-                throw;
-            }
-        }
-
-        public async ValueTask WriteEventAsync(MarketEvent evt, CancellationToken ct)
-        {
-            await _gate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                if (_copyOnWrite)
-                {
-                    EnsureCompressedFileIsReadable();
-                    using var fence = await JsonlWriteFence.EnterWriteAsync(_path, ct).ConfigureAwait(false);
-                    // A plain source replaced copy-on-write is still a source another process may be
-                    // compressing; hold the writer lock as the append stream does.
-                    await using var writerLock = _compressed ? null
-                        : await JsonlWriterLock.AcquireSharedAsync(_path, WriterLockTimeout, ct).ConfigureAwait(false);
-                    if (await TryAppendToPublishedArchiveAsync(stream => WriteEventToTargetStreamAsync(stream, evt, ct), ct).ConfigureAwait(false))
-                        return;
-                    await AppendCopyOnWriteAsync(stream => WriteSingleEventAsync(stream, evt, ct), ct).ConfigureAwait(false);
-                    SyncPendingDirectories();
-                    return;
-                }
-
-                await WriteAppendStreamAsync(
-                    stream => WriteSingleEventAsync(stream, evt, ct),
-                    ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-
-        /// <summary>
-        /// Writes multiple events in a single batch operation without materializing
-        /// intermediate JSON strings.
-        /// </summary>
-        public async ValueTask WriteBatchAsync(IReadOnlyList<MarketEvent> events, CancellationToken ct)
-        {
-            if (events.Count == 0)
-                return;
-
-            await _gate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                if (_copyOnWrite)
-                {
-                    EnsureCompressedFileIsReadable();
-                    using var fence = await JsonlWriteFence.EnterWriteAsync(_path, ct).ConfigureAwait(false);
-                    // A plain source replaced copy-on-write is still a source another process may be
-                    // compressing; hold the writer lock as the append stream does.
-                    await using var writerLock = _compressed ? null
-                        : await JsonlWriterLock.AcquireSharedAsync(_path, WriterLockTimeout, ct).ConfigureAwait(false);
-                    if (await TryAppendToPublishedArchiveAsync(stream => WriteEventsToTargetStreamAsync(stream, events, ct), ct).ConfigureAwait(false))
-                        return;
-                    await AppendCopyOnWriteAsync(stream => WriteEventsAsync(stream, events, ct), ct).ConfigureAwait(false);
-                    SyncPendingDirectories();
-                    return;
-                }
-
-                await WriteAppendStreamAsync(
-                    stream => WriteEventsAsync(stream, events, ct),
-                    ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-
-        /// <summary>
-        /// Closes the file handle when the path has been idle longer than the threshold, so
-        /// rolled-over day files release their handles (retention deletion on Windows) without
-        /// losing append capability — the next write transparently reopens in append mode.
-        /// </summary>
-        public async ValueTask CloseIfIdleAsync(TimeSpan idleThreshold)
-        {
-            if (_stream is null)
-                return;
-
-            await _gate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                if (_stream is null || DateTimeOffset.UtcNow - _lastWriteUtc < idleThreshold)
-                    return;
-
-                await CloseStreamUnderGateAsync().ConfigureAwait(false);
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-
-        // Caller must hold _gate.
-        private async ValueTask CloseStreamUnderGateAsync()
-        {
-            if (_stream is null)
-                return;
-
-            if (_dirtySinceFsync)
-            {
-                SyncDirtyUnderGate();
-            }
-
-            await _stream.DisposeAsync().ConfigureAwait(false);
-            _stream = null;
-            ReleaseWriteLeases();
-        }
-
-        // Caller must hold _gate. Releases in the reverse of acquisition order.
-        private void ReleaseWriteLeases()
-        {
-            _writerLock?.Dispose();
-            _writerLock = null;
-            _fenceLease?.Dispose();
-            _fenceLease = null;
-        }
-
-        // Caller holds _gate. If a cancellable write fails after reaching the OS, restore the
-        // file to its last complete JSONL boundary. The buffer/WAL retry can then append the
-        // original events without joining valid JSON to a torn prefix.
-        private async Task WriteAppendStreamAsync(Func<Stream, Task> write, CancellationToken ct)
-        {
-            if (_stream is null)
-            {
-                _fenceLease ??= await JsonlWriteFence.EnterWriteAsync(_path, ct).ConfigureAwait(false);
-                try
-                {
-                    // Waits out a compression of this source in another process; the archive check
-                    // below then sees its outcome, so a late write never recreates a compressed source.
-                    _writerLock ??= await JsonlWriterLock.AcquireSharedAsync(_path, WriterLockTimeout, ct).ConfigureAwait(false);
-                    if (await TryAppendToPublishedArchiveAsync(write, ct).ConfigureAwait(false))
-                    {
-                        ReleaseWriteLeases();
-                        return;
-                    }
-                }
-                catch
-                {
-                    ReleaseWriteLeases();
-                    throw;
-                }
-            }
-
-            JsonlSourceAppendLease append;
-            try
-            {
-                append = await JsonlSourceAppendLease.EnterAsync(_path, ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Without a stream nothing else would release them, and compression would stay refused.
-                if (_stream is null)
-                    ReleaseWriteLeases();
-                throw;
-            }
-
-            await using var held = append;
-            var stream = await PositionAtEndAsync().ConfigureAwait(false);
-            var startPosition = stream.Position;
-            try
-            {
-                await write(stream).ConfigureAwait(false);
-                await stream.FlushAsync(ct).ConfigureAwait(false);
-                _dirtySinceFsync = true;
-                Interlocked.Exchange(ref _writtenLength, stream.Position);
-                _lastWriteUtc = DateTimeOffset.UtcNow;
-            }
-            catch
-            {
-                stream.SetLength(startPosition);
-                stream.Position = startPosition;
-                throw;
-            }
-        }
-
-        // Call only under the append lease. Another appender may have extended the file since this
-        // stream's last write, or replaced it: a copy-and-replace append publishes a new, longer file
-        // under the same name, and bytes written to the old one would be lost.
-        private async ValueTask<FileStream> PositionAtEndAsync()
-        {
-            try
-            {
-                if (_stream is { } open)
-                {
-                    var published = new FileInfo(_path);
-                    if (published.Exists && published.Length == open.Length)
-                    {
-                        if (open.Position != open.Length)
-                        {
-                            JsonlAppendWriter.RepairTornTail(open);
-                            open.Position = open.Length;
-                        }
-
-                        return open;
-                    }
-
-                    await open.DisposeAsync().ConfigureAwait(false);
-                    _stream = null;
-                }
-
-                return EnsureStream();
-            }
-            catch
-            {
-                if (_stream is null)
-                    ReleaseWriteLeases();
-                throw;
-            }
-        }
-
-        // Compressed files are always written copy-on-write. Refuse to append to a legacy torn
-        // gzip file rather than publishing replayed members after the unreadable member and
-        // allowing the WAL to commit data that readers cannot reach.
-        private void EnsureCompressedFileIsReadable()
-        {
-            if (!_compressed || _compressedFileValidated || !File.Exists(_path))
-                return;
-
-            PublishedJsonlArchive.RequireReadableGzip(_path);
-            _compressedFileValidated = true;
-        }
-
-        private async Task<bool> TryAppendToPublishedArchiveAsync(Func<Stream, Task> writePlain, CancellationToken ct)
-        {
-            if (_compressed || !await PublishedJsonlArchive.TryAppendAsync(
-                    _path, writePlain, _logger, _archiveChecksumFault, ct).ConfigureAwait(false))
-                return false;
-
-            _lastWriteUtc = DateTimeOffset.UtcNow;
-            return true;
-        }
-
-        // Caller holds _gate and the write fence. A plain source is replaced as a whole. A direct gzip
-        // partition is itself an archive: every instance writing it, in this process or another, would
-        // copy the same bytes and the last replacement would drop the others' members, so it takes the
-        // same append lease and OS lock as a late append to a published archive. Its checksum is retired
-        // before the bytes change and republished after, as for a published archive.
-        private async Task AppendCopyOnWriteAsync(Func<Stream, Task> write, CancellationToken ct)
-        {
-            if (!_compressed)
-            {
-                await using (await JsonlSourceAppendLease.EnterAsync(_path, ct).ConfigureAwait(false))
-                    await AtomicFileWriter.AppendAsync(_path, write, ct).ConfigureAwait(false);
-                return;
-            }
-
-            using var appendLease = await JsonlWriteFence.EnterArchiveAppendAsync(_path, ct).ConfigureAwait(false);
-            await using var processLease = await ArchiveAppendLock.AcquireAsync(_path, PublishedJsonlArchive.AppendLockTimeout, ct).ConfigureAwait(false);
-            var sidecar = _path + ".sha256";
-            await PublishedJsonlArchive.RequireRetainedChecksumAsync(_path, sidecar, ct).ConfigureAwait(false);
-            if (File.Exists(sidecar))
-                File.Delete(sidecar);
-            await AtomicFileWriter.AppendAsync(_path, write, ct).ConfigureAwait(false);
-            // Committed: as for a published archive, nothing after this may report failure.
-            await PublishedJsonlArchive.RepublishChecksumAsync(_path, sidecar, _logger, _archiveChecksumFault).ConfigureAwait(false);
-        }
-
-        private async Task WriteSingleEventAsync(Stream stream, MarketEvent evt, CancellationToken ct)
-        {
-            if (_compressed)
-            {
-                using var gzipStream = new GZipStream(stream, CompressionLevel.Fastest, leaveOpen: true);
-                await WriteEventToTargetStreamAsync(gzipStream, evt, ct).ConfigureAwait(false);
-                await gzipStream.FlushAsync(ct).ConfigureAwait(false);
-                return;
-            }
-
-            await WriteEventToTargetStreamAsync(stream, evt, ct).ConfigureAwait(false);
-        }
-
-        private async Task WriteEventsAsync(Stream stream, IReadOnlyList<MarketEvent> events, CancellationToken ct)
-        {
-            if (_compressed)
-            {
-                using var gzipStream = new GZipStream(stream, CompressionLevel.Fastest, leaveOpen: true);
-                await WriteEventsToTargetStreamAsync(gzipStream, events, ct).ConfigureAwait(false);
-                await gzipStream.FlushAsync(ct).ConfigureAwait(false);
-                return;
-            }
-
-            await WriteEventsToTargetStreamAsync(stream, events, ct).ConfigureAwait(false);
-        }
-
-        private static async Task WriteEventToTargetStreamAsync(Stream stream, MarketEvent evt, CancellationToken ct)
-        {
-            using var writer = new Utf8JsonWriter(stream, JsonWriterOptions);
-            StoredMarketEventWriter.WriteTo(writer, evt);
-            await writer.FlushAsync(ct).ConfigureAwait(false);
-            await stream.WriteAsync(NewlineBytes, ct).ConfigureAwait(false);
-        }
-
-        private static async Task WriteEventsToTargetStreamAsync(Stream stream, IReadOnlyList<MarketEvent> events, CancellationToken ct)
-        {
-            using var writer = new Utf8JsonWriter(stream, JsonWriterOptions);
-
-            for (var i = 0; i < events.Count; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                StoredMarketEventWriter.WriteTo(writer, events[i]);
-                await writer.FlushAsync(ct).ConfigureAwait(false);
-                await stream.WriteAsync(NewlineBytes, ct).ConfigureAwait(false);
-                writer.Reset();
-            }
-        }
-
-        /// <summary>
-        /// Durability barrier: physically syncs any bytes written since the last fsync. The
-        /// sink calls this from IStorageSink.FlushAsync, which EventPipeline awaits before
-        /// committing the WAL — so committed events are always on physical disk, at one fsync
-        /// per pipeline flush instead of one whole-file copy per batch.
-        /// </summary>
-        public async Task FlushAsync(CancellationToken ct)
-        {
-            await _gate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                ct.ThrowIfCancellationRequested();
-                if (_dirtySinceFsync)
-                    SyncDirtyUnderGate();
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-
-        // Caller holds _gate and there are bytes to sync.
-        private void SyncDirtyUnderGate()
-        {
-            try
-            {
-                _fsyncFault?.Invoke();
-                if (_stream is not null)
-                    _stream.Flush(flushToDisk: true);
-                else
-                    SyncWithoutAnAppendStream();
-                SyncPendingDirectories();
-            }
-            catch
-            {
-                _fsyncFailed = true;
-                throw;
-            }
-
-            _fsyncFailed = false;
-            _dirtySinceFsync = false;
-            Interlocked.Increment(ref _fsyncCount);
-        }
-
-        // The append stream was closed because the file changed underneath it, and reopening failed.
-        // Bytes written before that are still owed a sync, which any handle on the file can do.
-        private void SyncWithoutAnAppendStream()
-        {
-            try
-            {
-                using var file = new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
-                file.Flush(flushToDisk: true);
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                // Removed by someone else: nothing is left to sync, as if it were removed after a sync.
-                _logger.LogWarning("JSONL file {Path} was removed before its last writes were confirmed on disk", _path);
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _gate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                await CloseStreamUnderGateAsync().ConfigureAwait(false);
-            }
-            finally
-            {
-                _gate.Release();
-                _gate.Dispose();
-            }
-        }
     }
 }
 

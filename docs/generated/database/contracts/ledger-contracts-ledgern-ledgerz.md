@@ -98,6 +98,61 @@ classDiagram
         +DateTimeOffset SignedAtUtc
         +string SignedBy
     }
+    class Meridian_Contracts_Ledger_LedgerStatementTradeDto["LedgerStatementTradeDto"] {
+        +string? Cost
+        +string? Fees
+        +string? Gain
+        +IReadOnlyList~LedgerStatementTradeLotDto~ Lots
+        +string? NetCash
+        +string? Price
+        +string Quantity
+        +string? Reason
+        +DateOnly? SettlementDate
+        +LedgerStatementTradeSide Side
+        +LedgerStatementTradeStatus Status
+        +string Symbol
+    }
+    class Meridian_Contracts_Ledger_LedgerStatementTradeLotDto["LedgerStatementTradeLotDto"] {
+        +DateOnly AcquiredDate
+        +string Cost
+        +string LotId
+        +string Quantity
+    }
+    class Meridian_Contracts_Ledger_LedgerStatementTradeSide["LedgerStatementTradeSide"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerStatementTradeStatus["LedgerStatementTradeStatus"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerStatementTradesDto["LedgerStatementTradesDto"] {
+        +Guid? AccountId
+        +IReadOnlyList~LedgerAccountOpeningAccountDto~ Accounts
+        +string BookName
+        +bool CanPost
+        +string Currency
+        +Guid LedgerBookId
+        +Guid? PeriodId
+        +IReadOnlyList~LedgerStatementTradesPeriodDto~ Periods
+        +LedgerStatementTradesReviewDto? Review
+    }
+    class Meridian_Contracts_Ledger_LedgerStatementTradesPeriodDto["LedgerStatementTradesPeriodDto"] {
+        +DateOnly EndDate
+        +string Label
+        +bool Open
+        +Guid PeriodId
+        +DateOnly StartDate
+    }
+    class Meridian_Contracts_Ledger_LedgerStatementTradesReviewDto["LedgerStatementTradesReviewDto"] {
+        +string Attestation
+        +IReadOnlyList~string~ Blockers
+        +IReadOnlyList~string~ Notes
+        +string? ReviewToken
+        +OpenLotReliefMethod SaleMethod
+        +bool SaleMethodFixed
+        +bool SelfAttested
+        +LedgerStatementTradesStatus Status
+        +IReadOnlyList~LedgerStatementTradeDto~ Trades
+    }
+    class Meridian_Contracts_Ledger_LedgerStatementTradesStatus["LedgerStatementTradesStatus"] {
+    }
     class Meridian_Contracts_Ledger_LedgerToleranceConstants["LedgerToleranceConstants"] {
     }
     class Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto["LedgerTrialBalanceReportDto"] {
@@ -197,6 +252,13 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerPeriodReopenResultDto --> Meridian_Contracts_Ledger_LedgerPeriodDto
     Meridian_Contracts_Ledger_LedgerPeriodSummaryDto --> Meridian_Contracts_Ledger_LedgerPeriodSignoffStatusDto
     Meridian_Contracts_Ledger_LedgerPeriodSummaryDto --> Meridian_Contracts_Ledger_LedgerPeriodTrialBalanceLineDto
+    Meridian_Contracts_Ledger_LedgerStatementTradeDto --> Meridian_Contracts_Ledger_LedgerStatementTradeLotDto
+    Meridian_Contracts_Ledger_LedgerStatementTradeDto --> Meridian_Contracts_Ledger_LedgerStatementTradeSide
+    Meridian_Contracts_Ledger_LedgerStatementTradeDto --> Meridian_Contracts_Ledger_LedgerStatementTradeStatus
+    Meridian_Contracts_Ledger_LedgerStatementTradesDto --> Meridian_Contracts_Ledger_LedgerStatementTradesPeriodDto
+    Meridian_Contracts_Ledger_LedgerStatementTradesDto --> Meridian_Contracts_Ledger_LedgerStatementTradesReviewDto
+    Meridian_Contracts_Ledger_LedgerStatementTradesReviewDto --> Meridian_Contracts_Ledger_LedgerStatementTradeDto
+    Meridian_Contracts_Ledger_LedgerStatementTradesReviewDto --> Meridian_Contracts_Ledger_LedgerStatementTradesStatus
     Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerPeriodSignoffStatusDto
     Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerPeriodTrialBalanceLineDto
     Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerReportSignatureDto

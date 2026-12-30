@@ -945,6 +945,26 @@ public sealed class BrokerFillLotBookTests
         reads.Should().Be(2, "a posted opening never changes");
     }
 
+    [Fact]
+    public async Task StatementTrades_HoldFillsOfThatSecurityUntilNoneArePosted()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare());
+        var posted = false;
+        host.LedgerStatementTradesSource = (account, security, _) => Task.FromResult(posted && account == Account && security == host.SecurityId);
+        await using var book = host.OpenBook();
+        var first = Fill(OrderSide.Buy, 1m, 100m, 1);
+        var second = Fill(OrderSide.Buy, 2m, 100m, 2);
+        await book.ResolveAsync(first, host.SecurityId);
+
+        posted = true;
+
+        // A fill given lots earlier can still be waiting to post, so it is checked again.
+        await book.Invoking(value => value.ResolveAsync(first, host.SecurityId)).Should().ThrowAsync<InvalidDataException>().WithMessage("*accepted statements*");
+        await book.Invoking(value => value.ResolveAsync(second, host.SecurityId)).Should().ThrowAsync<InvalidDataException>().WithMessage("*accepted statements*");
+        posted = false;
+        (await book.ResolveAsync(second, host.SecurityId)).AccountingEvidence.Should().NotBeNull();
+    }
+
     private static TradeExecutedEvent Fill(OrderSide side, decimal quantity, decimal price, int hours, decimal commission = 0m, string symbol = "AAPL")
         => new(Guid.NewGuid(), $"order-{hours}", symbol, side, quantity, price, commission, 0m, 0m, Start.AddHours(hours), Account)
         {
@@ -1017,10 +1037,13 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
 
     public BrokerFillLotBook OpenBook()
         => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities, redirects: _redirects)
-        { LedgerBookId = _context.LedgerBookId, LedgerScopeSource = LedgerScopeSource, LedgerOpeningSource = LedgerOpeningSource };
+        { LedgerBookId = _context.LedgerBookId, LedgerScopeSource = LedgerScopeSource, LedgerOpeningSource = LedgerOpeningSource, LedgerStatementTradesSource = LedgerStatementTradesSource };
 
     /// <summary>Null behaves as a ledger that keeps no account openings.</summary>
     public Func<string, CancellationToken, Task<BrokerAccountOpeningLots?>>? LedgerOpeningSource { get; set; }
+
+    /// <summary>Null behaves as a ledger that keeps no trades from statements.</summary>
+    public Func<string, Guid, CancellationToken, Task<bool>>? LedgerStatementTradesSource { get; set; }
 
     /// <summary>Null behaves as the version before broker fills recorded fund, entity and currency.</summary>
     public Func<string, CancellationToken, Task<BrokerFillLedgerScope>>? LedgerScopeSource { get; set; }

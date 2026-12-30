@@ -235,8 +235,10 @@ public sealed partial class StatementAccountingService(
             if (!string.IsNullOrWhiteSpace(keptId))
                 kept = disposition.Duplicates(transaction).FirstOrDefault(m => m.EconomicId == keptId)
                     ?? throw new InvalidOperationException("The selected activity no longer matches this one. Refresh and review both.");
-            if (!disposition.CanExclude(existing.Recognition))
-                throw new InvalidOperationException("Reject the draft or complete its reversal or rebook before excluding this event.");
+            if (!disposition.CanExclude(transaction, existing.Recognition))
+                throw new InvalidOperationException(existing.Recognition is null
+                    ? "This trade is posted. Complete the correction of the posted journal before excluding it."
+                    : "Reject the draft or complete its reversal or rebook before excluding this event.");
             if (action == ClassificationReviewAction.ApproveExclusion)
             {
                 if (existing.Status != ClassificationStatus.ExclusionPending || existing.Review is not { } pending)

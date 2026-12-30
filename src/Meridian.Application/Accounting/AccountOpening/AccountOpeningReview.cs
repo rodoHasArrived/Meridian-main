@@ -140,16 +140,17 @@ internal static class AccountOpeningReview
 
     public static string Text(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
 
-    private static string? Unsupported(SecurityDetailDto? security, string currency, DateTimeOffset openingAt)
+    /// <summary>Why the books cannot hold the security at that time, or null when they can.</summary>
+    public static string? Unsupported(SecurityDetailDto? security, string currency, DateTimeOffset openingAt)
         => security is null ? "is not matched to exactly one security in the Security Master"
             : security.Status != SecurityStatusDto.Active || security.EffectiveTo < openingAt ? "is not active in the Security Master"
-            : security.EffectiveFrom > openingAt ? $"starts on {security.EffectiveFrom:yyyy-MM-dd} in the Security Master, after the opening date; correct its start date"
+            : security.EffectiveFrom > openingAt ? $"starts on {security.EffectiveFrom:yyyy-MM-dd} in the Security Master, after this date; correct its start date"
             : !Same(security.Currency, currency) ? $"is a {security.Currency} security, and the book is kept in {currency}"
             : SecurityAssetClassCatalog.ResolveLabel(security.AssetClass, out var descriptor) != SecurityAssetClassLabelResolution.Resolved
-                || descriptor is not { SupportsEquityClassification: true } ? "is not a share or fund, so openings do not support it yet"
+                || descriptor is not { SupportsEquityClassification: true } ? "is not a share or fund, so it is not supported yet"
             : null;
 
-    private static string Symbol(SecurityDetailDto security, string stated)
+    public static string Symbol(SecurityDetailDto security, string stated)
         => (security.Identifiers.FirstOrDefault(static id => id.Kind == SecurityIdentifierKind.Ticker && id.IsPrimary)
             ?? security.Identifiers.FirstOrDefault(static id => id.Kind == SecurityIdentifierKind.Ticker))?.Value.Trim().ToUpperInvariant()
             ?? stated.Trim().ToUpperInvariant();
