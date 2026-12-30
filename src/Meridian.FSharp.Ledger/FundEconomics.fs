@@ -18,7 +18,7 @@ module FundEconomics =
     [<Literal>]
     let private CurrencyDecimals = 2
 
-    let private roundTo (decimals: int) (value: decimal) : decimal =
+    let internal roundTo (decimals: int) (value: decimal) : decimal =
         if decimals < 0 || decimals > 28 then invalidArg (nameof decimals) "Currency decimals must be between 0 and 28."
         Math.Round(value, decimals, MidpointRounding.AwayFromZero)
 
