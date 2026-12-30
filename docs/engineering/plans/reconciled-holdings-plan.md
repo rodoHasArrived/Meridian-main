@@ -1,6 +1,6 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** active; slices 1 to 6 implemented, slices 7 and 8 not started
+**Status:** active; all eight slices implemented, none accepted against a real statement yet
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
@@ -110,13 +110,38 @@ It refuses, and names the reason, when:
 - it lists no positions and states no account value that proves there are none,
 - a position or cash row uses a currency other than the account's (first release),
 - rows were excluded or quarantined, so the statement is not complete,
-- the report states an ending equity and the parts do not add up to it.
+- the report states an ending equity and the parts do not add up to it,
+- an option or bond value contradicts its quantity and price, or a position is a future (Section 3.3e).
 
 A connector reports a missing equity as zero, so zero is read as not stated and shown as a caution. When
 the report states an equity, each row may be rounded by up to one cent.
 
 A statement never replaces a newer balance: the store already orders by as-of date. On the same date the
 later record wins, so preview shows what it would replace. Promotion changes no lot, journal or period.
+
+### 3.3e Options and bonds
+
+`StatementHoldingValuation` checks each position in its own units. An option is priced per share and a bond as a
+percentage of face, so a wrong unit changes a value by a factor of 100.
+
+- **Where the terms come from.** The Flex and Alpaca readers attach the asset class and the terms the source gives
+  to each position while reading. The terms are never retained with the import or rendered into its canonical rows, so evidence
+  hashes are unchanged and statements imported earlier supply them too. A mapped CSV has no terms; only an
+  option symbol identifies one.
+- **Options.** The value must equal quantity × contract size × price, within the rounding of the price. Without a stated
+  size, a standard symbol means 100; an adjusted contract is left unchecked with a caution. A short position is
+  negative in quantity and value.
+- **Bonds.** The quantity is face. The value must equal face × outstanding share × price ÷ 100, either without the
+  accrued interest or with it; the interest is then taken out. It is saved in the balance's accrued interest,
+  never in the securities value, so it counts once.
+- **The stated account value decides.** If the parts add up to it, a value that its price does not explain is a
+  caution instead of a refusal. If they add up only without the interest, the interest is not counted. If nothing shows whether a value includes
+  the interest, the statement is refused.
+- **Futures and contracts for difference** are refused, because their stated value is exposure, not wealth.
+- **Synced balances** keep accrued interest apart only when every position reports it. Read-only connections do
+  not report it, so it stays inside the securities value of an accepted read-only balance.
+- **Matching.** The statement check treats a padded and a compact option symbol as one contract, and a CUSIP
+  and the US or Canadian ISIN that contains it as one bond. Other names for one bond do not match.
 
 ### 3.3c Read-only promotion
 
@@ -138,6 +163,23 @@ standing approval: the next sync is again only a comparison until someone accept
   in a statement check. It never counts as Meridian's own books, and the manual balance form cannot use its source name.
 - **Returns.** A read-only connection reports no deposits, so an account that relies on it is not measurable
   and the household total is withheld, as with statement-only accounts.
+
+### 3.3d Private asset valuations
+
+`PrivateAssetValuationService` keeps a dated value, its method and its document for one private asset.
+The asset itself is a fund-structure assignment of type `PrivateAssetMark` under a client, entity or portfolio.
+
+- **Record.** Rows are only added, in the tenant and company partition the private capital records already use, on
+  files or PostgreSQL. The document goes to the evidence vault first, so no stored value lacks one.
+- **Current value.** The latest valuation date counts, not the latest entry. A date has one value; replacing it is
+  a correction that says what was wrong, and the replaced row stays listed.
+- **Age.** It runs from the valuation date. After 100 days the value is flagged and stays in the total.
+- **Document proof.** Each read checks the current document against its recorded hash. If it is missing or
+  changed, the value is not counted, and the asset is named as needing its document.
+- **Not counted:** an asset with no valuation, which is unknown rather than zero, and a value in another currency.
+- **Kept apart.** The reported net asset value of a private fund commitment is not added to the total, so an
+  asset recorded in both places is not counted twice. Returns still leave private assets out.
+- **Ownership share.** Structure percentages are not applied. The value entered is the owner's own share.
 
 ### 3.3a Position detail
 
@@ -227,8 +269,8 @@ Each slice is one pull request with synthetic fixtures. Slices 1 to 4 make the f
 | **4. Statement tie-out** | A declared statement date per account; differences are open breaks | `StatementTieOutService`, coverage row, statement check panel | Matching, differing and missing statement cases |
 | **5. Returns** | Entity and total returns | `HouseholdReturns`, returns panel | Worked examples: transfers between accounts, one-sided transfer, missing history |
 | **6. Read-only promotion** | Reviewed promotion of a comparison observation | `BrokeragePortfolioSyncService.ObservedBalance`, comparison panel | Unpromoted stays excluded; stale observation refused |
-| **7. Private valuations** | Value, date, method and document per asset; age flag | New store and contract | No value without a document; an aged value is flagged |
-| **8. Options, then bonds** | Contract multiplier, short positions, accrued interest, percent-of-par | Promotion and position detail | Separate acceptance per asset type |
+| **7. Private valuations** | Value, date, method and document per asset; age flag | `PrivateAssetValuationService`, private assets panel | No value without a document; an aged value is flagged |
+| **8. Options, then bonds** | Contract multiplier, short positions, accrued interest, percent-of-par | `StatementHoldingValuation`, statement holdings panel | Separate acceptance per asset type |
 
 Slice 5 needs balances over time, so it is useful only after slices 1 to 4 have been running. Promoting older
 statements supplies that history sooner. Inter-entity display (Section 3.5) joins whichever slice first has an account
@@ -254,10 +296,10 @@ Accepted by the owner on 2026-12-28.
 | Decision | Outcome | Applies from |
 | --- | --- | --- |
 | D1. Who may promote a statement when one person runs the office? | The same person, labeled self-attested and not independently reviewed (`W14-ATTEST-001`) | Slice 2 |
-| D2. How old may a balance be before it is flagged? | 2 days for synced accounts, 35 days for statement accounts, 100 days for private assets | 2 and 35 days apply since slice 2; 100 days arrives with private valuations |
+| D2. How old may a balance be before it is flagged? | 2 days for synced accounts, 35 days for statement accounts, 100 days for private assets | 2 and 35 days since slice 2; 100 days since slice 7 |
 | D3. Should a stale balance stay in the total? | Yes, flagged. Removing it would make net worth jump for no real reason | Slice 1 |
 
 ## 7. Not in this plan
 
-Tax lots and entity closes (`W15-BOOKS-001`), decision records (`W15-DECIDE-001`), any order routing, new
+Tax lots and entity closes ([`W15-BOOKS-001`](entity-books-plan.md)), decision records (`W15-DECIDE-001`), any order routing, new
 broker connections, currency conversion, WPF screens and consolidation accounting.

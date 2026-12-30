@@ -515,6 +515,23 @@ public sealed class PolygonHistoricalPaginationTests
 
     private static object Aggregate(long timestamp) => new { o = 100, h = 105, l = 95, c = 102, v = 1000, t = timestamp };
 
+    [Theory]
+    [InlineData("2026-12-04T05:00:00Z", false)]
+    [InlineData("2026-12-07T02:00:00Z", true)]
+    public async Task DailyBars_RetainBothMeasurementsAcrossTradingDateTransition(string utc, bool overnight)
+    {
+        var start = DateTimeOffset.Parse(utc, CultureInfo.InvariantCulture);
+        var date = DateOnly.FromDateTime(start.UtcDateTime);
+        var row = new { o = 25, h = 26, l = 24, c = 25.1m, v = 1500, t = start.ToUnixTimeMilliseconds(), vw = 25.02217m, n = 18 };
+        using var http = new HttpClient(new SequenceHandler(null, Page([row])));
+        using var provider = new PolygonHistoricalDataProvider(ApiKey, http);
+        var window = (await provider.GetDailyBarsAsync("AAPL", date, date)).Single().AggregateWindow!;
+        window.Vwap.Should().Be(25.02217m);
+        window.TradeCount.Should().Be(18);
+        window.VolumeSession.Should().Be(overnight ? "full" : null);
+        window.VwapSession.Should().Be(overnight ? "regular" : null);
+    }
+
     private static long Timestamp(int day)
         => new DateTimeOffset(From.AddDays(day - 1).ToDateTime(new TimeOnly(5, 0)), TimeSpan.Zero).ToUnixTimeMilliseconds();
 

@@ -1,5 +1,5 @@
 {
-  "description": "Recorded-style Polygon stock feed session for TSLA covering opening-cross trade conditions, ignored malformed quote frames, and second-plus-minute aggregate replay.",
+  "description": "Recorded-style Polygon stock feed session for TSLA covering opening-cross trade conditions, second and minute aggregates, a rejected aggregate and a missing event type.",
   "subscriptions": {
     "trades": [
       "TSLA"
@@ -62,7 +62,8 @@
         "endTimeMs": 1743503400000
       }
     ],
-    "expectedIntegrityEvents": 0,
+    "expectedIntegrityEvents": 2,
+    "rejectedSymbols": ["TSLA", "SYSTEM"],
     "statusMarkers": [
       "connected",
       "auth_success",

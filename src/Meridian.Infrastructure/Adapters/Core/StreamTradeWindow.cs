@@ -15,7 +15,8 @@ internal sealed class StreamTradeWindow
     private readonly Queue<Key> _order = new();
 
     private readonly record struct Key(string Symbol, string? Id, string? Venue, string? Tape,
-        decimal Price, decimal Size, DateTimeOffset Timestamp, long Sequence);
+        decimal Price, decimal Size, DateTimeOffset Timestamp, long Sequence, string? ReportScope,
+        byte? FacilityClock);
 
     public void Publish(TradeDataCollector collector, MarketTradeUpdate trade)
     {
@@ -27,7 +28,9 @@ internal sealed class StreamTradeWindow
             return;
         }
         var key = new Key(trade.Symbol, trade.Origin?.TradeId, trade.Venue, trade.Origin?.Tape,
-            trade.Price, trade.ExactSize ?? trade.Size, trade.Timestamp, trade.SequenceNumber);
+            trade.Price, trade.ExactSize ?? trade.Size, trade.Timestamp, trade.SequenceNumber,
+            trade.Origin?.UtpPrintScope(trade.Venue, trade.Timestamp),
+            trade.Origin?.ReportingFacilityCode is null ? null : trade.Origin.NanosecondRemainder);
         lock (_gate)
         {
             if (_recent.Contains(key) || !collector.TryOnTrade(trade))

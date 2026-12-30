@@ -131,7 +131,7 @@ public static class TechnicalSeriesExtensions
             High = b.High,
             Low = b.Low,
             Close = b.Close,
-            Volume = b.Volume
+            Volume = b.Quantity
         });
     }
 }

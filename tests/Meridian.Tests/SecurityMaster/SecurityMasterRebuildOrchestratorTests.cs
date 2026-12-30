@@ -397,6 +397,31 @@ public sealed class SecurityMasterRebuildOrchestratorTests
     }
 
     [Fact]
+    public async Task ScopedRebuild_BatchReadback_CachesTheCommittedRowsAndEvictsTheMissingOne()
+    {
+        var kept = CreateProjection(Guid.NewGuid(), "Kept", 1);
+        var gone = CreateProjection(Guid.NewGuid(), "Removed during the rebuild", 1);
+        var events = Substitute.For<ISecurityMasterEventStore>();
+        var store = Substitute.For<ISecurityMasterStore, ISecurityProjectionBatchReader>();
+        var cache = new SecurityMasterProjectionCache();
+        cache.Upsert(gone);
+        var rebuilder = new SecurityMasterAggregateRebuilder(events, Substitute.For<ISecurityMasterSnapshotStore>());
+        var projections = new SecurityMasterProjectionService(store, cache, rebuilder, NullLogger<SecurityMasterProjectionService>.Instance);
+        var orchestrator = new SecurityMasterRebuildOrchestrator(events, store, cache, rebuilder, projections,
+            new SecurityMasterOptions { PreloadProjectionCache = false }, NullLogger<SecurityMasterRebuildOrchestrator>.Instance);
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(new[] { kept, gone });
+        ((ISecurityProjectionBatchReader)store).GetProjectionsAsync(
+                Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2), Arg.Any<CancellationToken>())
+            .Returns(new[] { kept with { Version = 2 } });
+
+        (await orchestrator.RebuildAssetClassAsync("Equity")).Should().Be(2);
+
+        cache.Get(kept.SecurityId)!.Version.Should().Be(2, "a newer committed write wins over the rebuilt row");
+        cache.Get(gone.SecurityId).Should().BeNull();
+        await store.DidNotReceive().GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task CurrentCheckpoint_RetriesOutstandingConflictScanAgainstLatestCommittedVersionOnce()
     {
         var securityId = Guid.NewGuid();

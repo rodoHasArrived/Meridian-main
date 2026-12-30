@@ -59,7 +59,9 @@ export interface FamilyOfficePrivateAssetSummary {
   entityId: string;
   displayName: string;
   assetType: string;
+  /** Counted value in the base currency; zero when nothing is counted. */
   value: number;
+  otherCurrencyValue?: { amount: number; currency: string };
   valuationStatus: "current" | "stale" | "missing-evidence";
 }
 
@@ -447,7 +449,7 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
       id: "private-assets",
       label: "Private assets",
       value: formatCurrencyAmount(privateAssetValue, entityStructure.baseCurrency, { compact: true }),
-      detail: `${formatCountLabel(entityStructure.privateAssets.length, "private asset")} tied to the entity structure and valuation evidence status.`,
+      detail: `${formatCountLabel(entityStructure.privateAssets.length, "private asset")} tied to the entity structure. Only documented values are counted.`,
       tone: staleWarningCount > 0 ? "warning" : "success",
       emptyState: "No private asset register is available."
     },
@@ -471,7 +473,7 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
       id: "stale-valuation-warnings",
       label: "Stale valuation warnings",
       value: formatCountLabel(staleWarningCount, "warning"),
-      detail: "Private marks older than policy thresholds or missing independent valuation evidence.",
+      detail: "Private assets with no documented value, or a value more than 100 days old.",
       tone: staleWarningCount > 0 ? "warning" : "success",
       emptyState: "No stale valuation policy data has loaded."
     }
@@ -502,7 +504,8 @@ function buildOwnershipNodes(entityStructure: FamilyOfficeEntityStructure): Arra
   }));
   const privateNodes = entityStructure.privateAssets.map((asset) => ({
     id: asset.assetId, label: asset.displayName, type: "asset" as const,
-    value: asset.valuationStatus === "missing-evidence" ? "Value needs evidence" : formatCurrencyAmount(asset.value, entityStructure.baseCurrency, { compact: true }),
+    value: asset.valuationStatus === "missing-evidence" ? "Value needs evidence"
+      : asset.otherCurrencyValue ? `${asset.otherCurrencyValue.currency} ${formatNumber(asset.otherCurrencyValue.amount)}` : formatCurrencyAmount(asset.value, entityStructure.baseCurrency, { compact: true }),
     percentage: "Association only", detail: `${asset.assetType} associated with ${entityDisplayName(entityStructure, asset.entityId)}. This association does not establish legal title.`,
     parentId: asset.entityId, tone: asset.valuationStatus === "current" ? "default" as const : "warning" as const
   }));

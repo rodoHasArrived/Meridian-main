@@ -387,7 +387,7 @@ public sealed partial class BrokeragePortfolioSyncService
             .ToDictionary(static group => group.Key, static group => group.Sum(entry => entry.Amount));
         static decimal Equity(AccountBalanceSnapshotDto snapshot)
             => snapshot.CashBalance + (snapshot.SecuritiesMarketValue ?? 0m)
-                + (HasDisjointBalanceComponents(snapshot.Source) ? snapshot.AccruedInterest ?? 0m : 0m);
+                + (HasDisjointBalanceComponents(snapshot.Source) || StatementBalanceSource.IsStatement(snapshot.Source) ? snapshot.AccruedInterest ?? 0m : 0m);
 
         var points = timeline
             .OrderBy(static snapshot => snapshot.AsOfDate)

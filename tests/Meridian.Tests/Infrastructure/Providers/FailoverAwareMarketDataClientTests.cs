@@ -720,6 +720,31 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Handoff_RejectsAnUnsupportedProductBeforeAcceptingTheOtherChannel(bool rejectTrades)
+    {
+        _failoverService.Start(new DataSourcesConfig(EnableFailover: true,
+            HealthCheckIntervalSeconds: 3600, FailoverRules: [_rule]));
+        await _sut.ConnectAsync();
+        var both = new SymbolConfig("SPY", SubscribeDepth: true, SubscribeTrades: true);
+        _sut.SubscribeMarketDepth(both).Should().BePositive();
+        _sut.SubscribeTrades(both).Should().BePositive();
+        // The backup returns a local ID and acknowledges every call. Its route supports only one product.
+        _backupClient.CanServe = request => rejectTrades ? request.SubscribeDepth : request.SubscribeTrades;
+
+        (await _failoverService.ForceFailoverAsync("test-rule", "backup")).Should().BeFalse();
+        _sut.ActiveProviderId.Should().Be("primary");
+        _primaryClient.CanPublish().Should().BeTrue();
+        _backupClient.CanPublish().Should().BeFalse();
+        _backupClient.Requested.Task.IsCompleted.Should().BeFalse();
+        _backupClient.TradeSubscriptions.Should().BeEmpty();
+        _backupClient.DepthSubscriptions.Should().BeEmpty();
+        _primaryClient.DepthSubscriptions.Should().ContainKey("SPY");
+        _primaryClient.TradeSubscriptions.Should().ContainKey("SPY");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Handoff_RequiresUpstreamAcknowledgmentEvenWithoutTrades(bool accepted)
     {
         _failoverService.Start(new DataSourcesConfig(EnableFailover: true,
@@ -1119,8 +1144,11 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
     /// <summary>
     /// Fake IMarketDataClient for testing failover behavior without real connections.
     /// </summary>
-    private sealed class FakeMarketDataClient : IMarketDataClient, ISubscriptionReadiness
+    private sealed class FakeMarketDataClient : IMarketDataClient, ISubscriptionReadiness, ISubscriptionRoute
     {
+        public Func<SymbolConfig, bool> CanServe { get; set; } = static _ => true;
+        public bool CanServeSubscription(SymbolConfig symbol) => CanServe(symbol);
+
         private readonly string _id;
         private int _nextSubId = 1;
         private ProviderConnectionLifecycleState _lifecycleState = ProviderConnectionLifecycleState.Configured;

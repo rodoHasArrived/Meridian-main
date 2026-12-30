@@ -1,3 +1,4 @@
+using System.Numerics;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Platform.Scheduling;
@@ -507,9 +508,8 @@ public sealed class CrossSourceBackfillReconciliationService
             }
 
             var closeDifferenceRatio = RelativeDifference(baselineBar.Close, comparisonBar.Close);
-            var volumeDifferenceRatio = RelativeDifference(baselineBar.Volume, comparisonBar.Volume);
+            var (volumeDifferenceRatio, hasVolumeDrift) = CompareVolume(baselineBar, comparisonBar, volumeToleranceRatio);
             var hasCloseDrift = closeDifferenceRatio > closeToleranceRatio;
-            var hasVolumeDrift = volumeDifferenceRatio > volumeToleranceRatio;
 
             if (!hasCloseDrift && !hasVolumeDrift)
             {
@@ -522,6 +522,15 @@ public sealed class CrossSourceBackfillReconciliationService
                     ? "ClosePriceDrift"
                     : "VolumeDrift";
 
+            var message = $"{comparisonProvider} {kind} exceeded tolerance against {baselineProvider} for {sessionDate}.";
+            if (baselineBar.ExactVolume.HasValue || comparisonBar.ExactVolume.HasValue)
+            {
+                // The compatibility fields on the discrepancy still carry whole volumes.
+                message += FormattableString.Invariant($" Volumes were {baselineBar.Quantity} ({baselineProvider}) and {comparisonBar.Quantity} ({comparisonProvider}).");
+                if (volumeDifferenceRatio is null)
+                    message += " The relative volume difference is outside the decimal range.";
+            }
+
             yield return new CrossSourceBackfillDiscrepancy(
                 sessionDate,
                 baselineProvider,
@@ -533,7 +542,7 @@ public sealed class CrossSourceBackfillReconciliationService
                 comparisonBar.Volume,
                 closeDifferenceRatio,
                 volumeDifferenceRatio,
-                $"{comparisonProvider} {kind} exceeded tolerance against {baselineProvider} for {sessionDate}.");
+                message);
         }
     }
 
@@ -547,14 +556,44 @@ public sealed class CrossSourceBackfillReconciliationService
         return Math.Abs(baseline - comparison) / Math.Abs(baseline);
     }
 
-    private static decimal RelativeDifference(long baseline, long comparison)
+    private static (decimal? Ratio, bool Drift) CompareVolume(HistoricalBar baseline, HistoricalBar comparison, decimal tolerance)
     {
-        if (baseline == 0)
+        var first = baseline.Quantity;
+        var second = comparison.Quantity;
+        if (first == second)
+            return (0m, false);
+
+        if (first == 0m || (baseline.ExactVolume is null && comparison.ExactVolume is null))
         {
-            return comparison == 0 ? 0m : 1m;
+            var ratio = RelativeDifference(first, second);
+            return (ratio, ratio > tolerance);
         }
 
-        return Math.Abs((decimal)baseline - comparison) / Math.Abs((decimal)baseline);
+        // Compare the source decimals before rounding the display ratio. A tiny
+        // difference can still exceed a zero or exactly matched tolerance.
+        var reference = VolumeUnits(first);
+        var delta = BigInteger.Abs(reference - VolumeUnits(second));
+        var exceeds = delta * BigInteger.Pow(10, 28) > reference * VolumeUnits(tolerance);
+
+        try
+        {
+            var ratio = RelativeDifference(first, second);
+            return (ratio == 0m ? null : ratio, exceeds);
+        }
+        catch (OverflowException)
+        {
+            // Subtraction can round the numerator up before division. Even
+            // overflow in this display value cannot determine the decision.
+            return (null, exceeds);
+        }
+
+        static BigInteger VolumeUnits(decimal value)
+        {
+            Span<int> bits = stackalloc int[4];
+            decimal.GetBits(value, bits);
+            var coefficient = ((BigInteger)(uint)bits[2] << 64) | ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
+            return coefficient * BigInteger.Pow(10, 28 - value.Scale);
+        }
     }
 
     private static string NormalizeProviderName(string provider)

@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-25
+**Date:** 2026-03-04 | **Updated:** 2026-12-29
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -1564,3 +1564,27 @@ Rows were identical. Cost: 4.5 MB held at 5,000 runs. Evidence, limits and the r
 [results/stress-history-reopen-2026-12-28](results/stress-history-reopen-2026-12-28/README.md).
 
 **Still open, not changed here.** The first listing after a start still parses every file.
+
+---
+
+## Security Master Conflict Queue and Scoped Rebuild (2026-12-29)
+
+**Scope:** the open identifier conflicts read by the queue, ingest status, provider reconciliation and imports, and the
+rebuild of one asset class.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Each queue read loaded the whole universe | Sharing was detected only in memory | PostgreSQL finds the securities that may share a claim. The same detector runs over those |
+| A scoped rebuild read one security at a time | Existing grouped readers were not used | Histories in groups of 256, readback in groups of 500 |
+| Every projection write sent one insert per identifier | One command per row | One command per security |
+
+| Workload | Before | After |
+|---|---:|---:|
+| Conflict queue, 1,000 securities | 56–58 ms, 9.8 MB | 25–27 ms, 0.1 MB |
+| Conflict queue, 20,000 securities | 879–941 ms, 188 MB | 243–246 ms, 1 MB |
+| Scoped rebuild, 1,000 securities | 14.8–15.9 s, 22,435 commands | 11.1–11.7 s, 14,451 commands |
+
+Output hashes were identical. Evidence, limits and the ranked opportunity list:
+[results/conflict-queue-2026-12-29](results/conflict-queue-2026-12-29/README.md).
+
+**Still open, not changed here.** A projection write still sends about 14 commands per security.
