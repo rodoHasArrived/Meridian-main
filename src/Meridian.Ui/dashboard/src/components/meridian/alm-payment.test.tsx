@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { comparePayment, paymentEvidence } from "@/lib/alm-payment";
 import type { AssetLiabilityAnalysisResult } from "@/types/asset-liability.types";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import { PaymentTiming } from "./alm-payment";
 import { AccountAssetLiabilityPanel } from "./account-asset-liability-panel";
 
 const day = (n: number) => "2027-01-0" + n;
@@ -144,4 +146,20 @@ it("isolates currencies and rejects a mismatched movement or stale identity", ()
   expect(paymentEvidence(data, "USD")).toBeNull();
   expect(paymentEvidence({ ...run, holdingsContentHash: null }, "USD")).toBeNull();
   expect(paymentEvidence({ ...run, generatedAt: "unknown" }, "USD")).toBeNull();
+});
+
+it("formats both evidence instants in the display zone and distinguishes a missing cutoff", () => {
+  const generatedAt = "2027-01-01T05:31:42.123Z";
+  const knownAt = "2027-01-01T04:12:29.456Z";
+  const evidence = { ...run, generatedAt, context: { ...run.context, knownAt } };
+  const { rerender } = render(<PaymentTiming run={evidence} currency="USD" />);
+  const inputs = screen.getByText(/Generated /);
+  expect(inputs).toHaveTextContent("Generated " + formatTimestamp(generatedAt, { precision: "millisecond" }));
+  expect(inputs).toHaveTextContent("Known at " + formatTimestamp(knownAt, { precision: "millisecond" }));
+  expect(inputs).not.toHaveTextContent(generatedAt);
+  expect(inputs).not.toHaveTextContent(knownAt);
+  for (const cutoff of [null, "invalid"]) {
+    rerender(<PaymentTiming run={{ ...evidence, context: { ...run.context, knownAt: cutoff } }} currency="USD" />);
+    expect(inputs).toHaveTextContent("Known at " + VALUE_STATE_LABELS.unavailable);
+  }
 });

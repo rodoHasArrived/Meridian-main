@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { amount, comparePayment, paymentEvidence } from "@/lib/alm-payment";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import type { AssetLiabilityAnalysisResult } from "@/types/asset-liability.types";
 import { DenseDataTable } from "./ui-kit-primitives";
 
@@ -23,7 +24,9 @@ export function PaymentTiming({ run, currency }: { run: AssetLiabilityAnalysisRe
     <details className="break-all text-xs">
       <summary>Inspect scenario inputs and checks</summary>
       <p>Each retained closing margin matches the opening balance and signed flows. This checks arithmetic only. Source completeness and settlement remain unverified.</p>
-      <p>Run {run.runId} · {run.methodologyVersion} · Generated {run.generatedAt} · Known at {run.context.knownAt ?? "unavailable"}</p>
+      <p>Run {run.runId} · {run.methodologyVersion} · Generated {formatTimestamp(run.generatedAt, { precision: "millisecond" })}
+        {" · "}Known at {run.context.knownAt && Number.isFinite(Date.parse(run.context.knownAt))
+          ? formatTimestamp(run.context.knownAt, { precision: "millisecond" }) : VALUE_STATE_LABELS.unavailable}</p>
       <p>Tenant {run.scope.tenantId} · Company {run.scope.companyId} · Book {run.scope.bookId} · Account {run.scope.accountId}</p>
       <p>Holdings {run.holdingsBatchId} · {run.holdingsContentHash}</p>
       <p>Liabilities {run.liabilityProfileId} · {run.liabilityProfileVersion} · {run.liabilityProfileContentSha256}</p>
