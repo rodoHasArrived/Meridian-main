@@ -1415,6 +1415,9 @@ gate IDs cannot disappear from the shared browser and desktop readiness contract
 `LedgerEndpoints.AccountOpening.cs` reviews and posts an account's opening balances. `BrokerFillLedgerScopeReader` gives
 broker fill posting the lots of a posted opening. See the [operator guide](../../docs/operators/account-opening.md).
 
+`LedgerEndpoints.StatementTrades.cs` reviews and posts purchases and sales from accepted statements. `BrokerFillLedgerScopeReader`
+also holds fills of a security whose statement trades are posted. See the [operator guide](../../docs/operators/statement-trades.md).
+
 `LedgerYearTaxRecordBuilder` (`src/Meridian.Reporting.ReadModels`) builds the `W15-BOOKS-001` year-to-date tax record from one ledger
 snapshot, reusing the per-journal disposal results below. See the [plan](../../docs/engineering/plans/entity-books-plan.md).
 

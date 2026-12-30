@@ -689,6 +689,8 @@ current period/position checks and atomic journal/lot commit.
 
 `Ledger/LedgerAccountOpeningDtos.cs` defines the review and posting of one account's opening balances and lots.
 
+`Ledger/LedgerStatementTradesDtos.cs` defines the review and posting of purchases and sales from accepted statements.
+
 `Ledger/LedgerYearTaxRecordDtos.cs` defines one book's tax record for a calendar year. Amounts are plain decimal text.
 
 `Ledger/LedgerDisposalTaxDtos.cs` defines shared, server-derived disposal and parcel tax results for

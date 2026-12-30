@@ -1,6 +1,7 @@
 using Meridian.Application.Accounting.AccountOpening;
 using Meridian.Contracts.FundStructure;
 using Meridian.Execution.Events;
+using Meridian.Ledger;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.Storage.Ledger;
 
@@ -64,6 +65,14 @@ public sealed class BrokerFillLedgerScopeReader(ILedgerJournalStore ledger, IAcc
             })]
         };
     }
+
+    /// <summary>True when purchases or sales of the security in the account were posted from accepted statements.</summary>
+    public async Task<bool> HasStatementTradesAsync(string financialAccountId, Guid securityId, CancellationToken ct = default)
+        => (await ledger.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: ledgerBookId)
+        {
+            FinancialAccountIds = [financialAccountId],
+            RuleIds = [LedgerStatementTradeMetadata.RuleId]
+        }, ct).ConfigureAwait(false)).Any(record => record.Entry.Metadata.SecurityId == securityId);
 
     private static InvalidDataException Refuse(string account, string reason)
         => new($"Fills of account '{account}' stay pending because their ledger scope is unknown: {reason}.");

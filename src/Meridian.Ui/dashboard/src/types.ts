@@ -51,6 +51,7 @@ export type * from "./types/whole-unit-allocation";
 export * from "./types/ledger-amount-proof";
 export * from "./types/ledger-tax-results";
 export * from "./types/ledger-account-opening";
+export * from "./types/ledger-statement-trades";
 export * from "./types/ledger-year-tax-record";
 export * from "./types/lifecycle";
 export * from "./types/daily-valuation-exclusions";

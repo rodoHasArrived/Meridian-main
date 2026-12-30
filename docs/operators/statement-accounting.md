@@ -2,7 +2,7 @@
 title: Statement activity through journal approval
 status: active
 owner: core-team
-reviewed: 2026-12-28
+reviewed: 2026-12-30
 ---
 
 # Statement activity through journal approval
@@ -87,8 +87,9 @@ must verify that exact revision. Changed source economics invalidate earlier dec
 
 The accounting profile recognizes `interest`, `commission`, `withholding-tax`,
 `dividend-declaration`, `dividend-receipt`, `transfer`, `borrow-fee` and `payment-in-lieu`.
-Keep trades, linked settlement, bank cases, reversals, FX and adjustments in their originating
-workflows. A rule cannot override missing evidence, unsupported currency precision, a sign
+Post purchases and sales in [Purchases and sales](./statement-trades.md). They stay listed here, and
+block the close, until they are posted there, matched to a broker order or excluded. Keep linked
+settlement, bank cases, reversals, FX and adjustments in their originating workflows. A rule cannot override missing evidence, unsupported currency precision, a sign
 conflict, an ambiguous chart path or a prior posting.
 
 ## Reuse reviewed decisions

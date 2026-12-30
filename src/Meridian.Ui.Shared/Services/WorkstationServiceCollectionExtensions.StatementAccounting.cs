@@ -1,9 +1,12 @@
+using Meridian.Application.Accounting.StatementTrades;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Reconciliation;
 using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.PortfolioRecords.Accounts;
+using Meridian.Storage.AssetOperations;
 using Meridian.Storage.Ledger;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -40,6 +43,17 @@ public static partial class WorkstationServiceCollectionExtensions
                 ? ActivatorUtilities.CreateInstance<StatementReturnEvidenceReader>(sp) : null!);
         services.TryAddSingleton<StatementAccountingService>(sp => sp.GetService<IClassificationPopulationSource>() is not null
             ? ActivatorUtilities.CreateInstance<StatementAccountingService>(sp) : null!);
+        // Posting trades needs a durable ledger and the Security Master; without them the route answers 501.
+        services.TryAddSingleton<StatementTradeService>(sp =>
+            sp.GetService<IClassificationPopulationSource>() is { } statements
+            && sp.GetService<ILedgerJournalStore>() is { } journals and ILedgerPurchaseSetStore purchases and IAtomicTaxLotJournalStore sales
+            && sp.GetService<ICanonicalStatementStore>() is { } imports
+            && sp.GetService<IAccountQueryService>() is { } accounts
+            && sp.GetService<ISecurityMasterQueryService>() is { } securities
+            && sp.GetService<ISecurityResolver>() is { } resolver
+            && sp.GetService<IInstrumentPositionProjectionStore>() is { } positions
+                ? new StatementTradeService(journals, purchases, sales, statements, imports, accounts, securities, resolver, positions, sp.GetService<TimeProvider>())
+                : null!);
         services.AddSingleton<IFinancialCloseContributor>(sp => new ClassificationCloseContributor(
             sp.GetService<IClassificationPopulationSource>(), sp.GetService<ILedgerJournalStore>(),
             sp.GetService<IManualJournalEntryDraftStore>(), sp.GetService<ICanonicalStatementStore>(),
