@@ -250,12 +250,65 @@ the binaries just built. `--configuration` selects Debug/Release; `--repeats` de
 The execution-host filter retains two OMS recovery cases and three cash-evidence serialization
 cases as TRX evidence; this host does not emit a separate capability packet. The output records
 actual TRX counts, suite execution, stable digests, paired measurements and reproduction results. `--reproduce` verifies the packet's exact source revision before rerunning.
-Each run must retain the exact 19 capability/purpose packet roster: 16 supported capabilities,
-two negative controls and one transport assessment. Missing, duplicate, unexpected or reclassified
-packets fail verification; deleting a control or the unsupported FIX assessment cannot improve
-the reported coverage. Financial probe requirements remain owned by the C# aggregate.
-`--require-certified` additionally requires all assessed non-control capabilities to pass, so the
-explicit unsupported FIX assessment currently prevents that stronger claim.
+Each run must retain 24 packets with their declared purposes. The roster includes
+16 supported capabilities, two negative controls, five request-plan assessments
+and one native transport assessment. Missing, duplicated or reclassified
+packets fail verification. The stricter `--require-certified` mode also
+requires all assessed non-control capabilities to pass.
+
+### Request-plan assessments
+
+Each run includes five `TransportAssessment` packets with the suffix
+`-request-plan-v1`. Open `requestPlans` in the runner summary to see each
+control and its outcome. Use the per-run packet for the reason code and the
+digest of the observations. Reproduction requires the same build mode.
+
+| Fixture | Request and admission checks |
+| --- | --- |
+| IBKR | One adjusted stock session, empty end time, present-anchored duration, 42-hour intraday cursor, socket budget and overfetch clipping |
+| OpenFIGI | Anonymous 10 and 11 jobs, keyed 101 jobs, ordered US equity mappings, swapped response tickers |
+| Alpha Vantage | Daily adjusted full history, date clipping, adjusted close and reported quantity, wrong-symbol response |
+| Twelve Data | Qualified equity, 5,001 calendar dates with one overlapping boundary, split adjustment, fractional quantity and changed venue |
+| FRED | Typed SOFR fixing, native percent, vintage and observation bounds, truncated population and future revision |
+
+The twelve controls cover endpoint and measurement, instrument class,
+credential and entitlement, parameters, date bounds, credential-dependent
+batch limits, pre-dispatch budget, economic basis, cursor progress,
+cancellation and partial results, response identity, and durable evidence.
+Only OpenFIGI batches identifiers. Date windows and economic basis do not
+apply to that mapping call. All applicable controls are mandatory.
+
+The HTTP cases use explicit synthetic credentials and the guarded simulator.
+Oversized anonymous mapping requests are stopped before forwarding. A
+matched request cannot establish live entitlement. A request-bound series or
+socket ID alone cannot establish an independent response identity. Those
+limits remain visible as `NotEvaluated`. The three price-bar cases write and
+reopen synthetic JSONL market events. This verifies that storage handoff
+only. Mapping and fixing retention remains unverified.
+
+The endpoint probe includes the time for the shared acquisition. The other
+probes evaluate that same observation. The retained scenario artifact
+contains fixture and observation digests with the adapter revision and feed.
+It excludes request URLs, keys, headers and raw responses. A broken fixture
+retains failure evidence and cannot confer partial credit.
+
+The runner's ordinary success means that the required suites executed and
+the retained results reproduced. It can coexist with failed assessments.
+Inspect the OpenFIGI batch and response identity controls and Alpha Vantage
+response identity before relying on those routes. The tests allow these
+known defects to be recorded as failures and accept a later correction.
+They do not change provider admission policy.
+
+For the offline IBKR socket build, restore both test hosts with
+`-p:EnableIbApiSmoke=true` and run the following on a clean checkout.
+
+```sh
+python scripts/dev/run-provider-certification.py --ibapi-smoke --output artifacts/oss01-smoke
+```
+
+Without the smoke build the IBKR window and cursor checks still execute.
+Socket-dependent checks report `Unsupported`. Neither mode connects to a
+broker or requires live credentials.
 
 ## Reviewed replay, measurements and integration evidence
 
