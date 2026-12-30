@@ -73,6 +73,11 @@ internal sealed class HouseholdReturns(
         var dates = new Dictionary<Guid, IReadOnlyList<DateOnly>>();
         foreach (var account in accounts)
             dates[account.Id] = await source.ReadValuationDatesAsync(account.Id, from, to, ct).ConfigureAwait(false);
+        var requested = new[] { from, to }.OfType<DateOnly>().Distinct().ToArray();
+        var missingDates = accounts.SelectMany(account => requested.Where(day => !dates[account.Id].Contains(day))
+            .Select(day => $"{account.Name}: supply a balance including securities for {Iso(day)}.")).ToArray();
+        if (missingDates.Length > 0)
+            return Withheld(missingDates);
         var tooFew = accounts.Where(account => dates[account.Id].Count < 2)
             .Select(account => dates[account.Id] is [var only]
                 ? $"{account.Name}: only one recorded balance with a securities value, on {Iso(only)}. Two dates are needed."
@@ -85,12 +90,6 @@ internal sealed class HouseholdReturns(
             return Withheld([.. accounts.Select(account =>
                 $"{account.Name}: balances from {Iso(dates[account.Id][0])} to {Iso(dates[account.Id][^1])}, but fewer than two dates are shared by every account.")]);
 
-        foreach (var requested in new[] { from, to }.OfType<DateOnly>())
-        {
-            if (!common.Contains(requested))
-                return Withheld([.. accounts.Where(a => !dates[a.Id].Contains(requested))
-                    .Select(a => $"{a.Name}: supply a balance including securities for {Iso(requested)}.")]);
-        }
         var (opening, closing, notes) = await FindPeriodAsync(accounts, common, ct).ConfigureAwait(false);
         if (opening < 0)
             return Withheld(notes);
@@ -130,8 +129,10 @@ internal sealed class HouseholdReturns(
 
         var notes = new List<string>();
         if (closing < common.Length - 1)
+        {
             notes.AddRange(atEnd);
-        notes.Add($"Ends {Iso(common[closing])}, because deposits and withdrawals are not confirmed for the later balances yet.");
+            notes.Add($"Ends {Iso(common[closing])}, because deposits and withdrawals are not confirmed for the later balances yet.");
+        }
 
         int blocked = -1, measurable = closing - 1;
         while (measurable - blocked > 1)
@@ -203,7 +204,7 @@ internal sealed class HouseholdReturns(
         flows.RemoveAll(flow => paired.TryGetValue(flow, out var other) && Interval(flow.Date) == Interval(other.Date));
 
         var oneSided = accounts.Count < 2 || unpaired.Length == 0 ? []
-            : await FindOneSidedAsync(unpaired, paired.Keys, ct).ConfigureAwait(false);
+            : await FindOneSidedAsync(unpaired, accounts, period[0], period[^1], ct).ConfigureAwait(false);
         var onBalanceDates = flows.Count(flow => values.ContainsKey(flow.Date));
         var points = period.Select(date => new ReturnValuationPoint(date, values[date], currency, ReturnInputBasis.Posted)).ToArray();
         var external = flows.Select(flow => new ReturnExternalFlow(flow.Date, flow.Amount, currency, ReturnInputBasis.Posted)).ToArray();
@@ -238,20 +239,34 @@ internal sealed class HouseholdReturns(
     /// household's accounts settles it: for this group the money really left or arrived.
     /// </summary>
     private async Task<List<string>> FindOneSidedAsync(
-        IReadOnlyList<AccountCapitalFlow> unpaired, IEnumerable<AccountCapitalFlow> alreadyPaired, CancellationToken ct)
+        IReadOnlyList<AccountCapitalFlow> unpaired, IReadOnlyList<Account> accounts, DateOnly opening, DateOnly closing,
+        CancellationToken ct)
     {
-        var used = alreadyPaired.ToHashSet();
         var candidates = new List<AccountCapitalFlow>();
-        var start = unpaired.Min(static flow => flow.Date).AddDays(-TransferDays);
-        var end = unpaired.Max(static flow => flow.Date).AddDays(TransferDays);
-        foreach (var account in household)
-            candidates.AddRange((await source.ReadCapitalFlowsAsync(account.Id, start, end, ct).ConfigureAwait(false))
-                .Where(flow => !used.Contains(flow)));
+        var broker = unpaired.Where(flow => flow.TransferJournal is null).ToArray();
+        if (broker.Length > 0)
+        {
+            var start = DateOnly.FromDayNumber(Math.Max(0, broker.Min(flow => flow.Date.DayNumber) - TransferDays));
+            var end = DateOnly.FromDayNumber(Math.Min(DateOnly.MaxValue.DayNumber, broker.Max(flow => flow.Date.DayNumber) + TransferDays));
+            var included = accounts.Select(a => a.Id).ToHashSet();
+            foreach (var account in household)
+            {
+                // An observation inside the measured scope must not replace a conflicting governed leg.
+                var observed = await source.ReadCapitalFlowsAsync(account.Id, start, end, ct).ConfigureAwait(false);
+                candidates.AddRange(observed.Where(flow => !included.Contains(account.Id) ||
+                    flow.Date <= opening || flow.Date > closing));
+            }
+        }
 
         var oneSided = new List<string>();
         foreach (var flow in unpaired.OrderBy(static flow => flow.Date))
         {
-            if (flow.TransferJournal is null && Nearest(flow, candidates) is { } other)
+            if (flow.TransferJournal is { } journal)
+            {
+                oneSided.Add($"Review both statement revisions for transfer {flow.TransactionId} on {Iso(flow.Date)}. The reciprocal entry for journal {journal} is missing or changed.");
+                continue;
+            }
+            if (Nearest(flow, candidates) is { } other)
             {
                 candidates.Remove(other);
                 continue;

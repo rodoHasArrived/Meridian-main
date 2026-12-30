@@ -88,11 +88,14 @@ public sealed class StatementReturnEvidenceReader(
                 }
                 if (decision.Status == ClassificationStatus.Excluded &&
                     (decision.Review?.Review?.Action != ClassificationReviewAction.ApproveExclusion ||
-                     TransactionClassifier.Reversal(transaction.Record.ActivityType) ||
+                     TransactionClassifier.Reversal(transaction.Record.ActivityType ?? string.Empty) ||
+                     TransactionClassifier.Reversal(transaction.Record.ProviderActivityCode ?? string.Empty) ||
+                     TransactionClassifier.Reversal(transaction.Record.ActivitySubtype ?? string.Empty) ||
                      TransactionClassifier.Reversal(transaction.Record.Description ?? string.Empty)))
                     issues.Add($"Review the exclusion or reversal for {transaction.EconomicId}.");
                 if (!windows.Any(w => w.RunId == transaction.RunId && w.Start <= transaction.Record.TradeDate &&
-                    w.End >= transaction.Record.TradeDate) && decision.Review?.Review?.CounterpartyEconomicId is null)
+                    w.End >= transaction.Record.TradeDate) &&
+                    !(decision.Status == ClassificationStatus.Excluded && decision.Review?.Review?.CounterpartyEconomicId is not null))
                     issues.Add($"Verify active statement coverage for {transaction.EconomicId} on {transaction.Record.TradeDate:yyyy-MM-dd}.");
                 if (disposition.Duplicates(transaction).Count > 0)
                     issues.Add($"Review duplicate activity for {transaction.EconomicId} before measuring returns.");

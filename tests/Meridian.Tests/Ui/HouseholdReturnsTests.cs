@@ -218,6 +218,17 @@ public sealed class HouseholdReturnsTests
         result.MissingHistory.Should().ContainSingle().Which.Should().Contain("2026-07-01");
     }
 
+    [Fact]
+    public async Task MissingExplicitEndpointNamesDateAndFullWindowHasNoTruncationWarning()
+    {
+        Values(_one, (July1, 1000));
+        var group = new HouseholdReturns(_history, [_one], "USD", July1, July31);
+        var result = await group.MeasureAsync("Account", "one", "One", [_one], CancellationToken.None);
+        result.MissingHistory.Should().ContainSingle().Which.Should().Contain("2026-07-31");
+        Values(_one, (July1, 1000), (July31, 1100));
+        (await MeasureAsync(_one)).Notes.Should().NotContain(n => n.StartsWith("Ends "));
+    }
+
     private void Values(HouseholdReturns.Account account, params (DateOnly, decimal)[] values)
         => _history.Valuations[account.Id] = [.. values.Select(static row => new AccountValuation(row.Item1, row.Item2))];
 

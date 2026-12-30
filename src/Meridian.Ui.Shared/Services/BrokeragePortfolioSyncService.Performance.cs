@@ -292,6 +292,11 @@ public sealed partial class BrokeragePortfolioSyncService
         CancellationToken ct = default)
         => (await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false)).Performance;
 
+    private static decimal Equity(AccountBalanceSnapshotDto snapshot)
+        => snapshot.CashBalance + (snapshot.SecuritiesMarketValue ?? 0m)
+            + (HasDisjointBalanceComponents(snapshot.Source) || StatementBalanceSource.IsStatement(snapshot.Source)
+                ? snapshot.AccruedInterest ?? 0m : 0m);
+
     /// <summary>The figure with the rows it was measured from, so a bridge explains the same evidence.</summary>
     private async Task<(BrokeragePortfolioPerformanceDto Performance, BrokerageCashFlowEntryDto[] Entries,
         IReadOnlyList<AccountBalanceSnapshotDto> Timeline, string? HoldingsTransferred, bool ValidBalances)> ReadPerformanceAsync(
@@ -385,10 +390,6 @@ public sealed partial class BrokeragePortfolioSyncService
         var cashByDate = cashEntries
             .GroupBy(static entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime))
             .ToDictionary(static group => group.Key, static group => group.Sum(entry => entry.Amount));
-        static decimal Equity(AccountBalanceSnapshotDto snapshot)
-            => snapshot.CashBalance + (snapshot.SecuritiesMarketValue ?? 0m)
-                + (HasDisjointBalanceComponents(snapshot.Source) || StatementBalanceSource.IsStatement(snapshot.Source) ? snapshot.AccruedInterest ?? 0m : 0m);
-
         var points = timeline
             .OrderBy(static snapshot => snapshot.AsOfDate)
             .Select(snapshot => new BrokeragePortfolioPerformancePointDto(
