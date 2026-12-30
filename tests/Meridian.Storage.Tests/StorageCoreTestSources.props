@@ -19,9 +19,11 @@
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/Parquet*Tests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/QuotaEnforcementServiceTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/QualityTrendStoreTests.cs" />
+    <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Application/Monitoring/QualityTrendCalculationTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/DataValidatorTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/DataLineageServiceTests*.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/DataQualityScoringServiceTests.cs" />
+    <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/DataQualityScoringTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/DataReplacementCostEstimatorTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/ExportValidatorTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/AdaptivePartitionPlacementPlannerTests.cs" />

@@ -280,6 +280,9 @@ public sealed class DataQualityService : IDataQualityService
                     exception.Message,
                     OperationIssueSeverity.Error,
                     EvidenceId: sourceEvidenceId)
+                {
+                    IsBlocking = blocked
+                }
             ],
             Recovery:
             [
