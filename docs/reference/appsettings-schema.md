@@ -2,7 +2,7 @@
 title: Appsettings Schema Reference
 status: active
 owner: core-team
-reviewed: 2026-12-23
+reviewed: 2026-12-28
 audience: developers-and-operators
 ---
 
@@ -73,7 +73,7 @@ explains the other paths.
 | `Execution:LiveTradingEngine` | Whether promoted strategies run | `Enabled` is `true` for paper. `AllowLiveRuns` is `false`; a live run also needs `Execution:Brokerage:LiveExecutionEnabled`. See [Live trading engine](../engineering/live-trading-engine.md) |
 | `Execution:OrderManagement` | Retained orders, queue sizes, cancel-all concurrency and shutdown drain times | 5,000 orders, 8 concurrent cancels, 5 second drains. A zero or negative value uses the default |
 | `Execution:Margin:RegT` | Regulation T rates, as fractions | Long 0.50 initial and 0.25 maintenance; short 1.50 and 1.30. The short rates include the sale proceeds |
-| `Execution:TradeFillLedgerPosting` | Whether accepted fills are booked, and to which exact book and period | `Enabled` is `false`, so fills update the trading book only. Broker fills also need `BrokerLots`, the opening lots of each account, or they stay pending. See [Does a fill reach the ledger?](../operators/execution-evidence-review.md) |
+| `Execution:TradeFillLedgerPosting` | Whether accepted fills are booked, and to which exact book and period | `Enabled` is `false`, so fills update the trading book only. Broker fills also need the opening lots of each account, from `BrokerLots` or from an [opening posted in the ledger](../operators/account-opening.md) (PostgreSQL only), or they stay pending. See [Does a fill reach the ledger?](../operators/execution-evidence-review.md) |
 | `PaperTrading:Gateway` | How paper orders are priced | No freshness limit: `MaxObservationAgeSeconds` is unset, so an old quote can still fill an order. A paper run records the window it ran under and whether `AllowScaffoldMarketFills` was on. A live promotion review needs the reviewer to acknowledge a run with no window, or with that setting on. A market order with no price is rejected unless `AllowScaffoldMarketFills` is on, and those fills have meaningless profit and loss |
 | `PaperTrading:Costs` | Commission, fees and slippage on paper fills | 0.005 per share with a 1.00 minimum per order; fees and slippage are 0. Slippage is a separate cost and does not move the fill price |
 | `PaperTrading:Sessions` | `BaseDirectory` for retained paper sessions | `<DataRoot>/execution/sessions` |
@@ -132,15 +132,38 @@ These choices are pinned when the provider is constructed and require restart to
 The matching environment overrides are `MDC_ALPACA_OPTIONS_FEED` and
 `MDC_ALPACA_OPTIONS_UNDERLYING_FEED`. The provider-module settings `optionsFeed` and
 `optionsUnderlyingFeed` take precedence over app configuration when supplied.
-Existing `Alpaca:Feed` continues to select the equities streaming feed.
+`Alpaca:Feed` selects the US stock stream independently. Supported values are `iex` (default),
+`sip`, `delayed_sip`, `boats` and `overnight`. Use the
+[read-only stock probe](../development/provider-implementation.md#check-a-stock-stream-without-trading)
+to verify access to each feed and channel group. The historical adapter separately supports `otc`.
+Set `Alpaca:SubscribeBars` to `true` to request minute, updated minute and daily bars for
+each subscribed trade symbol. The provider-module setting `subscribeBars` overrides this
+value when supplied. The default is `false`.
 
-Alpaca describes indicative quotes as modified quotes and indicative trades as delayed; they
-are not executable OPRA best bid/offer observations. `opra` requires the corresponding account
-entitlement. A configured feed records the requested source, not proof of an entitlement or of
-observation freshness. HTTP authentication/entitlement failures remain explicit acquisition
+Alpaca v2 [historical bars](https://docs.alpaca.markets/us/reference/stockbars),
+[trades](https://docs.alpaca.markets/us/reference/stocktrades-1) and
+[quotes](https://docs.alpaca.markets/us/reference/stockquotes-1) accept `iex`, `sip`, `boats`
+and `otc`. A stream using `delayed_sip` or `overnight` needs a separate
+`Backfill:Providers:Alpaca:Feed` for those requests. Omitting this field inherits
+the selected stock feed, which defaults to `iex`. A priority or rate limit alone cannot
+select a different historical source. If the inherited feed is unsupported, range
+reads stay unavailable until an explicit feed is set. Meridian never infers SIP
+access from delayed SIP, or BOATS access from the derived overnight feed. An existing
+module `feed` valid for both APIs retains precedence.
+
+Alpaca describes indicative quotes as modified quotes and indicative trades as delayed.
+Meridian uses indicative data for REST research only. An options stream requires explicit
+`Alpaca:OptionsFeed` set to `opra` and the corresponding account entitlement. The
+configured feed records the requested source. Verify access and observation freshness
+separately. HTTP authentication and entitlement failures remain explicit acquisition
 failures. Source timestamps determine each observation's age independently of retrieval time.
 See Alpaca's [option-chain reference](https://docs.alpaca.markets/us/reference/optionchain) and
 [feed-default clarification](https://docs.alpaca.markets/us/changelog/2026-11-10-opra-feed-b3cd237).
+
+`Alpaca:CryptoFeed` selects a [crypto location](https://docs.alpaca.markets/us/docs/real-time-crypto-pricing-data).
+Choose `us` (default), `us-1` or `eu-1`. The provider-module setting is `cryptoFeed`.
+Each location has its own observation population. Keep the slash in pairs such as
+`BTC/USD` and verify the selected location before combining live and historical data.
 
 ## Tracing
 

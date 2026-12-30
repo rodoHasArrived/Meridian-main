@@ -11,7 +11,7 @@ namespace Meridian.Storage.Ledger;
 public static class LedgerDurableBalanceRule
 {
     /// <summary>Decimal places retained by the journal leg amount columns.</summary>
-    public const int StoredScale = 10;
+    public const int StoredScale = LedgerDecimal.JournalScale;
 
     /// <summary>Returns the reason the store would refuse the entry, or null when it is acceptable.</summary>
     public static string? Violation(JournalEntry entry)
@@ -25,8 +25,8 @@ public static class LedgerDurableBalanceRule
         foreach (var line in entry.Lines)
         {
             // PostgreSQL rounds numeric input half away from zero when reducing scale.
-            debits += Math.Round(line.Debit, StoredScale, MidpointRounding.AwayFromZero);
-            credits += Math.Round(line.Credit, StoredScale, MidpointRounding.AwayFromZero);
+            debits += LedgerDecimal.StoredJournalValue(line.Debit);
+            credits += LedgerDecimal.StoredJournalValue(line.Credit);
         }
 
         return debits == credits

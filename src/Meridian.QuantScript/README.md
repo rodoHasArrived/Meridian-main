@@ -15,6 +15,10 @@ last_reviewed: 2026-12-21
 
 QuantScript provides scripting and strategy analytics tooling for strategy development, analysis, and operator-facing strategy workflows.
 
+Order-book price and size are decimal on both sides of the book. Recompile scripts that
+explicitly typed size as a long. Deploy the host and worker together because protocol version 2
+carries fractional depth. Existing integer sizes in JSONL remain readable.
+
 ## Layer responsibility
 
 This layer should support strategy research workflows without bypassing strategy lineage, validation, or promotion evidence.
@@ -157,15 +161,28 @@ of the active contract (byte values are decimal JSON numbers):
 }
 ```
 
+### Comparing retained backtests
+
+Import `Meridian.Backtesting.StrategyBuilder` and pass completed `BacktestResult` values to
+[`StrategyStudy.Attribute` or `StrategyStudy.Compare`](../Meridian.Backtesting/README.md#controlled-strategy-attribution-and-paired-comparisons).
+Use the same data release, controls, capital and calendar for all runs. Inspect the disclosure
+and inference status before interpreting a difference in net returns.
+
 ### Optimization (HiGHS)
 
 `MinimumVariance(constraints, series...)`, `MinimizeExpectedShortfall(request)`,
 `MatchCashFlows(request)`, `OptimizeLotRelief(request)`, `AllocateWholeUnits(request)` and
 `OptimizerAvailability()` call the governed engine in [`Meridian.Optimization`](../Meridian.Optimization/README.md). Results
-carry an explicit `OptimizationStatus`; weights or holdings exist only when HiGHS reported optimality
-and Meridian's independent verifier accepted them. The older `PortfolioBuilder.EfficientFrontier`
-approximation is unchanged and still falls back to equal weights on infeasible inputs. The worker
-sidecar carries the native solver, so scripts run it inside the isolated process.
+carry an explicit `OptimizationStatus`. Weights or holdings exist only when HiGHS reported optimality
+and Meridian's independent verifier accepted them. The worker sidecar carries the native solver.
+
+`PortfolioBuilder.EfficientFrontier` uses the same verified path, including flat series and single
+assets. Its return type is unchanged. An unsuccessful solve now throws `PortfolioOptimizationException`
+with the full `Report`. For scripts that handle failures as data, call `MinimumVariance` and inspect
+`IsUsable`, `Status` and `Diagnostics`. Two common adjacent returns are required. Weight overrides must
+name input symbols exactly. Targets are minimum mean daily simple returns. The legacy default is zero
+and negative infinity maps to an omitted target. Set `TargetReturn = null` in the report API to omit it.
+Three assets capped at 30% leave a 10 percentage point shortfall. No weights are published.
 
 The [expected-shortfall example](../../docs/examples/quant-script/README.md) supplies explicit
 joint scenarios, probabilities, one currency, horizon, return basis and versioned source/availability

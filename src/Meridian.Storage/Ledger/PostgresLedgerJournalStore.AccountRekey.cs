@@ -258,8 +258,8 @@ public sealed partial class PostgresLedgerJournalStore
         AddAccountParameters(query, account);
         await using var reader = await query.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
-        var debit = reader.GetDecimal(0);
-        var credit = reader.GetDecimal(1);
+        var debit = reader.ReadLedgerDecimal(0);
+        var credit = reader.ReadLedgerDecimal(1);
         return Meridian.Ledger.Ledger.CalculateNetBalance(account.AccountType, debit, credit);
     }
 }

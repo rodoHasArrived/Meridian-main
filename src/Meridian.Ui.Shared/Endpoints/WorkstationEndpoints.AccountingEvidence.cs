@@ -6,6 +6,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Services;
+using Meridian.Execution.Events;
 using Meridian.Identity.Auth;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -56,7 +57,11 @@ public static partial class WorkstationEndpoints
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var query = context.Request.Query;
         if (query.Any(q => q.Value.Count != 1 || string.IsNullOrWhiteSpace(q.Value[0])
-            || q.Key is not ("asOf" or "observationId" or "take" or "cursor")))
+            || q.Key is not ("asOf" or "observationId" or "take" or "cursor" or "statementRunId")))
+            return Results.BadRequest();
+        var statement = query["statementRunId"].FirstOrDefault();
+        if (statement is not null && (query.ContainsKey("asOf") || statement.Length > 128
+            || statement.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or ':' or '.'))))
             return Results.BadRequest();
         var take = 50;
         if (query.ContainsKey("take") && (!int.TryParse(query["take"], out take) || take is < 1 or > 100))
@@ -124,7 +129,7 @@ public static partial class WorkstationEndpoints
         string Cursor(int position)
         {
             string?[] binding = [scope.TenantId, scope.CompanyId, runId, run.StrategyId, run.StrategyArtifactId,
-                account.ToString("N"), run.RunType.ToString(), raw, observationId, snapshot?.Instance.ToString("N"),
+                account.ToString("N"), run.RunType.ToString(), raw, observationId, statement, snapshot?.Instance.ToString("N"),
                 snapshot?.Revision.ToString(CultureInfo.InvariantCulture), take.ToString(CultureInfo.InvariantCulture),
                 position.ToString(CultureInfo.InvariantCulture)];
             var bytes = JsonSerializer.SerializeToUtf8Bytes(binding, AccountingEvidenceJson.Default.StringArray!);
@@ -153,36 +158,56 @@ public static partial class WorkstationEndpoints
             new("Orders", snapshot is null ? "NotChecked" : "Partial",
                 snapshot is null ? "Durable snapshot unavailable or over limit." :
                 "Admitted attempts only, across retained activations. Provider activity excluded. Earlier history may be missing.", started, ended),
-            new("Handoff", "NotChecked", "No passive snapshot proving the posting scope and attempt. Acknowledgement unknown.", ended, ended),
             new("Statements", "NotChecked", "No verified attempt allocation. Provider matches and case status cannot establish settlement.", ended, ended)
         ];
-        var references = await CurrentJournalContextAsync(context, run, scope, page).ConfigureAwait(false);
+        var (references, commissions, changing, allocations) = await CurrentJournalContextAsync(context, run, scope, page,
+            cut is null ? snapshot : null, statement, orders.Skip(start).Take(page.Count).ToArray()).ConfigureAwait(false);
+        coverage[1] = new("Statements", allocations.Count > 0 ? "Partial" : "NotChecked",
+            allocations.Count > 0 ? "Selected retained trade comparisons only. Fees, other statements and settlement remain unverified."
+                : "No verified statement allocation for this selection. Settlement remains unknown.", ended, clock.GetUtcNow());
+        if (changing)
+            coverage.Add(new("Current commission receipts", "NotChecked",
+                "Evidence changed during this read. Refresh to investigate.", ended, clock.GetUtcNow()));
+        if (commissions.Count > 0)
+            coverage.Add(new("Current commission receipts", "Partial",
+                "Uncorrected synthetic USD share fills only. Compacted acknowledgements remain unknown. Statement coverage is independent.",
+                ended, clock.GetUtcNow()));
+        var checkedHandoff = page.Any(o => o.Fills.Any(f => f.CurrentHandoff is not null)) || commissions.Any(c => c.AttemptId != null);
+        coverage.Add(new("Handoff", checkedHandoff ? "Partial" : "NotChecked",
+            checkedHandoff ? "Current posting receipts only. Unlisted fills and missing publisher snapshots remain unverified."
+                : "No verified current handoff for this selection. Acknowledgement unknown.", ended, clock.GetUtcNow()));
         coverage.Add(new("Current ledger", references.Count == 0 ? "NotChecked" : "Partial",
             "Run references only. Attempt ownership, effective balances and historical booking remain unverified.", ended, clock.GetUtcNow()));
+        ApplyCommissionEvidence(page, commissions);
         var result = new StrategyAccountingEvidenceDto(runId, run.StrategyId, run.RunType.ToString(), account,
             run.StrategyArtifactId, raw, observationId, observation?.ActivationId, observation?.Sequence, coverage,
-            page, references, next < orders.Length ? Cursor(next) : null);
+            page, references, next < orders.Length ? Cursor(next) : null)
+        { CurrentCommissions = commissions, StatementAllocations = allocations };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(result, AccountingEvidenceJson.Default.StrategyAccountingEvidenceDto);
         return bytes.Length > 1_048_576 ? Results.StatusCode(503) : Results.Bytes(bytes, "application/json");
     }
 
-    private static async Task<IReadOnlyList<StrategyJournalReference>> CurrentJournalContextAsync(HttpContext context,
-        StrategyRunEntry run, StrategyRunReadScope scope, List<StrategyAttemptEvidence> page)
+    private static async Task<(IReadOnlyList<StrategyJournalReference>, IReadOnlyList<StrategyCommissionEvidence>, bool, IReadOnlyList<StrategyStatementAllocation>)> CurrentJournalContextAsync(HttpContext context,
+        StrategyRunEntry run, StrategyRunReadScope scope, List<StrategyAttemptEvidence> page, ExecutionAttemptSnapshot? snapshot, string? statement, JournalOrder[] admitted)
     {
         var ct = context.RequestAborted;
         var ids = page.SelectMany(o => o.Fills).Select(f => f.FillId).OfType<Guid>().ToHashSet();
         if (ids.Count == 0 || !LedgerEndpoints.HasLedgerReadPermission(context))
-            return [];
+            return ([], [], false, []);
         try
         {
             var services = context.RequestServices;
             if (services.GetService<ILedgerJournalStore>() is not PostgresLedgerJournalStore ledger)
-                return [];
+                return ([], [], false, []);
             var resolver = new PostedStrategyRunLedgerSource(ledger, services.GetService<IFundProfileTenancyRegistry>());
             var book = await resolver.ResolveBookAsync(run, scope, ct).ConfigureAwait(false);
             if (book is null || await LedgerEndpoints.ResolveAccessiblePreparationBookAsync(context, book.LedgerBookId)
                 .ConfigureAwait(false) is not { } allowed || allowed.FundProfileId != book.FundProfileId)
-                return [];
+                return ([], [], false, []);
+            var passive = snapshot != null && run.RunType == RunType.Paper && ids.Count <= 50
+                ? services.GetService<TradeFillInvestigation>() : null;
+            var before = passive is null ? null : await passive.CaptureAsync(book.LedgerBookId, book.FundStructureNodeId,
+                run.StrategyId, run.RunId, ids, ct).ConfigureAwait(false);
             var postings = await LedgerExecutionPostings.ReadBatchAsync(ledger, book.LedgerBookId,
                 page.Select(o => o.OrderId).ToArray(), ids, ct).ConfigureAwait(false);
             var periods = new HashSet<Guid>();
@@ -198,18 +223,48 @@ public static partial class WorkstationEndpoints
                 if (record.AccountingBasis != book.AccountingBasis || m.StrategyId != run.StrategyId
                     || !Guid.TryParse(m.FinancialAccountId, out var owner) || owner != book.FundStructureNodeId
                     || entry.Lines.Any(l => !Guid.TryParse(l.Account.FinancialAccountId, out var a) || a != owner))
-                    return [];
+                    return ([], [], false, []);
                 if (periods.Add(record.PeriodId) && (periods.Count > 12 ||
                     (await ledger.GetPeriodAsync(record.PeriodId, ct).ConfigureAwait(false))?.LedgerBookId != book.LedgerBookId))
-                    return [];
+                    return ([], [], false, []);
                 refs.Add(new(book.LedgerBookId, record.PeriodId, entry.JournalEntryId, fill, m.ActivityType,
                     record.CreatedAt, entry.Timestamp, m.EffectiveDate));
             }
-            return refs;
+            // The existing book authorization governs this acknowledgement lookup. No writer is resolved.
+            var handoff = services.GetService<TradeFillAcknowledgementView>() is { } acknowledgements
+                ? await acknowledgements.ReadAsync(run.FundAccountId!.Value, book.LedgerBookId, ids, ct).ConfigureAwait(false) : null;
+            if (handoff is not null)
+                for (var i = 0; i < page.Count; i++)
+                {
+                    var row = page[i];
+                    var fills = row.Fills.Select(f => f with
+                    {
+                        CurrentHandoff = StrategyAccountingInvestigation.CurrentHandoff(admitted[i], run, f, handoff, book, postings)
+                    }).ToArray();
+                    page[i] = row with { Fills = fills };
+                }
+            if (before is null || passive is null || snapshot is null)
+                return (refs, [], false, []);
+            var commissions = await CurrentCommissionsAsync(ledger, scope, run, book, passive, before,
+                snapshot, page, ids, postings, ct).ConfigureAwait(false);
+            IReadOnlyList<StrategyStatementAllocation> allocations = [];
+            if (statement is not null && commissions is { Count: > 0 }
+                && TryResolveReconciliationBreakQueueScope(context, out var access)
+                && access.TenantId == scope.TenantId && access.CompanyId == scope.CompanyId
+                && (EndpointAuthorization.HasPermission(context, UserPermission.ViewDirectLending)
+                    || EndpointAuthorization.HasPermission(context, UserPermission.ViewSecurityMaster)
+                    || EndpointAuthorization.HasPermission(context, UserPermission.ManageDirectLending)
+                    || EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster)
+                    || EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance)))
+            {
+                allocations = await StrategyStatementEvidence.ReadAsync(services, ledger, scope, book, statement,
+                    page, admitted, snapshot, commissions, postings, ct).ConfigureAwait(false);
+            }
+            return (refs, commissions ?? [], commissions is null, allocations);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return [];
+            return ([], [], false, []);
         }
     }
 }

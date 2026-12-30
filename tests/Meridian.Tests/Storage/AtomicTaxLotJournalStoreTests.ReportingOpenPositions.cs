@@ -94,6 +94,17 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         remaining.OpenFunctionalCostBasis.Should().Be(7500m);
         original.OpenFunctionalCostBasis.Should().Be(10000m);
 
+        // The year-to-date tax record reads a date range and takes its open lots at the range's last date.
+        var yearToMay = await restarted.CaptureOpenPositionReportingSnapshotAsync(new(LedgerBookId: bookId,
+            EffectiveFrom: new(2026, 1, 1), EffectiveTo: new(2026, 5, 31)), june.PeriodId);
+        yearToMay.TaxLotDisposalHistory.Should().BeEmpty();
+        yearToMay.OpenPositions!.Lots.Single().OpenQuantity.Should().Be(100m);
+        var yearToDate = await restarted.CaptureOpenPositionReportingSnapshotAsync(new(LedgerBookId: bookId,
+            EffectiveFrom: new(2026, 1, 1), EffectiveTo: new(2026, 12, 31)), june.PeriodId);
+        yearToDate.Journals.Should().HaveCount(2);
+        yearToDate.TaxLotDisposalHistory.Should().ContainSingle();
+        yearToDate.OpenPositions!.Lots.Single().OpenQuantity.Should().Be(75m);
+
         var beforeDisposal = soldAt.AddMinutes(-1);
         var intraday = await restarted.CaptureOpenPositionReportingSnapshotAsync(new(LedgerBookId: bookId,
             EffectiveTo: new(2026, 6, 10), OccurredTo: beforeDisposal), june.PeriodId);

@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useEffect, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { bondDecimalText } from "@/lib/bond-decimal-format";
@@ -163,8 +164,8 @@ function DesignResults({ result }: { result: RepaymentDesignResponse }) {
           { id: "principal", label: "Principal", align: "right", render: (p) => bondDecimalText(p.principal) },
           { id: "closingBalance", label: "Closing", align: "right", render: (p) => bondDecimalText(p.closingBalance) },
           { id: "debtService", label: "Debt service", align: "right", render: (p) => bondDecimalText(p.debtService) },
-          { id: "coverage", label: "Base ×", align: "right", render: (p) => p.coverage ?? "—" },
-          { id: "downsideCoverage", label: "Downside ×", align: "right", render: (p) => p.downsideCoverage ?? "—" },
+          { id: "coverage", label: "Base ×", align: "right", render: (p) => p.coverage ?? VALUE_STATE_LABELS.unavailable },
+          { id: "downsideCoverage", label: "Downside ×", align: "right", render: (p) => p.downsideCoverage ?? VALUE_STATE_LABELS.unavailable },
           { id: "downsideHeadroom", label: "Downside headroom", align: "right", render: (p) => bondDecimalText(p.downsideHeadroom) },
           { id: "downsideShortfall", label: "Cash shortfall", align: "right", render: (p) => bondDecimalText(p.downsideShortfall) }
         ]} />

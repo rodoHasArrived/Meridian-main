@@ -49,7 +49,7 @@ public sealed class SecurityMasterImpactPublicationPostgresTests(SecurityMasterD
                 new SecurityMasterEconomicDefinitionDrillInDto(security.SecurityId, "FxSpot", "USD", security.Version,
                     effective, null, null, null, null, null, null, null, null, null, null),
                 null!, [], [], [], null!, null!, null!, effective));
-        var workflow = Substitute.For<IOperationsContinuityWorkflowService>();
+        var workflow = SecurityMasterTestReviewGate.Create();
         workflow.ApproveWorkflowAsync(Arg.Any<Guid>(), Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
             .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 5));
         var governance = Substitute.For<ISecurityMasterGovernanceRequirements>();

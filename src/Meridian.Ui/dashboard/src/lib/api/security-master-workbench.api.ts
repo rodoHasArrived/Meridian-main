@@ -46,7 +46,7 @@ export interface SecurityMasterPendingRevision {
   conflictId?: string | null;
   /** The source whose value a "Use B" draft adopts. */
   conflictCandidateSource?: string | null;
-  /** One line naming a proposed new security; its `fieldValue` is the whole proposed document. */
+  /** Readable summary of a creation or identity proposal. The original document remains in fieldValue. */
   proposedSummary?: string | null;
   /** When the change takes effect, as the drafter stated it. */
   effectiveFrom?: string | null;
@@ -103,6 +103,8 @@ export interface SecurityMasterChangeHistoryItem {
 }
 
 export interface SecurityMasterEditResult {
+  /** Dedicated approval workflow assigned on submission. */
+  workflowId?: string | null;
   securityId: string;
   revisionId: string;
   newVersion: number;
@@ -146,7 +148,8 @@ export interface SecurityMasterPublishResult {
   securityId: string;
   revisionId: string;
   newVersion: number;
-  restatementRequired: boolean;
+  /** A missing decision is unknown, even when the candidate list is empty. */
+  restatementRequired?: boolean | null;
   restatementCandidates: RestatementCandidate[];
   invalidatedProjections: string[];
   /** Null when no publish handler reported a canonical-merge outcome. */
@@ -190,6 +193,7 @@ export interface ResolveSourceConflictInput {
   chosenWinnerSource: string;
   reason: string;
   acknowledgePolicyDeviation?: boolean;
+  fundProfileId?: string | null;
   correlationId?: string | null;
 }
 
@@ -342,7 +346,8 @@ export function publishSecurityMasterRevision(
   input: PublishSecurityMasterRevisionInput,
   signal?: AbortSignal
 ): Promise<SecurityMasterPublishResult> {
-  return apiPostJson<SecurityMasterPublishResult>(securityMasterWorkbenchPublishEndpoint(securityId), input, { signal });
+  return apiPostJson<SecurityMasterPublishResult>(securityMasterWorkbenchPublishEndpoint(securityId), input,
+    { signal, requireCompleteResponse: true });
 }
 
 /** How long the proposed correction would govern; read before approval and again before publication. */

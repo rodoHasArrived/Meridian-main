@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Microsoft.Extensions.Logging;
 
@@ -51,42 +52,43 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         if (_projectionStore is not null)
         {
             var projection = await _projectionStore.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
-            if (projection is not null)
+            if (projection is not { Status: SecurityStatusDto.Active })
+                throw new ArgumentException("Identifier changes require an active security.", nameof(request));
+            if (request.EffectiveAt < projection.EffectiveFrom)
             {
-                if (request.EffectiveAt < projection.EffectiveFrom)
-                {
-                    throw new ArgumentException(
-                        $"Identifier change refused: the change date {request.EffectiveAt:O} is before the security's effective date.",
-                        nameof(request));
-                }
-
-                var current = SecurityMasterIdentifierChange.FindActive(
-                    projection.Identifiers, request.Kind, request.OldValue, request.Provider, request.EffectiveAt);
-                if (current is null)
-                {
-                    throw new ArgumentException(
-                        $"Identifier change refused: the security has no {request.Kind} '{request.OldValue}' valid at {request.EffectiveAt:O}.",
-                        nameof(request));
-                }
-
-                // Only the open-ended identifier can be renamed: replacing one that already ends later
-                // (an earlier change at a later date) would open a second identifier beside its successor.
-                if (current.ValidTo is { } endsAt)
-                {
-                    throw new ArgumentException(
-                        $"Identifier change refused: {request.Kind} '{request.OldValue}' already ends at {endsAt:O}; propose changes against the current identifier.",
-                        nameof(request));
-                }
-
-                if (SecurityMasterIdentifierChange.FindActive(
-                        projection.Identifiers, request.Kind, request.NewValue, request.Provider, request.EffectiveAt) is not null)
-                {
-                    throw new ArgumentException(
-                        $"Identifier change refused: the security already carries {request.Kind} '{request.NewValue}' at {request.EffectiveAt:O}; " +
-                        "reconcile that identifier before proposing the change.",
-                        nameof(request));
-                }
+                throw new ArgumentException(
+                    $"Identifier change refused: the change date {request.EffectiveAt:O} is before the security's effective date.",
+                    nameof(request));
             }
+
+            var current = SecurityMasterIdentifierChange.FindActive(
+                projection.Identifiers, request.Kind, request.OldValue, request.Provider, request.EffectiveAt);
+            if (current is null)
+            {
+                throw new ArgumentException(
+                    $"Identifier change refused: the security has no {request.Kind} '{request.OldValue}' valid at {request.EffectiveAt:O}.",
+                    nameof(request));
+            }
+
+            // Only the open-ended identifier can be renamed: replacing one that already ends later
+            // (an earlier change at a later date) would open a second identifier beside its successor.
+            if (current.ValidTo is { } endsAt)
+            {
+                throw new ArgumentException(
+                    $"Identifier change refused: {request.Kind} '{request.OldValue}' already ends at {endsAt:O}; propose changes against the current identifier.",
+                    nameof(request));
+            }
+
+            if (SecurityMasterIdentifierChange.FindActive(
+                    projection.Identifiers, request.Kind, request.NewValue, request.Provider, request.EffectiveAt) is not null)
+            {
+                throw new ArgumentException(
+                    $"Identifier change refused: the security already carries {request.Kind} '{request.NewValue}' at {request.EffectiveAt:O}; " +
+                    "reconcile that identifier before proposing the change.",
+                    nameof(request));
+            }
+            await SecurityMasterIdentifierChange.EnsureAvailableAsync(_projectionStore, request.SecurityId,
+                request.Kind, request.NewValue, request.Provider, request.EffectiveAt, ct).ConfigureAwait(false);
         }
 
         var payload = new SecurityMasterIdentifierChangePayload(

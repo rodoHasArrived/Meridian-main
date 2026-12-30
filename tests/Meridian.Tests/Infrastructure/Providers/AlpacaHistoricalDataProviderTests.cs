@@ -1,6 +1,8 @@
 using System.Net;
 using FluentAssertions;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Config;
+using Meridian.Core.Exceptions;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Xunit;
 
@@ -28,7 +30,7 @@ public sealed class AlpacaHistoricalDataProviderTests
             requestedUri = request.RequestUri;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("""{"symbol":"AAPL","bars":[{"t":"2024-01-03T00:00:00Z","o":50,"h":55,"l":45,"c":50,"v":2000}],"next_page_token":null}""")
+                Content = new StringContent("""{"symbol":"AAPL","bars":[{"t":"2024-01-03T05:00:00Z","o":50,"h":55,"l":45,"c":50,"v":2000}],"next_page_token":null}""")
             };
         });
         using var http = new HttpClient(handler);
@@ -63,7 +65,7 @@ public sealed class AlpacaHistoricalDataProviderTests
     public async Task HistoricalPagination_RepeatedTokenFailsWithoutMakingAThirdRequest(string kind)
     {
         var body = kind == "bars"
-            ? """{"symbol":"AAPL","bars":[{"t":"2024-01-03T00:00:00Z","o":10,"h":11,"l":9,"c":10,"v":100}],"next_page_token":"repeat"}"""
+            ? """{"symbol":"AAPL","bars":[{"t":"2024-01-03T05:00:00Z","o":10,"h":11,"l":9,"c":10,"v":100}],"next_page_token":"repeat"}"""
             : $$"""{"{{kind}}":{"AAPL":[]},"next_page_token":"repeat"}""";
         using var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         using var client = new HttpClient(handler);
@@ -95,7 +97,7 @@ public sealed class AlpacaHistoricalDataProviderTests
     [InlineData("boats")]
     [InlineData("overnight")]
     [InlineData("otc")]
-    public void Constructor_DocumentedFeed_DoesNotThrow(string feed)
+    public void Constructor_SharedStockFeed_PreservesStartupCompatibility(string feed)
     {
         var act = () => new AlpacaHistoricalDataProvider(
             keyId: "test-key",
@@ -104,6 +106,70 @@ public sealed class AlpacaHistoricalDataProviderTests
             httpClient: new HttpClient());
 
         act.Should().NotThrow();
+    }
+
+    [Theory]
+    [InlineData("delayed_sip")]
+    [InlineData("overnight")]
+    public async Task StreamOnlyNames_DoNotRequestHistoryOrSubstituteAnotherFeed(string feed)
+    {
+        using var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("Unexpected request"));
+        using var http = new HttpClient(handler);
+        using var provider = new AlpacaHistoricalDataProvider("fixture-key", "fixture-secret", feed, httpClient: http);
+        var from = new DateTimeOffset(2026, 12, 7, 2, 30, 0, TimeSpan.Zero);
+        var session = DateOnly.FromDateTime(from.UtcDateTime);
+
+        provider.HistoricalFeed.Should().Be(feed);
+        provider.Capabilities.Trades.Should().BeFalse();
+        provider.Capabilities.Quotes.Should().BeFalse();
+        provider.Capabilities.Auctions.Should().BeTrue("Alpaca auctions do not use a feed parameter");
+        (await provider.IsAvailableAsync()).Should().BeFalse();
+        Func<Task>[] requests =
+        [
+            () => provider.GetDailyBarsAsync("SPY", session, session),
+            () => provider.GetRawAccountingCloseAsync("SPY", session, session),
+            () => provider.GetHistoricalQuotesAsync("SPY", from, from.AddMinutes(1)),
+            () => provider.GetHistoricalTradesAsync("SPY", from, from.AddMinutes(1))
+        ];
+        foreach (var request in requests)
+            await request.Should().ThrowAsync<ConfigurationException>().WithMessage($"*{feed}*");
+        handler.RequestCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("iex")]
+    [InlineData("sip")]
+    [InlineData("boats")]
+    [InlineData("otc")]
+    public async Task HistoricalStockSources_AreProbedUnderTheirOwnFeed(string feed)
+    {
+        Uri? requested = null;
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            requested = request.RequestUri;
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        });
+        using var http = new HttpClient(handler);
+        using var provider = new AlpacaHistoricalDataProvider("fixture-key", "fixture-secret", feed, httpClient: http);
+        (await provider.IsAvailableAsync()).Should().BeFalse();
+        handler.RequestCount.Should().Be(1);
+        System.Web.HttpUtility.ParseQueryString(requested!.Query)["feed"].Should().Be(feed);
+    }
+
+    [Theory]
+    [InlineData(null, null, "delayed_sip", "delayed_sip", false)]
+    [InlineData("overnight", null, "iex", "overnight", false)]
+    [InlineData(null, "sip", "delayed_sip", "sip", true)]
+    [InlineData("overnight", "boats", "iex", "boats", true)]
+    [InlineData("delayed_sip", "sip", "iex", "sip", true)]
+    [InlineData("sip", "iex", "iex", "sip", true)]
+    [InlineData(null, null, null, "iex", true)]
+    public void HistoricalFeedResolution_PreservesLegacyOverridesAndExplicitHistory(
+        string? module, string? history, string? stream, string expected, bool supported)
+    {
+        var feed = AlpacaBackfillConfig.ResolveFeed(module, history, stream);
+        feed.Should().Be(expected);
+        AlpacaBackfillConfig.SupportsRange(feed).Should().Be(supported);
     }
 
     [Fact]
@@ -127,7 +193,7 @@ public sealed class AlpacaHistoricalDataProviderTests
     {
         using var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent("{\"symbol\":\"AAPL\",\"bars\":[{\"t\":\"2024-01-03T00:00:00Z\",\"o\":10,\"h\":11,\"l\":9,\"c\":10.5,\"v\":1000}],\"next_page_token\":null}")
+            Content = new StringContent("{\"symbol\":\"AAPL\",\"bars\":[{\"t\":\"2024-01-03T05:00:00Z\",\"o\":10,\"h\":11,\"l\":9,\"c\":10.5,\"v\":1000}],\"next_page_token\":null}")
         });
         using var httpClient = new HttpClient(handler);
         var sut = new AlpacaHistoricalDataProvider(

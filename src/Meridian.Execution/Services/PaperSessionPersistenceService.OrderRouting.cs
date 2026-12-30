@@ -14,6 +14,37 @@ public sealed partial class PaperSessionPersistenceService
     internal bool IsNativeDurableSession(string sessionId) =>
         CurrentSessions.TryGetValue(sessionId, out var session) && session.JournalCurrency is not null;
 
+    // Called before the local simulator admits work. Session IDs on OrderState are process-local,
+    // so join to retained attempts, never to a client order ID alone.
+    internal async Task RecoverOrderHistoryAsync(
+        IReadOnlyDictionary<(Guid? Account, string Order, Guid? Attempt), OrderState> settled, CancellationToken ct)
+    {
+        if (_store is null)
+            return;
+        await InitialiseAsync(ct).ConfigureAwait(false);
+        foreach (var session in CurrentSessions.Values)
+        {
+            OrderState[] pending;
+            lock (session.SyncRoot)
+            {
+                if (!session.IsActive || HasHistoricalAccountingScope(session) || session.AccountingUnavailableReason is not null)
+                    continue;
+                pending = session.OrderHistory
+                    .GroupBy(s => (s.FundAccountId, s.OrderId, s.JournalAttemptId))
+                    .Where(group => settled.TryGetValue(group.Key, out var marker) &&
+                        group.All(s => OrderStatusFacts.IsWorking(s.Status) && s.FilledQuantity <= marker.FilledQuantity))
+                    .Select(group => settled[group.Key]).ToArray();
+            }
+            foreach (var state in pending)
+            {
+                // Once a history append starts, publish it to the in-memory session before honoring
+                // startup cancellation so a retry sees the terminal state.
+                ct.ThrowIfCancellationRequested();
+                await RecordOrderUpdateAsync(session.SessionId, state, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+    }
+
     internal async Task<string> ReserveNativeOrderAsync(OrderRequest request, OrderSubmissionAuthority authority,
         string? selectedSessionId, string orderId, CancellationToken ct)
     {

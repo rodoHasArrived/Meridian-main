@@ -4,6 +4,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.AccountingClose;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
@@ -107,12 +108,25 @@ public static partial class WorkstationEndpoints
         if (workflow?.WorkflowId != workflowId || workflow.FundAccountId == Guid.Empty || workflow.LedgerBookId is not { } bookId)
             return null;
         var book = await books.GetBookAsync(bookId, context.RequestAborted).ConfigureAwait(false);
-        if (book is null || book.LedgerBookId != bookId || book.FundStructureNodeKind != FundStructureNodeKindDto.Account
-            || book.FundStructureNodeId != workflow.FundAccountId)
+        if (book is null || book.LedgerBookId != bookId)
             return null;
         var owner = await ownership.ResolveAsync(book.FundProfileId, context.RequestAborted).ConfigureAwait(false);
         if (owner?.IsHeldBy(tenant.TenantId) != true || !string.Equals(owner.CompanyId, tenant.CompanyId, StringComparison.Ordinal))
             return null;
+        if (book.FundStructureNodeKind == FundStructureNodeKindDto.Account)
+        {
+            if (book.FundStructureNodeId != workflow.FundAccountId)
+                return null;
+        }
+        else
+        {
+            var periods = await books.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: bookId), context.RequestAborted).ConfigureAwait(false);
+            var period = LedgerPeriodCloseControl.ResolvePeriod(periods, bookId, workflow.PeriodId);
+            if (period is null || !await CloseBookOwnership.IncludesAsync(book, period, workflow.FundAccountId,
+                    context.RequestServices.GetService<ICloseReadinessSubjectSource>() as ISharedBookCloseSource,
+                    context.RequestAborted).ConfigureAwait(false))
+                return null;
+        }
         return (service, tenant.Actor, tenant.CompanyId);
     }
 }

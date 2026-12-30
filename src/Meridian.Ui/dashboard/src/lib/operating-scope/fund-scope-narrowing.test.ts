@@ -175,6 +175,15 @@ describe("narrowHouseholdPortfolioToFundScope", () => {
     warnings: []
   };
 
+  it("keeps comparisons visible but excluded when a filter would leave a single comparison account", () => {
+    const comparison = { ...account("A-1", 500, 50), providerId: "snaptrade", comparisonAsOf: household.asOf };
+    const accounts = [comparison, account("A-3", 200, 20)];
+    expect(buildHouseholdCurrencyTotals(accounts)).toEqual([{ currency: "USD", cash: 20, equity: 200, accountCount: 1 }]);
+    const { portfolio } = narrowHouseholdPortfolioToFundScope({ ...household, accounts }, STRUCTURE, { fundId: "F-1" });
+    expect(portfolio?.accounts).toEqual([comparison]);
+    expect(portfolio?.currencyTotals).toEqual([]);
+  });
+
   it("narrows accounts and positions and retains only the selected account balance", () => {
     const { portfolio, accounts } = narrowHouseholdPortfolioToFundScope(household, STRUCTURE, { fundId: "F-1" });
     expect(accounts.status).toBe("applied");

@@ -30,6 +30,8 @@ internal static class SecurityMasterStartup
         CancellationToken cancellationToken = default,
         ILogger? logger = null)
     {
+        var receipt = serviceProvider.GetService<DatabaseMigrationReadinessReceipt>();
+        receipt?.SetSecurityMasterSchemaReady(false);
         cancellationToken.ThrowIfCancellationRequested();
         EnsureEnvironmentDefaults();
         if (!IsConfigured())
@@ -48,6 +50,7 @@ internal static class SecurityMasterStartup
         }
 
         await migrationRunner.EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        receipt?.SetSecurityMasterSchemaReady(true);
         logger?.LogInformation("Security Master schema is ready.");
     }
 }

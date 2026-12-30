@@ -26,6 +26,8 @@ public sealed record InternalLedgerTransactionQuery(
 {
     /// <summary>When present, journals must belong to this exact retained accounting authority.</summary>
     public StatementAccountingScope? AccountingScope { get; init; }
+    /// <summary>Authorized fund account, distinct from the external display label.</summary>
+    public Guid? FundAccountId { get; init; }
 }
 
 /// <summary>
@@ -342,6 +344,7 @@ public sealed class LedgerJournalInternalTransactionSource(
                     $"internal:journal:{journalId}")
                 {
                     LedgerEntryIds = entries,
+                    LedgerOperand = ExactOperand(query, record, cashLines, currency, netAmount, entries),
                     // The execution consumer also stamps fill audit tags on commission journals.
                     // Only its single-currency share movement can use the retained execution price.
                     Price = transactionType == "trade" && currencyGroups.Length == 1 && quantity != 0m
@@ -402,6 +405,25 @@ public sealed class LedgerJournalInternalTransactionSource(
                 ? aliases.Contains(lineAccount.Trim())
                 : unscopedCashBelongsToAccount)
             .ToArray();
+    }
+
+    private static StatementLedgerOperand? ExactOperand(InternalLedgerTransactionQuery query, LedgerJournalEntryRecord record,
+        IReadOnlyList<LedgerEntry> cashLines, string currency, decimal amount, Guid[] entries)
+    {
+        if (query.AccountingScope is not { } scope || query.FundAccountId is not { } account || account == Guid.Empty
+            || scope.LedgerBookId == Guid.Empty || scope.AccountingPeriodId != record.PeriodId
+            || !Guid.TryParse(record.Entry.Metadata.LedgerBook, out var book) || book != scope.LedgerBookId
+            || entries.Length == 0 || entries.Any(id => id == Guid.Empty) || entries.Distinct().Count() != entries.Length)
+            return null;
+        // The existing comparison intentionally accepts mapped aliases and functional fallback.
+        // Those operands remain comparable, but cannot establish exact native line lineage here.
+        var entryIds = entries.ToHashSet();
+        var lines = cashLines.Where(line => entryIds.Contains(line.EntryId)).ToArray();
+        if (lines.Length != entries.Length || lines.Any(line => !Guid.TryParse(line.Account.FinancialAccountId, out var owner)
+            || owner != account || line.Currency?.TransactionCurrency != currency))
+            return null;
+        return new(book, record.PeriodId, account, record.Entry.JournalEntryId, entries, currency,
+            amount.ToString(CultureInfo.InvariantCulture));
     }
 
     private static string ResolveCashCurrency(LedgerEntry line, string baseCurrency)

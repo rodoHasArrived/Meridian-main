@@ -18,6 +18,19 @@ public sealed class ValidatedOrder
         Pricing = pricing;
     }
 
+    internal ValidatedOrder WithPaperConvention(
+        (string AssetClass, Meridian.Contracts.SecurityMaster.SecurityLotUnitKind UnitKind,
+            decimal Multiplier, Guid SecurityId)? convention, decimal? referencePrice, decimal? limit) =>
+        new(Request with
+        {
+            SecurityId = convention?.SecurityId ?? Request.SecurityId,
+            ResolvedMultiplier = convention?.Multiplier,
+            PaperConvention = convention,
+            PaperReferencePrice = referencePrice,
+            PaperNotionalLimit = limit,
+            PaperLookupCompleted = true
+        }, Pricing);
+
     public OrderRequest Request { get; }
     public OrderPricing Pricing { get; }
 

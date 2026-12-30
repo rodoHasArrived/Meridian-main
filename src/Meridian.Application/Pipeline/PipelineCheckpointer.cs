@@ -43,7 +43,29 @@ internal sealed class PipelineCheckpointer(
     private List<DedupReservation> _reservations = [];
     private long _sequence;
     private int _pendingEvents;
+    private int _awaitingWalCommit;
     private bool _partialBatch;
+    private long _batchStarted;
+    private readonly Queue<(long Started, int Events)> _pendingBatches = new();
+
+    internal int PendingEvents
+    {
+        get
+        {
+            lock (_keysLock)
+                return _pendingEvents + _awaitingWalCommit;
+        }
+    }
+
+    internal TimeSpan OldestPendingAge
+    {
+        get
+        {
+            lock (_keysLock)
+                return _pendingBatches.TryPeek(out var batch) ? timeProvider.GetElapsedTime(batch.Started) : TimeSpan.Zero;
+        }
+    }
+
     private long _checkpointStarted = long.MinValue;
 
     public TimeSpan ActiveCheckpointAge
@@ -68,6 +90,8 @@ internal sealed class PipelineCheckpointer(
     public async ValueTask BeginBatchAsync(CancellationToken ct)
     {
         await _windowGate.WaitAsync(ct).ConfigureAwait(false);
+        if (!_partialBatch)
+            _batchStarted = timeProvider.GetTimestamp();
         _partialBatch = true;
         _windowGate.Release();
     }
@@ -80,6 +104,8 @@ internal sealed class PipelineCheckpointer(
         {
             lock (_keysLock)
             {
+                if (events > 0)
+                    _pendingBatches.Enqueue((_batchStarted, events));
                 foreach (var reservation in reservations)
                     _keys.Add(reservation.Key);
             }
@@ -137,7 +163,7 @@ internal sealed class PipelineCheckpointer(
                 }
 
                 ct.ThrowIfCancellationRequested();
-                if (Volatile.Read(ref _pendingEvents) == 0)
+                if (PendingEvents == 0)
                     continue;
                 try
                 {
@@ -171,7 +197,7 @@ internal sealed class PipelineCheckpointer(
             try
             {
                 events = Volatile.Read(ref _pendingEvents);
-                if (events > 0)
+                if (events > 0 || _awaitingWalCommit > 0)
                     Volatile.Write(ref _checkpointStarted, timeProvider.GetTimestamp());
 
                 // Only between batches do the file lengths hold nothing newer than the window. Otherwise
@@ -207,12 +233,13 @@ internal sealed class PipelineCheckpointer(
 
             lock (_keysLock)
             {
+                _awaitingWalCommit += events;
+                Interlocked.Add(ref _pendingEvents, -events);
                 foreach (var reservation in reservations)
                     _keys.Remove(reservation.Key);
             }
 
-            Interlocked.Add(ref _pendingEvents, -events);
-            if (events == 0)
+            if (events == 0 && _awaitingWalCommit == 0)
                 return;
 
             onCommitted(sequence);
@@ -220,6 +247,13 @@ internal sealed class PipelineCheckpointer(
             {
                 var started = Stopwatch.GetTimestamp();
                 await wal.CommitAsync(sequence, ct).ConfigureAwait(false);
+                lock (_keysLock)
+                {
+                    // Batches arriving during the flush retain their original age. A failed
+                    // WAL commit leaves the entire outstanding interval visible until retry.
+                    while (_awaitingWalCommit > 0)
+                        _awaitingWalCommit -= _pendingBatches.Dequeue().Events;
+                }
                 PipelineStageMetrics.Observe(PipelineStageMetrics.WalCommit, started);
                 if (boundary is not null)
                 {

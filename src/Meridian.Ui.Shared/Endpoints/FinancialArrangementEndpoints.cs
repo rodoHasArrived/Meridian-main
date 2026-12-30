@@ -88,6 +88,119 @@ public static class FinancialArrangementEndpoints
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementPeriodComparison>().Produces(StatusCodes.Status400BadRequest);
 
+        var coverageJson = FixedIncomeHttpJson.Options(jsonOptions);
+        group.MapPost(UiApiRoutes.FinancialArrangementStudyExport, async (JsonElement body,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                try
+                {
+                    return Results.Text(await service.ExportStudyAsync(FinancialArrangementEvidence.ReadStudyRequest(body), ct).ConfigureAwait(false), "application/json");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
+                {
+                    return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
+                }
+            })
+            .WithName("FinancialArrangementStudyExport")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<ArrangementStudyPacket>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementStudyReplay, (FinancialArrangementEvidenceReplayRequest body,
+                CancellationToken ct) =>
+            {
+                try
+                {
+                    return Results.Text(FinancialArrangementEvidence.ReplayStudy(body.PackageJson, ct), "application/json");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
+                {
+                    return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
+                }
+            })
+            .WithName("FinancialArrangementStudyReplay")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<ArrangementStudyPacket>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementValuationExport, async (JsonElement body,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                try
+                {
+                    return Results.Text(await service.ExportValuationAsync(FinancialArrangementEvidence.ReadValuationRequest(body), ct).ConfigureAwait(false), "application/json");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
+                {
+                    return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
+                }
+            })
+            .WithName("FinancialArrangementValuationExport")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<object>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementValuationReplay, (FinancialArrangementEvidenceReplayRequest body,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                try
+                {
+                    return Results.Text(service.ReplayValuation(body.PackageJson, ct), "application/json");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
+                {
+                    return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
+                }
+            })
+            .WithName("FinancialArrangementValuationReplay")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<object>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementInterim, async (JsonElement body,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                try
+                {
+                    return Results.Json(await service.InterimAsync(FinancialArrangementEvidence.ReadInterimRequest(body), ct).ConfigureAwait(false), coverageJson);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
+                {
+                    return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
+                }
+            })
+            .WithName("FinancialArrangementInterim")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<ArrangementInterimResult>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementCoverage, async (JsonElement body,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                try
+                {
+                    var request = FinancialArrangementEvidence.ReadCoverageRequest(body);
+                    var ladder = await service.BuildObligationLadderAsync(request.Ladder, ct).ConfigureAwait(false);
+                    return Results.Json(FinancialArrangementCoverage.Analyze(ladder, request.Funding, ct), coverageJson);
+                }
+                catch (JsonException)
+                {
+                    return Results.BadRequest("Supply complete ladder terms and dated funding. Check required fields, duplicate or unknown terms and exact decimal amounts.");
+                }
+                catch (OverflowException)
+                {
+                    return Results.BadRequest("The combined amounts exceed the supported decimal range.");
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return Results.BadRequest("Check the date range of the schedule and ladder buckets.");
+                }
+            })
+            .WithName("AnalyzeFinancialArrangementCoverage")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<ArrangementCoverage>().Produces(StatusCodes.Status400BadRequest);
+
         group.MapPost(UiApiRoutes.FinancialArrangementObligationLadder, async (FinancialArrangementObligationLadderRequest? request,
                 [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
             {
@@ -274,4 +387,7 @@ public static class FinancialArrangementEndpoints
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementBreakEven>().Produces(StatusCodes.Status400BadRequest);
     }
+
+    private static bool IsAnalysisRefusal(Exception ex)
+        => ex is ArgumentException or InvalidOperationException or OverflowException or JsonException or NotSupportedException;
 }

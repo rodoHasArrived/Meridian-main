@@ -106,6 +106,22 @@ public enum StatementRecordKind
 }
 
 /// <summary>
+/// What a position row says about its instrument. Null means the statement did not say.
+/// </summary>
+/// <param name="AssetClass">A Security Master asset class name.</param>
+/// <param name="PrincipalFactor">Share of a bond's face that is still outstanding, or its inflation adjustment.</param>
+/// <param name="AccruedInterest">Signed like the quantity, in the row's currency.</param>
+public sealed record StatementInstrumentTerms(
+    string? AssetClass,
+    string? Name = null,
+    string? Cusip = null,
+    string? Isin = null,
+    decimal? ContractMultiplier = null,
+    DateOnly? Expiration = null,
+    decimal? PrincipalFactor = null,
+    decimal? AccruedInterest = null);
+
+/// <summary>
 /// One canonical statement row as produced by a connector; rendered deterministically to
 /// the canonical CSV artifact on commit.
 /// </summary>
@@ -141,6 +157,22 @@ public sealed record StatementCanonicalRecord(
     public BankStatementSourceRowDto? BankSource { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Ledger.ActivityJournalPreview? JournalPreview { get; init; }
+
+    /// <summary>
+    /// Read from the source each time and never retained with the row, so retained evidence keeps its form
+    /// and statements imported before this was read supply it too.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public StatementInstrumentTerms? Instrument { get; init; }
+
+    // The declaration's amount measures the receivable. Only settlement moves cash.
+    // Never alter the original signed amount used for accrual, audit or replay.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsDividendDeclaration => Kind == StatementRecordKind.Dividend &&
+        string.Equals(ProviderActivityCode?.Trim(), "dividend-declaration", StringComparison.OrdinalIgnoreCase);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal CashMovement => IsDividendDeclaration ? 0m : CashAmount;
 }
 
 /// <summary>

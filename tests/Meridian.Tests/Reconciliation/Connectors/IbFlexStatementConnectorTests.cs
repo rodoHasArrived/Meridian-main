@@ -123,6 +123,25 @@ public sealed class IbFlexStatementConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task Parse_BaseSummaryCashRow_IsATotalAndNotAnotherBalance()
+    {
+        const string content = """
+            <FlexQueryResponse><FlexStatements count="1"><FlexStatement accountId="U1" toDate="2026-07-17"><CashReport>
+              <CashReportCurrency accountId="U1" currency="BASE_SUMMARY" endingCash="25000" reportDate="2026-07-17" />
+              <CashReportCurrency accountId="U1" currency="USD" endingCash="25000" reportDate="2026-07-17" />
+            </CashReport></FlexStatement></FlexStatements></FlexQueryResponse>
+            """;
+
+        var result = await _connector.ParseAsync(new StatementSourceDocument("flex.xml", System.Text.Encoding.UTF8.GetBytes(content)));
+
+        result.HasErrors.Should().BeFalse();
+        var cash = result.Records.Should().ContainSingle().Subject;
+        cash.Kind.Should().Be(StatementRecordKind.CashBalance);
+        cash.Currency.Should().Be("USD");
+        cash.CashAmount.Should().Be(25_000m);
+    }
+
+    [Fact]
     public async Task Parse_RichFlexSections_PreservesMarginOptionsBorrowAndTaxLotEvidence()
     {
         const string content = """

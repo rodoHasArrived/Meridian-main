@@ -9,6 +9,45 @@ public sealed class PortfolioAlignmentTests
             .Select(x => new PriceBar(Start.AddDays(x.day), 0, 0, 0, x.price!.Value, 0)).ToArray());
 
     [Fact]
+    public void Optimizers_IgnoreUnmatchedExtremeReturns_ProduceKnownMinimumVarianceWeights()
+    {
+        static void Check(PortfolioResult portfolio, int observations, double expectedVariance)
+        {
+            portfolio.Coverage.Observations.Should().Be(observations);
+            portfolio.Weights["A"].Should().BeApproximately(2d / 3, 1e-6);
+            portfolio.Weights["B"].Should().BeApproximately(1d / 3, 1e-6);
+            var points = portfolio.Returns().Points;
+            var mean = points.Average(p => p.Value);
+            var variance = points.Sum(p => Math.Pow(p.Value - mean, 2)) / (observations - 1);
+            variance.Should().BeApproximately(expectedVariance, 1e-12);
+        }
+
+        foreach (var (firstA, lastB) in new[] { (10m, 960m), (500m, 960m), (10m, 12m) })
+        {
+            // The two shared returns vanish when 0.1w = 0.2(1 - w).
+            var a = Prices("A", firstA, 100, 110, 99);
+            var b = Prices("B", null, 100, 80, 96, lastB);
+            Check(PortfolioBuilder.EfficientFrontier(new() { TargetReturn = -1 }, a, b), 2, 0);
+
+            var hedge = PortfolioBuilder.MinimumVariance(new(), a, b);
+            hedge.IsUsable.Should().BeTrue(hedge.ToString());
+            hedge.Observations.Should().Be(2);
+            hedge.Result.Variance.Should().Be(0);
+            hedge.Result.Optimization.Verification!.Optimality!.RelativeGap.Should().Be(0);
+            Check(hedge.Portfolio!, 2, 0);
+
+            // A common +3% interval keeps the weights but gives [0, 0, 0.03] positive variance.
+            var minimum = PortfolioBuilder.MinimumVariance(new(),
+                Prices("A", firstA, 100, 110, 99, 101.97m),
+                Prices("B", null, 100, 80, 96, 98.88m, lastB));
+            minimum.IsUsable.Should().BeTrue(minimum.ToString());
+            minimum.Observations.Should().Be(3);
+            minimum.Result.Variance.Should().BeApproximately(0.0003, 1e-12);
+            Check(minimum.Portfolio!, 3, 0.0003);
+        }
+    }
+
+    [Fact]
     public void OffsetHistories_UseMatchingIntervalsAndSeriesOrder()
     {
         // Both histories have returns +10%, -10%, +10%. On their overlap they are opposites.

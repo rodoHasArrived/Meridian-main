@@ -51,6 +51,25 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
     }
 
     [Fact]
+    public async Task VerifiedProjection_IgnoresAnArchiveSnapshotWithMatchingFileStamps()
+    {
+        var path = Store("Trade/2024-06-03.jsonl", Trade("2024-06-03T14:30:00Z", 12m));
+        Store("Trade/2024-06-04.jsonl", Trade("2024-06-04T14:30:00Z", 13m));
+        var query = new HistoricalBarsQuery("AAPL", 60, new(2024, 6, 3), new(2024, 6, 4));
+        await Counting(() => { }, new DateTimeOffset(2024, 6, 8, 0, 0, 0, TimeSpan.Zero)).GetBarsAsync(query);
+        Directory.GetFiles(_root, "*.chart").Should().ContainSingle();
+        var verified = new HistoricalDataQueryService(_root, null, projectionDirectory: Path.Combine(_root, "verified"));
+        (await verified.GetBarsAsync(query)).Bars[0].Open.Should().Be(12m);
+
+        var stamp = File.GetLastWriteTimeUtc(path);
+        File.WriteAllText(path, File.ReadAllText(path).Replace("12", "14", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(path, stamp);
+        (await verified.GetBarsAsync(query)).Bars[0].Open.Should().Be(14m);
+        var uncached = new HistoricalDataQueryService(_root, null, projectionDirectory: null);
+        (await uncached.GetBarsAsync(query)).Bars[0].Open.Should().Be(14m);
+    }
+
+    [Fact]
     public async Task Bars_MatchTheLineReader_OverRandomizedFiles()
     {
         for (var seed = 0; seed < 150; seed++)
@@ -75,8 +94,10 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
             var interval = new[] { 1, 5, 7, 60, 1440 }[random.Next(5)];
             DateOnly? from = random.Next(3) == 0 ? new DateOnly(2024, 6, 3) : null;
             var service = new HistoricalDataQueryService(Path.Combine(_root, $"s{seed}"));
-            for (var pass = 0; pass < 2; pass++)
+            for (var pass = 0; pass < 3; pass++)
             {
+                if (pass == 2)
+                    service = new HistoricalDataQueryService(Path.Combine(_root, $"s{seed}"));
                 var actual = await service.GetBarsAsync(new HistoricalBarsQuery("AAPL", interval, from));
                 actual.Success.Should().BeTrue();
                 actual.Bars.Should().Equal(ReadLines(files, "AAPL", interval, from), "seed {0}, pass {1}", seed, pass);
@@ -160,15 +181,62 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
         opens.Should().Be(1, "a longer interval is built from the same minutes");
         (hour.Open, hour.Close, hour.TradeCount).Should().Be((10m, 12m, 2));
 
+        var now = new DateTimeOffset(2024, 6, 5, 0, 0, 1, TimeSpan.Zero);
+        var query = new HistoricalBarsQuery("AAPL", 60);
+        (await Counting(() => opens++, now).GetBarsAsync(query)).Bars.Single().Should().Be(hour);
+        opens.Should().Be(1);
+        var cache = Directory.GetFiles(_root, "*.minutes", SearchOption.AllDirectories).Single();
+        File.WriteAllText(cache, "damaged");
+        (await Counting(() => opens++, now).GetBarsAsync(query)).Bars.Single().Should().Be(hour);
+        opens.Should().Be(2);
+
         File.AppendAllText(path, Trade("2024-06-03T14:37:00Z", 13m) + "\n");
         (await service.GetBarsAsync(new HistoricalBarsQuery("AAPL", 60))).Bars[0].Close.Should().Be(13m);
-        opens.Should().Be(2);
+        opens.Should().Be(3);
 
         // A correction of the same length is seen by its write time.
         var modified = File.GetLastWriteTimeUtc(path);
         File.WriteAllText(path, File.ReadAllText(path).Replace("13", "14", StringComparison.Ordinal));
         File.SetLastWriteTimeUtc(path, modified.AddSeconds(1));
         (await service.GetBarsAsync(new HistoricalBarsQuery("AAPL", 60))).Bars[0].Close.Should().Be(14m);
+    }
+
+    [Fact]
+    public async Task ClosedRange_ReopensOnlyWithTheSameQueryAndArchiveVersions()
+    {
+        var first = Store("Trade/2024-06-03.jsonl", Trade("2024-06-03T14:30:00Z", 10m), Trade("2024-06-03T14:36:00Z", 11m));
+        Store("Trade/2024-06-04.jsonl", Trade("2024-06-04T14:30:00Z", 12m));
+        var query = new HistoricalBarsQuery("AAPL", 60, new(2024, 6, 3), new(2024, 6, 5));
+        Task<HistoricalBarsResult> Read(HistoricalBarsQuery q) => new HistoricalDataQueryService(_root).GetBarsAsync(q);
+        var original = await Read(query);
+        var snapshot = Directory.GetFiles(_root, "*.chart").Single();
+        (await Read(query)).Should().BeEquivalentTo(original, options => options.Excluding(r => r.QueryTimeMs));
+        var damaged = File.ReadAllBytes(snapshot);
+        damaged[^10] ^= 1;
+        File.WriteAllBytes(snapshot, damaged);
+        (await Read(query)).Bars.Should().Equal(original.Bars);
+        (await Read(query with { IntervalMinutes = 5 })).Bars.Should().HaveCount(3);
+        (await Read(query with { MaxBars = 1 })).Bars.Should().ContainSingle();
+        (await Read(query)).Bars.Should().Equal(original.Bars);
+
+        var stamp = File.GetLastWriteTimeUtc(first);
+        File.WriteAllText(first, File.ReadAllText(first).Replace("10", "13", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(first, stamp.AddSeconds(1));
+        (await Read(query)).Bars[0].Open.Should().Be(13m);
+        var third = Store("Trade/2024-06-05.jsonl", Trade("2024-06-05T14:30:00Z", 14m));
+        (await Read(query)).Bars.Should().HaveCount(3);
+        File.Delete(third);
+        (await Read(query)).Bars.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ClosedRange_DoesNotFreezeUndatedFiles()
+    {
+        Store("Trade/2024-06-03.jsonl", Trade("2024-06-03T14:30:00Z", 10m));
+        Store("Trade/current.jsonl", Trade("2024-06-04T14:30:00Z", 12m));
+        var query = new HistoricalBarsQuery("AAPL", 60, new(2024, 6, 3), new(2024, 6, 5));
+        (await new HistoricalDataQueryService(_root).GetBarsAsync(query)).Bars.Should().HaveCount(2);
+        Directory.GetFiles(_root, "*.chart").Should().BeEmpty();
     }
 
     [Fact]

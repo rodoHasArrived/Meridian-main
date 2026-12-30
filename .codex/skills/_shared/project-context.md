@@ -27,8 +27,15 @@ hashes. See `docs/engineering/generated-output-delivery.md` for the exact owners
 
 ## Platform Snapshot
 
-- Meridian is a .NET 10 operational-finance and trading-platform codebase in active delivery; fund
-  management is a first-class specialization, not the root model for every workflow.
+- Meridian is the self-hosted .NET 10 operating system for a principal-run investment office, where
+  one person owns the decisions, records and result (`DEC-PRINCIPAL-OFFICE-001`, charter Section
+  0.12). Fund management is a specialization kept for a later stage, not the root model.
+- Rank work by the four W15 outcomes, in order: reconciled holdings and returns, entity books and tax
+  records, decision records, then a first bounded live strategy. Security, backup and data-integrity
+  work always qualifies. Selling Meridian to other firms ranks no work now.
+- Do not extend roadmap rows with status `paused` until their `resume_when` event; fix breakage only.
+- The repository is public: never put real account data, holdings or personal financial detail in
+  source, fixtures, docs, issues or PRs.
 - The repo already contains strong provider, storage, replay, backtesting, execution, ledger,
   QuantScript, MCP, and workstation foundations.
 - Current delivery direction is evidence-led: use current source, the roadmap registry, and the
@@ -38,22 +45,21 @@ hashes. See `docs/engineering/generated-output-delivery.md` for the exact owners
   ceilings.
 - Expansion lanes such as Backtesting Studio, live-readiness, treasury payment execution,
   alternative asset operations, forecasting/scenario engines, client portal, and
-  no-code workflow design can proceed when current source, roadmap, or user direction supports them.
+  no-code workflow design can proceed only when they serve a W15 outcome or the user directs them.
 - Enterprise risk, research-data provision, and investment advice are in project scope under
   `DEC-SCOPE-EXPANSION-001` (2026-12-14); each enters delivery through registry rows with their own
   licensing, regulatory, and acceptance evidence.
 - MDIF is the required context spine for broad generation, domain modeling, workflow design, and
   architecture-sensitive refactors: load the MDIF framework, vision, domain model, relevant domain
   dictionary pages, and context packs before implementation.
-- Operator UI work runs across two active co-equal lanes: the browser workstation in
-  `src/Meridian.Ui/dashboard/` and the reactivated WPF desktop workstation in `src/Meridian.Wpf/`.
-- `src/Meridian.Wpf/` is an active product/UI lane; its immediate focus is web-UI parity
-  (`W8-WPF-PARITY-001`, see `docs/engineering/plans/wpf-web-ui-alignment-plan.md`) over the existing
-  Windows desktop shell, compatibility, tests, launch automation, and desktop validation.
-- `src/Meridian.Ui/dashboard/` remains an active browser-based workstation lane, with production
-  assets built into `src/Meridian.Ui/wwwroot/workstation/`.
+- The browser workstation in `src/Meridian.Ui/dashboard/` is the lead operator UI lane; deliver new
+  workflows there.
+- The WPF desktop workstation in `src/Meridian.Wpf/` is paused (`DEC-UI-LANE-004`): keep it building,
+  tested and compatible with shared contracts, and fix breakage, but add no new surfaces or parity
+  work until `W8-WPF-PARITY-001` resumes.
+- Browser production assets are built into `src/Meridian.Ui/wwwroot/workstation/`.
 - `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/` provide shared API/read-model layers
-  that should support the browser workstation and the active WPF workstation without duplicating
+  that should support the browser workstation and the retained WPF workstation without duplicating
   business logic.
 - **No mobile development lane:** do not create mobile applications, mobile-specific product
   surfaces, native iOS/Android clients, MAUI clients, React Native clients, Flutter clients, or

@@ -34,6 +34,12 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
 
 ## Portfolio risk
 
+`Risk/Distribution.fs` provides population moments and cumulants of orders one through four
+to C# callers. Use centered `Describe` for observed values. Use `DescribeWeighted` for finite
+probability laws, never for signed portfolio weights. The
+[method and fixtures](../../docs/engineering/distribution-analytics.md) distinguish these
+from bias-corrected estimates and ordinary versus excess kurtosis.
+
 `PortfolioRisk.Historical` copies the aligned return history, takes the R1 lower
 quantile and negates it for loss VaR. Expected shortfall averages the worst tail
 mass, including a fractional boundary observation. A 95% calculation needs at least

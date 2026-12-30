@@ -19,6 +19,9 @@ public sealed record OrderFlowStatistics(
     string? Venue = null
 ) : MarketEventPayload
 {
+    /// <summary>Published rolling totals include executions exactly this far back.</summary>
+    public static TimeSpan Window { get; } = TimeSpan.FromSeconds(10);
+
     /// <summary>Native print or amendment that produced this snapshot. Timestamps and venue-local IDs can repeat.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CauseId { get; init; }

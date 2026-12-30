@@ -7,6 +7,8 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Collectors;
 using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Infrastructure;
+using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Resilience;
 using Serilog;
 
 namespace Meridian.Application.Subscriptions;
@@ -17,9 +19,6 @@ namespace Meridian.Application.Subscriptions;
 /// - registering symbols with collectors (domain)
 /// - subscribing/unsubscribing market depth (infrastructure) via IMarketDataClient
 /// - tracking option contract subscriptions for equity and index options
-///
-/// Trades are currently always accepted by TradeDataCollector, but this class is future-proofed to support
-/// explicit per-symbol trade subscriptions once you wire them in (tick-by-tick reqs).
 /// </summary>
 public sealed class SubscriptionOrchestrator
 {
@@ -39,6 +38,26 @@ public sealed class SubscriptionOrchestrator
     private readonly ConcurrentDictionary<string, int> _depthSubs = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, int> _optionSubs = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SymbolConfig> _lastConfig = new(StringComparer.OrdinalIgnoreCase);
+    private StreamSettings? _initialSettings;
+
+    // Keep only the non-secret settings that determine the collection endpoint
+    // and its channels. Reapplying symbols cannot replace the running client.
+    private sealed record StreamSettings(DataSourceKind Source, string? Feed = null, string? CryptoFeed = null,
+        bool Sandbox = false, bool Delayed = false, bool Trades = true, bool Quotes = false, bool Bars = false)
+    {
+        public static StreamSettings From(AppConfig config) => config.DataSource switch
+        {
+            DataSourceKind.Alpaca => new(config.DataSource, Normalize(config.Alpaca?.Feed ?? "iex"),
+                Normalize(config.Alpaca?.CryptoFeed ?? "us"), Sandbox: config.Alpaca?.UseSandbox == true,
+                Quotes: config.Alpaca?.SubscribeQuotes == true, Bars: config.Alpaca?.SubscribeBars == true),
+            DataSourceKind.Polygon => new(config.DataSource, Normalize(config.Polygon?.Feed ?? "stocks"),
+                Delayed: config.Polygon?.UseDelayed == true, Trades: config.Polygon?.SubscribeTrades ?? true,
+                Quotes: config.Polygon?.SubscribeQuotes == true, Bars: config.Polygon?.SubscribeAggregates == true),
+            _ => new(config.DataSource)
+        };
+
+        private static string Normalize(string value) => value.Trim().ToLowerInvariant();
+    }
 
     public SubscriptionOrchestrator(
         MarketDepthCollector depthCollector,
@@ -72,13 +91,14 @@ public sealed class SubscriptionOrchestrator
     /// <summary>
     /// Gets the total number of active subscriptions (trades + depth + options).
     /// </summary>
-    public int ActiveSubscriptionCount => _tradeSubs.Count + _depthSubs.Count + _optionSubs.Count;
+    public int ActiveSubscriptionCount => _tradeSubs.Count + _depthSubs.Count(p => p.Value > 0) + _optionSubs.Count;
 
     /// <summary>
     /// Returns true if the given symbol config represents an option contract.
     /// </summary>
     public static bool IsOptionSymbol(SymbolConfig sc) =>
         string.Equals(sc.SecurityType, "OPT", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(sc.SecurityType, "IND_OPT", StringComparison.OrdinalIgnoreCase)
         || sc.InstrumentType is InstrumentType.EquityOption or InstrumentType.IndexOption;
 
     public async Task ApplyAsync(AppConfig cfg, CancellationToken ct = default)
@@ -102,6 +122,19 @@ public sealed class SubscriptionOrchestrator
                     _log.Warning("Ignoring duplicate subscription configuration for {Symbol}; the first declaration is used", symbol);
             }
 
+            // Asset-specific sockets are built at startup. A reload must not drop
+            // the working subscriptions before discovering that it needs a new socket.
+            if (_ib is ISubscriptionRoute route)
+            {
+                var settings = StreamSettings.From(cfg);
+                var changed = _initialSettings is not null && _initialSettings != settings;
+                if (desired.Values.Any(s => (s.SubscribeTrades || s.SubscribeDepth) &&
+                        (changed || !route.CanServeSubscription(s))))
+                    throw new InvalidOperationException(
+                        "The active stream cannot serve the requested configuration. Check asset types and restart to change feeds or channels.");
+                _initialSettings ??= settings;
+            }
+
             // Unsubscribe removed symbols
             var allKeys = desired.Keys
                 .Concat(_depthSubs.Keys)
@@ -111,34 +144,15 @@ public sealed class SubscriptionOrchestrator
 
             foreach (var existing in allKeys)
             {
-                if (!desired.ContainsKey(existing))
+                if (!desired.TryGetValue(existing, out var requested) ||
+                    _lastConfig.TryGetValue(existing, out var prior) &&
+                    (prior.InstrumentType != requested.InstrumentType ||
+                     !string.Equals(prior.SecurityType, requested.SecurityType, StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (_depthSubs.TryRemove(existing, out var depthId) && depthId > 0)
-                    {
-                        try
-                        { _ib.UnsubscribeMarketDepth(depthId); }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        { _log.Debug(ex, "Error unsubscribing market depth for {Symbol}", existing); }
-                    }
-                    await ReleaseOwnershipAsync("depth", existing, ct).ConfigureAwait(false);
-                    if (_tradeSubs.TryRemove(existing, out var tradeId) && tradeId > 0)
-                    {
-                        try
-                        { _ib.UnsubscribeTrades(tradeId); }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        { _log.Debug(ex, "Error unsubscribing trades for {Symbol}", existing); }
-                    }
-                    await ReleaseOwnershipAsync("trades", existing, ct).ConfigureAwait(false);
-                    if (_optionSubs.TryRemove(existing, out var optionId) && optionId > 0)
-                    {
-                        try
-                        { _ib.UnsubscribeTrades(optionId); }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        { _log.Debug(ex, "Error unsubscribing option trades for {Symbol}", existing); }
-                    }
-                    await ReleaseOwnershipAsync("options", existing, ct).ConfigureAwait(false);
-                    _depthCollector.UnregisterSubscription(existing);
-                    _log.Information("Unsubscribed {Symbol} (removed from configuration)", existing);
+                    await RemoveRequestAsync("depth", existing, _depthSubs).ConfigureAwait(false);
+                    await RemoveRequestAsync("trades", existing, _tradeSubs).ConfigureAwait(false);
+                    await RemoveRequestAsync("options", existing, _optionSubs).ConfigureAwait(false);
+                    _log.Information("Unsubscribed {Symbol} (removed or instrument changed)", existing);
                 }
             }
 
@@ -147,6 +161,11 @@ public sealed class SubscriptionOrchestrator
             var locallyAttemptedSymbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             // Apply desired set
+            // Some providers use the depth method for best quotes. An explicit level-one
+            // product never fills a level-two collector. Keep legacy untyped clients compatible.
+            var capabilities = _ib.ProviderCapabilities;
+            var bestQuotesOnly = capabilities is { SupportsMarketDepth: false } &&
+                capabilities.DeclaredMarketDataCapabilities?.Any(p => p.Capability == MarketDataCapabilityKind.Level1Snapshot) == true;
             foreach (var kvp in desired)
             {
                 var symbol = kvp.Key;
@@ -189,109 +208,14 @@ public sealed class SubscriptionOrchestrator
                         sc.DepthLevels);
                 }
 
-                if (isOption)
-                {
-                    // Option contract subscription — subscribe to trades via provider
-                    if (sc.SubscribeTrades && !_optionSubs.ContainsKey(symbol))
-                    {
-                        var ownership = await TryAcquireOwnershipAsync("options", symbol, ct).ConfigureAwait(false);
-                        if (!ownership.Acquired)
-                            continue;
-
-                        try
-                        {
-                            locallyAttemptedSymbols.Add(symbol);
-                            var id = _ib.SubscribeTrades(sc);
-                            if (id > 0)
-                                _optionSubs[symbol] = id;
-                        }
-                        catch (Exception ex)
-                        {
-                            _log.Warning(ex, "Failed to subscribe option trades for {Symbol}. Provider may be unavailable.", symbol);
-                            _optionSubs[symbol] = -1;
-                            await ReleaseOwnershipAsync("options", symbol, ct).ConfigureAwait(false);
-                        }
-                    }
-
-                    // Options do not typically need L2 depth subscriptions
-                    continue;
-                }
-
-                // Depth (equity only)
-                if (sc.SubscribeDepth)
-                {
-                    _depthCollector.RegisterSubscription(symbol);
-
-                    if (!_depthSubs.ContainsKey(symbol))
-                    {
-                        var ownership = await TryAcquireOwnershipAsync("depth", symbol, ct).ConfigureAwait(false);
-                        if (!ownership.Acquired)
-                            continue;
-
-                        try
-                        {
-                            locallyAttemptedSymbols.Add(symbol);
-                            var id = _ib.SubscribeMarketDepth(sc);
-                            if (id > 0)
-                                _depthSubs[symbol] = id;
-                        }
-                        catch (Exception ex)
-                        {
-                            _log.Warning(ex, "Failed to subscribe market depth for {Symbol}. Provider may be unavailable.", symbol);
-                            _depthSubs[symbol] = -1;
-                            await ReleaseOwnershipAsync("depth", symbol, ct).ConfigureAwait(false);
-                        }
-                    }
-                }
-                else
-                {
-                    _depthCollector.UnregisterSubscription(symbol);
-
-                    if (_depthSubs.TryRemove(symbol, out var subId) && subId > 0)
-                    {
-                        try
-                        { _ib.UnsubscribeMarketDepth(subId); }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        { _log.Debug(ex, "Error unsubscribing market depth for {Symbol}", symbol); }
-                    }
-                    await ReleaseOwnershipAsync("depth", symbol, ct).ConfigureAwait(false);
-                }
-
-                // Trades (tick-by-tick)
-                if (sc.SubscribeTrades)
-                {
-                    if (!_tradeSubs.ContainsKey(symbol))
-                    {
-                        var ownership = await TryAcquireOwnershipAsync("trades", symbol, ct).ConfigureAwait(false);
-                        if (!ownership.Acquired)
-                            continue;
-
-                        try
-                        {
-                            locallyAttemptedSymbols.Add(symbol);
-                            var id = _ib.SubscribeTrades(sc);
-                            if (id > 0)
-                                _tradeSubs[symbol] = id;
-                        }
-                        catch (Exception ex)
-                        {
-                            _log.Warning(ex, "Failed to subscribe trades for {Symbol}. Provider may be unavailable.", symbol);
-                            _tradeSubs[symbol] = -1;
-                            await ReleaseOwnershipAsync("trades", symbol, ct).ConfigureAwait(false);
-                        }
-                    }
-                }
-                else
-                {
-                    if (_tradeSubs.TryRemove(symbol, out var tradeId) && tradeId > 0)
-                    {
-                        try
-                        { _ib.UnsubscribeTrades(tradeId); }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        { _log.Debug(ex, "Error unsubscribing trades for {Symbol}", symbol); }
-                    }
-                    await ReleaseOwnershipAsync("trades", symbol, ct).ConfigureAwait(false);
-                }
+                // Only explicit option BBO products may use this provider method.
+                // Never request an L2 book merely because an option was selected.
+                var allowQuote = !isOption || capabilities?.DeclaredMarketDataCapabilities?.Any(
+                    product => product.Capability == MarketDataCapabilityKind.Level1Snapshot &&
+                        product.AssetClasses.Contains(nameof(MarketDataAssetClass.Options))) == true;
+                if (await ApplyProductsAsync(sc, isOption, sc.SubscribeDepth && allowQuote,
+                        !isOption && !bestQuotesOnly, ct).ConfigureAwait(false))
+                    locallyAttemptedSymbols.Add(symbol);
             }
 
             // Scope freshness to subscriptions owned or attempted by this process. Failed
@@ -346,18 +270,16 @@ public sealed class SubscriptionOrchestrator
             if (!_lastConfig.TryGetValue(symbol, out var sc)
                 || !sc.SubscribeDepth
                 || IsOptionSymbol(sc)
+                || !_depthCollector.IsSubscribed(symbol)
                 || !_depthSubs.TryGetValue(symbol, out var currentId))
             {
                 return false;
             }
 
             if (currentId > 0)
-            {
-                try
-                { _ib.UnsubscribeMarketDepth(currentId); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                { _log.Debug(ex, "Error cancelling stale market depth for {Symbol}", symbol); }
-            }
+                _ib.UnsubscribeMarketDepth(currentId);
+            // A cancelled replacement must not point at the old, already cancelled request.
+            _depthSubs[symbol] = -1;
 
             // Reset after the cancel so the replayed book starts from empty and the stale flag clears.
             _depthCollector.ResetSymbolStream(symbol);
@@ -385,6 +307,98 @@ public sealed class SubscriptionOrchestrator
         {
             _applyGate.Release();
         }
+    }
+
+    private async Task<bool> ApplyProductsAsync(SymbolConfig config, bool isOption, bool quotes, bool trackBook, CancellationToken ct)
+    {
+        var symbol = config.Symbol;
+        var trades = isOption ? _optionSubs : _tradeSubs;
+        // Only serialize the initial pair of requests. Otherwise two instances can each
+        // win a different product while acquiring the same free symbol. Keep the existing
+        // product leases so an independently owned or declined channel never blocks the other.
+        var pair = _ownershipService is not null && quotes && config.SubscribeTrades &&
+            !_depthSubs.ContainsKey(symbol) && !trades.ContainsKey(symbol);
+        if (pair && !(await TryAcquireOwnershipAsync("pair", symbol, ct).ConfigureAwait(false)).Acquired)
+            return false;
+        try
+        {
+            if (quotes && trackBook)
+                _depthCollector.RegisterSubscription(symbol);
+            var requestedQuote = await ApplyRequestAsync(config, "depth", _depthSubs, quotes, ct).ConfigureAwait(false);
+            var requestedTrade = await ApplyRequestAsync(config, isOption ? "options" : "trades", trades,
+                config.SubscribeTrades, ct).ConfigureAwait(false);
+            return requestedQuote || requestedTrade;
+        }
+        finally
+        {
+            if (!_depthSubs.ContainsKey(symbol) || !trackBook)
+                _depthCollector.UnregisterSubscription(symbol);
+            if (pair)
+                await ReleaseOwnershipAsync("pair", symbol, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RemoveRequestAsync(string kind, string symbol, ConcurrentDictionary<string, int> subscriptions)
+    {
+        if (!subscriptions.TryGetValue(symbol, out var id))
+            return;
+
+        // Apply and depth recovery share the gate. Keep the handle, book and lease intact
+        // if the provider throws so a retry can still cancel the original request.
+        if (id > 0)
+        {
+            if (kind == "depth")
+                _ib.UnsubscribeMarketDepth(id);
+            else
+                _ib.UnsubscribeTrades(id);
+        }
+
+        subscriptions.TryRemove(symbol, out _);
+        if (kind == "depth")
+            _depthCollector.UnregisterSubscription(symbol);
+        await ReleaseOwnershipAsync(kind, symbol, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    // Each product owns its lease. A missing trade lease cannot suppress a quote
+    // request or vice versa. A declined local ID must not block the next Apply.
+    private async Task<bool> ApplyRequestAsync(SymbolConfig config, string kind,
+        ConcurrentDictionary<string, int> subscriptions, bool enabled, CancellationToken ct)
+    {
+        var symbol = config.Symbol;
+        if (!enabled)
+        {
+            await RemoveRequestAsync(kind, symbol, subscriptions).ConfigureAwait(false);
+            return false;
+        }
+        var retry = subscriptions.TryGetValue(symbol, out var current);
+        if (retry && current > 0)
+            return false;
+        // A failed depth recovery holds a lease but has no live handle. Refresh
+        // ownership before retrying it, even if no more book events can arrive.
+        var ownership = await TryAcquireOwnershipAsync(kind, symbol, ct).ConfigureAwait(false);
+        if (retry)
+            subscriptions.TryRemove(symbol, out _);
+        if (!ownership.Acquired)
+            return false;
+        try
+        {
+            var id = kind == "depth" ? _ib.SubscribeMarketDepth(config) : _ib.SubscribeTrades(config);
+            if (id > 0)
+            {
+                subscriptions[symbol] = id;
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.Warning(ex, "Failed to subscribe {Kind} for {Symbol}. Provider may be unavailable.", kind, symbol);
+        }
+        finally
+        {
+            if (!subscriptions.ContainsKey(symbol))
+                await ReleaseOwnershipAsync(kind, symbol, CancellationToken.None).ConfigureAwait(false);
+        }
+        return true;
     }
 
     private async Task<LeaseAcquireResult> TryAcquireOwnershipAsync(string kind, string symbol, CancellationToken ct)

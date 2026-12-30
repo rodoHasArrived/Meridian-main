@@ -35,6 +35,10 @@ function MappingVersion({ policy, api, canCertify, update }: {
         {profile.dimensionMappings.map(row => <li key={row.profileId}>{row.displayName} → {Object.entries(row.externalDimensions.externalGlDimensions ?? {})
           .map(([k,v]) => k + " = " + v).join(", ")}</li>)}
       </ul>
+      {policy.groups?.map(g => <p key={g.externalAccountId} className="break-words">
+        {g.reportingPurpose} · {g.members.join(", ")} ({g.meridianAccountType}) → {g.externalAccountId} ({g.providerAccountType})
+        {" · "}{g.balanceSign} · {g.currencyTreatment}. Certification covers these terms for aggregate review only.
+      </p>)}
       {policy.certifiedBy && <p>Reviewed by {policy.certifiedBy} · {policy.approvalEvidence}</p>}
       {profile.certificationState === "Draft" && canCertify && <>
         <FormRow label="Independent mapping approval reference" labelFor={"approval-" + policy.policyId}>
@@ -65,11 +69,18 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
   const [required, setRequired] = useState(false);
   const [replacement, setReplacement] = useState("");
   const [accounts, setAccounts] = useState([emptyAccount()]);
+  const [purposes, setPurposes] = useState<Record<string, string>>({});
   const [dimensions, setDimensions] = useState<Dimension[]>([]);
   const active = workspace.policies.filter(p => p.profile.certificationState === "Certified");
   const prior = active.find(p => p.policyId === replacement);
+  const coverage = selected.import?.summary?.journalCoverage;
+  const verified = Boolean(coverage?.source) && !/(?:-fixture$|^trial-balance-file$)/i.test(scope.providerId);
   const chart = selected.import?.chartAccounts.filter(a => a.isActive) ?? [];
-  const complete = accounts.every(r => r.meridianAccount.trim() && chart.some(a => a.externalAccountId === r.externalAccountId))
+  const counts = new Map<string, number>();
+  for (const { externalAccountId: id } of accounts) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const groups = chart.filter(a => (counts.get(a.externalAccountId) ?? 0) > 1)
+    .map(({ externalAccountId }) => ({ externalAccountId, reportingPurpose: purposes[externalAccountId]?.trim() ?? "" }));
+  const complete = groups.every(g => g.reportingPurpose) && accounts.every(r => r.meridianAccount.trim() && chart.some(a => a.externalAccountId === r.externalAccountId))
     && dimensions.every(r => r.value.trim() && r.target.trim() && r.mapped.trim());
   const duplicate = new Set(accounts.map(r => r.meridianAccount.trim().toLowerCase())).size !== accounts.length;
   const overlap = active.some(p => p !== prior && from <= p.effectiveThrough && through >= p.effectiveFrom);
@@ -80,7 +91,7 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
       meridianDimensions: { [r.source]: r.value.trim() }, externalDimensions: { externalGlDimensions: { [r.target.trim()]: r.mapped.trim() } }
     }));
     void update(() => api.draft({ chartRevisionId: selected.revision.revisionId, effectiveFrom: from, effectiveThrough: through,
-      displayName: name.trim(), requiredForClose: required, accounts, dimensions: rules, supersedesId: replacement || null }),
+      displayName: name.trim(), requiredForClose: required, accounts, groups, dimensions: rules, supersedesId: replacement || null }),
     "Mapping draft saved. A different operator must review and certify it.");
   }
 
@@ -97,6 +108,7 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
             setReplacement(e.target.value);
             if (!target) return;
             setFrom(target.effectiveFrom); setThrough(target.effectiveThrough); setRequired(target.requiredForClose);
+            setPurposes(Object.fromEntries((target.groups ?? []).map(g => [g.externalAccountId, g.reportingPurpose])));
             setAccounts(Object.entries(target.profile.accountMappings).map(([meridianAccount, externalAccountId]) => ({ meridianAccount, externalAccountId })));
           }}>
             <option value="">New effective dates</option>
@@ -106,8 +118,9 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
         <DatePicker label="Effective from" value={from} disabled={Boolean(prior)} onChange={setFrom}/>
         <DatePicker label="Effective through" value={through} disabled={Boolean(prior)} onChange={setThrough}/>
       </FormGrid>
-      <Checkbox checked={required} disabled={scope.providerId === "trial-balance-file" || prior?.requiredForClose} onCheckedChange={setRequired}
+      <Checkbox checked={required} disabled={!verified || prior?.requiredForClose} onCheckedChange={setRequired}
         label="Require reconciliation before closing this book"/>
+      {!verified && <p className="text-muted-foreground">A complete ledger import from a connected company is required for close and transfers.</p>}
       {prior && prior.profile.dimensionMappings.length > 0 && <StatusBanner tone="warning" title="Review all prior dimensions and re-enter them for the replacement chart."/>}
       {overlap && <StatusBanner tone="warning" title="These dates overlap a certified version. Select that version to replace it."/>}
       <p className="text-muted-foreground">Map each Meridian account once. Multiple accounts may roll into one provider balance.</p>
@@ -117,9 +130,17 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
         <Select aria-label={"Provider account " + (i + 1)} placeholder="Choose provider account" value={row.externalAccountId}
           onChange={e => setAccounts(old => old.map((a, j) => j === i ? { ...a, externalAccountId: e.target.value } : a))}>
           {chart.map(account => <option key={account.externalAccountId} value={account.externalAccountId}>
-            {account.accountCode} · {account.displayName} · {account.currency}</option>)}
+            {account.accountCode} · {account.displayName} · {account.accountType} · {account.currency}</option>)}
         </Select>
         <Button type="button" variant="outline" disabled={accounts.length < 2} onClick={() => setAccounts(old => old.filter((_, j) => j !== i))}>Remove account</Button>
+      </div>)}
+      {groups.map(({ externalAccountId: id }) => <div key={id} className="space-y-1">
+        <p>Aggregate only · {accounts.filter(a => a.externalAccountId === id).map(a => a.meridianAccount).join(", ")} → {id}.
+          All members must match the provider classification. Debit less credit, book currency only. Journals containing these accounts cannot be transferred.</p>
+        <FormRow label={"Reporting purpose for " + id} labelFor={"purpose-" + id}>
+          <Input id={"purpose-" + id} maxLength={256} value={purposes[id] ?? ""}
+            onChange={e => setPurposes(old => ({ ...old, [id]: e.target.value }))}/>
+        </FormRow>
       </div>)}
       {duplicate && <StatusBanner role="alert" tone="danger" title="Each Meridian account needs one unique mapping."/>}
       {dimensions.map((row, i) => {
@@ -137,7 +158,7 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" onClick={() => setAccounts(old => [...old, emptyAccount()])}>Add account</Button>
         <Button type="button" variant="outline" onClick={() => setDimensions(old => [...old, { source: "costCenterId", value: "", target: "", mapped: "" }])}>Add dimension</Button>
-        <Button type="button" disabled={!complete || duplicate || overlap || !name.trim() || !from || !through || through < from
+        <Button type="button" disabled={!complete || duplicate || overlap || (required && !verified) || !name.trim() || !from || !through || through < from
           || Boolean(prior?.profile.dimensionMappings.length && !dimensions.length)} onClick={save}>Save mapping draft</Button>
         <Badge variant="outline">Review only</Badge>
       </div>

@@ -2,7 +2,7 @@
 title: External GL posting, import and export review
 status: active
 owner: core-team
-reviewed: 2026-09-28
+reviewed: 2026-12-28
 ---
 
 # External GL posting, import and export review
@@ -13,6 +13,28 @@ The `xero-fixture` and `netsuite-fixture` providers remain separate demo sources
 Import adapters advertise `SupportsPosting=false`. The gross-total export review
 workflow retains a review artifact. The journal posting workflow below uses a
 separate, approved package derived from the immutable Meridian ledger.
+
+## Check whether the evidence can support close
+
+Use a connected accrual ledger for a Primary or GAAP book. Inspect the provider,
+external company, reporting currency and full period before approving a mapping.
+Meridian retains the posting source, journal and line counts, gross debit and credit
+totals and a digest of the import. Equal ending balances alone can conceal an invoice
+and credit that offset each other.
+
+| Provider | Evidence required for a mandatory review |
+| --- | --- |
+| QuickBooks Online | The accrual General Ledger and Trial Balance must agree on period and currency. Report details must match totals. Manual JournalEntry records must match the ledger by account, amount and dimensions. Other posting types stay in the population. |
+| Xero | Use the selected organisation, complete journal history through the terminal page and the accrual YTD trial balance. Check the fiscal year and system retained earnings account. |
+| NetSuite | Use one account, subsidiary and primary accounting book. Page counts must agree with SuiteQL result totals. A change in subsidiary or book changes the connection identity. |
+
+Demo fixtures, trial balance files, headerless previews and old imports without a
+coverage receipt remain useful for inspection. They cannot support mandatory close
+or reviewed journal transfers. Import a fresh complete period and, where applicable,
+the preceding balance. Refresh the mapping and obtain independent certification.
+If a mandatory source has no verifiable connection, keep the control open and escalate
+to the accounting administrator. Changing the source or reducing the requirement
+does not repair historical evidence.
 
 ## Review more than one accounting period
 
@@ -80,6 +102,9 @@ format, permissions, dates and control evidence before using the file.
 
 1. Expand **Source revisions and posted journals** for a period with differences.
    Select whole journals that explain the missing provider activity exactly.
+   Check both sides of every account and dimension after adding the proposed lines.
+   A transfer that balances in aggregate can still leave a class or department wrong.
+   Resolve those differences and refresh the proposal before approval or download.
    Supply evidence references, one per line. Provider-specific checks still apply,
    including the current NetSuite intercompany schedule and mapping controls.
    The file cannot be prepared with missing mappings, a suspected existing
@@ -415,8 +440,10 @@ Open **Accounting → Trial balance file** (`/accounting/reconciliation/trial-ba
 1. Choose the ledger book. The link keeps the book, so a saved link returns to its current comparison.
 2. Choose the CSV or Excel file and the accounting period. State whether the amounts are balances at the period
    end or activity during the period, and how amounts are written.
-3. Match source columns to fields when the file does not use the contract's column names. The next file
-   starts from the last accepted choices, except the period dates.
+3. Match source columns to fields when the file does not use the contract's column names. Select
+   **Use** to take a column whose heading matches a known name; nothing is filled in for you. The next file
+   starts from the last accepted choices, except the period dates. A heading that states which balance it holds,
+   such as *Closing balance* or *YTD debit*, is never suggested, because you state what the balances measure.
 4. Preview. Fix anything marked *Must fix*, then select **Accept as evidence**.
 5. Read the comparison. It lists only accounts that differ until you include the ones that agree.
 6. Under **Account pairings**, pair accounts that do not share a code, enter a review reference and
@@ -437,7 +464,7 @@ the mapping it used in `AppliedMappingProfileId` and counts the paired accounts 
 | Step | Route | Effect |
 | --- | --- | --- |
 | Preview | `POST /api/accounting-system/trial-balance-files/preview` | Read-only. Returns rows, findings by row and field, totals per currency, a classification and a `PreviewToken`. |
-| Inspect | `POST /api/accounting-system/trial-balance-files/inspect` | Read-only. Returns a file's columns and first five rows. Keeps nothing. |
+| Inspect | `POST /api/accounting-system/trial-balance-files/inspect` | Read-only. Returns a file's columns, first five rows and column suggestions. Keeps nothing. |
 | Accept | `POST /api/accounting-system/trial-balance-files/accept` | Retains a receipt, then publishes the file as the scope's latest `trial-balance-file` import. |
 | Reconcile | `GET /api/accounting-system/reconciliation/latest?providerId=trial-balance-file&fundProfileId=…&ledgerBookId=…` | Uses the existing comparison against posted balances. |
 | Receipts | `GET /api/accounting-system/trial-balance-files/receipts` | Lists every accepted file for the scope, newest first, including superseded revisions. |

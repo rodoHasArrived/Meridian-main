@@ -7,11 +7,8 @@ internal static class AlpacaFeedConfiguration
 {
     internal static string SavedFeed(AppConfig config) => ModuleFeed(config) ?? config.Alpaca?.Feed ?? "iex";
 
-    internal static string SavedHistoricalFeed(AppConfig config)
-    {
-        var feed = config.Backfill?.Providers?.Alpaca?.Feed;
-        return ModuleFeed(config) ?? (string.IsNullOrWhiteSpace(feed) ? config.Alpaca?.Feed : feed) ?? "iex";
-    }
+    internal static string SavedHistoricalFeed(AppConfig config) =>
+        AlpacaBackfillConfig.ResolveFeed(ModuleFeed(config), config.Backfill?.Providers?.Alpaca?.Feed, config.Alpaca?.Feed);
 
     internal static string? ModuleFeed(AppConfig config)
     {
@@ -40,8 +37,12 @@ internal static class AlpacaFeedConfiguration
         // Keep explicit adapter overrides in sync with the verified host-wide selection.
         if (!feed.Equals(updated.Alpaca?.Feed ?? "iex", StringComparison.Ordinal))
             updated = updated with { Alpaca = (updated.Alpaca ?? new AlpacaOptions()) with { Feed = feed } };
+        // Stream-only feeds have no v2 range equivalent. Preserve independent history
+        // choices, and update a previously mirrored setting only for a common feed.
         if (updated.Backfill is { Providers: { Alpaca: { } historical } providers } backfill &&
-            !string.IsNullOrWhiteSpace(historical.Feed) && !feed.Equals(historical.Feed, StringComparison.Ordinal))
+            AlpacaBackfillConfig.SupportsRange(feed) && !string.IsNullOrWhiteSpace(historical.Feed) &&
+            (historical.Feed.Equals(SavedFeed(config), StringComparison.OrdinalIgnoreCase) ||
+             !AlpacaBackfillConfig.SupportsRange(historical.Feed)) && !feed.Equals(historical.Feed, StringComparison.Ordinal))
         {
             updated = updated with
             {

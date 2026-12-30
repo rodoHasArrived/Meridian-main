@@ -268,7 +268,25 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         await started.Execution;
     }
 
-    private async Task<Started> StartAsync(string runId, IStrategyRunObservationStore store, Sessions engine, bool refuse = false, TimeProvider? time = null, ILogger? logger = null, bool uncertain = false)
+    [Theory]
+    [InlineData(true)] // the fill report states no price, so nothing is booked
+    [InlineData(false)] // the send failed, and the broker may have the order
+    public async Task OrderWhoseFillsAreNotKnown_IsRetained_SoTheRunsHoldingsAreNotTakenAsCertain(bool unpriced)
+    {
+        var run = StrategyRunEntry.Start("buy-once", "Buy once", RunType.Paper);
+        await _runs.RecordRunAsync(run);
+        var store = new JsonlStrategyRunObservationStore(_root);
+
+        var started = await StartAsync(run.RunId, store, new Sessions(), unpriced: unpriced, sendFails: !unpriced);
+        await started.PublishAsync(_firstDay, 100m);
+        started.Complete();
+        await started.Execution;
+
+        var last = (await store.LoadAsync(run.RunId)).Observations[^1];
+        (last.OrdersNotAccounted, last.OrdersWorking, last.FillCount).Should().Be((1, 0, 0));
+    }
+
+    private async Task<Started> StartAsync(string runId, IStrategyRunObservationStore store, Sessions engine, bool refuse = false, TimeProvider? time = null, ILogger? logger = null, bool uncertain = false, bool unpriced = false, bool sendFails = false)
     {
         var run = (await _runs.GetRunByIdAsync(runId))!;
         var feed = new Feed();
@@ -280,6 +298,8 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         orders.PlaceOrderAsync(Arg.Any<ExecutionSdk.OrderRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             var request = call.ArgAt<ExecutionSdk.OrderRequest>(0);
+            if (sendFails)
+                throw new IOException("Synthetic send failure.");
             if (refuse)
                 return new ExecutionSdk.OrderResult { Success = false, OrderId = request.ClientOrderId!, ErrorMessage = "Synthetic refusal." };
             if (uncertain)
@@ -297,7 +317,7 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
                     Quantity = request.Quantity,
                     FilledQuantity = request.Quantity,
                     Status = ExecutionSdk.OrderStatus.Filled,
-                    AverageFillPrice = 100m,
+                    AverageFillPrice = unpriced ? null : 100m,
                     LastUpdatedAt = DateTimeOffset.UtcNow
                 }
             };

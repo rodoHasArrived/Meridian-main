@@ -39,6 +39,10 @@ public interface ISecurityMasterWorkbenchCommandService
     Task<SecurityMasterEditResultDto> ProposeIdentifierChangeAsync(
         ProposeSecurityIdentifierChangeRequest request, CancellationToken ct = default);
 
+    /// <summary>Stage an identity or retirement decision requiring independent approval.</summary>
+    Task<SecurityMasterEditResultDto> ProposeLifecycleAsync(
+        SecurityLifecycleProposal request, CancellationToken ct = default);
+
     /// <summary>
     /// Stages a new security as a governed creation draft (Security Master review Priority 3). The terms
     /// are validated as the create would validate them; the draft follows the submit → approve → publish

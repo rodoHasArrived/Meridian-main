@@ -3580,7 +3580,7 @@ export function useOrderTicketViewModel({
     setForm(emptyOrderTicketForm);
     resetEditor();
     setOrderId(id);
-    setPhase(status === "Filled" ? "submitted" : "error");
+    setPhase(status === "Filled" ? "submitted" : status === "Interrupted" ? "interrupted" : "error");
     setErrorText(null);
     void refreshAfterSettledOutcome();
   });
@@ -3658,7 +3658,7 @@ export function useOrderTicketViewModel({
         setPending(null);
       }
       if (result.success) {
-        setPhase("submitted");
+        setPhase(result.paperOrderInterrupted ? "interrupted" : "submitted");
         setOrderId(result.orderId);
         setEscalationId(null);
         // Non-blocking warnings the rails raised while approving describe exposure the

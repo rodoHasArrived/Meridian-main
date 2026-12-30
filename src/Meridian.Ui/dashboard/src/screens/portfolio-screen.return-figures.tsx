@@ -10,13 +10,13 @@ const METHODS: Record<string, { name: string; basis: string }> = {
   MoneyWeighted: { name: "Money-weighted", basis: "What your money earned, counting when it was paid in or out" }
 };
 
-const method = (figure: PerformanceReturnFigure) => METHODS[figure.convention] ?? { name: figure.convention, basis: "Method not described" };
+export const method = (figure: PerformanceReturnFigure) => METHODS[figure.convention] ?? { name: figure.convention, basis: "Method not described" };
 const sourceLabel = (source: string) => source === "brokerage-balance-snapshots" ? "Broker balances" : source;
-const percent = (value: number | null | undefined) =>
+export const formatReturn = (value: number | null | undefined) =>
   formatRatioAsPercent(value, { signed: true, minimumFractionDigits: 2, maximumFractionDigits: 2, fallback: VALUE_STATE_LABELS.unavailable });
 
 // Only a reported or pro-forma figure is a return. Anything else is withheld, whatever value came with it.
-const isShown = (figure: PerformanceReturnFigure) => figure.value != null && canShowReturn(figure);
+export const isShown = (figure: PerformanceReturnFigure) => figure.value != null && canShowReturn(figure);
 
 /** Returns by method. Only cash paid in or out is left out. The server withholds a return when holdings were transferred in the period. */
 export function BrokerageReturnFigures({ figures }: { figures: PerformanceReturnFigure[] }) {
@@ -29,9 +29,9 @@ export function BrokerageReturnFigures({ figures }: { figures: PerformanceReturn
         emptyText="No return is available." columns={[
           { id: "method", label: "Method", rowHeader: true, render: figure => method(figure).name },
           { id: "return", label: "Return", numeric: true, render: figure => isShown(figure)
-            ? `${percent(figure.value)}${figure.status === "ProForma" ? " (includes unposted activity)" : ""}` : "Withheld" },
+            ? `${formatReturn(figure.value)}${figure.status === "ProForma" ? " (includes unposted activity)" : ""}` : "Withheld" },
           { id: "annual", label: "Per year", numeric: true, render: figure => isShown(figure) && figure.annualizedValue != null
-            ? percent(figure.annualizedValue) : "Not stated" },
+            ? formatReturn(figure.annualizedValue) : "Not stated" },
           { id: "period", label: "Period", render: figure => `${figure.periodStart} to ${figure.periodEnd}` },
           { id: "basis", label: "Basis", render: figure => `${method(figure).basis}. ${sourceLabel(figure.source)}, ${figure.currency}.` },
           { id: "reasons", label: "Read with this", render: figure => figure.reasons.length ? figure.reasons.join(" ") : "None" }

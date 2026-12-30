@@ -42,6 +42,7 @@ function actionFor(blocker: Blocker, context: URLSearchParams, canonicalPeriodId
     case "source-coverage":
     case "source-coverage-snapshot":
     case "import-completeness":
+    case "statement-continuity":
       return { label: "Review statements", href: routes.accountingStatementImport + "?" + query };
     case "journal-population": {
       const drafts = blocker.recordIds.filter(id => id.startsWith("draft:") && id.length > 6);
@@ -108,8 +109,11 @@ export function PeriodCloseWorkspace({ workflow, readiness, refresh }: {
     fields.every(key => readiness.scope[key] === subject.scope[key]) ? readiness : null;
   const blockers = [...(current?.blockers ?? [])].sort((a, b) =>
     Number(b.severity === "Critical") - Number(a.severity === "Critical") || b.count - a.count);
+  // A shared book prefixes each record with its member account.
+  const unverified = current?.contributors.find(control => control.contributorId === "statement-continuity")
+    ?.recordIds.filter(id => /(^|:)unverified\//.test(id)).length ?? 0;
   const stages = [
-    ["Sources", requirements(current, ["source-coverage", "import-completeness"])],
+    ["Sources", requirements(current, ["source-coverage", "import-completeness", "statement-continuity"])],
     ["Reconciliation", workflow.reconciliationState],
     ["Journals", requirements(current, ["journal-population", "classification"])],
     ["Validation", current?.status ?? "Awaiting verification"],
@@ -139,6 +143,10 @@ export function PeriodCloseWorkspace({ workflow, readiness, refresh }: {
         <span className="ml-auto text-muted-foreground">{current ? "Evaluated " + formatDate(current.evaluatedAtUtc) : "Close evidence unavailable"}</span>
         <Button size="sm" variant="outline" onClick={refresh}>Refresh controls</Button>
       </div>
+      {unverified > 0 && <p role="note" className="text-sm text-muted-foreground">
+        Balance continuity was not verified for {unverified} {unverified === 1 ? "statement" : "statements"}. This does not block close.{" "}
+        <Link className="underline" to={routes.accountingStatementImport + "?" + query}>Open statement imports</Link>
+      </p>}
       {blockers.length > 0 && <details open className="text-sm">
         <summary className="cursor-pointer font-semibold">{blockers.length} close {blockers.length === 1 ? "requirement" : "requirements"} to resolve</summary>
         <ul className="max-h-56 divide-y divide-border overflow-auto" aria-label="Financial close blockers">

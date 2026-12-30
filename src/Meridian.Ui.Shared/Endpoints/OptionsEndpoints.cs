@@ -378,6 +378,7 @@ public static class OptionsEndpoints
             Timestamp: q.Timestamp)
         {
             Observation = q.Observation,
+            Rho = q.Rho,
             Multiplier = q.Contract.Multiplier,
             Currency = q.Contract.Currency,
             InstrumentType = q.Contract.InstrumentType.ToString()

@@ -23,6 +23,30 @@ public sealed class PostedLedgerAccountReconciliationSourceTests
     private static readonly LedgerBookDto Book = new(BookId, "fund-a", AccountId, FundStructureNodeKindDto.Account,
         "Account book", "USD", Cutoff.AddDays(-10), Cutoff.AddDays(-10));
 
+    [Theory]
+    [InlineData("link")]
+    [InlineData("position")]
+    [InlineData("scope")]
+    [InlineData("passport")]
+    public async Task Compare_RefusesAnyComparisonEvidenceEvenWithoutSyncStatus(string origin)
+    {
+        var provider = Provider();
+        var scope = new AmountPassportScopeDto("tenant", "company", "brokerage", AccountId: AccountId.ToString("D"));
+        var marked = origin switch
+        {
+            "link" => provider with { Link = new(AccountId, "schwab", "test", "Comparison", Cutoff) },
+            "scope" => provider with { Link = new(AccountId, "other", "test", "Comparison", Cutoff) { ComparisonScope = scope } },
+            "position" => provider with { Positions = [provider.Positions.Single() with { ComparisonAsOf = Cutoff }] },
+            "passport" => provider with { AmountPassportSnapshot = new(scope, Cutoff, Cutoff, "synthetic", false) { ComparisonOnly = true } },
+            _ => throw new ArgumentOutOfRangeException(nameof(origin))
+        };
+        var store = Substitute.For<ILedgerJournalStore>();
+        var compare = () => new PostedLedgerAccountReconciliationSource(store).CompareAsync(Book, AccountId, marked, 0.01m);
+
+        await compare.Should().ThrowAsync<InvalidOperationException>().WithMessage("*comparison-only*");
+        store.ReceivedCalls().Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Compare_UsesPostedCashAndExactLotBasisRatherThanMarkedCarryingValue()
     {

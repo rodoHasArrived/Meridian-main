@@ -5,7 +5,30 @@ using Meridian.Benchmarks;
 
 const string VelocityJob = "velocity";
 
-#if !PIPELINE_ONLY
+#if !PIPELINE_BUDGET_ONLY
+if (args.Contains("--reconciliation-security"))
+    return await ReconciliationSecurityPopulationProbe.RunAsync(args);
+if (args.Contains("--holdings-example"))
+    return HoldingsDistributionProbe.Example();
+
+if (args.Contains("--distribution"))
+    return DistributionProbe.Run();
+
+if (args.Contains("--holdings-distribution"))
+    return HoldingsDistributionProbe.Run(args);
+
+if (args.Contains("--credit-comparison"))
+    return LossComparisonProbe.Credit();
+
+if (args.Contains("--loss-calibration"))
+    return LossCalibration.Run();
+
+if (args.Contains("--loss-holdout"))
+    return LossComparisonProbe.Holdout();
+
+if (args.Contains("--loss-sampling"))
+    return LossComparisonProbe.Run(args.Contains("--json"));
+
 if (args.Contains("--workflow"))
     return await WorkflowProbe.RunAsync(args);
 #endif
@@ -13,6 +36,37 @@ if (args.Contains("--workflow"))
 // End to end on a real disk; not a BenchmarkDotNet benchmark because one run is seconds of I/O.
 if (args.Contains("--durable-pipeline"))
     return await DurablePipelineProbe.RunAsync(args);
+
+if (args.Contains("--cold-bars"))
+{
+    // This process and its restart child measure the default archive cache.
+    Environment.SetEnvironmentVariable("MERIDIAN_CHART_PROJECTION_DIRECTORY", null);
+    return await HistoricalBarsBenchmarks.RunColdAsync(args);
+}
+if (args.Contains("--latency-mean"))
+    return LatencyMeanProbe.Run();
+
+#if !PIPELINE_BUDGET_ONLY
+if (args.Contains("--backtest-pair"))
+{
+    var replay = new BacktestReplayBenchmarks { Symbols = 40, Days = 250 };
+    try
+    {
+        replay.Setup();
+        for (var run = 1; run <= 2; run++)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            await replay.ReplayDailyBars_ReadingPositionsEachBar();
+            Console.WriteLine($"Replay {run} took {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds:F3} s");
+        }
+        return 0;
+    }
+    finally
+    {
+        replay.Cleanup();
+    }
+}
+#endif
 
 var benchmarkConfig = ResolveBenchmarkConfig(args);
 

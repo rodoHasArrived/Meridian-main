@@ -45,6 +45,10 @@ internal sealed class ClassificationPopulationSource(
             throw new UnauthorizedAccessException("The selected ledger period is unavailable.");
 
         var history = await store.ReadAsync(subject, ct).ConfigureAwait(false);
+        var retainedRevisions = history.Changes
+            .Where(c => c.Claim?.PeriodId == periodId || c.Review?.PeriodId == periodId)
+            .Select(c => c.Claim?.Source ?? c.Review!.Source)
+            .GroupBy(s => s.EconomicId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
         var rows = new Dictionary<string, AcceptedFinancialTransaction>(StringComparer.Ordinal);
         var issues = new List<string>();
         if (batches is null)
@@ -137,15 +141,20 @@ internal sealed class ClassificationPopulationSource(
 
         void Add(AcceptedFinancialTransaction source)
         {
+            if (retainedRevisions.TryGetValue(source.EconomicId, out var original) &&
+                original.RevisionId != source.RevisionId && FinancialEventIdentity.ReproducesLegacy(original, source))
+                source = source with { RevisionId = original.RevisionId };
             if (source.Record.TradeDate < period.StartDate || source.Record.TradeDate > period.EndDate)
                 issues.Add($"Event {source.EconomicId} falls outside the accounting period.");
             if (!rows.TryAdd(source.EconomicId, source))
             {
                 var prior = rows[source.EconomicId];
-                // Admission explicitly reconciles newer provider revisions with preceding files.
-                if (prior.BatchId != Guid.Empty && source.BatchId == Guid.Empty)
+                // Only an immutable source revision actually considered at batch admission
+                // may be superseded. A later standalone correction must reopen coverage.
+                if (prior.BatchId != Guid.Empty && source.BatchId == Guid.Empty &&
+                    prior.ReconciledImports.Contains(source.RunId, StringComparer.Ordinal))
                     return;
-                if (!TransactionClassifier.SameRevision(prior, source))
+                if (!TransactionClassifier.SameRevision(prior, source) && !FinancialEventIdentity.ReproducesLegacy(prior, source))
                     issues.Add($"Conflicting retained revisions for {source.EconomicId}. Resolve the source correction.");
             }
         }

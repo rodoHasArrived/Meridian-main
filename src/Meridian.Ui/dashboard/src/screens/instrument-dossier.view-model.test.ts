@@ -31,6 +31,14 @@ describe("instrument dossier identity and URL contracts", () => {
     expect(instrumentPositions(instrument, "other-account", null, [position(instrument)]).rows).toHaveLength(0);
   });
 
+  it("includes the comparison date and provider in the account column used for export", () => {
+    const comparisonAsOf = "2026-06-05T18:35:00Z";
+    const brokerage = { positions: [{ security: { securityId: instrument }, fundAccountId: "a1", providerId: "snaptrade",
+      externalAccountId: "ext", comparisonAsOf, symbol: "EQ", quantity: 3 }] } as BrokerageHouseholdPortfolio;
+    const { rows } = instrumentPositions(instrument, "a1", brokerage, []);
+    expect(rows[0].account).toBe(`ext · snaptrade comparison as of ${comparisonAsOf}`);
+  });
+
   it("uses retained brokerage identity and account scope, preserving per-account amounts", () => {
     const brokerage = { positions: [
       { security: { securityId: instrument }, fundAccountId: "account-1", externalAccountId: "custody-1", providerId: "provider", positionId: "position-1", symbol: "SAME", quantity: 5, marketPrice: 2, marketValue: 10, currency: "USD", markFreshness: { symbol: "SAME", valuationDate: "2026-11-21", observedOn: "2026-11-21", policyVersion: "policy-2", status: "Current", blockReason: null } },

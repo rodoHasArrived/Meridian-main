@@ -69,6 +69,7 @@ namespace Meridian.Execution.Serialization;
 [JsonSerializable(typeof(TradeFillPendingWalPayload))]
 [JsonSerializable(typeof(TradeFillStatusWalPayload))]
 [JsonSerializable(typeof(TradeFillPostingSnapshot))]
+[JsonSerializable(typeof(TradeFillAcknowledgement))]
 [JsonSerializable(typeof(TradeFillPostingSnapshotItem))]
 [JsonSerializable(typeof(List<TradeFillPostingSnapshotItem>))]
 [JsonSerializable(typeof(RetainedTradeFillHandoffFailure))]

@@ -52,12 +52,14 @@
     <Compile Include="Calculations/Aggregations.fs" />
     <Compile Include="Calculations/SecurityCalculations.fs" />
     <Compile Include="Calculations/Completeness.fs" />
+    <Compile Include="Calculations/DataQualityRules.fs" />
 
     <!-- Canonicalization layer: rule-heavy mapping logic -->
     <Compile Include="Canonicalization/MappingRules.fs" />
 
     <!-- Risk and promotion policy -->
     <Compile Include="Risk/RiskTypes.fs" />
+    <Compile Include="Risk/Distribution.fs" />
     <Compile Include="Risk/PortfolioRisk.fs" />
     <Compile Include="Risk/Scenarios.fs" />
     <Compile Include="Risk/HoldingScenarios.fs" />
@@ -67,6 +69,7 @@
     <Compile Include="Risk/RiskEvaluation.fs" />
     <Compile Include="Promotion/PromotionTypes.fs" />
     <Compile Include="Promotion/PromotionPolicy.fs" />
+    <Compile Include="Promotion/PromotionEligibility.fs" />
 
     <!-- Operations and readiness kernels consumed by C# services -->
     <Compile Include="Operations/OperationsContinuityRules.fs" />

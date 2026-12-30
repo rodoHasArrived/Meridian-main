@@ -128,11 +128,16 @@ public sealed partial class ProviderFactory
         _config.IB ?? new IBOptions(),
         StreamingMaxReconnectAttempts);
 
-    internal IMarketDataClient CreateAlpacaStreamingClient() => new AlpacaMarketDataClient(
-        Services.GetRequiredService<TradeDataCollector>(),
-        Services.GetRequiredService<QuoteCollector>(),
-        ResolveAlpacaOptions(), ProviderValidationProfile.Resolve(_config.Backfill, "alpaca"),
-        StreamingMaxReconnectAttempts);
+    internal IMarketDataClient CreateAlpacaStreamingClient()
+    {
+        var trades = Services.GetRequiredService<TradeDataCollector>();
+        var quotes = Services.GetRequiredService<QuoteCollector>();
+        var options = ResolveAlpacaOptions();
+        var profile = ProviderValidationProfile.Resolve(_config.Backfill, "alpaca");
+        return AlpacaCryptoMarketDataClient.RequestedBy(_config)
+            ? new AlpacaCryptoMarketDataClient(trades, quotes, options, profile, StreamingMaxReconnectAttempts)
+            : new AlpacaMarketDataClient(trades, quotes, options, profile, StreamingMaxReconnectAttempts);
+    }
 
     private AlpacaOptions ResolveAlpacaOptions() => ResolveAlpacaOptions(out _);
 
@@ -152,14 +157,7 @@ public sealed partial class ProviderFactory
     {
         if (_moduleContexts is null || !_moduleContexts.TryGetValue("alpaca", out var context))
             return options;
-        return options with
-        {
-            Feed = context.GetSetting("feed") ?? options.Feed,
-            OptionsFeed = context.GetSetting("optionsFeed") ?? options.OptionsFeed,
-            OptionsUnderlyingFeed = context.GetSetting("optionsUnderlyingFeed") ?? options.OptionsUnderlyingFeed,
-            UseSandbox = bool.TryParse(context.GetSetting("useSandbox"), out var sandbox) ? sandbox : options.UseSandbox,
-            SubscribeQuotes = bool.TryParse(context.GetSetting("subscribeQuotes"), out var quotes) ? quotes : options.SubscribeQuotes
-        };
+        return AlpacaStreamProfiles.ApplySettings(options, context);
     }
 
     internal IMarketDataClient CreatePolygonStreamingClient()

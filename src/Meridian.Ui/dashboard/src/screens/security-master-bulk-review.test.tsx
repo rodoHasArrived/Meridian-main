@@ -99,6 +99,17 @@ describe("Security Master scoped conflict review", () => {
     expect(screen.queryByRole("button", { name: "Review eligible conflicts" })).not.toBeInTheDocument();
   });
 
+  it("directs an entirely ineligible selection to individual review without a bulk action", async () => {
+    const { read, apply, Review } = clients();
+    read.mockResolvedValue(snapshot(fundProfileId, [fixture.rows[1]]));
+    render(<Review />);
+    expect(await screen.findByText(/This conflict requires individual review/)).toBeVisible();
+    expect(screen.getByText(/Manual review required for this field/)).toBeVisible();
+    expect(screen.queryByText(/qualify for bulk resolution/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review eligible conflicts" })).not.toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it("shows the shared eligibility and reasons, confirms once, then reads new evidence", async () => {
     const { read, passport, apply, Review } = clients();
     read.mockResolvedValueOnce(snapshot(fundProfileId)).mockResolvedValue(snapshot(fundProfileId, [fixture.rows[1]]));
@@ -123,7 +134,7 @@ describe("Security Master scoped conflict review", () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(passport).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(await screen.findByText(/0 of 1 conflicts qualify/)).toBeVisible();
+    expect(await screen.findByText(/This conflict requires individual review/)).toBeVisible();
   });
 
   it("cancels queue reads and individual decisions when the active operator changes", async () => {
@@ -166,7 +177,7 @@ describe("Security Master scoped conflict review", () => {
     expect(read.mock.calls[0][1].signal.aborted).toBe(true);
     expect(passport.mock.calls[0][1].signal.aborted).toBe(true);
     await act(async () => complete(snapshot(fundProfileId)));
-    expect(await screen.findByText(/0 of 1 conflicts qualify/)).toBeVisible();
+    expect(await screen.findByText(/This conflict requires individual review/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Refresh conflicts" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("did not match");
     expect(screen.queryByText(/qualify for bulk/)).toBeNull();
@@ -183,7 +194,7 @@ describe("Security Master scoped conflict review", () => {
     view.rerender(<Review fund="fund-beta" />);
     expect(apply.mock.calls[0][1]?.signal?.aborted).toBe(true);
     await act(async () => complete(fixture.result));
-    expect(await screen.findByText(/0 of 1 conflicts qualify/)).toBeVisible();
+    expect(await screen.findByText(/This conflict requires individual review/)).toBeVisible();
     expect(screen.queryByText(/1 of 2 requested/)).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
   });

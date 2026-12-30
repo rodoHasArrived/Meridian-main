@@ -34,18 +34,56 @@ internal sealed class LiveRunMetricsTracker
     private decimal _signedCommissions;
     private int _fillsWithReportedCommission;
 
+    // One per equity added to the drawdown and the returns, whether or not it has a snapshot here.
+    private readonly List<DateOnly> _closeDates = [];
+    // The last day close before a restart. This activation closes that day again if it sees more of it.
+    private (DateOnly Date, decimal Equity)? _restoredClose;
+    // How many of the current day's cash flows are that day's from before the restart.
+    private int _restoredCashFlows;
+    // What an observation counts from: this activation, while the result covers the whole run.
+    private DateTimeOffset _activatedAt;
+    private LiveRunProgress _beforeActivation;
+
     public LiveRunMetricsTracker(decimal initialEquity, DateTimeOffset startedAt)
     {
         _initialEquity = initialEquity;
         _startedAt = startedAt;
+        _activatedAt = startedAt;
+        _beforeActivation = new LiveRunProgress(initialEquity, startedAt, 0m, 0m, 0, 0m, 0m, 0m, 0);
         _previousEquity = initialEquity;
         _drawdown = new DrawdownAccumulator(initialEquity);
     }
 
-    public long EventsProcessed { get; set; }
+    /// <summary>
+    /// A tracker for a restarted run whose own book is continued. Its result covers the run from its
+    /// first activation: the capital it began with, every retained fill and the day closes measured
+    /// before the restart. An observation still counts from <paramref name="activatedAt"/>.
+    /// </summary>
+    public static LiveRunMetricsTracker Continue(LiveRunContinuation continuation, DateTimeOffset activatedAt)
+    {
+        ArgumentNullException.ThrowIfNull(continuation);
+        var tracker = new LiveRunMetricsTracker(continuation.History.InitialCapital, continuation.History.OpenedAt)
+        {
+            EventsProcessed = continuation.EventsProcessed
+        };
+        foreach (var (fill, valueFactor) in continuation.History.Fills)
+            tracker.RecordFill(fill, fill.FilledAt, contractMultiplier: valueFactor);
+        // Days closed before this activation have no snapshot here. The last of them can still go on.
+        var lastDay = continuation.DayCloses.Count == 0 ? DateOnly.MaxValue : continuation.DayCloses[^1].Date;
+        tracker._currentDayCashFlows.RemoveAll(flow => DateOnly.FromDateTime(flow.Timestamp.UtcDateTime) != lastDay);
+        foreach (var close in continuation.DayCloses)
+        {
+            tracker.KeepRestoredClose();
+            tracker._restoredClose = close;
+        }
 
-    /// <summary>When the session these figures belong to began.</summary>
-    public DateTimeOffset StartedAt => _startedAt;
+        tracker._restoredCashFlows = tracker._currentDayCashFlows.Count;
+        tracker._activatedAt = activatedAt;
+        tracker._beforeActivation = tracker.ReadProgress() with { StartingCapital = continuation.LastEquity };
+        return tracker;
+    }
+
+    public long EventsProcessed { get; set; }
 
     public void RecordFill(
         FillEvent fill,
@@ -124,10 +162,10 @@ internal sealed class LiveRunMetricsTracker
         Meridian.Execution.Interfaces.PositionAccountingEvidenceSnapshot? accountingEvidence = null)
     {
         _hasNativeAccountObservation |= accountingEvidence is not null;
-        var dailyReturn = _previousEquity > 0m ? (equity - _previousEquity) / _previousEquity : 0m;
-
-        _drawdown.Add(equity);
-        _dailyReturns.Add((double)dailyReturn);
+        if (_restoredClose?.Date == date)
+            _restoredClose = null;
+        KeepRestoredClose();
+        var dailyReturn = AddClose(date, equity);
 
         // Long and short exposure come from the account snapshots, the same way the backtest
         // engine sums them, so a long $100k / short $60k book reports $100k and -$60k (gross
@@ -169,26 +207,50 @@ internal sealed class LiveRunMetricsTracker
                 }).ToArray())
         });
         _currentDayCashFlows.Clear();
+        _restoredCashFlows = 0;
+    }
+
+    private decimal AddClose(DateOnly date, decimal equity)
+    {
+        var dailyReturn = _previousEquity > 0m ? (equity - _previousEquity) / _previousEquity : 0m;
+        _drawdown.Add(equity);
+        _dailyReturns.Add((double)dailyReturn);
+        _closeDates.Add(date);
         _previousEquity = equity;
+        return dailyReturn;
+    }
+
+    private void KeepRestoredClose()
+    {
+        if (_restoredClose is not { } close)
+            return;
+        _restoredClose = null;
+        _currentDayCashFlows.RemoveRange(0, _restoredCashFlows);
+        _restoredCashFlows = 0;
+        AddClose(close.Date, close.Equity);
     }
 
     /// <summary>
-    /// What the session has recorded so far, for a running run's observation. Drawdown is measured
-    /// between day closes, as in the final result.
+    /// What this activation has recorded so far, for a running run's observation. Drawdown is measured
+    /// between day closes, as in the final result, and like it covers a continued run from its beginning. The last equity
+    /// before a restart counts until its day is closed.
     /// </summary>
     public LiveRunProgress ReadProgress()
     {
-        var drawdown = _drawdown.Current;
+        var accumulated = _drawdown;
+        if (_restoredClose is { } close)
+            accumulated.Add(close.Equity);
+        var drawdown = accumulated.Current;
         return new LiveRunProgress(
-            _initialEquity,
-            _startedAt,
+            _beforeActivation.StartingCapital,
+            _activatedAt,
             drawdown.Amount,
             drawdown.Fraction,
-            _fills.Count,
-            _tradedNotional,
-            _fillPrincipal,
-            _signedCommissions,
-            _fillsWithReportedCommission);
+            _fills.Count - _beforeActivation.FillCount,
+            _tradedNotional - _beforeActivation.TradedNotional,
+            _fillPrincipal - _beforeActivation.FillPrincipal,
+            _signedCommissions - _beforeActivation.Commissions,
+            _fillsWithReportedCommission - _beforeActivation.FillsWithReportedCommission);
     }
 
     public BacktestResult Build(
@@ -200,6 +262,7 @@ internal sealed class LiveRunMetricsTracker
         decimal? runAttributedMarginInterest = null,
         IReadOnlyList<string>? ledgerCoverageWarnings = null)
     {
+        KeepRestoredClose();
         var netPnl = finalEquity - _initialEquity;
         // A context ledger, even when populated, does not prove that account-level charges
         // were allocated to this run. Only an explicit complete run allocation supplies a total.
@@ -211,7 +274,7 @@ internal sealed class LiveRunMetricsTracker
         var (sharpe, sortino) = _dailyReturns.AnnualizedRatios(252, true);
         var drawdown = _drawdown.Current;
         var recoveryDays = drawdown.RecoveryIndex < 0 ? 0
-            : _snapshots[drawdown.RecoveryIndex].Date.DayNumber - _snapshots[drawdown.TroughIndex].Date.DayNumber;
+            : _closeDates[drawdown.RecoveryIndex].DayNumber - _closeDates[drawdown.TroughIndex].DayNumber;
         var calmar = drawdown.Fraction > 0m ? (double)(annualizedReturn / drawdown.Fraction) : 0;
 
         var metrics = new BacktestMetrics(
@@ -286,7 +349,7 @@ internal sealed class LiveRunMetricsTracker
     }
 }
 
-/// <summary>A session's totals so far.</summary>
+/// <summary>An activation's totals so far.</summary>
 internal readonly record struct LiveRunProgress(
     decimal StartingCapital,
     DateTimeOffset StartedAt,

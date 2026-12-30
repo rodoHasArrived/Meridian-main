@@ -6,7 +6,9 @@ using Meridian.DataIntegration.Monitoring;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Plaid;
+using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Resilience;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -45,6 +47,7 @@ public sealed class ProviderReadinessService
         var diagnosticsByProviderId = instrumentAvailability
             ? ProviderConnectionDiagnosticsProjection.BuildByProviderId(_services.GetService<ProviderRegistry>(), includeAliases: false)
             : null;
+        var alpacaStreams = diagnosticsByProviderId is null ? null : ReadAlpacaStreams(diagnosticsByProviderId);
         var configuredProviders = cfg.DataSources?.Sources ?? [];
         var scorer = _services.GetService<ProviderDegradationScorer>();
 
@@ -83,6 +86,7 @@ public sealed class ProviderReadinessService
             var source = FindSource(configuredProviders, providerId);
             var providerMetrics = ProviderMetricsLookup.Find(metrics, configuredProviders, providerId);
             var diagnostics = diagnosticsByProviderId?.GetValueOrDefault(providerId);
+            var hasIndependentStream = providerId == "alpaca" && alpacaStreams?.Any(stream => stream.IsConnected) == true;
             var degradationScore = scorer?.GetScore(providerId).CompositeScore;
             var familyId = ProviderCredentialCatalog.NormalizeProviderId(source?.Provider.ToString() ?? providerId);
             var moduleDisabled = cfg.ProviderModules?.Modules?.Any(module =>
@@ -92,15 +96,17 @@ public sealed class ProviderReadinessService
             // workflows have independent factory gates, all subject to the family module switch.
             var hasProvider = source is not null || connection is not null || descriptor is not null || hasPublicSearch;
             var isEnabled = !moduleDisabled && (instrumentAvailability ? hasProvider : source?.Enabled ?? hasProvider);
-            var reportedConnection = diagnostics?.IsConnected ?? providerMetrics?.IsConnected;
+            // The default equities client has no authority over a separate OPRA or crypto socket.
+            // The instrument report still checks the specific asset, feed and acknowledgments.
+            var reportedConnection = hasIndependentStream ? true : diagnostics?.IsConnected ?? providerMetrics?.IsConnected;
             var isConnected = reportedConnection ?? (connection?.Health is ProviderContinuityHealthDto.Healthy);
-            var fallbackActive = diagnostics is null && (connection?.FallbackActive
+            var fallbackActive = !hasIndependentStream && diagnostics is null && (connection?.FallbackActive
                 ?? providerMetrics is { IsConnected: false, ConnectionFailures: > 0 });
-            if (diagnostics is not null && connection is not null)
+            if ((diagnostics is not null || hasIndependentStream) && connection is not null)
             {
                 connection = connection with
                 {
-                    Health = ResolveConnectionHealth(isEnabled, diagnostics.IsConnected, diagnostics.IsReconnecting),
+                    Health = ResolveConnectionHealth(isEnabled, isConnected, !hasIndependentStream && diagnostics?.IsReconnecting == true),
                     FallbackActive = false
                 };
             }
@@ -142,7 +148,10 @@ public sealed class ProviderReadinessService
                 Evidence: BuildEvidence(providerId, connection, providerMetrics, degradationScore, plaidItems, plaidAccounts),
                 RecoveryActions: BuildRecoveryActions(providerId, status, connection, descriptor),
                 CredentialFields: descriptor is null ? [] : ProviderCredentialCatalog.BuildCredentialFields(descriptor),
-                EnvironmentOptions: descriptor is null ? [] : ProviderCredentialCatalog.BuildEnvironmentOptions(descriptor)));
+                EnvironmentOptions: descriptor is null ? [] : ProviderCredentialCatalog.BuildEnvironmentOptions(descriptor))
+            {
+                Streams = ProviderEndpoints.ToStreamResponses(providerId == "alpaca" ? alpacaStreams : diagnostics?.Streams)
+            });
         }
 
         var ordered = rows
@@ -162,6 +171,36 @@ public sealed class ProviderReadinessService
             Summary: BuildSummary(summaryStatus, ordered),
             RecommendedAction: BuildSummaryAction(summaryStatus, ordered),
             Providers: ordered);
+    }
+
+    private IReadOnlyList<ProviderStreamDiagnostics> ReadAlpacaStreams(
+        IReadOnlyDictionary<string, ProviderConnectionDiagnosticsSummary> registered)
+    {
+        // Each adapter describes the whole product family. Only its own stream is observed.
+        // Ignore aliases, other products' placeholder rows and stale counts on a closed socket.
+        var streams = new List<ProviderStreamDiagnostics>();
+        var clients = _services.GetServices<IAlpacaAssetStream>().ToArray();
+        Add("alpaca", MarketDataAssetClass.Equities);
+        Add("alpaca-options-stream", MarketDataAssetClass.Options);
+        Add("alpaca-crypto-stream", MarketDataAssetClass.Crypto);
+        return streams;
+
+        void Add(string id, MarketDataAssetClass asset)
+        {
+            if (!registered.TryGetValue(id, out var summary))
+            {
+                var client = clients.FirstOrDefault(c => c.AssetClass == asset && c.IsSubscriptionAvailable &&
+                    string.Equals(c.ProviderId, id, StringComparison.OrdinalIgnoreCase));
+                if (client is null)
+                    return;
+                summary = ProviderConnectionDiagnosticsProjection.FromSnapshot(client.GetConnectionDiagnosticsSnapshot());
+            }
+            foreach (var stream in summary.Streams ?? [])
+            {
+                if (stream.AssetClass == asset)
+                    streams.Add(stream with { IsConnected = summary.IsConnected && !summary.IsReconnecting && stream.IsConnected });
+            }
+        }
     }
 
     internal static ProviderReadinessStatusDto ResolveReadinessStatus(

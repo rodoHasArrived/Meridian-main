@@ -24,7 +24,7 @@ public sealed partial class ProviderLedgerReconciliationService
 
     /// <summary>
     /// Selects the account balance that may stand for Meridian's own books, together with the as-of
-    /// date of the latest retained balance. Brokerage sync and Plaid write the institution's reported
+    /// date of the latest retained balance. Brokerage sync, accepted statements and Plaid write the institution's reported
     /// balance into the same history; using one here would compare the institution with itself and
     /// report a match. An independent balance from an earlier date is not substituted, because it
     /// would be compared with a later broker position.
@@ -58,6 +58,8 @@ public sealed partial class ProviderLedgerReconciliationService
     internal static bool IsInstitutionReportedBalance(string? source)
         => source is not null
             && (source.StartsWith("brokerage-sync:", StringComparison.OrdinalIgnoreCase)
+                || StatementBalanceSource.IsStatement(source)
+                || ObservedBalanceSource.IsObserved(source)
                 || source.StartsWith("Plaid", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>

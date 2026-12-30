@@ -11,6 +11,7 @@ public sealed partial class ExternalGlReviewService : IFinancialCloseContributor
     private const string CloseOwner = "External ledger reconciliation";
     public string ContributorId => CloseId;
     public string Owner => CloseOwner;
+    public bool AppliesToWholeBook => true;
 
     /// <summary>Reading a close without a certified policy must not activate provider clients or credential stores.</summary>
     public sealed class CloseControl(AccountingSystemIntegrationStateStore state, Func<ExternalGlReviewService> resolve)
@@ -18,6 +19,7 @@ public sealed partial class ExternalGlReviewService : IFinancialCloseContributor
     {
         public string ContributorId => CloseId;
         public string Owner => CloseOwner;
+        public bool AppliesToWholeBook => true;
 
         public Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope, string? tenantId,
             string? companyId, CancellationToken ct)
@@ -112,7 +114,8 @@ public sealed partial class ExternalGlReviewService : IFinancialCloseContributor
             return;
         var latest = integration.ImportEvidence(scope).FirstOrDefault(r => r.Revision.PeriodEnd == period.StartDate.AddDays(-1)
             && r.Revision.ConnectionId == policy.ConnectionId);
-        if (latest is null || latest.Revision.RevisionId != row.OpeningImportRevisionId)
+        if (latest?.Import is not { } opening || latest.Revision.RevisionId != row.OpeningImportRevisionId ||
+            !integration.HasJournalCoverage(scope, opening, policy.Currency))
             throw new InvalidOperationException("Opening evidence changed. Import and compare the immediately preceding balance.");
     }
 }

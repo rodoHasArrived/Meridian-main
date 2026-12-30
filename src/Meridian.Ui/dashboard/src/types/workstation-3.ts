@@ -757,6 +757,8 @@ export interface AccountingSystemImportSummary {
   chartAccountCount: number;
   journalEntryCount: number;
   trialBalanceLineCount: number;
+  journalCoverage?: { source: string; start: string; end: string; currency: string;
+    journalCount: number; lineCount: number; totalDebits: number; totalCredits: number } | null;
   evidenceReferences: string[];
   warnings: string[];
 }
@@ -877,6 +879,8 @@ export interface AccountingSystemReconciliationSummary {
 }
 
 export interface BrokerageHouseholdAccount {
+  /** Dated comparison evidence is excluded from financial totals. */
+  comparisonAsOf?: string | null;
   linkId?: string | null;
   environment?: string | null;
   /** A potential duplicate in the authorized household still applies after narrowing the view. */
@@ -902,6 +906,8 @@ export interface BrokerageHouseholdAccount {
 }
 
 export interface BrokerageHouseholdPosition {
+  /** Source date for a read-only comparison position. */
+  comparisonAsOf?: string | null;
   /** Broker-reported position unit when established by the instrument class. */
   quantityUnit?: string | null;
   quantityValue?: WorkstationFinancialValueDto | null;
@@ -917,10 +923,10 @@ export interface BrokerageHouseholdPosition {
   accountKind: BrokerageAccountKind;
   symbol: string;
   quantity: number;
-  averageEntryPrice: number;
-  marketPrice: number;
-  marketValue: number;
-  unrealizedPnl: number;
+  averageEntryPrice: number | null;
+  marketPrice: number | null;
+  marketValue: number | null;
+  unrealizedPnl: number | null;
   assetClass: string;
   security: WorkstationSecurityReference | null;
   description: string | null;
@@ -1105,6 +1111,8 @@ export interface OrderSubmitRequest {
 export interface OrderResult {
   success: boolean;
   orderId: string | null;
+  /** Retained paper receipts can describe an order that already stopped working. */
+  paperOrderInterrupted?: boolean;
   reason: string | null;
   errorMessage?: string | null;
   requiresOrderReconciliation?: boolean;

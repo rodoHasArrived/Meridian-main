@@ -2,12 +2,14 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-25
+**Reviewed:** 2026-12-28
 
 Use this guide to connect a broker or bank account, attach it to a Meridian fund account, pull its
 positions, cash and activity, and judge whether the result is current. It also explains what the
 synchronized data can and cannot be used for. Each provider has its own setup guide; this page
 links to them and does not repeat their procedures.
+
+To check provider access without saving a report, use the [opt-in account read](verify-financial-connections.md).
 
 ## Purpose and scope
 
@@ -34,6 +36,9 @@ never repairs an earlier one.
 | Alpaca | Yes | Yes | Default sync provider. Connections are paper unless live is chosen explicitly. See [Alpaca onboarding](provider-onboarding-alpaca.md). |
 | Interactive Brokers (`ib`, `ibkr`) | Only in builds compiled with the vendor SDK | Orders and fills; no cash transactions | Without the SDK build, account, position and open-order requests fail with a guidance message and health reports unhealthy. See [Interactive Brokers onboarding](provider-onboarding-interactive-brokers.md). |
 | Robinhood | Yes, read-only | Yes | Uses an authorization-code connection. It does not call trading endpoints or store passwords. |
+| SnapTrade (`snaptrade`) | [Read-only comparison](#read-only-brokerage-comparisons) | Unavailable | Investment accounts with OAuth read access. |
+| Charles Schwab (`schwab`) | [Read-only comparison](#read-only-brokerage-comparisons) | Unavailable | One confirmed USD account with externally managed OAuth access. |
+| IBKR Client Portal (`ibkr-web`) | [Read-only comparison](#read-only-brokerage-comparisons) | Unavailable | Host-assigned local HTTPS gateway. Separate from TWS. |
 | FIX drop copy | Account list only | Orders and fills only | Activity source. It provides no portfolio snapshot. |
 | Plaid bank accounts | [Bank sync](plaid-provider-operations.md#sync-procedure) reads deposit balances | Bank transactions | Bank sync skips investments. A new item needs an approved bank mapping before sync. |
 | Plaid investment accounts | [Holdings review](plaid-provider-operations.md#investment-holdings) for one separately mapped account | No investment transactions | Confirm each read to retain the latest snapshot for comparison. It stays out of portfolio totals. |
@@ -43,6 +48,94 @@ Interfaces: `IBrokerageAccountCatalog`, `IBrokeragePortfolioSync` and `IBrokerag
 `src/Meridian/HostedBrokerageGatewayServiceCollectionExtensions.cs`. A registered adapter has
 passed only its source tests. Use the [Provider Validation Matrix](../reference/provider-validation-matrix.md)
 to see which rows are synthetic-verified and which have recorded live evidence.
+
+### Read-only brokerage comparisons
+
+**Evidence scope.** These readers have tests with synthetic HTTP responses. An authenticated account at the provider has not been verified. They are optional and require no changes to existing Alpaca or TWS connections.
+
+Use a comparison to inspect balances and equity positions at one account. The reader issues GET requests for accounts, balances and positions only. It supplies no activity, entitlements, order gateway, transfers or journal entries. Meridian keeps these figures out of household totals and balance history until you [accept one read](#accept-a-read-only-balance), and always out of collateral, onboarding balances and trading readiness. The dates, identifiers and amounts in a retained comparison are sensitive account data. Apply your usual access and retention rules to the sync directory.
+
+#### Choose a source
+
+| Provider | Account identity and access | Limits of this reader |
+| --- | --- | --- |
+| [SnapTrade](https://docs.snaptrade.com/docs/oauth-apps) | Use the UUID of an open, non-paper investment account and an OAuth access token obtained outside Meridian with the `read` scope. Do not request `trade`. | The login can return multiple accounts. Only accounts selected and enabled on this connection can sync. Holdings must be stocks or ETFs without granted units. The single-currency balance and holdings responses must carry source dates. |
+| [Charles Schwab](https://developer.schwab.com/products/trader-api--individual) | Use the account number and an externally issued Trader API access token. Confirm the account is denominated in US dollars before entering `USD` in **Confirmed account currency**. | One cash or margin account per connection. The reader resolves the provider's account hash and verifies the returned number. Only equities are supported. A daily change cannot establish open profit or loss. |
+| [IBKR Client Portal](https://interactivebrokers.com/docs/web-api/api-reference/trading/trading-portfolio/get-all-accounts) | Use the assigned account ID. The host administrator must set the gateway assignment below. Sign in through the local gateway, including any additional checks required by IBKR. No password, token or browser cookie is entered in Meridian. | One gateway account per host. Stock positions must use the account currency. The consolidated BASE ledger supplies cash and net liquidation value. The reader rejects demo and unsupported account types. It cannot establish production trading access. |
+
+An authorized operator links the comparison to a fund account under the current tenant and company. That scope stays on the link and its reports. Visibility of a local account alone does not give access to another company's comparison. A failed first read shows an error without a balance or date. Later failures preserve the last successful observation and its original date.
+
+The comparison date for SnapTrade uses the earlier of the balance and position reports. For IBKR the oldest available ledger or position timestamp limits freshness. Schwab uses the read time. A read time never guarantees a real-time price.
+
+For OAuth readers Meridian accepts only an access token. Keep client secrets, refresh tokens, authorization codes and passwords out of this form. Arrange consent and token renewal with the issuer. The reader cannot determine every privilege attached to an opaque token. Limit the upstream grant and use a trusted host.
+
+#### Set up and verify
+
+1. Open **Settings → Provider Connections → Your connections → + Connect** and choose a provider under **Broker comparison · read only**. You can also use `/settings/providers/snaptrade/setup`, `/settings/providers/schwab/setup` or `/settings/providers/ibkr-web/setup`.
+2. Create an owned connection with a unique identifier, display name and the exact provider account identity. The server takes the tenant from your session. The environment is fixed to `live` for the OAuth readers and `gateway` for Client Portal. There is no host-wide credential fallback or migration.
+3. Select that connection. For OAuth, choose **Edit**, enter the fields above, acknowledge the live credential change and save. For IBKR, complete the host assignment and gateway sign-in. Select **Re-verify**. This checks only that the account can be found. It does not check position coverage. A gateway check applies to the current session.
+4. For SnapTrade, use **Accounts behind this login** to review the other accounts. Enable only those you intend to read. Discovery still needs the original account. A change to account selection or login during a read can invalidate the response.
+5. Open **Portfolio → Brokerage sync → Link a broker account**. Choose the broker account and a distinct fund account for the comparison, then review the link before running the sync. Replacing a link changes the active account and its history. Keep existing operational links intact.
+6. Use **Review comparison positions** on the result. Verify the source account, currency, quantities, date, and warnings. A provider-reported zero is distinct from an unavailable amount. A stale comparison stays stale after a new pull of the same old evidence.
+
+#### Accept a read-only balance
+
+Accepting makes one read the account's balance for its date, so it counts in **Portfolio → Family office**.
+
+1. Sync the account, then select it in **Portfolio → Brokerage sync** and choose **Review this balance**.
+2. Compare cash, positions and total with the provider's own page. Read the cautions, and the change to the current balance.
+3. Choose **Accept this balance**. If a newer read or balance arrived meanwhile, review again.
+
+Each read is accepted separately. A later sync does not change the total until you accept that read too, and
+an accepted balance is marked out of date after 2 days. The review records nothing.
+
+| Refusal | What to do |
+| --- | --- |
+| The read describes a day more than 2 days ago | Sync again. If the date stays the same, the provider has no newer data; import a statement instead. |
+| Cash, total or currency was not reported | Import a statement instead. Missing amounts are never treated as zero. |
+| The balance is in another currency | Link the provider account to a fund account in that currency. |
+| The retained read could not be verified | Sync again. The stored read is missing or was altered. |
+
+Accepting a balance from an account you linked yourself is labeled self-attested and not independently
+reviewed. It changes no tax lot, journal or accounting period. These connections report no deposits, so
+returns are not measured for the account, and the household return is withheld while it is counted.
+
+GET and POST on `/api/fund-accounts/{accountId}/brokerage-sync/observed-balance` need `ViewTrades` and
+account-scoped `ManageDirectLending`, or administrative authority. Accepting also needs a named session.
+
+#### Assign the IBKR gateway
+
+The **host administrator** sets `IBClientPortal` in the host configuration after creating the connection. Only the local HTTPS endpoint below is supported. Install a certificate that this host trusts for `localhost`. Keep certificate verification enabled. The workstation configuration editor cannot assign or replace a gateway session.
+
+An assignment reserves this gateway for comparisons. While it exists the general portfolio importer cannot list the gateway, read any account summary or use its positions for opening balances. Disable `IBClientPortal.Enabled` before removing the assignment to keep the general importer off.
+
+```json
+{
+  "IBClientPortal": {
+    "Enabled": true,
+    "BaseUrl": "https://localhost:5000",
+    "AllowSelfSignedCertificates": false,
+    "AccountSyncBinding": {
+      "ProviderId": "ibkr-web",
+      "TenantId": "example-tenant",
+      "ConnectionId": "example-comparison",
+      "ExternalAccountId": "U1234567",
+      "Environment": "gateway",
+      "SelectionId": "example-assignment-001"
+    }
+  }
+}
+```
+
+Replace all example identities with the exact retained values. Choose a new, unique non-secret `SelectionId` for each assignment. Reload host configuration and sign in locally. The reader requests the account list before [positions](https://interactivebrokers.com/docs/web-api/api-reference/trading/trading-portfolio/get-uncached-positions) and checks the account again on the [ledger](https://interactivebrokers.com/docs/web-api/api-reference/trading/trading-portfolio/get-portfolio-ledger). It cannot sign in, renew a session or accept an untrusted certificate on the operator's behalf.
+
+#### Recover or disconnect
+
+If a token expires, replace it on the exact connection and re-verify. If the gateway session ends, sign in locally and verify the assignment again. If a report is refused, check currency, timestamps, instrument coverage and account selection. An unsupported or ambiguous report cannot replace the last good holdings. Use a statement for independent review when these limits prevent a read.
+
+To stop further reads, disable the connection and its refresh schedules. Clear a stored token and revoke the external authorization with its issuer, or remove the host assignment and end the gateway session. These actions leave prior evidence subject to its existing retention policy.
+
+For a credential-free local check, run `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~BrokerageSnapshotReaderTests|FullyQualifiedName~HostedSnapshotBrokerageTests"`. The hosted tests use an isolated vault and simulated transport.
 
 ## Prerequisites
 

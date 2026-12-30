@@ -34,6 +34,12 @@ public sealed partial class AccountingConfigurationServiceTests
         var postedRebook = await PostCorrectionDraftAsync(service, draft);
         postedRebook.JournalEntry.Status.Should().Be(ManualJournalEntryStatusDto.Posted);
         postedRebook.PostedJournal.Should().NotBeNull();
+        var write = journalStore.Appended.Single(w => w.Entry.JournalEntryId == draft.JournalEntryId);
+        write.SourceJournalEntryId.Should().Be(posted.JournalEntryId);
+        write.AdjustmentApproval!.Status.Should().Be(LedgerAdjustmentApprovalStatusDto.Approved);
+        var activities = write.Entry.Lines.GroupBy(line => write.Entry.Metadata.Tags![$"cash-flow.group.v1.{line.EntryId:D}"]).ToArray();
+        activities.Select(group => group.Key).Should().BeEquivalentTo("Inverse", "Replacement");
+        activities.Should().OnlyContain(group => group.Sum(line => line.Debit - line.Credit) == 0m);
     }
 
     [Fact]

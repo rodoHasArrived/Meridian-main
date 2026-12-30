@@ -22,11 +22,15 @@ public sealed partial class TradeDataCollector
     private sealed class Session
     {
         public DateOnly Date;
-        public Dictionary<(string? Venue, string? Tape, string Id), Print> Originals = [];
+        public Dictionary<(string? Venue, string? Tape, string Id, string? ReportScope), Print> Originals = [];
+        private Dictionary<string, List<Print>>? _utpReports;
+        private HashSet<string>? _utpWarnings;
         public TradeLifecycle Lifecycle = new();
         private readonly SortedSet<Print> _active = new(Comparer<Print>.Create((a, b) =>
         {
             var time = a.Original.Timestamp.CompareTo(b.Original.Timestamp);
+            if (time == 0)
+                time = (a.Original.Origin?.NanosecondRemainder ?? 0).CompareTo(b.Original.Origin?.NanosecondRemainder ?? 0);
             return time != 0 ? time : a.Ordinal.CompareTo(b.Ordinal);
         }));
         private readonly SortedSet<decimal> _levels = [];
@@ -40,6 +44,8 @@ public sealed partial class TradeDataCollector
             {
                 Date = date;
                 Originals = [];
+                _utpReports = null;
+                _utpWarnings = null;
                 Lifecycle = new();
                 _active.Clear();
                 _levels.Clear();
@@ -108,11 +114,37 @@ public sealed partial class TradeDataCollector
                 last.Price, _volume, _notional / _volume, _active.Count, first.Timestamp, last.Timestamp), _notional);
         }
 
+        public void IndexReport(string id, Print print)
+        {
+            _utpReports ??= new(StringComparer.Ordinal);
+            if (!_utpReports.TryGetValue(id, out var reports))
+                _utpReports.Add(id, reports = []);
+            reports.Add(print);
+        }
+
+        public bool HasScopeConflict(Trade trade) =>
+            _utpReports?.TryGetValue(trade.Origin!.TradeId!, out var reports) == true &&
+            reports.Any(p => p.Original.Timestamp == trade.Timestamp &&
+                (p.Original.Origin!.ReportingFacilityCode is null) != (trade.Origin.ReportingFacilityCode is null) &&
+                (p.Original.Origin.NanosecondRemainder is not { } prior ||
+                    trade.Origin.NanosecondRemainder is not { } current || prior == current));
+
+        public bool FirstAmbiguity(string id) => (_utpWarnings ??= new(StringComparer.Ordinal)).Add(id);
+
         public IEnumerable<Print> Affected(string source, TradeAmendment change)
         {
-            foreach (var id in Lifecycle.AffectedIds(source, change))
-                if (Originals.TryGetValue((change.Venue, change.Tape, id), out var print))
+            var usesFacility = TradeOrigin.UsesUtpFacility(change.Feed, change.Venue, change.Tape);
+            foreach (var id in Lifecycle.AffectedIds(source, change).Distinct(StringComparer.Ordinal))
+            {
+                if (usesFacility)
+                {
+                    if (_utpReports?.TryGetValue(id, out var reports) == true)
+                        foreach (var report in reports)
+                            yield return report;
+                }
+                else if (Originals.TryGetValue((change.Venue, change.Tape, id, null), out var print))
                     yield return print;
+            }
         }
     }
 
@@ -122,39 +154,61 @@ public sealed partial class TradeDataCollector
     private sealed class ActiveView
     {
         public (string Source, string? Feed)? Owner;
+        public DateOnly? TradingDate;
         public DateTimeOffset Last;
+        public byte? LastRemainder;
         public SymbolTradeState? State;
+        public bool IsOlder(Trade trade) =>
+            trade.Timestamp < Last || trade.Timestamp == Last && trade.Origin?.NanosecondRemainder < LastRemainder;
     }
 
     private bool SelectView(ActiveView view, SymbolId symbol, Trade trade, string source)
     {
         var requested = (source, trade.Origin?.Feed);
+        // Raw publication has already succeeded. A previous session's late print
+        // stays on the tape without replacing this session's book or rolling state.
+        if (view.Owner == requested && trade.Origin?.TradingDate < view.TradingDate)
+            return false;
         if (view.Owner is { } owner && owner != requested)
         {
-            if (trade.Timestamp < view.Last)
+            if (view.IsOlder(trade))
                 return false;
             _recentTrades.TryRemove(symbol, out _);
             _sessionStats?.TryRemove(symbol.Value);
         }
         view.Owner = requested;
-        if (trade.Timestamp > view.Last)
+        view.TradingDate = trade.Origin?.TradingDate;
+        if (!view.IsOlder(trade))
+        {
             view.Last = trade.Timestamp;
+            view.LastRemainder = trade.Origin?.NanosecondRemainder;
+        }
         return true;
     }
 
     private bool RecordAmendableTrade(SymbolId symbol, Trade trade, string source, ActiveView view)
     {
+        var retained = trade;
+        trade = TradeSession.Project(source, trade);
         var native = trade.Origin!;
         var session = _sessions.GetOrAdd((symbol, source, native.Feed), static _ => new());
-        var key = (trade.Venue, native.Tape, native.TradeId!);
+        var scope = native.UtpPrintScope(trade.Venue, trade.Timestamp);
+        var key = (trade.Venue, native.Tape, native.TradeId!, scope);
+        if (scope is not null && session.Date == native.TradingDate && session.HasScopeConflict(trade))
+        {
+            RejectObservation(source, "overlapping-utp-facility", trade.Symbol);
+            return true;
+        }
         if (session.Date == native.TradingDate && session.Originals.TryGetValue(key, out var previous))
         {
             if (previous.Original.Price != trade.Price || previous.Original.Quantity != trade.Quantity ||
-                previous.Original.Timestamp != trade.Timestamp)
+                previous.Original.Timestamp != trade.Timestamp ||
+                scope is not null && native.NanosecondRemainder is { } ns &&
+                previous.Original.Origin!.NanosecondRemainder is { } previousNs && previousNs != ns)
                 RejectObservation(source, "conflicting-native-id", trade.Symbol);
             return true;
         }
-        if (!PublishOriginal(trade, source))
+        if (!PublishOriginal(retained, source))
             return false;
         if (!session.Select(native.TradingDate))
             return true;
@@ -162,12 +216,17 @@ public sealed partial class TradeDataCollector
         var returning = view.Owner != (source, native.Feed) && session.Originals.Count != 0;
         var print = new Print(trade, session.Originals.Count);
         session.Originals.Add(key, print);
+        if (scope is not null)
+            session.IndexReport(native.TradeId!, print);
         var resolution = session.Lifecycle.Resolve(source, trade);
+        if (scope is not null && native.ReportingFacilityCode is null &&
+            resolution.Status == TradeDisposition.Unresolved && session.FirstAmbiguity(native.TradeId!))
+            RejectObservation(source, "unresolved-utp-facility", trade.Symbol);
         session.Update(print, resolution.Effective);
         if (!SelectView(view, symbol, trade, source))
             return true;
-        if (returning || trade.Timestamp < view.Last || resolution.Status != TradeDisposition.Active)
-            Rebuild(session, source, symbol, native.Feed, trade.Timestamp, trade.NativeIdentity());
+        if (returning || view.IsOlder(trade) || resolution.Status != TradeDisposition.Active)
+            Rebuild(session, source, symbol, native.Feed, trade.Timestamp, retained.NativeIdentity());
         else
         {
             var stream = BuildStreamKey(symbol, native.Feed, null, session.Date);
@@ -183,7 +242,8 @@ public sealed partial class TradeDataCollector
         lock (view)
         {
             var session = _sessions.GetOrAdd((symbol, source, change.Feed), static _ => new());
-            if (session.Date == change.TradingDate && session.Lifecycle.Contains(source, change))
+            var date = TradeSession.Project(source, change).TradingDate;
+            if (session.Date == date && session.Lifecycle.Contains(source, change))
                 return session.Lifecycle.Resolve(source, change,
                     session.Affected(source, change).Select(entry => entry.Original)).Status;
 
@@ -194,10 +254,18 @@ public sealed partial class TradeDataCollector
                 RejectObservation(source, "unpublished-amendment", change.Symbol);
                 return TradeDisposition.Unresolved;
             }
-            if (!session.Select(change.TradingDate))
+            if (!session.Select(date))
                 return TradeDisposition.Unresolved;
             session.Lifecycle.Add(source, change, item.ReceivedAtUtc);
             var affected = session.Affected(source, change).ToArray();
+            if (TradeOrigin.UsesUtpFacility(change.Feed, change.Venue, change.Tape) &&
+                (change.ReportingFacilityCode is null || affected.Any(p => p.Original.Origin?.ReportingFacilityCode is null)))
+            {
+                if (session.FirstAmbiguity(change.OriginalId))
+                    RejectObservation(source, "unresolved-utp-facility", change.Symbol);
+                if (change.CorrectedId is { } child)
+                    session.FirstAmbiguity(child);
+            }
             var changed = false;
             foreach (var entry in affected)
                 changed |= session.Update(entry, session.Lifecycle.Resolve(source, entry.Original).Effective);
@@ -237,6 +305,15 @@ public sealed partial class TradeDataCollector
 
     public bool PublishBar(Meridian.Domain.Models.AggregateBar bar, DateTimeOffset timestamp) =>
         _publisher.TryPublish(MarketEvent.AggregateBar(timestamp, bar.Symbol, bar, bar.Source).StampReceiveTime());
+
+    /// <summary>
+    /// A valid bar declined by the publisher leaves a possible coverage gap.
+    /// Identify the affected interval without logging prices or raw frames.
+    /// The notice is best effort. Never block the receive loop on a full queue.
+    /// </summary>
+    public void RecordUnpublishedBar(Meridian.Domain.Models.AggregateBar bar) =>
+        RejectObservation(bar.Source, FormattableString.Invariant(
+            $"unpublished {bar.Timeframe} aggregate starting {bar.StartTime.UtcDateTime:O}"), bar.Symbol);
 
     /// <summary>Keep a receipt for pre-commit messages without exposing an executable tick or raw frame.</summary>
     public void RecordUncommitted(string source, string? symbol, string observation)

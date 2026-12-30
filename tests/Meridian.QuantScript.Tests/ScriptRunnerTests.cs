@@ -10,7 +10,7 @@ using NSubstitute;
 
 namespace Meridian.QuantScript.Tests;
 
-public sealed class ScriptRunnerTests
+public sealed partial class ScriptRunnerTests
 {
     // ── Helpers ───────────────────────────────────────────────────────────────
 

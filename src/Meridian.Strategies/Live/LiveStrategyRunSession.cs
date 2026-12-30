@@ -64,8 +64,10 @@ internal sealed partial class LiveStrategyRunSession
     private readonly ConcurrentDictionary<string, decimal> _admittedFillQuantities = new(StringComparer.Ordinal);
     private int _reportAdmissionClosed;
     private TimeSpan _acceptedFillDrainTimeout;
-    private readonly LiveRunMetricsTracker _metrics;
-    private readonly LiveRunBook? _book;
+    // Replaced once, before the strategy starts, when a restarted run's own book is continued.
+    private LiveRunMetricsTracker _metrics;
+    private LiveRunBook? _book;
+    private readonly DateTimeOffset _activatedAt = DateTimeOffset.UtcNow;
     private readonly ILedgerJournalLogFactory? _ledgerJournals;
     private readonly bool _recovering;
     private readonly decimal _initialCapital;
@@ -126,14 +128,14 @@ internal sealed partial class LiveStrategyRunSession
         // A run observing a scoped accounting account (a paper run with a fund account, including
         // a Designer paper run's own session) is measured from that account's observations.
         // Otherwise the run's own book is the equity source: the book its strategy trades
-        // against, or, for a run that has been active before, a metrics-only book from the
-        // portfolio's value now, moved only by the run's own fills.
+        // against, or, for a run that has been active before, a metrics-only book: the one its
+        // journal continues (see OpenRunJournalAsync), otherwise one from the portfolio's value now.
         _book = context.HasScopedAccounting ? null : context.RunBook ?? new LiveRunBook(
             context.PortfolioValue,
             BacktestDefaults.DefaultBrokerageAccountId,
             context.Gateway.BrokerName);
         _initialCapital = _book?.InitialCapital ?? context.PortfolioValue;
-        _metrics = new LiveRunMetricsTracker(_initialCapital, DateTimeOffset.UtcNow);
+        _metrics = new LiveRunMetricsTracker(_initialCapital, _activatedAt);
         _clientOrderIdPrefix = BuildClientOrderIdPrefix(run.RunId);
         _fillReports = Channel.CreateBounded<ExecutionSdk.ExecutionReport>(new BoundedChannelOptions(fillReportQueueCapacity)
         {
@@ -422,33 +424,6 @@ internal sealed partial class LiveStrategyRunSession
         }
     }
 
-    /// <summary>
-    /// Opens the run's double-entry journal, continuing the retained one when the run has been
-    /// active before. A run that owns a paper session uses that session's durable journal instead.
-    /// </summary>
-    private async Task OpenRunJournalAsync(CancellationToken ct)
-    {
-        var recovering = _recovering || _run.TerminalStatus == StrategyRunStatus.Paused;
-        // The latest event alone forgets an earlier activation once a restart has been deferred.
-        _resumesRun = recovering || _run.LastActivationId is not null;
-        if (_paperOrders is not null)
-            return;
-
-        _journal = await LiveRunJournal.OpenAsync(
-            _ledgerJournals, _run.RunId, _run.StrategyId,
-            _run.FundAccountId?.ToString("D") ?? BacktestDefaults.DefaultBrokerageAccountId,
-            recovering, _budget, ct).ConfigureAwait(false);
-        _context.AttachRunLedger(_journal.Ledger);
-        // A run last active before activations were named still has its journal to show for it.
-        _resumesRun |= _journal.Ledger.JournalEntryCount > 0;
-    }
-
-    /// <summary>
-    /// Makes journaled fills durable. Not cancellable: the broker's fill has already happened. A
-    /// failure fails the run, and the entries stay queued so finalization retries them.
-    /// </summary>
-    private Task FlushRunJournalAsync() => _journal?.FlushAsync() ?? Task.CompletedTask;
-
     private async Task RunEventLoopAsync(CancellationToken ct)
     {
         using var loopStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -656,7 +631,10 @@ internal sealed partial class LiveStrategyRunSession
             return _context.CapturePortfolioObservation();
 
         var valuation = _book.Value(_context.GetLastPrice);
-        return new(valuation.Cash, valuation.Equity, valuation.Positions, valuation.Accounts, null);
+        return new(valuation.Cash, valuation.Equity, valuation.Positions, valuation.Accounts, null)
+        {
+            Marks = valuation.Marks
+        };
     }
 
     /// <summary>
@@ -861,6 +839,8 @@ internal sealed partial class LiveStrategyRunSession
                 // Same reasoning as the rejection path: the mapping is being dropped, so no later
                 // report can release a strategy's marker for this order.
                 _ordersRefused++;
+                // The send may have reached the broker before it failed.
+                _ordersNotAccounted++;
                 NotifyOrderTerminated(order.OrderId, LiveOrderOutcome.SubmissionFailed);
                 ForgetOrder(clientOrderId, order.OrderId);
             }
@@ -894,6 +874,7 @@ internal sealed partial class LiveStrategyRunSession
                 // price, the limit price, or zero would book strategy P&L the portfolio ledger
                 // never recorded — it books nothing for a fill report without a price — so the
                 // two would drift apart with no evidence of why. Book nothing here either.
+                _ordersNotAccounted++;
                 _logger.LogWarning(
                     "Run {RunId} order {ClientOrderId} for {Symbol}: {Status} report for quantity {FilledQuantity} " +
                     "carries no fill price; no strategy fill was booked for it.",
@@ -1984,7 +1965,7 @@ internal sealed partial class LiveStrategyRunSession
                 Actor: ActorId,
                 RunId: _run.RunId,
                 CorrelationId: _run.RunId,
-                Message: faulted?.Message ?? $"Processed {_metrics.EventsProcessed} events.",
+                Message: faulted?.Message ?? $"Processed {Interlocked.Read(ref _marketEventsSeen)} events.",
                 Scope: $"run:{_run.RunId}/strategy:{_run.StrategyId}"), CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)

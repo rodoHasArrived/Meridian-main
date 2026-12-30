@@ -8,6 +8,25 @@ namespace Meridian.Tests.Domain;
 public sealed class ReceiveTimeScopeTests
 {
     [Fact]
+    public async Task MessageCompletion_FollowsTheHandlerThroughAnAwaitAndDoesNotLeakIntoAnotherMessage()
+    {
+        ReceiveTimeScope.CurrentMessageCompletion.IsCompletedSuccessfully.Should().BeTrue();
+        Task first;
+        using (ReceiveTimeScope.Begin())
+        {
+            first = ReceiveTimeScope.CurrentMessageCompletion;
+            await Task.Yield();
+            ReceiveTimeScope.CurrentMessageCompletion.Should().BeSameAs(first);
+            first.IsCompleted.Should().BeFalse();
+        }
+
+        await first.WaitAsync(TimeSpan.FromSeconds(5));
+        using (ReceiveTimeScope.Begin())
+            ReceiveTimeScope.CurrentMessageCompletion.IsCompleted.Should().BeFalse();
+        ReceiveTimeScope.CurrentMessageCompletion.IsCompletedSuccessfully.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task EventsOfOneMessage_CarryItsArrival_InOrder_AndLaterWorkUsesTheClock()
     {
         var before = DateTimeOffset.UtcNow;

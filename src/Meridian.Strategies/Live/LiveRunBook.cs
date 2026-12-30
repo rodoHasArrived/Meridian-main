@@ -83,7 +83,24 @@ internal sealed class LiveRunBook
     }
 
     /// <summary>
-    /// Values the book. A symbol the feed has no price for is marked at its last fill price.
+    /// Gives each holding the price it was last valued at before a restart, so that it is not valued at
+    /// its last fill price until the feed prices it again. Called once, after the retained fills.
+    /// </summary>
+    public void RestoreMarks(IReadOnlyDictionary<string, decimal>? marks)
+    {
+        lock (_sync)
+        {
+            foreach (var (symbol, mark) in marks ?? new Dictionary<string, decimal>())
+            {
+                if (_holdings.TryGetValue(symbol, out var holding))
+                    holding.FallbackMark = mark;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Values the book. A symbol the feed has no price for is marked at its last fill price, or at
+    /// the price restored with it when it has not filled since a restart.
     /// </summary>
     public LiveRunBookValuation Value(Func<string, decimal?> markPrice)
     {
@@ -100,10 +117,11 @@ internal sealed class LiveRunBook
     private LiveRunBookValuation ValueCore(Func<string, decimal?> markPrice)
     {
         var positions = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);
+        var marks = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
         decimal longMarketValue = 0m, shortMarketValue = 0m;
         foreach (var (symbol, holding) in _holdings)
         {
-            var mark = markPrice(symbol) is { } price and > 0m ? price : holding.LastFillPrice;
+            var mark = markPrice(symbol) is { } price and > 0m ? price : holding.FallbackMark;
             var value = holding.Quantity * mark * holding.ValueFactor;
             if (holding.Quantity > 0)
                 longMarketValue += value;
@@ -112,6 +130,7 @@ internal sealed class LiveRunBook
 
             if (holding.Quantity == 0)
                 continue;
+            marks[symbol] = mark;
             positions[symbol] = new Position(
                 symbol,
                 holding.Quantity,
@@ -141,7 +160,8 @@ internal sealed class LiveRunBook
             cash,
             equity,
             positions,
-            new Dictionary<string, FinancialAccountSnapshot>(StringComparer.OrdinalIgnoreCase) { [_accountId] = account });
+            new Dictionary<string, FinancialAccountSnapshot>(StringComparer.OrdinalIgnoreCase) { [_accountId] = account },
+            marks);
     }
 
     /// <summary>
@@ -187,11 +207,11 @@ internal sealed class LiveRunBook
         public long Quantity { get; private set; }
         public decimal AverageCost { get; private set; }
         public decimal RealizedPnl { get; private set; }
-        public decimal LastFillPrice { get; private set; }
+        public decimal FallbackMark { get; set; }
 
         public void Apply(long quantity, decimal price)
         {
-            LastFillPrice = price;
+            FallbackMark = price;
             if (Quantity == 0 || Math.Sign(Quantity) == Math.Sign(quantity))
             {
                 // Opening or adding: weighted average entry price.
@@ -218,4 +238,5 @@ internal sealed record LiveRunBookValuation(
     decimal Cash,
     decimal Equity,
     IReadOnlyDictionary<string, Position> Positions,
-    IReadOnlyDictionary<string, FinancialAccountSnapshot> Accounts);
+    IReadOnlyDictionary<string, FinancialAccountSnapshot> Accounts,
+    IReadOnlyDictionary<string, decimal> Marks);

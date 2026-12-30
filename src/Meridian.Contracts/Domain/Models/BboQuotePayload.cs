@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Text;
 using Meridian.Contracts.Domain.Events;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Contracts.Domain.Models;
 
@@ -30,6 +33,13 @@ public sealed record BboQuotePayload(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public QuoteOrigin? Origin { get; init; }
 
+    /// <summary>Quantity in the reported unit, including fractions when supplied by the source.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal BidQuantity => Origin?.ExactBidSize ?? BidSize;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal AskQuantity => Origin?.ExactAskSize ?? AskSize;
+
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasBid => BidPrice > 0;
 
@@ -39,13 +49,52 @@ public sealed record BboQuotePayload(
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsTwoSided => HasBid && HasAsk && BidPrice <= AskPrice;
 
+    /// <summary>
+    /// Identity within one source and symbol. The ledger and current book use the same
+    /// evidence on clock ties. A local sequence is assigned anew on reconnect.
+    /// </summary>
+    public string? NativeIdentity()
+    {
+        if (Origin is not { } origin)
+            return null;
+        var indicators = origin.Indicators is { } codes ? string.Join(',', codes) : null;
+        // Omit absent extensions so a retained v3 quote keeps its key after upgrade.
+        var extension = origin.ExactBidSize.HasValue || origin.ExactAskSize.HasValue || origin.ConditionCode is not null
+            ? FormattableString.Invariant($"|quantity:{origin.ExactBidSize:G29}:{origin.ExactAskSize:G29}|condition:{origin.ConditionCode?.Length}:{origin.ConditionCode}")
+            : null;
+        if (origin.RawConditions is not null || origin.TapeCode is not null || origin.NanosecondRemainder != 0)
+        {
+            // Preserve the wire order and distinguish missing, [] and a single compound code.
+            var evidence = new StringBuilder(extension);
+            if (origin.NanosecondRemainder != 0)
+                evidence.Append(CultureInfo.InvariantCulture, $"|ns:{origin.NanosecondRemainder}");
+            evidence.Append(CultureInfo.InvariantCulture, $"|tape:{origin.TapeCode?.Length}:{origin.TapeCode}|conditions:{origin.RawConditions?.Length}");
+            if (origin.RawConditions is { } conditions)
+            {
+                foreach (var code in conditions)
+                    evidence.Append(CultureInfo.InvariantCulture, $":{code?.Length}:{code}");
+            }
+            extension = evidence.ToString();
+        }
+        return Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+            $"v3|{origin.Feed}|{Timestamp.UtcTicks}|{(IsProviderSequence ? SequenceNumber : 0)}|{BidPrice:G29}|{BidSize}|{AskPrice:G29}|{AskSize}|{origin.BidExchange?.Id}|{origin.AskExchange?.Id}|{origin.ParticipantTime?.UtcTicks}|{origin.Condition}|{indicators}|{origin.Tape}|{origin.SizeUnit}|{origin.BidExchangeCode?.Length}:{origin.BidExchangeCode}|{origin.AskExchangeCode?.Length}:{origin.AskExchangeCode}{extension}"));
+    }
+
+    /// <summary>Order the source observation before comparing any sequence numbers.</summary>
+    public int CompareSourceTime(BboQuotePayload prior)
+    {
+        var order = Timestamp.CompareTo(prior.Timestamp);
+        return order != 0 ? order : (Origin?.NanosecondRemainder ?? 0).CompareTo(prior.Origin?.NanosecondRemainder ?? 0);
+    }
+
     /// <summary>Replayed snapshots from the same feed may be archived but cannot restore withdrawn sides.</summary>
     public bool Supersedes(BboQuotePayload prior, bool sameSource = true)
     {
         // Compare source clocks across a handoff. Sequence numbers only order events
         // within a single feed. On an ambiguous tie a withdrawal must stay withdrawn.
-        if (Timestamp != prior.Timestamp)
-            return Timestamp > prior.Timestamp;
+        var order = CompareSourceTime(prior);
+        if (order != 0)
+            return order > 0;
         if (sameSource && Origin?.Feed == prior.Origin?.Feed)
         {
             if (IsProviderSequence && prior.IsProviderSequence)

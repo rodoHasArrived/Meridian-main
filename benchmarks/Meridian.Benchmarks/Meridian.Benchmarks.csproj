@@ -8,6 +8,9 @@
 
     <!-- Optimize for benchmarking -->
     <Optimize>true</Optimize>
+    <!-- Match the live host. Adaptive server heap sizing caused long pauses during paced WAL writes. -->
+    <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
+    <DefineConstants Condition="'$(MeridianPipelineBudgetOnly)' == 'true'">$(DefineConstants);PIPELINE_BUDGET_ONLY</DefineConstants>
     <DebugType>pdbonly</DebugType>
     <DebugSymbols>true</DebugSymbols>
 
@@ -33,6 +36,10 @@
     <ProjectReference Include="..\..\src\Meridian.DataIntegration\Meridian.DataIntegration.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Instruments\Meridian.Instruments.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Strategies\Meridian.Strategies.csproj" />
+
+    <!-- The local validation probes share deterministic test draws without a test-project dependency. -->
+    <Compile Include="..\..\tests\Shared\SyntheticFinance\SyntheticRandom.cs" Link="SyntheticFinance\SyntheticRandom.cs" />
+    <Compile Include="..\..\tests\Shared\SyntheticFinance\SyntheticLossSamples.cs" Link="SyntheticFinance\SyntheticLossSamples.cs" />
   </ItemGroup>
 
   <!-- The CI pipeline budget lane (build/scripts/ci/benchmark-pipeline.py) measures one class, so it
@@ -41,10 +48,6 @@
        removed by name, so a new helper that Program.cs calls stays in both builds. -->
   <ItemGroup Condition="'$(MeridianPipelineBudgetOnly)' == 'true'">
     <Compile Remove="*Benchmarks.cs;*Workload.cs;AuditChainVerificationProbe.cs;WorkflowProbe.cs;ResourceProbe.cs" />
-    <Compile Include="PipelineBudgetBenchmarks.cs" />
+    <Compile Include="PipelineBudgetBenchmarks.cs;HistoricalBarsBenchmarks.cs" />
   </ItemGroup>
-
-  <PropertyGroup Condition="'$(MeridianPipelineBudgetOnly)' == 'true'">
-    <DefineConstants>$(DefineConstants);PIPELINE_ONLY</DefineConstants>
-  </PropertyGroup>
 </Project>

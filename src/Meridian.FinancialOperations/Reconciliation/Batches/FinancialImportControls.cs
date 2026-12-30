@@ -57,6 +57,12 @@ internal static class FinancialImportControls
                 Get(currency).Closing.Add(row.CashAmount);
                 continue;
             }
+            if (row.IsDividendDeclaration)
+            {
+                // A declaration alone still requires evidence of unchanged cash.
+                Get(currency);
+                continue;
+            }
             if (StatementTransactionLineage.IsActivity(row.Kind))
                 Get(currency).Add(row.CashAmount);
             if (row.Kind != StatementRecordKind.Position && row.Quantity == 0)
@@ -110,6 +116,50 @@ internal static class FinancialImportControls
                 findings.Add(new("BalanceControl", $"{currency} {symbol ?? "cash"}. {issue}"));
         }
         return results.ToArray();
+    }
+
+    // Reconcile every interim observation to the independently controlled opening. The selected
+    // population already resolves overlaps, so never sum raw (possibly repeated) statement rows.
+    internal static void CompareInterim(FinancialImportSubject subject, StagedFinancialSegment[] segments,
+        FinancialPopulation population, FinancialImportControl[] controls, List<FinancialImportFinding> findings)
+    {
+        var observations = segments.SelectMany(s => s.Evidence.Parse.Records
+            .Where(r => r.Kind is StatementRecordKind.CashBalance or StatementRecordKind.Position && r.TradeDate < subject.End)
+            .Select(r => (Day: r.TradeDate, Segment: s.Segment.Id, Row: r)))
+            .Concat(segments.Where(s => s.Segment.Start > subject.Start)
+                .SelectMany(s => (s.Evidence.OpeningBalances ?? [])
+                    .Select(r => (Day: s.Segment.Start.AddDays(-1), Segment: s.Segment.Id, Row: r))))
+            .OrderBy(o => o.Day).ToArray();
+        if (observations.Length == 0)
+            return;
+
+        var running = controls.ToDictionary(c => (c.Currency, c.Symbol), c => c.Opening);
+        var activities = population.Rows.Where(r => StatementTransactionLineage.IsActivity(r.Record.Kind))
+            .OrderBy(r => r.Record.TradeDate).ToArray();
+        var next = 0;
+        foreach (var (day, segment, row) in observations)
+        {
+            while (next < activities.Length && activities[next].Record.TradeDate <= day)
+            {
+                var movement = activities[next++].Record;
+                var code = movement.Currency!.Trim().ToUpperInvariant();
+                if (running.TryGetValue((code, null), out var cash))
+                    running[(code, null)] = Sum(cash, movement.CashMovement);
+                if (movement.Quantity != 0 && !movement.IsDividendDeclaration && !string.IsNullOrWhiteSpace(movement.Symbol))
+                {
+                    var key = (code, movement.Symbol.Trim().ToUpperInvariant());
+                    if (running.TryGetValue(key, out var quantity))
+                        running[key] = Sum(quantity, movement.Quantity);
+                }
+            }
+            var currency = row.Currency!.Trim().ToUpperInvariant();
+            var symbol = row.Kind == StatementRecordKind.Position ? row.Symbol.Trim().ToUpperInvariant() : null;
+            var reported = symbol is null ? row.CashAmount : row.Quantity;
+            if (!running.TryGetValue((currency, symbol), out var expected) || reported != expected)
+                findings.Add(new("SegmentBalance",
+                    FormattableString.Invariant($"Verify {currency} {symbol ?? "cash"} through {day:yyyy-MM-dd}. The observation must match the controlled opening plus selected activity."),
+                    SegmentId: segment, Incoming: row));
+        }
     }
 
     private sealed class Balance

@@ -33,6 +33,8 @@ internal enum RedeliveryResult : byte
 /// </remarks>
 internal sealed class SinkBacklog(string directory, string sinkName, ILogger logger) : IAsyncDisposable
 {
+    internal ParquetStorageSink? Parts { get; set; }
+
     private const string RecordType = "UNDELIVERED";
     private const int ChunkSize = 1_000;
 
@@ -321,7 +323,10 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
         try
         {
             if (record.DeserializePayload<MarketEvent>() is { } evt)
+            {
+                Parts?.RestoreBacklogPosition(record.RecordType, evt);
                 return evt;
+            }
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or NotSupportedException)
         {
@@ -363,7 +368,8 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
 
     private async Task AppendAsync(WriteAheadLog journal, MarketEvent evt, CancellationToken ct)
     {
-        var record = await journal.AppendAsync(evt, RecordType, ct).ConfigureAwait(false);
+        var type = Parts?.BacklogRecordType(evt) ?? RecordType;
+        var record = await journal.AppendAsync(evt, type, ct).ConfigureAwait(false);
         _lastSequence = record.Sequence;
         _unflushed = true;
     }
@@ -385,6 +391,7 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
             long found = 0;
             await foreach (var record in journal.GetUncommittedRecordsAsync(ct).ConfigureAwait(false))
             {
+                Parts?.RestoreBacklogPosition(record.RecordType, null);
                 found++;
                 _lastSequence = Math.Max(_lastSequence, record.Sequence);
             }

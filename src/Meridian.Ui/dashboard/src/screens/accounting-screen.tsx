@@ -56,6 +56,9 @@ import { CapitalLiquidityPanel } from "@/screens/accounting-screen.capital-liqui
 import { AccountingPostedLedgerSection } from "@/screens/accounting-screen.posted-ledger-panel";
 import { CorporateActionsPanel } from "@/screens/accounting-screen.corporate-actions-panel";
 import { AccountingCloseReportPackagePanel, AccountingWorkflowLaunchPanel, CloseCommandCenterPanel } from "@/screens/accounting-screen.close-cockpit-panels";
+import { SecurityStatusProposal } from "./security-identity-repair";
+import { SecurityFactorPanel, supportsPoolFactors } from "@/components/meridian/security-factor-panel";
+import { SecurityImportPanel } from "@/screens/security-import-panel";
 import { SecuritySchedulesPanel } from "@/screens/accounting-screen.security-master-panels";
 import { CalibrationSummaryPanel } from "@/screens/accounting-screen.calibration-panel";
 import { InstrumentPassportPanel, ReferenceDataWorkbenchPanel, SecurityChangeHistoryPanel, SecurityOpenLotReadModelPanel } from "@/screens/accounting-screen.security-master-detail-panels";
@@ -1455,6 +1458,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
       {/* --- Security Master panel (shown when security-master workstream is active) --- */}
       {sectionVisibility.showSecurityMaster && (
         <section className="space-y-4" aria-label="Security Master">
+          <SecurityImportPanel />
           <section className="panel-surface-strong space-y-3 p-4" aria-labelledby="security-master-search-heading">
             <h2 id="security-master-search-heading" className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <Search className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -1533,7 +1537,9 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 <SecurityMasterAttentionView
                   reviewEnabled={securityMasterReviewEnabled}
                   conflicts={{ value: securityMaster.pageView.conflictMetric.value, detail: securityMaster.pageView.conflictMetric.detail }}
-                  conflictsPanel={<SecurityMasterConflictsPanel key={securityMaster.reviewKey} securityMaster={securityMaster} />}
+                  onPublished={securityMaster.refreshConflicts}
+                  renderConflicts={onDraftStaged => <SecurityMasterConflictsPanel key={securityMaster.reviewKey}
+                    securityMaster={securityMaster} onDraftStaged={onDraftStaged} />}
                   onOpenSecurity={openSecurityRecord}
                 />
               ) : null}
@@ -1785,6 +1791,12 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                       identity={securityMaster.identity}
                       tradingParameters={securityMaster.tradingParameters}
                     />
+                    {registryDetail && <SecurityStatusProposal
+                      key={securityMaster.reviewKey + registryDetail.version}
+                      identity={registryDetail} fundProfileId={securityMaster.repairFundProfileId} />}
+                    {selectedSecurityEntry && selectedSecurityEntry.securityId === securityMaster.selectedSecurityId &&
+                      supportsPoolFactors(selectedSecurityEntry.classification.assetClass) &&
+                      <SecurityFactorPanel key={selectedSecurityEntry.securityId} securityId={selectedSecurityEntry.securityId} />}
                     {selectedSecurityEntry && ["bond", "fixedincome"].includes(
                       selectedSecurityEntry.classification.assetClass.toLowerCase().replace(/[\s_-]/g, "")
                     ) ? (

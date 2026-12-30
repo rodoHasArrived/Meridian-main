@@ -43,6 +43,27 @@ public sealed class AssetLiabilityFundingStressTests
         result.FundingResilience!.Single().Headroom.Should().Be(-peak);
     }
 
+    [Theory]
+    [InlineData(0, 10, 10, 0)]
+    [InlineData(3, 10, 13, 3)]
+    [InlineData(8, 10, 18, 8)]
+    public void RetainedFunding_ReceiptAfterEarlierDeficit_OnlyAddsIncrementalNeed(
+        int payment, int required, int withoutReceipt, int additional)
+    {
+        var profile = Profile(Flow("payment", Start.AddDays(2), "USD", payment));
+        AlmOpeningLiquidityDto[] opening = [new("USD", 0m, "statement", 10m)];
+        var asset = Asset(HeldA, "USD", [Receipt(HeldA, Start.AddDays(1), 8m, false)]);
+        var funding = AssetLiabilityEngine.Build(Inputs(profile, [asset], opening)).Ladders.Single().RetainedFunding!;
+        var receipt = funding.Receipts.Single();
+
+        funding.RequiredFunding.Should().Be(required);
+        receipt.RequiredWithoutReceipt.Should().Be(withoutReceipt);
+        receipt.AdditionalRequirement.Should().Be(additional);
+
+        var rebuilt = AssetLiabilityEngine.Build(Inputs(profile, [], opening)).Ladders.Single().RetainedFunding!;
+        rebuilt.RequiredFunding.Should().Be(receipt.RequiredWithoutReceipt);
+    }
+
     [Fact]
     public void RetainedCash_RoundsUpCumulativeNeedsAndWithholdsIncompleteCurrencies()
     {

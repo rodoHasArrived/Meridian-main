@@ -42,6 +42,8 @@ public sealed partial class WorkstationEndpointsTests
         stressed.BaseClosing.Should().Be(-540m);
         stressed.AlternativeClosing.Should().Be(-30m);
         stressed.IsComplete.Should().BeTrue();
+        stressed.BaseFullFundingDate.Should().Be(fixture.Date.AddYears(1));
+        stressed.AlternativeFullFundingDate.Should().Be(fixture.Date.AddYears(1));
         var original = await client.GetStringAsync(path + "/alternatives-1");
         using var retry = await client.PostAsJsonAsync(path, request, transport);
         (await retry.Content.ReadAsStringAsync()).Should().Be(await evaluated.Content.ReadAsStringAsync());

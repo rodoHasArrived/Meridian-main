@@ -30,7 +30,7 @@ public sealed class EntityMasterMigrationRunner
             LockScopeName = "entity_master",
             ConnectionStringSettingName = $"{nameof(EntityMasterOptions)}.{nameof(options.ConnectionString)}",
             LedgerTableName = "entity_master_schema_migrations",
-            DriftPolicy = MigrationDriftPolicy.Reapply,
+            DriftPolicy = MigrationDriftPolicy.Throw,
         });
     }
 

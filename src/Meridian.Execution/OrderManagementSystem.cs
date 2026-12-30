@@ -160,7 +160,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             portfolioState, sessionPersistence, _accountingHandoff, _executionReportHub, _executionAudit, logger, _intentJournal);
         _lifecycle = new OrderManagementLifecycleCoordinator(
             PumpGatewayExecutionReportsAsync, _accountingHandoff, _executionReportHub,
-            _executionFailureState, operatorControls, ResolveWorkingReductionQuantity);
+            _executionFailureState, operatorControls, ResolveWorkingReductionQuantity,
+            prepareStart: gateway is PaperTradingGateway && journal is not null && !_recoveryJournal.HasStore
+                ? ct => RecoverPaperInterruptionsAsync(journal, ct) : null);
 
         RestoreBrokerageOrders();
         RehydrateParkedOrderReservations();
@@ -313,6 +315,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         // inside the validator, so only the approved path reaches here holding anything.
         RiskValidationResult? riskDecision = null;
         var dispatchAttempted = false;
+        ExecutionJournalEntry? unconfirmedDispatch = null;
         OrderState orderState;
 
         // Held from the moment this order becomes visible in the tracked table until the
@@ -503,6 +506,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 StrategyArtifactId = OrderAuthorityResolver.Root(prepared.Authority).StrategyArtifactId,
                 OrderId = orderId,
                 JournalAttemptId = journalAttemptId,
+                AdmittedJournalScope = _journal is not null && admission.AccountingRunId is not null ? JournalScope : null,
                 PaperSessionId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId,
                 Symbol = safeRequest.Symbol,
                 AccountingSecurityId = admission.AccountingSecurityId,
@@ -690,7 +694,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 RetainBrokerageDispatch(orderState);
             }
             // Flushes this attempt's intent and opening checkpoint with it; if that fails, nothing is routed.
-            await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            unconfirmedDispatch = await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
             var recoveryVersion = _recoveryJournal.CaptureVersion(orderId);
             if (await _admissionPolicy.EvaluateDispatchMarketChecksAsync(safeRequest, ct).ConfigureAwait(false) is { } marketRefusal)
                 throw new BrokerageRequestNotSentException(marketRefusal.Reason ?? "Current market conditions do not allow dispatch.");
@@ -722,6 +726,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             var report = await submission.ConfigureAwait(false);
             if (_orders.TryGetValue(orderId, out var accountState))
                 ValidateBrokerEvidence(accountState, report);
+            // A later failure processing a validated response still needs recovery, but the
+            // submission itself received an answer. Do not raise a lost-response warning.
+            unconfirmedDispatch = null;
             await RecordJournalReportAsync(report, orderState, CancellationToken.None, boundToTrackedAttempt: true).ConfigureAwait(false);
             RememberBrokerOrderId(orderId, report);
 
@@ -926,7 +933,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // precede the send releases the slot.
             SettleRiskReservations(riskDecision, commit: outcomeUncertain, orderId);
             if (outcomeUncertain)
-                _recoveryJournal.RequireRecovery(orderId);
+                await RequireSubmissionRecoveryAsync(orderId, unconfirmedDispatch).ConfigureAwait(false);
 
             _logger.LogError(ex, "Failed to submit order {OrderId} for {Symbol}", LogSanitizer.Sanitize(orderId), LogSanitizer.Sanitize(safeRequest.Symbol));
 

@@ -274,7 +274,10 @@ public sealed class UiServer : IAsyncDisposable
                             sp.GetRequiredService<ILedgerJournalStore>()),
                     sp => new WalTradeFillPostingStore(
                         new TradeFillPostingStoreOptions(tradeFillStoreRoot, postingContext),
-                        sp.GetRequiredService<ILogger<WalTradeFillPostingStore>>()),
+                        sp.GetRequiredService<ILogger<WalTradeFillPostingStore>>())
+                    {
+                        InvestigationView = sp.GetRequiredService<TradeFillAcknowledgementView>()
+                    },
                     _ => new AtomicTradeFillHandoffFailureStore(
                         new TradeFillHandoffFailureStoreOptions(
                             tradeFillStoreRoot,
@@ -539,29 +542,37 @@ public sealed class UiServer : IAsyncDisposable
                 builder.Services.AddSingleton<BrokeragePortfolioState>();
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<BrokeragePortfolioState>());
                 builder.Services.AddSingleton<IPositionTracker>(sp => sp.GetRequiredService<BrokeragePortfolioState>());
-                if (tradeFillPostingOptions is { Enabled: true, BrokerLots: { } brokerLots })
+                // A ledger with books can hold the opening lots itself; the file ledger needs them in settings.
+                if (tradeFillPostingOptions.Enabled
+                    && (tradeFillPostingOptions.BrokerLots is not null || tradeFillPostingOptions.Store == TradeFillLedgerStoreKind.Postgres))
                 {
+                    var brokerLots = tradeFillPostingOptions.BrokerLots ?? new BrokerFillLotOptions();
                     // The broker portfolio is read-only and knows only average cost, so broker
                     // fills take their cost basis from a lot book Meridian keeps itself.
                     var brokerLotDirectory = BrokerFillLotBook.DirectoryFor(
                         Path.Combine(resolvedDataRoot, "execution", "trade-fill-ledger"), tradeFillPostingOptions.LedgerBookId);
                     // The file ledger has no books or accounts to take a scope from.
                     var recordsLedgerScope = tradeFillPostingOptions.Store == TradeFillLedgerStoreKind.Postgres;
-                    builder.Services.AddSingleton(sp => new BrokerFillLotBook(
-                        brokerLotDirectory,
-                        brokerLots,
-                        sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
-                        sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
-                            ?? new Meridian.Platform.Scheduling.TradingCalendar(),
-                        sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>())
+                    builder.Services.AddSingleton(sp =>
                     {
-                        LedgerBookId = tradeFillPostingOptions.LedgerBookId,
-                        LedgerScopeSource = recordsLedgerScope
+                        var ledgerScope = recordsLedgerScope
                             ? new BrokerFillLedgerScopeReader(
                                 sp.GetRequiredService<ILedgerJournalStore>(),
                                 sp.GetRequiredService<Meridian.PortfolioRecords.Accounts.IAccountQueryService>(),
-                                tradeFillPostingOptions.LedgerBookId).ReadAsync
-                            : null
+                                tradeFillPostingOptions.LedgerBookId)
+                            : null;
+                        return new BrokerFillLotBook(
+                            brokerLotDirectory,
+                            brokerLots,
+                            sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                            sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
+                                ?? new Meridian.Platform.Scheduling.TradingCalendar(),
+                            sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>())
+                        {
+                            LedgerBookId = tradeFillPostingOptions.LedgerBookId,
+                            LedgerScopeSource = ledgerScope is null ? null : ledgerScope.ReadAsync,
+                            LedgerOpeningSource = ledgerScope is null ? null : ledgerScope.ReadOpeningAsync
+                        };
                     });
                     builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
                     builder.Services.AddSingleton<IBrokerLotHoldingsSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());

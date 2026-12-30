@@ -135,6 +135,10 @@ and a move counts only when every included holding has both closes. Tried trades
 by name. It retains nothing, and no risk control reads it. See the
 [operator guide](../../docs/operators/holdings-loss-study.md).
 
+The daily distribution uses the same signed changes and common sessions as the chart.
+The [statistical method](../../docs/engineering/distribution-analytics.md) also documents the
+separate synthetic model comparator in `Research/LossModelComparison.cs`.
+
 ## Holdings scenario
 
 `HoldingsRisk/HoldingsScenarioService.cs` reprices the same authorized book under hypothetical prices,
@@ -221,6 +225,7 @@ disclosure.
 
 - `Meridian.Backtesting.csproj` - backtesting runtime project boundary.
 - [Contractual income research](../../docs/examples/contractual-income/README.md) ranks verified security and loan projections and stresses the selected portfolio through `ContractualIncome/IncomeStrategy.cs`.
+- [Embedded-option research](../../docs/examples/embedded-options/README.md) values call, put and prepayment rights and simulates who exercises them on each rate path through `EmbeddedOptions/EmbeddedOptionStrategy.cs`.
 - `BacktestStudioContracts.cs` - Backtest Studio request, handle, status, and engine contracts.
 - `BacktestStudioRunOrchestrator.cs` - validates and records accepted, terminal, cancelled, and
   failed Studio runs when invoked directly; it is not registered in the workstation host and is
@@ -962,6 +967,80 @@ calling the same API. Its labels, validation and error text come from
 `CostAndFillPresetPresentation` in `Meridian.Ui.Services`, which the browser's
 `settings-cost-and-fill-presets.form.ts` mirrors. The WPF Backtest page still runs with the request
 defaults and does not record a preset.
+
+### Controlled strategy attribution and paired comparisons
+
+Use [StrategyStudy](StrategyBuilder/StrategyStudyModels.cs) with completed native
+backtests. Keep every input run. The study reads immutable evidence supplied by the
+caller and produces no orders, promotion evidence or live performance claims.
+
+```csharp
+using Meridian.Backtesting.StrategyBuilder;
+
+StrategyStudyRun Run(string id, BacktestResult result) =>
+    new(id, datasetIdentity, fixedControlsId, "USD", result);
+
+var baseline = Run("baseline", bothOff);
+var selection = Run("selection", selectionOnly);
+var rules = Run("rules", rulesOnly);
+var combined = Run("combined", bothOn);
+var effects = StrategyStudy.Attribute(["selection", "rules"],
+[
+    new(baseline, []), new(selection, ["selection"]),
+    new(rules, ["rules"]), new(combined, ["selection", "rules"])
+]);
+var comparisons = StrategyStudy.Compare(baseline, [selection, rules, combined],
+    new StrategyComparisonSettings(BlockLength: 7, Replications: 4999, Seed: 71));
+```
+
+**Controls.** The dataset ID identifies the data release. Use the sealed dataset
+identity when present. The controls ID identifies fixed strategy code, parameters
+and assumptions outside the declared interventions. Match capital, currency,
+universe, UTC closes, source restrictions, input revisions, warm-up evidence and
+execution and financing assumptions. The code checks retained evidence and cannot
+prove that the labels identify the actual interventions. Use one common investable
+universe even when the selection rule trades different subsets. Do not mutate
+records while analyzing them.
+
+**Attribution.** Supply each of the 2ⁿ combinations exactly once, including the
+empty and full sets, for one through ten factors. The empty set is the baseline.
+Möbius inversion isolates each subset's incremental contribution. The Shapley
+share of a factor receives an equal part of each interaction involving it.
+For baseline, selection, rules and combined net profits of 10, 26, 16 and 50,
+the interaction is 50 − 26 − 16 + 10 = 18. The respective shares are 25 and 15.
+Shares plus the disclosed decimal division residual reconcile to the 40 change.
+Return contributions divide by common initial capital. Model market exposure
+or a funding rule as an explicit intervention to study its interactions.
+
+**Economics.** All amounts are signed. Trading includes fill prices and excludes
+commissions and funding. Funding includes cash interest, margin interest and
+short rebates or borrow charges. Net equals trading plus commissions plus funding.
+The optional execution-price component compares unit-priced fills to retained
+decision prices. It is already in trading. Adding commissions to that component
+gives the separate execution breakdown. Missing decisions or face-value quotes
+leave that breakdown unknown. Inspect measured fill counts. Never subtract a
+charge from net equity a second time. Trade, commission and funding postings must
+match a declared account and the relevant UTC close. The principal must follow the retained lot terms, with
+face value priced per hundred. Legacy records without terms support unit prices
+only. Orderless exits, including total write-offs, must match the delisting
+disclosure and remain in net performance.
+
+**Inference.** Declare the whole family before seeing outcomes. The estimand is
+the mean difference in paired daily net simple returns, distinct from the change
+in terminal return. The first close uses initial capital. Retain every calendar
+day, including weekend carry. The existing seeded circular block bootstrap draws
+common index blocks after differencing. Choose block length for the dependence
+horizon and check sensitivity. Length one assumes independent periods.
+Intervals are pointwise percentiles. Two-sided centered p-values include the
+finite-replication correction. Holm step-down tests use the entire family size,
+including unavailable comparisons. Reordering candidates leaves results unchanged.
+
+Inspect `Status`, `Coverage.Disclosures` and nullable `Inference`. Descriptive
+differences can remain available when warnings, unassessed session coverage,
+fewer than 30 observations, fewer than four complete blocks, inadequate p-value
+resolution or degenerate resamples prevent inference. The limits are screening
+rules. Nonstationarity, selection outside the declared family and unmodeled
+costs still affect interpretation. Validate conclusions out of sample.
 
 ### Retained sweep comparison identity
 

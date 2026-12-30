@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { FormRow } from "@/components/ui/form";
@@ -31,11 +31,14 @@ export function FiscalYearClosePanel({ initialBookId }: { initialBookId?: string
         {open ? "Hide fiscal close" : "Review fiscal close"}
       </Button>
     </div>
-    <div id={panelId} hidden={!open}>{open ? <CloseBookSelection key={initialBookId} initialBookId={initialBookId} /> : null}</div>
+    <div id={panelId} hidden={!open}>{open
+      ? <LedgerBookSelection key={initialBookId} initialBookId={initialBookId}>{book => <FiscalYearSelection key={book.ledgerBookId} book={book} />}</LedgerBookSelection>
+      : null}</div>
   </section>;
 }
 
-function CloseBookSelection({ initialBookId }: { initialBookId?: string }) {
+/** Loads the ledger books and shows the content for the one selected. */
+export function LedgerBookSelection({ initialBookId, children }: { initialBookId?: string; children: (book: LedgerBook) => ReactNode }) {
   const fieldId = useId();
   const [books, setBooks] = useState<LedgerBook[] | null>(null);
   const [bookId, setBookId] = useState(initialBookId ?? "");
@@ -67,7 +70,7 @@ function CloseBookSelection({ initialBookId }: { initialBookId?: string }) {
         </option>)}
       </Select>
     </FormRow>
-    {book ? <FiscalYearSelection key={book.ledgerBookId} book={book} /> : null}
+    {book ? children(book) : null}
   </div>;
 }
 

@@ -63,6 +63,28 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
         await using var command = connection.CreateCommand();
         command.CommandText =
             $"""
+            -- A split (including a chain of reverse splits) carries a purchase forward.
+            -- Walk back from just the relieved lots in the disposing account. A sibling
+            -- account may legitimately have acquired a different lot with the same name.
+            with recursive relieved(tax_lot_record_id, originating_mutation_batch_id) as (
+                select tax_lot_record_id, originating_mutation_batch_id
+                from {Qualified("tax_lots")}
+                where ledger_book_id = @ledger_book_id and security_id = @security_id
+                  and lower(lot_id) = any(@relieved_lot_ids)
+                  and account_name = @account_name and account_type = @account_type
+                  and {AccountInstrumentMatch()}
+                  and lower(financial_account_id) is not distinct from lower(@financial_account_id)
+                union
+                select parent.tax_lot_record_id, parent.originating_mutation_batch_id
+                from relieved
+                join {Qualified("tax_lot_mutations")} predecessor
+                  on predecessor.mutation_batch_id = relieved.originating_mutation_batch_id
+                 and predecessor.mutation_kind = 'CorporateAction' and predecessor.selection_ordinal = 0
+                 and predecessor.quantity_delta < 0
+                join {Qualified("tax_lots")} parent
+                  on parent.tax_lot_record_id = predecessor.tax_lot_record_id
+                 and parent.ledger_book_id = @ledger_book_id
+            )
             select lot_id,
                    acquired_date,
                    original_quantity,
@@ -72,17 +94,19 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
                    symbol,
                    financial_account_id,
                    account_security_id
-            from {Qualified("tax_lots")}
+            from {Qualified("tax_lots")} candidate
             where ledger_book_id = @ledger_book_id
               and security_id = @security_id
               and acquired_date >= @window_start
               and acquired_date <= @window_end
               and original_quantity > 0
-              and not (lower(lot_id) = any(@relieved_lot_ids)
-                  and account_name = @account_name
-                  and account_type = @account_type
-                  and {AccountInstrumentMatch()}
-                  and lower(financial_account_id) is not distinct from lower(@financial_account_id))
+              and not exists (select from relieved where relieved.tax_lot_record_id = candidate.tax_lot_record_id)
+              -- Only the original acquisition can supply replacement shares. A successor's
+              -- inherited acquisition date and quantity are not a second purchase.
+              and not exists (
+                  select from {Qualified("atomic_tax_lot_posting_batches")} origin
+                  where origin.mutation_batch_id = candidate.originating_mutation_batch_id
+                    and origin.ledger_book_id = @ledger_book_id and origin.mutation_kind = 'CorporateAction')
             {scopePredicate}
             order by acquired_date, lot_id;
             """;
@@ -102,7 +126,7 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
                 DateOnly.FromDateTime(reader.GetDateTime(1)),
                 // Replacement magnitude is the quantity *acquired*, not what remains open: a lot
                 // bought and partly sold again inside the window still replaced the loss shares.
-                reader.GetDecimal(2),
+                reader.ReadLedgerDecimal(2),
                 reader.IsDBNull(3) ? null : reader.GetGuid(3),
                 ReadLedgerAccount(reader, 4, "account_security_id")));
         }
@@ -158,7 +182,7 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
         {
             adjustments.Add(new LedgerTaxLotBasisAdjustment(
                 LedgerTaxLotBasisAdjustmentKind.WashSale,
-                reader.GetDecimal(2),
+                reader.ReadLedgerDecimal(2),
                 DateOnly.FromDateTime(reader.GetDateTime(3)),
                 reader.GetGuid(5),
                 reader.GetString(1),
@@ -264,7 +288,7 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
         command.Parameters.AddWithValue("disallowed_amount", deferral.DisallowedAmount);
         command.Parameters.AddWithValue("matched_quantity", deferral.MatchedReplacementQuantity);
         command.Parameters.AddWithValue("holding_period_carry_date", deferral.HoldingPeriodCarryDate);
-        command.Parameters.AddWithValue("policy_id", RequireLineageText(deferral.PolicyId, nameof(deferral.PolicyId)));
+        command.Parameters.AddWithValue("policy_id", LedgerPersistenceValues.RequireLineageText(deferral.PolicyId, nameof(deferral.PolicyId)));
         command.Parameters.AddWithValue("window_days", deferral.WindowDays);
         command.Parameters.AddWithValue("scope", deferral.Scope.ToString());
         command.Parameters.AddWithValue("recorded_at", deferral.RecordedAt.UtcDateTime);
@@ -339,8 +363,8 @@ public sealed partial class PostgresLedgerJournalStore : IWashSaleReplacementRes
                 ReadLedgerAccount(reader, 5, "disposal_account_security_id"),
                 reader.GetGuid(9),
                 reader.GetString(10),
-                reader.GetDecimal(11),
-                reader.GetDecimal(12),
+                reader.ReadLedgerDecimal(11),
+                reader.ReadLedgerDecimal(12),
                 DateOnly.FromDateTime(reader.GetDateTime(13)),
                 reader.GetString(14),
                 reader.GetInt32(15),

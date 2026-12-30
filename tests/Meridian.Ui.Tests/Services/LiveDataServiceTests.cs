@@ -363,6 +363,76 @@ public sealed class LiveDataServiceTests
     }
 
     [Fact]
+    public void LiveRows_PreferReportedFractionalSizesAndKeepTheOriginalUnit()
+    {
+        var trades = ReadApiPayload<Meridian.Contracts.Api.TradesResponse>("""
+            {"symbol":"SYN/USD","count":1,"timestamp":"2026-12-07T15:00:00Z","trades":[
+              {"symbol":"SYN/USD","timestamp":"2026-12-07T15:00:00Z","price":25,"size":0,"exactSize":0.012345678,"sequenceNumber":0}]}
+            """);
+        LiveDataService.MapTrades(trades).Single().Size.Should().Be(0.012345678m);
+        var quotes = ReadApiPayload<Meridian.Contracts.Api.QuotesResponse>("""
+            {"symbol":"SYN/USD","timestamp":"2026-12-07T15:00:00Z","quote":
+              {"symbol":"SYN/USD","timestamp":"2026-12-07T15:00:00Z","bidPrice":24,"bidSize":0,"askPrice":26,"askSize":1,
+               "origin":{"feed":"us","sizeUnit":3,"exactBidSize":0.25,"exactAskSize":1.125}}}
+            """);
+        var quote = LiveDataService.MapQuotes(quotes, 1).Single();
+        quote.BidSize.Should().Be(0.25m);
+        quote.AskSize.Should().Be(1.125m);
+        quote.Origin!.SizeUnit.Should().Be(Meridian.Contracts.Domain.Models.QuoteSizeUnit.BaseAsset);
+    }
+
+    [Fact]
+    public void MapBbo_UsesBaseQuantitiesAndLeavesAnUnreportedSizeUnknown()
+    {
+        var response = ReadApiPayload<Meridian.Contracts.Api.BboResponse>("""
+            {"symbol":"SYN/USD","timestamp":"2026-12-07T09:30:00-05:00","bidPrice":24,"bidSize":0,"askPrice":26,"askSize":1,
+             "midPrice":25,"spread":2,"origin":{"feed":"us","sizeUnit":3,"exactBidSize":0.25,"exactAskSize":1.125}}
+            """);
+        var book = LiveDataService.MapBbo(response);
+        book.BidSize.Should().Be(0.25m);
+        book.AskSize.Should().Be(1.125m);
+        book.Timestamp.Should().Be(new DateTime(2026, 12, 7, 14, 30, 0, DateTimeKind.Utc));
+        book.SpreadBps.Should().Be(800m);
+        var missing = response with { Origin = response.Origin! with { ExactBidSize = null } };
+        LiveDataService.MapBbo(missing).BidSize.Should().BeNull();
+        var hidden = response with { Origin = response.Origin! with { SizesUnavailable = true } };
+        LiveDataService.MapBbo(hidden).AskSize.Should().BeNull();
+        LiveDataService.MapBbo(response with { Origin = null }).AskSize.Should().Be(1m);
+    }
+
+    [Fact]
+    public void MapOrderFlow_IncludesFractionalPrintsOfUnknownDirectionExactlyOnce()
+    {
+        var response = ReadApiPayload<Meridian.Contracts.Api.OrderFlowResponse>("""
+            {"symbol":"PREF","timestamp":"2026-12-07T14:30:00Z","buyVolume":0.5,"sellVolume":1.25,"unknownVolume":2.75,
+             "vwap":25,"tradeCount":3,"streamId":"stocks:live"}
+            """);
+        var stats = LiveDataService.MapOrderFlow(response);
+        stats.TotalVolume.Should().Be(4.50m);
+        stats.UnknownVolume.Should().Be(2.75m);
+        stats.AvgTradeSize.Should().Be(1.5m);
+        stats.Vwap.Should().Be(25m);
+        stats.StreamId.Should().Be("stocks:live");
+        stats.LargestTrade.Should().BeNull();
+        stats.PeriodStart.Should().BeNull();
+    }
+
+    [Fact]
+    public void MapQuotes_ForexHasPricesWithoutDisplayedSize()
+    {
+        var response = ReadApiPayload<Meridian.Contracts.Api.QuotesResponse>("""
+            {"symbol":"USD/EUR","timestamp":"2026-12-07T14:30:01Z","quote":
+              {"symbol":"USD/EUR","timestamp":"2026-12-07T14:30:00Z","bidPrice":0.98,"bidSize":0,"askPrice":1.02,"askSize":0,
+               "origin":{"feed":"forex:live","sizeUnit":0,"sizesUnavailable":true}}}
+            """);
+        var quote = LiveDataService.MapQuotes(response, 1).Single();
+        quote.BidPrice.Should().Be(0.98m);
+        quote.AskPrice.Should().Be(1.02m);
+        quote.BidSize.Should().BeNull();
+        quote.AskSize.Should().BeNull();
+    }
+
+    [Fact]
     public void MapQuotes_ReadsTheSingleQuoteFromTheQuotesResponseEnvelope()
     {
         var response = ReadApiPayload<Meridian.Contracts.Api.QuotesResponse>("""

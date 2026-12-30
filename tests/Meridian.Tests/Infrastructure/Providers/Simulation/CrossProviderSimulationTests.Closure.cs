@@ -57,7 +57,10 @@ public sealed partial class CrossProviderSimulationTests
         using var alpacaSimulation = new ProviderSimulation(new("cross-alpaca-" + variant, 1, "data.alpaca.markets",
             [new("GET", $"/v2/stocks/{Symbol}/bars", 200, alpacaBody,
                 Query: new Dictionary<string, string>
-                { ["start"] = Day(First), ["end"] = Day(Second.AddDays(1)), ["feed"] = "iex", ["adjustment"] = adjustment },
+                {
+                    ["start"] = "2026-03-02T05:00:00Z", ["end"] = "2026-03-04T04:59:59.9999999Z",
+                    ["feed"] = "iex", ["adjustment"] = adjustment
+                },
                 Headers: new Dictionary<string, string> { ["APCA-API-KEY-ID"] = Secret, ["APCA-API-SECRET-KEY"] = Secret })], ClockUtc: clock));
         using var polygonSimulation = new ProviderSimulation(new("cross-polygon-" + variant, 1, "api.polygon.io",
             [new("GET", $"/v2/aggs/ticker/{Symbol}/range/1/day/{Day(First)}/{Day(Second)}", 200, polygonBody,

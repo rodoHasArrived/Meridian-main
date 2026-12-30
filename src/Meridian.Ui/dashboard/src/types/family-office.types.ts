@@ -7,6 +7,8 @@
  * inflating the central types file.
  */
 
+import type { PerformanceReturnFigure } from "@/types/private-capital-performance";
+
 /** Source document, packet, or operator route backing a family-office value. */
 export interface FamilyOfficeEvidenceLink {
   evidenceId: string;
@@ -122,6 +124,28 @@ export interface FamilyAccountSummary {
   lastReviewedAtUtc?: string | null;
 }
 
+/** Whether one visible account counts in the household totals, and why. */
+export interface FamilyAccountCoverage {
+  accountId: string;
+  displayName: string;
+  ownerEntityId?: string | null;
+  ownerName?: string | null;
+  custodian?: string | null;
+  currency?: string | null;
+  /** Included, Stale, CashOnly, Missing, ComparisonOnly, OtherCurrency, CurrencyUnknown, DuplicateLink, Unassigned, or Paper. */
+  state: string;
+  isInTotal: boolean;
+  isStale: boolean;
+  sourceSystem?: string | null;
+  asOfDate?: string | null;
+  reconciliationStatus: string;
+  reason?: string | null;
+  nextAction?: string | null;
+  /** Date and StatementTieOutStatus of the last recorded statement check; absent when none was recorded. */
+  statementCheckDate?: string | null;
+  statementCheckStatus?: string | null;
+}
+
 export interface FamilyAssetSummary {
   assetId: string;
   entityId: string;
@@ -131,7 +155,8 @@ export interface FamilyAssetSummary {
   symbol?: string | null;
   currency: string;
   quantity: number;
-  marketValue: number;
+  /** Absent when the source reported no usable value; unknown is not zero. */
+  marketValue?: number | null;
   /** Absent when the source retained no cost; unknown is not zero. */
   costBasis?: number | null;
   unrealizedGainLoss?: number | null;
@@ -145,10 +170,16 @@ export interface FamilyAssetSummary {
   reconciliationStatus: string;
   lastReviewedBy?: string | null;
   lastReviewedAtUtc?: string | null;
+  /** Interest earned but not yet paid. Part of net worth and not of the market value. */
+  accruedInterest?: number | null;
 }
 
 /** Asset carried at a valuation mark rather than an exchange price. */
 export interface PrivateAssetSummary {
+  /** Current, Stale, NoValuation or DocumentUnavailable. `currentValue` is a value only for the first two. */
+  valuationState?: string | null;
+  isInTotal?: boolean;
+  valuationAgeDays?: number | null;
   privateAssetId: string;
   entityId: string;
   displayName: string;
@@ -241,6 +272,7 @@ export interface FamilyOfficeReadiness {
 }
 
 export interface FamilyOfficeOverview {
+  accountCoverage?: FamilyAccountCoverage[] | null;
   availableClients?: Array<{ clientId: string; displayName: string }>;
   familyOfficeId: string;
   displayName: string;
@@ -279,4 +311,31 @@ export interface FamilyOfficeEntitiesResponse {
 export interface FamilyOfficeOwnershipGraphResponse {
   ownershipGraph: FamilyOwnershipGraph;
   state: FamilyOfficeEndpointState;
+}
+
+/** Return of one group of accounts. `figures` is empty when no period can be measured. */
+export interface FamilyReturnScope {
+  scopeKind: "Total" | "Entity" | "Account" | string;
+  scopeId: string;
+  displayName: string;
+  accountCount: number;
+  currency: string;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  openingValue?: number | null;
+  closingValue?: number | null;
+  /** Money paid in less money taken out, without transfers inside the group. */
+  netPaidIn?: number | null;
+  figures: PerformanceReturnFigure[];
+  missingHistory: string[];
+  notes: string[];
+}
+
+export interface FamilyReturns {
+  familyOfficeId: string;
+  displayName: string;
+  baseCurrency: string;
+  scopes: FamilyReturnScope[];
+  notes: string[];
+  generatedAtUtc: string;
 }

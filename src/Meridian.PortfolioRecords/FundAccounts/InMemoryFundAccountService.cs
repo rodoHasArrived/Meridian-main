@@ -626,10 +626,30 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         var run = AccountReconciliationChecks.BuildRunSummary(
             runId, request.AccountId, request.AsOfDate, request.RequestedBy, now, results);
 
+        await RetainReconciliationAsync(run, results, ct).ConfigureAwait(false);
+        return run;
+    }
+
+    public async Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(
+        RecordStatementTieOutRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        var runId = Guid.NewGuid();
+        var results = AccountReconciliationChecks.BuildStatementTieOut(runId, request);
+        var run = AccountReconciliationChecks.BuildRunSummary(
+            runId, request.AccountId, request.StatementDate, request.RequestedBy, DateTimeOffset.UtcNow, results);
+        await RetainReconciliationAsync(run, results, ct).ConfigureAwait(false);
+        return run;
+    }
+
+    private async Task RetainReconciliationAsync(
+        AccountReconciliationRunDto run, List<AccountReconciliationResultDto> results, CancellationToken ct)
+    {
         (long Version, string Json)? snapshotToPersist = null;
         lock (_gate)
         {
-            var stored = RequireAccountLocked(request.AccountId);
+            var stored = RequireAccountLocked(run.AccountId);
             stored.ReconciliationRuns.Add(run);
             AccountReconciliationResolution.Supersede(stored.ReconciliationRuns, stored.ReconciliationResults, run, results);
             stored.ReconciliationResults.AddRange(results);
@@ -637,7 +657,6 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         }
 
         await PersistSnapshotAsync(snapshotToPersist, ct).ConfigureAwait(false);
-        return run;
     }
 
     private static void UpsertCustodianPositions(

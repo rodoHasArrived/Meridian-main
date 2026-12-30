@@ -230,22 +230,42 @@ public sealed partial class BookReceiptEvidenceSource(
             return;
         }
         var start = expectations.Where(e => e.DueDate <= query.AsOfDate).Select(e => e.DueDate).DefaultIfEmpty(query.AsOfDate).Min();
+        if (query.RetainedCoverageStart is { } prior && prior < start)
+            start = prior;
+        var byAccount = windows.ToLookup(window => window.Account);
         foreach (var account in active)
         {
-            var through = start;
-            var covered = false;
-            foreach (var window in windows.Where(w => w.Account == account.AccountId && w.End >= start).OrderBy(w => w.Start))
-            {
-                if (window.Start > through)
-                    break;
-                if (window.End >= query.AsOfDate)
-                { covered = true; break; }
-                if (window.End.AddDays(1) > through)
-                    through = window.End.AddDays(1);
-            }
-            coverage.Add(new($"provider-account:{account.AccountId:D}", covered,
-                covered ? null : "Provider statement coverage is missing or has gaps through the daily run date."));
+            ct.ThrowIfCancellationRequested();
+            var gaps = StatementGaps(start, query.AsOfDate, byAccount[account.AccountId].Select(w => (w.Start, w.End)));
+            coverage.Add(new($"provider-account:{account.AccountId:D}", gaps is null, gaps));
         }
+    }
+
+    internal static string? StatementGaps(DateOnly start, DateOnly end, IEnumerable<(DateOnly Start, DateOnly End)> windows)
+    {
+        var next = start.DayNumber;
+        var missing = new List<string>();
+        DateOnly? lastCovered = null;
+        foreach (var window in windows.OrderBy(w => w.Start))
+        {
+            if (window.End < window.Start || window.End.DayNumber < next || window.Start > end)
+                continue;
+            if (window.Start.DayNumber > next)
+                missing.Add(Interval(next, window.Start.DayNumber - 1));
+            lastCovered = window.End < end ? window.End : end;
+            next = lastCovered.Value.DayNumber + 1;
+            if (next > end.DayNumber)
+                break;
+        }
+        if (next <= end.DayNumber)
+            missing.Add(Interval(next, end.DayNumber));
+        if (missing.Count == 0)
+            return null;
+        var last = lastCovered?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "none";
+        return $"Last covered date {last}. Missing provider statement intervals (inclusive) {string.Join(", ", missing)}.";
+
+        static string Interval(int from, int through) => FormattableString.Invariant(
+            $"{DateOnly.FromDayNumber(from):yyyy-MM-dd} to {DateOnly.FromDayNumber(through):yyyy-MM-dd}");
     }
 
     private static bool Equal(string? left, string? right) => !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right)

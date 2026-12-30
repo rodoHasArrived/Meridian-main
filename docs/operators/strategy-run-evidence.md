@@ -122,18 +122,96 @@ Missing charges are unknown. Never infer booked quantity from execution quantity
 
 The selected time filters durable order records inclusively before grouping. Provider
 activity is excluded. Journal references are a separate current read. They identify
-the authorized run, book and period but cannot establish attempt ownership, fee
-completion, acknowledgement or statement allocation. No historical or restated
-accounting verdict is available. Treat all gaps as outstanding investigation work.
+the authorized run, book and period. For newly retained exact-origin fills, the
+already initialized posting writer may supply a current pending record or a durable
+historical acknowledgement. Receipt IDs are confirmation references, not a current
+effective booking verdict. For supported synthetic USD cash-equity fills, an exact
+pending charge and an independently read trade journal can show a missing commission
+during that ledger read. A historical cut does not turn this into historical accounting
+evidence; pending and ledger observations are not an atomic snapshot.
+Legacy or conflicting evidence remains unknown. No historical or restated accounting
+verdict is available. Treat all gaps as outstanding investigation work.
 Refresh after a stale page. No action in this panel posts, retries, reconciles or
 approves anything. The WPF client does not yet display this panel.
+
+### Current commission evidence
+
+Choose **Current orders** to inspect a synthetic USD equity trade posted through the
+canonical v2 paper path. The receipt lists the effective original trade, expected
+commission, posted commission and the unpaid difference. A failed handoff describes
+the last retained posting attempt. A charge can already have reached the journal
+while acknowledgement remains outstanding. Do not submit a second charge.
+
+For example, consider a 100-share buy with fills of 40 at $10 and 30 at $11. With
+commissions of $2 and $1.50, the expected cash movement is −$733.50. If only the
+second commission is missing, the journals show −$732 and the outstanding commission
+is $1.50. With the first acknowledgement and explicit zero other costs, the attempt
+shows 70 trade shares, 40 fully booked and 30 incomplete. The other 30 shares are
+still potentially executable. A strategy restart reporting zero fills changes none
+of those receipts.
+
+After a posting store restart a failed fill can still have its durable event. The
+store can discard old acknowledgements during compaction. In that case **Run journal
+only** preserves the journal amount without assigning it to an attempt or treating
+the fill as acknowledged. A missing publisher snapshot also prevents confirmation
+of fully booked shares. Normal accounting startup may block the host while posting
+failures remain. The investigation cannot bypass startup or start a store.
+
+Only current, uncorrected receipts for a unique retained paper attempt qualify for
+attempt totals. Reused IDs, other fees, a different posting scope, corrections,
+unreadable sources or a changing snapshot can leave gaps. An absent row gives no
+assurance that a charge was paid. Paper receipts provide no evidence of a provider
+statement allocation or settlement.
+
+### Check one retained statement
+
+For current paper orders, enter the **Statement run ID** from reconciliation, then
+choose **Read evidence**. Leave the field empty to skip statement reads. Each result
+identifies one retained comparison by completion time and artifact digest. A match
+requires one source row, one trade journal and its original USD cash line. Check
+the attempt, fill and group references. A break instead shows the original case
+when its evidence cites the row, hash and ledger record. The view does not follow
+later case decisions or certify that this import is the latest.
+
+The signed difference is ledger cash minus statement cash for the trade component.
+For example, −330 USD against −300 USD gives −30 USD. A separate unpaid commission
+of 1.50 USD remains an independent obligation. Never add it to a statement difference
+without an explicit allocation for the fee. No share quantity follows from a cash
+ratio. Even a zero difference leaves settlement unverified.
+
+The original execution report must name the same broker activity as the statement.
+Conflicting reports that reuse that ID block the link, even on the same attempt.
+The amount-break example also requires a retained external ID on the ledger side.
+A paper journal carrying only the internal fill GUID cannot supply that ID.
+A matched price, date and amount alone cannot establish ownership. Paper reports
+without that identifier, historical selections, split groups, FX, bundled charges
+and missing source bytes leave gaps. A blank result gives no information about
+another account or the existence of a requested import. Access requires the same
+signed-in company and statement permission as reconciliation, in addition to the
+run, trade, account and ledger checks.
 
 ### Read API
 
 `GET /api/workstation/runs/{runId}/accounting-evidence` accepts `asOf` with an explicit
 offset, optional `observationId` at that exact cut, `take` (1–100, default 50) and
-the returned `cursor`. Preserve all other parameters between pages. A 409 requires
+the returned `cursor`. For a current selection, optional `statementRunId` selects
+one retained import. The response includes `statementAllocations` with the retained
+rule, group or break references, and decimal cash and tolerance strings. Preserve all other parameters between pages. A 409 requires
 a fresh read. Pages contain at most 500 fills. More than 50 reports per attempt or
 150,000 account events produces an explicit gap. Values are decimal strings. No
 complete-population totals are implied. Access requires a signed-in strategy reader
 with trade access to the run account. Ledger references require separate book access.
+
+
+The `currentCommissions` array is limited to current selections with at most 50
+distinct fills on the page. Narrow the page with `take` when necessary. A null
+attempt or null fully booked quantity means that proof was unavailable. Signed
+cash uses debit minus credit. Amounts remain decimal strings in USD.
+
+The optional current handoff field is returned only under the existing authorized
+book and admitted-attempt identity. Opening the panel does not initialize a posting
+writer. The positive acknowledgement format is forward-only: version-three snapshots
+carry unpublished receipts until the immutable per-fill file is durable. Older
+binaries cannot interpret that snapshot version; retain all WAL, snapshot and receipt
+files and roll forward rather than rewriting evidence. A completed receipt does not
+prove the fill is still effective after correction or reversal.

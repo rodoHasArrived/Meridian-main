@@ -569,7 +569,7 @@ The live session now retains an **observation** when an activation begins, at ea
 
 - Counts and traded amounts are added across activations. A rate divides by the weekdays on which an activation was open, so days the host was down do not lower it.
 - A fall is measured between day closes. A day is closed, and priced, when the first market event of a later date arrives.
-- After a restart the engine values the run without the positions it already held. The fall is therefore read only while every earlier activation ended in order with no open position or order, and none is missing: the run record names its last activation, each observation names the one before it, and a named activation with no observation is a gap; losses on both sides of such a restart add up. Otherwise it is unavailable, not zero; a fall already measured before the restart can still show that a limit was passed.
+- After a restart the engine continues the run's own book when it can prove what the run held (see [Valuing a restarted run](#valuing-a-restarted-run)), and the fall and return go on being measured. Otherwise it values the run without the positions it already held. The fall is then read only while every earlier activation ended in order with no open position or order, and none is missing: the run record names its last activation, each observation names the one before it, and a named activation with no observation is a gap; losses on both sides of such a restart add up. Otherwise it is unavailable, not zero; a fall already measured before the restart can still show that a limit was passed.
 - A run measured from its whole financial account has no fall or return of its own, and its tolerance is unmeasured.
 - The tolerance is compared as the amount stated. The draft's currency is shown; the run book's currency is not verified, and the tolerance is not scaled when the run started with other capital than planned.
 
@@ -593,7 +593,7 @@ The draft states it, and the approval that cites the draft approves it with the 
 - Whoever resumes the run accepts the fall it was paused for. Only a larger measured one pauses it again; the accepted fall survives a host restart. A pause an operator made counts for nothing here: a run past its tolerance that was only paused by hand is paused once more after it is resumed. Prices are not read during a pause, so a loss that grew meanwhile counts as larger at the first close after the resume.
 - An observation that cannot be written is tried again while the session runs, and at once when it ends. A pause waits for it, and only the host's log says so. A reading or pause that fails, or a run whose controls are held for more than 10 seconds, is tried again after 15 seconds, then at doubling intervals up to 10 minutes; another run waits at most 15 seconds for it. A pause that took effect and could not be recorded is recorded on the next attempt. A pause the strategy itself refused is retained as failed and tried again on the same timing, until the run is paused or has ended. Until it succeeds the finding says that the run is not paused.
 - The choice cannot be changed for a run that is already approved. An operator can pause or stop any run at any time.
-- The pause needs a measured fall. A run measured from its whole financial account, which includes every paper run bound to a fund account, and a run restarted with holdings are not paused for a new fall, and `pause-cannot-act` says so. A paused run usually still holds its positions, so after a host restart it is normally in this state.
+- The pause needs a measured fall. A run measured from its whole financial account, which includes every paper run bound to a fund account, and a run restarted with holdings whose book could not be continued are not paused for a new fall, and `pause-cannot-act` says so with the reason.
 - A host that crashes between requesting a pause and recording it leaves a run that cannot be activated again and ends as failed, as with an operator's pause.
 - The tolerance is a fixed amount of money, not a share of capital. A run whose account is larger or smaller than the draft's planned capital passes it after a much smaller or larger percentage fall.
 - A run recovered after it ended is a new run. Its fall is measured from its own start, so it has the full tolerance again whatever the earlier run lost.
@@ -608,9 +608,44 @@ Worked fixture (`StrategyLossTolerancePauseTests`): capital 100,000, tolerance 8
 | Review queue, operator inbox and run review packet | The two `running-` states |
 | MCP | `get_strategy_run_monitoring`, GET-only |
 
+### Valuing a restarted run
+
+Reviewed source baseline `39e1327d`. Evidence is synthetic: the engine, lifecycle, stores and pause worker are the real ones; prices and order answers are scripted.
+
+A host restart used to give a run a new book that held nothing. Its later equity left its open positions out, its fall could no longer be measured, a pause its draft asked for could no longer happen, and its final result began at the last restart with the shared portfolio's value as capital. A paused run was usually left in this state, because it still held what it was paused with.
+
+`LiveRunContinuation` (`src/Meridian.Strategies/Live/LiveRunContinuation.cs`) now rebuilds the book from the run's journal. It is used only when all of these hold:
+
+| Condition | Why |
+|---|---|
+| The journal starts with the run's opening capital, and every fill has its value figures, a whole quantity and an order the run was tracking | The book is a replay of these fills |
+| Every earlier activation has observations, ended in order, left no order working or awaiting approval, and stopped tracking no order whose fills it did not know (a fill reported without a price, a send that failed) | Such an order could have filled without the run being told |
+| The last observation retained a price for each holding | Until the feed prices a holding again, its last fill price could show a loss undone |
+| Replaying the fills gives the opening capital, number of fills, cash and equity the observations retained | The journal and the monitoring record say the same. Both come from the reports the run received, so this finds a damaged or incomplete record, not a fill that no report brought |
+
+| | Book continued | Not continued |
+|---|---|---|
+| Fall, loss tolerance and the pause | Measured over the whole run | As before: measured only while each earlier activation ended flat |
+| Return per day | Shown | Withheld |
+| Final result | Opening capital, all fills and commissions, and the day closes of every activation | Starts at the latest activation |
+| What the operator reads | The `restarted` note says the figures cover the whole run | The observation's `runBookGap`, repeated in the finding, says why |
+
+Only the figures change. The strategy still sees the shared portfolio after a restart, and order routing, pre-trade risk, run budgets and promotion rules read nothing from this book. A promotion of an ended paper run now evaluates the whole run's result instead of the part after its last restart.
+
+Worked fixture (`StrategyLossTolerancePauseTests.HostRestartWithAnOpenPosition_…`): capital 100,000, tolerance 8,500, 1,000 bought at 100. The host stops at 93, a fall of 7,000, and starts again. The holding is valued at 93, not at its fill price. A close at 90 is a fall of 10,000 over the whole run and 3,000 since the restart, and the run is paused. After another restart the fall still reads 10,000, and the ended run retains a net result of -10,000 on 100,000.
+
+Limits:
+
+- An activation whose last observation has no holding prices, which is every one from before this change, is continued only when it ended flat.
+- A host that crashed, or stopped with an order open, is not continued, then or at any later restart.
+- A split or other corporate action is not applied to the run's book, during an activation or between two.
+- The day closes from before the restart keep their equity only, so the result's snapshots start at the latest activation. Its drawdown and ratios use every close. The equity curve and its per-day falls start at that activation too, and the monthly attribution is unavailable for months that begin before it.
+- The equity at a stop within a day counts towards the fall until that day closes after the restart. A run can be paused on it.
+- A run measured from its whole financial account still has no book of its own.
+
 ### Limits
 
-- Observations are monitoring evidence, not ledger records. They are not reconciled, and no order check, promotion or risk control reads them. The one thing that acts on them is the pause a draft can ask for.
+- Observations are monitoring evidence, not ledger records. They are not reconciled, and no order check, promotion or risk control reads them. The pause a draft can ask for acts on them, and the engine checks a restarted run's rebuilt book against them.
 - Observations are written in the background, so storage never delays the strategy. A failed write is logged and tried again. When the session ends, waiting writes are tried at once and for up to five seconds; the log then names each one not confirmed as saved, and it is lost. The gap is not otherwise marked.
 - A run is read at day closes. A fall during a day is seen only if it lasts to the close.
 - A run that was already active when this change is installed has observations from its next activation only.
@@ -650,7 +685,7 @@ A fan chart shows the first kind of range, so a healthy run would often appear t
 11. **Later: one annualisation convention.** `BacktestMetricsEngine` annualises Sharpe and Sortino with √365 over the days it has snapshots for, `LiveRunMetricsTracker` with √252, and the Strategy Builder with 261 weekdays, so a backtest Sharpe and a paper Sharpe of the same strategy are not on one scale. Promotion thresholds read the backtest figure, so changing it is a policy decision, not a refactor.
 12. **Next: close the loop from an adverse review.** The queue reports that a backtest or a run was started after the review; it cannot say the revision answers it. A review that names the run it supersedes, and a revision assessment opened from the queue item, would let a reviewer close an adverse item deliberately.
 13. **Done: read a run while it runs.** See [Monitoring a run while it runs](#monitoring-a-run-while-it-runs). Still open: a schedule that reads the queue and sends a notification. Whether a passed loss tolerance pauses a run is chosen per deployment (see [Choosing what a passed loss tolerance does](#choosing-what-a-passed-loss-tolerance-does)). Still open there: changing the choice for a run already approved, and measuring a run bound to a fund account.
-14. **Next: value a resumed run with what it already holds.** The engine gives a resumed run a new book without the positions it held, so its equity and drawdown after a restart are not its own; monitoring withholds them and the final result still reports them. The run's journal already rebuilds its open lots and could seed the book.
+14. **Done: value a resumed run with what it already holds.** See [Valuing a restarted run](#valuing-a-restarted-run). Still open: continuing after a crash or with an order left open, which needs the broker's own fill record for the time the host was down.
 
 ## Remaining priorities before the run review (superseded)
 
@@ -682,8 +717,25 @@ The list below is kept as written for that change. Item 1 is addressed by [What 
 
 [Run accounting evidence](../operators/strategy-run-evidence.md#investigate-accounting-evidence)
 retains the distinction between an observation cut and current journal references.
-It never uses an activation counter as the population of obligations. The posting
-queue reader can initialize storage and its held rows lack scoped attempt identity.
-This read path stops before that boundary. Statement allocation, effective cash and
-fully booked quantity remain unverified. Do not use this view to authorize retirement
-or resumption.
+It never uses an activation counter as the population of obligations. The normal
+posting queue reader can initialize storage. The investigation instead inspects an
+already initialized v2 store and the publisher’s existing snapshot without acquiring
+the file creation lock. It compares two observations of the handoff around a bounded
+read of authorized journals, atomic batch fingerprints and retained accounting
+intents. It never invokes the recovery or write-authorized receipt readers.
+
+The attempt requires a unique client order and canonical fill across retained account
+history, typed admission, local paper gateway, synthetic event, matching economics
+and exact tenant, book, period, account and security. After compaction,
+a positive origin receipt can support a statement link even if commission totals
+lack a retained event. Historical booking and corrected families remain open.
+
+The operator may supply one statement run ID. The read checks a completed checkpoint,
+mapping, policy, original bytes, external account and institution, exact period,
+attempt report hash, broker activity and native cash-line membership. It uses
+keyed file reads with an 8 MiB import, 16 MiB match artifact, 256 KiB checkpoint,
+10,000 normalized rows and 20,000 comparisons as upper bounds. Missing or oversized
+evidence leaves coverage incomplete. This path neither discovers imports nor
+aggregates across revisions. Per-fee allocation, multi-leg groups, live provider
+lineage, case updates and end-to-end performance remain unverified.
+Do not use this view to authorize retirement or resumption.

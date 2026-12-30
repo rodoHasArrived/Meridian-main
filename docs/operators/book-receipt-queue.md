@@ -13,6 +13,26 @@ for one ledger book. Select the book and an observation date, then choose **Run 
 Opening a retained run reads its saved results; it does not recalculate amounts or change casework.
 Daily checks are explicit commands, not an automatically installed schedule.
 
+## Reviewing unresolved coupons
+
+Select a retained observation and choose **Unresolved due coupons** under **Receipt status**.
+This includes due and overdue coupons with a balance, a posting difference, unresolved status
+or incomplete coverage. Scheduled future coupons remain available under **All statuses**.
+Each currency has its own shortfall and excess totals across the filtered population before
+free-text search. Excess cash on one obligation cannot settle another by itself.
+
+Inspect a row to compare expected less received with received less posted. For example, a queue
+expectation of 30 with a receipt of 18 and a posting of 18 shows differences of 12 and zero.
+If the journal alone is reversed, the second difference becomes 18. The first stays 12.
+Only separate reviewed evidence can establish that 18 was net of a deduction of 2 and that the
+gross balance is 10. Never infer a withholding, a lot allocation or an issuer default from these
+differences. A retained payment and its linked journal are independent observations.
+
+Check incomplete statement coverage for missing intervals and the last covered date.
+A later covered day does not fill an earlier gap. Older observations keep the coverage
+description saved at capture. When a daily check returns an invalid response, reopen the
+retained list before retrying because capture might already have completed.
+
 ## Authority and prerequisites
 
 The server resolves tenant and company from the authenticated operator, verifies the book's

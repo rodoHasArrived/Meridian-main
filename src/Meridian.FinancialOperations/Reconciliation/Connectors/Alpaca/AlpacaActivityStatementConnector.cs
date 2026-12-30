@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Integrity;
 using Meridian.Execution.Sdk;
 
@@ -540,7 +541,14 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                 "position",
                 snapshotDate,
                 Currency: StatementCurrencyReading.Label(position.Currency, document.RetainedReplay),
-                ExternalTransactionId: position.PositionId)))
+                ExternalTransactionId: position.PositionId)
+            {
+                Instrument = new(
+                    ProviderAssetClassCodeCatalog.TryResolveInput(ProviderAssetClassCodeProviders.Alpaca, position.AssetClass, out var assetClass)
+                        ? assetClass.CatalogAssetClass : null,
+                    position.Description,
+                    AccruedInterest: position.AccruedInterest)
+            }))
             {
                 return EmptyResult(profileId, issues);
             }

@@ -52,7 +52,11 @@ public sealed partial class BrokerageOrderRecoveryTests
         using var directory = new RecoveryDirectory();
         var response = new TaskCompletionSource<ExecutionReport>(TaskCreationOptions.RunContinuationsAsynchronously);
         var gateway = new RecoveryGateway { SubmitResponse = (_, _) => response.Task };
-        await using var oms = CreateOms(gateway, new PaperTradingPortfolio(100_000m), directory.Path);
+        await using var journal = new ExecutionJournal(directory.Path + "-journal");
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            portfolioState: new PaperTradingPortfolio(100_000m), journal: journal,
+            recoveryStore: new FileBrokerageOrderRecoveryStore(directory.Path, gateway.GatewayId));
+        await oms.StartAsync();
         var request = Request("contradicted-non-send");
 
         var submission = oms.PlaceOrderAsync(request);
@@ -65,6 +69,13 @@ public sealed partial class BrokerageOrderRecoveryTests
         result.RequiresOrderReconciliation.Should().BeTrue("a broker fill outranks the gateway's claim");
         result.OrderState!.Status.Should().Be(OrderStatus.PartiallyFilled);
         oms.GetRecoveryOrders(FundAccountId).Should().ContainSingle(order => order.OrderId == request.ClientOrderId);
+        var alerts = new ExecutionAlertService(journal);
+        var scope = $"local-paper:{gateway.GatewayId}";
+        await alerts.ScanAsync(FundAccountId, scope, (_, _) => 0);
+        (await alerts.NotificationsAsync(FundAccountId, scope)).Select(alert => alert.Title)
+            .Should().BeEquivalentTo("Order execution observed", "Order submission outcome unknown");
+        (await journal.OrdersAsync(FundAccountId, scope: scope)).Should().ContainSingle().Which.FilledQuantity.Should().Be(4m);
+        gateway.SubmitCount.Should().Be(1);
     }
 
     [Fact]

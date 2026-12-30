@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Meridian.Application.Monitoring;
 using Meridian.Contracts.Configuration;
 using Meridian.Infrastructure;
@@ -12,6 +13,10 @@ public sealed class StreamingProviderActivation : IDisposable
 {
     private static readonly ConcurrentDictionary<string, StreamingProviderActivation> Registrations =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    // Keep one opaque counter identity across scrapes and reconnects. A replacement client starts
+    // its own totals, even if its first snapshot matches the previous client's last reading.
+    private static readonly ConditionalWeakTable<IMarketDataClient, object> CounterLifetimes = new();
 
     private readonly string _configPath;
     private readonly IReadOnlyDictionary<string, IMarketDataClient> _clients;
@@ -62,7 +67,8 @@ public sealed class StreamingProviderActivation : IDisposable
         {
             try
             {
-                readings.Add(new ProviderFeedReading(id, client.GetConnectionDiagnosticsSnapshot()));
+                readings.Add(new ProviderFeedReading(id, client.GetConnectionDiagnosticsSnapshot(),
+                    CounterLifetimes.GetOrCreateValue(client)));
             }
             catch (ObjectDisposedException)
             {

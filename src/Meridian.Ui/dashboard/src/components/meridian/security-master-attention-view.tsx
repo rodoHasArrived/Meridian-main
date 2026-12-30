@@ -10,7 +10,8 @@ export interface SecurityMasterAttentionViewProps {
   /** False when the Security master feature switch is off; only identifier conflicts are then shown. */
   reviewEnabled: boolean;
   conflicts: { value: string; detail: string };
-  conflictsPanel: ReactNode;
+  renderConflicts: (onDraftStaged: () => void) => ReactNode;
+  onPublished: () => void;
   onOpenSecurity: (securityId: string) => void;
 }
 
@@ -18,7 +19,8 @@ export interface SecurityMasterAttentionViewProps {
  * The Security Master landing view: what is outstanding across every security. Each count is the one its
  * queue below last loaded, so a tile and its queue cannot disagree, and a failed read is never shown as zero.
  */
-export function SecurityMasterAttentionView({ reviewEnabled, conflicts, conflictsPanel, onOpenSecurity }: SecurityMasterAttentionViewProps) {
+export function SecurityMasterAttentionView({ reviewEnabled, conflicts, renderConflicts, onPublished, onOpenSecurity }: SecurityMasterAttentionViewProps) {
+  const [draftSequence, setDraftSequence] = useState(0);
   const [inbox, setInbox] = useState<SecurityMasterQueueOutstanding | null>(null);
   const [exceptions, setExceptions] = useState<SecurityMasterQueueOutstanding | null>(null);
   const [held, setHeld] = useState<SecurityMasterQueueOutstanding | null>(null);
@@ -38,7 +40,8 @@ export function SecurityMasterAttentionView({ reviewEnabled, conflicts, conflict
       {reviewEnabled ? (
         <>
           <QueueSection id="security-master-review-inbox">
-            <SecurityMasterReviewInboxPanel onOpenSecurity={onOpenSecurity} onOutstandingChange={setInbox} />
+            <SecurityMasterReviewInboxPanel onOpenSecurity={onOpenSecurity} onOutstandingChange={setInbox}
+              draftSequence={draftSequence} onPublished={onPublished} />
           </QueueSection>
           <QueueSection id="security-master-exceptions">
             <SecurityMasterExceptionQueuePanel onOpenSecurity={onOpenSecurity} onOutstandingChange={setExceptions} />
@@ -49,7 +52,9 @@ export function SecurityMasterAttentionView({ reviewEnabled, conflicts, conflict
           Security Master review queues are switched off. Turn on the Security master feature capability in Settings to review them here.
         </p>
       )}
-      <QueueSection id="security-master-conflicts">{conflictsPanel}</QueueSection>
+      <QueueSection id="security-master-conflicts">
+        {renderConflicts(() => setDraftSequence(current => current + 1))}
+      </QueueSection>
       {reviewEnabled ? (
         <QueueSection id="security-master-held-amendments">
           <SecurityMasterHeldAmendmentsPanel onOpenSecurity={onOpenSecurity} onOutstandingChange={setHeld} />

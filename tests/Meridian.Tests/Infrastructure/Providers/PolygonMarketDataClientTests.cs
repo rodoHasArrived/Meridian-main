@@ -1,3 +1,4 @@
+using System.Security.Authentication;
 using FluentAssertions;
 using Meridian.Core.Config;
 using Meridian.Core.Exceptions;
@@ -5,6 +6,7 @@ using Meridian.Contracts.Domain.Enums;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
 using Meridian.Domain.Models;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Tests.TestHelpers;
 using Xunit;
@@ -451,7 +453,7 @@ public class PolygonMarketDataClientTests : IDisposable
     #region Options Configuration Tests
 
     [Fact]
-    public void Constructor_WithCustomOptions_UsesProvidedOptions()
+    public void Constructor_DelayedCryptoRetainsCredentialsAndRefusesTheUnavailableRoute()
     {
         // Arrange
         var options = new PolygonOptions(
@@ -469,10 +471,111 @@ public class PolygonMarketDataClientTests : IDisposable
             options);
 
         // Assert
-        client.IsEnabled.Should().BeTrue();
+        client.HasValidCredentials.Should().BeTrue();
+        client.IsEnabled.Should().BeFalse();
+        client.ProviderCapabilities.SupportsStreaming.Should().BeFalse();
     }
 
     #endregion
+
+    [Theory]
+    [InlineData("connected", "Connected Successfully")]
+    [InlineData("auth_success", "authenticated")]
+    public async Task Handshake_RequiresThePositiveStatusForThisStep(string status, string message)
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        var frame = $$"""[{"ev":"status","status":"{{status}}","message":"{{message}}"}]""";
+        client.RequireHandshakeStatus(frame, status);
+        var wrongPhase = () => client.RequireHandshakeStatus(frame,
+            status == "connected" ? "auth_success" : "connected");
+        wrongPhase.Should().Throw<ConnectionException>();
+        client.LastControlRejection.Should().Be(StreamControlRejection.None);
+    }
+
+    [Fact]
+    public async Task DiagnosticsAndReadiness_ExcludeLocalIdsWithoutTransportOrChannelProof()
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector,
+            new PolygonOptions(SubscribeQuotes: true, SubscribeAggregates: true));
+        int[] ids = [client.SubscribeTrades(new("SPY")), client.SubscribeMarketDepth(new("SPY"))];
+        ids.Should().OnlyContain(id => id > 0);
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(0);
+        var pending = client.GetConnectionDiagnosticsSnapshot().Streams!.Single();
+        pending.RequestedSubscriptions.Should().Be(2);
+        pending.AcknowledgedSubscriptions.Should().Be(0);
+        pending.LastControlRejection.Should().BeNull();
+        var acks = client.SubscriptionAcknowledgments;
+        acks.Begin();
+        acks.Request("T.SPY,Q.SPY,A.SPY,AM.SPY");
+        client.ProcessTestMessage("""[{"ev":"status","status":"success","message":"subscribed to: T.SPY, Q.SPY"}]""");
+        acks.ConfirmedChannels().Should().BeEquivalentTo("T.SPY", "Q.SPY");
+        client.ProcessTestMessage("""[{"ev":"status","status":"success","message":"subscribed to: A.SPY, AM.SPY"}]""");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var proof = await client.WaitForSubscriptionsAsync(ids, timeout.Token);
+        proof.Acknowledged.Should().BeEmpty("the transport is not connected");
+        proof.Entitled.Should().BeFalse();
+        client.ProcessTestMessage("""[{"ev":"status","status":"not_authorized"}]""");
+        client.LastControlRejection.Should().Be(StreamControlRejection.NotAuthorized);
+        var refusal = client.GetConnectionDiagnosticsSnapshot().Streams!.Single();
+        refusal.AcknowledgedSubscriptions.Should().Be(0);
+        refusal.LastControlRejection.Should().Be(nameof(StreamControlRejection.NotAuthorized));
+        acks.ConfirmedChannels().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-json")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("[null]")]
+    [InlineData("""[{"ev":"status","status":true}]""")]
+    [InlineData("""[{"ev":"status","status":"error","status":"connected"}]""")]
+    [InlineData("""[{"ev":"status","status":"connected"},{"ev":"status","status":"max_connections"}]""")]
+    [InlineData("""[{"ev":"T","status":"connected"}]""")]
+    [InlineData("""[{"ev":"status","status":"error","message":"fixture-sensitive-value"}]""")]
+    public async Task Handshake_DoesNotProceedFromAmbiguousOrRejectedGreeting(string? frame)
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        var check = () => client.RequireHandshakeStatus(frame, "connected");
+        check.Should().Throw<ConnectionException>().Which.ToString().Should().NotContain("fixture-sensitive-value");
+        if (frame?.Contains("max_connections", StringComparison.Ordinal) == true)
+            client.LastControlRejection.Should().Be(StreamControlRejection.ConnectionLimit);
+    }
+
+    [Theory]
+    [InlineData("not_authorized")]
+    [InlineData("auth_failed")]
+    public async Task Handshake_RefusalDominatesSuccessWithoutEchoingAProviderMessage(string rejection)
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        var check = () => client.RequireHandshakeStatus(
+            $$"""
+            [{"ev":"status","status":"auth_success"},
+             {"ev":"status","status":"{{rejection}}","message":"fixture-sensitive-value"}]
+            """, "auth_success");
+        check.Should().Throw<AuthenticationException>().Which.ToString().Should().NotContain("fixture-sensitive-value");
+        client.LastControlRejection.Should().Be(rejection == "not_authorized"
+            ? StreamControlRejection.NotAuthorized : StreamControlRejection.AuthenticationFailed);
+    }
+
+    [Theory]
+    [InlineData("""{"ev":"status","status":"not_authorized","status":"success","message":"subscribed to: T.SPY"}""")]
+    [InlineData("""{"ev":"status","ev":"status","status":"success","message":"subscribed to: T.SPY"}""")]
+    [InlineData("""{"ev":"status","status":"success","message":"rejected","message":"subscribed to: T.SPY"}""")]
+    public async Task AmbiguousStatus_RevokesPreviousProofAndWinsOverSuccess(string frame)
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        var acks = client.SubscriptionAcknowledgments;
+        acks.Begin();
+        acks.Request("T.SPY,Q.SPY");
+        acks.Confirm("Q.SPY");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var pending = acks.WaitAsync(["T.SPY"], timeout.Token);
+        client.ProcessTestMessage($$"""[{{frame}},{"ev":"status","status":"success","message":"subscribed to: T.SPY"}]""");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pending);
+        acks.ConfirmedChannels().Should().BeEmpty();
+        client.GetConnectionDiagnosticsSnapshot().ParseFailures.Should().Be(1);
+    }
 
     [Theory]
     [InlineData("auth_failed", true)]
@@ -484,5 +587,112 @@ public class PolygonMarketDataClientTests : IDisposable
         using var message = System.Text.Json.JsonDocument.Parse($$"""{"ev":"status","status":"{{status}}"}""");
 
         PolygonMarketDataClient.IsCredentialRejection(message.RootElement).Should().Be(rejected);
+    }
+
+    [Fact]
+    public async Task Replay_RequiresEveryRequestedChannelEvenWhenThereAreNoTicks()
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        var channels = client.SubscriptionAcknowledgments;
+        channels.Begin();
+        channels.Request("T.SPY,Q.SPY,A.SPY,AM.SPY");
+        var messages = new Queue<string>([
+            """[{"ev":"status","status":"success","message":"subscribed to: T.SPY,Q.SPY"}]""",
+            """[{"ev":"status","status":"success","message":"subscribed to: A.SPY,AM.OTHER"}]""",
+            """[{"ev":"status","status":"success","message":"subscribed to: AM.SPY"}]"""
+        ]);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await client.ConfirmInitialSubscriptionsAsync(_ => Task.FromResult<string?>(messages.Dequeue()), timeout.Token);
+        messages.Should().BeEmpty();
+        channels.ConfirmedChannels().Should().BeEquivalentTo("T.SPY", "Q.SPY", "A.SPY", "AM.SPY");
+        _publishedEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Replay_ClosedBeforeAllAcknowledgmentsRevokesThePartialProof()
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        var channels = client.SubscriptionAcknowledgments;
+        channels.Begin();
+        channels.Request("T.SPY,Q.SPY");
+        channels.Confirm("T.SPY");
+        var read = () => client.ConfirmInitialSubscriptionsAsync(_ => Task.FromResult<string?>(null), CancellationToken.None);
+        await read.Should().ThrowAsync<ConnectionException>();
+        channels.Invalidated.Should().BeTrue();
+        channels.ConfirmedChannels().Should().BeEmpty();
+        client.LastControlRejection.Should().Be(StreamControlRejection.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefusedSubscription_BlocksTheFrameAndLaterDataUntilAFreshConnection(bool separateFrames)
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        client.SubscribeTrades(new("SPY")).Should().BePositive();
+        var channels = client.SubscriptionAcknowledgments;
+        channels.Begin();
+        channels.TryChange("T.SPY", true, out var previous).Should().BeTrue();
+        const string tick = """{"ev":"T","sym":"SPY","p":25.1,"s":7,"i":"1","x":1,"t":1796682600000,"q":12,"z":1}""";
+        const string denied = """{"ev":"status","status":"not_authorized","message":"fixture-private"}""";
+        var frames = new Queue<string>(separateFrames ? [$"[{tick}]", $"[{denied}]"] : [$"[{tick},{denied}]"]);
+        var read = () => client.ConfirmInitialSubscriptionsAsync(
+            _ => Task.FromResult<string?>(frames.Dequeue()), CancellationToken.None);
+        (await read.Should().ThrowAsync<AuthenticationException>()).Which.Message.Should().NotContain("fixture-private");
+        client.ProcessTestMessage($"[{tick}]");
+        _publishedEvents.Should().NotContain(e => e.Type == MarketEventType.Trade);
+        _publishedEvents.Count(e => e.Type == MarketEventType.Integrity).Should().Be(2);
+        channels.Invalidated.Should().BeTrue();
+        channels.TryChange("Q.SPY", true, out _).Should().BeFalse();
+        channels.Begin();
+        channels.Request("T.SPY");
+        channels.Confirm("T.SPY");
+        channels.Reject(previous).Should().BeFalse("a late send failure belongs to its old connection");
+        channels.ConfirmedChannels().Should().Contain("T.SPY");
+        client.ProcessTestMessage($"[{tick}]");
+        _publishedEvents.Should().ContainSingle(e => e.Type == MarketEventType.Trade);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExplicitAccessRefusal_RemainsTerminalRegardlessOfErrorOrder(bool first)
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        var channels = client.SubscriptionAcknowledgments;
+        channels.Begin();
+        channels.Request("T.SPY");
+        const string refusal = """{"ev":"status","status":"not_authorized"}""";
+        const string error = """{"ev":"status","status":"error"}""";
+        var frame = first ? $"[{refusal},{error}]" : $"[{error},{refusal}]";
+        var read = () => client.ConfirmInitialSubscriptionsAsync(_ => Task.FromResult<string?>(frame), CancellationToken.None);
+        await read.Should().ThrowAsync<AuthenticationException>();
+        client.LastControlRejection.Should().Be(StreamControlRejection.NotAuthorized);
+        channels.Invalidated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ReplacementChannel_RequiresTheInterveningWithdrawalAndItsOwnSuccess()
+    {
+        await using var client = new PolygonMarketDataClient(_publisher, _tradeCollector, _quoteCollector);
+        var channels = client.SubscriptionAcknowledgments;
+        channels.Begin();
+        channels.Request("T.SPY,Q.SPY");
+        channels.Remove("T.SPY");
+        channels.TryChange("T.SPY", true, out var generation, out var operation).Should().BeTrue();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var change = channels.WaitForChangeAsync("T.SPY", generation, operation, timeout.Token);
+        const string remove = """[{"ev":"status","status":"success","message":"unsubscribed from: T.SPY"}]""";
+        client.ProcessTestMessage("""[{"ev":"status","status":"success","message":"subscribed to: T.SPY,Q.SPY"}]""");
+        channels.ConfirmedChannels().Should().Equal("Q.SPY");
+        client.ProcessTestMessage(remove);
+        channels.ConfirmedChannels().Should().Equal("Q.SPY");
+        change.IsCompleted.Should().BeFalse();
+        client.ProcessTestMessage("""[{"ev":"status","status":"success","message":"subscribed to: T.SPY"}]""");
+        await change;
+        channels.ConfirmedChannels().Should().BeEquivalentTo("T.SPY", "Q.SPY");
+        client.ProcessTestMessage(remove);
+        channels.Invalidated.Should().BeTrue("a withdrawal of a required channel revokes proof");
+        channels.ConfirmedChannels().Should().BeEmpty();
     }
 }

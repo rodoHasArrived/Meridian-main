@@ -33,6 +33,11 @@ holdings, the shared bond model's per-100 schedules and costs, and the governed
 infeasibility is reported rather than relaxed. See
 [dedicated funding](../../docs/operators/bond-workflows.md#find-dedicated-funding-for-a-liability-shortfall).
 
+`AssetLiabilityScenarioMatchingService` (`alm-scenario-matching-v1`) selects a single whole-lot
+portfolio and initial contribution for every supplied liability path. See
+[scenario matching](../../docs/operators/scenario-matching.md) for the QLNet admission check,
+HiGHS objectives and decimal coverage replay.
+
 `AssetLiabilityFundingResilience` (`alm-funding-resilience-v1`) solves the breaking points of each complete
 funding ladder: cash headroom, tolerated receipt delay, tolerated growth of projected payments and reliance
 on each holding. Its levers match `AlmFundingStressDto`. See
@@ -229,6 +234,13 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `MoneyMarketFunds/InMemoryMoneyMarketFundService.cs`, and
   `MoneyMarketFunds/PostgresMoneyMarketFundService.cs` - money-market fund reference, liquidity,
   sweep-profile, fund-family, and rebuild projection services.
+  When Security Master is configured, the PostgreSQL service reads the canonical fund directory.
+  Treasury owns liquidity overrides and rebuild checkpoints. A standalone Treasury deployment
+  still uses its own fund rows. The master directory reads the effective terms as known at the
+  instant of the request. Future launches stay hidden, scheduled amendments wait for their
+  effective date and inactive funds cannot be swept. A rebuild replays the canonical security
+  and verifies the stored fund projection before recording a checkpoint. With no auxiliary
+  Treasury database, checkpoints last for the lifetime of the host.
   Both stores use `MoneyMarketFunds/MmfLiquidity.cs` for direct reads, search and the liquid list,
   and `MmfSearchRules` for reference filters, family normalization, and ordinal name/security-ID
   ordering before pagination and family/liquidity projection.

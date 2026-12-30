@@ -120,6 +120,20 @@ period select by it. `LedgerPeriodRequiredEventGate` checks a required fill in t
 Reads about an instant, such as `LedgerEconomicEventCoverageService`, balance checkpoints and
 `HydrateLedgerAsOfAsync`, select by the time a journal occurred.
 
+## Reading ledger decimals
+
+Buffered journal and lot queries use `ReadLedgerDecimal`, including the two coupon sums.
+Keep the provider's successful reads unchanged. Their decimal scale can matter when a value is
+serialized. Npgsql 10.0.4 can throw on large exact amounts padded to ten or twelve decimal
+places. For those conversion failures the reader checks the eight groups of the PostgreSQL
+binary numeric and removes only trailing fractional zeros. Values that still exceed the CLR
+decimal coefficient or require rounding remain errors. This path requires a buffered row.
+Keep sequential audit reads separate.
+
+When updating Npgsql, run `LedgerNumericReaderTests` and the `PaddedDecimals` cases in
+`AtomicTaxLotJournalStoreTests` on disposable PostgreSQL. Check both signed values,
+the original scale on successful reads, the retained fingerprint and replay after restart.
+
 ## Durable balance checkpoints
 
 Governed book hard-close commits a cumulative native balance checkpoint, its close-event reference

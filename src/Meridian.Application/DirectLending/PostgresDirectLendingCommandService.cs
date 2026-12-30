@@ -636,36 +636,18 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return new DirectLendingCommandResult<DailyAccrualEntryDto>(null, negativeRate);
         }
 
-        var decision = DirectLendingAggregateInterop.PostDailyAccrual(stored.Servicing, stored.Contract.CurrentTerms, request);
-        var entry = decision.Entry;
+        DailyAccrualDecision decision;
+        try
+        {
+            decision = DirectLendingAggregateInterop.PostDailyAccrual(stored.Servicing, stored.Contract.CurrentTerms, request);
+        }
+        catch (ArgumentException ex) when (stored.Contract.CurrentTerms.AccrualFormulaVersion == 2)
+        {
+            return DirectLendingCommandResult<DailyAccrualEntryDto>.Failure(DirectLendingErrorCode.Validation, ex.Message);
+        }
         var servicing = decision.Servicing;
-
-        using var payload = entry.PikCapitalizationDeferred
-            ? DirectLendingServiceSupport.CreatePayloadDocument(new
-            {
-                loanId,
-                entry.AccrualEntryId,
-                request.AccrualDate,
-                entry.InterestAmount,
-                entry.CommitmentFeeAmount,
-                entry.PenaltyAmount,
-                entry.AnnualRateApplied,
-                entry.PikInterestAmount,
-                entry.PikCapitalizationDeferred,
-                decision.PrepaidInterestConsumed
-            })
-            : DirectLendingServiceSupport.CreatePayloadDocument(new
-            {
-                loanId,
-                entry.AccrualEntryId,
-                request.AccrualDate,
-                entry.InterestAmount,
-                entry.CommitmentFeeAmount,
-                entry.PenaltyAmount,
-                entry.AnnualRateApplied,
-                entry.PikInterestAmount,
-                decision.PrepaidInterestConsumed
-            });
+        using var payload = DirectLendingServiceSupport.CreatePayloadDocument(
+            ContractualLoanAdapter.AccrualPayload(loanId, decision.Entry, decision.PrepaidInterestConsumed));
 
         var saved = await SaveLifecycleCommandAsync(
             loanId,
@@ -734,12 +716,22 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             triggerEvent.EventId,
             "ManualRequest",
             DirectLendingServiceSupport.ComputeTermsHash(stored.Contract.CurrentTerms),
-            _options.ProjectionEngineVersion,
+            ContractualLoanAdapter.EngineFor(stored.Contract.CurrentTerms, _options.ProjectionEngineVersion),
             ProjectionRunStatus.Completed,
             latest?.ProjectionRunId,
             DateTimeOffset.UtcNow);
 
-        var flows = BuildProjectedFlows(stored.Contract, stored.Servicing, runId, asOf);
+        IReadOnlyList<ProjectedCashFlowDto> flows;
+        try
+        {
+            flows = run.EngineVersion == ContractualLoanAdapter.Engine
+                ? ContractualLoanAdapter.Project(stored.Contract.CurrentTerms, stored.Servicing, run)
+                : BuildProjectedFlows(stored.Contract, stored.Servicing, runId, asOf);
+        }
+        catch (ArgumentException ex) when (run.EngineVersion == ContractualLoanAdapter.Engine)
+        {
+            return DirectLendingCommandResult<ProjectionRunDto>.Failure(DirectLendingErrorCode.Validation, ex.Message);
+        }
         var savedRun = await _operationsStore.SaveProjectionRunAsync(run, flows, ct).ConfigureAwait(false);
         return DirectLendingCommandResult<ProjectionRunDto>.Success(savedRun);
     }

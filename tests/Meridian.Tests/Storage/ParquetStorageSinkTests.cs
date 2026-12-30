@@ -7,6 +7,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
 using Meridian.Storage;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Sinks;
 using Meridian.Storage.Services;
 using Meridian.Tests.Infrastructure;
@@ -27,6 +28,24 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
 {
     private readonly ManualClock _clock = new(new DateTimeOffset(2026, 1, 5, 10, 0, 0, TimeSpan.Zero));
     private ParquetStorageSink? _sink;
+
+    [Fact]
+    public void SharedPathPolicy_SeparatesHourlyPartitionsSymbolsAndSources()
+    {
+        var policy = new JsonlStoragePolicy(new StorageOptions
+        {
+            RootPath = TestDataRoot,
+            NamingConvention = FileNamingConvention.BySource,
+            DatePartition = DatePartition.Hourly
+        });
+        var at = new DateTimeOffset(2026, 1, 5, 23, 0, 0, TimeSpan.Zero);
+        var trade = CreateTradeEvent("SPY") with { Timestamp = at, Source = "feed-a" };
+        var path = policy.GetPath(trade);
+        policy.GetPath(trade with { Timestamp = at.AddMinutes(59) }).Should().Be(path);
+        policy.GetPath(trade with { Timestamp = at.AddHours(1) }).Should().NotBe(path);
+        policy.GetPath(trade with { Source = "feed-b" }).Should().NotBe(path);
+        policy.GetPath(trade with { CanonicalSymbol = "BRK/B" }).Should().NotBe(path);
+    }
 
     [Theory]
     [InlineData(FileNamingConvention.Flat, "SPY")]
@@ -177,6 +196,33 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
         (await CountRowsAsync(legacyFile)).Should().Be(1);
         (await CountRowsAsync(currentFile)).Should().Be(2);
         Directory.GetFiles(TestDataRoot, "*.corrupt-*", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExactVolume_IsStoredInTheExistingColumn_AndReadsTogetherWithEarlierFiles()
+    {
+        // DL-23: the column was already decimal, so exact values need no new file version.
+        HistoricalBar Bar(int day, decimal? exact) => new("NVDA", new DateOnly(2026, 11, day), 100, 101, 99, 100, 1_234,
+            "tiingo", PriceBasis: HistoricalPriceBasis.FullyAdjusted)
+        { ExactVolume = exact };
+        const decimal fraction = 1_234.567890123456789m;
+        await using (var sink = CreateSink())
+        {
+            foreach (var bar in new[] { Bar(19, null), Bar(20, fraction) })
+                await sink.AppendAsync(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, bar.Source));
+        }
+        await WriteLegacyBarFileAsync(Path.Combine(TestDataRoot, "NVDA_historicalbar_20261118.parquet"), Bar(18, null));
+
+        Directory.GetFiles(TestDataRoot, "*historicalbar_v2_*.parquet", SearchOption.AllDirectories).Should().HaveCount(2);
+        await using var connection = new DuckDB.NET.Data.DuckDBConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"select Volume from read_parquet('{TestDataRoot}/**/*historicalbar*.parquet', union_by_name = true) order by Timestamp";
+        await using var reader = await command.ExecuteReaderAsync();
+        var volumes = new List<decimal>();
+        while (await reader.ReadAsync())
+            volumes.Add(reader.GetDecimal(0));
+        volumes.Should().Equal(1_234m, 1_234m, fraction);
     }
 
     [Fact]
@@ -449,6 +495,44 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
             "the second same-day flush must not erase events written by the first");
         (await CountRowGroupsAsync(parquetFile)).Should().Be(1,
             "an hour's flushes are merged into one row group instead of one per flush");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadableSchemaMismatch_PreservesHistoryAndRetriesOnceCompatible(bool dayFile)
+    {
+        _sink = CreateSink();
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        if (dayFile)
+            await CloseHourAsync();
+
+        var extension = dayFile ? ".parquet" : ParquetStorageSink.PartFileExtension;
+        var path = Directory.GetFiles(TestDataRoot, "*" + extension, SearchOption.AllDirectories).Single();
+        var compatible = await File.ReadAllBytesAsync(path);
+        await WriteUnversionedFileAsync(path, "LegacyPrice");
+        var legacy = await File.ReadAllBytesAsync(path);
+
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        if (dayFile)
+        {
+            await _sink.FlushAsync();
+            await CloseHourAsync();
+            Directory.GetFiles(TestDataRoot, "*" + ParquetStorageSink.PartFileExtension, SearchOption.AllDirectories)
+                .Should().ContainSingle("the incoming hour must remain available for retry");
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => _sink.FlushAsync());
+        }
+
+        (await File.ReadAllBytesAsync(path)).Should().Equal(legacy);
+        Directory.GetFiles(TestDataRoot, "*.corrupt-*", SearchOption.AllDirectories).Should().BeEmpty();
+        await File.WriteAllBytesAsync(path, compatible);
+        await _sink.FlushAsync();
+        await _sink.FlushAsync();
+        (await CountRowsAsync(path)).Should().Be(2);
     }
 
     [Fact]

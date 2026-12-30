@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <None Include="../fixtures/repayment-design.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures/repayment-design.json" />
+    <Compile Include="../../benchmarks/Meridian.Benchmarks/WorkflowInteractions.cs" Link="Performance/WorkflowInteractions.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="xunit" />
@@ -80,6 +81,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\tools\providers\FinancialConnectionCheck\*.cs"
+             Exclude="..\..\tools\providers\FinancialConnectionCheck\Program.cs"
+             Link="Shared\FinancialConnectionCheck\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Configuration\*.cs" Link="Shared\Configuration\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\CorporateActions\*.cs" Link="Shared\CorporateActions\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\SyntheticFinance\*.cs" Link="Shared\SyntheticFinance\%(Filename)%(Extension)" />

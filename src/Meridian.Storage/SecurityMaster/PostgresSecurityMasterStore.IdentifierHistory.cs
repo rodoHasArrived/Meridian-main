@@ -68,13 +68,15 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityIdentifierHis
             }
         }
 
-        foreach (var identifier in identifiers)
+        if (identifiers.Count > 0)
         {
             await using var insert = connection.CreateCommand();
             insert.Transaction = transaction;
             // The prior row is matched in SQL, so valid_from compares at the stored microsecond
             // precision exactly as the primary key does. Duplicate identities in one record still
-            // fail on the primary key, as before.
+            // fail on the primary key, as before. All rows go in one statement: every write of a
+            // security replaces its identifiers, so a statement each made rebuilds and imports
+            // pay one round trip per identifier.
             insert.CommandText =
                 $"""
                 insert into {Qualified("security_identifiers")} (
@@ -82,43 +84,42 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityIdentifierHis
                     provider, normalized_provider, is_primary,
                     valid_from, valid_to, source, confidence, manual_override)
                 select
-                    @security_id, @identifier_kind, @identifier_value, @normalized_identifier_value,
-                    @provider, @normalized_provider, @is_primary,
-                    @valid_from, @valid_to,
+                    @security_id, next.identifier_kind, next.identifier_value, next.normalized_identifier_value,
+                    next.provider, next.normalized_provider, next.is_primary,
+                    next.valid_from, next.valid_to,
                     coalesce(prior.source, @default_source), prior.confidence, coalesce(prior.manual_override, false)
-                from (select 1) as seed
+                from unnest(@kinds, @values, @normalized_values, @providers, @normalized_providers, @primaries, @valid_froms, @valid_tos)
+                    with ordinality as next(identifier_kind, identifier_value, normalized_identifier_value,
+                        provider, normalized_provider, is_primary, valid_from, valid_to, position)
                 left join unnest(@prior_kinds, @prior_values, @prior_valid_from, @prior_sources, @prior_confidence, @prior_manual_override)
                     as prior(identifier_kind, identifier_value, valid_from, source, confidence, manual_override)
-                    on prior.identifier_kind = @identifier_kind
-                   and prior.identifier_value = @identifier_value
-                   and prior.valid_from = @valid_from;
+                    on prior.identifier_kind = next.identifier_kind
+                   and prior.identifier_value = next.identifier_value
+                   and prior.valid_from = next.valid_from
+                order by next.position;
                 """;
             insert.Parameters.Add(new NpgsqlParameter("security_id", NpgsqlDbType.Uuid) { Value = securityId });
-            insert.Parameters.Add(new NpgsqlParameter("identifier_kind", NpgsqlDbType.Text) { Value = identifier.Kind.ToString() });
-            insert.Parameters.Add(new NpgsqlParameter("identifier_value", NpgsqlDbType.Text) { Value = identifier.Value });
-            insert.Parameters.Add(new NpgsqlParameter("normalized_identifier_value", NpgsqlDbType.Text)
-            {
-                Value = SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(identifier)
-            });
-            insert.Parameters.Add(new NpgsqlParameter("provider", NpgsqlDbType.Text) { Value = (object?)identifier.Provider ?? DBNull.Value });
-            insert.Parameters.Add(new NpgsqlParameter("normalized_provider", NpgsqlDbType.Text)
-            {
-                Value = ToDbNullable(SecurityIdentifierNormalizer.GetOrComputeNormalizedProvider(identifier))
-            });
-            insert.Parameters.Add(new NpgsqlParameter("is_primary", NpgsqlDbType.Boolean) { Value = identifier.IsPrimary });
-            insert.Parameters.Add(new NpgsqlParameter("valid_from", NpgsqlDbType.TimestampTz) { Value = identifier.ValidFrom.UtcDateTime });
-            insert.Parameters.Add(new NpgsqlParameter("valid_to", NpgsqlDbType.TimestampTz)
-            {
-                Value = (object?)identifier.ValidTo?.UtcDateTime ?? DBNull.Value
-            });
+            AddArray("kinds", NpgsqlDbType.Text, identifiers.Select(static item => item.Kind.ToString()).ToArray());
+            AddArray("values", NpgsqlDbType.Text, identifiers.Select(static item => item.Value).ToArray());
+            AddArray("normalized_values", NpgsqlDbType.Text,
+                identifiers.Select(SecurityIdentifierNormalizer.GetOrComputeNormalizedValue).ToArray());
+            AddArray("providers", NpgsqlDbType.Text, identifiers.Select(static item => item.Provider).ToArray());
+            AddArray("normalized_providers", NpgsqlDbType.Text, identifiers
+                .Select(static item => ToDbNullable(SecurityIdentifierNormalizer.GetOrComputeNormalizedProvider(item)) as string).ToArray());
+            AddArray("primaries", NpgsqlDbType.Boolean, identifiers.Select(static item => item.IsPrimary).ToArray());
+            AddArray("valid_froms", NpgsqlDbType.TimestampTz, identifiers.Select(static item => item.ValidFrom.UtcDateTime).ToArray());
+            AddArray("valid_tos", NpgsqlDbType.TimestampTz, identifiers.Select(static item => item.ValidTo?.UtcDateTime).ToArray());
             insert.Parameters.Add(new NpgsqlParameter("default_source", NpgsqlDbType.Text) { Value = DefaultIdentifierSource });
-            insert.Parameters.Add(new NpgsqlParameter("prior_kinds", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = priorKinds.ToArray() });
-            insert.Parameters.Add(new NpgsqlParameter("prior_values", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = priorValues.ToArray() });
-            insert.Parameters.Add(new NpgsqlParameter("prior_valid_from", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = priorValidFrom.ToArray() });
-            insert.Parameters.Add(new NpgsqlParameter("prior_sources", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = priorSources.ToArray() });
-            insert.Parameters.Add(new NpgsqlParameter("prior_confidence", NpgsqlDbType.Array | NpgsqlDbType.Numeric) { Value = priorConfidence.ToArray() });
-            insert.Parameters.Add(new NpgsqlParameter("prior_manual_override", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = priorManualOverride.ToArray() });
+            AddArray("prior_kinds", NpgsqlDbType.Text, priorKinds.ToArray());
+            AddArray("prior_values", NpgsqlDbType.Text, priorValues.ToArray());
+            AddArray("prior_valid_from", NpgsqlDbType.TimestampTz, priorValidFrom.ToArray());
+            AddArray("prior_sources", NpgsqlDbType.Text, priorSources.ToArray());
+            AddArray("prior_confidence", NpgsqlDbType.Numeric, priorConfidence.ToArray());
+            AddArray("prior_manual_override", NpgsqlDbType.Boolean, priorManualOverride.ToArray());
             await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+            void AddArray(string name, NpgsqlDbType elementType, Array rows)
+                => insert.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Array | elementType) { Value = rows });
         }
 
         await SyncIdentifierRevisionsAsync(connection, transaction, securityId, ct).ConfigureAwait(false);

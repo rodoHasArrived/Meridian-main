@@ -6,10 +6,20 @@ module_id: SRC-INFRASTRUCTURE
 path: src/Meridian.Infrastructure
 status: active
 owner_lane: Data Confidence and Validation
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-28
 ---
 
 # src/Meridian.Infrastructure
+
+Alpaca and Polygon stock adapters use protocol keepalives. Their active subscription counts
+require provider acknowledgments. The [read-only stock check](../../docs/development/provider-implementation.md#check-a-stock-stream-without-trading)
+separates feed access from timely publication. The public greetings were live-verified on
+2026-12-28. Authenticated Meridian WebSockets remain live-untested.
+
+Alpaca uses binary MessagePack for the explicitly selected OPRA stream, with bounded
+decoding and contract quantities. Its JSON crypto stream keeps the location and fractional
+base-asset quantities. See [asset-specific delivery](../../docs/development/provider-implementation.md#check-asset-specific-delivery)
+for the limits of replay identity and entitlement evidence.
 
 Yahoo Finance daily history distinguishes an explicitly empty chart from a vendor error,
 an incomplete HTTP response or unusable quote evidence, so a composite can try the next source.

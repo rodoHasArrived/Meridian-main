@@ -376,8 +376,25 @@ public sealed partial class InMemoryDirectLendingService
                 throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Conflict, "The command identity already belongs to a different projection date."));
             return existing;
         }
-        var run = new ProjectionRunDto(runId, loanId, stored.TermsVersions[^1].VersionNumber, stored.Servicing.ServicingRevision, projectionAsOf ?? stored.TermsVersions[^1].Terms.MaturityDate, null, stored.History.LastOrDefault()?.EventId, "manual.request", DirectLendingServiceSupport.ComputeTermsHash(stored.TermsVersions[^1].Terms), "in-memory", ProjectionRunStatus.Completed, GetList(_projectionRuns, loanId).LastOrDefault()?.ProjectionRunId, DateTimeOffset.UtcNow);
-        var flows = BuildFlows(stored, run);
+        var version = stored.TermsVersions[^1];
+        var engine = ContractualLoanAdapter.EngineFor(version.Terms, "in-memory");
+        var asOf = projectionAsOf ?? (engine == ContractualLoanAdapter.Engine
+            ? DateOnly.FromDateTime(DateTime.UtcNow) : version.Terms.MaturityDate);
+        var run = new ProjectionRunDto(runId, loanId, version.VersionNumber, stored.Servicing.ServicingRevision,
+            asOf, null, stored.History.LastOrDefault()?.EventId, "manual.request",
+            DirectLendingServiceSupport.ComputeTermsHash(version.Terms), engine, ProjectionRunStatus.Completed,
+            GetList(_projectionRuns, loanId).LastOrDefault()?.ProjectionRunId, DateTimeOffset.UtcNow);
+        IReadOnlyList<ProjectedCashFlowDto> flows;
+        try
+        {
+            flows = engine == ContractualLoanAdapter.Engine
+                ? ContractualLoanAdapter.Project(version.Terms, ToServicingState(stored), run)
+                : BuildFlows(stored, run);
+        }
+        catch (ArgumentException ex) when (engine == ContractualLoanAdapter.Engine)
+        {
+            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, ex.Message));
+        }
         GetList(_projectionRuns, loanId).Add(run);
         _projectedCashFlows[run.ProjectionRunId] = flows.ToList();
         return run;

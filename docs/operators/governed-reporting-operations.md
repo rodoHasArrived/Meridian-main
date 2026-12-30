@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** Accounting / Fund Operations
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-12-28
 
 This runbook is the production operator procedure for certified reporting runs, hard-close evidence,
 immutable reporting state, schedules, access grants, and secure delivery. Contract fields and wire
@@ -398,6 +398,31 @@ should have access to its database credentials or be allowed to set this context
 5. Refresh the register after a concurrent action or when another operator has completed
    review. Complete and release each replacement in its governed report workflow.
 
+### Verify a registered correction before release
+
+For a corrected publication, keep the original approved journal in the ledger. Post
+the full approved reversal and any replacement against that journal in its original
+period under the applicable posting and reopening controls. A governed rebook can
+carry both sets of lines in one entry. Its cash-flow evidence distinguishes the
+inverse from the replacement. A net difference alone cannot prove the correction.
+
+Capture a new certified report **after** posting and select the approved replacement
+for the affected publication. At submission, independent completion and release,
+Meridian replays the saved preview and the retained populations. It checks source
+journal IDs, approval, period, policy, split lines, dimensions and currency. It also
+replays the replacement without the selected corrections to measure their effect.
+The retained proof names the posted journals and binds both populations and the
+financial effect to the review. A new checkpoint, changed approval or correction to
+a similar journal cannot substitute for that proof.
+
+If replay fails, check the exact preview, affected publication, journal lineage and
+approved replacement. Restore missing retained artifacts before retrying. Reassess
+a changed proposal and obtain fresh review. An older completion without a reproducible
+proof needs reassessment before a pending release. A simulation with unresolved lot
+or fiscal-close effects cannot establish a completed correction. Keep the item open
+until its accounting treatment can be verified. The separate documented disposition
+path requires an applicable materiality policy and independent review.
+
 ## Canonical statement-to-delivery handoff
 
 The [Statement Reconciliation Report](./statement-reconciliation-report-operations.md) is the
@@ -447,6 +472,33 @@ existing authorities:
 Statement workflow `Completed` proves the bounded intake, reconciliation-casework handoff, and
 hash-verified support artifacts. It does not mean posted, closed, certified, approved, released, or
 delivered.
+
+### Resolve discrepancies before shared-book close
+
+1. In [statement accounting](statement-accounting.md), compare provider activity
+   codes, descriptions, allocations and posting details as well as amounts. A change
+   from commission to withholding on the same provider ID needs review even when
+   cash agrees. An accepted batch resolves only the specific earlier imports it
+   examined. A later conflicting single file requires a fresh assessment.
+2. Reconcile each supplied interim closing balance and the next opening against the
+   selected activity. Offsetting differences in two segments still block acceptance.
+   Dividend declarations establish accruals. Only settlement moves cash. Replace
+   an older batch if its retained exclusions or balances fail the current checks.
+3. Select the actual book and period. For an entity, fund, vehicle or sleeve book,
+   reconcile the effective member list with account records. Declare coverage for
+   **every** member, including accounts with no activity. Resolve inactive or
+   ambiguous membership through the account authority. A unique period label can
+   identify the same ledger period as its ID.
+4. Clear each account's imports and classification work, all existing member
+   workflows, and the book-wide journal and [external ledger](external-gl-providers.md)
+   checks. Use whole-book report support. After a backdated journal or a report
+   rebuild, refresh each affected member’s report and repeat its approvals,
+   even if the package ID is unchanged. Meridian rechecks the reviewed revisions
+   and the member roster before locking the period.
+5. Finish the other member workflows against the same locked period. One committed
+   workflow owns the reporting receipt for that exact checkpoint. Meridian verifies
+   its approval, checklist, close package and audit record on handoff. If the owner
+   was reopened or changed, resolve that workflow before trying again.
 
 ## Recover a pending hard-close evidence handoff
 

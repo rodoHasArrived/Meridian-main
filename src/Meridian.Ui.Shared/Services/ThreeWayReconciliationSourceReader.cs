@@ -33,8 +33,8 @@ public sealed class ThreeWayReconciliationSourceReader(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     // Set for an account whose fills come from the broker. Its opening lots already include earlier activity.
-    private DateTimeOffset? BrokerLotsDeclaredAt(ThreeWayReconciliationScopeDto scope)
-        => brokerLots?.DeclaredAsOf(scope.LedgerBookId, scope.FinancialAccountId.ToString("D"));
+    private Task<DateTimeOffset?> BrokerLotsDeclaredAtAsync(ThreeWayReconciliationScopeDto scope, CancellationToken ct)
+        => brokerLots?.DeclaredAsOfAsync(scope.LedgerBookId, scope.FinancialAccountId.ToString("D"), ct) ?? Task.FromResult<DateTimeOffset?>(null);
 
     public async Task<ThreeWayReconciliationScopeDto> AuthorizeAsync(Guid accountId,
         ReconciliationBreakQueueScope accessScope, Guid ledgerBookId, Guid periodId, CancellationToken ct = default)
@@ -86,7 +86,7 @@ public sealed class ThreeWayReconciliationSourceReader(
             await evidence.SaveSourceAsync(scope, source, ct).ConfigureAwait(false);
         }
 
-        var provider = await brokerage.GetActivityAsync(scope.FinancialAccountId, ct).ConfigureAwait(false);
+        var provider = await brokerage.GetAccountingEvidenceAsync(scope.FinancialAccountId, ct).ConfigureAwait(false);
         if (provider?.Balance is not null && provider.Status.LastSuccessfulSyncAt is { } observedAt)
         {
             var failures = new List<string>();
@@ -117,7 +117,7 @@ public sealed class ThreeWayReconciliationSourceReader(
                 || warning.Contains("no activity sync adapter", StringComparison.Ordinal));
             IReadOnlyList<ThreeWayFillDto> brokerFills = [];
             IReadOnlyList<ThreeWayCorporateActionDto>? brokerActions = null;
-            var declaredAt = BrokerLotsDeclaredAt(scope);
+            var declaredAt = await BrokerLotsDeclaredAtAsync(scope, ct).ConfigureAwait(false);
             if (period is not null)
             {
                 var history = await brokerage.GetFillHistoryAsync(scope.FinancialAccountId, ct).ConfigureAwait(false);
@@ -161,7 +161,7 @@ public sealed class ThreeWayReconciliationSourceReader(
         var result = new List<ThreeWaySourceSnapshotDto>();
         try
         {
-            result.Add(await ReadLedgerAsync(scope, cutoffUtc, PeriodStartUtc(period), FillsFromUtc(period, BrokerLotsDeclaredAt(scope)), ct).ConfigureAwait(false));
+            result.Add(await ReadLedgerAsync(scope, cutoffUtc, PeriodStartUtc(period), FillsFromUtc(period, await BrokerLotsDeclaredAtAsync(scope, ct).ConfigureAwait(false)), ct).ConfigureAwait(false));
         }
         catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or LedgerValidationException or ArgumentException or InvalidDataException or IOException)
         {
@@ -169,7 +169,7 @@ public sealed class ThreeWayReconciliationSourceReader(
         }
         foreach (var source in new[] { "oms", "broker" })
         {
-            if (source == "oms" && BrokerLotsDeclaredAt(scope) is not null)
+            if (source == "oms" && await BrokerLotsDeclaredAtAsync(scope, ct).ConfigureAwait(false) is not null)
             {
                 result.Add(new(source, cutoffUtc, "not-applicable", null, [], "Unknown", [])
                 {
@@ -219,7 +219,7 @@ public sealed class ThreeWayReconciliationSourceReader(
             .Where(line => string.Equals(line.Account.FinancialAccountId ?? line.Dimensions?.AccountId
                 ?? journal.Entry.Metadata.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase))
             .Select(line => (Journal: journal, Line: line))).ToArray();
-        var usesBrokerLots = BrokerLotsDeclaredAt(scope) is not null;
+        var usesBrokerLots = await BrokerLotsDeclaredAtAsync(scope, ct).ConfigureAwait(false) is not null;
         var failures = snapshot.OpenPositions.Blockers.Concat(snapshot.OpenPositions.CoverageBlockers
             .Where(blocker => string.Equals(blocker.Account.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase)
                 // The lot table is empty for these accounts by design. The retained broker lots are
