@@ -146,7 +146,7 @@ public sealed class TransactionClassifier
             return new(source, ClassificationStatus.Ambiguous, result.Reason);
         var selected = matched[0];
         return Check(source, selected.Definition.Treatment,
-            $"Rule {selected.RuleId:D} v{selected.Revision}, approved by {selected.Approval!.PromotedBy}, matched {selected.Definition.Institution}, " +
+            $"Rule {selected.RuleId:D} v{selected.Revision}, approved by {selected.Approval!.PromotedBy}{(selected.Approval.SelfAttested ? $" ({SelfAttestedStep.Label.ToLowerInvariant()})" : "")}, matched {selected.Definition.Institution}, " +
             $"{movement.TransactionType}, {movement.Currency}, {(selected.Definition.Inflow ? "inflow" : "outflow")} and " +
             $"description {(selected.Definition.Prefix ? "prefix" : "exact")} “{selected.Definition.Description}” at priority {selected.Definition.Priority}.",
             selected, null);

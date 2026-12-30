@@ -5165,7 +5165,7 @@ items:
     health: green
     priority: high
     evidence_posture: planned_evidence
-    status_note: "Slices 1 to 3 of 8, the year-to-date tax record, account opening balances and purchases and sales from statements, are implemented and not yet used on a real book. Labeled one-person approval of the close is not built, so one person cannot close a month yet."
+    status_note: "Slices 1 to 4 of 8, the year-to-date tax record, account opening balances, purchases and sales from statements and labeled approval by one person, are implemented and not yet used on a real book. The single view of what a monthly close still needs is next."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5197,6 +5197,10 @@ items:
         path: src/Meridian.Application/Accounting/StatementTrades/StatementTradeService.cs
       - type: test
         path: tests/Meridian.Tests/Storage/StatementTradesTests.cs
+      - type: source
+        path: src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookOperation.cs
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/AccountingClassification/SinglePersonBookTests.cs
       - type: source
         path: src/Meridian.FinancialOperations/README.md
       - type: source

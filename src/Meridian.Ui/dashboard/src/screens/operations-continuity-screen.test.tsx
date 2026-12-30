@@ -1734,6 +1734,25 @@ describe("OperationsContinuityScreen", () => {
     expect(approveOperationsContinuityWorkflow).not.toHaveBeenCalled();
   });
 
+  it("lets the submitter approve in a one-person book after saying the decision will be labeled", async () => {
+    const detail = createApprovalDecisionReadyDetail({
+      evidenceId: "report-pack-approval-decision-evidence",
+      label: "Report-pack approval decision evidence",
+      route: "/workstation/reporting/report-packs/report-pack-2026-05/evidence",
+      source: "operations-continuity",
+      capturedAtUtc: "2026-05-10T17:25:00Z"
+    });
+    vi.mocked(getOperationsContinuityWorkflow).mockResolvedValue({
+      ...detail,
+      approvals: detail.approvals.map((approval) => ({ ...approval, operator: "ops-user", reviewer: "ops-user" })),
+      approverSeparation: { canDecide: true, reason: null, reviewer: "ops-user", selfAttested: true }
+    });
+    renderScreen();
+
+    expect(await screen.findByText(/Deciding it yourself records it as "Self-attested, not independently reviewed"/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Approve workflow approval approval-close-2026-05" })).toBeEnabled();
+  });
+
   it("surfaces workflow approval decision failures", async () => {
     const reportPackEvidence: OperationsEvidenceLink = {
       evidenceId: "report-pack-approval-decision-evidence",

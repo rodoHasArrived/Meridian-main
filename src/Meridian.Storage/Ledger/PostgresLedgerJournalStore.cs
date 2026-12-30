@@ -277,6 +277,8 @@ public sealed partial class PostgresLedgerJournalStore :
             LedgerPeriodPostingGuard.ValidateRetainedPriorPeriodAdjustment(entry, period);
         else if (verifiedAmortizationReversal)
             LedgerPeriodPostingGuard.ValidateRetainedAmortizationReversal(entry, period);
+        else if (await VerifySelfAttestedApprovalAsync(connection, transaction, entry, period, ct).ConfigureAwait(false))
+            LedgerPeriodPostingGuard.ValidateSelfAttestedAdjustment(entry, period);
         else
             LedgerPeriodPostingGuard.Validate(entry, period);
         await ValidateJournalBasisAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);

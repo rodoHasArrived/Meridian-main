@@ -143,7 +143,8 @@ public sealed class LedgerYearTaxRecordTests
         foreach (var (tag, value) in new[]
         {
             (LedgerAccountOpeningMetadata.AttestationTag, LedgerAccountOpeningMetadata.SelfAttested),
-            (LedgerStatementTradeMetadata.AttestationTag, LedgerStatementTradeMetadata.SelfAttested)
+            (LedgerStatementTradeMetadata.AttestationTag, LedgerStatementTradeMetadata.SelfAttested),
+            (SelfAttestedStep.JournalTag, SelfAttestedStep.JournalTagValue)
         })
         {
             var posted = Journal("Posted", new JournalEntryMetadata(Tags: new Dictionary<string, string> { [tag] = value }),

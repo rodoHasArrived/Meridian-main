@@ -79,6 +79,44 @@ public sealed partial class OperationsContinuityWorkflowServiceTests
     }
 
     [Fact]
+    public async Task OnePersonSubmitsApprovesAndPublishesACloseOnlyInASinglePersonBook_AndThePackageSaysSo()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ledger = new RecordingLedgerJournalStore();
+        var service = CreateService(out _, out _, ledger);
+        var workflow = await CreateReviewedApprovalReadyWorkflowAsync(service, Guid.NewGuid());
+        async Task<OperationsTransitionResultDto> SubmitAsync() => await service.SubmitForApprovalAsync(workflow.WorkflowId,
+            new OperationsSubmitApprovalRequestDto(workflow.Version, "owner", "owner", "Submit my own month", "report-pack-1",
+                ChecklistControlApprovals: await ReadChecklistControlApprovalsAsync(service, workflow.WorkflowId)), timeout.Token);
+
+        (await SubmitAsync()).Success.Should().BeFalse("a book keeps separate reviewers until someone changes it");
+        workflow = (await service.GetAsync(workflow.WorkflowId, timeout.Token))!;
+        ledger.Operation = LedgerBookOperationMode.SinglePerson;
+        var submitted = await SubmitAsync();
+        submitted.Success.Should().BeTrue(string.Join("; ", submitted.Blockers.Select(blocker => blocker.Code)));
+        OperationsApproverSeparation.For(submitted.Workflow!, "owner")!.CanDecide.Should().BeFalse();
+        OperationsApproverSeparation.For(submitted.Workflow!, "owner", singlePerson: true)
+            .Should().BeEquivalentTo(new { CanDecide = true, SelfAttested = true });
+
+        var approved = await service.ApproveWorkflowAsync(workflow.WorkflowId, new OperationsApprovalDecisionRequestDto(
+            submitted.Workflow!.Version, "owner", "owner", "Approve my own month", "report-pack-1",
+            ChecklistControlApprovals: await ReadChecklistControlApprovalsAsync(service, workflow.WorkflowId)), timeout.Token);
+        approved.Success.Should().BeTrue(string.Join("; ", approved.Blockers.Select(blocker => blocker.Code)));
+        approved.Workflow!.Approvals[^1].SelfAttested.Should().BeTrue();
+
+        // Withdrawing the setting never removes the label from a decision already taken. The caller leaves it out.
+        ledger.Operation = LedgerBookOperationMode.SeparateReviewers;
+        var closed = await service.CloseWorkflowAsync(workflow.WorkflowId, new OperationsCloseWorkflowRequestDto(
+            approved.Workflow.Version, "owner", "Close my own month", "report-pack-1",
+            ChecklistControlApprovals: await ReadChecklistControlApprovalsAsync(service, workflow.WorkflowId),
+            CloseScope: await StateMachineCloseScopeAsync(service, workflow.WorkflowId)), timeout.Token);
+        closed.Success.Should().BeTrue(string.Join("; ", closed.Blockers.Select(blocker => blocker.Code)));
+        closed.Workflow!.ClosePackage!.Attestation.Should().Be("Self-attested, not independently reviewed");
+        closed.Workflow.ClosePackage.ChecklistControlApprovals.Should().ContainSingle(approval => approval.SelfAttested)
+            .Which.TaskId.Should().Be("close-gate-approval");
+    }
+
+    [Fact]
     public async Task SubmitForApprovalAsync_DuplicateMonthEndSubmission_DoesNotReplaceAssignedReviewer()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -4971,8 +5009,13 @@ public sealed partial class OperationsContinuityWorkflowServiceTests
             Task.FromResult<ConvertibleEquityTermsDto?>(null);
     }
 
-    private sealed class RecordingLedgerJournalStore : ILedgerJournalStore
+    private sealed class RecordingLedgerJournalStore : ILedgerJournalStore, ILedgerBookOperationReader
     {
+        public LedgerBookOperationMode Operation { get; set; }
+
+        public Task<LedgerBookOperationMode> GetBookOperationModeAsync(
+            Guid ledgerBookId, DateTimeOffset? asOfUtc = null, CancellationToken ct = default) => Task.FromResult(Operation);
+
         public List<LedgerJournalEntryWrite> Appended { get; } = [];
 
         public Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default)

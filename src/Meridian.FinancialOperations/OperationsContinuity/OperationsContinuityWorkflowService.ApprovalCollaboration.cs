@@ -35,15 +35,16 @@ public sealed partial class OperationsContinuityWorkflowService
             }, ct);
     }
 
-    public Task<OperationsTransitionResultDto> ReassignApprovalAsync(Guid workflowId, OperationsApprovalReassignRequestDto request, CancellationToken ct = default)
+    public async Task<OperationsTransitionResultDto> ReassignApprovalAsync(Guid workflowId, OperationsApprovalReassignRequestDto request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Reviewer) || request.Reviewer.Length > 128 || string.IsNullOrWhiteSpace(request.Rationale) || request.Rationale.Length > 4000)
-            return Task.FromResult(Failure("VALIDATION_FAILED", "Select an independent reviewer and supply a reason of up to 4,000 characters.", []));
-        return ApplyApprovalCollaborationAsync(workflowId, request.ExpectedVersion, request.ApprovalId, request.CommandId, request.Actor,
+            return Failure("VALIDATION_FAILED", "Select an independent reviewer and supply a reason of up to 4,000 characters.", []);
+        var singlePerson = await IsSinglePersonAsync(workflowId, ct).ConfigureAwait(false);
+        return await ApplyApprovalCollaborationAsync(workflowId, request.ExpectedVersion, request.ApprovalId, request.CommandId, request.Actor,
             request.Rationale.Trim(), "approval-reviewer-reassigned", new { request.ApprovalId, Reviewer = request.Reviewer.Trim(), Rationale = request.Rationale.Trim() },
             (workflow, _) => workflow.ReassignApprovalReviewer(request.ApprovalId, request.Reviewer,
-                OperationsContinuityWorkflowText.RedactSensitiveText(request.Rationale) ?? string.Empty), ct);
+                OperationsContinuityWorkflowText.RedactSensitiveText(request.Rationale) ?? string.Empty, singlePerson), ct).ConfigureAwait(false);
     }
 
     private async Task<OperationsTransitionResultDto> ApplyApprovalCollaborationAsync(Guid workflowId, long expectedVersion,

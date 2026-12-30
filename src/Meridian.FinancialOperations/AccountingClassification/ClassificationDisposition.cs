@@ -80,7 +80,7 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
                 TransactionClassifier.SameRevision(pending.Source, source) && pending.PolicyId == review.PolicyId &&
                 pending.CounterpartyEconomicId == review.CounterpartyEconomicId &&
                 pending.CounterpartyRevisionId == review.CounterpartyRevisionId &&
-                !string.Equals(request.Actor.Trim(), last.Actor.Trim(), StringComparison.OrdinalIgnoreCase);
+                (review.SelfAttested || !SelfAttestedStep.SamePerson(request.Actor, last.Actor));
             return new(source, approved ? ClassificationStatus.Excluded : ClassificationStatus.ExclusionPending,
                 kept is null ? last.Rationale : $"Copy of {Label(kept)}. {last.Rationale}", Review: last, Recognition: claim);
         }

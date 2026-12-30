@@ -842,6 +842,24 @@
       "typescript_interface": "PostLedgerAccountOpeningRequest"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerBookOperationDtos.cs",
+      "csharp_record": "LedgerBookOperationDeclarationDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-book-operation.ts",
+      "typescript_interface": "LedgerBookOperationDeclaration"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerBookOperationDtos.cs",
+      "csharp_record": "LedgerBookOperationDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-book-operation.ts",
+      "typescript_interface": "LedgerBookOperation"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerBookOperationDtos.cs",
+      "csharp_record": "ChangeLedgerBookOperationRequestDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-book-operation.ts",
+      "typescript_interface": "ChangeLedgerBookOperationRequest"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
       "csharp_record": "LedgerYearTaxRecordDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",

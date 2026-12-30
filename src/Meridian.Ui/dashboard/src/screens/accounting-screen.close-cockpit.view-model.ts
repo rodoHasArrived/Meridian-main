@@ -1,3 +1,4 @@
+import { withAttestation } from "@/lib/self-attested";
 import { openBreaksHref } from "@/lib/reconciliation-break-links";
 import { buildCloseBoard } from "@/lib/close-board";
 import { buildCloseIssueNaming, lateAdjustmentName, reportPackageName } from "./accounting-screen.close-record-names";
@@ -31,7 +32,7 @@ import {
   formatDateTimeLabel,
 } from "./accounting-screen.formatting";
 import { isOpenAccountingBreakStatus } from "./accounting-screen.close-cockpit-presenters";
-import { useAccountingClosePeriodReopenViewModel } from "./accounting-screen.close-cockpit.reopen";
+import { useAccountingClosePeriodReopenViewModel, useLedgerBookOperation } from "./accounting-screen.close-cockpit.reopen";
 import {
   buildClosePlanTaskRow,
   buildCloseTaskSignOffDetail,
@@ -797,7 +798,8 @@ export function useAccountingCloseReportPackageViewModel(
     }
   }, [packages, selectedPackageId, services]);
 
-  const reopen = useAccountingClosePeriodReopenViewModel({ workflow, closePlan, setClosePlan, reopenClosePeriod: services.reopenClosePeriod,
+  const bookOperation = useLedgerBookOperation(closePlan?.isPeriodLocked ? closePlan.ledgerBookId : null);
+  const reopen = useAccountingClosePeriodReopenViewModel({ singlePerson: bookOperation?.mode === "SinglePerson", workflow, closePlan, setClosePlan, reopenClosePeriod: services.reopenClosePeriod,
     otherActionBusy: loading || buildBusy || certifyBusy || signOffBusy || lockClosePeriodBusy || queueClosingEntriesBusy });
   const viewState = useMemo(
     () => buildAccountingCloseReportPackageViewState({
@@ -2323,7 +2325,7 @@ function buildLateAdjustmentRow(
     requestedByLabel: `${adjustment.requestedBy} on ${formatDateTimeLabel(adjustment.requestedAtUtc)}`,
     statusLabel: adjustment.approvalState,
     decisionLabel: adjustment.decidedBy
-      ? `${adjustment.approvalState} by ${adjustment.decidedBy}${adjustment.decidedAtUtc ? ` on ${formatDateTimeLabel(adjustment.decidedAtUtc)}` : ""}`
+      ? `${adjustment.approvalState} by ${withAttestation(adjustment.decidedBy, adjustment)}${adjustment.decidedAtUtc ? ` on ${formatDateTimeLabel(adjustment.decidedAtUtc)}` : ""}`
       : null,
     evidenceLabel: formatCount(adjustment.evidenceLinks.length, "evidence link"),
     materialityLabel,
@@ -2355,7 +2357,7 @@ function buildAccountingReportPackageRow(
     name: reportPackageName(bundle),
     packageId,
     periodLabel: bundle.financialStatements.periodId,
-    certificationLabel: formatAccountingCertificationState(certificationState),
+    certificationLabel: withAttestation(formatAccountingCertificationState(certificationState), bundle.certification),
     certificationTone: accountingCertificationTone(certificationState),
     navLabel: formatCurrencyWithCode(bundle.navPackage.nav, bundle.navPackage.currency),
     investorStatementLabel: formatCount(bundle.investorCapitalStatements.length, "investor statement"),

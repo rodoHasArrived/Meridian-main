@@ -13,7 +13,9 @@ public sealed record ClassificationReview(
     ClassificationReviewAction Action, StatementTreatment? Treatment,
     ShortCarryInstruction? ShortCarry = null, Guid? CounterpartyAccountId = null,
     string? CounterpartyEconomicId = null, Guid? RelatedJournalEntryId = null,
-    string? PositionRunId = null, string? CounterpartyRevisionId = null);
+    string? PositionRunId = null, string? CounterpartyRevisionId = null,
+    // Set only when the person who asked for an exclusion also approved it in a single-person book.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SelfAttested = false);
 
 public sealed record RecognitionLine(string AccountName, string? FinancialAccountId, string? Symbol,
     Guid? SecurityId, decimal Debit, decimal Credit, string AccountPath, string AccountType);

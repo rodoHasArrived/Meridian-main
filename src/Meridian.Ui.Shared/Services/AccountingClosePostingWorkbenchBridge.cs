@@ -709,6 +709,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
             writer.WriteString("submittedAtUtc", approval.SubmittedAtUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
             writer.WriteString("decidedAtUtc", approval.DecidedAtUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
             WriteEvidenceLinks(writer, "evidenceLinks", approval.EvidenceLinks);
+            if (approval.SelfAttested)
+                writer.WriteString("attestation", SelfAttestedStep.Label);
             writer.WriteEndObject();
         }
 
@@ -748,6 +750,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                 writer.WriteString("taskId", approval.TaskId.Trim());
                 writer.WriteString("approvedBy", approval.ApprovedBy.Trim());
                 writer.WriteString("approvedAtUtc", approval.ApprovedAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+                if (approval.SelfAttested)
+                    writer.WriteString("attestation", SelfAttestedStep.Label);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -1113,6 +1117,11 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         return $"/api/workstation/evidence/subjects/accounting-close/period-lock/ledger-book/{ledgerBookId:D}/period/{periodId:D}/journal-entry/{draft.JournalEntryId:D}{query}";
     }
 
+    private static string BuildSelfAttestedReopenEvidence(
+        AccountingClosePostingContext context, Guid periodId, string approvalReference)
+        => $"/api/workstation/evidence/subjects/accounting-close/reopen/{approvalReference}/reversal/ledger-book/{context.LedgerBookId:D}/period/{periodId:D}" +
+            $"?tenantId={context.TenantId?.Trim()}&companyId={context.CompanyId?.Trim()}";
+
     public async Task<ClosePostingGateDto> ReopenAndQueueClosingReversalsAsync(
         AccountingClosePostingContext context,
         AccountingClosePostingCommand command,
@@ -1131,6 +1140,15 @@ public sealed class AccountingClosePostingWorkbenchBridge :
             ?? throw new InvalidOperationException(
                 "The canonical reconciliation queue is unavailable, so the governed reopen cannot version and unseal its hard-close checkpoint.");
         var period = scope.Period;
+        if (command.SelfAttestedReopen)
+        {
+            // Name the exact book and period on one link, as an operator's own approval link would.
+            command = command with
+            {
+                EvidenceLinks = [.. command.EvidenceLinks, BuildSelfAttestedReopenEvidence(context, period.PeriodId, command.ApprovalReference!)]
+            };
+        }
+
         var reopenedPeriod = period;
         if (period.Status is not LedgerPeriodStatusDto.HardClosed and not LedgerPeriodStatusDto.SoftClosed)
         {
@@ -1336,7 +1354,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
             State = pendingCount > 0 ? ClosePostingGateStateDto.ReversalQueued : evaluated.State,
             IsReadyForLock = false,
             Detail = pendingCount > 0
-                ? $"{pendingCount} governed closing-entry reversal draft(s) await independent approval and posting before restatement can be reclosed."
+                ? $"{pendingCount} governed closing-entry reversal draft(s) await approval and posting before restatement can be reclosed."
                 : activeClosingBatches.Count == 0
                     ? "No active retained closing batch requires reversal; apply the restatement and rerun the closing-entry gate before reclose."
                     : "All active closing-entry reversals are posted; apply the restatement and rerun the closing-entry delta before reclose.",
@@ -1541,7 +1559,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
             preview.Projection.Lines.Count,
             state == ClosePostingGateStateDto.Blocked
                 ? "A matching closing batch is retained, but temporary balances remain non-zero; investigate ledger replay before lock."
-                : $"Closing-entry draft is {matching.Status}; independent approval and posting are required before lock.",
+                : $"Closing-entry draft is {matching.Status}; approval and posting are required before lock.",
             matching.JournalEntryId,
             matching.Status,
             key,

@@ -1,3 +1,4 @@
+import { withAttestation } from "@/lib/self-attested";
 import { formatCount, formatDateTimeLabel } from "./accounting-screen.formatting";
 import type { AssetAccountingWorkflowViewModel } from "./accounting-screen.asset-workflow";
 import type {
@@ -247,7 +248,7 @@ export function formatManualJournalLifecycleTransition(
   return {
     id: transition.transitionId,
     title: `${transition.action}: ${transition.fromStatus} → ${transition.toStatus}`,
-    detail: `${transition.actor} / ${formatDateTimeLabel(transition.recordedAtUtc)}${transition.notes ? ` / ${transition.notes}` : ""}`,
+    detail: `${withAttestation(transition.actor, transition)} / ${formatDateTimeLabel(transition.recordedAtUtc)}${transition.notes ? ` / ${transition.notes}` : ""}`,
     auditLabel: `Audit ${transition.transitionId}`,
     correlationLabel: transition.correlationId ? `Correlation ${transition.correlationId}` : "No correlation id retained",
     evidenceLabel: transition.evidenceLinks.length > 0

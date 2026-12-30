@@ -1197,6 +1197,9 @@ public static partial class WorkstationServiceCollectionExtensions
         AddOperationsContinuityWorkflow(services);
         services.TryAddSingleton<IOperationsApprovalPolicyMatrixService, OperationsApprovalPolicyMatrixService>();
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
+        // Null when the ledger is not the durable store: every step then keeps separate reviewers.
+        services.TryAddSingleton<ILedgerBookOperationReader>(static sp =>
+            (sp.GetService<ILedgerJournalStore>() as ILedgerBookOperationReader)!);
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();
         services.TryAddSingleton<IAccountingClosePreparationService>(sp => new AccountingClosePreparationService(
             sp.GetRequiredService<IAccountingCloseManagementService>(),

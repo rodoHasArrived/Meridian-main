@@ -45,7 +45,10 @@ internal static class OperationsChecklistControlEvidence
             !string.IsNullOrWhiteSpace(currentApproval.Reviewer))
         {
             retained.Add(new OperationsChecklistControlApprovalDto(
-                "close-gate-approval", currentApproval.Reviewer.Trim(), decidedAt));
+                "close-gate-approval", currentApproval.Reviewer.Trim(), decidedAt)
+            {
+                SelfAttested = currentApproval.SelfAttested
+            });
         }
 
         return retained;

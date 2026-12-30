@@ -743,7 +743,12 @@ public sealed record OperationsReopenWorkflowRequestDto(
 public sealed record OperationsChecklistControlApprovalDto(
     string TaskId,
     string ApprovedBy,
-    DateTimeOffset ApprovedAtUtc);
+    DateTimeOffset ApprovedAtUtc)
+{
+    /// <summary>One person prepared this step and approved it. It was not independently reviewed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfAttested { get; init; }
+}
 
 public sealed record OperationsApprovalPolicyMatrixDto(
     string PolicyId,
@@ -1224,6 +1229,10 @@ public sealed record OperationsClosePackagePublicationDto(
 {
     public IReadOnlyList<EvidenceDocumentDto> DocumentSnapshots { get; init; } =
         DocumentSnapshots ?? [];
+
+    /// <summary>Set when one person submitted and approved this close. It was not independently reviewed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Attestation { get; init; }
 }
 
 public sealed record OperationsChecklistAcknowledgeRequestDto(
@@ -1338,7 +1347,12 @@ public sealed record OperationsContinuityCorrelationKeysDto(
     string? ReconciliationCaseId = null);
 
 /// <summary>Whether the calling operator may decide a pending approval, and why not.</summary>
-public sealed record OperationsApproverSeparationDto(bool CanDecide, string? Reason, string Reviewer);
+public sealed record OperationsApproverSeparationDto(bool CanDecide, string? Reason, string Reviewer)
+{
+    /// <summary>The caller submitted this approval and may decide it only as a labeled self-attestation.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfAttested { get; init; }
+}
 
 public sealed record OperationsApprovalDto(
     string ApprovalId,
@@ -1348,7 +1362,12 @@ public sealed record OperationsApprovalDto(
     string? Rationale,
     DateTimeOffset? SubmittedAtUtc,
     DateTimeOffset? DecidedAtUtc,
-    IReadOnlyList<OperationsEvidenceLinkDto> EvidenceLinks);
+    IReadOnlyList<OperationsEvidenceLinkDto> EvidenceLinks)
+{
+    /// <summary>One person prepared this step and approved it. It was not independently reviewed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfAttested { get; init; }
+}
 
 public sealed record OperationsLedgerPreviewDto(
     string PreviewId,

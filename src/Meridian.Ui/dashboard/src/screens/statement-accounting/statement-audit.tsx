@@ -1,4 +1,5 @@
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { withAttestation } from "@/lib/self-attested";
 import type { AccountingSimulation, StatementWorkspace } from "@/lib/api/statement-accounting.api";
 
 export function StatementPreview({ preview }: { preview: AccountingSimulation }) {
@@ -33,7 +34,8 @@ export function StatementAudit({ workspace }: { workspace: StatementWorkspace })
     columns={[
       { id: "at", label: "Recorded at", sortValue: row => row.at, render: row => <time dateTime={row.at}>{row.at}</time> },
       { id: "action", label: "Action", sortValue: row => row.action, render: row => row.action },
-      { id: "actor", label: "Actor", sortValue: row => row.actor, render: row => row.actor },
+      { id: "actor", label: "Actor", sortValue: row => row.actor,
+        render: row => <span className="block max-w-60 whitespace-normal">{withAttestation(row.actor, row)}</span> },
       { id: "reason", label: "Rationale", render: row => <span className="block max-w-80 whitespace-normal break-words">{row.rationale}</span> },
       { id: "evidence", label: "Evidence and identities", render: row =>
         <details className="max-w-80 whitespace-normal break-all"><summary className="cursor-pointer">{row.evidenceId}</summary>

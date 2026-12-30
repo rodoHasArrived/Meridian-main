@@ -4,6 +4,7 @@ using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -284,7 +285,9 @@ public static partial class WorkstationEndpoints
             // The reader's eligibility to decide the pending approval, from the rule approval enforces.
             if (TryResolveCurrentUser(context, out var reader))
             {
-                workflow = workflow with { ApproverSeparation = OperationsApproverSeparation.For(workflow, reader) };
+                var singlePerson = await (context.RequestServices.GetService<ILedgerJournalStore>() as ILedgerBookOperationReader)
+                    .IsAllowedAsync(workflow.LedgerBookId, context.RequestAborted).ConfigureAwait(false);
+                workflow = workflow with { ApproverSeparation = OperationsApproverSeparation.For(workflow, reader, singlePerson) };
             }
 
             if (workflow.LedgerBookId is { } book && context.RequestServices.GetService<OperationsCloseSubjectReader>() is { } subjects)

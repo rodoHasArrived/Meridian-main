@@ -86,6 +86,9 @@ public sealed record StatementAccountingRow(
     public int DuplicateCount { get; init; }
     public string? DuplicateFingerprint { get; init; }
     internal const int MaxDuplicates = 10;
+
+    /// <summary>The rule or exclusion behind this row was approved by the person who prepared it.</summary>
+    public bool SelfAttested { get; init; }
 }
 
 /// <summary>Activity from another import with the same amount, currency and date.</summary>
@@ -94,7 +97,10 @@ public sealed record StatementDuplicate(string EconomicId, string Institution, s
 
 public sealed record StatementAccountingAudit(
     Guid CommandId, DateTimeOffset At, string Actor, string Rationale, string EvidenceId, string Action,
-    string? EconomicId, string? RevisionId, Guid? RuleId, int? RuleRevision, Guid? JournalEntryId);
+    string? EconomicId, string? RevisionId, Guid? RuleId, int? RuleRevision, Guid? JournalEntryId)
+{
+    public bool SelfAttested { get; init; }
+}
 
 public sealed record StatementAccountingWorkspace(
     CloseReadinessScopeDto Scope, int Version, string Period, bool Open, string Currency, string PolicyId, string PolicyVersion,
@@ -105,6 +111,9 @@ public sealed record StatementAccountingWorkspace(
     public string? Actor { get; init; }
     public bool CanManage { get; init; }
     public bool CanApprove { get; init; }
+
+    /// <summary>The book lets one person approve their own work. Each such approval is labeled.</summary>
+    public bool SinglePerson { get; init; }
 }
 
 public sealed record StatementAccountingPreviewLine(string AccountPath, string? AccountId, string Debit, string Credit)

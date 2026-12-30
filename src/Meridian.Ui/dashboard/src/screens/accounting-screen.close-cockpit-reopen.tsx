@@ -2,6 +2,7 @@ import { LockKeyholeOpen, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TextArea } from "@/components/ui/text-area";
+import { SELF_ATTESTED_LABEL } from "@/lib/self-attested";
 import { cn } from "@/lib/utils";
 import type {
   AccountingClosePeriodReopenDraft,
@@ -68,28 +69,42 @@ export function AccountingClosePeriodReopenForm({ reopen }: { reopen: Accounting
           }}
         >
           <div className="text-xs font-semibold uppercase text-muted-foreground">Reopen record</div>
-          <div className="grid gap-2 md:grid-cols-2">
-            {REOPEN_TEXT_FIELDS.map(({ field, label, multiline }) => multiline ? (
+          {reopen.singlePerson ? (
+            <>
               <TextArea
-                key={field}
-                label={label}
-                rows={2}
-                value={reopen.draft[field]}
-                onChange={(event) => reopen.updateDraft({ [field]: event.target.value })}
+                label="Reason for reopening"
+                rows={3}
+                value={reopen.draft.rationale}
+                onChange={(event) => reopen.updateDraft({ rationale: event.target.value })}
               />
-            ) : (
-              <label key={field} className="space-y-1 text-sm">
-                <span className="text-xs font-semibold uppercase text-muted-foreground">{label}</span>
-                <Input value={reopen.draft[field]} onChange={(event) => reopen.updateDraft({ [field]: event.target.value })} />
-              </label>
-            ))}
-            <TextArea
-              label="Evidence links (one per line)"
-              rows={2}
-              value={reopen.draft.evidenceLinks}
-              onChange={(event) => reopen.updateDraft({ evidenceLinks: event.target.value })}
-            />
-          </div>
+              <p className="text-xs text-muted-foreground">
+                One person runs this book. The reopen is recorded with your reason and labeled &quot;{SELF_ATTESTED_LABEL}&quot;.
+              </p>
+            </>
+          ) : (
+            <div className="grid gap-2 md:grid-cols-2">
+              {REOPEN_TEXT_FIELDS.map(({ field, label, multiline }) => multiline ? (
+                <TextArea
+                  key={field}
+                  label={label}
+                  rows={2}
+                  value={reopen.draft[field]}
+                  onChange={(event) => reopen.updateDraft({ [field]: event.target.value })}
+                />
+              ) : (
+                <label key={field} className="space-y-1 text-sm">
+                  <span className="text-xs font-semibold uppercase text-muted-foreground">{label}</span>
+                  <Input value={reopen.draft[field]} onChange={(event) => reopen.updateDraft({ [field]: event.target.value })} />
+                </label>
+              ))}
+              <TextArea
+                label="Evidence links (one per line)"
+                rows={2}
+                value={reopen.draft.evidenceLinks}
+                onChange={(event) => reopen.updateDraft({ evidenceLinks: event.target.value })}
+              />
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="submit"

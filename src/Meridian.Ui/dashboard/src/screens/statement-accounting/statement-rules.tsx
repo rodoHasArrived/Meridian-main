@@ -7,6 +7,7 @@ import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { treatments, type AccountingRule, type RuleDefinition, type Treatment } from "@/lib/api/statement-accounting.api";
 import { StatementPreview } from "./statement-audit";
+import { withAttestation } from "@/lib/self-attested";
 import type { StatementActions } from "./statement-commands";
 
 const identity = (rule: AccountingRule) => rule.ruleId + "@" + rule.revision;
@@ -38,7 +39,7 @@ export function RuleEditor({ workspace, disabledReason, preview, simulate, clear
     !form.effectiveFrom || !Number.isInteger(form.priority) || form.priority < 1 || form.priority > 1000
     ? "Supply all predicates, a start date and priority from 1 to 1000" : undefined;
   const approvalReason = disabledReason || (!workspace.canApprove ? "Controller approval required" : dirty ? "Reselect the saved draft"
-    : workspace.actor.toLowerCase() === selected?.author.toLowerCase() ? "Another reviewer must approve this rule"
+    : !workspace.singlePerson && workspace.actor.toLowerCase() === selected?.author.toLowerCase() ? "Another reviewer must approve this rule"
     : !preview?.promotion?.canPromote ? "Run a qualifying historical replay first" : undefined);
   const retirementReason = disabledReason || (!workspace.canApprove ? "Controller approval required"
     : !retireFrom || dirty ? "Select a saved revision and retirement date" : undefined);
@@ -58,7 +59,7 @@ export function RuleEditor({ workspace, disabledReason, preview, simulate, clear
         { id: "target", label: "Treatment", render: row => treatments[row.definition.treatment] },
         { id: "start", label: "Effective from", render: row => <LocalDateText value={row.definition.effectiveFrom} /> },
         { id: "state", label: "State", sortValue: row => row.state, render: row => row.state },
-        { id: "review", label: "Approved by", render: row => row.approval?.promotedBy ?? VALUE_STATE_LABELS.unavailable }
+        { id: "review", label: "Approved by", render: row => row.approval ? withAttestation(row.approval.promotedBy, row.approval) : VALUE_STATE_LABELS.unavailable }
       ]} />
     <div className="flex flex-wrap items-center gap-3">
       <h4 className="break-all font-semibold">{selected ? "Rule " + identity(selected) : "New rule"}</h4>
@@ -85,7 +86,8 @@ export function RuleEditor({ workspace, disabledReason, preview, simulate, clear
       <label className="text-xs font-semibold">Effective from<Input type="date" value={form.effectiveFrom} onChange={e => edit({ effectiveFrom: e.target.value })} /></label>
       <label className="text-xs font-semibold">Through, inclusive<Input type="date" value={form.effectiveThrough ?? ""} onChange={e => edit({ effectiveThrough: e.target.value })} /></label>
     </div>
-    <p className="text-muted-foreground">Simulation checks this period. Approval also checks retained account decisions and requires an independent reviewer.</p>
+    <p className="text-muted-foreground">Simulation checks this period. Approval also checks retained account decisions{workspace.singlePerson
+      ? ". Approving your own rule labels it self-attested." : " and requires an independent reviewer."}</p>
     <div className="flex flex-wrap items-end gap-2">
       <Button type="button" size="sm" variant="outline" disabled={!!editReason} disabledReason={editReason}
         onClick={() => simulate(input)}>Simulate rule</Button>

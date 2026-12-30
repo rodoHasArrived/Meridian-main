@@ -96,6 +96,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Retained data blocks tenant enforcement | [Fund Structure Tenant Backfill](fund-structure-tenant-backfill.md) | inventory, attribution, quarantine, and strict-startup checks |
 | Classify statement activity and prepare journals | [Statement accounting](./statement-accounting.md) | source coverage, reviewed treatments, rule promotion, interrupted preparation and period close |
 | Start an account's books | [Opening balances](./account-opening.md) | closing statement, lot file, differences, posting |
+| Let one person prepare and approve a book | [Approval by one person](./one-person-approval.md) | setting for each book, self-attested labels, reopening a month |
 | Post purchases and sales from statements | [Purchases and sales](./statement-trades.md) | lots sold, sale method, matched orders, trades that need attention |
 | Review gains, income and lots for a tax year | [Tax record](./tax-record.md) | open items, ledger check, limits |
 | Scheduled bank and custody files, REST deliveries | [Review the statement inbox](./reconciliation-operations.md#review-a-scheduled-file-or-a-rest-delivery) | configure pickup, verify a complete delivery and recover an interrupted review |

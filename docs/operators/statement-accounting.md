@@ -20,8 +20,9 @@ the fund structure and the original reservation before continuing.
 Ledger viewers can inspect and simulate. Ledger managers can review transactions, save rules
 and prepare drafts. Rule approval, retirement and exclusion approval also require controller
 or certification authority. The signed-in user supplies the actor. Rule authors cannot approve
-their own revisions and exclusion requests require a different approver. Each change requires
-a reason and supporting evidence ID.
+their own revisions and exclusion requests require a different approver, unless the book is set to
+[approval by one person](./one-person-approval.md). Each change requires a reason and supporting
+evidence ID.
 
 ## Check source coverage
 
@@ -124,7 +125,7 @@ reviewers, command references, supporting evidence and journal links.
    the governed reversal or rebook in the workbench before requesting exclusion with the
    correction's evidence. A second journal cannot claim the same event.
 5. Return to close and refresh evidence. Every covered event needs a verified posted journal
-   or an independently approved exclusion. A pending, rejected or missing draft, source gap
+   or an approved exclusion. The close counts self-attested exclusions separately. A pending, rejected or missing draft, source gap
    or changed revision blocks completion. A host must establish that no required population
    exists to omit this check. Unavailable configured stores, invalid ownership and unknown
    coverage prevent readiness.

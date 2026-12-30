@@ -59,6 +59,7 @@ public static partial class LedgerEndpoints
         MapBookIdentityHistoryEndpoint(app, jsonOptions);
         MapBookPolicyRevisionEndpoint(app, jsonOptions);
         MapBookEventRecognitionEndpoints(app, jsonOptions);
+        MapBookOperationEndpoints(app, jsonOptions);
         MapSourceEventDuplicateAuditEndpoint(app, jsonOptions);
         MapCloseSnapshotEndpoints(app);
         MapFiscalYearCloseEndpoints(app, jsonOptions);

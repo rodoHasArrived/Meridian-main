@@ -172,6 +172,8 @@ export interface CloseSignOff {
   signedAtUtc: string | null;
   evidenceLinks: string[];
   notes?: string | null;
+  /** The preparer approved their own work. The server sets this and it is never removed. */
+  selfAttested?: boolean;
 }
 
 export interface CloseSignOffRequirement {
@@ -236,6 +238,8 @@ export interface LateAdjustmentRequest {
   decidedBy?: string | null;
   decidedAtUtc?: string | null;
   decisionNotes?: string | null;
+  /** The preparer approved their own work. The server sets this and it is never removed. */
+  selfAttested?: boolean;
 }
 
 export interface CreateLateAdjustmentRequest {
@@ -522,6 +526,8 @@ export interface ReportCertification {
   recordedAtUtc: string;
   summary: string;
   evidenceLinks: string[];
+  /** The preparer approved their own work. The server sets this and it is never removed. */
+  selfAttested?: boolean;
 }
 
   export interface RestatementWorkflow {

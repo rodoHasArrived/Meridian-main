@@ -1,3 +1,4 @@
+import { withAttestation } from "@/lib/self-attested";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -109,7 +110,8 @@ function Duplicates({ row, actions }: { row: StatementRow; actions: StatementAct
       <Button type="button" size="sm" variant="outline" disabled={!!disabledReason} disabledReason={disabledReason}
         onClick={() => execute({ action: "ConfirmSeparate", events, duplicateFingerprint: row.duplicateFingerprint! })}>
         {count === 1 ? "Both occurred" : `All ${count + 1} occurred`}</Button>
-      <span className="text-muted-foreground">Excluding a copy needs a second reviewer. Confirming lets each activity be booked.</span>
+      <span className="text-muted-foreground">{workspace.singlePerson
+        ? "Excluding a copy yourself labels it self-attested." : "Excluding a copy needs a second reviewer."} Confirming lets each activity be booked.</span>
     </div>}
   </section>;
 }
@@ -140,7 +142,7 @@ function Decision({ row, actions }: { row: StatementRow; actions: StatementActio
     ...(treatment === "BorrowFee" ? ["price", "rate"] : ["dividend"])] : [];
   const reviewReason = disabledReason || (!treatment || required.some(field => !fields[field]?.trim()) ? "Supply the treatment and required terms" : undefined);
   const approveReason = disabledReason || (!workspace.canApprove ? "Controller approval required" :
-    workspace.actor.toLowerCase() === row.reviewer?.toLowerCase() ? "Another reviewer must approve the exclusion" : undefined);
+    !workspace.singlePerson && workspace.actor.toLowerCase() === row.reviewer?.toLowerCase() ? "Another reviewer must approve the exclusion" : undefined);
   return <div className="space-y-3 border-t border-border pt-3">
     <h4 className="break-words font-semibold">{row.institution} · {label(row)} · {row.status}</h4>
     <p className="break-words">{row.description || "No retained description"} · {row.symbol || "No instrument"}</p>
@@ -148,7 +150,7 @@ function Decision({ row, actions }: { row: StatementRow; actions: StatementActio
     <details><summary className="cursor-pointer">Source and decision evidence</summary>
       <dl className="grid gap-2 pt-2 text-xs md:grid-cols-2">
         {[["Economic ID", row.event.economicId], ["Revision", row.event.revisionId], ["Run", row.runId],
-          ["Batch", row.batchId], ["Security ID", row.securityId], ["Reviewer", row.reviewer], ["Evidence", row.evidenceId],
+          ["Batch", row.batchId], ["Security ID", row.securityId], ["Reviewer", row.reviewer && withAttestation(row.reviewer, row)], ["Evidence", row.evidenceId],
           ["Rule", row.ruleId && row.ruleId + " v" + row.ruleRevision], ["Journal", row.journalEntryId]].map(([key, value]) =>
           <div key={key}><dt className="text-muted-foreground">{key}</dt><dd className="break-all font-mono">{value || VALUE_STATE_LABELS.unavailable}</dd></div>)}
       </dl>
@@ -181,7 +183,9 @@ function Decision({ row, actions }: { row: StatementRow; actions: StatementActio
             onClick={() => execute({ action: "ApproveExclusion", events })}>Approve exclusion</Button> :
           <Button type="button" size="sm" variant="outline" disabled={!!disabledReason} disabledReason={disabledReason}
             onClick={() => execute({ action: "RequestExclusion", events })}>Request exclusion</Button>}
-        <span className="text-muted-foreground">A second reviewer must verify the evidence before this event can clear close.</span>
+        <span className="text-muted-foreground">{workspace.singlePerson
+          ? "Verify the evidence yourself before approving. Your own approval is labeled self-attested."
+          : "A second reviewer must verify the evidence before this event can clear close."}</span>
       </div>}
   </div>;
 }
