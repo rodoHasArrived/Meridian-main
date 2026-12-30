@@ -296,10 +296,12 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
                 var resolution = lifecycle.Resolve(evt.Source, trade);
                 if (resolution.Effective is null)
                     continue;
-                if (resolution.LastAmendmentId is { } chain)
+                if (!ReferenceEquals(resolution.Effective, trade))
                 {
+                    // An unamended overnight print can still have a legacy calendar date.
                     evt = evt with { Payload = resolution.Effective };
-                    retained = new(evt, $"{raw.SourceId}:amend:{chain}");
+                    retained = new(evt, resolution.LastAmendmentId is { } chain
+                        ? $"{raw.SourceId}:amend:{chain}" : raw.SourceId);
                 }
             }
             if (AggregateRevision.IsStreaming(evt) && evt.ReceivedAtUtc != default && !latest.Remove(evt))
@@ -395,7 +397,10 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
                     : trade.ArrivalId is { Length: > 0 } arrival ? $"arrival:{trade.Origin?.Feed}:{trade.Venue}:{arrival}" : id,
                 trade.Timestamp, null, null, order.Sequence, Basis.Raw,
                 trade.Price, trade.Price, trade.Price, trade.Price, trade.Quantity)
-            { Receipt = (order.ReceiptTicks, order.Monotonic) },
+            {
+                NanosecondRemainder = trade.Origin?.NanosecondRemainder,
+                Receipt = (order.ReceiptTicks, order.Monotonic)
+            },
             _ => throw new InvalidDataException("A selected archive payload has invalid market data or timestamps.")
         };
     }
@@ -469,7 +474,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         decimal Low, decimal Close, decimal? Volume, int Slot = -1, MarketEventType EventType = MarketEventType.Unknown)
     {
         public (long Ticks, long Monotonic) Receipt { get; init; }
-        public byte NanosecondRemainder { get; init; }
+        public byte? NanosecondRemainder { get; init; }
         public int? HistoricalGroup { get; init; }
         public string? Measurements { get; init; }
     }

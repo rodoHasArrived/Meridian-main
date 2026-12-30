@@ -85,7 +85,7 @@ const COLUMNS: DenseDataTableColumn<StrategyBuilderChangedBar>[] = [
       : PRICE_BASIS_LABELS[row.priceBasis] ?? row.priceBasis },
   { id: "versions", label: "Versions, oldest first", render: (row) => (
     <>
-      {row.projectionProblem ? <p className="text-xs leading-5 text-warning">{row.projectionProblem}</p> : null}
+      {row.projectionProblem ? <p className="border-l-2 border-warning pl-2 text-xs font-medium leading-5 text-foreground">{row.projectionProblem}</p> : null}
       <Versions versions={row.versions} />
     </>
   ) }

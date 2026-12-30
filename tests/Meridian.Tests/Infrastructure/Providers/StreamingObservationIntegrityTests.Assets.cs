@@ -357,6 +357,9 @@ public sealed partial class StreamingObservationIntegrityTests
     [Theory]
     [InlineData(false, "012345600", AggressorSide.Unknown)]
     [InlineData(true, "012345699", AggressorSide.Unknown)]
+    [InlineData(true, "012345679", AggressorSide.Unknown)]
+    [InlineData(true, "012345678", AggressorSide.Buy)]
+    [InlineData(true, "012345677", AggressorSide.Buy)]
     [InlineData(true, "012345500", AggressorSide.Buy)]
     public async Task Alpaca_TradeDirectionRequiresAnAdmittedPrevailingQuote(bool admit, string fraction, AggressorSide side)
     {
@@ -382,6 +385,48 @@ public sealed partial class StreamingObservationIntegrityTests
         trade.Timestamp.Should().Be(lastTick);
         quote.Timestamp.Should().Be(lastTick);
         trade.Origin!.TradingDate.Should().Be(new DateOnly(2026, 12, 7));
+        trade.Origin.NanosecondRemainder.Should().Be(99);
+        quote.Origin!.NanosecondRemainder.Should().Be(99);
+    }
+
+    [Theory]
+    [InlineData("012345677", AggressorSide.Unknown)]
+    [InlineData("012345678", AggressorSide.Buy)]
+    [InlineData("012345679", AggressorSide.Buy)]
+    public async Task Alpaca_QuoteMustBeNoMoreThan250MillisecondsOldAtTheTrade(string fraction, AggressorSide side)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync($$"""{"T":"q","S":"PREF","bp":24,"bs":1,"ap":25,"as":1,"t":"2026-12-07T14:30:00.{{fraction}}Z"}""",
+            Original.Replace("012345678", "262345678"));
+        _trades.GetRecentTrades("PREF").Should().ContainSingle().Which.Aggressor.Should().Be(side);
+    }
+
+    [Fact]
+    public async Task Alpaca_ExecutionOrderBreaksTickTiesForCorrectedBarsWithoutMovingReceipts()
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        const string earlier = """{"T":"t","S":"PREF","i":124,"x":"N","z":"A","p":26,"s":200,"t":"2026-12-07T14:30:00.012345612Z"}""";
+        await client.FrameAsync(Original, earlier, Correction, Original);
+        var inputs = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment)
+            .Select((e, i) => e with { ReceivedAtUtc = Time.AddSeconds(i + 5) }).ToArray();
+        inputs.Should().HaveCount(3);
+        await WriteAsync(new StorageOptions { RootPath = _root }, inputs);
+        foreach (var receipts in new[] { false, true })
+        {
+            var raw = await ReadAsync(new JsonlReplayer(_root) { OrderByReceipt = receipts });
+            raw.Select(e => e.Payload).OfType<Trade>().Select(t => t.Price).Should().Equal(25m, 26m);
+        }
+
+        var projected = await ReadAsync(new JsonlReplayer(_root, sortRunRecordLimit: 1, maxMergeReaders: 2)
+        { EffectiveObservations = true });
+        projected.Select(e => e.Payload).OfType<Trade>().Select(t => t.Price).Should().Equal(26m, 24.75m);
+        var service = new Meridian.DataIntegration.Historical.HistoricalDataQueryService(_root);
+        var chart = await service.GetBarsAsync(new("PREF", 1));
+        var bar = chart.Bars.Should().ContainSingle().Subject;
+        bar.Open.Should().Be(26m);
+        bar.Close.Should().Be(24.75m);
+        bar.Volume.Should().Be(1000m);
+        bar.Vwap.Should().Be(25m);
     }
 
     [Fact]
@@ -391,6 +436,45 @@ public sealed partial class StreamingObservationIntegrityTests
         await client.FrameAsync(Original.Replace("012345678Z", "012345678"), Original);
         client.GetConnectionDiagnosticsSnapshot().ParseFailures.Should().Be(1);
         _publisher.PublishedEvents.Count(e => e.Payload is Trade).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Alpaca_RedeliveryCanCompleteALegacyClockOnlyWithinTheCutoff()
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        const string earlier = """{"T":"t","S":"PREF","i":124,"x":"N","z":"A","p":26,"s":200,"t":"2026-12-07T14:30:00.012345612Z"}""";
+        await client.FrameAsync(Original, earlier);
+        var prints = _publisher.PublishedEvents.Where(e => e.Payload is Trade).ToArray();
+        var current = (Trade)prints[0].Payload;
+        var old = current with { Origin = current.Origin! with { NanosecondRemainder = null } };
+        current.NativeIdentity().Should().Be(old.NativeIdentity());
+        var first = prints[0] with { Payload = old, ReceivedAtUtc = Time.AddSeconds(1) };
+        var known = prints[1] with { ReceivedAtUtc = Time.AddSeconds(2) };
+        var repeat = prints[0] with { ReceivedAtUtc = Time.AddSeconds(3) };
+        var zero = current with { Origin = current.Origin! with { NanosecondRemainder = 0 } };
+        var conflict = prints[0] with { Payload = zero, ReceivedAtUtc = Time.AddSeconds(4) };
+        // Keep matching copies on opposite sides of both sort runs and replay pages.
+        var options = new StorageOptions { RootPath = _root };
+        await WriteAsync(options, [first, .. Enumerable.Repeat(known, 130), repeat]);
+        Task<List<MarketEvent>> Replay(int second) => ReadAsync(new JsonlReplayer(_root, sortRunRecordLimit: 16, maxMergeReaders: 2)
+        { EffectiveObservations = true, KnownBy = Time.AddSeconds(second) });
+        var atTwo = (await Replay(2)).Select(e => (Trade)e.Payload).ToArray();
+        atTwo.Single(t => t.Price == 25).Origin!.NanosecondRemainder.Should().BeNull();
+        var atThree = await Replay(3);
+        atThree.Select(e => ((Trade)e.Payload).Price).Should().Equal(26m, 25m);
+        atThree[1].ReceivedAtUtc.Should().Be(first.ReceivedAtUtc);
+        ((Trade)atThree[1].Payload).Origin!.NanosecondRemainder.Should().Be(78);
+        var chart = await new Meridian.DataIntegration.Historical.HistoricalDataQueryService(_root).GetBarsAsync(new("PREF", 1));
+        var bar = chart.Bars.Should().ContainSingle().Subject;
+        bar.Open.Should().Be(26m);
+        bar.Close.Should().Be(25m);
+        bar.Volume.Should().Be(1200m);
+        await WriteAsync(options, conflict);
+        var invalid = () => Replay(4);
+        await invalid.Should().ThrowAsync<InvalidDataException>().WithMessage("*native trade identity*");
+        var raw = (await ReadAsync(new JsonlReplayer(_root))).Select(e => (Trade)e.Payload);
+        raw.Where(t => t.Price == 25).Select(t => t.Origin!.NanosecondRemainder)
+            .Should().BeEquivalentTo(new byte?[] { null, 78, 0 });
     }
 
     [Fact]
@@ -412,6 +496,7 @@ public sealed partial class StreamingObservationIntegrityTests
         trade.Aggressor.Should().Be(AggressorSide.Sell);
         trade.SequenceNumber.Should().Be(0);
         trade.Origin!.TradeId.Should().Be("7419953829256047311");
+        trade.Origin.NanosecondRemainder.Should().Be(78);
         trade.Origin.Feed.Should().Be("us");
         var quotes = restored.Select(e => e.Payload).OfType<BboQuotePayload>().ToArray();
         quotes.Select(q => q.BidQuantity).Should().Equal(0.0023456m, 0.0023456m);

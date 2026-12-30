@@ -862,7 +862,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
 
             // Reject events with unparseable timestamps rather than recording the wrong time.
             // Substituting UtcNow silently corrupts time-series integrity.
-            if (!AlpacaObservationTime.TryRead(el, out var dto, out _))
+            if (!AlpacaObservationTime.TryRead(el, out var dto, out var remainder))
             {
                 RecordParseFailure();
                 Log.Warning("Alpaca trade message for {Symbol} has an invalid source time", sym);
@@ -870,7 +870,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             }
 
             var conditions = ReadConditions(el);
-            var origin = TradeProvenance(el, dto, tradeId);
+            var origin = TradeProvenance(el, dto, tradeId, remainder);
             var update = new MarketTradeUpdate(
                 Timestamp: dto,
                 Symbol: sym!,

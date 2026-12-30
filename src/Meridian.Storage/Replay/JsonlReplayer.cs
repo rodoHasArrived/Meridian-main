@@ -301,12 +301,11 @@ public sealed partial class JsonlReplayer
             // The existing external sort puts all publications with the same economic
             // timestamp together, including those straddling a page boundary.
             List<MarketEvent>? pending = null;
+            var clocks = EffectiveObservations ? new List<MarketEvent>() : null;
             while (true)
             {
                 var page = await pages.ReadPageAsync(ct).ConfigureAwait(false);
-                if (page.Count == 0)
-                    break;
-                foreach (var evt in page)
+                foreach (var evt in clocks is null ? page : InExecutionOrder(page, clocks, ct))
                 {
                     ct.ThrowIfCancellationRequested();
                     if (originals is not null && evt.Payload is Trade print && !originals.Add(evt.Source, print))
@@ -341,6 +340,8 @@ public sealed partial class JsonlReplayer
                     else
                         yield return item;
                 }
+                if (page.Count == 0)
+                    break;
             }
             if (pending is { Count: > 0 })
                 foreach (var selected in SelectWindow(pending, history!, ct))
@@ -731,6 +732,47 @@ public sealed partial class JsonlReplayer
         return received > item.ReceivedAtUtc
             ? item with { ReceivedAtUtc = received.ToUniversalTime(), ReceivedAtMonotonic = 0 }
             : item;
+    }
+
+    // The last tick can continue on the next page. Reconcile legacy copies before
+    // the redelivery guard runs, then keep the original relative order of exact ties.
+    // Receipt-driven and raw stream readers never enter this path.
+    private static IEnumerable<MarketEvent> InExecutionOrder(
+        IReadOnlyList<MarketEvent> page, List<MarketEvent> tick, CancellationToken ct)
+    {
+        foreach (var item in page)
+        {
+            if (tick.Count > 0 && tick[0].Timestamp != item.Timestamp)
+            {
+                if (tick.Count == 1)
+                    yield return tick[0];
+                else
+                    foreach (var ordered in OrderTick(tick, ct))
+                        yield return ordered;
+                tick.Clear();
+            }
+            if (tick.Count > 0 || (item.Source == Meridian.Contracts.Domain.MarketDataSources.Alpaca &&
+                item.Payload is Trade { Origin: not null } or BboQuotePayload { Origin.NanosecondRemainder: > 0 }))
+                tick.Add(item);
+            else
+                yield return item;
+        }
+        if (page.Count == 0 && tick.Count > 0)
+            foreach (var ordered in OrderTick(tick, ct))
+                yield return ordered;
+
+        static IEnumerable<MarketEvent> OrderTick(List<MarketEvent> rows, CancellationToken ct)
+        {
+            if (rows.Count == 1)
+                return rows;
+            NativeTradeIndex.ReconcileExecutionClocks(rows, ct);
+            return rows.OrderBy(static item => item.Payload switch
+            {
+                Trade trade when trade.Timestamp == item.Timestamp => trade.Origin?.NanosecondRemainder ?? 0,
+                BboQuotePayload quote when quote.Timestamp == item.Timestamp => quote.Origin?.NanosecondRemainder ?? 0,
+                _ => SourceRemainder(item)
+            });
+        }
     }
 
     private static byte SourceRemainder(MarketEvent evt) => evt.Payload switch

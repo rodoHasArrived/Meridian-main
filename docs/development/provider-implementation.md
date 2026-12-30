@@ -235,11 +235,18 @@ for its interface. Confirm the unit with the vendor before comparing across inte
 An absent side or crossed historical quote cannot supply a usable midpoint or spread.
 Alpaca timestamps must carry an offset. Meridian truncates the base clock to 100 ns
 at ingestion, so a publication cannot round into the following minute or trading date.
-Streaming quotes retain the final two digits as `nanosecondRemainder` in their origin.
-Historical trades and quotes carry the remainder directly on the payload. Event-time
-replay orders those digits before breaking ties by sequence or file position.
-When execution time resolves only to the same clock tick, a nonzero remainder means
-that the quote cannot establish trade direction.
+Streaming trades and quotes retain the final two digits as `nanosecondRemainder` in their
+origin. Historical trades and quotes carry the remainder directly on the payload.
+Effective event-time projections order those digits before breaking ties. Raw stream
+reads preserve delivery order within a tick, and a receipt-based backtest cannot use
+an earlier source clock to see a later receipt. A correction inherits the original
+execution clock. The native trade identity remains stable across the upgrade.
+An earlier copy without the last two digits can use them from a matching redelivery
+within the cutoff. A reported zero is explicit, so it conflicts with a different
+reported value. Raw copies keep their own evidence.
+Trade-direction inference compares the final digits at both edges of the 250 ms
+freshness window. A quote one nanosecond after the trade or one nanosecond too old
+cannot establish its direction.
 
 [Massive stock sale conditions](https://massive.com/glossary/conditions-indicators) are
 separate from trade direction. For example, code 29 corresponds to `R`, the seller's

@@ -30,6 +30,10 @@ public sealed record TradeOrigin(string Feed, DateOnly TradingDate, string? Trad
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ReportingFacilityCode { get; init; }
 
+    /// <summary>Nanoseconds after the 100 ns timestamp tick. An absent clock differs from a reported zero.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public byte? NanosecondRemainder { get; init; }
+
     public bool? IsOffExchange => ReportingFacilityId.HasValue || ReportingFacilityCode is not null || Exchange?.IsReportingFacility is true
         ? true : Exchange?.Type == "exchange" ? false : null;
 }

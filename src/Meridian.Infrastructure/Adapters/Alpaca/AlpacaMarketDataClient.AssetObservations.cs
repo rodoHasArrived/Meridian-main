@@ -52,7 +52,7 @@ public partial class AlpacaMarketDataClient
         return conditions.EnumerateArray().Select(value => value.GetString() ?? throw new JsonException()).ToArray();
     }
 
-    private TradeOrigin TradeProvenance(JsonElement element, DateTimeOffset time, long tradeId)
+    private TradeOrigin TradeProvenance(JsonElement element, DateTimeOffset time, long tradeId, byte remainder)
     {
         var date = AssetClass switch
         {
@@ -62,7 +62,8 @@ public partial class AlpacaMarketDataClient
         };
         return new(AlpacaStreamProfiles.FeedFor(Options, AssetClass), date,
             tradeId > 0 ? tradeId.ToString(CultureInfo.InvariantCulture) : null,
-            element.TryGetProperty("z", out var tape) ? tape.GetString() : null);
+            element.TryGetProperty("z", out var tape) ? tape.GetString() : null)
+        { NanosecondRemainder = remainder };
     }
 
     private QuoteOrigin QuoteProvenance(JsonElement element, decimal? bid, decimal? ask, byte remainder)

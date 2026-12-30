@@ -24,8 +24,21 @@ internal sealed partial class TimeSeriesAlignmentEngine
             var records = group.OrderBy(record => record.Sequence).ThenBy(record => record.Receipt)
                 .ThenBy(record => record.SourceId, StringComparer.Ordinal).ToArray();
             var first = records[0];
-            if (records.Skip(1).Any(record => (record with { SourceId = first.SourceId, Sequence = first.Sequence, Receipt = first.Receipt }) != first))
-                throw new InvalidDataException("Conflicting observations share a provider record identity. Review the archived duplicates.");
+            foreach (var record in records.Skip(1))
+            {
+                // Keep the earliest receipt. Only a missing clock can be completed by another copy.
+                if (first.NanosecondRemainder is null && record.NanosecondRemainder.HasValue)
+                    first = first with { NanosecondRemainder = record.NanosecondRemainder };
+                var comparable = record with
+                {
+                    SourceId = first.SourceId,
+                    Sequence = first.Sequence,
+                    Receipt = first.Receipt,
+                    NanosecondRemainder = record.NanosecondRemainder ?? first.NanosecondRemainder
+                };
+                if (comparable != first)
+                    throw new InvalidDataException("Conflicting observations share a provider record identity. Review the archived duplicates.");
+            }
             observations.Add((first, records.Select(record => record.SourceId).Distinct().Order(StringComparer.Ordinal).ToArray()));
         }
 
@@ -34,7 +47,7 @@ internal sealed partial class TimeSeriesAlignmentEngine
         foreach (var group in observations.GroupBy(item => item.Record.Slot))
         {
             var ordered = group.OrderBy(item => item.Record.Timestamp)
-                .ThenBy(item => item.Record.NanosecondRemainder)
+                .ThenBy(item => item.Record.NanosecondRemainder ?? 0)
                 .ThenBy(item => item.Record.Sequence).ThenBy(item => item.Record.Receipt)
                 .ThenBy(item => item.Record.SourceId, StringComparer.Ordinal).ToArray();
             // Alpaca history has no source sequence. A second download can

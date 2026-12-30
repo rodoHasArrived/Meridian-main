@@ -571,6 +571,45 @@ public sealed class TimeSeriesAlignmentEndpointsTests : IDisposable
         result.Summary.Series.Single(series => series.Provider == "ALPACA").DuplicateRecords.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LiveAlpacaTrades_ExecutionNanosecondsTakePrecedenceOverReceiptAndTradeId(bool overnight)
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, overnight ? 2 : 14, 30, 0, TimeSpan.Zero);
+        MarketEvent Print(long id, decimal price, byte? remainder, int delay)
+        {
+            // The older archive used the Sunday evening calendar date.
+            var stored = overnight && remainder is null ? day.AddDays(-1) : day;
+            var trade = new Trade(at, "AAPL", price, 100, AggressorSide.Unknown, id, "ALPACA", "N")
+            {
+                Origin = new("sip", stored, id.ToString(System.Globalization.CultureInfo.InvariantCulture), "A")
+                { NanosecondRemainder = remainder }
+            };
+            return MarketEvent.Trade(at, "AAPL", trade, "ALPACA") with { ReceivedAtUtc = at.AddSeconds(delay) };
+        }
+        await WriteAsync(Print(1, 26, null, 1));
+        await WriteAsync(Print(2, 25, 78, 2));
+        await WriteAsync(Print(1, 26, 79, 3));
+        await WriteAsync(Print(2, 25, null, 4));
+        await WriteAsync(MarketEvent.Trade(at, "AAPL",
+            new Trade(at, "AAPL", 25, 100, AggressorSide.Unknown, 3, "POLYGON", "XASE"), "POLYGON"));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day, day,
+            Interval: "Minute5", Timezone: "UTC", MarketHoursOnly: false, InputKind: "LiveTrades");
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        var bar = result.Rows.Single(row => row.Provider == "ALPACA" && row.ValueStatus == "Observed");
+        bar.Volume.Should().Be(200m);
+        bar.Open.Should().Be(25m);
+        bar.Close.Should().Be(26m);
+        result.Summary.Series.Single(series => series.Provider == "ALPACA").DuplicateRecords.Should().Be(2);
+        await WriteAsync(Print(1, 26, 0, 5));
+        using var conflict = await client.PostAsJsonAsync(UiApiRoutes.AlignmentPreview, request);
+        conflict.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
     [Fact]
     public async Task LiveNativeIdentities_SeparateTapesAndFacilities_DeduplicateRedeliveryAndRejectMixedFeeds()
     {
