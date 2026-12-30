@@ -250,13 +250,18 @@ module Distribution =
             let mutable terms = Sum()
             for j = 1 to r - 1 do
                 terms.Add(coefficients[r-1][j-1] * k[j] * m[r-j])
+            // For centered laws the only fourth-order correction is 3v².
+            // Fuse the subtraction/addition if that product alone overflowed.
+            let centeredOverflow = r = 4 && k[1] = 0.0 && not (Double.IsFinite terms.Value)
             if fromRaw then
                 m[r] <- input[r-1]
-                k[r] <- m[r] - terms.Value
+                k[r] <- if centeredOverflow then Math.FusedMultiplyAdd(-3.0 * k[2], k[2], m[r])
+                        else m[r] - terms.Value
                 if not (Double.IsFinite k[r]) then invalidArg "input" "Raw moments are outside conversion range."
             else
                 k[r] <- input[r-1]
-                m[r] <- k[r] + terms.Value
+                m[r] <- if centeredOverflow then Math.FusedMultiplyAdd(3.0 * k[2], k[2], k[r])
+                        else k[r] + terms.Value
         m, k
 
     // Derived laws may still have accurate standardized moments after the dimensional
@@ -282,7 +287,9 @@ module Distribution =
                 invalidArg "input" "Negative variance or nonconstant moments at zero variance."
             sd <- metric 1 (sqrt v)
             if order = 4 then
-                let fourth = k[4] + 3.0 * v * v
+                let product = 3.0 * v * v
+                let fourth = if Double.IsFinite product then k[4] + product
+                             else Math.FusedMultiplyAdd(3.0 * v, v, k[4])
                 central[3] <- if fourth = 0.0 && v > 0.0 then missing 4 "Underflow" else metric 4 fourth
             if not fromRaw then
                 // Positive even moments cannot vanish unless the law is concentrated at zero.
