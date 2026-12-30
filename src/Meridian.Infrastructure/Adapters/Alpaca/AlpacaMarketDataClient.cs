@@ -870,7 +870,18 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             }
 
             var conditions = ReadConditions(el);
-            var origin = TradeProvenance(el, dto, tradeId, remainder);
+            var origin = TradeProvenance(el, dto, tradeId, remainder, venue);
+            if (AssetClass == MarketDataAssetClass.Equities)
+            {
+                if (AlpacaPriceReports.Read(origin.Feed, sym, dto, remainder, venue, origin.Tape,
+                        origin.TradeId, conditions, price, size, historical: false, origin.ReportingFacilityCode) is { } report)
+                {
+                    _tradeCollector.PublishPriceReport(MarketDataSources.Alpaca, report);
+                    return;
+                }
+                if (size <= 0)
+                    throw new JsonException("A stock execution requires positive size.");
+            }
             var update = new MarketTradeUpdate(
                 Timestamp: dto,
                 Symbol: sym!,

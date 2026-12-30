@@ -1339,6 +1339,52 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Alpaca_PriceReportsCannotAdvanceTheSimulationOrCoverAnEmptySession()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
+        var midnight = at.AddHours(10);
+        var trade = new Trade(at, "SPY", 25m, 100, AggressorSide.Unknown, 1, Venue: "P")
+        { Origin = new("sip", day, "1", "B") };
+        var report = new EquityPriceReport(midnight, "SPY", EquityPriceReportKind.CorrectedConsolidatedClose,
+            "sip", "P", "B", "2", 26m, 0, [" ", "9"], 11, false);
+        var legacy = new HistoricalTrade("SPY", midnight, "P", 26m, 500000, "3", [" ", "M"], "B",
+            Source: "alpaca")
+        { Origin = new("sip", day.AddDays(1), "3", "B") };
+        var dir = Directory.CreateDirectory(Path.Combine(_dataRoot, "SPY"));
+        var settings = MarketDataJsonContext.HighPerformanceOptions;
+        var item = MarketEvent.Trade(at, "SPY", trade, "ALPACA") with { ReceivedAtUtc = at };
+        await File.WriteAllLinesAsync(Path.Combine(dir.FullName, "SPY_trade_2026-12-07.jsonl"),
+            [JsonSerializer.Serialize(item, settings)]);
+        var request = new BacktestRequest(From: day, To: day.AddDays(1), DataRoot: _dataRoot,
+            Symbols: ["SPY"], AdjustForCorporateActions: false);
+        var baseline = await _engine.RunAsync(request, new NoOpStrategy());
+        var oldPrint = new Trade(midnight, "SPY", 26m, 500000, AggressorSide.Unknown, 3, Venue: "P",
+            RawConditions: [" ", "M"])
+        { Origin = legacy.Origin };
+        var oldFlow = new OrderFlowStatistics(midnight, "SPY", 0, 0, 500000m, 26m, 0, 1, 3)
+        {
+            CauseId = oldPrint.NativeIdentity()
+        };
+        var reports = new[]
+        {
+            MarketEvent.Trade(midnight, "SPY", oldPrint, "ALPACA") with { ReceivedAtUtc = midnight },
+            MarketEvent.OrderFlow(midnight, "SPY", oldFlow, "ALPACA") with { ReceivedAtUtc = midnight.AddSeconds(1) },
+            new MarketEvent(midnight, "SPY", MarketEventType.EquityPriceReport, report, Source: "ALPACA", ReceivedAtUtc: midnight),
+            new MarketEvent(midnight, "SPY", MarketEventType.HistoricalTrade, legacy, Source: "alpaca", ReceivedAtUtc: midnight)
+        };
+        await File.WriteAllLinesAsync(Path.Combine(dir.FullName, "SPY_trade_2026-12-08.jsonl"),
+            reports.Select(r => JsonSerializer.Serialize(r, settings)));
+
+        var actual = await _engine.RunAsync(request, new NoOpStrategy());
+        baseline.TotalEventsProcessed.Should().Be(1);
+        actual.TotalEventsProcessed.Should().Be(baseline.TotalEventsProcessed);
+        actual.Snapshots.Select(s => (s.Date, s.Cash)).Should().Equal(baseline.Snapshots.Select(s => (s.Date, s.Cash)));
+        actual.EngineMetadata!.InputCoverage!.SourceMix.Should().BeEquivalentTo(baseline.EngineMetadata!.InputCoverage!.SourceMix);
+        actual.EngineMetadata.InputCoverage.Instruments.Should().BeEquivalentTo(baseline.EngineMetadata.InputCoverage.Instruments);
+    }
+
+    [Fact]
     public void CorrectionBeforeOriginal_CannotBackdateEffectivePriceEvidence()
     {
         var day = new DateOnly(2026, 12, 7);

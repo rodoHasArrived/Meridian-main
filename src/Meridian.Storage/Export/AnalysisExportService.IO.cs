@@ -379,7 +379,8 @@ load_trades <- function(symbol = NULL) {
     private async IAsyncEnumerable<Dictionary<string, object?>> ReadJsonlRecordsAsync(
         string path,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,
-        ExportFormat? numericFormat = null)
+        ExportFormat? numericFormat = null,
+        Func<JsonElement, bool>? include = null)
     {
         await using var source = File.OpenRead(path);
         using var reader = new StreamReader(CompressedJsonlStream.Decompress(source, path));
@@ -391,6 +392,8 @@ load_trades <- function(symbol = NULL) {
                 continue;
 
             using var doc = JsonDocument.Parse(line);
+            if (include is not null && !include(doc.RootElement))
+                continue;
             var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var prop in doc.RootElement.EnumerateObject())

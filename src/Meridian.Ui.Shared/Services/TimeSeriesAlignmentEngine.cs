@@ -284,6 +284,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         foreach (var retained in candidates)
             if (retained.Event.Payload is TradeAmendment change)
                 lifecycle.Add(retained.Event.Source, change, retained.Event.ReceivedAtUtc);
+        var utpReports = ResolveUtpReports(candidates, plan, lifecycle, ct);
 
         foreach (var raw in candidates)
         {
@@ -293,7 +294,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
                 continue;
             if (evt.Payload is Trade trade)
             {
-                var resolution = lifecycle.Resolve(evt.Source, trade);
+                var resolution = utpReports?.GetValueOrDefault(evt) ?? lifecycle.Resolve(evt.Source, trade);
                 if (resolution.Effective is null)
                     continue;
                 if (!ReferenceEquals(resolution.Effective, trade))
@@ -366,6 +367,49 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         return new(records, outsideCalendar);
     }
 
+    // This bounded archive scan is in physical file order. Complete legacy
+    // clocks before comparing qualified and unqualified UTP prints, keeping
+    // each source ID and original receipt for duplicate attribution. Amendments
+    // are loaded from adjacent dates but only selected originals can block a series.
+    private static Dictionary<MarketEvent, TradeResolution>? ResolveUtpReports(
+        List<RetainedMarketEvent> candidates, AlignmentPlan plan, TradeLifecycle lifecycle, CancellationToken ct)
+    {
+        if (!MatchesAdjustment(plan.Adjustment, Basis.Raw))
+            return null;
+        List<MarketEvent>? originals = null;
+        var legacy = false;
+        foreach (var retained in candidates)
+        {
+            var evt = retained.Event;
+            if (evt.Payload is not Trade { Origin: { } origin } trade ||
+                !TradeOrigin.UsesUtpFacility(origin.Feed, trade.Venue, origin.Tape) ||
+                NativeTradeIndex.IsPriceReport(evt.Source, trade) || !IsProviderId(evt.Source) ||
+                plan.Providers is not null && !plan.Providers.Contains(evt.Source, StringComparer.OrdinalIgnoreCase) ||
+                FindSlot(plan.Slots, trade.Timestamp) < 0)
+                continue;
+            (originals ??= []).Add(evt);
+            legacy |= !origin.NanosecondRemainder.HasValue;
+        }
+        if (originals is null)
+            return null;
+        var clocks = originals;
+        if (legacy)
+        {
+            clocks = originals.ConvertAll(static evt => evt with { Timestamp = ((Trade)evt.Payload).Timestamp });
+            NativeTradeIndex.ReconcileExecutionClocks(clocks, ct);
+        }
+        var index = new NativeTradeIndex(verifyDuplicateContent: true) { RetainAllSessions = true };
+        var resolutions = new Dictionary<MarketEvent, TradeResolution>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < originals.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var trade = (Trade)clocks[i].Payload;
+            index.Add(originals[i].Source, trade);
+            resolutions[originals[i]] = lifecycle.ResolveForSeries(originals[i].Source, trade);
+        }
+        return resolutions;
+    }
+
     private static Observation ExtractObservation(RetainedMarketEvent retained)
     {
         static string NativeKey(TradeOrigin origin, string? venue) =>
@@ -392,7 +436,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             { NanosecondRemainder = trade.SourceNanosecondRemainder },
             Trade trade when evt.Type == MarketEventType.Trade && trade.Timestamp != default => new(
                 id, trade.Origin is { TradeId: not null } native
-                    ? NativeKey(native, trade.Venue)
+                    ? NativeKey(native, trade.Venue) + native.UtpPrintScope(trade.Venue, trade.Timestamp)
                     : trade.SequenceNumber > 0 ? $"trade:{trade.Timestamp.UtcTicks}:{trade.StreamId}:{trade.Venue}:{trade.SequenceNumber}"
                     : trade.ArrivalId is { Length: > 0 } arrival ? $"arrival:{trade.Origin?.Feed}:{trade.Venue}:{arrival}" : id,
                 trade.Timestamp, null, null, order.Sequence, Basis.Raw,

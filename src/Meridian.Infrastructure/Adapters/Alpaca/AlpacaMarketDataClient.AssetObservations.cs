@@ -52,7 +52,19 @@ public partial class AlpacaMarketDataClient
         return conditions.EnumerateArray().Select(value => value.GetString() ?? throw new JsonException()).ToArray();
     }
 
-    private TradeOrigin TradeProvenance(JsonElement element, DateTimeOffset time, long tradeId, byte remainder)
+    // The v2 stream does not promise the historical trades field f. Never fill
+    // it from a previous print, the exchange code or a guessed ID range.
+    private static string? ReadUtpFacility(JsonElement row, string feed, string? venue, string? tape)
+    {
+        if (!TradeOrigin.UsesUtpFacility(feed, venue, tape) || !row.TryGetProperty("f", out var value))
+            return null;
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: 1 } code ||
+            char.IsControl(code[0]))
+            throw new JsonException("Invalid SIP reporting facility.");
+        return code;
+    }
+
+    private TradeOrigin TradeProvenance(JsonElement element, DateTimeOffset time, long tradeId, byte remainder, string? venue)
     {
         var date = AssetClass switch
         {
@@ -60,10 +72,13 @@ public partial class AlpacaMarketDataClient
             MarketDataAssetClass.Options => UsEquityTradeDate.CalendarDate(time),
             _ => UsEquityTradeDate.ResolveAlpaca(time)
         };
-        return new(AlpacaStreamProfiles.FeedFor(Options, AssetClass), date,
-            tradeId > 0 ? tradeId.ToString(CultureInfo.InvariantCulture) : null,
-            element.TryGetProperty("z", out var tape) ? tape.GetString() : null)
-        { NanosecondRemainder = remainder };
+        var feed = AlpacaStreamProfiles.FeedFor(Options, AssetClass);
+        var tape = element.TryGetProperty("z", out var value) ? value.GetString() : null;
+        return new(feed, date, tradeId > 0 ? tradeId.ToString(CultureInfo.InvariantCulture) : null, tape)
+        {
+            NanosecondRemainder = remainder,
+            ReportingFacilityCode = ReadUtpFacility(element, feed, venue, tape)
+        };
     }
 
     private QuoteOrigin QuoteProvenance(JsonElement element, decimal? bid, decimal? ask, byte remainder)

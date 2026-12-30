@@ -349,7 +349,7 @@ public sealed partial class AnalysisExportService
                         {
                             var daily = new SourceFile { Path = LeanDayFile(scratch.FullName, day) };
                             count = history is null
-                                ? await WriteLeanDayAsync(daily, writer, lifecycle, ct)
+                                ? await WriteLeanDayAsync(daily, day, writer, lifecycle, ct)
                                 : await history.WriteAsync(daily, DateOnly.FromDateTime(day), writer, ct);
                         }
                         ct.ThrowIfCancellationRequested();
@@ -439,9 +439,7 @@ public sealed partial class AnalysisExportService
             {
                 if (!_index.IsActive(row.Group))
                     continue;
-                var stamp = row.Remainder == 0
-                    ? FormattableString.Invariant($"{row.Time.UtcDateTime:O}")
-                    : FormattableString.Invariant($"{row.Time.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss.fffffff}{row.Remainder:00}Z");
+                var stamp = LeanTimestamp(row.Time, row.Remainder);
                 var line = FormattableString.Invariant($"{stamp},{row.Price:G29},{row.Quantity:G29}");
                 await writer.WriteLineAsync(line.AsMemory(), ct);
                 count++;
@@ -463,7 +461,8 @@ public sealed partial class AnalysisExportService
         {
             foreach (var file in files)
             {
-                await foreach (var (day, line) in ReadDatedObservationsAsync(file, request, ct))
+                var executionTime = string.Equals(file.EventType, "Trade", StringComparison.OrdinalIgnoreCase);
+                await foreach (var (day, line) in ReadDatedObservationsAsync(file, request, ct, executionTime))
                 {
                     if (writer is null || day != active)
                     {
@@ -485,25 +484,32 @@ public sealed partial class AnalysisExportService
         }
     }
 
-    private static async Task<long> WriteLeanDayAsync(SourceFile file, StreamWriter writer, TradeLifecycle lifecycle,
+    private static string LeanTimestamp(DateTimeOffset time, byte remainder) => remainder == 0
+        ? FormattableString.Invariant($"{time.UtcDateTime:O}")
+        : FormattableString.Invariant($"{time.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss.fffffff}{remainder:00}Z");
+
+    private static async Task<long> WriteLeanDayAsync(SourceFile file, DateTime date, StreamWriter writer, TradeLifecycle lifecycle,
         CancellationToken ct)
     {
-        // Partition before using the chronological redelivery guard. Interleaved
-        // rotations can otherwise evict an older session before its final copy.
-        var seen = new NativeTradeIndex();
-        long count = 0;
+        // Rotations can arrive in arbitrary order. Complete clocks, verify all
+        // affected identities and order the day before writing any rows.
+        var day = new RestatedTradeDay<(string At, decimal Price, decimal Quantity)>(lifecycle,
+            static t => (LeanTimestamp(t.Timestamp, t.Origin?.NanosecondRemainder ?? 0), t.Price, t.Quantity));
         await foreach (var (at, rawPrice, rawQuantity, item) in ReadLeanRowsAsync(file, historical: false, ct))
         {
-            var (price, quantity) = (rawPrice, rawQuantity);
-            if (item?.Payload is Trade trade)
-            {
-                if (!seen.Add(item.Source, trade) || lifecycle.Resolve(item.Source, trade).Effective is not { } effective)
-                    continue;
-                (price, quantity) = (effective.Price, effective.Quantity);
-            }
-            else if (item is not null)
-                throw new InvalidDataException("Unexpected observation in a trade partition.");
+            if (item is { Payload: Trade trade } && trade.Timestamp.UtcDateTime.Date != date)
+                throw new InvalidDataException("A trade execution is outside its staged UTC day.");
+            if (item is not null)
+                day.Add(item);
+            else if (TryParseTimestamp(at, out var time))
+                day.AddUnidentified(time, (at, rawPrice, rawQuantity));
+            else
+                throw new InvalidDataException("A flat trade requires a valid timestamp.");
+        }
 
+        long count = 0;
+        foreach (var (at, price, quantity) in day.InExecutionOrder(ct))
+        {
             if (price <= 0 || quantity <= 0)
                 throw new InvalidDataException("A trade must have positive price and quantity.");
             var line = FormattableString.Invariant($"{at},{price:G29},{quantity:G29}");
@@ -514,7 +520,8 @@ public sealed partial class AnalysisExportService
     }
 
     private static async IAsyncEnumerable<(DateTime Day, string Line)> ReadDatedObservationsAsync(
-        SourceFile file, ExportRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        SourceFile file, ExportRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,
+        bool executionTime = false)
     {
         await using var source = File.OpenRead(file.ReadPath);
         using var reader = new StreamReader(CompressedJsonlStream.Decompress(source, file.ReadPath), new UTF8Encoding(false, true));
@@ -523,14 +530,23 @@ public sealed partial class AnalysisExportService
             if (string.IsNullOrWhiteSpace(line))
                 continue;
             using var doc = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("Export requires observation objects.");
-            var time = doc.RootElement.TryGetProperty("timestamp", out var at)
-                ? at : doc.RootElement.GetProperty("Timestamp");
-            var day = ObservationDate(time.ToString());
-            if (day >= request.StartDate.Date && day <= request.EndDate.Date)
+            if (InObservationWindow(doc.RootElement, request, executionTime, out var day))
                 yield return (day, line);
         }
+    }
+
+    // Some older trade envelopes are partitioned by arrival. Use the same
+    // execution day for Lean preflight, preview, staging and the final ZIP.
+    internal static bool InObservationWindow(JsonElement row, ExportRequest request, bool executionTime, out DateTime day)
+    {
+        if (executionTime && row.ValueKind == JsonValueKind.Object &&
+            (row.TryGetProperty("payload", out var trade) || row.TryGetProperty("Payload", out trade)))
+            row = trade;
+        if (row.ValueKind != JsonValueKind.Object ||
+            !row.TryGetProperty("timestamp", out var at) && !row.TryGetProperty("Timestamp", out at))
+            throw new InvalidDataException("Export requires an observation with a timestamp.");
+        day = ObservationDate(at.ToString());
+        return day >= request.StartDate.Date && day <= request.EndDate.Date;
     }
 
     private static DateTime ObservationDate(string timestamp)

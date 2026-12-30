@@ -754,18 +754,6 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 _ => UsEquityTradeDate.CalendarDate(tradeTimestamp)
             };
 
-            if (price <= 0)
-            {
-                Log.Debug("Skipping Polygon trade for {Symbol} with invalid price {Price}", symbol, price);
-                return;
-            }
-
-            if (size < 0 || (exact ?? size) <= 0)
-            {
-                Log.Debug("Skipping Polygon trade for {Symbol} with invalid size {Size}", symbol, size);
-                return;
-            }
-
             var aggressor = AggressorSide.Unknown;
             var skipInference = false;
             string[]? rawConditions = null;
@@ -794,6 +782,24 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             var seq = elem.TryGetProperty("q", out var seqProp) && seqProp.TryGetInt64(out var providerSeq) && providerSeq > 0
                 ? providerSeq
                 : 0L;
+            var venue = trf.HasValue ? "FINRA_TRF" : PolygonExchangeDirectory.Label(exchange);
+            var origin = new TradeOrigin(FeedIdentity, session, tradeId,
+                stocks ? PolygonObservations.Code(elem, "z")?.ToString(CultureInfo.InvariantCulture) : null,
+                exchange, trf, PolygonObservations.Time(elem, "pt"), stocks ? PolygonObservations.Time(elem, "trft") : null)
+            {
+                ProviderReceivedTime = crypto ? PolygonObservations.Time(elem, "r") : null
+            };
+            if (stocks && PolygonObservations.PriceReport(symbol, tradeTimestamp, venue, origin, seq,
+                rawConditions, price, size, exact, historical: false) is { } report)
+            {
+                _tradeCollector.PublishPriceReport(MarketDataSources.Polygon, report);
+                return;
+            }
+            if (price <= 0 || size < 0 || (exact ?? size) <= 0)
+            {
+                Log.Debug("Skipping Polygon trade for {Symbol} with invalid price or size", symbol);
+                return;
+            }
             var trade = new MarketTradeUpdate(
                 Timestamp: tradeTimestamp,
                 Symbol: symbol,
@@ -802,7 +808,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 Aggressor: aggressor,
                 SequenceNumber: seq,
                 StreamId: tradeId ?? "POLYGON",
-                Venue: trf.HasValue ? "FINRA_TRF" : PolygonExchangeDirectory.Label(exchange),
+                Venue: venue,
                 RawConditions: rawConditions,
                 Source: MarketDataSources.Polygon,
                 // Polygon's "q" is unique and increasing per ticker but not dense, so a
@@ -816,12 +822,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 ExactSize = exact,
                 SkipQuoteInference = skipInference,
                 ArrivalId = !stocks && tradeId is null && seq == 0 ? Guid.NewGuid().ToString("N") : null,
-                Origin = new(FeedIdentity, session, tradeId,
-                    stocks ? PolygonObservations.Code(elem, "z")?.ToString(CultureInfo.InvariantCulture) : null,
-                    exchange, trf, PolygonObservations.Time(elem, "pt"), stocks ? PolygonObservations.Time(elem, "trft") : null)
-                {
-                    ProviderReceivedTime = crypto ? PolygonObservations.Time(elem, "r") : null
-                }
+                Origin = origin
             };
 
             var issues = ProviderDataQualityValidator.ValidateTrade(ProviderId, trade, profile: _validationProfile);
@@ -1033,8 +1034,12 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 return;
             }
 
-            _publisher.TryPublish(MarketEvent.AggregateBar(endTime, symbol, aggregateBar, MarketDataSources.Polygon)
-                .StampReceiveTime(exchangeTs: endTime));
+            if (!_publisher.TryPublish(MarketEvent.AggregateBar(endTime, symbol, aggregateBar, MarketDataSources.Polygon)
+                .StampReceiveTime(exchangeTs: endTime)))
+            {
+                _tradeCollector.RecordUnpublishedBar(aggregateBar);
+                return;
+            }
 
             Log.Debug(
                 "Processed {Timeframe} aggregate for {Symbol}: O={Open} H={High} L={Low} C={Close} V={Volume}",

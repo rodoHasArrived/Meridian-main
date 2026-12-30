@@ -5,7 +5,7 @@ using Meridian.Contracts.Integrity;
 
 namespace Meridian.Domain.Events;
 
-public enum TradeDisposition { Active, Corrected, Cancelled, Unresolved }
+public enum TradeDisposition { Active, Corrected, Cancelled, Unresolved, PriceReport }
 
 public sealed record TradeResolution(TradeDisposition Status, Trade? Effective, string? LastAmendmentId);
 
@@ -56,9 +56,41 @@ internal static class TradeSession
 /// </summary>
 public sealed class TradeLifecycle
 {
-    private readonly record struct Key(string Source, string Symbol, string Feed, DateOnly Date, string Venue, string? Tape, string Id);
+    private readonly record struct Key(string Source, string Symbol, string Feed, DateOnly Date,
+        string Venue, string? Tape, string Id, string? Facility)
+    {
+        public bool RequiresFacility => Source == MarketDataSources.Alpaca && TradeOrigin.UsesUtpFacility(Feed, Venue, Tape);
+        public Key WithoutFacility => this with { Facility = null };
+        public static Key From(string source, TradeAmendment change) => new(
+            source, change.Symbol, change.Feed, change.TradingDate, change.Venue, change.Tape,
+            change.OriginalId, change.ReportingFacilityCode);
+    }
 
-    private readonly Dictionary<Key, (TradeAmendment Change, DateTimeOffset Observed)> _changes = [];
+    // Only UTP amendments need this index. A bare D trade ID can refer to
+    // several facilities, even for one symbol in a single second. Never
+    // choose a parent using price, size or the time of the amendment.
+    private Dictionary<Key, HashSet<string?>>? _facilities;
+
+    private void RecordFacility(Key key)
+    {
+        if (!key.RequiresFacility)
+            return;
+        _facilities ??= [];
+        if (!_facilities.TryGetValue(key.WithoutFacility, out var known))
+            _facilities.Add(key.WithoutFacility, known = []);
+        known.Add(key.Facility);
+    }
+
+    private bool IsAmbiguous(Key key) => key.RequiresFacility &&
+        _facilities?.TryGetValue(key.WithoutFacility, out var known) == true &&
+        (key.Facility is null || known.Contains(null));
+
+    private bool IsDeferred(Key key) => _deferred is not null && (_deferred.ContainsKey(key) ||
+        key.RequiresFacility && (key.Facility is null
+            ? _deferred.Keys.Any(k => k.WithoutFacility == key)
+            : _deferred.ContainsKey(key.WithoutFacility)));
+
+    private readonly Dictionary<Key, (TradeAmendment Change, DateTimeOffset Observed, long Monotonic)> _changes = [];
     private readonly HashSet<Key> _conflicts = [];
     private readonly Dictionary<Key, Key> _parents = new();
     // A failed admission cannot authorize a new price or enter the redelivery set.
@@ -71,7 +103,7 @@ public sealed class TradeLifecycle
         var digest = change.Identity();
         if (_received.Contains(source + ":" + digest))
             return false;
-        var key = new Key(source, change.Symbol, change.Feed, change.TradingDate, change.Venue, change.Tape, change.OriginalId);
+        var key = Key.From(source, change);
         _deferred ??= [];
         Block(key);
         if (change.CorrectedId is { } child)
@@ -96,12 +128,14 @@ public sealed class TradeLifecycle
     public bool Contains(string source, TradeAmendment change) =>
         _received.Contains(source + ":" + TradeSession.Project(source, change).Identity());
 
-    public bool Add(string source, TradeAmendment change, DateTimeOffset received = default)
+    public bool Add(string source, TradeAmendment change, DateTimeOffset received = default) =>
+        Add(source, change, received, 0);
+
+    public bool Add(string source, TradeAmendment change, DateTimeOffset received, long monotonic)
     {
         var retained = change;
         change = TradeSession.Project(source, change);
-        var key = new Key(source, change.Symbol, change.Feed, change.TradingDate,
-            change.Venue, change.Tape, change.OriginalId);
+        var key = Key.From(source, change);
         var observed = received == default ? change.Timestamp : received;
         var digest = change.Identity();
         var first = _received.Add(source + ":" + digest);
@@ -111,9 +145,10 @@ public sealed class TradeLifecycle
         if (_changes.TryGetValue(key, out var existing))
         {
             var previous = existing.Change;
-            if (observed < existing.Observed || observed == existing.Observed &&
+            var order = (observed, monotonic).CompareTo((existing.Observed, existing.Monotonic));
+            if (order < 0 || order == 0 &&
                 string.CompareOrdinal(retained.Identity(), previous.Identity()) < 0)
-                _changes[key] = (retained, observed);
+                _changes[key] = (retained, observed, monotonic);
             if (!first)
                 return false;
             // Both a cancel and an error retire the same print.
@@ -122,11 +157,13 @@ public sealed class TradeLifecycle
                 _conflicts.Add(key);
         }
         else
-            _changes.Add(key, (retained, observed));
+            _changes.Add(key, (retained, observed, monotonic));
+        RecordFacility(key);
         Admit(key, digest);
         if (change.CorrectedId is { } corrected)
         {
             var target = key with { Id = corrected };
+            RecordFacility(target);
             Admit(target, digest);
             if (!_parents.TryAdd(target, key) && _parents[target] != key)
                 _conflicts.Add(target);
@@ -136,13 +173,51 @@ public sealed class TradeLifecycle
 
     public TradeResolution Resolve(string source, Trade original) => Resolve(source, original, out _);
 
+    /// <summary>
+    /// Walk the retained amendment chain for a print. An intermediate correction
+    /// can have affected rolling statistics even if a later message retired it.
+    /// This only links evidence. Use Resolve to determine the effective trade.
+    /// </summary>
+    public IEnumerable<(TradeAmendment Change, DateTimeOffset Observed, long Monotonic)> LinkedAmendments(
+        string source, Trade original)
+    {
+        original = TradeSession.Project(source, original);
+        if (original.Origin is not { TradeId: { } id } origin || original.Venue is null)
+            yield break;
+        var key = new Key(source, original.Symbol, origin.Feed, origin.TradingDate, original.Venue, origin.Tape, id,
+            origin.ReportingFacilityCode);
+        for (var n = 0; n < _changes.Count && _changes.TryGetValue(key, out var entry); n++)
+        {
+            yield return entry;
+            if (entry.Change.CorrectedId is not { } corrected)
+                yield break;
+            key = key with { Id = corrected };
+        }
+    }
+
+    /// <summary>
+    /// A series with no unresolved state cannot represent several possible
+    /// FINRA parents. Refuse the result instead of silently reducing its volume.
+    /// </summary>
+    public TradeResolution ResolveForSeries(string source, Trade original)
+    {
+        var result = Resolve(source, original);
+        if (result.Status == TradeDisposition.Unresolved &&
+            TradeOrigin.UsesUtpFacility(original.Origin?.Feed, original.Venue, original.Origin?.Tape))
+            throw new InvalidDataException("A FINRA UTP trade amendment cannot be attributed.");
+        return result;
+    }
+
     internal TradeResolution Resolve(string source, Trade original, out bool deferred)
     {
         deferred = false;
+        if (NativeTradeIndex.IsPriceReport(source, original))
+            return new(TradeDisposition.PriceReport, null, null);
         original = TradeSession.Project(source, original);
         if (original.Origin is not { TradeId: { } id } origin || original.Venue is null)
             return new(TradeDisposition.Active, original, null);
-        var key = new Key(source, original.Symbol, origin.Feed, origin.TradingDate, original.Venue, origin.Tape, id);
+        var key = new Key(source, original.Symbol, origin.Feed, origin.TradingDate, original.Venue, origin.Tape, id,
+            origin.ReportingFacilityCode);
         if (_parents.ContainsKey(key))
             return new(TradeDisposition.Unresolved, null, null);
 
@@ -152,14 +227,16 @@ public sealed class TradeLifecycle
         var traversed = 0;
         while (true)
         {
-            if (_deferred?.ContainsKey(key) == true)
+            if (IsDeferred(key))
             {
                 deferred = true;
                 return new(TradeDisposition.Unresolved, null, last);
             }
+            if (IsAmbiguous(key))
+                return new(TradeDisposition.Unresolved, null, last);
             if (!_changes.TryGetValue(key, out var entry))
                 break;
-            var (change, observed) = entry;
+            var (change, observed, _) = entry;
             var identity = change.Identity();
             last = last is null ? identity : Sha256Digest.ComputeUtf8($"correction-chain:v1|{last}|{identity}");
             if (observed > knownAt)
@@ -171,7 +248,10 @@ public sealed class TradeLifecycle
             if (change.Action is "C" or "E")
                 return new(TradeDisposition.Cancelled, null, last);
             if (change.Action != "correction" || change.CorrectedId is not { } corrected ||
-                change.CorrectedPrice is not > 0 || change.CorrectedSize is not > 0)
+                change.CorrectedPrice is not > 0 || change.CorrectedSize is not >= 0 ||
+                change.CorrectedSize == 0 && !(source == MarketDataSources.Alpaca &&
+                    UsEquityTradeDate.IsAlpacaStockFeed(change.Feed) &&
+                    EquityPriceReport.ClassifyAlpaca(change.Tape, change.CorrectedConditions) is not null))
                 return new(TradeDisposition.Unresolved, null, last);
 
             key = key with { Id = corrected };
@@ -187,6 +267,8 @@ public sealed class TradeLifecycle
                 Origin = origin with { TradeId = corrected, AmendmentId = last, AmendmentKnownAt = knownAt }
             };
         }
+        if (last is not null && NativeTradeIndex.IsPriceReport(source, current))
+            return new(TradeDisposition.PriceReport, null, last);
         return new(last is null ? TradeDisposition.Active : TradeDisposition.Corrected, current, last);
     }
 
@@ -195,18 +277,26 @@ public sealed class TradeLifecycle
     internal IEnumerable<string> AffectedIds(string source, TradeAmendment change)
     {
         change = TradeSession.Project(source, change);
-        var first = new Key(source, change.Symbol, change.Feed, change.TradingDate,
-            change.Venue, change.Tape, change.OriginalId);
+        var first = Key.From(source, change);
         var visited = new HashSet<Key>();
-        foreach (var start in change.CorrectedId is { } child
-            ? new[] { first, first with { Id = child } } : new[] { first })
+        var starts = change.CorrectedId is { } child
+            ? new[] { first, first with { Id = child } } : new[] { first };
+        foreach (var root in starts)
         {
-            var key = start;
-            while (visited.Add(key))
+            // An unqualified correction to a child also affects the original
+            // behind each possible facility-specific chain.
+            IEnumerable<Key> candidates = root.Facility is null && root.RequiresFacility &&
+                _facilities?.TryGetValue(root, out var facilities) == true
+                ? facilities.Select(f => root with { Facility = f }) : [root];
+            foreach (var candidate in candidates)
             {
-                yield return key.Id;
-                if (!_parents.TryGetValue(key, out key))
-                    break;
+                var key = candidate;
+                while (visited.Add(key))
+                {
+                    yield return key.Id;
+                    if (!_parents.TryGetValue(key, out key))
+                        break;
+                }
             }
         }
     }
@@ -215,7 +305,7 @@ public sealed class TradeLifecycle
     public TradeResolution Resolve(string source, TradeAmendment change, IEnumerable<Trade> originals)
     {
         var date = TradeSession.Project(source, change).TradingDate;
-        var key = new Key(source, change.Symbol, change.Feed, date, change.Venue, change.Tape, change.OriginalId);
+        var key = Key.From(source, change) with { Date = date };
         var traversed = 0;
         while (_parents.TryGetValue(key, out var parent))
         {
@@ -227,7 +317,8 @@ public sealed class TradeLifecycle
         {
             if (original.Symbol == key.Symbol && original.Venue == key.Venue &&
                 original.Origin is { } origin && origin.Feed == key.Feed && origin.Tape == key.Tape &&
-                origin.TradeId == key.Id && TradeSession.Project(source, original).Origin!.TradingDate == key.Date)
+                origin.TradeId == key.Id && origin.ReportingFacilityCode == key.Facility &&
+                TradeSession.Project(source, original).Origin!.TradingDate == key.Date)
                 return Resolve(source, original);
         }
         return new(TradeDisposition.Unresolved, null, change.Identity());
@@ -276,10 +367,11 @@ public sealed class TradeMarkProjection
             return true;
         }
 
-        if (item.Payload is not Trade trade)
+        if (item.Payload is not Trade trade || NativeTradeIndex.IsPriceReport(item.Source, trade))
             return false;
         trade = TradeSession.Project(item.Source, trade);
-        if (_original is not null && trade.Timestamp < _original.Timestamp)
+        if (_original is not null && (trade.Timestamp < _original.Timestamp ||
+            trade.Timestamp == _original.Timestamp && trade.Origin?.NanosecondRemainder < _original.Origin?.NanosecondRemainder))
             return false;
         if (item.Source == MarketDataSources.Alpaca &&
             trade.Origin is { TradeId: not null } origin && UsEquityTradeDate.IsAlpacaStockFeed(origin.Feed) &&
@@ -309,6 +401,20 @@ public sealed class TradeMarkProjection
 /// <summary>Redelivery guard for chronological projections. A raw replay always preserves every record.</summary>
 public sealed class NativeTradeIndex
 {
+    /// <summary>Earlier releases wrote positive-size official prices into the execution partition.</summary>
+    public static bool IsPriceReport(string source, Trade trade) =>
+        trade.Origin is { } origin && IsEquityPrice(source, origin.Feed, origin.Tape, trade.RawConditions);
+
+    internal static bool IsEquityPrice(string source, string? feed, string? tape, string[]? conditions)
+    {
+        if (string.Equals(source, MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase))
+            return (feed is null || UsEquityTradeDate.IsAlpacaStockFeed(feed)) &&
+                EquityPriceReport.ClassifyAlpaca(tape, conditions) is not null;
+        return string.Equals(source, MarketDataSources.Polygon, StringComparison.OrdinalIgnoreCase) &&
+            feed is "stocks" or "stocks:live" or "stocks:delayed" or "stocks:rest" &&
+            EquityPriceReport.ClassifyPolygon(conditions) is not null;
+    }
+
     /// <summary>
     /// Orders prints at the same execution instant for restated charts. Massive's
     /// sequence is scoped to the ticker. Alpaca IDs are venue-local, so keep the
@@ -324,7 +430,7 @@ public sealed class NativeTradeIndex
     }
 
     private readonly record struct Namespace(string Source, string Symbol, string Feed, string? Venue,
-        int? Exchange, int? Facility, string? Tape, string? TradeId, string? ArrivalId, long Sequence);
+        int? Exchange, int? Facility, string? Tape, string? TradeId, string? ArrivalId, long Sequence, string? ReportScope);
     private readonly Dictionary<DateOnly, Session> _prints = [];
     private readonly bool _verifyDuplicateContent;
     private DateOnly _latest;
@@ -337,26 +443,90 @@ public sealed class NativeTradeIndex
     /// </summary>
     public NativeTradeIndex(bool verifyDuplicateContent) => _verifyDuplicateContent = verifyDuplicateContent;
 
+    /// <summary>Bounded archive scans can visit the same session in several nonadjacent files.</summary>
+    public bool RetainAllSessions { get; init; }
+
     private sealed class Session(bool verify)
     {
         private readonly HashSet<Namespace>? _ids = verify ? null : [];
-        private readonly Dictionary<Namespace, (long Ticks, decimal Price, decimal Quantity)>? _values =
+        private Dictionary<Namespace, (long Ticks, decimal Price, decimal Quantity, byte? Ns)>? _values =
             verify ? [] : null;
+        private Dictionary<(Namespace, long), UtpPrint>? _reportScopes;
+
+        // UTP sub-market IDs can overlap even within a 100 ns tick. Store only
+        // these prints in the clock index. Most keys have just one observation.
+        private sealed class UtpPrint(Trade trade, UtpPrint? next)
+        {
+            public readonly UtpPrint? Next = next;
+            public readonly string? Facility = trade.Origin!.ReportingFacilityCode;
+            public readonly decimal Price = trade.Price;
+            public readonly decimal Quantity = trade.Quantity;
+            public byte? Clock = trade.Origin!.NanosecondRemainder;
+            public bool Legacy = trade.Origin!.NanosecondRemainder is null;
+        }
+
+        private bool AddReport(Namespace id, Trade trade)
+        {
+            var key = (id with { ReportScope = null }, trade.Timestamp.UtcTicks);
+            (_reportScopes ??= []).TryGetValue(key, out var head);
+            var ns = trade.Origin!.NanosecondRemainder;
+            var facility = trade.Origin.ReportingFacilityCode;
+            UtpPrint? match = null;
+            for (var prior = head; prior is not null; prior = prior.Next)
+            {
+                if (ns.HasValue && prior.Clock.HasValue && ns != prior.Clock)
+                {
+                    if (facility == prior.Facility && (facility is not null || prior.Legacy))
+                        throw new InvalidDataException("UTP trade identity has conflicting or ambiguous execution clocks.");
+                    continue;
+                }
+                if (facility != prior.Facility)
+                {
+                    if (facility is null || prior.Facility is null)
+                        throw new InvalidDataException("UTP reports overlap with incomplete facility evidence.");
+                    continue;
+                }
+                if (match is not null || prior.Price != trade.Price || prior.Quantity != trade.Quantity)
+                    throw new InvalidDataException("Unresolved UTP originals share a native trade identity.");
+                match = prior;
+            }
+            if (match is null)
+            {
+                _reportScopes[key] = new UtpPrint(trade, head);
+                return true;
+            }
+            // In causal replay do not rewrite or move an already-delivered
+            // print. Only refine the evidence used to compare future deliveries.
+            match.Clock ??= ns;
+            match.Legacy |= ns is null;
+            return false;
+        }
 
         public bool Add(Namespace id, Trade trade)
         {
-            if (_values is null)
+            if (id.ReportScope is not null)
+            {
+                var first = AddReport(id, trade);
+                // A supplied facility also makes the ID unique *across* instants.
+                if (!first || trade.Origin!.ReportingFacilityCode is null)
+                    return first;
+            }
+            else if (!verify)
                 return _ids!.Add(id);
-            var value = (trade.Timestamp.UtcTicks, trade.Price, trade.Quantity);
-            if (_values.TryAdd(id, value))
+            var value = (trade.Timestamp.UtcTicks, trade.Price, trade.Quantity, trade.Origin!.NanosecondRemainder);
+            if ((_values ??= []).TryAdd(id, value))
                 return true;
-            if (_values[id] != value)
+            var prior = _values[id];
+            if (prior.Ticks != trade.Timestamp.UtcTicks || prior.Price != trade.Price || prior.Quantity != trade.Quantity ||
+                prior.Ns.HasValue && trade.Origin.NanosecondRemainder.HasValue && prior.Ns != trade.Origin.NanosecondRemainder)
                 throw new InvalidDataException("Conflicting original executions share a native trade identity.");
+            if (!prior.Ns.HasValue && trade.Origin.NanosecondRemainder.HasValue)
+                _values[id] = value;
             return false;
         }
     }
 
-    private static Namespace? NativeKey(string source, Trade trade, TradeOrigin origin)
+    private static Namespace? NativeKey(string source, Trade trade, TradeOrigin origin, bool includeRemainder = true)
     {
         // An unsequenced options print retains its own arrival ID. A second arrival
         // can be economically identical. Only another copy of that same ID is a replay.
@@ -368,7 +538,8 @@ public sealed class NativeTradeIndex
         if (origin.TradeId is null && arrival is null && sequence == 0)
             return null;
         return new(source, trade.Symbol, origin.Feed, origin.Exchange is null ? trade.Venue : null,
-            origin.Exchange?.Id, origin.ReportingFacilityId, origin.Tape, origin.TradeId, arrival, sequence);
+            origin.Exchange?.Id, origin.ReportingFacilityId, origin.Tape, origin.TradeId, arrival, sequence,
+            origin.UtpPrintScope(trade.Venue, trade.Timestamp, includeRemainder));
     }
 
     /// <summary>
@@ -378,18 +549,25 @@ public sealed class NativeTradeIndex
     public static void ReconcileExecutionClocks(List<MarketEvent> tick, CancellationToken ct = default)
     {
         Dictionary<(DateOnly, Namespace, long), (byte Ns, decimal Price, decimal Quantity)>? clocks = null;
+        HashSet<(DateOnly, Namespace, long)>? ambiguous = null;
         foreach (var item in tick)
         {
             ct.ThrowIfCancellationRequested();
             if (item.Payload is not Trade { Origin.NanosecondRemainder: { } ns } trade || trade.Timestamp != item.Timestamp)
                 continue;
             var origin = TradeSession.Project(item.Source, trade).Origin!;
-            if (NativeKey(item.Source, trade, origin) is not { } id)
+            if (NativeKey(item.Source, trade, origin, includeRemainder: false) is not { } id)
                 continue;
             var key = (origin.TradingDate, id, trade.Timestamp.UtcTicks);
             var value = (ns, trade.Price, trade.Quantity);
             if (!(clocks ??= []).TryAdd(key, value) && clocks[key] != value)
-                throw new InvalidDataException("Conflicting original executions share a native trade identity.");
+            {
+                if (id.ReportScope is null || origin.ReportingFacilityCode is not null || clocks[key].Ns == ns)
+                    throw new InvalidDataException("Conflicting original executions share a native trade identity.");
+                // Multiple unqualified prints can occupy the same 100 ns tick.
+                // Their exact source clocks remain usable without a legacy copy.
+                (ambiguous ??= []).Add(key);
+            }
         }
         if (clocks is null)
             return;
@@ -403,7 +581,8 @@ public sealed class NativeTradeIndex
             if (NativeKey(item.Source, trade, origin) is not { } id ||
                 !clocks.TryGetValue((origin.TradingDate, id, trade.Timestamp.UtcTicks), out var clock))
                 continue;
-            if (clock.Price != trade.Price || clock.Quantity != trade.Quantity)
+            if (ambiguous?.Contains((origin.TradingDate, id, trade.Timestamp.UtcTicks)) == true ||
+                clock.Price != trade.Price || clock.Quantity != trade.Quantity)
                 throw new InvalidDataException("Conflicting original executions share a native trade identity.");
             tick[i] = item with { Payload = trade with { Origin = original with { NanosecondRemainder = clock.Ns } } };
         }
@@ -411,11 +590,13 @@ public sealed class NativeTradeIndex
 
     public bool Add(string source, Trade trade)
     {
+        if (IsPriceReport(source, trade))
+            return false;
         trade = TradeSession.Project(source, trade);
         if (trade.Origin is not { } origin || NativeKey(source, trade, origin) is not { } id)
             return true;
 
-        if (origin.TradingDate > _latest)
+        if (!RetainAllSessions && origin.TradingDate > _latest)
         {
             // Keep adjacent sessions for UTC/ET overlap without retaining the entire tape.
             _latest = origin.TradingDate;
@@ -458,10 +639,20 @@ public sealed class HistoricalTradeIndex
     private int _groups;
     private string? _source;
 
+    /// <summary>Legacy official prices can occur in a historical trade partition.</summary>
+    public static bool IsPriceReport(string source, HistoricalTrade trade) =>
+        string.Equals(source, trade.Source, StringComparison.OrdinalIgnoreCase) &&
+        NativeTradeIndex.IsEquityPrice(source, trade.Origin?.Feed, trade.Origin?.Tape ?? trade.Tape, trade.Conditions);
+
     /// <summary>Returns true for the first copy. Group IDs are local to this projection.</summary>
     public bool Add(string source, HistoricalTrade trade, out int group, DateOnly? outputDate = null)
     {
         var origin = trade.Origin;
+        if (IsPriceReport(source, trade))
+        {
+            group = -1;
+            return false;
+        }
         _source ??= source;
         if (!string.Equals(_source, source, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A historical series cannot combine different providers.");
@@ -485,6 +676,16 @@ public sealed class HistoricalTradeIndex
             (facility is null && origin?.Exchange?.IsReportingFacility == true);
         // A local counter, or a venue-local ID without its namespace, is not a match.
         var arrival = incomplete ? trade.ArrivalId ?? FormattableString.Invariant($"legacy:{_groups}") : null;
+        // D alone names FINRA, not the UTP sub-market. An ID can recur
+        // across facilities within a single second. The SIP clock separates
+        // prints, but it cannot supply a missing link to a trade update.
+        if (TradeOrigin.UsesUtpFacility(origin?.Feed, venue, tape))
+        {
+            if (trade.ProviderUpdate is not null && (id is null || facility is null))
+                throw new InvalidDataException("An updated FINRA UTP trade lacks its native ID or reporting facility.");
+            if (!incomplete && facility is null)
+                arrival = FormattableString.Invariant($"observed:{trade.Timestamp.UtcTicks}:{trade.SourceNanosecondRemainder}");
+        }
         var key = new Identity(scope, arrival);
         var value = new Print(trade.Timestamp.UtcTicks, trade.SourceNanosecondRemainder, trade.Price, trade.Quantity);
         var added = !session.TryGetValue(key, out var prior);
@@ -504,7 +705,7 @@ public sealed class HistoricalTradeIndex
         return added;
     }
 
-    public bool IsActive(int group) => !_invalidated.Contains(group);
+    public bool IsActive(int group) => group >= 0 && !_invalidated.Contains(group);
 
     private void CheckFeed((bool, DateOnly) key, string? feed)
     {

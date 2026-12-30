@@ -158,7 +158,9 @@ public partial class AlpacaMarketDataClient
                         if (element.TryGetProperty("x", out _))
                             _ = RequiredText(element, "x");
                     }
-                    if (kind == "t" && (element.GetProperty("p").GetDecimal() <= 0 || element.GetProperty("s").GetInt64() <= 0))
+                    // Some official prices carry zero size. Only the report path
+                    // in HandleMessage may consume such a row.
+                    if (kind == "t" && (element.GetProperty("p").GetDecimal() <= 0 || element.GetProperty("s").GetInt64() < 0))
                         throw new JsonException();
                     if (kind == "q" && (element.GetProperty("bp").GetDecimal() < 0 || element.GetProperty("ap").GetDecimal() < 0 ||
                         element.GetProperty("ap").GetDecimal() > 0 && element.GetProperty("bp").GetDecimal() > element.GetProperty("ap").GetDecimal() ||
@@ -208,17 +210,29 @@ public partial class AlpacaMarketDataClient
         long? replacement = correction ? message.GetProperty("ci").GetInt64() : null;
         decimal? newPrice = correction ? message.GetProperty("cp").GetDecimal() : null;
         long? newSize = correction ? message.GetProperty("cs").GetInt64() : null;
-        if (price <= 0 || size <= 0 || original <= 0 || replacement <= 0 || replacement == original ||
-            newPrice <= 0 || newSize <= 0 || !correction && action is not ("C" or "E") ||
+        if (price <= 0 || size < 0 || original <= 0 || replacement <= 0 || replacement == original ||
+            newPrice <= 0 || newSize < 0 || !correction && action is not ("C" or "E") ||
             time == default || time > DateTimeOffset.UtcNow.AddMinutes(5))
             throw new JsonException("Invalid trade amendment.");
 
         static string[]? Conditions(JsonElement row, string key) => row.TryGetProperty(key, out var conditions)
             ? conditions.EnumerateArray().Select(c => c.GetString() ?? throw new JsonException()).ToArray() : null;
 
+        var originalId = original.ToString(CultureInfo.InvariantCulture);
+        var replacementId = replacement?.ToString(CultureInfo.InvariantCulture);
+        var originalConditions = Conditions(message, "oc");
+        var replacementConditions = Conditions(message, "cc");
+        var originalReport = AlpacaPriceReports.Classify(Options.Feed, venue, tape, originalId, originalConditions);
+        var correctedReport = AlpacaPriceReports.Classify(Options.Feed, venue, tape, replacementId, replacementConditions);
+        if (size == 0 && originalReport is null || newSize == 0 && correctedReport is null)
+            throw new JsonException("A stock execution requires positive size.");
+
         var amendment = new TradeAmendment(time, symbol, Options.Feed, UsEquityTradeDate.ResolveAlpaca(time), venue, tape,
-            original.ToString(CultureInfo.InvariantCulture), price, size, Conditions(message, "oc"), action,
-            replacement?.ToString(CultureInfo.InvariantCulture), newPrice, newSize, Conditions(message, "cc"));
+            originalId, price, size, originalConditions, action, replacementId, newPrice, newSize, replacementConditions)
+        {
+            ReportingFacilityCode = ReadUtpFacility(message, Options.Feed, venue, tape),
+            CorrectedPriceReport = correctedReport
+        };
         _tradeCollector.OnAmendment(MarketDataSources.Alpaca, amendment);
     }
 
@@ -241,7 +255,40 @@ public partial class AlpacaMarketDataClient
         if (start == default || start > DateTimeOffset.UtcNow.AddMinutes(5) || bar.Vwap < 0 || bar.TradeCount < 0 ||
             !daily && HasBlockingIssues(ProviderDataQualityValidator.ValidateAggregate(ProviderId, bar, profile: _validationProfile)))
             throw new JsonException("Invalid equity bar.");
-        _tradeCollector.PublishBar(bar, daily ? start : end);
+        if (!_tradeCollector.PublishBar(bar, daily ? start : end))
+            _tradeCollector.RecordUnpublishedBar(bar);
+    }
+}
+
+/// <summary>Classify the same US tape conditions on both Alpaca trades routes.</summary>
+internal static class AlpacaPriceReports
+{
+    public static EquityPriceReportKind? Classify(string feed, string? venue, string? tape, string? id,
+        string[]? conditions)
+    {
+        if (conditions is null || !UsEquityTradeDate.IsAlpacaStockFeed(feed) ||
+            !Array.Exists(conditions, static c => c is "M" or "Q" or "9"))
+            return null;
+
+        if (EquityPriceReport.ClassifyAlpaca(tape, conditions) is not { } kind ||
+            conditions.Count(static c => c is "M" or "Q" or "9") != 1 ||
+            conditions.Any(static c => c.Length != 1 || char.IsControl(c[0])) ||
+            venue is not { Length: 1 } || char.IsWhiteSpace(venue[0]) || char.IsControl(venue[0]) ||
+            string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl))
+            throw new JsonException("Invalid official equity price report.");
+        return kind;
+    }
+
+    public static EquityPriceReport? Read(string feed, string symbol, DateTimeOffset timestamp, byte remainder,
+        string? venue, string? tape, string? id, string[]? conditions, decimal price, long size, bool historical,
+        string? reportingFacility = null, string? update = null)
+    {
+        if (Classify(feed, venue, tape, id, conditions) is not { } kind)
+            return null;
+        if (price <= 0 || size < 0)
+            throw new JsonException("Invalid official equity price.");
+        return new(timestamp, symbol, kind, feed, venue!, tape!, id!, price, size, conditions!, remainder,
+            historical, reportingFacility, update);
     }
 }
 

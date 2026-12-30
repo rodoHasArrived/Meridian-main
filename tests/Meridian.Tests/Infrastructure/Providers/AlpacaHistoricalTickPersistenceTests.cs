@@ -300,6 +300,61 @@ public sealed class AlpacaHistoricalTickPersistenceTests : IDisposable
         events.Select(ledger.GetIdentity).Distinct().Should().HaveCount(4);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Utp_WithoutFacilityCanReuseAnIdAcrossExecutionClocks(bool reverse)
+    {
+        var sale = Print("sip", venue: "D", tape: "C", remainder: 9);
+        var later = Print("sip", venue: "D", tape: "C", remainder: 42, price: 24.75m, size: 8);
+        var third = Print("sip", venue: "D", tape: "C", at: Time.AddSeconds(1));
+        var input = new[] { sale, later, third, later, sale };
+        if (reverse)
+            Array.Reverse(input);
+        var options = await WriteAsync(reverse, input);
+        var rows = new List<HistoricalTrade>();
+        await foreach (var item in new JsonlReplayer(options.RootPath, sortRunRecordLimit: 1, maxMergeReaders: 2)
+        { EffectiveObservations = true }.ReadEventsAsync())
+            rows.Add((HistoricalTrade)item.Payload);
+        rows.Should().HaveCount(3);
+        rows.Select(t => t.NanosecondRemainder).Should().Equal((byte)9, (byte)42, (byte)0);
+        rows.Should().OnlyContain(t => t.TradeId == "7" && t.Origin!.ReportingFacilityCode == null);
+        rows.Sum(t => t.NotionalValue).Should().Be(698m);
+        var result = await ExportAsync(options, Time.Date, Time.Date);
+        result.Success.Should().BeTrue(result.Error);
+        result.TotalRecords.Should().Be(3);
+    }
+
+    [Fact]
+    public void Utp_UnscopedClocksCannotOverrideKnownFacilitiesOrMaskConflicts()
+    {
+        var first = Print("sip", venue: "D", tape: "C");
+        var later = Print("sip", venue: "D", tape: "C", at: Time.AddSeconds(1));
+        static void Reject(params MarketEvent[] input)
+        {
+            var index = new HistoricalTradeIndex();
+            Action project = () =>
+            {
+                foreach (var row in input)
+                    index.Add(row.Source, (HistoricalTrade)row.Payload, out _);
+                index.Verify();
+            };
+            project.Should().Throw<InvalidDataException>();
+        }
+        Reject(first, Print("sip", venue: "D", tape: "C", price: 24));
+        Reject(first, Updated(first, facility: " "));
+        Reject(Updated(first, facility: "Q"), Updated(later, facility: "Q"));
+        Reject(first, Updated(later, "canceled"));
+        foreach (var status in new[] { "corrected", "incorrect", "canceled" })
+        {
+            var unlinked = Print("sip", id: null, venue: "D", tape: "C", at: Time.AddSeconds(1), arrival: "unlinked");
+            Reject(first, Updated(unlinked, status));
+            Reject(first, Updated(unlinked, status, "Q"));
+        }
+        Reject(Print("sip", tape: "C"), Print("sip", tape: "C", at: Time.AddSeconds(1)));
+        Reject(Print("sip", venue: "D"), Print("sip", venue: "D", at: Time.AddSeconds(1)));
+    }
+
     [Fact]
     public async Task Lean_FlatTypedRowsCannotBypassFeedChecks()
     {
