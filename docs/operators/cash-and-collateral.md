@@ -119,6 +119,28 @@ Broker detail and pledges also require trade visibility. Ledger comparison check
    dates, included journals and any missing evidence before investigating a difference.
    No conversion, adjusting entry or automatic account assignment is made.
 
+### Review a physical account
+
+In **Cash and margin**, select the name of a bank, brokerage, margin, prime broker or
+custody account. Ledger control and unclassified rows have no profile. You need access
+to the account, its fund and any assigned legal entity. Meridian must be able to verify
+the owning tenant and company.
+
+1. Check the account code, institution, operating status and currency. Review any
+   readiness issues and open reconciliation breaks. **Account assignments and evidence**
+   includes the record IDs and dates for the observations you can see.
+2. Compare the balance date with the broker report and margin snapshot dates. A retained
+   balance can predate a change of provider. If the link is unverified, check the source
+   before relying on the amount. **Refresh profile** rereads Meridian's records without
+   contacting the institution.
+3. Check the trading and transfer flags separately. **Blocked** records a broker restriction.
+   **Not blocked** means the broker reported that flag as false. **Not reported** leaves
+   the restriction unknown. A stale report can describe an earlier state. If Meridian
+   cannot verify a unique broker link, it withholds the broker report.
+
+Neither a clear transfer flag nor a buying power or settled cash figure establishes how
+much you can withdraw. The profile cannot authorize a transfer or change account terms.
+
 ### Cash, margin and institution totals
 
 Open **Cash and margin** to trace a reported amount to its dated balance snapshot and

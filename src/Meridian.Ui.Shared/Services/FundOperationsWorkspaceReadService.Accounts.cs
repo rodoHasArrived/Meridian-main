@@ -308,7 +308,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         CashFinancingSummary Summary,
         IReadOnlyList<PortfolioReportingRunSource> RunSources);
 
-    private static string? MaskAccountNumber(string? accountNumber)
+    internal static string? MaskAccountNumber(string? accountNumber)
     {
         if (string.IsNullOrWhiteSpace(accountNumber))
         {

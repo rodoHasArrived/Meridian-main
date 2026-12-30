@@ -39,13 +39,8 @@ public static partial class FundAccountEndpoints
                 return EndpointHelpers.Forbidden();
             if (fund is null || ResolveQueryService(context) is not { } query)
                 return TreasuryUnavailable();
-            var grouped = await query.GetFundAccountsAsync(fund.FundId, ct).ConfigureAwait(false);
-            var accounts = grouped.BankAccounts.Concat(grouped.CustodianAccounts).Concat(grouped.BrokerageAccounts)
-                .Concat(grouped.OtherAccounts).ToArray();
+            var accounts = await ReadActiveTreasuryAccountsAsync(query, fund.FundId, ct).ConfigureAwait(false);
             var ids = accounts.Select(a => a.AccountId).ToHashSet();
-            if (grouped.FundId != fund.FundId || accounts.Length > 500 || ids.Count != accounts.Length ||
-                ids.Contains(Guid.Empty) || accounts.Any(a => a.FundId != fund.FundId || !a.IsActive))
-                return TreasuryUnavailable();
             if (!await HasTreasuryAccountAccessAsync(context, ids, ct).ConfigureAwait(false))
                 return EndpointHelpers.Forbidden();
             var tradeAccess = await ResolveAccessibleBrokerageFundAccountsAsync(ids, context, ct).ConfigureAwait(false);

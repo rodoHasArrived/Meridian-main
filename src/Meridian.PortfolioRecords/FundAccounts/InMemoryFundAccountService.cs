@@ -1060,17 +1060,13 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             .OrderByDescending(static entry => entry.AttemptedAt)
             .ThenByDescending(static entry => entry.CompletedAt)
             .FirstOrDefault();
-        var latestMargin = stored.MarginSnapshots
-            .OrderByDescending(static entry => entry.EffectiveAt)
-            .ThenByDescending(static entry => entry.RecordedAt)
-            .FirstOrDefault();
         var lastSuccessfulSync = stored.SyncHistory
             .Where(static entry => entry.Status is AccountSyncStatusDto.Succeeded or AccountSyncStatusDto.Degraded)
             .OrderByDescending(static entry => entry.CompletedAt ?? entry.AttemptedAt)
             .FirstOrDefault();
         var openBreakCount = stored.ReconciliationResults.Count(static r => r.IsOpenBreak);
         return AccountReadinessAssembler.BuildReadinessSnapshot(
-            account, latestSync, latestMargin, lastSuccessfulSync, openBreakCount, now);
+            account, latestSync, stored.MarginSnapshots, lastSuccessfulSync, openBreakCount, now);
     }
 
     private static string RequireText(string? value, string parameterName)

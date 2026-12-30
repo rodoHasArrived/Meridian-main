@@ -15,7 +15,7 @@ namespace Meridian.Tests.PortfolioRecords.FundAccounts;
 /// subclass exposes them through one-line facts so the Postgres lane keeps its
 /// discovery-time Docker skip.
 /// </summary>
-public abstract class FundAccountServiceContractTests
+public abstract partial class FundAccountServiceContractTests
 {
     protected abstract IFundAccountService CreateService();
 

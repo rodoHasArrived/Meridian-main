@@ -432,13 +432,12 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
 
         var now = DateTimeOffset.UtcNow;
         var latestSync = syncHistory.OrderByDescending(e => e.AttemptedAt).ThenByDescending(e => e.CompletedAt).FirstOrDefault();
-        var latestMargin = marginSnapshots.OrderByDescending(e => e.EffectiveAt).ThenByDescending(e => e.RecordedAt).FirstOrDefault();
         var lastSuccessfulSync = syncHistory
             .Where(static e => e.Status is AccountSyncStatusDto.Succeeded or AccountSyncStatusDto.Degraded)
             .OrderByDescending(e => e.CompletedAt ?? e.AttemptedAt)
             .FirstOrDefault();
 
-        return AccountReadinessAssembler.BuildReadinessSnapshot(account, latestSync, latestMargin, lastSuccessfulSync, openBreakCount, now);
+        return AccountReadinessAssembler.BuildReadinessSnapshot(account, latestSync, marginSnapshots, lastSuccessfulSync, openBreakCount, now);
     }
 
     // ── Margin snapshots ──────────────────────────────────────────────────────
@@ -532,7 +531,7 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         Guid? accountId = null, CancellationToken ct = default)
     {
         AccountStructureQuery query = accountId.HasValue
-            ? new AccountStructureQuery { AccountId = accountId }
+            ? new AccountStructureQuery { AccountId = accountId, ActiveOnly = false }
             : new AccountStructureQuery();
         var accounts = await _store.QueryAccountsAsync(query, ct).ConfigureAwait(false);
 

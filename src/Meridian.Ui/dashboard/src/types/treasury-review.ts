@@ -80,6 +80,7 @@ export interface TreasuryHolding {
 
 export interface TreasuryAccount {
   isBank?: boolean;
+  supportsPhysicalProfile?: boolean;
   accountId: string;
   name: string;
   accountCode: string;
