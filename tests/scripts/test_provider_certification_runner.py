@@ -26,6 +26,13 @@ CAPABILITY_PACKETS = (
     "configuration-authored-scenario-v1", "alpaca-streaming-v1", "cross-provider-reconciliation-v1",
     "preferred-reviewed-distribution-v1", "fixed-income-independent-oracle-v1",
 )
+PLAN_PACKETS = {
+    "ibkr": ("IBHistoricalDataProvider", "tws-adjusted-last"),
+    "openfigi": ("OpenFigiClient", "mapping-v3"),
+    "alphavantage": ("AlphaVantageHistoricalDataProvider", "daily-adjusted"),
+    "twelvedata": ("TwelveDataHistoricalDataProvider", "daily-splits"),
+    "fred": ("FredHistoricalDataProvider", "sofr-vintage"),
+}
 CONTROL_PACKETS = ("edgar-admission-known-defects-v1", "alpaca-contract-known-defects-v1")
 
 
@@ -53,11 +60,55 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
         path.write_bytes(raw)
         return path
 
+    @staticmethod
+    def plan_fixture(packet, provider):
+        report = packet["Report"]
+        implementation, feed = PLAN_PACKETS[provider]
+        report["Scope"].update(ProviderImplementation=implementation, SourceSchema="request-plan-v1", Feed=feed)
+        excluded = {"date-window", "economic-basis"} if provider == "openfigi" else {"credential-batch-limit"}
+        probes = ("endpoint-measurement instrument-class credential-entitlement parameters date-window "
+                  "credential-batch-limit budget-reservation economic-basis pagination-progress "
+                  "cancellation-partial response-identity durable-evidence").split()
+        report.update(Capability=provider + "-request-plan-v1", Purpose="TransportAssessment", Outcome="Incomplete",
+                      Requirements=[dict(Probe=p, Mandatory=True, Applicable=p not in excluded) for p in probes],
+                      Evidence=[dict(Probe=p, Outcome="NotApplicable" if p in excluded else "NotEvaluated",
+                                     Code="unavailable") for p in probes])
+
+    def test_plan_cannot_drop_controls_or_assert_live_entitlement(self):
+        for defect in ("missing", "optional", "entitlement", "wrong-provider", "no-artifact"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as directory:
+                def corrupt(packet):
+                    self.plan_fixture(packet, "fred")
+                    report = packet["Report"]
+                    if defect == "missing":
+                        report["Requirements"].pop()
+                        report["Evidence"].pop()
+                    elif defect == "optional":
+                        report["Requirements"][0]["Mandatory"] = False
+                    elif defect == "wrong-provider":
+                        report["Scope"]["ProviderImplementation"] = "AnotherProvider"
+                    else:
+                        report["Evidence"][2 if defect == "entitlement" else 0].update(
+                            Outcome="Passed", ScenarioDigest="a" * 64)
+                path = self.packet(directory, mutate=corrupt)
+                with self.assertRaisesRegex(ValueError, "control roster|scope mismatch|live entitlement|plan artifact"):
+                    RUNNER.packet_summary(path, REVISION)
+
+    def test_plan_packets_are_required(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.roster_packets(directory, ("ibkr-request-plan-v1",))
+            with self.assertRaisesRegex(ValueError, "missing: ibkr-request-plan-v1"):
+                RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
+
     def roster_packets(self, directory, omitted=()):
         entries = [(name, "CapabilityCertification", "Passed") for name in CAPABILITY_PACKETS]
         entries += [(name, "NegativeControl", "Passed") for name in CONTROL_PACKETS]
         entries.append(("native-transports-v1", "TransportAssessment", "Unsupported"))
         paths = {}
+        for provider in PLAN_PACKETS:
+            name = provider + "-request-plan-v1"
+            if name not in omitted:
+                paths[name] = self.packet(directory, mutate=lambda packet: self.plan_fixture(packet, provider))
         for name, purpose, outcome in entries:
             if name not in omitted:
                 paths[name] = self.packet(directory, outcome, outcome,
@@ -68,7 +119,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             self.roster_packets(directory)
             summary = RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
-            self.assertEqual(19, len(summary["packets"]))
+            self.assertEqual(24, len(summary["packets"]))
             self.assertEqual(16, sum(packet["purpose"] == "CapabilityCertification" for packet in summary["packets"]))
             self.assertEqual(2, sum(packet["purpose"] == "NegativeControl" for packet in summary["packets"]))
             self.assertTrue(RUNNER.negative_controls_passed(summary["packets"]))
