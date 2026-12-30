@@ -258,7 +258,8 @@ public sealed partial class JsonlReplayer
                     // Leave raw and receipt-ordered replays on their own clocks.
                     if (EffectiveObservations && item.Payload is Trade fill && item.Timestamp != fill.Timestamp)
                         item = item with { Timestamp = fill.Timestamp };
-                    if (originals is not null && item.Payload is AggregateBarPayload { IsPartial: true })
+                    if (originals is not null && item.Payload is
+                        AggregateBarPayload { IsPartial: true } or HistoricalBar { AggregateWindow.IsPartial: true })
                         continue;
                     if (originals is not null && AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload bar)
                         item = item with { Timestamp = bar.EndTime };

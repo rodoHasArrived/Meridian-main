@@ -31,6 +31,10 @@ public sealed record BackfillBatchReceipt(
     /// <summary>Interval proof for intraday acquisitions. An absent value denotes a legacy receipt.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BackfillIntradayCoverage? IntradayCoverage { get; init; }
+
+    /// <summary>Received days whose observations were taken before the provider's daily boundary.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DateOnly>? PartialSessions { get; init; }
 }
 
 /// <summary>Intraday coverage independently of which dates had at least one bar.</summary>

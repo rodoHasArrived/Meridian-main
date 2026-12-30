@@ -93,6 +93,18 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
 {
     private const int CurrentVersion = 1;
 
+    /// <summary>Keep all received dates while distinguishing unfinished days from durable coverage.</summary>
+    public BackfillBatchRevision WithPartialSessions(IEnumerable<DateOnly> sessions)
+    {
+        var dates = sessions.Distinct().Order().ToArray();
+        if (dates.Length == 0)
+            return this;
+        if (dates.Except(Receipt.ReceivedSessions).Any())
+            throw new ArgumentException("An unfinished session must have a retained observation.", nameof(sessions));
+        var receipt = Receipt with { Status = "Partial", PartialSessions = dates };
+        return this with { Receipt = receipt with { RevisionId = Address(receipt) } };
+    }
+
     /// <summary>Binds optional source quality facts before rows are stamped with this content address.</summary>
     public BackfillBatchRevision WithInputEvidence(Meridian.Contracts.Operations.MarketDataInputEvidence input)
     {

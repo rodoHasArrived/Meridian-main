@@ -51,7 +51,8 @@ public sealed record HistoricalSessionCoverage(int ExpectedSessions, int Observe
     /// <summary>Coverage of <paramref name="bars"/> against <paramref name="expected"/>.</summary>
     public static HistoricalSessionCoverage Of(IReadOnlyCollection<DateOnly> expected, IEnumerable<HistoricalBar> bars)
     {
-        var observed = bars.Select(static b => b.SessionDate).ToHashSet();
+        var observed = bars.Where(static b => b.AggregateWindow is not { IsPartial: true })
+            .Select(static b => b.SessionDate).ToHashSet();
         var missing = expected.Distinct().Where(d => !observed.Contains(d)).Order().ToArray();
         var expectedCount = expected.Distinct().Count();
         return new(expectedCount, expectedCount - missing.Length, missing);

@@ -121,6 +121,64 @@ public sealed class BacktestInputQualityEvidenceTests : IDisposable
         source.EvidenceIssue.Should().NotBeNullOrWhiteSpace();
     }
 
+    [Theory]
+    [InlineData("alpaca")]
+    [InlineData("polygon")]
+    public async Task DailyReceipts_ExcludeOpenPricesAndUseOneClosedValueAtEachCutoff(string source)
+    {
+        var store = new BackfillStatusStore(_root);
+        var start = UsEquityTradeDate.CalendarStartUtc(Date);
+        var next = start.AddDays(1);
+        async Task<MarketEvent> Retain(bool open, decimal price, DateTimeOffset received, string route)
+        {
+            var bar = new HistoricalBar("SPY", Date, price, price, price, price, 100, source,
+                IsAdjusted: true, PriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            {
+                AggregateWindow = new(start, "1Day", TimeSpan.FromDays(1), "daily", false)
+                { Feed = source == "alpaca" ? "iex" : "stocks:live", IsPartial = open }
+            };
+            var item = MarketEvent.HistoricalBar(bar.ToTimestampUtc(), "SPY", bar, source) with { ReceivedAtUtc = received };
+            var batch = BackfillBatchRevision.Create(route, source, bar.AggregateWindow.Feed!, "SPY", "daily", Date, Date,
+                "us-equity-sessions-v1", [Date], [Date], [BackfillBatchRevision.HashRow(item)]);
+            if (open)
+                batch = batch.WithPartialSessions([Date]);
+            await store.Batches.PublishAsync(batch);
+            return item with { BackfillRevisionId = batch.Receipt.RevisionId };
+        }
+
+        var opening = await Retain(true, 25m, start.AddHours(10), source);
+        var later = await Retain(true, 25.10m, start.AddHours(15), source);
+        var close = await Retain(false, 25.10m, next.AddMinutes(1), source);
+        var duplicate = await Retain(false, 25.10m, next.AddMinutes(2), "composite");
+        later.BackfillRevisionId.Should().NotBe(close.BackfillRevisionId);
+        duplicate.BackfillRevisionId.Should().NotBe(close.BackfillRevisionId);
+        await new SeriesDownloads(_root).RecordClosedDailyAsync("verified", Date, Date, next, next.AddMinutes(1), [close]);
+        MarketEvent[] rows = [opening, later, close, duplicate];
+
+        async Task<List<MarketEvent>> At(DateTimeOffset cutoff, IEnumerable<MarketEvent> input)
+        {
+            var evidence = new BacktestInputEvidence(_root, new HistoricalSessionScheduleResolver(null), cutoff)
+            { ReplayFrom = Date };
+            var available = evidence.ReceivedByCutoffAsync(Events(input), CancellationToken.None);
+            var result = new List<MarketEvent>();
+            await foreach (var item in evidence.VerifyAsync(available, CancellationToken.None))
+                result.Add(item);
+            return result;
+        }
+
+        (await At(next, rows)).Should().BeEmpty();
+        (await At(next.AddMinutes(1), rows)).Should().ContainSingle().Which.Should().Be(close);
+        var chosen = (await At(next.AddMinutes(2), rows)).Should().ContainSingle().Which;
+        chosen.BackfillRevisionId.Should().Be(new[] { close.BackfillRevisionId, duplicate.BackfillRevisionId }
+            .Order(StringComparer.Ordinal).First());
+        (await At(next.AddMinutes(2), rows.Reverse())).Should().Equal(chosen);
+        var price = (HistoricalBar)chosen.Payload;
+        price.Close.Should().Be(25.10m);
+        price.Volume.Should().Be(100);
+        price.AggregateWindow!.IsPartial.Should().BeFalse();
+        (await At(next, rows.Reverse())).Should().BeEmpty();
+    }
+
     private BacktestInputEvidence NewEvidence() => new(_root, new HistoricalSessionScheduleResolver(null));
     private static MarketEvent Bar(string symbol, DateOnly date, decimal price)
     {

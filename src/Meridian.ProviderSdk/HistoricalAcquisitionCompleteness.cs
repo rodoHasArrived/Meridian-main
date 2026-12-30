@@ -88,7 +88,11 @@ public sealed record HistoricalAggregatePage(
 /// Whether the gap's sessions are known. An undated gap (for example a row whose date could not be
 /// read) may affect any requested session.
 /// </param>
-public sealed record HistoricalAcquisitionGap(DateOnly? From, DateOnly? To, string Code, bool Dated = true);
+public sealed record HistoricalAcquisitionGap(DateOnly? From, DateOnly? To, string Code, bool Dated = true)
+{
+    /// <summary>The acquisition includes an observation made before its daily window closed.</summary>
+    public const string OpenDailyWindow = "open-daily-window";
+}
 
 /// <summary>
 /// Evidence about one acquisition, carried with its bars rather than read from shared provider
@@ -216,7 +220,9 @@ public static class HistoricalAcquisitionAdmission
         ArgumentNullException.ThrowIfNull(gaps);
         foreach (var gap in gaps)
         {
-            if (expectedSessions is null || !gap.Dated)
+            // A refused holiday row is absent from the result. An open row is
+            // still in it, so a calendar mismatch cannot authorize its use.
+            if (expectedSessions is null || !gap.Dated || gap.Code == HistoricalAcquisitionGap.OpenDailyWindow)
                 return true;
             var from = gap.From ?? DateOnly.MinValue;
             var to = gap.To ?? DateOnly.MaxValue;

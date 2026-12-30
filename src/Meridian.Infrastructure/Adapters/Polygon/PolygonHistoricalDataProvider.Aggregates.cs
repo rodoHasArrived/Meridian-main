@@ -1,6 +1,7 @@
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
 using Meridian.Core.Exceptions;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
 using Meridian.ProviderSdk.Declarative;
 
@@ -70,7 +71,8 @@ public sealed partial class PolygonHistoricalDataProvider
         var canonical = NormalizeSymbol(symbol);
         var daily = window.Unit == "day";
         var accessRequest = daily ? "daily bars" : "intraday bars";
-        var today = UsEquityTradeDate.Resolve(_clock.GetUtcNow());
+        var requestedAt = _clock.GetUtcNow();
+        var today = UsEquityTradeDate.Resolve(requestedAt);
         var end = to ?? today;
         var start = from ?? (daily ? end.AddYears(-2) : end.AddMonths(-1));
         if (start > end)
@@ -201,10 +203,21 @@ public sealed partial class PolygonHistoricalDataProvider
 
         ct.ThrowIfCancellationRequested();
         bars.Sort((left, right) => left.SequenceNumber.CompareTo(right.SequenceNumber));
-        if (budget.Delayed)
+        var delayed = budget.Delayed;
+        if (daily || delayed)
         {
+            var availableThrough = delayed ? requestedAt.AddMinutes(-15) : requestedAt;
             for (var i = 0; i < bars.Count; i++)
-                bars[i] = bars[i] with { AggregateWindow = bars[i].AggregateWindow! with { Delayed = true } };
+            {
+                var bar = bars[i];
+                var period = bar.AggregateWindow!;
+                // The 23-hour consolidated window ends at 20:00 Eastern. Earlier
+                // daily bars use the next New York midnight, including DST changes.
+                var partial = daily && (bar.SessionDate >= OvernightStart
+                    ? availableThrough < period.StartUtc + period.Duration
+                    : bar.SessionDate >= UsEquityTradeDate.CalendarDate(availableThrough));
+                bars[i] = bar with { AggregateWindow = period with { Delayed = delayed, IsPartial = partial } };
+            }
         }
         var receipt = await AttestAsync(null).ConfigureAwait(false);
         if (pages.Count != 0)
@@ -224,6 +237,9 @@ public sealed partial class PolygonHistoricalDataProvider
                     ? resolution.Unresolved.Select(gap => new HistoricalAcquisitionGap(gap.From, gap.To, refusal)).ToArray()
                     : [new(start, end, refusal)], HistoricalEvidenceRetention.NotRetained)
             { AggregatePages = pages.ToArray() };
+            if (daily && refusal is null)
+                attestation = HistoricalAcquisitionEvidence.WithOpenDays(attestation,
+                    bars.Where(static b => b.AggregateWindow is { IsPartial: true }).Select(static b => b.SessionDate));
             if (!daily || _evidence is null)
                 return attestation;
             return await RetainDailyAsync(attestation, canonical, start, end, map, refusal is null ? bars : [], ct).ConfigureAwait(false);
@@ -260,7 +276,8 @@ public sealed partial class PolygonHistoricalDataProvider
         var receipt = new DeclarativeAcquisitionReceipt(
             DeclarativeConnectorEvidence.ReceiptSchemaVersion, "", Name, Name, "aggs-v2", definitionRevision,
             revision, environment, symbol, string.Join(",", pages.Select(p => p.NativeTicker).Distinct()), from, to,
-            result.RowsRejected > 0 || result.RejectionsByCode.Count != 0 ? "rejected" : bars.Count == 0 ? "empty" : "complete",
+            result.RowsRejected > 0 || result.RejectionsByCode.Count != 0 ? "rejected" :
+                result.Completeness == HistoricalAcquisitionCompleteness.Partial ? "partial" : bars.Count == 0 ? "empty" : "complete",
             pages.Count, result.RowsReceived, result.RowsAdmitted, result.DuplicateRowsCollapsed, result.RowsRejected,
             result.RejectionsByCode, [], bars.FirstOrDefault()?.SessionDate, bars.LastOrDefault()?.SessionDate,
             basis, string.Empty, DeclarativeConnectorEvidence.ComputeBarsDigest(bars.Select(b => b.ToHistoricalBar())),

@@ -18,6 +18,31 @@ public sealed class CrossProviderValidatorTests
 {
     private const int Sessions = 10;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpenRows_OnEitherSide_CannotProvideIndependentConfirmation(bool sourceOpen)
+    {
+        IReadOnlyList<HistoricalBar> Rows(string provider, bool open) => Bars(provider, 1m).Select(bar => bar with
+        {
+            AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(bar.SessionDate), "1Day",
+                TimeSpan.FromDays(1), "daily", false)
+            { IsPartial = open }
+        }).ToArray();
+        var validator = Create(null, comparison =>
+        {
+            comparison.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+                .Returns(Rows("tiingo", !sourceOpen));
+            return comparison;
+        });
+        var result = await validator.ValidateAsync(Rows("stooq", sourceOpen), "SPY", null, null, "stooq", CancellationToken.None);
+
+        result.Status.Should().Be(ProviderCrossValidationStatus.NotCompared);
+        result.BarsCompared.Should().Be(0);
+        result.Samples.Should().BeEmpty();
+    }
+
+
     private static IReadOnlyList<HistoricalBar> Bars(string source, decimal closeMultiplier, string symbol = "SPY",
         int offsetDays = 0, HistoricalPriceBasis basis = HistoricalPriceBasis.Raw)
         => Enumerable.Range(0, Sessions)

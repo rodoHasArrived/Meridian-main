@@ -341,6 +341,41 @@ mode:
   history is retained. Data-quality and quality-alert triggers remain single-symbol remediation
   signals.
 
+### Open daily observations from Alpaca and Polygon / Massive
+
+A daily response can include a session still in progress. Check `PartialSessions` on its batch
+receipt and the `open-daily-window` acquisition gap. A queued job can also report `OpenSessions`
+on the symbol. Meridian keeps the observation and its receipt. It excludes that day from completed
+coverage and excludes the partial bar from effective price history. A clock advancing or a job
+finishing cannot close it. Acquire the session again after the applicable boundary.
+
+| Source | Earliest request eligible for a closed daily window |
+| --- | --- |
+| Alpaca equities | The following midnight in New York, including daylight saving changes |
+| Polygon / Massive through December 6, 2026 | The following midnight in New York |
+| Polygon / Massive from December 7, 2026 | 8 p.m. Eastern on the trading date, at the end of its 23-hour window |
+
+Allow another 15 minutes for a Polygon response marked `DELAYED`. The first request time governs
+the acquisition, even when a later page arrives after the boundary. These checks establish that
+the observed window has elapsed. The provider may still publish corrections.
+
+**Plan for an extra download on upgrade.** Resume uses a separate `closed-daily-v1:` coverage
+key for these providers and routes containing them. An older checkpoint cannot prove when a
+daily observation was requested. The first resume may fetch dates again and use additional quota.
+Keep earlier receipts and sealed working sets for reproducibility.
+
+When an adjusted update overlaps prior prices and ends on an open session, repeat the entire
+affected range on one feed after the day closes. A request for just the missing day can leave
+the earlier scale unresolved. A worker that has finished only one part of a multiday refresh
+also lacks evidence to switch the series.
+
+For a changed adjusted series, include every weekday through the provider's receipt date.
+For example, a Tuesday-only request received Wednesday cannot replace a prior price.
+A Monday-through-Friday request received Saturday can qualify if it covers the affected
+history and all required sessions. Include weekday holidays in the request. The exchange
+calendar can explain a missing bar on a requested date. It cannot prove what an omitted
+date would have returned. A volume change alone also requires a verified refresh.
+
 ## Downloading stored sessions again
 
 A download never replaces a stored bar. When a source reports a session again:

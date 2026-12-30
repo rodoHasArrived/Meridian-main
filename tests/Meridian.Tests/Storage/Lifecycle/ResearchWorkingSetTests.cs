@@ -121,6 +121,53 @@ public sealed class ResearchWorkingSetTests : IDisposable
     }
 
     [Fact]
+    public async Task Seal_SlicingARepricing_DoesNotLoseTheProofOfALaterSession()
+    {
+        var path = WriteDays("SPY", "HistoricalBar", Jan2, Jan2).Single();
+        var next = Jan2.AddDays(1);
+        var now = UsEquityTradeDate.CalendarStartUtc(next).AddHours(11);
+        var series = new SeriesDownloads(_root);
+        MarketEvent Row(DateOnly day, decimal price, DateTimeOffset received)
+        {
+            var bar = new HistoricalBar("SPY", day, price, price, price, price, 100, "alpaca",
+                IsAdjusted: true, PriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            {
+                AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(day), "1Day", TimeSpan.FromDays(1), "daily", false)
+                { Feed = "iex" }
+            };
+            return MarketEvent.HistoricalBar(bar.ToTimestampUtc(), "SPY", bar, "alpaca") with { ReceivedAtUtc = received };
+        }
+        var old = Row(Jan2, 50, now.AddHours(-1));
+        var revised = Row(Jan2, 25, now);
+        await series.RecordAsync("first", Jan2, next, old.ReceivedAtUtc, [old, Row(next, 51, old.ReceivedAtUtc)]);
+        // The inventory placeholder lacks an event type. It must not prove that the
+        // stored price range is empty. Then exercise the actual stored wire format.
+        var unreadable = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            series.RecordClosedDailyAsync("invalid", Jan2, Jan2, now, now, [revised]));
+        unreadable.Message.Should().Contain("unreadable");
+        await File.WriteAllLinesAsync(path, [StoredMarketEventWriter.Serialize(old), StoredMarketEventWriter.Serialize(revised)]);
+        await series.RecordClosedDailyAsync("one-day", Jan2, Jan2, now, now, [revised]);
+        var request = Request("One day", ["SPY"]) with { To = Jan2 };
+        var before = await Store().SealAsync(request, "researcher");
+        var late = now.AddDays(1);
+        await series.RecordClosedDailyAsync("both-days", Jan2, next, late, late, [revised, Row(next, 25.5m, late)]);
+        (await HistoricalBarVersions.SelectAsync([old, revised], new SeriesDownloads(_root))).Should().Equal(old);
+        var final = UsEquityTradeDate.CalendarStartUtc(Jan5.AddDays(1)).AddMinutes(1);
+        await series.RecordClosedDailyAsync("through-friday", Jan2, Jan5, final, final,
+            [revised, Row(next, 25.5m, final), Row(next.AddDays(1), 26m, final), Row(Jan5, 26.5m, final)]);
+        var after = await Store().SealAsync(request, "researcher");
+        before.DatasetIdentity.Should().NotBe(after.DatasetIdentity);
+        foreach (var (id, expected) in new[] { (before.WorkingSetId, old), (after.WorkingSetId, revised) })
+        {
+            var set = (await Store().GetAsync(id))!;
+            set.DailyDownloads!.SelectMany(part => part.Rows.Keys).Should().OnlyContain(d => d == "2024-01-02");
+            set.DailyDownloads!.Single(part => part.DownloadId == "first").LastReportedDayOutsideSeal.Should().Be("2024-01-03");
+            var rows = await HistoricalBarVersions.SelectAsync([old, revised], set.OpenSeriesDownloads(_root, Now));
+            rows.Should().Equal(expected);
+        }
+    }
+
+    [Fact]
     public async Task Seal_NeverClaimsUsageRights_ItCannotEstablish()
     {
         WriteDays("SPY", "Trade", Jan2, Jan5);

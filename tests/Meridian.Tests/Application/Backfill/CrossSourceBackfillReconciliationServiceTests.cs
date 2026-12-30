@@ -15,6 +15,27 @@ namespace Meridian.Tests.Application.Backfill;
 public sealed class CrossSourceBackfillReconciliationServiceTests
 {
     [Theory]
+    [InlineData(true, "BaselineOpenSession")]
+    [InlineData(false, "ComparisonOpenSession")]
+    public async Task IdenticalValuesBeforeClose_DoNotReconcile(bool baselineOpen, string expected)
+    {
+        var date = new DateOnly(2026, 6, 29);
+        HistoricalBar Observation(string source, bool open) =>
+            Bar("SPY", date, 100m, 1000, source, HistoricalPriceBasis.Raw) with
+            {
+                AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(date), "1Day",
+                    TimeSpan.FromDays(1), "daily", false)
+                { IsPartial = open }
+            };
+        var baseline = new FakeHistoricalDataProvider("alpaca", [Observation("alpaca", baselineOpen)]);
+        var comparison = new FakeHistoricalDataProvider("polygon", [Observation("polygon", !baselineOpen)]);
+        var result = await CreateService([baseline, comparison]).ReconcileDailyAsync(new("SPY", date, date, "alpaca", ["polygon"]));
+        result.IsClean.Should().BeFalse();
+        result.IsSlaClosed.Should().BeFalse();
+        result.Discrepancies.Should().Contain(item => item.Kind == expected);
+    }
+
+    [Theory]
     [InlineData(HistoricalPriceBasis.Unknown, HistoricalPriceBasis.Raw, "PriceBasisMissingEvidence")]
     [InlineData(HistoricalPriceBasis.Unknown, HistoricalPriceBasis.Unknown, "PriceBasisMissingEvidence")]
     [InlineData(HistoricalPriceBasis.Raw, HistoricalPriceBasis.SplitAdjusted, "PriceBasisMismatch")]
