@@ -46274,6 +46274,10 @@
       "object": "index:ledger.ix_bond_coupon_cash_obligation"
     },
     {
+      "fingerprint": "b9719a648f9fcb85ea706de6eb6992259e0411b4de7880ce9a2f2e7a6bc35bf2",
+      "object": "index:ledger.ix_bond_coupon_recognition_previous_receipt"
+    },
+    {
       "fingerprint": "9e7958813037fa3a87f57be859d176c1340db524633133b2ddcad39eb44df4f2",
       "object": "index:ledger.ix_consolidation_transition_previews_root"
     },
@@ -50610,7 +50614,7 @@
       "object": "table:ledger.bond_coupon_cash_consumption"
     },
     {
-      "fingerprint": "71f07144e3d0592d1633262258403999239e554b3179a7a2c43b59ce02febcd2",
+      "fingerprint": "707fec2baee6e0ab604cc20eb82428dcf8c312a8385171c6f180c731a375907f",
       "object": "table:ledger.bond_coupon_recognition"
     },
     {
@@ -135770,7 +135774,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "71f07144e3d0592d1633262258403999239e554b3179a7a2c43b59ce02febcd2",
+          "fingerprint": "707fec2baee6e0ab604cc20eb82428dcf8c312a8385171c6f180c731a375907f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -135841,6 +135845,28 @@
               "ready": true,
               "security_labels": [],
               "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_bond_coupon_recognition_previous_receipt ON ledger.bond_coupon_recognition USING btree (previous_receipt_id) WHERE (previous_receipt_id IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "b9719a648f9fcb85ea706de6eb6992259e0411b4de7880ce9a2f2e7a6bc35bf2",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "previous_receipt_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_bond_coupon_recognition_previous_receipt",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "previous_receipt_id IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
               "valid": true
             },
             {
@@ -171867,7 +171893,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "71f07144e3d0592d1633262258403999239e554b3179a7a2c43b59ce02febcd2",
+          "fingerprint": "707fec2baee6e0ab604cc20eb82428dcf8c312a8385171c6f180c731a375907f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -171938,6 +171964,28 @@
               "ready": true,
               "security_labels": [],
               "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_bond_coupon_recognition_previous_receipt ON ledger.bond_coupon_recognition USING btree (previous_receipt_id) WHERE (previous_receipt_id IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "b9719a648f9fcb85ea706de6eb6992259e0411b4de7880ce9a2f2e7a6bc35bf2",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "previous_receipt_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_bond_coupon_recognition_previous_receipt",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "previous_receipt_id IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
               "valid": true
             },
             {

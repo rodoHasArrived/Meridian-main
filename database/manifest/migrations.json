@@ -1918,6 +1918,15 @@
       "sha256": "2b78cd64ff4b2e7b3dbf533659b69824c174746a71bdcf4312b33514317a0e61"
     },
     {
+      "filename": "V_ledger_108__coupon_receipt_lookups.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_108__coupon_receipt_lookups.sql",
+      "schema": "ledger",
+      "sha256": "08d1aaa7195ee7e07fcc4dbdb0934c3e933c48875ab2016bf652a951a790423a"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",

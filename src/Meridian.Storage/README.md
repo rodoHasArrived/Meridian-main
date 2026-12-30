@@ -425,7 +425,7 @@ after a newer distinct publication; it never makes the older observation latest 
 Migration 100 makes PostgreSQL refuse updates, deletes and truncation of the event audit chain, its
 genesis rows and the period close events.
 
-Ledger migration 108 stores each change of a book's approval setting (`PostgresLedgerJournalStore.BookOperation.cs`) and
+Ledger migration 109 stores each change of a book's approval setting (`PostgresLedgerJournalStore.BookOperation.cs`) and
 refuses updates, deletes and truncation. The posting guard accepts an adjustment its preparer approved only when the
 setting is in force and the journal carries the self-attested tag.
 
