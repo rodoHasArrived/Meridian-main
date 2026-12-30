@@ -172,6 +172,11 @@ classDiagram
         +string PackageId
         +string? TenantId
     }
+    class Meridian_Contracts_Ledger_ChangeLedgerBookOperationRequestDto["ChangeLedgerBookOperationRequestDto"] {
+        +int ExpectedSequence
+        +LedgerBookOperationMode Mode
+        +string Reason
+    }
     class Meridian_Contracts_Ledger_ChartOfAccountsNodeDto["ChartOfAccountsNodeDto"] {
         +string? AccountCode
         +string AccountName
@@ -388,6 +393,7 @@ classDiagram
         +IReadOnlyList~string~ EvidenceLinks
         +string? Notes
         +string Role
+        +bool SelfAttested
         +DateTimeOffset? SignedAtUtc
         +string SignOffId
     }

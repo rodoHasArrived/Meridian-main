@@ -37,6 +37,7 @@ classDiagram
         +ManualJournalEntryStatusDto FromStatus
         +string? Notes
         +DateTimeOffset RecordedAtUtc
+        +bool SelfAttested
         +ManualJournalEntryStatusDto ToStatus
         +string TransitionId
     }
