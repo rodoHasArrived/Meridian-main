@@ -146,7 +146,7 @@ public sealed class ExternalGlReviewTransferTests
         using var f = new ExternalGlReviewFixture();
         var package = await ApproveAsync(f, await PrepareAsync(f));
         var period = f.Periods.Single();
-        f.Journals[period.PeriodId].Add(ExternalGlReviewFixture.Entry(period, 4.5m, "Bank", "Capital", 2));
+        f.Journals[period.PeriodId].Add(ExternalGlReviewFixture.Entry(period, 4.5m, "Cash", "Capital", 2));
         f.Provider.Transform = source =>
         {
             var original = source.JournalEntries[0] with { Description = package.Documents.Single().Reference };
