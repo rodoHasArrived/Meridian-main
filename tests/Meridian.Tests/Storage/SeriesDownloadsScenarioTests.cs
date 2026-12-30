@@ -127,35 +127,42 @@ public sealed class SeriesDownloadsScenarioTests
             .Select(Close).Should().Equal(200m, 202m, 204m);
     }
 
+    // Jan 4 is Thursday. A Friday-to-Monday split leaves only weekend days
+    // unrequested. A weekday gap cannot establish coverage, even over a holiday.
     [Theory]
-    [InlineData(5, 8, true)]  // Friday through Monday skips only the weekend.
-    [InlineData(4, 8, false)] // Friday was never requested.
-    [InlineData(4, 9, false)]
-    [InlineData(4, 10, false)]
-    public async Task SplitRequests_SwitchOnlyWhenNoWeekdayIsMissing(int firstEnd, int nextStart, bool switches)
+    [InlineData(0, 1, true)]
+    [InlineData(0, 2, false)]
+    [InlineData(1, 4, true)]
+    [InlineData(1, 5, false)]
+    [InlineData(0, 5, false)]
+    [InlineData(0, 6, false)]
+    public async Task SplitRequests_SwitchOnlyWhenNoWeekdayIsSkipped(int firstEnd, int nextStart, bool switches)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(SplitRequests_SwitchOnlyWhenNoWeekdayIsMissing));
+        using var artifacts = TestArtifactDirectory.Create(nameof(SplitRequests_SwitchOnlyWhenNoWeekdayIsSkipped));
         var restated = Restated(hour: 4);
-        await Record(artifacts.RootPath, "split-requests", Jan2, new DateOnly(2024, 1, firstEnd), hour: 4, restated);
-        await Record(artifacts.RootPath, "split-requests", new DateOnly(2024, 1, nextStart), Today, hour: 4, At(new DateOnly(2025, 6, 2), 110m, hour: 4));
+        await Record(artifacts.RootPath, "split-requests", Jan2, Jan4.AddDays(firstEnd), hour: 4, restated);
+        await Record(artifacts.RootPath, "split-requests", Jan4.AddDays(nextStart), Today, hour: 4, At(new DateOnly(2025, 6, 2), 110m, hour: 4));
 
         var used = await HistoricalBarVersions.SelectAsync([.. Originals(), .. restated], new SeriesDownloads(artifacts.RootPath));
 
         used.Select(Close).Should().Equal(switches ? [100m, 101m, 102m] : [200m, 202m, 204m]);
     }
 
+    // July 2 is Thursday. Friday coverage is sufficient on Sunday, but not Monday.
     [Theory]
-    [InlineData(2, true)]  // Friday through a Sunday receipt.
-    [InlineData(3, false)] // Thursday leaves Friday uncovered.
-    [InlineData(5, false)]
-    [InlineData(6, false)]
-    public async Task DownloadEndingBeforeReceipt_SwitchesOnlyWhenNoWeekdayIsMissing(int daysBeforeReceipt, bool switches)
+    [InlineData(0, 0, true)]
+    [InlineData(0, 1, false)]
+    [InlineData(0, 5, false)]
+    [InlineData(0, 6, false)]
+    [InlineData(3, 2, true)]
+    [InlineData(4, 3, false)]
+    public async Task TrailingCoverage_IncludesEveryWeekdayThroughReceipt(int receiptOffset, int daysBeforeReceipt, bool switches)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(DownloadEndingBeforeReceipt_SwitchesOnlyWhenNoWeekdayIsMissing));
-        var received = new DateTimeOffset(2026, 7, 12, 4, 0, 0, TimeSpan.Zero);
-        var through = DateOnly.FromDateTime(received.UtcDateTime).AddDays(-daysBeforeReceipt);
-        var restated = Restated(hour: 4).Select(item => item with { ReceivedAtUtc = received }).ToArray();
-        await new SeriesDownloads(artifacts.RootPath).RecordAsync("ends-early", Jan2, through, received, restated);
+        using var artifacts = TestArtifactDirectory.Create(nameof(TrailingCoverage_IncludesEveryWeekdayThroughReceipt));
+        var receipt = Today.AddDays(receiptOffset);
+        var hour = 4 + 24 * receiptOffset;
+        var restated = Restated(hour);
+        await Record(artifacts.RootPath, "ends-early", Jan2, receipt.AddDays(-daysBeforeReceipt), hour, restated);
 
         var used = await HistoricalBarVersions.SelectAsync([.. Originals(), .. restated], new SeriesDownloads(artifacts.RootPath));
 
@@ -220,7 +227,7 @@ public sealed class SeriesDownloadsScenarioTests
         return MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, bar.Source) with { ReceivedAtUtc = Hour(hour) };
     }
 
-    /// <summary>Hour <paramref name="hour"/> of the download day (2026-07-02, UTC).</summary>
+    /// <summary>Hours from midnight UTC on July 2, 2026.</summary>
     private static DateTimeOffset Hour(int hour) => FirstStored.AddHours(hour - 1);
 
     private static decimal Close(MarketEvent item) => ((HistoricalBar)item.Payload).Close;
