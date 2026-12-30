@@ -11,7 +11,10 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <param name="Cik">The issuer's SEC Central Index Key, when the issuer link reached one.</param>
 /// <param name="Dataset">The frozen research dataset; null when <paramref name="Problem"/> says why.</param>
 /// <param name="Problem">Why reported facts cannot be read for the security.</param>
-public sealed record StrategyBuilderReportedFacts(string? Cik, EdgarResearchDataset? Dataset, string? Problem);
+public sealed record StrategyBuilderReportedFacts(string? Cik, EdgarResearchDataset? Dataset, string? Problem)
+{
+    public SecurityIssuerLinkDto? IssuerLink { get; init; }
+}
 
 /// <summary>
 /// Links a screened security to its issuer's retained EDGAR facts the way ADR-033 links them: the
@@ -72,6 +75,6 @@ public sealed class StrategyBuilderReportedFactSource(IEntityMasterStore? entiti
         var dataset = await edgar.LoadResearchDatasetAsync(cik, facts.ResearchDatasetId, ct).ConfigureAwait(false);
         return dataset is null
             ? new(cik, null, $"The research dataset {facts.ResearchDatasetId} for CIK {cik} could not be read.")
-            : new(cik, dataset, null);
+            : new(cik, dataset, null) { IssuerLink = link };
     }
 }

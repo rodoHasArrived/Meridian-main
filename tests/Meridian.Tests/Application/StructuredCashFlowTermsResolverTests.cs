@@ -358,6 +358,29 @@ public sealed class StructuredCashFlowTermsResolverTests
             "the asset terms explicitly assert an empty contractual schedule, and the commonTerms pass-through must not fill it");
     }
 
+    [Theory]
+    [InlineData(0.04, 0.02, null)]
+    [InlineData(0.02, 0.04, null)]
+    [InlineData(0.03, 0.03, null)]
+    [InlineData(null, 0.01, null)]
+    [InlineData(null, null, "Fraction")]
+    public void GenericSwap_RefusesUnsupportedLegEconomics(double? capRate, double? floorRate, string? rateUnit)
+    {
+        var swap = Build(JsonSerializer.SerializeToElement(new
+        {
+            legs = new[] { new { legType = "Float", index = "SOFR", capRate, floorRate, rateUnit } }
+        })) with
+        { AssetClass = "Swap" };
+        var resolve = () => StructuredCashFlowTermsResolver.Resolve(swap);
+        resolve.Should().Throw<SecurityScheduleValidationException>().Which.Diagnostics.Should()
+            .Contain(d => d.Code == "SM_SCHEDULE_TERM_UNSUPPORTED" && d.Path.StartsWith("legs[0]."));
+        var plain = swap with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(new { legs = new[] { new { legType = "Float", index = "SOFR" } } })
+        };
+        StructuredCashFlowTermsResolver.Resolve(plain).Legs.Should().ContainSingle();
+    }
+
     private static SecurityDetailDto Build(JsonElement assetSpecificTerms)
         => new(
             Guid.NewGuid(),

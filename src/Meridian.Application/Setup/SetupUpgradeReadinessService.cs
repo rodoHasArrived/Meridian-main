@@ -503,6 +503,19 @@ public static class SetupUpgradeReadinessAssessor
                 inspection.OrdinalRefusal, inspection.PendingScripts, logRemediation);
         }
 
+        if (inspection.MissingChecksums.Count > 0)
+        {
+            var missing = string.Join(", ", inspection.MissingChecksums);
+            var drift = inspection.ChangedScripts.Count == 0 ? string.Empty
+                : $" Changed scripts ({string.Join(", ", inspection.ChangedScripts)}) "
+                    + (inspection.ChangedScriptsBlockStartup ? "block startup." : "will be re-applied at startup.");
+            return Check(id, "database", label,
+                inspection.ChangedScriptsBlockStartup ? SetupUpgradeCheckStatus.Blocking : SetupUpgradeCheckStatus.Unverified,
+                $"The {schema.Label} ledger lacks checksums for {missing}. Startup adoption cannot verify the original content.{drift}",
+                [.. inspection.MissingChecksums, .. inspection.ChangedScripts],
+                inspection.ChangedScriptsBlockStartup ? logRemediation : BackupFirst(schema));
+        }
+
         if (inspection.ChangedScripts.Count > 0)
         {
             return inspection.ChangedScriptsBlockStartup
@@ -526,6 +539,13 @@ public static class SetupUpgradeReadinessAssessor
             return Check(id, "database", label, SetupUpgradeCheckStatus.Attention,
                 $"{inspection.PendingScripts.Count} bundled {schema.Label} {Plural(inspection.PendingScripts.Count, "migration")} {(inspection.PendingScripts.Count == 1 ? "is" : "are")} not applied. The host applies {(inspection.PendingScripts.Count == 1 ? "it" : "them")} at its next start; take a backup first.",
                 inspection.PendingScripts, BackupFirst(schema));
+        }
+
+        if (inspection.EquivalentLineEndings.Count > 0)
+        {
+            return Check(id, "database", label, SetupUpgradeCheckStatus.Passed,
+                $"All bundled {schema.Label} migrations are applied. The listed checksums match only after line ending normalization.",
+                inspection.EquivalentLineEndings, null);
         }
 
         return Check(id, "database", label, SetupUpgradeCheckStatus.Passed,
