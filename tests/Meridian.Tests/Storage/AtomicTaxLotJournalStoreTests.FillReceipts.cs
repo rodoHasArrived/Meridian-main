@@ -1,3 +1,10 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Meridian.Execution.Events;
+using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
+using Meridian.ProcessTestHelper;
+using Microsoft.Extensions.Logging.Abstractions;
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
@@ -82,14 +89,31 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         var registry = new PostgresFundProfileTenancyRegistry(database.Options);
         await registry.BindAsync("fund-commission-restart", "tenant-alpha");
         var book = Guid.NewGuid();
+        var account = Guid.NewGuid();
         var now = DateTimeOffset.Parse("2026-05-01T00:00:00Z");
         await database.JournalStore.SaveLedgerBookAsync(new LedgerBookRecord(book, "fund-commission-restart",
-            Guid.NewGuid(), FundStructureNodeKindDto.Fund, "Commission restart", "USD", now, now));
+            account, FundStructureNodeKindDto.Fund, "Commission restart", "USD", now, now));
         var period = await database.JournalStore.SavePeriodAsync(new LedgerAccountingPeriod(
             Guid.NewGuid(), book, 2026, 5, "May", new(2026, 5, 1), new(2026, 5, 31), "Open", now, null, 0), 0);
         var authority = await database.SeedLotReferenceAuthorityAsync(book, TestSecurityId, TestBookPositionId);
         var firstId = Guid.NewGuid();
-        var secondId = Guid.NewGuid();
+        var report = new ExecutionReport
+        {
+            ExecutionId = "synthetic-crash-second",
+            OrderId = "order-2",
+            Symbol = "TEST",
+            Side = OrderSide.Buy,
+            OrderStatus = OrderStatus.PartiallyFilled,
+            ReportType = ExecutionReportType.PartialFill,
+            OrderQuantity = 100m,
+            FilledQuantity = 30m,
+            FillPrice = 11m,
+            Commission = 1.50m,
+            Fees = 0m,
+            SlippageCost = 0m,
+            Timestamp = now.AddDays(12)
+        };
+        var secondId = PaperSessionFillRecord.ComputeCanonicalFillId(report);
         AtomicTaxLotJournalCommand Trade(Guid fillId, decimal quantity, decimal price)
         {
             var command = BuildAcquisitionCommand(book, period.PeriodId, period.Version, $"trade:{fillId:D}");
@@ -156,31 +180,102 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             .Equal(second.Journal.Entry.JournalEntryId);
         (await Cash(Reader())).Should().Be(-732m);
 
-        // Roll back a real caller-owned transaction, then reopen new stores/connections.
-        await using (var connection = new Npgsql.NpgsqlConnection(database.Options.ConnectionString))
+        // An actual child accepts the fill into the production WAL and stages its fee
+        // in a real PostgreSQL transaction, then is killed without rollback or disposal.
+        var crashRoot = Path.Combine(Path.GetTempPath(), $"meridian-fill-crash-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(crashRoot);
+        var context = new TradeFillLedgerPostingContext("synthetic-crash/v2", book, period.PeriodId, book,
+            AccountingProtocolVersion: 2);
+        var fill = new TradeExecutedEvent(secondId, "order-2", "TEST", OrderSide.Buy,
+            30m, 11m, 1.50m, 0m, -733.50m, secondFee.Entry.Timestamp, account.ToString("D"),
+            StrategyId: "synthetic-strategy", RunId: "synthetic-run")
         {
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-            await using var authorityScope = await database.JournalStore.AcquirePostingAuthorityAsync(
-                connection, transaction, [secondFee]);
-            await database.JournalStore.AppendAsync(connection, transaction, secondFee);
-            await transaction.RollbackAsync();
-        }
-        var restarted = Reader();
-        FillJournalReceipt.SameEvidence(before, await Observe(restarted)).Should().BeTrue();
-        (await Cash(restarted)).Should().Be(-732m);
-        (733.50m + await Cash(restarted)).Should().Be(1.50m);
-        (await Observe(Reader("tenant-other"))).Should().BeEmpty();
+            AccountingRunId = "synthetic-run",
+            Origin = new ExecutionFillOrigin("local-paper:synthetic", report.OrderId, Guid.NewGuid(), account,
+                "synthetic-run", "synthetic-strategy", null, PaperSessionFillRecord.ComputeCanonicalHash(report), 1.50m, 0m)
+        };
+        var requestPath = Path.Combine(crashRoot, "request.json");
+        var ready = Path.Combine(crashRoot, "ready");
+        var walRoot = Path.Combine(crashRoot, "posting");
+        try
+        {
+            await File.WriteAllTextAsync(requestPath, JsonSerializer.Serialize(new { Context = context, Fill = fill, Fee = secondFee }));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            var start = new ProcessStartInfo("dotnet")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true
+            };
+            start.Environment["MERIDIAN_TEST_FILL_CRASH_CONNECTION"] = database.Options.ConnectionString;
+            foreach (var argument in new[]
+            {
+                "exec", "--depsfile", Path.Combine(AppContext.BaseDirectory, "Meridian.Tests.deps.json"),
+                "--runtimeconfig", Path.Combine(AppContext.BaseDirectory, "Meridian.Tests.runtimeconfig.json"),
+                typeof(ProcessTestHelperMarker).Assembly.Location, "fill-fee-crash", requestPath,
+                walRoot, database.Options.SchemaName, ready
+            })
+                start.ArgumentList.Add(argument);
+            using var producer = Process.Start(start) ?? throw new InvalidOperationException("Synthetic producer did not start.");
+            var errors = producer.StandardError.ReadToEndAsync();
+            try
+            {
+                while (!File.Exists(ready))
+                {
+                    Assert.False(producer.HasExited, producer.HasExited ? await errors : "");
+                    await Task.Delay(25, timeout.Token);
+                }
+                producer.Kill(entireProcessTree: true);
+                await producer.WaitForExitAsync(timeout.Token);
+            }
+            finally
+            {
+                if (!producer.HasExited)
+                    producer.Kill(entireProcessTree: true);
+                await producer.WaitForExitAsync();
+            }
+            var walOptions = new TradeFillPostingStoreOptions(walRoot, context);
+            // Force recovery from the WAL rather than the redundant durable snapshot.
+            File.Delete(walOptions.SnapshotPath);
+            await using var recoveredWal = new WalTradeFillPostingStore(walOptions,
+                NullLogger<WalTradeFillPostingStore>.Instance);
+            var pending = (await recoveredWal.LoadPendingAsync()).Should().ContainSingle().Which.TradeEvent;
+            pending.FillId.Should().Be(secondId);
+            pending.Commission.Should().Be(1.50m);
+            (await recoveredWal.AcceptAsync(fill)).WasAlreadyPosted.Should().BeFalse();
+            var pendingEvidence = await recoveredWal.ReadEvidenceAsync(account, book, [secondId], default);
+            pendingEvidence!.Pending.Should().ContainSingle();
+            pendingEvidence.Acknowledged.Should().BeEmpty();
+            var restarted = Reader();
+            FillJournalReceipt.SameEvidence(before, await Observe(restarted)).Should().BeTrue();
+            (await Cash(restarted)).Should().Be(-732m);
+            (733.50m + await Cash(restarted)).Should().Be(1.50m);
+            (await Observe(Reader("tenant-other"))).Should().BeEmpty();
 
-        var writer = database.RestartJournalStore();
-        await writer.AppendAsync(secondFee);
-        await writer.AppendAsync(secondFee);
+            var writer = database.RestartJournalStore();
+            await writer.AppendAsync(secondFee);
+            await writer.AppendAsync(secondFee);
+            var completedInRecovery = await Observe(Reader());
+            FillJournalReceipt.SameEvidence(before, completedInRecovery).Should().BeFalse();
+            completedInRecovery.Single(r => r.BatchId == second.MutationBatchId).Components.Should()
+                .BeEquivalentTo(new[] { second.Journal.Entry.JournalEntryId, secondFee.Entry.JournalEntryId });
+            (await Cash(Reader())).Should().Be(-733.50m);
+            FillJournalReceipt.SameEvidence(completedInRecovery, await Observe(Reader())).Should().BeTrue();
+            await recoveredWal.MarkPostedWithEvidenceAsync(secondId,
+                [TradeFillConfirmedComponent.From(second.Journal.Entry), TradeFillConfirmedComponent.From(secondFee.Entry)]);
+            var acknowledged = await recoveredWal.ReadEvidenceAsync(account, book, [secondId], default);
+            acknowledged!.Pending.Should().BeEmpty();
+            acknowledged.Acknowledged.Should().ContainSingle().Which.Components.Select(c => c.JournalId)
+                .Should().BeEquivalentTo(completedInRecovery.Single(r => r.BatchId == second.MutationBatchId).Components);
+            var foreignEvidence = await recoveredWal.ReadEvidenceAsync(Guid.NewGuid(), book, [secondId], default);
+            (foreignEvidence?.Acknowledged ?? []).Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(crashRoot, recursive: true);
+        }
+        // The following paired benchmark uses the already completed ledger evidence.
         var completed = await Observe(Reader());
-        FillJournalReceipt.SameEvidence(before, completed).Should().BeFalse();
-        completed.Single(r => r.BatchId == second.MutationBatchId).Components.Should()
-            .BeEquivalentTo(new[] { second.Journal.Entry.JournalEntryId, secondFee.Entry.JournalEntryId });
-        (await Cash(Reader())).Should().Be(-733.50m);
-        FillJournalReceipt.SameEvidence(completed, await Observe(Reader())).Should().BeTrue();
 
         // Paired microbenchmark of the old one-read and new two-read receipt boundary.
         // Same scoped database, same two batches, no writes during measurement. Not a service SLA.

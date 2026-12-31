@@ -11,7 +11,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Reconciliation;
 
-public sealed class CanonicalStatementSourceEvidenceTests : IDisposable
+public sealed class CanonicalStatementSourceEvidenceTests(Xunit.Abstractions.ITestOutputHelper output) : IDisposable
 {
     private readonly string _root = StatementConnectorTestData.CreateTempRoot("statement-source-evidence");
 
@@ -291,6 +291,83 @@ public sealed class CanonicalStatementSourceEvidenceTests : IDisposable
         await File.WriteAllTextAsync(marker, "run-0");
         await store.TrySaveImportWithSourceAsync(Import("overflow", account, scope), [], bytes, bytes);
         (await restarted.DiscoverScopedImportIdsAsync(account, scope)).Should().BeNull("a fifth candidate must never be silently truncated");
+    }
+
+    [Fact]
+    public async Task ScopedBackfill_RequiresExactAuthorizedRetainedImportAndCanBeRetriedAfterRestart()
+    {
+        var day = new DateOnly(2026, 6, 30);
+        var account = Guid.NewGuid().ToString("D");
+        var scope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), day);
+        var bytes = Encoding.UTF8.GetBytes("synthetic statement");
+        var hash = Meridian.Contracts.Integrity.Sha256Digest.Compute(bytes);
+        CanonicalStatementImport Import(string id) => new(id, "synthetic", day, DateTimeOffset.UtcNow,
+            "synthetic", hash, 0, 0)
+        { FundAccountId = account, AccountingScope = scope };
+        var store = Store();
+        (await store.TrySaveImportWithSourceAsync(Import("historical"), [], bytes, bytes)).Should().BeTrue();
+        await store.SaveImportAsync(Import("legacy"), []);
+        var index = Path.Combine(_root, "reconciliation", "statement-imports", "scoped-discovery-v1");
+        var marker = Directory.EnumerateFiles(index, "*.id", SearchOption.AllDirectories).Single();
+        File.Delete(marker);
+        var restarted = Store();
+        (await restarted.DiscoverScopedImportIdsAsync(account, scope)).Should().BeEmpty();
+        (await restarted.BackfillScopedImportIdAsync("historical", account, scope, _ => false)).Should().BeFalse();
+        (await restarted.BackfillScopedImportIdAsync("historical", "foreign", scope, _ => true)).Should().BeFalse();
+        (await restarted.BackfillScopedImportIdAsync("historical", account, scope with { LedgerBookId = Guid.NewGuid() }, _ => true)).Should().BeFalse();
+        (await restarted.BackfillScopedImportIdAsync("legacy", account, scope, _ => true)).Should().BeFalse();
+        (await restarted.BackfillScopedImportIdAsync("missing", account, scope, _ => true)).Should().BeFalse();
+        (await restarted.BackfillScopedImportIdAsync("HISTORICAL", account, scope, _ => true)).Should().BeFalse();
+        (await restarted.DiscoverScopedImportIdsAsync(account, scope)).Should().BeEmpty();
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            Store().BackfillScopedImportIdAsync("historical", account, scope, import => import.ImportId == "historical")));
+        results.Should().OnlyContain(success => success);
+        (await Store().DiscoverScopedImportIdsAsync(account, scope)).Should().Equal("historical");
+        File.Delete(marker);
+        var retained = Path.Combine(_root, "reconciliation", "statement-imports", "source-evidence", hash + ".bin");
+        File.Delete(retained);
+        await AssertEvidenceUnavailable(() => Store().BackfillScopedImportIdAsync("historical", account, scope, _ => true));
+        (await Store().DiscoverScopedImportIdsAsync(account, scope)).Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Performance")]
+    public async Task ScopedLocatorPopulationBenchmark_IndependentOfUnrelatedImportCount()
+    {
+        var day = new DateOnly(2026, 6, 30);
+        var scope = new StatementAccountingScope("benchmark-fund", Guid.NewGuid(), Guid.NewGuid(), day);
+        var account = Guid.NewGuid().ToString("D");
+        var bytes = Encoding.UTF8.GetBytes("synthetic statement");
+        var hash = Meridian.Contracts.Integrity.Sha256Digest.Compute(bytes);
+        var store = Store();
+        for (var i = 0; i < 4; i++)
+        {
+            var import = new CanonicalStatementImport($"candidate-{i}", "synthetic", day, DateTimeOffset.UtcNow,
+                "synthetic", hash, 0, 0)
+            { FundAccountId = account, AccountingScope = scope };
+            (await store.TrySaveImportWithSourceAsync(import, [], bytes, bytes)).Should().BeTrue();
+        }
+        var folder = Path.Combine(_root, "reconciliation", "statement-imports");
+        var created = 0;
+        foreach (var population in new[] { 100, 1_000, 10_000, 50_000 })
+        {
+            // Malformed unrelated envelopes ensure a broad enumeration cannot silently pass.
+            // Exclude fixture creation and content verification from locator timings.
+            for (; created < population; created++)
+                File.WriteAllText(Path.Combine(folder, $"unrelated-{created:D6}.json"), "unrelated");
+            var elapsed = new double[20];
+            var expected = new[] { "candidate-0", "candidate-1", "candidate-2", "candidate-3" };
+            (await store.DiscoverScopedImportIdsAsync(account, scope)).Should().Equal(expected);
+            for (var sample = 0; sample < elapsed.Length; sample++)
+            {
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var ids = await store.DiscoverScopedImportIdsAsync(account, scope);
+                elapsed[sample] = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                ids.Should().Equal(expected);
+            }
+            Array.Sort(elapsed);
+            output.WriteLine($"Unrelated imports={population}; candidates=4; samples=20; median={(elapsed[9] + elapsed[10]) / 2:F3}ms; p95={elapsed[18]:F3}ms");
+        }
     }
 
     private JsonCanonicalStatementStore Store() => new(_root, new AtomicFileWriterAdapter());

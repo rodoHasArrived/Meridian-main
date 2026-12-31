@@ -234,6 +234,8 @@ unknown. A candidate without a matching allocation on the current page also leav
 selection unknown. The cursor binds discovery mode, not a frozen candidate set across pages.
 
 Index publication precedes import publication; an interruption can leave an orphan locator which does
-not establish evidence. Older unindexed imports are not scanned or backfilled. An empty index does not
+not establish evidence. Older unindexed imports are not scanned. The store supports an explicit, authorized one-ID
+locator repair for source-verified historical imports; this is not exposed as an operator route and
+never upgrades an unverified legacy import. An empty index does not
 prove that a statement is absent. This is a bounded locator, not a complete inventory or settlement
 authority. Explicit selection remains available.

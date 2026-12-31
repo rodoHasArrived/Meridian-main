@@ -64,6 +64,33 @@ public sealed partial class JsonCanonicalStatementStore
         return ids.Order(StringComparer.Ordinal).ToArray();
     }
 
+    /// <summary>Repair a missing locator for one explicitly selected historical import. The caller
+    /// provides account/period authority and an independent authorization predicate. This operation
+    /// never scans imports, never upgrades a legacy unverified envelope, and writes only a locator.
+    /// A successful repair is not proof of a complete historical population.</summary>
+    internal async Task<bool> BackfillScopedImportIdAsync(string importId, string accountId,
+        StatementAccountingScope scope, Func<CanonicalStatementImport, bool> authorized,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(authorized);
+        if (string.IsNullOrWhiteSpace(importId) || !ValidDiscoveryId(importId))
+            return false;
+        ct.ThrowIfCancellationRequested();
+        var target = Path.Combine(_folder, $"{ReconciliationRecordFileName.For(importId)}.json");
+        if (!File.Exists(target))
+            return false;
+        await using var claim = await AcquirePublicationClaimAsync(target, ct).ConfigureAwait(false);
+        var verified = await GetVerifiedImportAsync(importId, import =>
+            import.ImportId == importId && import.FundAccountId == accountId
+                && import.AccountingScope == scope && authorized(import), ct).ConfigureAwait(false);
+        if (verified is null)
+            return false;
+        await IndexForDiscoveryAsync(verified.Import, ct).ConfigureAwait(false);
+        return true;
+    }
+
     private static bool ValidDiscoveryId(string id)
         => id.Length is >= 1 and <= 128
             && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or ':' or '.');
