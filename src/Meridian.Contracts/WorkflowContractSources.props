@@ -70,6 +70,7 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyFeeAccrualDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyRateFixingDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyStructuredTermsJsonContext.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/PhysicalAccountProfileDto.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/SleeveTargetRebalancePlanner.cs" />
   </ItemGroup>
   <ItemGroup Label="Ledger">

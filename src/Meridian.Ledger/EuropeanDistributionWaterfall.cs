@@ -1,4 +1,5 @@
-using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
+using Meridian.Contracts.Ledger;
+using Meridian.FSharp.Ledger;
 
 namespace Meridian.Ledger;
 
@@ -112,82 +113,24 @@ public static class EuropeanDistributionWaterfall
     {
         ArgumentNullException.ThrowIfNull(input);
 
-        var remaining = input.AmountToDistribute;
+        var prior = new WaterfallRules.PriorDistribution(
+            input.PriorReturnOfCapital, input.PriorPreferredPaid, input.PriorGpCatchUp, input.PriorCatchUpPool);
+        var split = WaterfallRules.Distribute(
+            input.ContributedCapital, input.PreferredReturnAccrued, input.AmountToDistribute,
+            input.CarryRate, input.CatchUpRate, prior, CurrencyMinorUnits.GetPrecision(input.Currency));
+
         var tiers = new List<EuropeanWaterfallTierAllocation>();
+        if (split.ReturnOfCapital > 0m)
+            tiers.Add(new("ReturnOfCapital", split.ReturnOfCapital, 0m));
+        if (split.PreferredReturn > 0m)
+            tiers.Add(new("PreferredReturn", split.PreferredReturn, 0m));
+        if (split.LpCatchUp > 0m || split.GpCatchUp > 0m)
+            tiers.Add(new("GpCatchUp", split.LpCatchUp, split.GpCatchUp));
+        if (split.LpCarry > 0m || split.GpCarry > 0m)
+            tiers.Add(new("CarriedInterest", split.LpCarry, split.GpCarry));
 
-        // Tier 1 — return of capital to LPs.
-        var returnOfCapital = TakeToLp(
-            ref remaining,
-            Math.Max(0m, input.ContributedCapital - input.PriorReturnOfCapital),
-            "ReturnOfCapital",
-            tiers);
-
-        // Tier 2 — preferred return to LPs.
-        var preferredReturn = TakeToLp(
-            ref remaining,
-            Math.Max(0m, input.PreferredReturnAccrued - input.PriorPreferredPaid),
-            "PreferredReturn",
-            tiers);
-
-        // Tier 3 — GP catch-up. Solve for the catch-up POOL (LP + GP) that brings the GP to CarryRate
-        // of the profit distributed above return of capital (preferred + catch-up), accounting for the
-        // LP leakage of (1 - CatchUpRate) per catch-up dollar when catch-up is not 100% to the GP:
-        //   CatchUpRate * pool = CarryRate * (preferred + pool)
-        //   => pool = CarryRate * preferred / (CatchUpRate - CarryRate)
-        // With CatchUpRate == 1 this reduces to carry/(1-carry) * preferred. When CatchUpRate does not
-        // exceed CarryRate the GP can never reach its share, so no catch-up is attempted.
-        var totalPreferredPaid = input.PriorPreferredPaid + preferredReturn;
-        var gpCatchUp = 0m;
-        var lpCatchUp = 0m;
-        if (input.CarryRate > 0m && input.CatchUpRate > input.CarryRate && remaining > 0m)
-        {
-            var targetPoolTotal = Round(
-                input.CarryRate * totalPreferredPaid / (input.CatchUpRate - input.CarryRate), input);
-            // Prefer the exact prior pool when the caller threads it; otherwise estimate it from the
-            // rounded prior GP catch-up, which can drift by a cent at sub-100% catch-up rates.
-            var priorPool = input.PriorCatchUpPool > 0m
-                ? input.PriorCatchUpPool
-                : Round(input.PriorGpCatchUp / input.CatchUpRate, input);
-            var remainingPoolTarget = Math.Max(0m, targetPoolTotal - priorPool);
-            var catchUpPool = Math.Min(remaining, remainingPoolTarget);
-            if (catchUpPool > 0m)
-            {
-                gpCatchUp = Math.Min(catchUpPool, Round(catchUpPool * input.CatchUpRate, input));
-                lpCatchUp = catchUpPool - gpCatchUp;
-                remaining -= catchUpPool;
-                tiers.Add(new EuropeanWaterfallTierAllocation("GpCatchUp", lpCatchUp, gpCatchUp));
-            }
-        }
-
-        // Tier 4 — residual carried-interest split.
-        var lpCarry = 0m;
-        var gpCarry = 0m;
-        if (remaining > 0m)
-        {
-            gpCarry = Math.Min(remaining, Round(remaining * input.CarryRate, input));
-            lpCarry = remaining - gpCarry;
-            remaining = 0m;
-            tiers.Add(new EuropeanWaterfallTierAllocation("CarriedInterest", lpCarry, gpCarry));
-        }
-
-        return new EuropeanWaterfallResult(returnOfCapital, preferredReturn, gpCatchUp, lpCatchUp, lpCarry, gpCarry, tiers);
-    }
-
-    private static decimal Round(decimal amount, EuropeanWaterfallInput input)
-        => input.Currency is null ? RoundCurrency(amount) : RoundCurrency(amount, input.Currency);
-
-    private static decimal TakeToLp(
-        ref decimal remaining,
-        decimal target,
-        string tier,
-        List<EuropeanWaterfallTierAllocation> tiers)
-    {
-        if (target <= 0m || remaining <= 0m)
-            return 0m;
-
-        var taken = Math.Min(remaining, target);
-        remaining -= taken;
-        tiers.Add(new EuropeanWaterfallTierAllocation(tier, taken, 0m));
-        return taken;
+        return new EuropeanWaterfallResult(
+            split.ReturnOfCapital, split.PreferredReturn, split.GpCatchUp, split.LpCatchUp,
+            split.LpCarry, split.GpCarry, tiers);
     }
 }

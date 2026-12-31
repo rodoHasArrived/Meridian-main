@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { confirmInstitution, readTreasuryCash } from "@/lib/api/treasury-review.api";
 import type { InstitutionConfirmation, TreasuryAccount, TreasuryReviewData } from "@/types/treasury-review";
+import { AccountProfile } from "./treasury-review.profile";
 import { calendarDay, dateRange, Actions, box, current, Field, field, fields, missing, money, secondary, useEvidence, when, type ReviewProps } from "./treasury-review.shared";
 
 export function AccountReview({ data }: ReviewProps) {
   const [selected, setSelected] = useState<TreasuryAccount | null>(null);
+  const [profileAccount, setProfileAccount] = useState<string | null>(null);
   return <>
     <h3 className="text-sm font-semibold">Cash and broker margin</h3>
     <p className={secondary}>Cash and pending settlement come from the selected balance read. Neither indicates buying power.
@@ -20,7 +22,12 @@ export function AccountReview({ data }: ReviewProps) {
     <div className="overflow-x-auto">
       <DenseDataTable ariaLabel="Cash and margin by account" rows={data.accounts} getRowId={row => row.accountId}
         maxVisibleRows={null} emptyText="No active accounts for this fund." columns={[
-          { id: "name", label: "Account", rowHeader: true, render: r => <>{r.name}<p className={secondary}>{r.accountCode}</p></> },
+          { id: "name", label: "Account", rowHeader: true, render: r => <>
+            {r.supportsPhysicalProfile ? <Button size="sm" variant="ghost" className="h-auto whitespace-normal px-0 text-left underline underline-offset-2"
+              aria-label={"View profile for " + r.name} aria-haspopup="dialog"
+              onClick={() => setProfileAccount(r.accountId)}>{r.name}</Button> : r.name}
+            <p className={secondary}>{r.accountCode}</p>
+          </> },
           { id: "cash", label: "Reported cash", numeric: true, render: r => money(r.balance?.cash, r.balance?.currency) },
           { id: "pending", label: "Pending settlement", numeric: true, render: r => money(r.balance?.pendingSettlement, r.balance?.currency) },
           { id: "source", label: "Balance source", render: r => <>{r.balance?.source ?? missing}
@@ -32,6 +39,8 @@ export function AccountReview({ data }: ReviewProps) {
             <Button size="sm" variant="outline" aria-label={"Trace cash for " + r.name} onClick={() => setSelected(r)}>Trace cash</Button> : "No read" }
         ]} />
     </div>
+    {profileAccount && <AccountProfile key={JSON.stringify([data.fundProfileId, profileAccount])}
+      profile={data.fundProfileId} account={profileAccount} close={() => setProfileAccount(null)} />}
     {selected?.balance && <section className={box} aria-label="Cash evidence">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4>{selected.name} · Balance reads in recorded history</h4>

@@ -11,6 +11,45 @@ namespace Meridian.Tests.Ui;
 public sealed partial class WorkstationEndpointsTests
 {
     [Fact]
+    public async Task AssetLiabilityAlternatives_ReopenInitialAndFullStressFunding()
+    {
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure, currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserTenantId: fixture.Scope.TenantId, currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        var client = app.GetTestClient();
+        var transport = BondWorkflowEndpointsTests.Transport;
+        var first = fixture.Date.AddYears(1);
+        var last = fixture.Date.AddYears(2);
+        var analysis = new AssetLiabilityAnalysisRequest(fixture.Context, new AlmLiabilityProfileDto("synthetic", "Synthetic", "v1",
+            "synthetic fixture", [], [
+                new("near", first, "USD", 600.001m, AlmLiabilityBasis.Contractual, "Near"),
+                new("extra", first.AddDays(2), "USD", 0.001m, AlmLiabilityBasis.Contractual, "Extra"),
+                new("later", last, "USD", 50m, AlmLiabilityBasis.Contractual, "Later")]),
+            [new("USD", 460m, "synthetic statement")], null, last, AlmBucketFrequency.Annual)
+        { RunId = "funding-base", FundingStresses = [new("Delayed receipts", AssetReceiptDelayDays: 10)] };
+        using var analyzed = await client.PostAsJsonAsync(fixture.Route + "/asset-liability", analysis, transport);
+        analyzed.EnsureSuccessStatusCode();
+        var path = fixture.Route + "/asset-liability-alternatives";
+        var request = new AssetLiabilityAlternativesRequest("funding-base", [new("Sell", [new(fixture.Security, -100m, 100m)])]) { RunId = "funding-sale" };
+        using var response = await client.PostAsJsonAsync(path, request, transport);
+        response.EnsureSuccessStatusCode();
+        var result = (await response.Content.ReadFromJsonAsync<AssetLiabilityAlternativesResult>(transport))!;
+        var snapshot = (await client.GetFromJsonAsync<AssetLiabilityAlternativesSnapshotDto>(path + "/funding-sale", transport))!;
+        foreach (var run in new[] { result, snapshot.Result })
+        {
+            var pair = run.Alternatives.Single().FundingStressComparisons!.Single();
+            pair.BaseInitialFunding.Should().Be(140.01m);
+            pair.AlternativeInitialFunding.Should().Be(40.01m);
+            pair.BaseFirstShortfall.Should().Be(first);
+            pair.AlternativeFirstShortfall.Should().Be(first);
+            pair.BaseRequiredFunding.Should().Be(140.01m);
+            pair.AlternativeRequiredFunding.Should().Be(45.01m);
+            pair.BaseFullFundingDate.Should().Be(first);
+            pair.AlternativeFullFundingDate.Should().Be(last);
+        }
+    }
+
+    [Fact]
     public async Task AssetLiabilityAlternatives_AreEvaluatedRetainedImmutableAndLeaveTheBaseRunUnchanged()
     {
         using var fixture = await BondEndpointFixture.CreateAsync();

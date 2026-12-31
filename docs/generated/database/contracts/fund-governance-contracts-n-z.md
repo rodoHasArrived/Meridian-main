@@ -66,6 +66,20 @@ classDiagram
     }
     class Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto["OwnershipRelationshipTypeDto"] {
     }
+    class Meridian_Contracts_FundStructure_PhysicalAccountProfileDto["PhysicalAccountProfileDto"] {
+        +string AccountCode
+        +Guid AccountId
+        +AccountTypeDto AccountType
+        +ProfileBalanceDto? Balance
+        +ProfileBankLinkDto? BankLink
+        +string BaseCurrency
+        +ProfileBrokerDto? Broker
+        +string DisplayName
+        +DateTimeOffset EffectiveFrom
+        +DateTimeOffset? EffectiveTo
+        +Guid? EntityId
+        +Guid FundId
+    }
     class Meridian_Contracts_FundStructure_PositionReconciliationBreakDto["PositionReconciliationBreakDto"] {
         +Guid AccountId
         +decimal ActualQuantity
@@ -75,6 +89,74 @@ classDiagram
         +decimal QuantityVariance
         +string Reason
         +string Symbol
+    }
+    class Meridian_Contracts_FundStructure_ProfileBalanceDto["ProfileBalanceDto"] {
+        +string? AccruedInterest
+        +string Freshness
+        +TreasuryCashRead Read
+        +string? SecuritiesMarketValue
+    }
+    class Meridian_Contracts_FundStructure_ProfileBankLinkDto["ProfileBankLinkDto"] {
+        +bool? BalanceMatchesLink
+        +string Environment
+        +DateTimeOffset LinkedAt
+        +string Status
+    }
+    class Meridian_Contracts_FundStructure_ProfileBrokerDto["ProfileBrokerDto"] {
+        +BrokerageAccountKindDto AccountKind
+        +bool? BalanceMatchesLink
+        +string? Environment
+        +DateTimeOffset LinkedAt
+        +Guid LinkId
+        +string ProviderId
+        +ProfileBrokerReportDto? Report
+    }
+    class Meridian_Contracts_FundStructure_ProfileBrokerReportDto["ProfileBrokerReportDto"] {
+        +bool? AccountBlocked
+        +string? BuyingPower
+        +string? Currency
+        +string? ExcessLiquidity
+        +BrokerObservationFreshnessDto Freshness
+        +string? InitialMargin
+        +bool IsComplete
+        +string? MaintenanceMargin
+        +string? MarginDebit
+        +string? MarginRegime
+        +int? OptionsApprovedLevel
+        +int? OptionsTradingLevel
+    }
+    class Meridian_Contracts_FundStructure_ProfileIssueDto["ProfileIssueDto"] {
+        +string Code
+        +AccountReadinessSeverityDto Severity
+        +string Title
+    }
+    class Meridian_Contracts_FundStructure_ProfileMarginDto["ProfileMarginDto"] {
+        +string? BuyingPower
+        +string? CollateralValue
+        +string Currency
+        +DateTimeOffset EffectiveAt
+        +string? ExcessLiquidity
+        +DateTimeOffset? FreshUntil
+        +string? InitialMargin
+        +string? LoanBalance
+        +string? MaintenanceMargin
+        +MarginCallStatusDto MarginCallStatus
+        +Guid MarginSnapshotId
+        +MarginModelTypeDto MarginType
+    }
+    class Meridian_Contracts_FundStructure_ProfileReadinessDto["ProfileReadinessDto"] {
+        +DateTimeOffset EvaluatedAt
+        +bool IsReady
+        +IReadOnlyList~ProfileIssueDto~ Issues
+        +DateTimeOffset? LastSuccessfulSyncAt
+    }
+    class Meridian_Contracts_FundStructure_ProfileSyncDto["ProfileSyncDto"] {
+        +DateTimeOffset AttemptedAt
+        +DateTimeOffset? CompletedAt
+        +DateTimeOffset? FreshUntil
+        +AccountProviderLinkStatusDto ProviderLinkStatus
+        +AccountSyncStatusDto Status
+        +Guid SyncHistoryId
     }
     class Meridian_Contracts_FundStructure_ProposeIntercompanyRateFixingRequest["ProposeIntercompanyRateFixingRequest"] {
         +long ExpectedVersion
@@ -455,6 +537,14 @@ classDiagram
     Meridian_Contracts_FundStructure_OrganizationStructureGraphDto --> Meridian_Contracts_FundStructure_VehicleSummaryDto
     Meridian_Contracts_FundStructure_OwnershipGraphValidationResultDto --> Meridian_Contracts_FundStructure_OwnershipGraphValidationIssueDto
     Meridian_Contracts_FundStructure_OwnershipLinkDto --> Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto
+    Meridian_Contracts_FundStructure_PhysicalAccountProfileDto --> Meridian_Contracts_FundStructure_ProfileBalanceDto
+    Meridian_Contracts_FundStructure_PhysicalAccountProfileDto --> Meridian_Contracts_FundStructure_ProfileBankLinkDto
+    Meridian_Contracts_FundStructure_PhysicalAccountProfileDto --> Meridian_Contracts_FundStructure_ProfileBrokerDto
+    Meridian_Contracts_FundStructure_PhysicalAccountProfileDto --> Meridian_Contracts_FundStructure_ProfileMarginDto
+    Meridian_Contracts_FundStructure_PhysicalAccountProfileDto --> Meridian_Contracts_FundStructure_ProfileReadinessDto
+    Meridian_Contracts_FundStructure_PhysicalAccountProfileDto --> Meridian_Contracts_FundStructure_ProfileSyncDto
+    Meridian_Contracts_FundStructure_ProfileBrokerDto --> Meridian_Contracts_FundStructure_ProfileBrokerReportDto
+    Meridian_Contracts_FundStructure_ProfileReadinessDto --> Meridian_Contracts_FundStructure_ProfileIssueDto
     Meridian_Contracts_FundStructure_RecordStatementTieOutRequest --> Meridian_Contracts_FundStructure_StatementTieOutCheck
     Meridian_Contracts_FundStructure_ReplaceOwnershipLinkRequest --> Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto
     Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision --> Meridian_Contracts_FundStructure_SleeveCapitalReservationOutcome

@@ -8,6 +8,7 @@ using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Reconciliation;
 using Meridian.Ui.Shared.Services;
 using NSubstitute;
 using Xunit;
@@ -29,6 +30,7 @@ public sealed class ClassificationPopulationTests : IDisposable
     private readonly ClassificationPopulationSource _source;
     private readonly JsonCanonicalStatementStore _canonical;
     private readonly StatementImportService _imports;
+    private readonly StatementReturnEvidenceReader _returns;
 
     public ClassificationPopulationTests()
     {
@@ -52,6 +54,9 @@ public sealed class ClassificationPopulationTests : IDisposable
             .Returns(Array.Empty<AcceptedFinancialTransaction>());
         _source = new(_fixture.Store, _subjects, tenancy, _fixture.Ledger, _authority,
             _canonical, matches, recovery, new StatementCanonicalEvidenceReader(_root), _batches);
+        _returns = new(new FinancialImportReader(new FileFinancialImportStore(_root)), _canonical,
+            new StatementHoldingEvidenceReader(_canonical, workflow, new StatementCanonicalEvidenceReader(_root), registry),
+            _source, _fixture.Projector);
     }
 
     private async Task CommitAsync(string id, string amount = "15.00", string? profile = StatementBuiltInProfiles.ClassifiedCsvV1ProfileId)
@@ -65,6 +70,36 @@ public sealed class ClassificationPopulationTests : IDisposable
     }
 
     private Task<ClassificationPopulation> LoadAsync() => _source.LoadAsync(Subject, Period, default);
+
+    [Fact]
+    public async Task StatementReturnEvidence_RequiresActiveAcceptanceAndReplaysReviewAndSourceEveryTime()
+    {
+        await CommitAsync("current");
+        var row = (await LoadAsync()).Transactions.Single();
+        Task<StatementReturnEvidence> Read(string run, string tenant = "tenant") =>
+            _returns.ReadAsync(tenant, "company", Subject.FundAccountId, Subject.EntityId, Fixture.Open.StartDate.AddDays(-1),
+                Fixture.Open.EndDate, new HashSet<string> { run }, default);
+
+        (await Read("superseded")).Windows.Should().BeEmpty();
+        var accounting = await Read(row.RunId);
+        accounting.Issues.Should().BeEmpty();
+        accounting.Windows.Should().ContainSingle().Which.RunId.Should().Be(row.RunId);
+        accounting.Decisions.Should().ContainSingle().Which.Status.Should().NotBe(ClassificationStatus.Excluded);
+        _fixture.Accept(row);
+        await _fixture.ExecuteAsync(_fixture.Command(StatementAccountingAction.RequestExclusion, 0, row));
+        (await Read(row.RunId)).Decisions.Single().Status.Should().Be(ClassificationStatus.ExclusionPending);
+        await _fixture.ExecuteAsync(_fixture.Command(StatementAccountingAction.ApproveExclusion, 1, row), "controller");
+        var approved = await Read(row.RunId);
+        approved.Issues.Should().BeEmpty();
+        approved.Decisions.Single().Status.Should().Be(ClassificationStatus.Excluded);
+        Func<Task> foreign = () => Read(row.RunId, "different");
+        await foreign.Should().ThrowAsync<UnauthorizedAccessException>();
+        var artifact = Directory.GetFiles(_root, "canonical-evidence.json", SearchOption.AllDirectories).Single();
+        File.Move(artifact, artifact + ".quarantined");
+        var damaged = await Read(row.RunId);
+        damaged.Issues.Should().NotBeEmpty();
+        damaged.Windows.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task OnlyCompletedScopedActivityIsPresentAndLegacyCoverageRequiresEnrollment()

@@ -221,6 +221,8 @@ public sealed class BrokerReportedAccountStateTests
         {
             SettledCash = 31_250.75m,
             InitialMargin = 90_000m,
+            MarginLoan = 1_500m,
+            TransfersBlocked = true,
             Gaps = BrokerageBalanceGaps.Currency
         };
 
@@ -229,6 +231,12 @@ public sealed class BrokerReportedAccountStateTests
         state.Currency.Should().BeNull();
         state.SettledCash.Should().BeNull("an amount with no denomination cannot be placed in a currency");
         state.InitialMargin.Should().BeNull();
+
+        var report = BrokeragePortfolioSyncService.DescribeProfileReport(state, account.AsOf, BrokerObservationFreshnessDto.Current);
+        report.TransfersBlocked.Should().BeTrue();
+        report.SettledCash.Should().BeNull();
+        report.MarginDebit.Should().BeNull();
+        report.BuyingPower.Should().BeNull();
     }
 
     [Fact]

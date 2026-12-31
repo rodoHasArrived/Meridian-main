@@ -1819,6 +1819,7 @@ public static class UiApiRoutes
     public const string FundAccountObservedBalance = "/api/fund-accounts/{accountId:guid}/brokerage-sync/observed-balance";
     public const string FundAccountStatementTieOut = "/api/fund-accounts/{accountId:guid}/statement-tie-out";
     public const string FundAccountCloseReadiness = "/api/fund-accounts/{accountId}/close-readiness";
+    public const string FundAccountProfile = "/api/fund-accounts/{accountId}/profile";
     public const string FundAccountBankBalanceReview = "/api/fund-accounts/{accountId}/bank-balance-review";
 
     // Portfolio cash-flow projection endpoints

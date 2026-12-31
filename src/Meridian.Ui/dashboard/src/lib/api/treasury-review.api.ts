@@ -1,3 +1,4 @@
+import type { PhysicalAccountProfile } from "@/types/physical-account-profile";
 import { getJson, postJson } from "@/lib/api/http-client";
 import { routeWithParam } from "@/lib/endpoint-route";
 import { UI_API_ROUTES as routes } from "@/lib/ui-api-routes.generated";
@@ -19,6 +20,27 @@ export async function getTreasuryReview(profile: string, signal: AbortSignal) {
     throw new Error("The returned review does not match this fund. Refresh the fund profile.");
   }
   return report;
+}
+
+export async function readPhysicalAccountProfile(profile: string, accountId: string, signal: AbortSignal) {
+  const route = routeWithParam(routes.FundAccountProfile, "accountId", accountId);
+  const result = await getJson<PhysicalAccountProfile>(path(route, profile), readOptions(signal));
+  const report = result?.broker?.report;
+  if (result?.fundProfileId !== profile || result.accountId !== accountId || !Array.isArray(result.notices)
+      || !result.fundId || !result.accountType || !result.displayName || !result.accountCode || !result.reviewedAt
+      || !result.baseCurrency || !result.operationalStatus || typeof result.isActive !== "boolean"
+      || (result.readiness && (!Array.isArray(result.readiness.issues) || typeof result.readiness.isReady !== "boolean"))
+      || (result.balance && (!result.balance.read?.snapshotId || !result.balance.read.asOf || !result.balance.freshness))
+      || (result.margin && (!result.margin.marginSnapshotId || !result.margin.effectiveAt || !result.margin.recordedAt
+        || !result.margin.currency || !result.margin.marginCallStatus || !result.margin.marginType))
+      || (result.bankLink && (!result.bankLink.environment || !result.bankLink.status || !result.bankLink.linkedAt))
+      || (result.broker && (!result.broker.linkId || !result.broker.providerId || !result.broker.linkedAt))
+      || (report && (!report.reportedAt || !report.syncedAt || !report.freshness || typeof report.isComplete !== "boolean"
+        || [report.accountBlocked, report.transfersBlocked, report.tradingBlocked, report.shortingEnabled]
+          .some(value => value != null && typeof value !== "boolean")))) {
+    throw new Error("The profile is incomplete or belongs to another account. Refresh the fund review.");
+  }
+  return result;
 }
 
 export async function readTreasuryCash(profile: string, accountId: string, snapshotId: string, signal: AbortSignal) {

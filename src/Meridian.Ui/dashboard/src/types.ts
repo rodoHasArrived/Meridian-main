@@ -88,6 +88,7 @@ export * from "./types/margin-borrow";
 export * from "./types/margin-stress";
 export * from "./types/treasury-cash";
 export type * from "./types/treasury-review";
+export type * from "./types/physical-account-profile";
 export * from "./types/workstation-5";
 export * from "./types/workstation-6";
 export * from "./types/run-portfolio-drill-in";

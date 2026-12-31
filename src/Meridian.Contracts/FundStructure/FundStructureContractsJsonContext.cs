@@ -44,6 +44,7 @@ namespace Meridian.Contracts.FundStructure;
 [JsonSerializable(typeof(BankAccountDetailsEnvelopeDto))]
 [JsonSerializable(typeof(CustodianAccountDetailsDto))]
 [JsonSerializable(typeof(BankAccountDetailsDto))]
+[JsonSerializable(typeof(PhysicalAccountProfileDto))]
 [JsonSerializable(typeof(AccountBalanceSnapshotDto))]
 [JsonSerializable(typeof(IReadOnlyList<AccountBalanceSnapshotDto>))]
 [JsonSerializable(typeof(CustodianPositionLineDto))]

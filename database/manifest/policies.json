@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 326,
-    "warning": 326
+    "total": 322,
+    "warning": 322
   },
   "failed": false,
   "findings": [
@@ -2523,20 +2523,6 @@
     {
       "details": {
         "columns": [
-          "previous_receipt_id"
-        ],
-        "constraint": "bond_coupon_recognition_previous_receipt_id_fkey",
-        "schema": "ledger",
-        "table": "bond_coupon_recognition"
-      },
-      "message": "Foreign key ledger.bond_coupon_recognition.bond_coupon_recognition_previous_receipt_id_fkey is not covered by a left-prefix index.",
-      "object": "ledger.bond_coupon_recognition.bond_coupon_recognition_previous_receipt_id_fkey",
-      "rule_id": "foreign-key-must-be-indexed",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "columns": [
           "tax_lot_record_id"
         ],
         "constraint": "bond_coupon_recognition_tax_lot_record_id_fkey",
@@ -2660,20 +2646,6 @@
       },
       "message": "Foreign key ledger.intercompany_counterpart_reservations.intercompany_counterpart_reservations_proposal_id_fkey is not covered by a left-prefix index.",
       "object": "ledger.intercompany_counterpart_reservations.intercompany_counterpart_reservations_proposal_id_fkey",
-      "rule_id": "foreign-key-must-be-indexed",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "columns": [
-          "proposal_id"
-        ],
-        "constraint": "intercompany_proposal_links_proposal_id_fkey",
-        "schema": "ledger",
-        "table": "intercompany_proposal_links"
-      },
-      "message": "Foreign key ledger.intercompany_proposal_links.intercompany_proposal_links_proposal_id_fkey is not covered by a left-prefix index.",
-      "object": "ledger.intercompany_proposal_links.intercompany_proposal_links_proposal_id_fkey",
       "rule_id": "foreign-key-must-be-indexed",
       "severity": "warning"
     },
@@ -3355,30 +3327,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Storage/DirectLending/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "direct-lending",
-        "schema": "security_master"
-      },
-      "message": "Migration set direct-lending uses legacy reapply-on-drift behavior.",
-      "object": "direct-lending",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "directory": "src/Meridian.Identity/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "identity-access",
-        "schema": "identity_access"
-      },
-      "message": "Migration set identity-access uses legacy reapply-on-drift behavior.",
-      "object": "identity-access",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "schema": "identity_access",
         "table": "identity_access_schema_migrations"
       },
@@ -3588,5 +3536,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "21e0ced6d0a43a762f79c2051453847a3a2f263ac52dff5364dcfc948ec429f0"
+  "fingerprint": "0d7aec31e6c5da19884d252ac5ca3ae49c8b328c048f648eddfc1f69da350e62"
 }

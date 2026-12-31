@@ -24,6 +24,13 @@ This layer should express ledger calculations in functional form while keeping p
 ## Key folders and files
 
 - `Meridian.FSharp.Ledger.fsproj` - F# ledger project boundary.
+- `StatementReturns.fs` joins complete UTC days and reviewed statement periods, classifies overlapping
+  cash activity and checks each closing cash balance and dated cash control. A nonzero residual blocks
+  publication. Pass only accepted external movements to the return kernels.
+- `TransferMatching.fs` classifies retained cash observations for account, owner and household returns.
+  A unique complete pairing of declared transfers is required within each connected group of candidates.
+  Each edge spans at most five calendar days. Supply all authorized observations before projecting the
+  measurement scope and dates. Preserve ordinary deposits, withdrawals and transfers in transit.
 - `TradeAccounting.fs` - signed fill allocation, lot basis and commission slices, and gross
   realized P&L. Backtests split commissions proportionally. Paper execution charges the
   closing leg on a reversal. Both supply amounts in the instrument's settlement units.
@@ -42,6 +49,7 @@ This layer should express ledger calculations in functional form while keeping p
   unrepresentable difference lowers confidence. A future session always needs review.
 - `AccrualTypes.fs` - direct-lending accrual entry validation and deterministic period summaries.
 - `WorkflowTransitions.fs` - which step may follow which for journal approvals, ledger report packs, operator report packs and corporate-action cases. The two report-pack lifecycles differ on purpose.
+- `ReconciliationBreakRules.fs` - classify strategy breaks and governance severity from portfolio and ledger check results. C# supplies source metadata and balance availability, maps the decisions to contract enums and owns identity, queue updates and persistence.
 - `ReconciliationMatching.fs` - best-first assignment and one-to-many split search shared by the reconciliation engines. Pure; hosts supply candidates, tolerances and any extra acceptance check.
 - `SnapshotMatching.fs` - which positions and cash rows from different sources match: exact groups, scored pairs, splits and reference hints. Pure; the host supplies rows, tolerances and business-day distance.
 - `StatementMatching.fs` - which broker statement positions, cash balances and transactions match internal rows, and which need review. Pure; the host supplies rows, tolerances and the statement window.

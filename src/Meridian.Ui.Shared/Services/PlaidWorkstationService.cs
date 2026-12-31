@@ -284,6 +284,10 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         return visible;
     }
 
+    internal Task<ProfileBankLinkDto?> ReadProfileBankLinkAsync(AccountSummaryDto account,
+        AccountBalanceSnapshotDto? balance, DateTimeOffset now, CancellationToken ct) =>
+        _scopes?.ReadProfileBankLinkAsync(account, _repository, balance, now, ct) ?? Task.FromResult<ProfileBankLinkDto?>(null);
+
     public async Task<IReadOnlyList<PlaidAccountDto>> ListAccountsAsync(string? itemId = null, CancellationToken ct = default)
     {
         var visible = (await ListItemsAsync(ct).ConfigureAwait(false)).ToDictionary(i => i.ItemId, StringComparer.Ordinal);

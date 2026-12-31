@@ -436,7 +436,7 @@ public static partial class PlaidEndpoints
         }
     }
 
-    private static bool HasPlaidReadAccess(HttpContext context)
+    internal static bool HasPlaidReadAccess(HttpContext context)
         => EndpointAuthorization.HasAnyPermission(
             context,
             UserPermission.ManageCredentials,
