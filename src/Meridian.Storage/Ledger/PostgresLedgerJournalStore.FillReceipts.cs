@@ -3,7 +3,30 @@ using Meridian.Contracts.Tenancy;
 namespace Meridian.Storage.Ledger;
 
 /// <summary>Identity only. Never exposes lots, grants, other books or unbound periods.</summary>
-public sealed record FillJournalReceipt(Guid BatchId, Guid JournalId, string Fingerprint, Guid[] Components);
+public sealed record FillJournalReceipt(Guid BatchId, Guid JournalId, string Fingerprint, Guid[] Components)
+{
+    /// <summary>Compare two bounded observations by identity, not by array order or reference.</summary>
+    public static bool SameEvidence(IReadOnlyCollection<FillJournalReceipt> before, IReadOnlyCollection<FillJournalReceipt> after)
+    {
+        if (before.Count != after.Count)
+            return false;
+        var indexed = new Dictionary<Guid, FillJournalReceipt>();
+        foreach (var receipt in before)
+            if (!indexed.TryAdd(receipt.BatchId, receipt))
+                return false;
+        foreach (var receipt in after)
+        {
+            if (!indexed.Remove(receipt.BatchId, out var prior) || prior.JournalId != receipt.JournalId
+                || !string.Equals(prior.Fingerprint, receipt.Fingerprint, StringComparison.Ordinal)
+                || prior.Components.Length != receipt.Components.Length)
+                return false;
+            var components = prior.Components.ToHashSet();
+            if (components.Count != prior.Components.Length || !receipt.Components.All(components.Remove) || components.Count != 0)
+                return false;
+        }
+        return indexed.Count == 0;
+    }
+}
 
 public sealed partial class PostgresLedgerJournalStore
 {

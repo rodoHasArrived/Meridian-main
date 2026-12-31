@@ -205,6 +205,32 @@ public sealed class BondCouponRecognitionServiceTests
     }
 
     [Fact]
+    public async Task GrossThirtyCouponClearsTwentyAgainstEighteenBankCashAndTwoDeductions()
+    {
+        using var f = new Fixture();
+        f.Earned = 30m;
+        f.Flows.Add(f.Flow(f.Request.ThroughDate, 30m));
+        var request = f.AddObservedPayment(20m, 2m);
+        var preview = await f.Service.PreviewAsync(f.Scope, request);
+        Assert.Equal(30m, preview.EarnedDelta);
+        Assert.Equal(20m, preview.SettledGross);
+        Assert.Equal(10m, preview.RemainingReceivable);
+        var observed = Assert.Single(preview.Instruction.Cash);
+        Assert.Equal(18m, observed.ObservedPaymentAmount);
+        Assert.Equal(20m, observed.RetainedAllocation.GrossAmount);
+        Assert.Equal(2m, observed.Allocation.Fees);
+        Assert.Equal(10m, preview.Instruction.Lines.Single(l => l.AccountId == "Receivable").Debit);
+        Assert.Equal(18m, preview.Instruction.Lines.Single(l => l.AccountId == "Cash").Debit);
+        Assert.Equal(2m, preview.Instruction.Lines.Single(l => l.AccountId == "Fees").Debit);
+        Assert.Equal(30m, preview.Instruction.Lines.Single(l => l.AccountId == "Income").Credit);
+        Assert.Equal(preview.Instruction.Lines.Sum(l => l.Debit), preview.Instruction.Lines.Sum(l => l.Credit));
+
+        f.Receipts.GetConsumedCouponAllocationAsync(f.Scope, "allocation", Arg.Any<CancellationToken>())
+            .Returns(new BondCouponAllocationConsumptionDto(1m, 1m, 0m, 0m));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Service.PreviewAsync(f.Scope, request));
+    }
+
+    [Fact]
     public async Task LotCanClaimBoundedShareOfFullRetainedHolderAllocation()
     {
         using var f = new Fixture();
@@ -259,7 +285,7 @@ public sealed class BondCouponRecognitionServiceTests
         Assert.Equal(0m, cash.EarnedDelta);
         Assert.Equal(0m, cash.RemainingSignedBalance);
         Assert.Equal("CashOnly", cash.Instruction.TerminalCashAuthority!.Mode);
-        Assert.Equal(earned.ReceiptId, cash.Instruction.TerminalCashAuthority.EarnedReceipt.ReceiptId);
+        Assert.Equal(earned.ReceiptId, cash.Instruction.TerminalCashAuthority.EarnedReceipt!.ReceiptId);
         Assert.Equal(0m, cash.Instruction.IncomeInstruction.ExpectedLot.OpenQuantity);
         Assert.DoesNotContain(cash.Instruction.Lines, line => line.AccountId == "Income");
         await f.Income.DidNotReceive().PreviewAsync(Arg.Any<BondIncomePreviewRequestDto>(), Arg.Any<CancellationToken>());
@@ -488,7 +514,7 @@ public sealed class BondCouponRecognitionServiceTests
         Assert.Equal(-1m, restored.EarnedDelta);
         Assert.Equal(-1m, restored.Instruction.CumulativeEarned);
         Assert.Equal(0m, restored.RemainingSignedBalance);
-        Assert.Equal(earned.ReceiptId, restored.Instruction.TerminalCashAuthority.EarnedReceipt.ReceiptId);
+        Assert.Equal(earned.ReceiptId, restored.Instruction.TerminalCashAuthority.EarnedReceipt!.ReceiptId);
         await f.Income.DidNotReceive().PreviewAsync(Arg.Any<BondIncomePreviewRequestDto>(), Arg.Any<CancellationToken>());
     }
 

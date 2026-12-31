@@ -195,7 +195,12 @@ run, trade, account and ledger checks.
 `GET /api/workstation/runs/{runId}/accounting-evidence` accepts `asOf` with an explicit
 offset, optional `observationId` at that exact cut, `take` (1–100, default 50) and
 the returned `cursor`. For a current selection, optional `statementRunId` selects
-one retained import. The response includes `statementAllocations` with the retained
+one retained import. Alternatively, `statementRunIds` selects up to four comma-separated,
+distinct retained import IDs; do not supply both parameters. Neither selection is compatible
+with historical `asOf`. Each selected import must independently authorize and verify an
+allocation for the current page; missing, competing or changed comparisons leave the
+combined allocation unknown. This is explicit selection, not automatic discovery or
+account-wide statement coverage. The response includes `statementAllocations` with the retained
 rule, group or break references, and decimal cash and tolerance strings. Preserve all other parameters between pages. A 409 requires
 a fresh read. Pages contain at most 500 fills. More than 50 reports per attempt or
 150,000 account events produces an explicit gap. Values are decimal strings. No
@@ -206,7 +211,9 @@ with trade access to the run account. Ledger references require separate book ac
 The `currentCommissions` array is limited to current selections with at most 50
 distinct fills on the page. Narrow the page with `take` when necessary. A null
 attempt or null fully booked quantity means that proof was unavailable. Signed
-cash uses debit minus credit. Amounts remain decimal strings in USD.
+cash uses debit minus credit. Amounts remain decimal strings in USD. A legacy WAL posted
+marker alone does not prove fully booked shares: the positive scoped acknowledgment must
+bind the original event and exact effective journal components.
 
 The optional current handoff field is returned only under the existing authorized
 book and admitted-attempt identity. Opening the panel does not initialize a posting
@@ -215,3 +222,20 @@ carry unpublished receipts until the immutable per-fill file is durable. Older
 binaries cannot interpret that snapshot version; retain all WAL, snapshot and receipt
 files and roll forward rather than rewriting evidence. A completed receipt does not
 prove the fill is still effective after correction or reversal.
+
+### Indexed statement candidates (opt-in)
+
+For a current investigation, `discoverStatements=true` locates up to four new source-evidenced imports
+indexed by the exact authorized account and ledger period. It cannot be combined with explicit run IDs
+or historical `asOf` queries. Each candidate undergoes the same authorization, source-byte, completed
+comparison and allocation checks as a selected ID. The candidate set is re-read before returning
+allocations; a missing or conflicting candidate, a fifth candidate, or a changed set leaves allocation
+unknown. A candidate without a matching allocation on the current page also leaves the combined
+selection unknown. The cursor binds discovery mode, not a frozen candidate set across pages.
+
+Index publication precedes import publication; an interruption can leave an orphan locator which does
+not establish evidence. Older unindexed imports are not scanned. The store supports an explicit, authorized one-ID
+locator repair for source-verified historical imports; this is not exposed as an operator route and
+never upgrades an unverified legacy import. An empty index does not
+prove that a statement is absent. This is a bounded locator, not a complete inventory or settlement
+authority. Explicit selection remains available.

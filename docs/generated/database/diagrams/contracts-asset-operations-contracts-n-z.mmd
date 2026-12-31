@@ -149,6 +149,57 @@ classDiagram
     }
     class Meridian_Contracts_AssetOperations_PostedJournalImpactValidator["PostedJournalImpactValidator"] {
     }
+    class Meridian_Contracts_AssetOperations_PreferredDistributionClaim["PreferredDistributionClaim"] {
+        +Guid CorporateActionId
+        +string? CounterpartyId
+        +decimal GrossAmount
+        +PreferredDistributionClaimKind Kind
+        +RetainedEvidenceIdentityDto? LoanEvidence
+        +string? LoanId
+        +Guid LotId
+        +long LotVersion
+        +RetainedEvidenceIdentityDto OwnershipEvidence
+        +decimal Quantity
+    }
+    class Meridian_Contracts_AssetOperations_PreferredDistributionClaimKind["PreferredDistributionClaimKind"] {
+    }
+    class Meridian_Contracts_AssetOperations_PreferredDistributionClaimProjection["PreferredDistributionClaimProjection"] {
+        +IReadOnlyList~PreferredDistributionClaim~ Claims
+        +Guid CorporateActionId
+        +string Currency
+        +decimal DirectGross
+        +DateOnly ExDate
+        +DateTimeOffset KnownAt
+        +DateOnly PayDate
+        +AccountCashForecastScopeDto Scope
+        +Guid SecurityId
+        +decimal SubstituteGross
+        +long TermsVersion
+    }
+    class Meridian_Contracts_AssetOperations_PreferredDistributionClaimProjector["PreferredDistributionClaimProjector"] {
+    }
+    class Meridian_Contracts_AssetOperations_PreferredDistributionLot["PreferredDistributionLot"] {
+        +decimal BeneficialQuantity
+        +decimal DirectQuantity
+        +DateOnly ExDate
+        +IReadOnlyList~PreferredLoanClaim~ Loaned
+        +Guid LotId
+        +long LotVersion
+        +RetainedEvidenceIdentityDto OwnershipEvidence
+        +AccountCashForecastScopeDto Scope
+        +Guid SecurityId
+        +long TermsVersion
+    }
+    class Meridian_Contracts_AssetOperations_PreferredLoanClaim["PreferredLoanClaim"] {
+        +string CounterpartyId
+        +RetainedEvidenceIdentityDto LoanEvidence
+        +string LoanId
+        +long LoanVersion
+        +Guid LotId
+        +long LotVersion
+        +decimal Quantity
+        +AccountCashForecastScopeDto Scope
+    }
     class Meridian_Contracts_AssetOperations_ProjectAssetAccountingEventRequestDto["ProjectAssetAccountingEventRequestDto"] {
         +string Actor
         +BondCouponRecognitionInstructionDto? BondCouponRecognition
@@ -268,6 +319,12 @@ classDiagram
     Meridian_Contracts_AssetOperations_PositionEconomicStateDto --> Meridian_Contracts_AssetOperations_ProjectionLineageDto
     Meridian_Contracts_AssetOperations_PositionEconomicStateDto --> Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityDto
     Meridian_Contracts_AssetOperations_PostedJournalImpactDto --> Meridian_Contracts_AssetOperations_PostedJournalImpactLineDto
+    Meridian_Contracts_AssetOperations_PreferredDistributionClaim --> Meridian_Contracts_AssetOperations_PreferredDistributionClaimKind
+    Meridian_Contracts_AssetOperations_PreferredDistributionClaim --> Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityDto
+    Meridian_Contracts_AssetOperations_PreferredDistributionClaimProjection --> Meridian_Contracts_AssetOperations_PreferredDistributionClaim
+    Meridian_Contracts_AssetOperations_PreferredDistributionLot --> Meridian_Contracts_AssetOperations_PreferredLoanClaim
+    Meridian_Contracts_AssetOperations_PreferredDistributionLot --> Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityDto
+    Meridian_Contracts_AssetOperations_PreferredLoanClaim --> Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityDto
     Meridian_Contracts_AssetOperations_ProjectAssetAccountingEventRequestDto --> Meridian_Contracts_AssetOperations_ProjectedAccountingEffectDto
     Meridian_Contracts_AssetOperations_ProjectAssetAccountingEventRequestDto --> Meridian_Contracts_AssetOperations_ProjectionLineageDto
     Meridian_Contracts_AssetOperations_ProjectAssetAccountingEventRequestDto --> Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityDto

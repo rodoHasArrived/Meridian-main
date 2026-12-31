@@ -40,6 +40,7 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/AssetPositionBondValuationDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/AssetPositionMarketValuationDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/BookReceiptDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/PreferredDistributionClaims.cs" />
   </ItemGroup>
   <ItemGroup Label="DirectLending">
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/DirectLendingCommandResults.cs" />
@@ -146,6 +147,7 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/ISecurityMasterService.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/IStructuredCashFlowProvider.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/PreferredDividendDimensions.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/EquityContractFeatureSet.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityAssetTermFormModel.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityCashFlowRowValidation.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityFactorDrift.cs" />
