@@ -34,6 +34,20 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
     }
 
     [Fact]
+    public async Task BarVersions_PreserveFractionOnlyCorrectionsThroughScheduledStorage()
+    {
+        var root = Root("fractional-versions");
+        var original = Bars().First();
+        await WriteScheduledAsync(root, [original with { ExactVolume = original.Volume + 0.25m }]);
+        await WriteScheduledAsync(root, [original with { ExactVolume = original.Volume + 0.75m }]);
+        var versions = await new StrategyBuilderBarVersionService(root).ListAsync(["SPY"], First, First.AddDays(60), null);
+        var row = Assert.Single(versions.Bars);
+        row.Versions.Select(v => v.ExactVolume).Should().Equal(original.Volume + 0.25m, original.Volume + 0.75m);
+        var json = JsonSerializer.SerializeToElement(row.Versions[0]);
+        Assert.Equal(JsonValueKind.String, json.GetProperty("ExactVolume").ValueKind);
+    }
+
+    [Fact]
     public async Task Backtest_OverScheduledBackfillBars_MatchesTheSameBarsStoredByTheWorkstation()
     {
         var scheduled = Root("scheduled");

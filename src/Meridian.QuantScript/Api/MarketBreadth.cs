@@ -69,8 +69,8 @@ public sealed record BreadthObservation(
     int Declining,
     int Unchanged,
     int NotCompared,
-    long AdvancingVolume,
-    long DecliningVolume,
+    decimal? AdvancingVolume,
+    decimal? DecliningVolume,
     IReadOnlyList<string> MissingSymbols)
 {
     /// <summary>True when every expected constituent had a bar and at least one could be compared.</summary>
@@ -130,7 +130,7 @@ public static class MarketBreadth
             var date = dates[i];
             var missing = new List<string>();
             int advancing = 0, declining = 0, unchanged = 0, notCompared = 0;
-            long advancingVolume = 0, decliningVolume = 0;
+            decimal? advancingVolume = 0, decliningVolume = 0;
             foreach (var member in members)
             {
                 var symbol = member.Series.Symbol;
@@ -153,12 +153,12 @@ public static class MarketBreadth
                 else if (bar.Close > previous.Close)
                 {
                     advancing++;
-                    advancingVolume += bar.Volume;
+                    advancingVolume += bar.TradedQuantity;
                 }
                 else if (bar.Close < previous.Close)
                 {
                     declining++;
-                    decliningVolume += bar.Volume;
+                    decliningVolume += bar.TradedQuantity;
                 }
                 else
                 {
@@ -278,7 +278,7 @@ public static class MarketBreadth
         return result;
     }
 
-    private static decimal? Ratio(decimal numerator, decimal denominator) =>
+    private static decimal? Ratio(decimal? numerator, decimal? denominator) =>
         denominator == 0m ? null : numerator / denominator;
 
     private static IReadOnlyList<(DateOnly Date, double? Value)> Map(

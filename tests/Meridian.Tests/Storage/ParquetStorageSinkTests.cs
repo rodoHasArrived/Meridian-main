@@ -26,6 +26,27 @@ namespace Meridian.Tests.Storage;
 /// </summary>
 public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
 {
+    [Fact]
+    public async Task MissingVolumeUsesTheEnvelopeBesideLegacyNumericBars()
+    {
+        var zero = new HistoricalBar("ABC", new DateOnly(2026, 11, 20), 10, 10, 10, 10, 0);
+        await using (var sink = CreateSink())
+        {
+            foreach (var bar in new[] { zero, zero with { VolumeStatus = VolumeAvailability.Unavailable } })
+                await sink.AppendAsync(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, bar.Source));
+        }
+
+        Assert.Single(Directory.GetFiles(TestDataRoot, "*historicalbar_v2_*.parquet", SearchOption.AllDirectories));
+        var path = Assert.Single(Directory.GetFiles(TestDataRoot, "*historicalbar_v3_*.parquet", SearchOption.AllDirectories));
+        await using var connection = new DuckDB.NET.Data.DuckDBConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"select PayloadJson from read_parquet('{path}')";
+        var json = Assert.IsType<string>(await command.ExecuteScalarAsync());
+        var evt = System.Text.Json.JsonSerializer.Deserialize(json, Meridian.Core.Serialization.MarketDataJsonContext.Default.MarketEvent);
+        Assert.Null(Assert.IsType<HistoricalBar>(evt!.Payload).TradedQuantity);
+    }
+
     private readonly ManualClock _clock = new(new DateTimeOffset(2026, 1, 5, 10, 0, 0, TimeSpan.Zero));
     private ParquetStorageSink? _sink;
 

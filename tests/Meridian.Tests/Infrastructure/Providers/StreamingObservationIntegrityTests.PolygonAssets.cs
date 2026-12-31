@@ -395,6 +395,7 @@ public sealed partial class StreamingObservationIntegrityTests
         book.Origin.AskExchange!.Id.Should().Be(44);
         var aggregate = replay.Select(e => e.Payload).OfType<AggregateBarPayload>().Single();
         aggregate.QuoteActivity.Should().Be(17);
+        aggregate.VolumeStatus.Should().Be(VolumeAvailability.NotApplicable);
         aggregate.TradedQuantity.Should().BeNull();
         aggregate.ExactVolume.Should().BeNull();
         aggregate.Volume.Should().Be(0);

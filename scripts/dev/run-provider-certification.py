@@ -28,7 +28,20 @@ BENCHMARK = ROOT / "tests/Meridian.Tests/Infrastructure/Providers/Simulation/Pro
 OUTCOMES = {"Passed", "Failed", "Incomplete", "Unsupported", "NotApplicable", "Cancelled", "InfrastructureFailure", "NotEvaluated"}
 PURPOSES = {"CapabilityCertification", "NegativeControl", "TransportAssessment"}
 NOTICE = "SYNTHETIC OR REVIEWED REPLAY — OFFLINE TEST EVIDENCE ONLY"
-# Retained output contract only; financial probe requirements remain in the C# aggregate.
+# The C# probes own the financial checks. Pin the retained shape independently
+# so a missing control, relabelled provider or optional failure cannot improve it.
+REQUEST_PLANS = {
+    "ibkr": ("IBHistoricalDataProvider", "tws-adjusted-last"),
+    "openfigi": ("OpenFigiClient", "mapping-v3"),
+    "alphavantage": ("AlphaVantageHistoricalDataProvider", "daily-adjusted"),
+    "twelvedata": ("TwelveDataHistoricalDataProvider", "daily-splits"),
+    "fred": ("FredHistoricalDataProvider", "sofr-vintage"),
+}
+PLAN_CONTROLS = {
+    "endpoint-measurement", "instrument-class", "credential-entitlement", "parameters",
+    "date-window", "credential-batch-limit", "budget-reservation", "economic-basis",
+    "pagination-progress", "cancellation-partial", "response-identity", "durable-evidence",
+}
 EXPECTED_PACKET_ROSTER = {
     "alpaca-historical-v1": "CapabilityCertification",
     "polygon-historical-v1": "CapabilityCertification",
@@ -49,6 +62,7 @@ EXPECTED_PACKET_ROSTER = {
     "edgar-admission-known-defects-v1": "NegativeControl",
     "alpaca-contract-known-defects-v1": "NegativeControl",
     "native-transports-v1": "TransportAssessment",
+    **{name + "-request-plan-v1": "TransportAssessment" for name in REQUEST_PLANS},
 }
 
 
@@ -233,6 +247,41 @@ def aggregate_outcome(requirements: list[dict], evidence: list[dict]) -> str:
     return "Passed" if all(outcome == "Passed" for outcome in outcomes) else "Incomplete"
 
 
+def validate_request_plan(report: dict, directory: Path) -> None:
+    provider = report["Capability"].removesuffix("-request-plan-v1")
+    scope = report["Scope"]
+    if (provider not in REQUEST_PLANS or report["Purpose"] != "TransportAssessment"
+            or scope["EvidenceKind"] != "Synthetic" or scope["SourceSchema"] != "request-plan-v1"
+            or (scope["ProviderImplementation"], scope["Feed"]) != REQUEST_PLANS[provider]):
+        raise ValueError("Request plan scope mismatch")
+    excluded = {"date-window", "economic-basis"} if provider == "openfigi" else {"credential-batch-limit"}
+    if ({item["Probe"] for item in report["Requirements"]} != PLAN_CONTROLS
+            or any(not item["Mandatory"] or item["Applicable"] != (item["Probe"] not in excluded)
+                   for item in report["Requirements"])):
+        raise ValueError("Request plan control roster mismatch")
+    evidence = {item["Probe"]: item for item in report["Evidence"]}
+    if evidence["credential-entitlement"]["Outcome"] == "Passed":
+        raise ValueError("Offline request plan cannot prove live entitlement")
+    # A failed fixture may stop before it has any observations. Even one
+    # successful assertion requires the matching, content-addressed artifact.
+    if not any(item["Outcome"] == "Passed" for item in evidence.values()):
+        return
+    artifacts = evidence["durable-evidence"].get("Artifacts") or []
+    if len(artifacts) != 1 or artifacts[0]["Kind"] != "scenario":
+        raise ValueError("Missing request plan artifact")
+    artifact = artifacts[0]
+    if any(item.get("ScenarioDigest") != artifact["Digest"] for name, item in evidence.items() if name not in excluded):
+        raise ValueError("Request plan observation digest mismatch")
+    facts = json.loads((directory / artifact["RelativePath"]).read_bytes(), object_pairs_hook=unique_object)
+    members(facts, "provider AdapterVersion Feed fixtures observations")
+    if (facts["provider"] != provider or facts["AdapterVersion"] != scope["AdapterVersion"]
+            or facts["Feed"] != scope["Feed"] or not isinstance(facts["fixtures"], list)
+            or not isinstance(facts["observations"], list) or not 1 <= len(facts["fixtures"]) <= 8
+            or len(facts["fixtures"]) != len(facts["observations"])
+            or not all(hex_digest(value) for value in facts["fixtures"] + facts["observations"])):
+        raise ValueError("Invalid request plan observations")
+
+
 def packet_summary(path: Path, revision: str) -> dict:
     if not 0 < path.stat().st_size <= 1_048_576:
         raise ValueError("Certification packet size is invalid")
@@ -276,6 +325,8 @@ def packet_summary(path: Path, revision: str) -> dict:
     scope = report["Scope"]
     validate_scope(scope, revision)
     validate_execution(packet.get("Execution"), evidence)
+    if report["Capability"].endswith("-request-plan-v1"):
+        validate_request_plan(report, path.parent)
     return {"digest": digest, "resultDigest": result_digest, "capability": report["Capability"],
             "purpose": report["Purpose"], "outcome": report["Outcome"], "evidence": evidence,
             "scope": scope, "execution": packet.get("Execution")}
@@ -350,6 +401,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Release")
     parser.add_argument("--repeats", type=int, default=2, choices=range(2, 6))
+    parser.add_argument("--ibapi-smoke", action="store_true", help="Exercise IBKR through the offline smoke socket. Restore with EnableIbApiSmoke=true first.")
     parser.add_argument("--require-certified", action="store_true", help="Also require every assessed transport to pass.")
     parser.add_argument("--reproduce", type=Path, help="Rerun the exact checkout and stable result named by a retained packet.")
     args = parser.parse_args()
@@ -366,8 +418,9 @@ def main() -> int:
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     # Always build the named checkout. --no-build previously allowed stale binaries to inherit HEAD.
+    mode = ["-p:EnableIbApiSmoke=true"] if args.ibapi_smoke else []
     for project, _, _ in SUITES:
-        result = subprocess.run(["dotnet", "build", project, "--no-restore", "-c", args.configuration,
+        result = subprocess.run(["dotnet", "build", project, *mode, "--no-restore", "-c", args.configuration,
                                  "-p:EnableWindowsTargeting=true", "-m:1", "-p:UseSharedCompilation=false",
                                  "-nodeReuse:false"], cwd=ROOT)
         if result.returncode:
@@ -387,7 +440,7 @@ def main() -> int:
         start = time.perf_counter()
         exit_code = 0
         for project, test_filter, label in SUITES:
-            result = subprocess.run(["dotnet", "test", project, "--no-build", "--no-restore", "-c", args.configuration,
+            result = subprocess.run(["dotnet", "test", project, *mode, "--no-build", "--no-restore", "-c", args.configuration,
                                      "--filter", test_filter, "--results-directory", str(directory),
                                      "--logger", f"trx;LogFileName={label}-certification.trx"], cwd=ROOT, env=env)
             exit_code = exit_code or result.returncode
@@ -409,7 +462,10 @@ def main() -> int:
     replay_reproduced = replay is None or all(any(p["capability"] == replay["capability"] and p["resultDigest"] == replay["resultDigest"]
                                                 for p in run["packets"]) for run in runs)
     source = BENCHMARK.read_text(encoding="utf-8")
-    summary = {"schemaVersion": 2, "notice": "SYNTHETIC TEST EVIDENCE ONLY", "sourceRevision": revision,
+    plans = {packet["capability"]: {"outcome": packet["outcome"],
+             "controls": {e["Probe"]: e["Outcome"] for e in packet["evidence"]}}
+             for packet in runs[0]["packets"] if packet["capability"].endswith("-request-plan-v1")} if reproducible else None
+    summary = {"schemaVersion": 2, "requestPlans": plans, "ibApiSmoke": args.ibapi_smoke, "notice": "SYNTHETIC TEST EVIDENCE ONLY", "sourceRevision": revision,
                "runs": runs, "stableResultDigestsReproduced": reproducible, "pairedOutcomesReproduced": pairs_reproduced,
                "requiredCapabilitiesPassed": required_pass, "negativeControlsDetected": controls_pass,
                "requestedFailureReproduced": replay_reproduced, "allAssessedCapabilitiesPassed": all_assessed_pass,

@@ -24,7 +24,7 @@ public enum QualityIssueType : byte
     /// <summary>Price changed more than threshold in one day.</summary>
     SuspiciousPriceMove,
 
-    /// <summary>Zero or negative volume.</summary>
+    /// <summary>Invalid reported volume.</summary>
     InvalidVolume,
 
     /// <summary>Missing expected data.</summary>
@@ -421,12 +421,12 @@ public sealed class DataQualityMonitor
                 }
             }
 
-            // Check volume
-            if (bar.Volume <= 0)
+            // Observed zero is valid. Quote-only observations do not require trade volume.
+            if (bar.VolumeStatus == VolumeAvailability.Unavailable)
             {
                 issues.Add(new QualityIssue(
-                    QualityIssueType.InvalidVolume,
-                    $"Invalid volume ({bar.Volume}) on {bar.SessionDate}",
+                    QualityIssueType.MissingData,
+                    $"Unavailable trade volume on {bar.SessionDate}",
                     QualitySeverity.Warning,
                     bar.SessionDate,
                     bar.Symbol
@@ -555,7 +555,7 @@ public sealed class DataQualityMonitor
             }
 
             // Check for zero prices (unless volume is also zero - might be valid for some instruments)
-            if ((bar.Open == 0 || bar.Close == 0) && bar.Volume > 0)
+            if ((bar.Open == 0 || bar.Close == 0) && bar.TradedQuantity > 0)
             {
                 issues.Add(new QualityIssue(
                     QualityIssueType.Anomaly,

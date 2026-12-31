@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using Meridian.Domain.Events;
+using VolumeAvailability = Meridian.Contracts.Domain.Models.VolumeAvailability;
 
 namespace Meridian.Domain.Models;
 
@@ -80,6 +82,16 @@ public sealed record AggregateBar : MarketEventPayload
     public long SequenceNumber { get; }
 
     public decimal? ExactVolume { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VolumeAvailability VolumeStatus
+    {
+        get;
+        init => field = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(VolumeStatus));
+    }
+
+    [JsonIgnore]
+    public decimal? TradedQuantity => !QuoteActivity.HasValue && VolumeStatus == VolumeAvailability.Available ? ExactVolume ?? Volume : null;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? QuoteActivity { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]

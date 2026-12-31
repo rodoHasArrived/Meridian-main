@@ -61,6 +61,70 @@ public sealed class IBHistoricalAcquisitionTests : IDisposable
         => Row(End.AddHours(offset).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), close);
 
     [Fact]
+    public async Task FractionalAdjustedVolumeSurvivesDailyProjectionAndReplay()
+    {
+        var row = Daily(Monday);
+        row.Volume = 0.125m;
+        await ConnectAsync(_ => [row]);
+        var adjusted = Assert.Single(await _provider.GetAdjustedDailyBarsAsync("ABC", Monday, Monday, _timeout.Token));
+        Assert.Equal(0L, adjusted.Volume);
+        Assert.Equal(0.125m, adjusted.ExactVolume);
+        Assert.Equal(0.125m, adjusted.ExactAdjustedVolume);
+        var daily = adjusted.ToHistoricalBar();
+        var json = System.Text.Json.JsonSerializer.Serialize(daily);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<HistoricalBar>(json)!;
+        Assert.Equal(0.125m, restored.Quantity);
+        Assert.Equal(6.25m, restored.Notional);
+    }
+
+    [Fact]
+    public async Task IntradayTradeNotionalUsesReportedQuantity()
+    {
+        var rows = new[] { Hour(-3), Hour(-2), Hour(-1) };
+        rows[0].Volume = 0.5m;
+        rows[1].Volume = 1.25m;
+        rows[2].Volume = 2.75m;
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var price = 100 + 10 * i;
+            rows[i].Open = rows[i].High = rows[i].Low = rows[i].Close = price;
+            rows[i].WAP = price;
+        }
+        await ConnectAsync(_ => rows);
+        var bars = await FetchAsync(4);
+        Assert.Equal(new long[] { 0, 1, 2 }, bars.Select(b => b.Volume));
+        var volume = bars.Sum(b => b.Quantity);
+        var notional = bars.Sum(b => b.VWAP * b.Quantity);
+        Assert.Equal(4.5m, volume);
+        Assert.Equal(517.5m, notional);
+        Assert.Equal(115m, notional / volume);
+    }
+
+    [Fact]
+    public async Task BoundaryConflictIncludesFractionalPart()
+    {
+        await ConnectAsync(i =>
+        {
+            var row = Hour(-24);
+            row.Volume = i == 1 ? 1.25m : 1.75m;
+            return [row, Hour(i == 1 ? -1 : -30)];
+        });
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => FetchAsync());
+        Assert.Contains("Conflicting", error.Message);
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("9223372036854775808")]
+    public async Task InvalidTradeVolumeFailsAcquisition(string input)
+    {
+        var row = Hour(-1);
+        row.Volume = decimal.Parse(input, CultureInfo.InvariantCulture);
+        await ConnectAsync(_ => [row]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => FetchAsync(4));
+    }
+
+    [Fact]
     public async Task SingleDayClipsPresentAnchoredResponseAndRetainsAdjustedPrice()
     {
         await ConnectAsync(_ => [Daily(Monday.AddDays(1)), Daily(Monday), Daily(Monday), Daily(Monday.AddDays(-3))]);
@@ -75,6 +139,7 @@ public sealed class IBHistoricalAcquisitionTests : IDisposable
         Assert.False(request.Streaming);
         Assert.Equal(Monday, bar.SessionDate);
         Assert.Equal(HistoricalPriceBasis.FullyAdjusted, bar.PriceBasis);
+        Assert.Null(bar.ExactVolume);
         Assert.Equal(5000m, bar.Close * bar.Quantity);
     }
 

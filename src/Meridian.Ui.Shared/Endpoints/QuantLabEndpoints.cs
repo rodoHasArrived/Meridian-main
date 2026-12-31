@@ -405,7 +405,7 @@ public sealed record QuantPlotBarDto(
     double High,
     double Low,
     double Close,
-    double Volume);
+    double? Volume);
 
 /// <summary>JSON-friendly representation of a single plot emitted by a script.</summary>
 public sealed record QuantPlotDto(
@@ -581,7 +581,7 @@ public sealed record QuantRunResponse(
                     High: (double)b.High,
                     Low: (double)b.Low,
                     Close: (double)b.Close,
-                    Volume: (double)b.Volume))
+                    Volume: (double?)b.TradedQuantity))
                 .ToArray();
 
         IReadOnlyList<IReadOnlyList<double>>? heatmap = plot.HeatmapData is null

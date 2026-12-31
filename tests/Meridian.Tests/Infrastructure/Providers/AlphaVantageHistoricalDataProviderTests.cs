@@ -16,6 +16,48 @@ namespace Meridian.Tests.Infrastructure.Providers;
 [Trait("Category", "Unit")]
 public sealed class AlphaVantageHistoricalDataProviderTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0")]
+    [InlineData("1.2")]
+    [InlineData("bad")]
+    [InlineData("-1")]
+    public async Task DailyVolumeDistinguishesMissingZeroAndInvalid(string? volume)
+    {
+        var fields = new Dictionary<string, string>
+        {
+            ["1. open"] = "10",
+            ["2. high"] = "12",
+            ["3. low"] = "9",
+            ["4. close"] = "11",
+            ["5. adjusted close"] = "10",
+            ["7. dividend amount"] = "0",
+            ["8. split coefficient"] = "1"
+        };
+        if (volume is not null)
+            fields["6. volume"] = volume;
+        var body = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["Meta Data"] = new Dictionary<string, string> { ["2. Symbol"] = "ABC", ["4. Output Size"] = "Full size" },
+            ["Time Series (Daily)"] = new Dictionary<string, object> { ["2024-01-02"] = fields }
+        });
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(body));
+        using var client = new HttpClient(handler);
+        using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: AlphaVantageTestBudget.Create());
+        var day = new DateOnly(2024, 1, 2);
+        var fetch = provider.GetAdjustedDailyBarsAsync("ABC", day, day);
+        if (volume is not (null or "0"))
+        {
+            await Assert.ThrowsAsync<DataProviderException>(() => fetch);
+            return;
+        }
+
+        var row = Assert.Single(await fetch);
+        decimal? expected = volume is null ? null : 0m;
+        Assert.Equal(expected, row.ToHistoricalBar().TradedQuantity);
+        Assert.Equal(expected, row.ToHistoricalBar(false).TradedQuantity);
+    }
+
     private const string ApiKey = "test-alpha-vantage-key";
 
     private static readonly string IntradayResponse = """
@@ -94,6 +136,7 @@ public sealed class AlphaVantageHistoricalDataProviderTests
     {
         var response = JsonSerializer.Serialize(new Dictionary<string, object>
         {
+            ["Meta Data"] = new Dictionary<string, string> { ["2. Symbol"] = "AAPL", ["4. Output Size"] = "Full size" },
             ["Time Series (Daily)"] = new Dictionary<string, object>
             {
                 ["2024-01-02"] = new Dictionary<string, string>

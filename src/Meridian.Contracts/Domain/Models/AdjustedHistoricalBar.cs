@@ -32,6 +32,16 @@ public sealed record AdjustedHistoricalBar(
     HistoricalPriceBasis AdjustedPriceBasis = HistoricalPriceBasis.Unknown
 ) : MarketEventPayload
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VolumeAvailability VolumeStatus
+    {
+        get;
+        init => field = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(VolumeStatus));
+    }
+
+    [JsonIgnore]
+    public decimal? TradedQuantity => VolumeStatus == VolumeAvailability.Available ? ExactVolume ?? Volume : null;
+
     /// <summary>The reported primary volume when <see cref="Volume"/> dropped a fraction of it; otherwise null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? ExactVolume { get; init; }
@@ -83,7 +93,7 @@ public sealed record AdjustedHistoricalBar(
     private HistoricalBar CreatePrimaryBar() => new HistoricalBar(
         Symbol, SessionDate, Open, High, Low, Close, Volume, Source, SequenceNumber,
         PriceBasis: PriceBasis)
-    { AggregateWindow = AggregateWindow, ExactVolume = ExactVolume };
+    { AggregateWindow = AggregateWindow, ExactVolume = ExactVolume, VolumeStatus = VolumeStatus };
 
     private HistoricalBar CreateAdjustedBar()
     {
@@ -106,6 +116,7 @@ public sealed record AdjustedHistoricalBar(
             PriceBasis: AdjustedPriceBasis)
         {
             AggregateWindow = AggregateWindow,
+            VolumeStatus = AdjustedVolume.HasValue ? VolumeAvailability.Available : VolumeStatus,
             // The exact value belongs to whichever whole volume was used above.
             ExactVolume = AdjustedVolume.HasValue ? ExactAdjustedVolume : ExactVolume
         };

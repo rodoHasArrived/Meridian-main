@@ -305,10 +305,6 @@ public sealed partial class EnhancedIBConnectionManager
     {
     }
 
-    public void historicalSchedule(int reqId, string startDateTime, string endDateTime, string timeZone, HistoricalSession[] sessions)
-    {
-    }
-
     public void userInfo(int reqId, string whiteBrandingId)
     {
     }

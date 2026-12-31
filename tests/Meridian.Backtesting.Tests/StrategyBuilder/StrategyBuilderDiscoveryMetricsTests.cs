@@ -9,6 +9,19 @@ namespace Meridian.Backtesting.Tests.StrategyBuilder;
 /// </summary>
 public sealed class StrategyBuilderDiscoveryMetricsTests
 {
+    [Fact]
+    public void MissingTradeVolumeCannotEstablishIlliquidity()
+    {
+        var bars = Bars([100, 110, 120], [1, 0, 2]);
+        bars[1] = bars[1] with { VolumeStatus = Meridian.Contracts.Domain.Models.VolumeAvailability.Unavailable };
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.MedianDollarVolume, bars, 3)
+            .Value.Should().BeNull();
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.TradedDayShare, bars, 3)
+            .Value.Should().BeNull();
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.LastClose, bars, 3)
+            .Value.Should().Be(120);
+    }
+
     private static readonly DateOnly Monday = new(2016, 1, 4);
 
     /// <summary>Consecutive weekdays from <see cref="Monday"/> with the given closes and volumes.</summary>
@@ -25,6 +38,19 @@ public sealed class StrategyBuilderDiscoveryMetricsTests
         }
 
         return bars;
+    }
+
+    [Fact]
+    public void FractionalTradesCountTowardTradedDaysAndDollarVolume()
+    {
+        var bars = Bars([100, 110, 120], [0, 1, 2]);
+        bars[0] = bars[0] with { ExactVolume = 0.5m };
+        bars[1] = bars[1] with { ExactVolume = 1.25m };
+        bars[2] = bars[2] with { ExactVolume = 2.75m };
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.MedianDollarVolume, bars, 3)
+            .Value.Should().Be(137.5);
+        StrategyBuilderDiscoveryMetrics.Calculate(StrategyBuilderDiscoveryMetric.TradedDayShare, bars, 3)
+            .Value.Should().Be(1);
     }
 
     [Fact]

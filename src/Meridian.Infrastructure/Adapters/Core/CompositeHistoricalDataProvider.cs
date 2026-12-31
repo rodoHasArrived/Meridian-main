@@ -398,7 +398,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             NeedsSymbol(bar.Symbol, symbol, resolved) ? symbol : bar.Symbol,
             bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume,
             NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)
-        { AggregateWindow = bar.AggregateWindow, ExactVolume = bar.ExactVolume }).ToArray();
+        { AggregateWindow = bar.AggregateWindow, VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume }).ToArray();
     }
 
     private static IReadOnlyList<AggregateBar> BindAggregateBars(
@@ -410,7 +410,20 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         return bars.Select(bar => new AggregateBar(
             NeedsSymbol(bar.Symbol, symbol, resolved) ? symbol : bar.Symbol, bar.StartTime, bar.EndTime,
             bar.Open, bar.High, bar.Low, bar.Close, bar.Volume, bar.Vwap, bar.TradeCount, bar.Timeframe,
-            NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber)).ToArray();
+            NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber)
+        {
+            VolumeStatus = bar.VolumeStatus,
+            ExactVolume = bar.ExactVolume,
+            ExactAccumulatedVolume = bar.ExactAccumulatedVolume,
+            AccumulatedVolume = bar.AccumulatedVolume,
+            QuoteActivity = bar.QuoteActivity,
+            EndTimeDerived = bar.EndTimeDerived,
+            VwapUnavailable = bar.VwapUnavailable,
+            TradeCountUnavailable = bar.TradeCountUnavailable,
+            Feed = bar.Feed,
+            IsPartial = bar.IsPartial,
+            ProviderRevision = bar.ProviderRevision
+        }).ToArray();
     }
 
     private static bool NeedsSource(string? source) => string.IsNullOrWhiteSpace(source) ||

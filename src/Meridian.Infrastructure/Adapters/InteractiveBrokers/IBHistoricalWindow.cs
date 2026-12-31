@@ -2,25 +2,26 @@ using System.Globalization;
 
 namespace Meridian.Infrastructure.Adapters.InteractiveBrokers;
 
-/// <summary>Logical bounds and TWS arguments for the SMART/USD stock adapter.</summary>
+/// <summary>Logical bounds and TWS arguments for historical acquisitions.</summary>
 internal readonly record struct IBHistoricalWindow(
     DateTimeOffset Start, DateTimeOffset End, string EndDateTime, string Duration,
     string BarSize, string Measurement, bool RegularHours)
 {
     // ADJUSTED_LAST is anchored at the gateway's present. Never page it with an
     // explicit end or change price basis to reach an older date.
-    internal static IBHistoricalWindow Daily(DateOnly start, DateOnly end, DateOnly today)
+    internal static IBHistoricalWindow Daily(DateOnly start, DateOnly end, DateOnly today,
+        string measurement = IBWhatToShow.AdjustedLast, bool regularHours = true)
     {
         if (start > end)
             throw new ArgumentOutOfRangeException(nameof(start));
         if (end > today || start <= today.AddYears(-1))
-            throw new NotSupportedException($"IBKR ADJUSTED_LAST supports the trailing year through {today:yyyy-MM-dd} in this adapter.");
+            throw new NotSupportedException($"IBKR {measurement} supports the trailing year through {today:yyyy-MM-dd} in this adapter.");
 
         var days = today.DayNumber - start.DayNumber + 1;
         return new(start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
             end.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), string.Empty,
             days <= 365 ? FormattableString.Invariant($"{days} D") : IBDurationStrings.Year1,
-            IBBarSizes.Day1, IBWhatToShow.AdjustedLast, true);
+            IBBarSizes.Day1, measurement, regularHours);
     }
 
     internal static IEnumerable<IBHistoricalWindow> Intraday(
@@ -29,7 +30,7 @@ internal readonly record struct IBHistoricalWindow(
         if (start >= end)
             throw new ArgumentOutOfRangeException(nameof(start));
         if (end > now)
-            throw new NotSupportedException("IBKR cannot acquire future trades.");
+            throw new NotSupportedException("IBKR cannot acquire future observations.");
 
         // TWS historical step sizes. Use the next admissible envelope and
         // filter overfetch against the logical bounds, including fractional seconds.

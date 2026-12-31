@@ -504,7 +504,12 @@ public sealed class WeightedProviderQuotaTests
             Requests.Add(request.RequestUri!);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("{\"status\":\"ok\",\"values\":[],\"data\":[],\"dividends\":[],\"splits\":[],\"Time Series (Daily)\":{}}")
+                Content = new StringContent("""
+                    {"status":"ok","values":[],"data":[],"dividends":[],"splits":[],
+                     "Meta Data":{"2. Symbol":"AAPL","4. Output Size":"Full size"},
+                     "Time Series (Daily)":{"2024-01-02":{"1. open":"10","2. high":"12","3. low":"9",
+                        "4. close":"11","5. adjusted close":"11","6. volume":"100","7. dividend amount":"0","8. split coefficient":"1"}}}
+                    """)
             });
         }
     }

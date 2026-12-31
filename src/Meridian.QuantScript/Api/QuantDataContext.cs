@@ -49,7 +49,8 @@ public sealed class QuantDataContext(
             if (evt.Payload is HistoricalBar bar &&
                 bar.SessionDate >= from && bar.SessionDate <= to)
             {
-                var price = new PriceBar(bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume);
+                var price = new PriceBar(bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume)
+                { ExactVolume = bar.ExactVolume, VolumeStatus = bar.VolumeStatus };
                 if (seen.Add((evt.Source.ToUpperInvariant(), bar.PriceBasis, price)))
                     bars.Add(price);
             }

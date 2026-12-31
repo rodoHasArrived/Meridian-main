@@ -5,6 +5,15 @@ namespace Meridian.Ui.Tests.Services;
 
 public class ChartingServiceTests
 {
+    [Fact]
+    public void MissingVolumeStopsVwapAndPreventsPartialProfile()
+    {
+        var data = CreateSampleData();
+        data.Candles[2].Volume = null;
+        Assert.Equal(2, _service.CalculateVwap(data).Values.Count);
+        Assert.Empty(_service.CalculateVolumeProfile(data).Levels);
+    }
+
     private readonly ChartingService _service = new();
 
     private static CandlestickData CreateSampleData(int count = 30)

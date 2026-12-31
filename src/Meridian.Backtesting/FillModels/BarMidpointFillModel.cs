@@ -51,14 +51,14 @@ internal sealed class BarMidpointFillModel(
         var isBuy = order.Quantity > 0;
         var (trigger, price, bound, slippage) = OrderFillRules.EvaluateBar(order, bar, conservatism,
             slippageBasisPoints, spreadAware ? volatilityMultiplier : 0m);
-        if (price is not { } raw)
+        if (price is not { } raw || bar.TradedQuantity is not { } volume)
             return BarTimeInForce.NoFillThisBar(order, trigger);
 
         var tick = OrderFillRules.TickAt(order.Symbol, tickSizes, TickHistory, evt.Timestamp);
         if (FillPricing.Replay(isBuy, bound, raw, tick).ExecutablePrice is not { } fillPrice)
             return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        var fillableAbsolute = FillLiquidity.BarQuantity(order.RemainingQuantity, bar.Volume,
+        var fillableAbsolute = FillLiquidity.BarQuantityExact(order.RemainingQuantity, volume,
             availableVolume, maxParticipationRate, BarTimeInForce.AllowsPartialFill(order));
         if (fillableAbsolute == 0)
             return BarTimeInForce.NoFillThisBar(order, trigger);

@@ -8218,6 +8218,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.VolumeAvailability"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.OrderBookLevelDto"
     },
     {
@@ -55779,6 +55785,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.AdjustedHistoricalBar",
+      "target": "contract:Meridian.Contracts.Domain.Models.VolumeAvailability"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.AggregateBarPayload",
       "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
     },
@@ -55787,6 +55799,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.AggregateBarPayload",
       "target": "contract:Meridian.Contracts.Domain.Models.AggregateTimeframe"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.AggregateBarPayload",
+      "target": "contract:Meridian.Contracts.Domain.Models.VolumeAvailability"
     },
     {
       "kind": "contract-reference",
@@ -55865,6 +55883,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.HistoricalBar",
       "target": "contract:Meridian.Contracts.Domain.Models.HistoricalPriceBasis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.HistoricalBar",
+      "target": "contract:Meridian.Contracts.Domain.Models.VolumeAvailability"
     },
     {
       "kind": "contract-reference",
@@ -105208,6 +105232,12 @@
       "id": "contract:Meridian.Contracts.Domain.Models.UsEquityTradeDate",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.UsEquityTradeDate"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Domain.Models.VolumeAvailability",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.VolumeAvailability"
     },
     {
       "classification": "dto",

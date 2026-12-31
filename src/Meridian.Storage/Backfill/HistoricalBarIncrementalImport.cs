@@ -38,7 +38,14 @@ public enum HistoricalBarImportBlocker
 /// <summary>Open, high, low, close and volume of one stored or incoming session.</summary>
 public readonly record struct HistoricalBarValues(decimal Open, decimal High, decimal Low, decimal Close, long Volume)
 {
-    internal static HistoricalBarValues From(HistoricalBar bar) => new(bar.Open, bar.High, bar.Low, bar.Close, bar.Volume);
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VolumeAvailability VolumeStatus { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
+    internal static HistoricalBarValues From(HistoricalBar bar) => new(bar.Open, bar.High, bar.Low, bar.Close, bar.Volume)
+    { VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume };
 }
 
 /// <summary>A session the source now reports differently from the stored bar.</summary>
@@ -436,6 +443,8 @@ public static class HistoricalBarIncrementalImport
                 .Append(bar.Volume.ToString(CultureInfo.InvariantCulture)).Append('|')
                 .Append(bar.PriceBasis).Append('|')
                 .Append(bar.Source);
+            if (bar.VolumeStatus != VolumeAvailability.Available)
+                builder.Append("|volume-status:v1|").Append(bar.VolumeStatus);
             if (bar.ExactVolume is { } exact)
                 builder.Append("|exact-volume:v1|").Append(exact.ToString("G29", CultureInfo.InvariantCulture));
             builder.Append('\n');

@@ -11,6 +11,46 @@ namespace Meridian.Tests.Infrastructure.Providers;
 public sealed class YahooFinanceHistoricalDataProviderTests
 {
     [Theory]
+    [InlineData("null")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("1.25")]
+    public async Task DailyVolumePreservesMissingAndRejectsNegative(string raw)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        var body = BuildDailyResponse("ABC", [1704205800], [10], [11], [9], [10], [20202], [10])
+            .Replace("20202", raw, StringComparison.Ordinal);
+        using var http = CreateHttpClient(_ => CreateJsonResponse(body));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+        var fetch = provider.GetDailyBarsAsync("ABC", day, day);
+        if (raw == "-1")
+            await Assert.ThrowsAsync<InvalidOperationException>(() => fetch);
+        else
+            Assert.Equal(raw == "null" ? (decimal?)null : raw == "1.25" ? 1.25m : 0m, Assert.Single(await fetch).TradedQuantity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingHourlyVolumeDoesNotBecomeAPartialTotal(bool rollUp)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        var body = BuildDailyResponse("ABC", [1704205800, 1704209400, 1704213000, 1704216600],
+            [10, 10, 10, 10], [11, 11, 11, 11], [9, 9, 9, 9], [10, 10, 10, 10],
+            [1000, 20202, 1100, 1000], []).Replace("20202", "null", StringComparison.Ordinal);
+        using var http = CreateHttpClient(_ => CreateJsonResponse(body));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+        var interval = rollUp ? Meridian.Infrastructure.Adapters.Core.DataGranularity.Hour4
+            : Meridian.Infrastructure.Adapters.Core.DataGranularity.Hour1;
+        var bars = await provider.GetAggregateBarsAsync("ABC", interval, day, day);
+        var bar = rollUp ? Assert.Single(bars) : bars[1];
+        Assert.Null(bar.TradedQuantity);
+        Assert.True(bar.VwapUnavailable);
+        Assert.True(bar.TradeCountUnavailable);
+        Assert.Equal(10m, bar.Close);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SplitAdjustedQuote_IsNeverRepresentedAsRaw(bool includesDividendAdjustment)

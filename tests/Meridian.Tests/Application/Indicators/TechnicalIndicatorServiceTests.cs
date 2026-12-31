@@ -15,6 +15,41 @@ namespace Meridian.Tests.Indicators;
 public class TechnicalIndicatorServiceTests
 {
     [Fact]
+    public void UnavailableVolumeStopsCumulativeIndicatorsButPreservesPrices()
+    {
+        using var service = new TechnicalIndicatorService(new IndicatorConfiguration
+        {
+            EnabledIndicators = [IndicatorType.VWAP, IndicatorType.OBV, IndicatorType.SMA],
+            SmaPeriods = [2]
+        });
+        var bars = Enumerable.Range(1, 4).Select(day =>
+            new HistoricalBar("ABC", new DateOnly(2024, 1, day), day, day, day, day, day == 3 ? 0 : 1)
+            { VolumeStatus = day == 3 ? VolumeAvailability.Unavailable : VolumeAvailability.Available });
+        var points = service.CalculateHistorical("ABC", bars.Reverse()).DataPoints;
+        Assert.Equal(2, points.Count(p => p.IndicatorName == "VWAP"));
+        Assert.Equal(2, points.Count(p => p.IndicatorName == "OBV"));
+        Assert.Equal(3.5m, points.Last(p => p.IndicatorName == "SMA_2").Value);
+    }
+
+    [Fact]
+    public void HistoricalVwapUsesEffectiveQuantityIncludingSubunitTrades()
+    {
+        using var service = new TechnicalIndicatorService(new IndicatorConfiguration
+        {
+            EnabledIndicators = new HashSet<IndicatorType> { IndicatorType.VWAP }
+        });
+        static HistoricalBar Bar(int day, decimal price, decimal quantity) =>
+            new("ABC", new DateOnly(2024, 1, day), price, price, price, price, (long)quantity, "ibkr")
+            { ExactVolume = quantity };
+
+        var bars = new[] { Bar(2, 100m, 0.5m), Bar(3, 110m, 1.25m), Bar(4, 120m, 2.75m) };
+        var result = service.CalculateHistorical("ABC", bars);
+
+        Assert.Equal(517.5m, bars.Sum(bar => bar.Notional));
+        Assert.Equal(115m, result.DataPoints.Last(point => point.IndicatorName == "VWAP").Value);
+    }
+
+    [Fact]
     public void ProcessTrade_WithSingleTrade_ShouldNotProduceSnapshot()
     {
         // Arrange

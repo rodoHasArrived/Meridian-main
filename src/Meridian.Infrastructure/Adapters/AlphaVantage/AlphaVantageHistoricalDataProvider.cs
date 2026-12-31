@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using AlphaVantageQuotaConfig = Meridian.Core.Config.AlphaVantageQuotaConfig;
 using Meridian.Core.Exceptions;
 using Meridian.Contracts.Domain.Models;
@@ -9,7 +8,6 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
 using Meridian.Infrastructure.Http;
-using Meridian.Infrastructure.Utilities;
 using Serilog;
 
 namespace Meridian.Infrastructure.Adapters.AlphaVantage;
@@ -83,7 +81,7 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
 
     public override async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(_apiKey))
+        if (string.IsNullOrWhiteSpace(_apiKey))
         {
             Log.Warning("Alpha Vantage API key not configured. Set ALPHA_VANTAGE_API_KEY environment variable or configure in settings.");
             return false;
@@ -113,7 +111,7 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
         }
     }
 
-    /// <summary>Daily bars prefer the adjusted set (fully adjusted); rows without it fall back to raw prices and are refused by consumers that require fully adjusted bars.</summary>
+    /// <summary>Daily bars require validated split- and dividend-adjusted prices.</summary>
     public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
 
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
@@ -123,7 +121,14 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
         CancellationToken ct = default)
     {
         var adjustedBars = await GetAdjustedDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);
-        return adjustedBars.Select(b => b.ToHistoricalBar(preferAdjusted: true)).ToList();
+        var bars = new List<HistoricalBar>(adjustedBars.Count);
+        foreach (var bar in adjustedBars)
+        {
+            ct.ThrowIfCancellationRequested();
+            bars.Add(bar.ToHistoricalBar(preferAdjusted: true));
+        }
+        ct.ThrowIfCancellationRequested();
+        return bars;
     }
 
     public override async Task<IReadOnlyList<AdjustedHistoricalBar>> GetAdjustedDailyBarsAsync(
@@ -133,63 +138,61 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
         CancellationToken ct = default)
     {
         ThrowIfDisposed();
+        ct.ThrowIfCancellationRequested();
         ValidateSymbol(symbol);
         ValidateApiKey();
+        if (from > to)
+            throw new ArgumentException("Daily start must not follow end.", nameof(from));
 
-        var normalizedSymbol = NormalizeSymbol(symbol);
-        var url = $"{ApiBaseUrl}?function=TIME_SERIES_DAILY_ADJUSTED&symbol={normalizedSymbol}&outputsize=full&apikey={_apiKey}";
-
-        Log.Information("Requesting Alpha Vantage daily adjusted history for {Symbol}", symbol);
+        symbol = NormalizeSymbol(symbol);
+        var url = $"{ApiBaseUrl}?function=TIME_SERIES_DAILY_ADJUSTED&symbol={Uri.EscapeDataString(symbol)}" +
+            $"&outputsize=full&apikey={Uri.EscapeDataString(_apiKey!)}";
 
         try
         {
-            var json = await ExecuteGetAndReadAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
-            if (json is null)
-            {
-                Log.Warning("Alpha Vantage: Symbol {Symbol} not found", symbol);
-                return Array.Empty<AdjustedHistoricalBar>();
-            }
-
-            // Alpha Vantage returns 200 OK with error/rate limit messages in body
-            if (IsPremiumRefusal(json))
-                RecordHistoricalAccess("daily bars", HistoricalAccessRefusal.PlanLimit);
-            if (IsRateLimitResponse(json))
-            {
-                Log.Warning("Alpha Vantage rate limit hit for {Symbol}. Message in response.", symbol);
-                throw CreateRateLimitException(
-                    $"Alpha Vantage rate limit exceeded for {symbol}. Please wait before retrying.", symbol);
-            }
-
-            if (json.Contains("\"Error Message\""))
-            {
-                Log.Warning("Alpha Vantage error for {Symbol}: Invalid symbol or other error", symbol);
-                return Array.Empty<AdjustedHistoricalBar>();
-            }
-
-            var data = DeserializeResponse<AlphaVantageDailyAdjustedResponse>(json, symbol);
-
-            if (data?.TimeSeries is null || data.TimeSeries.Count == 0)
-            {
-                Log.Warning("No data returned from Alpha Vantage for {Symbol}", symbol);
-                return Array.Empty<AdjustedHistoricalBar>();
-            }
-
+            var json = await ReadDailyResponseAsync(url, symbol, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var bars = ParseDailyResponse(document.RootElement, symbol, from, to, ct);
+            bars.Sort((a, b) => a.SessionDate.CompareTo(b.SessionDate));
+            ct.ThrowIfCancellationRequested();
             RecordHistoricalAccess("daily bars", refusal: null);
-            var bars = ParseDailyResponse(data.TimeSeries, symbol, from, to);
-
-            Log.Information("Fetched {Count} bars for {Symbol} from Alpha Vantage", bars.Count, symbol);
-            return bars.OrderBy(b => b.SessionDate).ToList();
+            return bars;
         }
-        catch (JsonException ex)
+        catch (HttpRequestException)
         {
-            Log.Error(ex, "Failed to parse Alpha Vantage response for {Symbol}", symbol);
-            throw new InvalidOperationException($"Failed to parse Alpha Vantage data for {symbol}", ex);
+            throw new DataProviderException("Alpha Vantage daily transport failure.", Name, symbol);
         }
+        catch (JsonException)
+        {
+            throw new DataProviderException("Malformed Alpha Vantage daily response.", Name, symbol);
+        }
+        catch (OverflowException)
+        {
+            throw new DataProviderException("Alpha Vantage daily adjustment exceeds decimal range.", Name, symbol);
+        }
+    }
+
+    private async Task<string> ReadDailyResponseAsync(string url, string symbol, CancellationToken ct)
+    {
+        using var response = await ExecuteGetAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (!response.IsSuccessStatusCode)
+        {
+            // Keep vendor error bodies (which can echo credentials) out of shared diagnostics.
+            response.Content.Dispose();
+            response.Content = new StringContent(string.Empty);
+            await HandleHttpResponseOrThrowAsync(response, symbol, "daily bars", ct).ConfigureAwait(false);
+        }
+        if (response.StatusCode != System.Net.HttpStatusCode.OK || response.Content.Headers.Contains("Content-Range"))
+            throw new DataProviderException("Expected a complete Alpha Vantage daily response.", Name, symbol);
+
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
     }
 
     private void ValidateApiKey()
     {
-        if (string.IsNullOrEmpty(_apiKey))
+        if (string.IsNullOrWhiteSpace(_apiKey))
             throw new InvalidOperationException("Alpha Vantage API key is required. Set ALPHA_VANTAGE_API_KEY environment variable.");
     }
 
@@ -200,57 +203,77 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
     private static bool IsPremiumRefusal(string text)
         => text.Contains("premium endpoint", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsRateLimitResponse(string json)
-    {
-        return json.Contains("\"Note\"") || json.Contains("Thank you for using Alpha Vantage");
-    }
-
     private List<AdjustedHistoricalBar> ParseDailyResponse(
-        Dictionary<string, AlphaVantageDailyPrice> timeSeries,
-        string symbol,
-        DateOnly? from,
-        DateOnly? to)
+        JsonElement root, string symbol, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
-        var bars = new List<AdjustedHistoricalBar>();
+        DataProviderException Invalid(string reason) => new($"Alpha Vantage daily: {reason}.", Name, symbol);
 
-        foreach (var kvp in timeSeries)
+        if (root.ValueKind != JsonValueKind.Object)
+            throw Invalid("expected an object");
+
+        var info = Field(root, "Information") ?? "";
+        if (IsPremiumRefusal(info))
         {
-            if (!ProviderDateParsing.TryParseProviderDate(kvp.Key, out var sessionDate))
-                continue;
+            RecordHistoricalAccess("daily bars", HistoricalAccessRefusal.PlanLimit);
+            throw Invalid("premium endpoint access required");
+        }
+        if (root.TryGetProperty("Note", out _) || info.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
+            || info.Contains("call frequency", StringComparison.OrdinalIgnoreCase))
+            throw CreateRateLimitException($"Alpha Vantage rate limit exceeded for {symbol}", symbol);
+        if (root.TryGetProperty("Error Message", out _) || root.TryGetProperty("Information", out _))
+            throw Invalid("provider rejected request");
 
-            // Skip if outside requested range
-            if (from.HasValue && sessionDate < from.Value)
-                continue;
-            if (to.HasValue && sessionDate > to.Value)
-                continue;
+        if (!root.TryGetProperty("Meta Data", out var meta)
+            || !string.Equals(Field(meta, "2. Symbol"), symbol, StringComparison.OrdinalIgnoreCase)
+            || Field(meta, "4. Output Size") != "Full size"
+            || (meta.TryGetProperty("1. Information", out _) &&
+                Field(meta, "1. Information") != "Daily Time Series with Splits and Dividend Events"))
+            throw Invalid("missing or inconsistent adjusted history metadata");
 
-            var price = kvp.Value;
+        if (!root.TryGetProperty("Time Series (Daily)", out var series) || series.ValueKind != JsonValueKind.Object)
+            throw Invalid("missing or malformed daily series");
 
-            // Parse values
-            if (!TryParseDecimal(price.Open, out var open))
-                continue;
-            if (!TryParseDecimal(price.High, out var high))
-                continue;
-            if (!TryParseDecimal(price.Low, out var low))
-                continue;
-            if (!TryParseDecimal(price.Close, out var close))
-                continue;
-            TryParseLong(price.Volume, out var volume);
-            TryParseDecimal(price.AdjustedClose, out var adjClose);
-            TryParseDecimal(price.DividendAmount, out var dividend);
-            TryParseDecimal(price.SplitCoefficient, out var splitCoeff);
+        DateOnly? latest = null;
+        var bars = new List<AdjustedHistoricalBar>();
+        foreach (var row in series.EnumerateObject())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!DateOnly.TryParseExact(row.Name, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sessionDate))
+                throw Invalid("invalid session date");
 
-            // Validate OHLC using base class helper
-            if (!IsValidOhlc(open, high, low, close))
-                continue;
+            if (latest is null || sessionDate > latest)
+                latest = sessionDate;
 
-            // Adjusted close includes cumulative split and dividend adjustments. The
-            // split coefficient describes only the event on this session, so it must
-            // never replace the ratio used to put all four prices on the same basis.
-            decimal? priceAdjustmentFactor = adjClose > 0 ? adjClose / close : null;
+            var price = row.Value;
+            if (!DailyDecimal(price, "1. open", out var open) || !DailyDecimal(price, "2. high", out var high)
+                || !DailyDecimal(price, "3. low", out var low) || !DailyDecimal(price, "4. close", out var close)
+                || !IsValidOhlc(open, high, low, close) || low > Math.Min(open, close) || high < Math.Max(open, close)
+                || !DailyDecimal(price, "5. adjusted close", out var adjClose) || adjClose <= 0
+                || !DailyDecimal(price, "7. dividend amount", out var dividend) || dividend < 0
+                || !DailyDecimal(price, "8. split coefficient", out var splitCoeff) || splitCoeff <= 0)
+                throw Invalid("invalid OHLC, adjusted close or corporate action");
+
+            long volume = 0;
+            var hasVolume = price.TryGetProperty("6. volume", out var quantity) && quantity.ValueKind != JsonValueKind.Null;
+            if (hasVolume && !long.TryParse(Field(price, "6. volume"), NumberStyles.None, CultureInfo.InvariantCulture, out volume))
+                throw Invalid("invalid volume");
+
+            // The event split alone cannot express cumulative dividend and split adjustments.
+            var factor = adjClose / close;
+            decimal Adjust(decimal value) => value == close ? adjClose : value * factor;
+            var adjustedOpen = Adjust(open);
+            var adjustedHigh = Adjust(high);
+            var adjustedLow = Adjust(low);
+            if (factor <= 0 || !IsValidOhlc(adjustedOpen, adjustedHigh, adjustedLow, adjClose)
+                || adjustedLow > Math.Min(adjustedOpen, adjClose) || adjustedHigh < Math.Max(adjustedOpen, adjClose))
+                throw Invalid("unrepresentable adjusted prices");
+
+            // Validate the entire full-history response before admitting the requested slice.
+            if (sessionDate < from || sessionDate > to)
+                continue;
 
             bars.Add(new AdjustedHistoricalBar(
-                Symbol: symbol.ToUpperInvariant(),
+                Symbol: symbol,
                 SessionDate: sessionDate,
                 Open: open,
                 High: high,
@@ -259,19 +282,36 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
                 Volume: volume,
                 Source: Name,
                 SequenceNumber: sessionDate.DayNumber,
-                AdjustedOpen: priceAdjustmentFactor.HasValue ? open * priceAdjustmentFactor.Value : null,
-                AdjustedHigh: priceAdjustmentFactor.HasValue ? high * priceAdjustmentFactor.Value : null,
-                AdjustedLow: priceAdjustmentFactor.HasValue ? low * priceAdjustmentFactor.Value : null,
-                AdjustedClose: adjClose > 0 ? adjClose : null,
+                AdjustedOpen: adjustedOpen,
+                AdjustedHigh: adjustedHigh,
+                AdjustedLow: adjustedLow,
+                AdjustedClose: adjClose,
                 AdjustedVolume: null,
-                SplitFactor: splitCoeff != 1m && splitCoeff > 0 ? splitCoeff : null,
+                SplitFactor: splitCoeff != 1m ? splitCoeff : null,
                 DividendAmount: dividend > 0 ? dividend : null,
                 PriceBasis: HistoricalPriceBasis.Raw,
-                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted
-            ));
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            { VolumeStatus = hasVolume ? VolumeAvailability.Available : VolumeAvailability.Unavailable });
         }
 
+        if (latest is null)
+            throw Invalid("empty full history");
+        if (meta.TryGetProperty("3. Last Refreshed", out _) &&
+            (!DateOnly.TryParseExact(Field(meta, "3. Last Refreshed"), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var refreshed) || refreshed != latest))
+            throw Invalid("last refresh date differs from newest session");
+
         return bars;
+    }
+
+    private static bool DailyDecimal(JsonElement row, string key, out decimal value)
+    {
+        // Decimal.TryParse can round a small dividend to zero or a split to one.
+        var input = Field(row, key).AsSpan();
+        var point = input.IndexOf('.');
+        var scale = point < 0 ? 0 : input[(point + 1)..].TrimEnd('0').Length;
+        return decimal.TryParse(input, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value)
+            && value.Scale >= scale && !input.Contains('\0');
     }
 
     private static string NormalizeInterval(string interval)
@@ -286,75 +326,4 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
             _ => interval.ToLowerInvariant()
         };
     }
-
-    private static bool TryParseDecimal(string? value, out decimal result)
-    {
-        result = 0m;
-        if (string.IsNullOrEmpty(value))
-            return false;
-        return decimal.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-    }
-
-    private static bool TryParseLong(string? value, out long result)
-    {
-        result = 0;
-        if (string.IsNullOrEmpty(value))
-            return false;
-        return long.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-    }
-
-    private sealed class AlphaVantageDailyAdjustedResponse
-    {
-        [JsonPropertyName("Meta Data")]
-        public AlphaVantageMetaData? MetaData { get; set; }
-
-        [JsonPropertyName("Time Series (Daily)")]
-        public Dictionary<string, AlphaVantageDailyPrice>? TimeSeries { get; set; }
-    }
-
-    private sealed class AlphaVantageMetaData
-    {
-        [JsonPropertyName("1. Information")]
-        public string? Information { get; set; }
-
-        [JsonPropertyName("2. Symbol")]
-        public string? Symbol { get; set; }
-
-        [JsonPropertyName("3. Last Refreshed")]
-        public string? LastRefreshed { get; set; }
-
-        [JsonPropertyName("4. Output Size")]
-        public string? OutputSize { get; set; }
-
-        [JsonPropertyName("5. Time Zone")]
-        public string? TimeZone { get; set; }
-    }
-
-    private sealed class AlphaVantageDailyPrice
-    {
-        [JsonPropertyName("1. open")]
-        public string? Open { get; set; }
-
-        [JsonPropertyName("2. high")]
-        public string? High { get; set; }
-
-        [JsonPropertyName("3. low")]
-        public string? Low { get; set; }
-
-        [JsonPropertyName("4. close")]
-        public string? Close { get; set; }
-
-        [JsonPropertyName("5. adjusted close")]
-        public string? AdjustedClose { get; set; }
-
-        [JsonPropertyName("6. volume")]
-        public string? Volume { get; set; }
-
-        [JsonPropertyName("7. dividend amount")]
-        public string? DividendAmount { get; set; }
-
-        [JsonPropertyName("8. split coefficient")]
-        public string? SplitCoefficient { get; set; }
-    }
-
 }

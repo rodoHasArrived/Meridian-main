@@ -49,6 +49,11 @@ public sealed class BondProviderIntakeService(OpenFigiClient figi, FredHistorica
         var (_, currentHash) = await ReadBindingAsync(tenantId, companyId, request, ct).ConfigureAwait(false);
         if (!Sha256Digest.FixedEquals(hash, currentHash))
             throw new InvalidOperationException("The reviewed FRED binding changed during intake; retry with its current accepted revision.");
+        ct.ThrowIfCancellationRequested();
+        var metadata = response.Metadata ?? throw new InvalidDataException("FRED series metadata evidence is missing.");
+        var capturedMetadata = await responses.RetainAsync(tenantId, companyId, "fred", metadata.RawJson, ct).ConfigureAwait(false);
+        if (!Sha256Digest.FixedEquals(capturedMetadata.ContentSha256, metadata.Sha256))
+            throw new InvalidDataException("Retained FRED metadata differs from the admitted series.");
         var captured = await responses.RetainAsync(tenantId, companyId, "fred", response.RawResponseJson, ct).ConfigureAwait(false);
         if (!Sha256Digest.FixedEquals(captured.ContentSha256, response.ResponseSha256))
             throw new InvalidDataException("Retained FRED response hash differs from the adapter response.");
@@ -73,7 +78,11 @@ public sealed class BondProviderIntakeService(OpenFigiClient figi, FredHistorica
             }
         }
         return new(retained, response.MissingDates, response.ResponseSha256, hash, BondProviderEvidenceStatus.LiveUntested)
-        { ResponseEvidenceReference = captured.EvidenceReference };
+        {
+            ResponseEvidenceReference = captured.EvidenceReference,
+            MetadataSha256 = capturedMetadata.ContentSha256,
+            MetadataEvidenceReference = capturedMetadata.EvidenceReference
+        };
     }
 
     private async Task<BondMarketObservationInput[]> PreserveOriginalResponseReferences(string tenantId, string companyId,

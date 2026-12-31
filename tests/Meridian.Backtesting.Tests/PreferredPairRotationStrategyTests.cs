@@ -72,6 +72,15 @@ public sealed class PreferredPairRotationStrategyTests
     }
 
     [Fact]
+    public void MissingVolumeBlocksTheLookbackWithoutClaimingZero()
+    {
+        var run = Run(Days(60, i => Day(i == Warmup ? 21m : Noisy(i), 23m, volumeB: i == Warmup - 1 ? null : 5_000)));
+
+        run.Strategy.Journal[Warmup].Reason.Should().Be("volume_unavailable");
+        run.Strategy.Journal[Warmup].Action.Should().Be(PairRotationAction.None);
+    }
+
+    [Fact]
     public void Entry_BlockedOnZeroVolumeDay()
     {
         var run = Run(Days(60, i => Day(i == Warmup ? 21m : Noisy(i), 23m, volumeB: i == Warmup ? 0 : 5_000)));
@@ -157,7 +166,7 @@ public sealed class PreferredPairRotationStrategyTests
     //  Scenario plumbing                                                   //
     // ------------------------------------------------------------------ //
 
-    private sealed record DayBars(decimal? PriceA, long VolumeA, decimal? PriceB, long VolumeB);
+    private sealed record DayBars(decimal? PriceA, long VolumeA, decimal? PriceB, long? VolumeB);
 
     private sealed record RunResult(PreferredPairRotationStrategy Strategy, ScriptedBacktestContext Context)
     {
@@ -172,7 +181,7 @@ public sealed class PreferredPairRotationStrategyTests
     /// <summary>Leg A price whose yield spread to a $23 leg B has a deviation of roughly 20bp.</summary>
     private static decimal Noisy(int i) => 25m + 1.2m * Wave(i);
 
-    private static DayBars Day(decimal? priceA, decimal? priceB, long volumeA = 5_000, long volumeB = 5_000) =>
+    private static DayBars Day(decimal? priceA, decimal? priceB, long volumeA = 5_000, long? volumeB = 5_000) =>
         new(priceA, volumeA, priceB, volumeB);
 
     private static List<DayBars?> Days(int count, Func<int, DayBars> day) =>
@@ -204,7 +213,7 @@ public sealed class PreferredPairRotationStrategyTests
     }
 
     private static void Deliver(
-        PreferredPairRotationStrategy strategy, ScriptedBacktestContext context, string symbol, decimal? price, long volume, DateOnly date)
+        PreferredPairRotationStrategy strategy, ScriptedBacktestContext context, string symbol, decimal? price, long? volume, DateOnly date)
     {
         if (price is null)
             return;
@@ -213,6 +222,10 @@ public sealed class PreferredPairRotationStrategyTests
         context.SetPrice(symbol, rounded);
         foreach (var fill in context.FillPending(symbol, rounded))
             strategy.OnOrderFill(fill, context);
-        strategy.OnBar(new HistoricalBar(symbol, date, rounded, rounded, rounded, rounded, volume, "test"), context);
+        strategy.OnBar(new HistoricalBar(symbol, date, rounded, rounded, rounded, rounded, volume ?? 0L, "test")
+        {
+            VolumeStatus = volume.HasValue ? Meridian.Contracts.Domain.Models.VolumeAvailability.Available
+                : Meridian.Contracts.Domain.Models.VolumeAvailability.Unavailable
+        }, context);
     }
 }

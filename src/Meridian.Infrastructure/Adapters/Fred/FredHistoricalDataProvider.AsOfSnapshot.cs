@@ -44,12 +44,23 @@ public sealed partial class FredHistoricalDataProvider
             throw new InvalidOperationException("FRED API key is required.");
 
         var series = NormalizeSymbol(seriesId);
-        var asOfText = AsOfDateText(asOf);
-        var realtime = $"&realtime_start={asOfText}&realtime_end={asOfText}";
+        var metadata = await ReadSeriesDayAsync(series, asOf, ct).ConfigureAwait(false);
+        return await ReadSnapshotAsync(metadata, from, through, pageSize, AsOfMaxPages, clock, ct).ConfigureAwait(false);
+    }
+
+    private sealed record SeriesDay(string Series, DateOnly Day, string Units, string Frequency,
+        string SeasonalAdjustment, string Json);
+
+    private static string RealtimeQuery(DateOnly day)
+        => $"&realtime_start={AsOfDateText(day)}&realtime_end={AsOfDateText(day)}";
+
+    private async Task<SeriesDay> ReadSeriesDayAsync(string series, DateOnly asOf, CancellationToken ct)
+    {
         var metadataUrl = $"{ApiBaseUrl}/series?series_id={Uri.EscapeDataString(series)}"
-            + $"&api_key={Uri.EscapeDataString(_apiKey)}&file_type=json" + realtime;
+            + $"&api_key={Uri.EscapeDataString(_apiKey!)}&file_type=json"
+            + RealtimeQuery(asOf);
         var metadataJson = await ReadAsOfResponseAsync(metadataUrl, series, "as-of metadata", ct).ConfigureAwait(false);
-        using var metadataDoc = JsonDocument.Parse(metadataJson);
+        using var metadataDoc = ParseSnapshotJson(metadataJson);
         var metadataRoot = metadataDoc.RootElement;
         RequireAsOfDay(metadataRoot, asOf);
         var metadataRows = RequireAsOfArray(metadataRoot, "seriess");
@@ -63,22 +74,30 @@ public sealed partial class FredHistoricalDataProvider
         var frequency = RequireAsOfString(metadata, "frequency");
         var seasonal = RequireAsOfString(metadata, "seasonal_adjustment");
 
+        return new(series, asOf, units, frequency, seasonal, metadataJson);
+    }
+
+    private async Task<FredAsOfEconomicSnapshot> ReadSnapshotAsync(SeriesDay metadata,
+        DateOnly from, DateOnly through, int pageSize, int maxPages, TimeProvider clock, CancellationToken ct)
+    {
+        var (series, asOf, units, frequency, seasonal, metadataJson) = metadata;
         var observations = new List<FredAsOfObservation>();
         var pages = new List<FredAsOfResponseEvidence>();
         int? total = null;
         var offset = 0;
         DateOnly? previous = null;
-        var url = BuildRequestUrl(series, from, through) + realtime + "&output_type=1&units=lin";
-        for (var page = 0; page < AsOfMaxPages; page++)
+        var url = BuildRequestUrl(series, from, through) + RealtimeQuery(asOf) + "&output_type=1&units=lin";
+        for (var page = 0; page < maxPages; page++)
         {
             ct.ThrowIfCancellationRequested();
             var pageUrl = url + $"&limit={pageSize.ToString(CultureInfo.InvariantCulture)}"
                 + $"&offset={offset.ToString(CultureInfo.InvariantCulture)}";
             var json = await ReadAsOfResponseAsync(pageUrl, series, "as-of observations", ct).ConfigureAwait(false);
-            using var document = JsonDocument.Parse(json);
+            using var document = ParseSnapshotJson(json);
             var root = document.RootElement;
             RequireAsOfDay(root, asOf);
-            if (RequireAsOfDate(root, "observation_start") != from
+            if ((root.TryGetProperty("series_id", out _) && RequireAsOfString(root, "series_id") != series)
+                || RequireAsOfDate(root, "observation_start") != from
                 || RequireAsOfDate(root, "observation_end") != through
                 || RequireAsOfString(root, "units") != "lin"
                 || RequireAsOfString(root, "sort_order") != "asc"
@@ -98,7 +117,7 @@ public sealed partial class FredHistoricalDataProvider
             {
                 ct.ThrowIfCancellationRequested();
                 var date = RequireAsOfDate(row, "date");
-                if (date < from || date > through || (previous.HasValue && date <= previous.Value))
+                if (date < from || date > through || date > asOf || (previous.HasValue && date <= previous.Value))
                     throw new InvalidDataException("FRED returned an out-of-range, repeated, or unordered observation date.");
                 var start = RequireAsOfDate(row, "realtime_start");
                 var end = RequireAsOfDate(row, "realtime_end");
@@ -109,7 +128,12 @@ public sealed partial class FredHistoricalDataProvider
                 decimal? value = null;
                 if (original != ".")
                 {
-                    if (!decimal.TryParse(original, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+                    // TryParse alone silently rounds values that exceed decimal precision.
+                    var text = original.AsSpan();
+                    var point = text.IndexOf('.');
+                    var scale = point < 0 ? 0 : text[(point + 1)..].TrimEnd('0').Length;
+                    if (!decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                            CultureInfo.InvariantCulture, out var parsed) || parsed.Scale < scale || text.Contains('\0'))
                         throw new InvalidDataException("FRED returned a malformed economic value.");
                     value = parsed;
                 }
@@ -128,15 +152,40 @@ public sealed partial class FredHistoricalDataProvider
         throw new InvalidDataException("FRED as-of acquisition exceeded its page budget; no partial dataset was admitted.");
     }
 
+    private static JsonDocument ParseSnapshotJson(string json)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("Malformed or ambiguous FRED snapshot response.");
+        }
+        var root = document.RootElement;
+        if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("error_code", out _)
+            && !root.TryGetProperty("error_message", out _))
+            return document;
+
+        document.Dispose();
+        throw new InvalidDataException("FRED did not return a successful snapshot response.");
+    }
+
     private async Task<string> ReadAsOfResponseAsync(string url, string series, string operation, CancellationToken ct)
     {
         using var response = await ExecuteGetAsync(url, series, operation, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         if ((int)response.StatusCode == 429)
             throw CreateRateLimitException("FRED as-of acquisition rate limit exceeded.", series,
                 HttpResiliencePolicy.ExtractRetryAfter(response) ?? TimeSpan.FromSeconds(60), response);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"FRED as-of acquisition returned HTTP {(int)response.StatusCode}.", null, response.StatusCode);
-        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (response.StatusCode != System.Net.HttpStatusCode.OK || response.Content.Headers.Contains("Content-Range"))
+            throw new InvalidDataException("FRED returned an incomplete HTTP response.");
+        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return json;
     }
 
     private static FredAsOfResponseEvidence AsOfEvidence(string json) => new(json, Sha256Digest.ComputeUtf8(json));

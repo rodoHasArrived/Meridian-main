@@ -98,7 +98,8 @@ function Versions({ versions }: { versions: StrategyBuilderBarVersion[] }) {
           {version.used ? <Badge variant="success">Used</Badge> : null}
           {version.afterCutoff ? <Badge variant="outline">After the cutoff</Badge> : null}
           <span className="font-mono tabular-nums text-muted-foreground">
-            Open {formatPrice(version.open)}, high {formatPrice(version.high)}, low {formatPrice(version.low)}, volume {formatQuantity(version.volume)}
+            Open {formatPrice(version.open)}, high {formatPrice(version.high)}, low {formatPrice(version.low)}, volume {version.volumeStatus === "Unavailable"
+              ? "unavailable" : version.volumeStatus === "NotApplicable" ? "not applicable" : version.exactVolume ?? formatQuantity(version.volume)}
           </span>
           <span className="text-muted-foreground">
             {version.receivedAtUtc ? `Received ${describe(version.receivedAtUtc)}` : "Receipt time not recorded"}

@@ -226,6 +226,8 @@ public sealed class PreferredPairRotationStrategy : BacktestStrategyBase, IBackt
         // A day without a print, or with a zero-volume print, is a "do not trade" signal in itself.
         if (!printedA || !printedB || _a.LastVolume == 0 || _b.LastVolume == 0)
             return "no_volume";
+        if (_a.DollarVolumes.Contains(null) || _b.DollarVolumes.Contains(null))
+            return "volume_unavailable";
         if (_a.DollarVolumes.Count < _p.LiquidityLookbackDays || _b.DollarVolumes.Count < _p.LiquidityLookbackDays)
             return "liquidity_warming_up";
         if (_orders.Count > 0)
@@ -403,9 +405,9 @@ public sealed class PreferredPairRotationStrategy : BacktestStrategyBase, IBackt
         public HistoricalBar? PendingBar { get; set; }
         public DateOnly PendingBarDate { get; set; }
         public decimal? LastClose { get; private set; }
-        public long LastVolume { get; private set; }
+        public decimal? LastVolume { get; private set; }
         public int StaleDays { get; private set; }
-        public Queue<decimal> DollarVolumes { get; } = new();
+        public Queue<decimal?> DollarVolumes { get; } = new();
 
         /// <summary>Rolls the leg forward one trading day.</summary>
         public void CloseDay(bool printed, int liquidityLookback)
@@ -413,7 +415,7 @@ public sealed class PreferredPairRotationStrategy : BacktestStrategyBase, IBackt
             if (printed)
             {
                 LastClose = PendingBar!.Close;
-                LastVolume = PendingBar.Volume;
+                LastVolume = PendingBar.TradedQuantity;
                 StaleDays = 0;
             }
             else
@@ -425,7 +427,7 @@ public sealed class PreferredPairRotationStrategy : BacktestStrategyBase, IBackt
                 StaleDays++;
             }
 
-            DollarVolumes.Enqueue(printed ? PendingBar!.Close * PendingBar.Volume : 0m);
+            DollarVolumes.Enqueue(printed ? PendingBar!.Notional : 0m);
             while (DollarVolumes.Count > liquidityLookback)
                 DollarVolumes.Dequeue();
         }
@@ -435,7 +437,7 @@ public sealed class PreferredPairRotationStrategy : BacktestStrategyBase, IBackt
             if (DollarVolumes.Count == 0)
                 return 0m;
 
-            var sorted = DollarVolumes.Order().ToArray();
+            var sorted = DollarVolumes.Select(value => value!.Value).Order().ToArray();
             var middle = sorted.Length / 2;
             return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2m;
         }
