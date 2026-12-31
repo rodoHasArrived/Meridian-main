@@ -57,11 +57,17 @@ public static partial class WorkstationEndpoints
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var query = context.Request.Query;
         if (query.Any(q => q.Value.Count != 1 || string.IsNullOrWhiteSpace(q.Value[0])
-            || q.Key is not ("asOf" or "observationId" or "take" or "cursor" or "statementRunId")))
+            || q.Key is not ("asOf" or "observationId" or "take" or "cursor" or "statementRunId" or "statementRunIds" or "discoverStatements")))
+            return Results.BadRequest();
+        if (query.ContainsKey("statementRunId") && query.ContainsKey("statementRunIds"))
             return Results.BadRequest();
         var statement = query["statementRunId"].FirstOrDefault();
-        if (statement is not null && (query.ContainsKey("asOf") || statement.Length > 128
-            || statement.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or ':' or '.'))))
+        var selection = query["statementRunIds"].FirstOrDefault();
+        var discover = query.ContainsKey("discoverStatements");
+        if (discover && (query["discoverStatements"] != "true" || statement is not null || selection is not null || query.ContainsKey("asOf")))
+            return Results.BadRequest();
+        if (!StrategyStatementEvidence.TrySelectIds(statement, selection, out var statements)
+            || statements.Length > 0 && query.ContainsKey("asOf"))
             return Results.BadRequest();
         var take = 50;
         if (query.ContainsKey("take") && (!int.TryParse(query["take"], out take) || take is < 1 or > 100))
@@ -129,7 +135,7 @@ public static partial class WorkstationEndpoints
         string Cursor(int position)
         {
             string?[] binding = [scope.TenantId, scope.CompanyId, runId, run.StrategyId, run.StrategyArtifactId,
-                account.ToString("N"), run.RunType.ToString(), raw, observationId, statement, snapshot?.Instance.ToString("N"),
+                account.ToString("N"), run.RunType.ToString(), raw, observationId, discover ? "@discovery-v1" : statements.Length == 0 ? null : string.Join(",", statements), snapshot?.Instance.ToString("N"),
                 snapshot?.Revision.ToString(CultureInfo.InvariantCulture), take.ToString(CultureInfo.InvariantCulture),
                 position.ToString(CultureInfo.InvariantCulture)];
             var bytes = JsonSerializer.SerializeToUtf8Bytes(binding, AccountingEvidenceJson.Default.StringArray!);
@@ -161,7 +167,7 @@ public static partial class WorkstationEndpoints
             new("Statements", "NotChecked", "No verified attempt allocation. Provider matches and case status cannot establish settlement.", ended, ended)
         ];
         var (references, commissions, changing, allocations) = await CurrentJournalContextAsync(context, run, scope, page,
-            cut is null ? snapshot : null, statement, orders.Skip(start).Take(page.Count).ToArray()).ConfigureAwait(false);
+            cut is null ? snapshot : null, statements, discover, orders.Skip(start).Take(page.Count).ToArray()).ConfigureAwait(false);
         coverage[1] = new("Statements", allocations.Count > 0 ? "Partial" : "NotChecked",
             allocations.Count > 0 ? "Selected retained trade comparisons only. Fees, other statements and settlement remain unverified."
                 : "No verified statement allocation for this selection. Settlement remains unknown.", ended, clock.GetUtcNow());
@@ -188,7 +194,7 @@ public static partial class WorkstationEndpoints
     }
 
     private static async Task<(IReadOnlyList<StrategyJournalReference>, IReadOnlyList<StrategyCommissionEvidence>, bool, IReadOnlyList<StrategyStatementAllocation>)> CurrentJournalContextAsync(HttpContext context,
-        StrategyRunEntry run, StrategyRunReadScope scope, List<StrategyAttemptEvidence> page, ExecutionAttemptSnapshot? snapshot, string? statement, JournalOrder[] admitted)
+        StrategyRunEntry run, StrategyRunReadScope scope, List<StrategyAttemptEvidence> page, ExecutionAttemptSnapshot? snapshot, string[] statements, bool discover, JournalOrder[] admitted)
     {
         var ct = context.RequestAborted;
         var ids = page.SelectMany(o => o.Fills).Select(f => f.FillId).OfType<Guid>().ToHashSet();
@@ -248,7 +254,7 @@ public static partial class WorkstationEndpoints
             var commissions = await CurrentCommissionsAsync(ledger, scope, run, book, passive, before,
                 snapshot, page, ids, postings, ct).ConfigureAwait(false);
             IReadOnlyList<StrategyStatementAllocation> allocations = [];
-            if (statement is not null && commissions is { Count: > 0 }
+            if ((discover || statements.Length > 0) && commissions is { Count: > 0 }
                 && TryResolveReconciliationBreakQueueScope(context, out var access)
                 && access.TenantId == scope.TenantId && access.CompanyId == scope.CompanyId
                 && (EndpointAuthorization.HasPermission(context, UserPermission.ViewDirectLending)
@@ -257,8 +263,28 @@ public static partial class WorkstationEndpoints
                     || EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster)
                     || EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance)))
             {
-                allocations = await StrategyStatementEvidence.ReadAsync(services, ledger, scope, book, statement,
-                    page, admitted, snapshot, commissions, postings, ct).ConfigureAwait(false);
+                Task<IReadOnlyList<StrategyStatementAllocation>> Read(string id, CancellationToken token) =>
+                    StrategyStatementEvidence.ReadAsync(services, ledger, scope, book, id,
+                        page, admitted, snapshot, commissions, postings, token);
+                if (discover)
+                {
+                    var discovered = await StrategyStatementEvidence.ReadDiscoveredAsync(token =>
+                        StrategyStatementEvidence.DiscoverAsync(services, ledger, book, commissions, token), Read, ct).ConfigureAwait(false);
+                    if (discovered.Changed)
+                        return (refs, commissions, true, []);
+                    allocations = discovered.Rows;
+                }
+                else
+                    allocations = await StrategyStatementEvidence.ReadSelectedAsync(statements, Read, ct).ConfigureAwait(false);
+                // Reading retained statement artifacts can take longer than the receipt projection.
+                // Do not attach allocations to a commission snapshot that changed in that interval.
+                if (allocations.Count > 0)
+                {
+                    var verified = await CurrentCommissionsAsync(ledger, scope, run, book, passive, before,
+                        snapshot, page, ids, postings, ct).ConfigureAwait(false);
+                    if (verified is null || !commissions.SequenceEqual(verified))
+                        return (refs, [], true, []);
+                }
             }
             return (refs, commissions ?? [], commissions is null, allocations);
         }

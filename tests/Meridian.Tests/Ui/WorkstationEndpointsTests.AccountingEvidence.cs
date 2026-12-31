@@ -40,13 +40,18 @@ public sealed partial class WorkstationEndpointsTests
         using var client = app.GetTestClient();
         const string route = "/api/workstation/runs/paper-1/accounting-evidence";
         const string cut = "2026-11-03T13:00:00.1234567-07:00";
-        foreach (var invalid in new[] { "?take=0", "?take=101", "?take=1&take=2", "?asOf=2026-10-01", "?accountId=x", "?statementRunId=..%2Fa", "?statementRunId=A&statementRunId=B", "?statementRunId=S1&asOf=" + cut })
+        foreach (var invalid in new[] { "?take=0", "?take=101", "?take=1&take=2", "?asOf=2026-10-01", "?accountId=x", "?statementRunId=..%2Fa", "?statementRunId=A&statementRunId=B", "?statementRunId=S1&asOf=" + cut, "?discoverStatements=false", "?discoverStatements=true&discoverStatements=true",
+            "?discoverStatements=true&statementRunId=S1", "?discoverStatements=true&statementRunIds=S1",
+            "?discoverStatements=true&asOf=" + cut })
             (await client.GetAsync(route + invalid)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var response = await client.GetAsync(route + "?asOf=" + cut);
         if (!grant)
         {
             response.StatusCode.Should().Be(HttpStatusCode.NotFound);
             (await response.Content.ReadAsStringAsync()).Should().NotContain(account.ToString());
+            using var discovered = await client.GetAsync(route + "?discoverStatements=true");
+            discovered.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await discovered.Content.ReadAsStringAsync()).Should().NotContain(account.ToString());
             return;
         }
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
@@ -57,6 +62,9 @@ public sealed partial class WorkstationEndpointsTests
         result.StatementAllocations.Should().BeEmpty();
         (await client.GetStringAsync(route + "?statementRunId=foreign")).Should().NotContain("foreign");
         result.Coverage.Should().OnlyContain(c => c.Status == "NotChecked");
+        var discoveredCurrent = (await client.GetFromJsonAsync<StrategyAccountingEvidenceDto>(route + "?discoverStatements=true"))!;
+        discoveredCurrent.StatementAllocations.Should().BeEmpty();
+        discoveredCurrent.CurrentCommissions.Should().BeEmpty();
         (await client.GetAsync(route + "?cursor=1.invalid")).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
@@ -134,6 +142,13 @@ public sealed partial class WorkstationEndpointsTests
             second.NextCursor.Should().BeNull();
             (await client.GetAsync(next + "&take=10")).StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await client.GetAsync(next + "&statementRunId=S1")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await client.GetAsync(next + "&discoverStatements=true")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var discoveryFirst = (await client.GetFromJsonAsync<StrategyAccountingEvidenceDto>(route + "?discoverStatements=true"))!;
+            discoveryFirst.Orders.Should().HaveCount(50);
+            (await client.GetAsync(route + "?cursor=" + discoveryFirst.NextCursor)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var discoveryNext = (await client.GetFromJsonAsync<StrategyAccountingEvidenceDto>(route + "?discoverStatements=true&cursor=" + discoveryFirst.NextCursor))!;
+            discoveryNext.Orders.Should().HaveCount(50);
+            discoveryFirst.Orders.Concat(discoveryNext.Orders).Select(o => o.AttemptId).Distinct().Should().HaveCount(100);
             (await client.GetAsync(next + "&asOf=2026-11-04T00:00:00Z")).StatusCode.Should().Be(HttpStatusCode.Conflict);
             await Append(101);
             (await client.GetAsync(next)).StatusCode.Should().Be(HttpStatusCode.Conflict);

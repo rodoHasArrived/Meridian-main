@@ -4192,6 +4192,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaim"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjector"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionLot"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredLoanClaim"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.ProjectAssetAccountingEventRequestDto"
     },
     {
@@ -21088,6 +21124,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.EquityContractFeatureSet"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ExchangeCorporateActionTerms"
     },
     {
@@ -35428,6 +35470,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaim"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjector"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionLot"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredLoanClaim"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.ProjectAssetAccountingEventRequestDto"
     },
     {
@@ -45178,6 +45256,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.EquityContractFeatureSet"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ExchangeCorporateActionTerms"
     },
     {
@@ -52739,6 +52823,60 @@
       "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.PostedJournalImpactLineDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerDimensionSetDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaim",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaim",
+      "target": "contract:Meridian.Contracts.AssetOperations.RetainedEvidenceIdentityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjection",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashForecastScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjection",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaim"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionLot",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashForecastScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionLot",
+      "target": "contract:Meridian.Contracts.AssetOperations.PreferredLoanClaim"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionLot",
+      "target": "contract:Meridian.Contracts.AssetOperations.RetainedEvidenceIdentityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredLoanClaim",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashForecastScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PreferredLoanClaim",
+      "target": "contract:Meridian.Contracts.AssetOperations.RetainedEvidenceIdentityDto"
     },
     {
       "kind": "contract-reference",
@@ -70229,6 +70367,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.EdgarSecurityDataRecord",
       "target": "contract:Meridian.Contracts.SecurityMaster.EdgarFundHolding"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.EquityContractFeatureSet",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ConvertibleEquityTermsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.EquityContractFeatureSet",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PreferredDividendDimensions"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.EquityContractFeatureSet",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PreferredEquityTermsDto"
     },
     {
       "kind": "contract-reference",
@@ -102379,6 +102535,42 @@
       "label": "Meridian.Contracts.AssetOperations.PostedJournalImpactValidator"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaim",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PreferredDistributionClaim"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimKind",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PreferredDistributionClaimKind"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjection"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjector",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PreferredDistributionClaimProjector"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.AssetOperations.PreferredDistributionLot",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PreferredDistributionLot"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.AssetOperations.PreferredLoanClaim",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PreferredLoanClaim"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.AssetOperations.ProjectAssetAccountingEventRequestDto",
       "kind": "contract-type",
@@ -119273,6 +119465,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.EdgarXbrlFact",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.EdgarXbrlFact"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.EquityContractFeatureSet",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.EquityContractFeatureSet"
     },
     {
       "classification": "record",

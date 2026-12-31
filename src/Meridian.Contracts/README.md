@@ -3067,3 +3067,10 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
 - `EdgarIngestResult.IssuersLinked`.
 
 `AssetPositionBondValuationDto` adds exact-string clean/accrued/dirty and posted carrying components to the existing position read, with completeness, calculation identity, quotation and raw input/accounting evidence. `IBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens an exact scoped prepared artifact without manufacturing posting authority. See [bond position valuation](../../docs/operators/bond-position-valuation.md).
+
+`EquityContractFeatureSet` composes preferred and convertible terms only at one canonical security
+revision. `PreferredDistributionClaimProjector` splits gross declared ordinary preferred distributions
+between explicit direct ownership and individually identified loan allocations. The projection
+requires scoped conserved beneficial units and reviewed identity metadata; it does not read source
+bytes, choose an effective declaration from event history, prove completeness, determine tax treatment
+or post journals. It is a calculation contract for a future authorized evidence reader.

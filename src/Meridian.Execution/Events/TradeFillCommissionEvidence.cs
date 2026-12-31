@@ -1,7 +1,10 @@
 using System.Globalization;
+using System.Text.Json;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.Execution.Serialization;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 
@@ -58,6 +61,9 @@ public static class TradeFillCommissionEvidence
             return null;
 
         var handoff = snapshot.Rows.GetValueOrDefault(id);
+        // Without an admitted producer origin, this is journal evidence only.
+        if (handoff?.Fill.Origin is null)
+            handoff = null;
         var reportHash = PaperSessionFillRecord.ComputeCanonicalHash(report);
         if (handoff?.Fill.Origin is { } origin && (!origin.Matches(handoff.Fill)
             || origin.ExecutionScope != order.Scope || origin.AttemptId != attempt || origin.AccountId != order.AccountId
@@ -101,8 +107,16 @@ public static class TradeFillCommissionEvidence
         if (handoff?.Stage == "Acknowledged" && posted != commission)
             return null;
         var exactCosts = report.Fees == 0 && report.SlippageCost == 0;
-        var handoffState = snapshot.PublisherHolds?.Contains(id) == true ? "Publisher conflict" : handoff?.Stage ?? "Unknown";
-        var fullyBooked = handoff is null || !exactCosts || handoffState == "Publisher conflict" ? null :
+        var acknowledged = handoff?.Stage == "Acknowledged"
+            && snapshot.Acknowledgements.TryGetValue(id, out var acknowledgement)
+            && acknowledgement.Origin == handoff.Fill.Origin
+            && acknowledgement.EventHash == Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(
+                handoff.Fill, ExecutionJsonContext.Default.TradeExecutedEvent))
+            && acknowledgement.Components.SequenceEqual(records.Select(p => TradeFillConfirmedComponent.From(p.Record.Entry))
+                .OrderBy(component => component.JournalId));
+        var handoffState = snapshot.PublisherHolds?.Contains(id) == true ? "Publisher conflict"
+            : handoff?.Stage == "Acknowledged" && !acknowledged ? "Unknown" : handoff?.Stage ?? "Unknown";
+        var fullyBooked = handoff is null || !exactCosts || handoffState is "Publisher conflict" or "Unknown" ? null :
             handoffState != "Acknowledged" ? "0" : snapshot.PublisherHolds is null ? null : Text(quantity);
         return new(id, book.LedgerBookId, period.PeriodId, receipt.JournalId, postedFee?.Record.Entry.JournalEntryId,
             handoff is null ? null : order.OrderId, handoff is null ? null : order.AttemptId,
