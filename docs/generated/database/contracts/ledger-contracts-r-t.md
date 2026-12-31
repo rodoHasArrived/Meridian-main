@@ -177,6 +177,7 @@ classDiagram
         +string CertificationId
         +IReadOnlyList~string~ EvidenceLinks
         +DateTimeOffset RecordedAtUtc
+        +bool SelfAttested
         +AccountingCertificationStateDto State
         +string Summary
     }
@@ -360,6 +361,8 @@ classDiagram
         +bool PeriodIsLocked
         +IReadOnlyList~string~? ReportGroupPrincipalIds
         +string? TenantId
+    }
+    class Meridian_Contracts_Ledger_SelfAttestedStep["SelfAttestedStep"] {
     }
     class Meridian_Contracts_Ledger_SignOffCloseTaskRequestDto["SignOffCloseTaskRequestDto"] {
         +OperationsActionOriginDto ActionOrigin

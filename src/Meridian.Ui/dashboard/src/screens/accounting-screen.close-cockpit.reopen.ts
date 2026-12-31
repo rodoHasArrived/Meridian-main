@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { getLedgerBookOperation } from "@/lib/api/ledger-book-operation.api";
 import { formatCount } from "./accounting-screen.formatting";
 import type {
   ClosePeriodPlan,
@@ -6,6 +7,7 @@ import type {
   OperationsContinuityWorkflow,
   ReopenClosePeriodRequest
 } from "@/types";
+import type { LedgerBookOperation } from "@/types/ledger-book-operation";
 
 export type AccountingClosePeriodReopenTone = "neutral" | "success" | "danger";
 
@@ -22,6 +24,8 @@ export interface AccountingClosePeriodReopenDraft {
 export interface AccountingClosePeriodReopenViewModel {
   armed: boolean;
   busy: boolean;
+  /** One person runs this book, so a written reason is enough and the reopen is labeled self-attested. */
+  singlePerson: boolean;
   draft: AccountingClosePeriodReopenDraft;
   buttonLabel: string;
   /** Why the "Reopen period" action cannot be armed; null when it can. */
@@ -43,6 +47,8 @@ export interface AccountingClosePeriodReopenOptions {
   reopenClosePeriod?: (request: ReopenClosePeriodRequest) => Promise<ClosePeriodReopenResult>;
   /** True while another close/report-package action is in flight. */
   otherActionBusy: boolean;
+  /** One person runs this book. The server checks this again. */
+  singlePerson?: boolean;
 }
 
 export function createAccountingClosePeriodReopenDraft(): AccountingClosePeriodReopenDraft {
@@ -62,7 +68,10 @@ const REQUIRED_REOPEN_FIELDS: ReadonlyArray<[keyof Omit<AccountingClosePeriodReo
 ];
 
 /** Returns why the draft cannot be submitted, or null when every governed field is present. */
-export function validateClosePeriodReopenDraft(draft: AccountingClosePeriodReopenDraft): string | null {
+export function validateClosePeriodReopenDraft(draft: AccountingClosePeriodReopenDraft, singlePerson = false): string | null {
+  if (singlePerson) {
+    return draft.rationale.trim() ? null : "Write why the period needs to be reopened.";
+  }
   const missing = REQUIRED_REOPEN_FIELDS.filter(([field]) => !draft[field].trim()).map(([, label]) => label);
   if (parseClosePeriodReopenEvidenceLinks(draft.evidenceLinks).length === 0) {
     missing.push("at least one evidence link");
@@ -113,7 +122,8 @@ export function useAccountingClosePeriodReopenViewModel({
   closePlan,
   setClosePlan,
   reopenClosePeriod,
-  otherActionBusy
+  otherActionBusy,
+  singlePerson = false
 }: AccountingClosePeriodReopenOptions): AccountingClosePeriodReopenViewModel {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -141,7 +151,7 @@ export function useAccountingClosePeriodReopenViewModel({
           : busy || otherActionBusy
             ? "Close/report package action is running."
             : null;
-  const draftReason = validateClosePeriodReopenDraft(draft);
+  const draftReason = validateClosePeriodReopenDraft(draft, singlePerson);
   const submitDisabledReason = disabledReason ?? draftReason;
 
   const begin = useCallback(() => {
@@ -152,10 +162,12 @@ export function useAccountingClosePeriodReopenViewModel({
     }
     setArmed(true);
     setStatusText(
-      `Reopening close period ${closePlan.periodId} allows posting again. Record the incident, approval and evidence, then select Confirm reopen period.`
+      singlePerson
+        ? `Reopening close period ${closePlan.periodId} allows posting again. Write the reason, then select Confirm reopen period.`
+        : `Reopening close period ${closePlan.periodId} allows posting again. Record the incident, approval and evidence, then select Confirm reopen period.`
     );
     setStatusTone("neutral");
-  }, [closePlan, disabledReason]);
+  }, [closePlan, disabledReason, singlePerson]);
 
   const cancel = useCallback(() => {
     setArmed(false);
@@ -203,6 +215,7 @@ export function useAccountingClosePeriodReopenViewModel({
   return useMemo(() => ({
     armed,
     busy,
+    singlePerson,
     draft,
     buttonLabel: armed ? "Reopen armed" : "Reopen period",
     disabledReason,
@@ -213,5 +226,19 @@ export function useAccountingClosePeriodReopenViewModel({
     cancel,
     updateDraft,
     submit
-  }), [armed, begin, busy, cancel, disabledReason, draft, statusText, statusTone, submit, submitDisabledReason, updateDraft]);
+  }), [armed, begin, busy, cancel, disabledReason, draft, singlePerson, statusText, statusTone, submit, submitDisabledReason, updateDraft]);
+}
+
+/** One book's approval setting, or null until it is known. A failed read leaves the stricter screen in place. */
+export function useLedgerBookOperation(ledgerBookId: string | null | undefined): LedgerBookOperation | null {
+  const [operation, setOperation] = useState<LedgerBookOperation | null>(null);
+  useEffect(() => {
+    if (!ledgerBookId) return;
+    const controller = new AbortController();
+    getLedgerBookOperation(ledgerBookId, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setOperation(result); })
+      .catch(() => { if (!controller.signal.aborted) setOperation(null); });
+    return () => controller.abort();
+  }, [ledgerBookId]);
+  return operation?.ledgerBookId.toLowerCase() === ledgerBookId?.toLowerCase() ? operation : null;
 }

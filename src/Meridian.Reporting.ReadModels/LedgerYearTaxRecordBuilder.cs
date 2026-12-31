@@ -211,8 +211,7 @@ public static class LedgerYearTaxRecordBuilder
 
     private static LedgerYearTaxPostingDto Posting(LedgerJournalEntryRecord record, string? amount)
         => new(record.Entry.JournalEntryId, record.PeriodId, EffectiveDate(record), record.Entry.Description, amount,
-            record.Entry.Metadata.PreparerAttestation is not null || LedgerAccountOpeningMetadata.IsSelfAttested(record.Entry.Metadata)
-                || LedgerStatementTradeMetadata.IsSelfAttested(record.Entry.Metadata),
+            LedgerSelfAttestation.Applies(record.Entry.Metadata),
             record.Entry.Metadata.EvidenceReferences.Select(static evidence => new LedgerYearTaxDocumentDto(
                 evidence.EvidenceId, evidence.Kind, evidence.Description ?? evidence.SourceReference ?? evidence.EvidenceId)).ToArray());
 

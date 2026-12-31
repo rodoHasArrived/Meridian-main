@@ -1,6 +1,7 @@
 using System.Globalization;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
 
@@ -31,7 +32,8 @@ public sealed record LedgerReportPreparerAttestation(
         string? Tag(string key) => tags is not null && tags.TryGetValue(key, out var value) ? value : null;
         if (entry.Metadata.PreparerAttestation is not { } binding)
             return Tag("approvalState") == "PreparerAttested" || Tag("decisionKind") == "PreparerAttestation"
-                || Tag("attestationId") is not null || Tag("attestationReceiptRef") is not null ? Unknown(entry) : null;
+                || Tag("attestationId") is not null || Tag("attestationReceiptRef") is not null ? Unknown(entry)
+                : LedgerSelfAttestation.Applies(entry.Metadata) ? SelfAttested(entry) : null;
         var receipt = binding.Receipt;
         var actor = Tag("postingActor");
         var debit = entry.Lines.Sum(line => line.Debit);
@@ -75,6 +77,11 @@ public sealed record LedgerReportPreparerAttestation(
             receipt.CaseId, binding.LedgerBookId, binding.PeriodId, receipt.DeclarationId, receipt.DeclarationRevision,
             receipt.PolicyVersion, receipt.PolicyHash, receipt.AttestedBy, receipt.AttestedAtUtc);
     }
+
+    private static LedgerReportPreparerAttestation SelfAttested(JournalEntry entry)
+        => new(entry.JournalEntryId, "SelfAttested", $"{SelfAttestedStep.Label}.",
+            null, null, null, Guid.TryParse(entry.Metadata.LedgerBook, out var book) ? book : null,
+            null, null, null, null, null, entry.Metadata.Tags?.GetValueOrDefault("postingActor"), null);
 
     private static LedgerReportPreparerAttestation Unknown(JournalEntry entry)
         => new(entry.JournalEntryId, "Unknown", "Accounting preparer-attestation classification is unknown. Independent approval is not established.",

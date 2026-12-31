@@ -29,6 +29,11 @@ public sealed record AccountingClosePostingCommand(
     /// </summary>
     public bool ConsistencyLeaseHeld { get; internal init; }
 
+    /// <summary>
+    /// Set only by the close coordinator when one person reopens a single-person book with a written reason.
+    /// </summary>
+    public bool SelfAttestedReopen { get; internal init; }
+
     /// <summary>Server-bound check after obtaining the queue lease, before committing the ledger.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<CancellationToken, Task<bool>>? RecheckFinancialEvidenceAsync { get; internal init; }

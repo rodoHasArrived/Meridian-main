@@ -783,6 +783,7 @@ public sealed partial class AccountingCloseServicesTests
 
     [Theory]
     [InlineData("self-approval", "ClosePeriodOperationsControlMissing")]
+    [InlineData("self-attested", null)]
     [InlineData("approval-pending", "ClosePeriodOperationsApprovalRequired")]
     [InlineData("readiness-missing", "ClosePeriodOperationsReadinessFailed")]
     [InlineData("readiness-blocked", "ClosePeriodOperationsReadinessFailed")]
@@ -790,7 +791,7 @@ public sealed partial class AccountingCloseServicesTests
     [InlineData("audit-missing", "AUDIT_CHAIN_MISSING")]
     [InlineData("default-acknowledgment-time", "ClosePeriodOperationsControlMissing")]
     public async Task Scenario_ClosePlan_KnownOperationsBlockerStopsBeforeLedgerHardClose(
-        string failure, string expectedIssueCode)
+        string failure, string? expectedIssueCode)
     {
         var workflowId = Guid.NewGuid();
         var ledgerBookId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
@@ -803,6 +804,9 @@ public sealed partial class AccountingCloseServicesTests
             ClosePostingGateStateDto.Posted, true, 0m, 0, "Closing entries are posted.");
         postingWorkbench.EvaluateAsync(Arg.Any<AccountingClosePostingContext>(), Arg.Any<CancellationToken>())
             .Returns(readyGate);
+        postingWorkbench.EnsureClosingDraftQueuedAsync(
+                Arg.Any<AccountingClosePostingContext>(), Arg.Any<AccountingClosePostingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(readyGate with { State = ClosePostingGateStateDto.DraftQueued, IsReadyForLock = false });
         var service = new AccountingCloseManagementService(workflowService, postingWorkbench);
         await ApproveRequiredCloseTasksAsync(service, workflowId, ledgerBookId);
         currentWorkflow = failure switch
@@ -812,6 +816,13 @@ public sealed partial class AccountingCloseServicesTests
                 Approvals = currentWorkflow.Approvals.Select(approval =>
                     approval.Status == OperationsApprovalStateDto.Approved
                         ? approval with { Reviewer = approval.Operator }
+                        : approval).ToArray()
+            },
+            "self-attested" => currentWorkflow with
+            {
+                Approvals = currentWorkflow.Approvals.Select(approval =>
+                    approval.Status == OperationsApprovalStateDto.Approved
+                        ? approval with { Reviewer = approval.Operator, SelfAttested = true }
                         : approval).ToArray()
             },
             "approval-pending" => currentWorkflow with { ApprovalState = OperationsApprovalStateDto.Pending },
@@ -841,6 +852,14 @@ public sealed partial class AccountingCloseServicesTests
                 "report-pack-2026-03",
                 [$"evidence:close-package:{workflowId:D}:2026-03:book:{ledgerBookId:D}:period-lock"],
                 ControllerRole: "Controller"), "controller-reviewer");
+
+        if (expectedIssueCode is null)
+        {
+            result!.Issues.Should().NotContain(issue => issue.Code == "ClosePeriodOperationsControlMissing");
+            await postingWorkbench.Received().EnsureClosingDraftQueuedAsync(
+                Arg.Any<AccountingClosePostingContext>(), Arg.Any<AccountingClosePostingCommand>(), Arg.Any<CancellationToken>());
+            return;
+        }
 
         result!.IsLocked.Should().BeFalse();
         result.Issues.Should().Contain(issue => issue.Code == expectedIssueCode);
@@ -1286,6 +1305,93 @@ public sealed partial class AccountingCloseServicesTests
             Arg.Any<AccountingClosePostingCommand>(),
             Arg.Any<CancellationToken>());
         await workflowService.DidNotReceiveWithAnyArgs().ReopenWorkflowAsync(default, default!, default);
+    }
+
+    private static ILedgerBookOperationReader SinglePersonBook()
+    {
+        var reader = Substitute.For<ILedgerBookOperationReader>();
+        reader.GetBookOperationModeAsync(Arg.Any<Guid>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(LedgerBookOperationMode.SinglePerson);
+        return reader;
+    }
+
+    [Theory]
+    [InlineData(true, "Found a missing dividend.", true)]
+    [InlineData(true, " ", false)]
+    [InlineData(false, "Found a missing dividend.", false)]
+    public async Task Scenario_SinglePersonBook_OneWrittenReasonReopensAClosedPeriod(bool singlePerson, string reason, bool reopens)
+    {
+        var workflow = BuildLockedCloseWorkflow(BuildCloseWorkflow(Guid.NewGuid(), firstTaskStatus: "Done", secondTaskStatus: "Done"));
+        var workflows = Substitute.For<IOperationsContinuityWorkflowService>();
+        workflows.GetAsync(workflow.WorkflowId, Arg.Any<CancellationToken>()).Returns(workflow);
+        var requests = new List<OperationsReopenWorkflowRequestDto>();
+        workflows.ReopenWorkflowAsync(workflow.WorkflowId, Arg.Do<OperationsReopenWorkflowRequestDto>(requests.Add), Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(true, null, null, workflow with { ClosePackage = null }, [], [], workflow.Version + 1));
+        var commands = new List<AccountingClosePostingCommand>();
+        var workbench = CreateMutationGatedPostingWorkbench();
+        workbench.ReopenAndQueueClosingReversalsAsync(Arg.Any<AccountingClosePostingContext>(), Arg.Do<AccountingClosePostingCommand>(commands.Add), Arg.Any<CancellationToken>())
+            .Returns(new ClosePostingGateDto("gate", "Post closing entries", ClosePostingGateStateDto.ReversalQueued, false, 0m, 0, "Queued."));
+        using var storage = new TemporaryStorageRoot();
+        var service = new AccountingCloseManagementService(workflows, new StorageOptions { RootPath = storage.RootPath }, workbench,
+            bookOperations: singlePerson ? SinglePersonBook() : null);
+        // The browser sends only the reason; missing text arrives as null.
+        var request = new ReopenClosePeriodRequestDto(workflow.WorkflowId, workflow.Version, "owner", "Controller", reason, null!, null!, null!, null!);
+
+        var reopen = () => ReopenClosePeriodScopedAsync(service, request, "owner");
+
+        if (!reopens)
+        {
+            await reopen.Should().ThrowAsync<Exception>();
+            commands.Should().BeEmpty();
+            return;
+        }
+
+        (await reopen())!.IsReopened.Should().BeTrue();
+        await reopen();
+        var command = commands[0];
+        command.SelfAttestedReopen.Should().BeTrue();
+        command.Reason.Should().Be(reason);
+        command.EvidenceLinks.Should().Contain(link => link.Contains(command.ApprovalReference!, StringComparison.Ordinal));
+        commands[1].Should().BeEquivalentTo(command, "an exact retry must name the same reopen");
+        requests[0].Justification.Should().Be($"{SelfAttestedStep.Label}: {reason}");
+    }
+
+    [Fact]
+    public async Task Scenario_SinglePersonBook_OwnSignOffAndLateAdjustmentAreRetainedWithTheirLabel()
+    {
+        var workflow = BuildCloseWorkflow(Guid.NewGuid(), firstTaskStatus: "Pending", secondTaskStatus: "Pending", firstTaskAcknowledgedBy: "owner");
+        workflow = workflow with { CloseChecklist = [workflow.CloseChecklist[0] with { RequiredApprovalCount = 2 }, workflow.CloseChecklist[1]] };
+        var workflows = Substitute.For<IOperationsContinuityWorkflowService>();
+        workflows.GetAsync(workflow.WorkflowId, Arg.Any<CancellationToken>()).Returns(workflow);
+        using var storage = new TemporaryStorageRoot();
+        var workbench = CreateMutationGatedPostingWorkbench();
+        workbench.EvaluateAsync(Arg.Any<AccountingClosePostingContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ClosePostingGateDto("gate", "Post closing entries", ClosePostingGateStateDto.NotRequired, true, 0m, 0, "None."));
+        var service = new AccountingCloseManagementService(workflows, new StorageOptions { RootPath = storage.RootPath },
+            workbench, bookOperations: SinglePersonBook());
+        SignOffCloseTaskRequestDto SignOff(string task) => new(workflow.WorkflowId, task, "Controller", ManualJournalEntryStatusDto.Approved, "owner",
+            "Checked it myself.", [$"evidence:close-task:{task}:Controller:2026-03:book:{workflow.LedgerBookId:D}:control-signoff"]);
+
+        await service.SignOffCloseTaskAsync(SignOff("reconciliation-review"), "owner");
+        var plan = (await service.SignOffCloseTaskAsync(SignOff("report-certification"), "owner"))!;
+
+        var own = plan.Tasks.Single(task => task.TaskId == "reconciliation-review");
+        own.Status.Should().Be(CloseTaskStatusDto.SignedOff);
+        own.SignOffs.Should().ContainSingle(signOff => signOff.SelfAttested);
+        own.SignOffRequirements.Single().Should().BeEquivalentTo(new { RequiredApprovalCount = 2, ApprovedCount = 1, IsSatisfied = true });
+        plan.Tasks.Single(task => task.TaskId == "report-certification").SignOffs.Should().ContainSingle(signOff => !signOff.SelfAttested,
+            "nobody else had acted on a task that needs one sign-off");
+        var again = () => service.SignOffCloseTaskAsync(SignOff("reconciliation-review"), "owner");
+        await again.Should().ThrowAsync<InvalidOperationException>();
+
+        var journal = Guid.NewGuid();
+        var requested = (await service.RequestLateAdjustmentAsync(new CreateLateAdjustmentRequestDto(workflow.WorkflowId, journal, 25_000m, "USD",
+            "A statement arrived late.", "owner", [$"evidence:late-adjustment:{journal:D}:2026-03:book:{workflow.LedgerBookId:D}:request"]), "owner"))!;
+        var request = requested.LateAdjustments.Single().RequestId;
+        var reviewed = (await service.ReviewLateAdjustmentAsync(new ReviewLateAdjustmentRequestDto(workflow.WorkflowId, request,
+            ManualJournalEntryStatusDto.Approved, "owner", "Checked it myself.",
+            [$"evidence:late-adjustment-review:{request}:2026-03:book:{workflow.LedgerBookId:D}:approval"]), "owner"))!;
+        reviewed.LateAdjustments.Single().SelfAttested.Should().BeTrue();
     }
 
     [Fact]

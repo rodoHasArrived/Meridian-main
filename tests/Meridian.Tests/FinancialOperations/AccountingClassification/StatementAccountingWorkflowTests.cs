@@ -450,7 +450,8 @@ public sealed class StatementAccountingWorkflowTests
             var guard = new ClassificationDraftGuard(this, Projector, TimeProvider.System);
             Workbench = new(_drafts, Configuration, new InMemoryAccountingActionAuditStore(), securities, journalStore: Ledger,
                 classificationGuard: () => guard);
-            Service = new(this, Store, Projector, guard, new StatementDraftIntake(new(Workbench, _drafts, Configuration)), TimeProvider.System);
+            Service = new(this, Store, Projector, guard, new StatementDraftIntake(new(Workbench, _drafts, Configuration)), TimeProvider.System,
+                bookOperations: Ledger as ILedgerBookOperationReader);
             _close = new(this, Ledger, _drafts, null, null, true, TimeProvider.System);
         }
 

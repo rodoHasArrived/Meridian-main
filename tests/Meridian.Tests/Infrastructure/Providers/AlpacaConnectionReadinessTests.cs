@@ -973,8 +973,19 @@ public sealed partial class AlpacaConnectionReadinessTests
         private readonly Channel<string> _messages = Channel.CreateUnbounded<string>();
         public bool HasMessages => _messages.Reader.TryPeek(out _);
         public ValueTask<string> ReadAsync(CancellationToken ct) => _messages.Reader.ReadAsync(ct);
-        public Task SendAsync(string message, CancellationToken ct)
-            => socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(message)), WebSocketMessageType.Text, true, ct);
+        public async Task SendAsync(string message, CancellationToken ct)
+        {
+            try
+            {
+                await socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(message)), WebSocketMessageType.Text, true, ct);
+            }
+            catch (OperationCanceledException exception) when (!ct.IsCancellationRequested && exception.InnerException is ObjectDisposedException)
+            {
+                // The client drops the connection as soon as it reads a rejection, which can be before
+                // this side has finished flushing the frame. Each test still asserts what the client received.
+            }
+        }
+
         public Task SendBinaryAsync(string hex, bool end, CancellationToken ct)
             => socket.SendAsync(new ArraySegment<byte>(Convert.FromHexString(hex)), WebSocketMessageType.Binary, end, ct);
         public Task CloseAsync(CancellationToken ct)

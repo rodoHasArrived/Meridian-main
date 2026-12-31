@@ -149,7 +149,8 @@ export function collectCloseWorkflowChecklistControlApprovals(
     appendChecklistControlApproval(approvals, approvalTaskId, decision.reviewer, decision.decidedAtUtc);
   }
 
-  return distinctChecklistControlApprovals(approvals);
+  // One person's submission and decision are two retained steps, and the server needs both.
+  return decision?.selfAttested ? distinctChecklistControlApprovals(approvals, true) : distinctChecklistControlApprovals(approvals);
 }
 
 export function collectApprovalDecisionChecklistControlApprovals(
@@ -184,12 +185,14 @@ function appendChecklistControlApproval(
 }
 
 function distinctChecklistControlApprovals(
-  approvals: OperationsChecklistControlApproval[]
+  approvals: OperationsChecklistControlApproval[],
+  separateSteps = false
 ): OperationsChecklistControlApproval[] {
   return approvals.filter((approval, index, source) =>
     source.findIndex((candidate) =>
       candidate.taskId.toLowerCase() === approval.taskId.toLowerCase()
         && candidate.approvedBy.toLowerCase() === approval.approvedBy.toLowerCase()
+        && (!separateSteps || candidate.approvedAtUtc === approval.approvedAtUtc)
     ) === index
   );
 }

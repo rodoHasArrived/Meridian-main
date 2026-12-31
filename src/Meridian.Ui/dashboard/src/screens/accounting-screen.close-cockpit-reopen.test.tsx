@@ -46,6 +46,23 @@ describe("close period reopen", () => {
     expect(parseClosePeriodReopenEvidenceLinks(completeDraft.evidenceLinks)).toEqual(["evidence/a", "evidence/b"]);
   });
 
+  it("asks one person running a book for a reason only and says the reopen is self-attested", async () => {
+    const reopenClosePeriod = vi.fn(async () => ({ isReopened: true, plan: { ...lockedPlan, isPeriodLocked: false }, issues: [] }));
+    const user = userEvent.setup();
+    render(<Harness singlePerson workflow={workflow} initialPlan={lockedPlan} reopenClosePeriod={reopenClosePeriod} otherActionBusy={false} />);
+    await user.click(screen.getByRole("button", { name: /Reopen period/ }));
+    expect(screen.queryByLabelText("Approval reference")).not.toBeInTheDocument();
+    expect(screen.getByText(/Self-attested, not independently reviewed/)).toBeInTheDocument();
+    const confirm = screen.getByRole("button", { name: /Confirm reopen period/ });
+    expect(confirm).toBeDisabled();
+
+    await user.type(screen.getByLabelText("Reason for reopening"), "Missing dividend");
+    await user.click(confirm);
+
+    expect(reopenClosePeriod).toHaveBeenCalledWith(expect.objectContaining({ rationale: "Missing dividend", approvalReference: "", evidenceLinks: [] }));
+    expect(await screen.findByText("open")).toBeInTheDocument();
+  });
+
   it("builds the request from the close plan version and trimmed operator text", () => {
     expect(buildClosePeriodReopenRequest(workflow, lockedPlan, { ...completeDraft, incidentId: "  INC-9 " })).toEqual({
       workflowId: "workflow-close-9",

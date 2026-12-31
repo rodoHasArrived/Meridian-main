@@ -8,6 +8,7 @@ import { PrepareNextPeriodPanel } from "./accounting-screen.prepare-next-period"
 import { FiscalYearClosePanel } from "./accounting-screen.fiscal-year-close";
 import { AccountOpeningPanel } from "./accounting-screen.account-opening";
 import { StatementTradesPanel } from "./accounting-screen.statement-trades";
+import { BookApprovalPanel } from "./accounting-screen.book-approval";
 import { TaxRecordPanel } from "./accounting-screen.tax-record";
 import { BookFxSettlementPanel } from "./accounting-screen.book-fx-settlement";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ export function AccountingPeriodPreparation({ closeWorkflow, ledgerBookId, close
     <FiscalYearClosePanel initialBookId={ledgerBookId} />
     <AccountOpeningPanel initialBookId={ledgerBookId} />
     <StatementTradesPanel initialBookId={ledgerBookId} />
+    <BookApprovalPanel initialBookId={ledgerBookId} />
     <TaxRecordPanel initialBookId={ledgerBookId} />
     <BookFxSettlementPanel />
     {closeWorkflow ? <CloseChecklistHistoryChart workflowId={closeWorkflow.workflowId} workflowVersion={closeWorkflow.version} /> : null}

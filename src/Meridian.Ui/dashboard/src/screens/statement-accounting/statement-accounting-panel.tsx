@@ -185,6 +185,7 @@ function ScopedActivity({ scope }: { scope: StatementScope }) {
     {workspace && actions && <>
       <p>Coverage includes accepted batches and accounting activity CSVs. {workspace.includesLegacy ?
         "Legacy imports are enrolled for this period." : workspace.unenrolledFiles + " other retained imports are outside classification."}</p>
+      {workspace.singlePerson && <p className="text-muted-foreground">One person may prepare and approve this book&apos;s work. Each such approval is labeled self-attested, not independently reviewed.</p>}
       {workspace.coverageIssues.map(issue => <p role="alert" key={issue} className="break-words text-danger">{issue}</p>)}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Statement classification views">
         {(["Activity", "Rules", "History"] as const).map(label => <Button key={label} type="button" size="sm" variant="outline"

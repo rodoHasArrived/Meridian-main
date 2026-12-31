@@ -197,12 +197,16 @@ export interface OperationsClosePackagePublication {
   evidenceLinks: OperationsEvidenceLink[];
   checklistControlApprovals: OperationsChecklistControlApproval[];
   documentSnapshots?: EvidenceDocument[];
+  /** Present when any approval in the package was self-attested. */
+  attestation?: string | null;
 }
 
 export interface OperationsChecklistControlApproval {
   taskId: string;
   approvedBy: string;
   approvedAtUtc: string;
+  /** The preparer approved their own work. The server sets this and it is never removed. */
+  selfAttested?: boolean;
 }
 
 export interface OperationsCloseReadiness {

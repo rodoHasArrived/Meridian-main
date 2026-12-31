@@ -20,7 +20,7 @@ plan started, but four breaks stopped one person from taking a statement to a cl
 | --- | --- | --- |
 | Trades stop at the statement | `StatementAccountingService` left purchases and sales to their originating workflow, which was order fills | Closed by slice 3 |
 | Opening lots lived in a settings file | `BrokerFillLotOptions` declared opening lots for broker fills, posted no opening journal and needed a restart to change | Closed by slice 2 |
-| One person cannot approve | Statement rules, exclusions, journals and close approvals each refuse the person who prepared them. The labeled exception covers only US dollar dividends (`W14-ATTEST-001`) | Slice 4 |
+| One person could not approve | Statement rules, exclusions, journals and close approvals each refused the person who prepared them. A book can now be set to one person, and each such step is labeled | Slice 4, done |
 | Tax results are read one journal at a time | `LedgerDisposalTaxReadService` answers for a single journal | Closed by slice 1 |
 
 ## 2. What exists and what is missing
@@ -110,6 +110,19 @@ The prepare and approve steps stay separate and are both recorded. When the same
 carries the label "self-attested, not independently reviewed" from the journal through the close into every
 export. Existing separation rules stay in force unless the book is explicitly set to single-person operation.
 
+- **One setting for each book, off by default.** `GET` and `POST /api/ledger/books/{ledgerBookId}/operation` read
+  and change it. A change needs an administrator and a written reason. Changes are kept in order and cannot be edited.
+- **Checked at each step.** Turning it off affects later steps only. Labels already given stay on the journal, the
+  sign-off and the close package.
+- **Scope.** Statement rules, exclusions and journals, corrections of them, closing entries, close sign-offs, late
+  adjustments, close approval and report package certification. One labeled sign-off satisfies a role that asks for
+  more, and the count still shows one.
+- **Not covered.** Journals typed by hand, asset accounting, intercompany, consolidation, private capital, waived
+  critical breaks and Security Master changes keep a second person.
+- **Reopening.** One written reason replaces the separate approval reference and is kept in the close history.
+
+Operators use [Approval by one person](../../operators/one-person-approval.md).
+
 ## 4. Delivery slices
 
 | Slice | Delivers | State |
@@ -117,8 +130,8 @@ export. Existing separation rules stay in force unless the book is explicitly se
 | 1 | Year-to-date tax record on screen, checked against the ledger | Implemented |
 | 2 | Opening balances and lots for one account, reviewed and posted together | Implemented |
 | 3 | Purchases and sales from accepted statements into the ledger and lots | Implemented |
-| 4 | Labeled approval by one person for statement journals and the monthly close | Next |
-| 5 | Monthly close for one entity: what is missing, what is unmatched, tied trial balance | Planned |
+| 4 | Labeled approval by one person for statement journals and the monthly close | Implemented |
+| 5 | Monthly close for one entity: what is missing, what is unmatched, tied trial balance | Next |
 | 6 | Exported tax package with documents list, labels, open items and a content hash | Planned |
 | 7 | Comparison with the broker's year-end tax statement | Planned |
 | 8 | Wash sales across accounts, and dividend and interest tax types | Planned |

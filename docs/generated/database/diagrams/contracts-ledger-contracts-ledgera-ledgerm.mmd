@@ -284,6 +284,23 @@ classDiagram
         +string? PriorAccountingPolicyId
         +string? PriorAccountingPolicyVersion
     }
+    class Meridian_Contracts_Ledger_LedgerBookOperationDeclarationDto["LedgerBookOperationDeclarationDto"] {
+        +string DeclaredBy
+        +Guid LedgerBookId
+        +LedgerBookOperationMode Mode
+        +string Reason
+        +DateTimeOffset RecordedAtUtc
+        +int Sequence
+    }
+    class Meridian_Contracts_Ledger_LedgerBookOperationDto["LedgerBookOperationDto"] {
+        +bool CanChange
+        +IReadOnlyList~LedgerBookOperationDeclarationDto~ History
+        +Guid LedgerBookId
+        +LedgerBookOperationMode Mode
+        +int Sequence
+    }
+    class Meridian_Contracts_Ledger_LedgerBookOperationMode["LedgerBookOperationMode"] {
+    }
     class Meridian_Contracts_Ledger_LedgerBookQuery["LedgerBookQuery"] {
         +AccountingBasisKindDto? AccountingBasis
         +string? FundProfileId
@@ -610,6 +627,9 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerBookControlPreflightDto --> Meridian_Contracts_Ledger_LedgerControlDecisionDto
     Meridian_Contracts_Ledger_LedgerBookControlProfileDto --> Meridian_Contracts_Ledger_LedgerBookControlModeDto
     Meridian_Contracts_Ledger_LedgerBookIdentityHistoryDto --> Meridian_Contracts_Ledger_LedgerBookIdentityRevisionDto
+    Meridian_Contracts_Ledger_LedgerBookOperationDeclarationDto --> Meridian_Contracts_Ledger_LedgerBookOperationMode
+    Meridian_Contracts_Ledger_LedgerBookOperationDto --> Meridian_Contracts_Ledger_LedgerBookOperationDeclarationDto
+    Meridian_Contracts_Ledger_LedgerBookOperationDto --> Meridian_Contracts_Ledger_LedgerBookOperationMode
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest --> Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto

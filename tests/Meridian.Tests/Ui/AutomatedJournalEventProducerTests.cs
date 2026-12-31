@@ -1315,8 +1315,10 @@ public sealed partial class AutomatedJournalEventProducerTests
         }
     }
 
-    [Fact]
-    public async Task ClosePostingBridge_CloseLockedReopenRetry_ReleasesThroughReceiptAndRejectsDifferentCorrelation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosePostingBridge_CloseLockedReopenRetry_ReleasesThroughReceiptAndRejectsDifferentCorrelation(bool selfAttested)
     {
         var journalPeriod = new LedgerAccountingPeriod(
             ClosedPeriodId,
@@ -1472,7 +1474,15 @@ public sealed partial class AutomatedJournalEventProducerTests
             OperationsActionOriginDto.HumanOperator,
             Role: "Fund Controller",
             ApprovalReference: approvalReference,
-            CorrelationId: "reopen-correlation-42");
+            CorrelationId: "reopen-correlation-42")
+        {
+            SelfAttestedReopen = selfAttested
+        };
+        if (selfAttested)
+        {
+            // One person's reopen names only its own reference. The bridge adds the exact book and period.
+            command = command with { EvidenceLinks = [$"/api/workstation/evidence/subjects/accounting-close/reopen/{approvalReference}", supportEvidence] };
+        }
 
         faultingDraftStore.FailNextBatch = true;
         var interrupted = () => bridge.ReopenAndQueueClosingReversalsAsync(context, command);
@@ -1498,7 +1508,7 @@ public sealed partial class AutomatedJournalEventProducerTests
             command with { CorrelationId = "reopen-correlation-different" });
         var reducedEvidenceReplay = () => bridge.ReopenAndQueueClosingReversalsAsync(
             context,
-            command with { EvidenceLinks = [evidence] });
+            command with { EvidenceLinks = [command.EvidenceLinks[0]] });
 
         first.State.Should().Be(ClosePostingGateStateDto.ReversalQueued);
         retry.ReversalDraftJournalEntryIds.Should().Equal(first.ReversalDraftJournalEntryIds);
@@ -1511,7 +1521,9 @@ public sealed partial class AutomatedJournalEventProducerTests
             .WithMessage("*do not match this reopen actor, correlation, reason, and evidence*");
         await bookService.Received(1).ReopenPeriodAsync(
             ClosedPeriodId,
-            Arg.Any<ReopenLedgerPeriodRequest>(),
+            Arg.Is<ReopenLedgerPeriodRequest>(request => request.EvidenceLinks.Any(link =>
+                link.Contains(BookId.ToString("D")) && link.Contains(ClosedPeriodId.ToString("D"))
+                && link.Contains("reversal") && link.Contains(approvalReference))),
             Arg.Any<CancellationToken>());
         reopenedScopes.Should().OnlyContain(scope =>
             scope.FundProfileId == "fund-alpha"

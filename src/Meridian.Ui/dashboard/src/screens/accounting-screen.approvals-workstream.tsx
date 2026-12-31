@@ -21,7 +21,7 @@ import { approvalBlockedReason, approvalEvidenceSummary, approvalNextAction, app
 import { AccountingValue } from "@/screens/accounting-screen.accounting-value";
 import { SinceLastVisitBadge } from "@/components/meridian/since-last-visit-badge";
 import { APPROVALS_VISIT_SURFACE, classifySinceLastVisit, describeSinceLastVisit, summarizeSinceLastVisit, useSinceLastVisit } from "@/lib/since-last-visit";
-import { latestDecidedApproval, OperationsDecisionRationale, OperationsDecisionReceipt, operationsSeparationReason, validateOperationsRationale } from "@/screens/operations-approval-review";
+import { latestDecidedApproval, OperationsDecisionRationale, OperationsDecisionReceipt, operationsSelfAttestationNotice, operationsSeparationReason, validateOperationsRationale } from "@/screens/operations-approval-review";
 
 export function AccountingApprovalsWorkstream() {
   const { search } = useLocation();
@@ -130,6 +130,7 @@ export function AccountingApprovalsWorkstream() {
               : null;
   const rationaleProblem = validateOperationsRationale(decisionRationale);
   const separationReason = detail?.workflowId === selectedWorkflowId ? operationsSeparationReason(detail) : null;
+  const selfAttestationNotice = detail?.workflowId === selectedWorkflowId ? operationsSelfAttestationNotice(detail) : null;
   const approveDisabledReason = requestedSelectionBlockedReason ?? separationReason ?? buildApprovalActionDisabledReason(selectedWorkflow, selectedApproval, action) ?? rationaleProblem;
   const rejectDisabledReason = requestedSelectionBlockedReason ?? (action ? "Wait for the current approval action to finish." : selectedWorkflow ? rationaleProblem : "Select an approval before rejecting.");
   const requestChangesDisabledReason = requestedSelectionBlockedReason ?? (action ? "Wait for the current approval action to finish." : selectedWorkflow ? rationaleProblem : "Select an approval before requesting changes.");
@@ -271,6 +272,7 @@ export function AccountingApprovalsWorkstream() {
           actions={selectedWorkflow ? <>
             <OperationsDecisionRationale value={decisionRationale} onChange={setDecisionRationale} disabled={action !== null} />
             {separationReason ? <p className="w-full text-xs text-warning" role="status">{separationReason}</p> : null}
+            {selfAttestationNotice ? <p className="w-full text-xs text-muted-foreground" role="status">{selfAttestationNotice}</p> : null}
             <Button size="sm" disabled={approveDisabledReason !== null} disabledReason={approveDisabledReason} busy={action === "approve"} busyLabel="Approving" onClick={() => void runDecision("approve")}>Approve</Button>
             <Button size="sm" variant="outline" disabled={rejectDisabledReason !== null} disabledReason={rejectDisabledReason} busy={action === "reject"} busyLabel="Rejecting" onClick={() => void runDecision("reject")}>Reject</Button>
             <Button size="sm" variant="ghost" disabled={requestChangesDisabledReason !== null} disabledReason={requestChangesDisabledReason} busy={action === "request-changes"} busyLabel="Requesting changes" onClick={() => void runDecision("request-changes")}>Request changes</Button>

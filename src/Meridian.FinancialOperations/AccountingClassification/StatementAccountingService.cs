@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.FinancialOperations.Reconciliation;
@@ -11,7 +12,7 @@ namespace Meridian.FinancialOperations.AccountingClassification;
 public sealed partial class StatementAccountingService(
     IClassificationPopulationSource source, IClassificationStore store, ClassificationProjectionService projector,
     ClassificationDraftGuard guard, IStatementDraftIntake intake, TimeProvider clock,
-    IReportingReleaseConsistencyGate? closeGate = null)
+    IReportingReleaseConsistencyGate? closeGate = null, ILedgerBookOperationReader? bookOperations = null)
 {
     private Task<ClassificationPopulation> LoadAsync(CloseReadinessScopeDto scope, string tenant, string company, CancellationToken ct)
     {
@@ -48,6 +49,7 @@ public sealed partial class StatementAccountingService(
                     m.Institution, m.RunId, m.BatchId == Guid.Empty ? null : m.BatchId, m.Record.ExternalTransactionId,
                     m.Record.TradeDate, m.Record.Description, disposition.Evaluate(m).Status)).ToArray(),
                 DuplicateCount = matches.Count,
+                SelfAttested = decision.Review?.Review?.SelfAttested == true || RuleBehind(decision, population.History.Rules)?.Approval?.SelfAttested == true,
                 DuplicateFingerprint = ClassificationDuplicates.Fingerprint(matches)
             });
         }
@@ -63,12 +65,25 @@ public sealed partial class StatementAccountingService(
                     rule?.State.ToString() ?? c.Review?.Action.ToString() ??
                         (c.Separate is not null ? nameof(StatementAccountingAction.ConfirmSeparate) : c.Claim is null ? "EnrollFiles" : "Prepare"),
                     sourceEvent?.EconomicId, sourceEvent?.RevisionId, rule?.RuleId ?? c.Claim?.RuleId,
-                    rule?.Revision ?? c.Claim?.RuleRevision, c.Claim?.JournalEntryId);
+                    rule?.Revision ?? c.Claim?.RuleRevision, c.Claim?.JournalEntryId)
+                {
+                    SelfAttested = c.Review?.SelfAttested == true ||
+                        rule is { State: AccountingRuleState.Approved, Approval.SelfAttested: true }
+                };
             }).ToArray();
         return new(scope, history.Version, population.Period.Label, population.Open, population.Book.BaseCurrency,
             population.Book.AccountingPolicyId, population.Book.AccountingPolicyVersion, population.IncludesLegacy,
-            population.UnenrolledFiles, population.CoverageIssues, history.Rules, rows, audit);
+            population.UnenrolledFiles, population.CoverageIssues, history.Rules, rows, audit)
+        {
+            SinglePerson = await bookOperations.IsAllowedAsync(population.Book.LedgerBookId, ct).ConfigureAwait(false)
+        };
+
     }
+
+    // A posted row keeps the rule revision its reservation names, even after that rule is replaced.
+    private static AccountingRuleRevision? RuleBehind(ClassificationDecision decision, IReadOnlyList<AccountingRuleRevision> rules)
+        => decision.Rule ?? (decision.Recognition is { RuleId: { } rule, RuleRevision: { } revision }
+            ? rules.FirstOrDefault(r => r.RuleId == rule && r.Revision == revision) : null);
 
     public async Task<StatementAccountingSimulation> SimulateAsync(StatementAccountingSimulationRequest request,
         string tenant, string company, string actor, CancellationToken ct)
@@ -168,7 +183,8 @@ public sealed partial class StatementAccountingService(
                 change = change with
                 {
                     Rules = AccountingRuleBook.Approve(history.Rules, id, revision,
-                    actor, change.RecordedAtUtc, TransactionClassifier.Adjudications(history))
+                    actor, change.RecordedAtUtc, TransactionClassifier.Adjudications(history),
+                    await bookOperations.IsAllowedAsync(population.Book.LedgerBookId, ct).ConfigureAwait(false))
                 };
                 break;
             case StatementAccountingAction.RetireRule:
@@ -227,6 +243,7 @@ public sealed partial class StatementAccountingService(
             _ => throw new ArgumentException("Unknown review action.")
         };
         AcceptedFinancialTransaction? kept = null;
+        var selfAttested = false;
         if (action is ClassificationReviewAction.RequestExclusion or ClassificationReviewAction.ApproveExclusion)
         {
             var keptId = action == ClassificationReviewAction.RequestExclusion ? request.CounterpartyEconomicId
@@ -243,7 +260,8 @@ public sealed partial class StatementAccountingService(
             {
                 if (existing.Status != ClassificationStatus.ExclusionPending || existing.Review is not { } pending)
                     throw new InvalidOperationException("Request an exclusion for this exact source revision first.");
-                if (string.Equals(pending.Actor.Trim(), change.Actor.Trim(), StringComparison.OrdinalIgnoreCase))
+                selfAttested = SelfAttestedStep.SamePerson(pending.Actor, change.Actor);
+                if (selfAttested && !await bookOperations.IsAllowedAsync(population.Book.LedgerBookId, ct).ConfigureAwait(false))
                     throw new UnauthorizedAccessException("A second reviewer must confirm this exclusion.");
             }
         }
@@ -253,7 +271,7 @@ public sealed partial class StatementAccountingService(
         if (action == ClassificationReviewAction.Adjudicate && treatment is null)
             throw new ArgumentException("Choose an accounting treatment.");
         var review = new ClassificationReview(population.Period.PeriodId, transaction, population.Book.AccountingPolicyId, action, treatment,
-            CounterpartyEconomicId: kept?.EconomicId, CounterpartyRevisionId: kept?.RevisionId);
+            CounterpartyEconomicId: kept?.EconomicId, CounterpartyRevisionId: kept?.RevisionId, SelfAttested: selfAttested);
         if (treatment == StatementTreatment.InternalTransfer)
         {
             if (request.CounterpartyAccountId is not { } account || account == Guid.Empty ||

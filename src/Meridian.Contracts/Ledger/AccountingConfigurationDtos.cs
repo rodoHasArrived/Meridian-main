@@ -1363,6 +1363,10 @@ public sealed record JournalEntryLifecycleTransitionDto(
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
+
+    /// <summary>The preparer took this step in a single-person book. It was not independently reviewed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfAttested { get; init; }
 }
 
 public sealed record JournalEntryLifecycleActionRequestDto(
