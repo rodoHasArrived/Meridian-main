@@ -101,6 +101,8 @@ public static class PassiveQueueReplay
                     break;
 
                 case QueueEventKind.Trade:
+                    if (fifo != null && item.OrderId != null && (fifo.First?.Value.OrderId != item.OrderId || quantity > fifo.First.Value.Quantity))
+                        throw new ArgumentException("Named trade must match the FIFO head.");
                     if (fifo != null)
                     {
                         var volume = quantity;

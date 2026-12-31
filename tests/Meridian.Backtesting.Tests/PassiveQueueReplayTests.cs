@@ -34,6 +34,8 @@ public sealed class PassiveQueueReplayTests
         Assert.Equal(90, results[3].Ahead + results[3].Behind);
         tape[2] = tape[2] with { OrderId = "b" };
         Assert.Empty(Run()[4].Fills);
+        tape[3] = tape[3] with { OrderId = "b" };
+        Assert.Throws<ArgumentException>(() => Run());
     }
 
     [Fact]
