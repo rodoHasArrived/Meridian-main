@@ -55,7 +55,7 @@ public static class ProviderConfigurationCredentialGuard
         Validate(candidate.RootElement, policy);
     }
 
-    private static bool ContainsCredentials(JsonElement root)
+    internal static bool ContainsCredentials(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object)
             return false;

@@ -9,6 +9,52 @@ namespace Meridian.Ui.Tests.Services;
 public sealed class SetupWizardServiceTests
 {
     [Theory]
+    [InlineData("apiKey", """{"status":"OK","results":{"ticker":"AAPL"}}""", true)]
+    [InlineData("ApiKey", """{"status":"OK","results":{"ticker":"AAPL"}}""", true)]
+    [InlineData("apiKey", """{"status":"OK","results":{"ticker":"SPY"}}""", false)]
+    [InlineData("apiKey", """{"status":"response-secret"}""", false)]
+    [InlineData("apiKey", "{}", false)]
+    [InlineData("apiKey", null, false)]
+    public async Task PolygonSetupRequiresReferenceEvidenceAndKeepsTheKeyInAHeader(
+        string field, string? body, bool success)
+    {
+        using var handler = new ReferenceHandler(body);
+        using var client = new HttpClient(handler);
+        var result = await SetupWizardService.TestPolygonAsync(client, new() { [field] = "fixture" }, default);
+        handler.Calls.Should().Be(1);
+        result.Success.Should().Be(success);
+        JsonSerializer.Serialize(result).Should().NotContain("response-secret").And.NotContain("fixture");
+        if (success)
+            result.StatusMessage.Should().ContainEquivalentOf("reference").And.Contain("Streaming access remains unverified");
+    }
+
+    [Fact]
+    public async Task ConflictingKeysStopTheProbeBeforeSendingARequest()
+    {
+        using var handler = new ReferenceHandler(null);
+        using var client = new HttpClient(handler);
+        var result = await SetupWizardService.TestPolygonAsync(client, new() { ["apiKey"] = "one", ["ApiKey"] = "two" }, default);
+        result.Success.Should().BeFalse();
+        handler.Calls.Should().Be(0);
+    }
+
+    private sealed class ReferenceHandler(string? body) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            request.RequestUri!.AbsoluteUri.Should().Be("https://api.polygon.io/v3/reference/tickers/AAPL");
+            request.Headers.Authorization!.ToString().Should().Be("Bearer fixture");
+            Calls++;
+            if (body is null)
+                throw new HttpRequestException("response-secret");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    [Theory]
     [InlineData("Alpaca", "alpaca", "KeyId", "keyId")]
     [InlineData("Polygon", "polygon", "ApiKey", "apiKey")]
     [InlineData("Tiingo", "tiingo", "ApiKey", "token")]

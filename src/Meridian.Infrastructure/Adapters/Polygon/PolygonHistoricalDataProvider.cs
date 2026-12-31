@@ -47,6 +47,10 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
     public override string Description => "High-quality OHLCV aggregates for US equities with 2-year history on free tier.";
     protected override string HttpClientName => HttpClientNames.PolygonHistorical;
 
+    // An HTTP success can still contain a provider error. Record an answer
+    // only after all requested pages and symbols have passed admission.
+    protected override bool RefusesInResponseBody => true;
+
 
 
     public override int Priority => RuntimeOptions?.Priority ?? Meridian.Core.Config.BackfillProviderCatalog.PolygonPriority;
@@ -91,9 +95,10 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
         try
         {
             // Quick health check with ticker details endpoint
-            var url = $"{BaseUrl}/v3/reference/tickers/AAPL?apiKey={Uri.EscapeDataString(_apiKey)}";
-            using var response = await ExecuteGetAsync(url, "AAPL", "availability", ct).ConfigureAwait(false);
-            return response.IsSuccessStatusCode;
+            var url = $"{PolygonTickerProbe.Endpoint}?apiKey={Uri.EscapeDataString(_apiKey)}";
+            using var response = await ExecuteGetAsync(url, "AAPL", "availability", ct,
+                maxResponseBytes: PolygonTickerProbe.MaxResponseBytes).ConfigureAwait(false);
+            return await PolygonTickerProbe.IsAnswerAsync(response, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -215,7 +220,10 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
                 throw new PolygonRejectedException("repeated-cursor-incomplete", symbol, "partial");
             }
 
-            using var response = await ExecuteGetAsync(pageUri.AbsoluteUri, symbol, dataType, ct, maxResponseBytes: 16 * 1024 * 1024).ConfigureAwait(false);
+            var result = await ExecuteObservedGetAsync(pageUri.AbsoluteUri, symbol, dataType, ct,
+                maxResponseBytes: 16 * 1024 * 1024).ConfigureAwait(false);
+            using var response = result.Response;
+            budget.LastResponseAt = result.ReceivedAt;
             if (!response.IsSuccessStatusCode)
             {
                 await HandleHttpResponseOrThrowAsync(response, symbol, dataType, ct).ConfigureAwait(false);
@@ -228,6 +236,9 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
                     $"Polygon pagination failed for {symbol}; {dataType} coverage is incomplete.",
                     provider: Name, symbol: symbol);
             }
+
+            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.Contains("Content-Range"))
+                throw new PolygonRejectedException("incomplete-http-page", symbol, "partial");
 
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             budget.Bytes += bytes.Length;
@@ -244,6 +255,11 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
             }
             if (page is null || page.NextUrl is not null && string.IsNullOrWhiteSpace(page.NextUrl))
                 throw new PolygonRejectedException("malformed-page", symbol);
+            if (page.Status == "NOT_AUTHORIZED")
+                RecordHistoricalAccess(dataType, HistoricalAccessRefusal.NotPermitted, budget.LastResponseAt);
+            if (page.Error.ValueKind != JsonValueKind.Undefined || page.Errors.ValueKind != JsonValueKind.Undefined)
+                throw new PolygonRejectedException("provider-error", symbol);
+            budget.Delayed |= page.Status == "DELAYED";
             budget.Rows += page.Results?.Count ?? 0;
             if (budget.Rows > 500_000 || page.Results?.Count > 50_000)
                 throw new PolygonRejectedException("row-budget-incomplete", symbol, "partial");
@@ -273,6 +289,8 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
 
     private sealed class PageBudget
     {
+        public DateTimeOffset LastResponseAt;
+        public bool Delayed;
         public int Pages;
         public int Rows;
         public int Bytes;
@@ -337,6 +355,12 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
 
         [JsonPropertyName("status")]
         public string? Status { get; set; }
+
+        [JsonPropertyName("error")]
+        public JsonElement Error { get; set; }
+
+        [JsonPropertyName("errors")]
+        public JsonElement Errors { get; set; }
 
         [JsonPropertyName("count")]
         public int? Count { get; set; }

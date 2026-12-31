@@ -45,7 +45,7 @@ namespace Meridian.Infrastructure.Adapters.Polygon;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [RequiresCredential("POLYGON_API_KEY",
-    EnvironmentVariables = new[] { "POLYGON_API_KEY", "POLYGON__APIKEY" },
+    EnvironmentVariables = new[] { "POLYGON_API_KEY", "POLYGON__APIKEY", "MDC_POLYGON_API_KEY" },
     DisplayName = "API Key",
     Description = "Polygon.io streaming API key")]
 public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISubscriptionReadiness, ISubscriptionRoute

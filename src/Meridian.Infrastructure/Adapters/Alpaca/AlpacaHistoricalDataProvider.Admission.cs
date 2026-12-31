@@ -44,7 +44,7 @@ public sealed partial class AlpacaHistoricalDataProvider
                 return null;
         }
 
-        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentRange is not null)
+        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.Contains("Content-Range"))
         {
             throw Reject(AlpacaHistoricalRejection.PartialResponse, dataset, symbol,
                 $"expected a complete 200 response but received {(int)response.StatusCode}");
@@ -65,6 +65,14 @@ public sealed partial class AlpacaHistoricalDataProvider
     /// <summary>Reads the required, possibly-null continuation token from an envelope.</summary>
     private static string? ReadContinuationToken(JsonElement root, string dataset, string symbol)
     {
+        // A response can contain both the expected empty collection and an error.
+        // Never turn that contradiction into evidence of access or an empty market.
+        if (root.TryGetProperty("error", out _) || root.TryGetProperty("errors", out _) ||
+            root.TryGetProperty("code", out _) || root.TryGetProperty("message", out _) ||
+            root.TryGetProperty("status", out var status) &&
+                (status.ValueKind != JsonValueKind.String || !status.ValueEquals("OK")))
+            throw Reject(AlpacaHistoricalRejection.MalformedEnvelope, dataset, symbol, "the response contains error fields");
+
         if (!root.TryGetProperty("next_page_token", out var token)
             || token.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
         {

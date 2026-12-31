@@ -49,11 +49,12 @@ build does not validate the Windows UI.
 
 ## Configuration
 
-Configuration path resolution uses this order:
+The host resolves configuration in this order.
 
 1. `--config <path>`
 2. `MDC_CONFIG_PATH`
-3. `config/appsettings.json`
+3. The first `config/appsettings.json` or `appsettings.json` found in the working
+   directory or its ancestors
 
 Useful probes:
 
@@ -70,18 +71,22 @@ dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --f
 `--dry-run --offline` (alias `--check-config`) performs startup validation with provider
 connectivity checks disabled. See [dry-run precedence](reference/cli-reference.md#dry-run-precedence)
 for commands such as `--wal-repair` that have their own preview.
-`--quickstart`, `--setup` and `--first-run` always write `config/appsettings.json` under the current
-directory; they do not honor `--config` or `MDC_CONFIG_PATH`. Other configuration verbs
-(`--wizard`, `--auto-config`, `--generate-config`, `--generate-config-schema`, `--list-presets`,
-`--preset <name>`) are listed in the [CLI reference](reference/cli-reference.md).
+
+**Before running setup, check `MDC_CONFIG_PATH`.** Quickstart and automatic setup
+now honor it unless you supply `--config <path>`. They back up the selected file
+and replace it with generated defaults. With no selection, a fresh setup still
+writes `config/appsettings.json` under the working directory. If discovery finds
+an ancestor's configuration or a separate local `appsettings.json`, select the
+intended file explicitly. See the [CLI reference](reference/cli-reference.md#setup-and-configuration).
 
 `--recommend-providers` is not implemented. It stops with guidance instead of starting the host;
 use `--detect-providers` or `--provider-capabilities`.
 
-`--setup` and `--first-run` are friendly aliases for the existing `--quickstart` path. They
-auto-detect provider credentials from the environment, generate a practical starter config, validate
-credentials when keys are present, back up any existing `config/appsettings.json`, and save the new
-config to `config/appsettings.json`.
+`--setup` and `--first-run` are aliases for `--quickstart`. They detect provider
+settings and can check market-data endpoints. Streaming permissions remain
+unverified. The starter file selects `Synthetic` with its dataset disabled.
+Choose a source with `--wizard` or explicitly enable a synthetic dataset before
+running `--check-config`. Pass the same `--config` path to each command.
 
 Provider setup should stay paper-first by default. Use Settings in the browser workstation for
 Alpaca paper-key verification and only test live endpoints after an explicit operator

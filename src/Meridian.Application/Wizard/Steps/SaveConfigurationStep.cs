@@ -43,25 +43,34 @@ public sealed class SaveConfigurationStep : IWizardStep
         if (config == null)
             return WizardStepResult.Failed("No configuration to save (ReviewConfigurationStep must run first).");
 
-        var configPath = _configStoreFactory(null).ConfigPath;
+        var configPath = _configStoreFactory(context.TargetConfigPath).ConfigPath;
+        var alternate = false;
 
         if (File.Exists(configPath))
         {
             var overwrite = await PromptYesNoAsync(
                 $"\n{configPath} already exists. Overwrite", defaultValue: false, ct: ct);
 
-            if (!overwrite)
+            // An explicit "no" selects an alternate file. EOF grants no permission to write.
+            if (overwrite is null)
+                return WizardStepResult.Cancelled("Input ended before the save location was confirmed.");
+            if (!overwrite.Value)
             {
-                var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 var configDirectory = Path.GetDirectoryName(configPath) ?? Environment.CurrentDirectory;
                 var configFileName = Path.GetFileNameWithoutExtension(configPath);
                 var configExtension = Path.GetExtension(configPath);
-                configPath = Path.Combine(configDirectory, $"{configFileName}.{timestamp}{configExtension}");
+                alternate = true;
+                configPath = Path.Combine(configDirectory, $"{configFileName}.meridian-local-{ConfigStore.NewSaveId()}{configExtension}");
                 _output.WriteLine($"  Saving to: {configPath}");
             }
         }
 
-        await _configStoreFactory(configPath).SaveAsync(config, ct);
+        var store = _configStoreFactory(configPath);
+        var environmentSource = context.DataSource is { CredentialsFromEnvironment: true } source
+            ? source.DataSource : (DataSourceKind?)null;
+        if (environmentSource is null && config is { Alpaca.KeyId.Length: > 0 } or { Polygon.ApiKey.Length: > 0 })
+            _output.WriteLine("  Keep the saved file out of source control. It contains manually entered credentials.");
+        await store.SaveWizardAsync(config, environmentSource, alternate, ct);
         context.SavedConfigPath = configPath;
 
         return WizardStepResult.Succeeded($"Configuration saved to {configPath}");
@@ -72,7 +81,7 @@ public sealed class SaveConfigurationStep : IWizardStep
         return new ConfigStore(path).SaveAsync(config, ct);
     }
 
-    private async Task<bool> PromptYesNoAsync(string prompt, bool defaultValue, CancellationToken ct)
+    private async Task<bool?> PromptYesNoAsync(string prompt, bool defaultValue, CancellationToken ct)
     {
         var defaultText = defaultValue ? "Y/n" : "y/N";
         while (true)
@@ -80,6 +89,8 @@ public sealed class SaveConfigurationStep : IWizardStep
             ct.ThrowIfCancellationRequested();
             _output.Write($"{prompt} [{defaultText}]: ");
             var input = await Task.Run(() => _input.ReadLine(), ct);
+            if (input is null)
+                return null;
             if (string.IsNullOrWhiteSpace(input))
                 return defaultValue;
             if (input.Equals("y", StringComparison.OrdinalIgnoreCase) || input.Equals("yes", StringComparison.OrdinalIgnoreCase))

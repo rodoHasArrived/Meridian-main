@@ -110,7 +110,8 @@ internal static class CommandServiceRegistration
         services.AddSingleton<ICliCommand, RecommendProvidersCommand>();
         services.AddSingleton<ICliCommand>(sp => new ConfigCommands(
             sp.GetRequiredService<ConfigurationService>(),
-            sp.GetRequiredService<ILogger>()));
+            sp.GetRequiredService<ILogger>(),
+            sp.GetRequiredService<ConfigStore>()));
         services.AddSingleton<ICliCommand>(sp => new DiagnosticsCommands(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<CommandServicePaths>().ConfigPath,
@@ -162,7 +163,8 @@ internal static class CommandServiceRegistration
         services.AddSingleton<ICliCommand>(sp => new ConfigPresetCommand(
             sp.GetRequiredService<AutoConfigurationService>(),
             sp.GetRequiredService<ILogger>(),
-            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
+            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>(),
+            sp.GetRequiredService<ConfigStore>()));
         services.AddSingleton<ICliCommand>(sp => new QueryCommand(
             sp.GetRequiredService<HistoricalDataQueryService>(),
             sp.GetRequiredService<ILogger>()));

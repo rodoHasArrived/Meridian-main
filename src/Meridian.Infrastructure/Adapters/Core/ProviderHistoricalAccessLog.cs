@@ -26,6 +26,9 @@ public sealed record HistoricalAccessObservation(
     DateTimeOffset? RefusedAt,
     HistoricalAccessRefusal? Refusal)
 {
+    /// <summary>The vendor explicitly marked the last admitted answer as delayed.</summary>
+    public bool AnswerWasDelayed { get; init; }
+
     /// <summary>True when the latest thing the vendor said about this request was no.</summary>
     public bool IsRefused => RefusedAt is { } refused && (AnsweredAt is null || refused >= AnsweredAt);
 }
@@ -71,18 +74,24 @@ public sealed class ProviderHistoricalAccessLog
         _ => null
     };
 
-    internal void Record(object adapter, string request, HistoricalAccessRefusal? refusal, DateTimeOffset at)
+    internal void Record(object adapter, string request, HistoricalAccessRefusal? refusal, DateTimeOffset at, bool delayed = false)
     {
         if (CapabilityOf(request) is not { } capability || ProviderRuntimeProvenance.Find(adapter)?.Id is not { } connection)
             return;
 
         _entries.AddOrUpdate((connection, request),
             _ => refusal is null
-                ? new(capability, request, at, null, null)
+                ? new(capability, request, at, null, null) { AnswerWasDelayed = delayed }
                 : new(capability, request, null, at, refusal),
-            // Requests run side by side, so an earlier one can finish later.
-            (_, current) => refusal is null
-                ? current.AnsweredAt >= at ? current : current with { AnsweredAt = at }
-                : current.RefusedAt > at ? current : current with { RefusedAt = at, Refusal = refusal });
+            (_, current) =>
+            {
+                // Parsing and evidence retention can finish in a different order
+                // from receipt. On a tied clock keep any explicit delay warning.
+                if (refusal is not null)
+                    return current.RefusedAt > at ? current : current with { RefusedAt = at, Refusal = refusal };
+                if (current.AnsweredAt > at || current.AnsweredAt == at && (!delayed || current.AnswerWasDelayed))
+                    return current;
+                return current with { AnsweredAt = at, AnswerWasDelayed = delayed };
+            });
     }
 }

@@ -4,7 +4,7 @@ namespace Meridian.Infrastructure.Contracts;
 
 /// <summary>
 /// Resolves provider credentials by scanning <see cref="RequiresCredentialAttribute"/>
-/// declarations on a provider type and reading the first matching non-empty environment
+/// declarations on a provider type and reading the first matching nonblank environment
 /// variable from each attribute's <see cref="RequiresCredentialAttribute.EnvironmentVariables"/>
 /// list, with an optional config-value fallback.
 /// </summary>
@@ -34,19 +34,19 @@ public sealed class AttributeCredentialResolver : ICredentialContext
         {
             string? value = null;
 
-            // 1. Environment variables — try each in order (first non-empty wins).
+            // A blank value cannot hide a later alias or a configured value. Keep
+            // every character of a nonblank credential, including any padding.
             foreach (var envVar in attr.EnvironmentVariables)
             {
                 value = Environment.GetEnvironmentVariable(envVar);
-                if (!string.IsNullOrEmpty(value))
+                if (!string.IsNullOrWhiteSpace(value))
                     break;
             }
 
-            // 2. Config-based fallback, if provided.
-            if (string.IsNullOrEmpty(value) && configLookup is not null)
-                value = configLookup(attr.Name);
+            if (string.IsNullOrWhiteSpace(value))
+                value = configLookup?.Invoke(attr.Name);
 
-            _resolved[attr.Name] = value;
+            _resolved[attr.Name] = string.IsNullOrWhiteSpace(value) ? null : value;
         }
     }
 

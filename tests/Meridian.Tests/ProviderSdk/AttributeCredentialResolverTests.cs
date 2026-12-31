@@ -112,6 +112,35 @@ public sealed class AttributeCredentialResolverTests
         ctx.Get("ANYTHING").Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("alternate", "configured", "alternate")]
+    [InlineData("  ", "configured", "configured")]
+    [InlineData("\t", " ", null)]
+    [InlineData("  token with padding  ", "configured", "  token with padding  ")]
+    public void ForType_OnlyNonblankValuesCanSatisfyARequirement(string alternate, string configured, string? expected)
+    {
+        const string primaryName = "TEST_ATTR_CRED_KEYID";
+        const string alternateName = "TEST_ATTR_CRED_KEYID_ALT";
+        var priorPrimary = Environment.GetEnvironmentVariable(primaryName);
+        var priorAlternate = Environment.GetEnvironmentVariable(alternateName);
+        try
+        {
+            Environment.SetEnvironmentVariable(primaryName, "  ");
+            Environment.SetEnvironmentVariable(alternateName, alternate);
+
+            var context = AttributeCredentialResolver.ForType(typeof(MultiKeyProvider),
+                name => name == "KEY_ID" ? configured : null);
+
+            context.Get("KEY_ID").Should().Be(expected);
+            context.IsConfigured("KEY_ID").Should().Be(expected is not null);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(primaryName, priorPrimary);
+            Environment.SetEnvironmentVariable(alternateName, priorAlternate);
+        }
+    }
+
     [Fact]
     public void ForType_FallsBackToSecondEnvVar()
     {

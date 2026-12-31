@@ -67,12 +67,12 @@ Topic help: `--help demo`.
 
 | Flag | Effect |
 | --- | --- |
-| `--quickstart` (aliases `--setup`, `--first-run`) | Detect provider credentials in the environment, generate a starter configuration, validate credentials that are present, back up and write `config/appsettings.json` under the current directory. Ignores `--config` and `MDC_CONFIG_PATH`. |
-| `--wizard` | Interactive configuration wizard. |
-| `--auto-config` | Configure from environment variables without prompts. |
+| `--quickstart` (aliases `--setup`, `--first-run`) | Detect environment settings, check configured market-data endpoints, back up the selected file and replace it with a starter configuration. |
+| `--wizard` | Configure the selected installation interactively. Declining an overwrite saves an alternate file alongside the original. |
+| `--auto-config` | Back up the selected file and replace it with defaults derived from the environment, without prompts. |
 | `--generate-config [--template <name>] [--output <path>]` | Write a template (`minimal`, `full`, `alpaca`, `backfill`, `production`, `docker`); default output `config/appsettings.generated.json`. |
 | `--generate-config-schema [--output <path>]` | Write a JSON Schema for the configuration file. |
-| `--list-presets`, `--preset <name>` | List or apply configuration presets. A preset backs up the existing file first. |
+| `--list-presets`, `--preset <name>` | List presets or apply one to the selected file. Add `--output <path>` to generate a preset from defaults. Both write modes back up an existing destination first. |
 | `--show-config` | Print the effective configuration summary. |
 | `--validate-config [--config <path>]` | Validate configuration without starting. |
 | `--setup-readiness [--setup-profile <id>] [--setup-capabilities <id,id>] [--setup-page <path>] [--json]` | The [Setup Assistant](../operators/setup-assistant.md) plan for this installation, evaluated from its configuration without starting the host: capability statuses, ordered setup steps with the setting and guide for each, and the goals and capabilities you can add. Read-only; it never writes configuration or personal setup progress and never connects to a database or provider. Exit `0` when nothing selected is blocked by configuration (runtime checks may still be unverified), `3` when a selected capability needs configuration or, for backtesting, has no stored price history, `2` for an unknown profile or capability id, or a page with no declared requirement. |
@@ -80,7 +80,16 @@ Topic help: `--help demo`.
 | `--dry-run [--offline]` | Startup validation without starting collection. `--offline` disables provider connectivity checks. See [Dry-run precedence](#dry-run-precedence) for commands with their own preview. |
 | `--check-config` | Alias for `--dry-run --offline`: configuration validation with no provider connectivity checks. |
 
-Topic help: `--help config`. Variable names and precedence: [Environment Variables](environment-variables.md).
+**Quickstart and automatic setup now honor `--config <path>` and `MDC_CONFIG_PATH`.**
+The command-line path wins. Check the environment before rerunning setup.
+A fresh setup with neither selection writes `config/appsettings.json` under the
+working directory. When discovery finds an ancestor's configuration or a separate
+local `appsettings.json`, select the intended file explicitly.
+
+The starter file uses `Synthetic` with its dataset disabled. Choose a source before
+validating with `--check-config`. For stock-feed permissions, see the
+[read-only streaming check](../development/provider-implementation.md#check-a-stock-stream-without-trading).
+For help run `--help config` or read [Environment Variables](environment-variables.md).
 
 ## Providers and diagnostics
 

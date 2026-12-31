@@ -119,10 +119,14 @@ For your own configuration, run auto-configuration:
 dotnet run --project src/Meridian/Meridian.csproj -- --quickstart
 ```
 
-`--quickstart` writes `config/appsettings.json`. Rerunning it backs up the existing file as
-`config/appsettings.json.backup-<timestamp>` and replaces it with the newly detected configuration.
-It does not prove that persistence, operator authentication, or provider connectivity is ready;
-complete [operator preflight](../operators/preflight-checklist.md) before a non-demo launch.
+Quickstart writes `config/appsettings.json` by default. **Check `MDC_CONFIG_PATH`
+before running it.** Quickstart now writes the file selected by that variable or
+by `--config <path>`, with the command-line path taking precedence. Rerunning
+it backs up an existing destination as `<path>.backup-<timestamp>-<id>` and
+replaces the file. The starter file selects `Synthetic` with its dataset disabled.
+Choose a provider with `--wizard` or explicitly enable a synthetic dataset, then
+run `--check-config` for the same file. Complete [operator preflight](../operators/preflight-checklist.md)
+before a non-demo launch.
 
 Use `config/appsettings.sample.json` as the template when configuring manually. Keep local
 configuration, configuration backups, secrets, provider credentials, logs, and generated data out

@@ -146,14 +146,14 @@ public sealed class TradingParametersBackfillService : ITradingParametersBackfil
                 $"https://api.polygon.io/v3/reference/tickers/{Uri.EscapeDataString(ticker)}");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
             using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
+            if (!PolygonTickerProbe.IsComplete(response))
                 return new(id, ticker, Outcome.Unavailable);
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             failure = Outcome.InvalidData;
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !Same(Text(root, "status"), "OK")
+            if (!PolygonTickerProbe.IsSuccessful(root)
                 || !root.TryGetProperty("results", out var item) || item.ValueKind != JsonValueKind.Object)
                 return new(id, ticker, Outcome.InvalidData);
 
