@@ -78,6 +78,19 @@ function sumSide(rows: Amounts[], side: Side): string | null {
   return values.length && values.every(value => value !== null) ? sumExactDecimals(values) : null;
 }
 
+// postingAmounts has already validated and normalized each side. Only the
+// opposing side is the literal "0", which cannot increase the sum's scale.
+function postingTotal(postings: LedgerRow[], side: Side): string | null {
+  if (!postings.length) return null;
+  const amounts: string[] = [];
+  for (const row of postings) {
+    const amount = row[side];
+    if (amount === null) return null;
+    if (amount !== "0") amounts.push(amount);
+  }
+  return amounts.length > 1 ? sumExactDecimals(amounts) : amounts[0] ?? "0";
+}
+
 export function ledgerGroup(journal: PostedLedgerJournalLine, scope: LedgerScope) {
   const matches = !!scope.bookId && !!scope.periodId && journal.ledgerBookId === scope.bookId
     && journal.periodId === scope.periodId && (!journal.accountingBasis || journal.accountingBasis === scope.basis);
@@ -85,8 +98,8 @@ export function ledgerGroup(journal: PostedLedgerJournalLine, scope: LedgerScope
     id: `posting:${journal.journalEntryId}:${posting.entryId}`, journal, posting,
     ...(matches ? postingAmounts(posting, journal, scope) : unavailable)
   }));
-  const debit = sumSide(postings, "debit");
-  const credit = sumSide(postings, "credit");
+  const debit = postingTotal(postings, "debit");
+  const credit = postingTotal(postings, "credit");
   // The journal DTO has only numeric totals. Check compatibility with its wire
   // representation, but always keep the original decimal digits for arithmetic.
   function summary(total: string | null, reported: number) {
