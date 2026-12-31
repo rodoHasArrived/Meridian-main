@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Meridian.Backtesting.StrategyBuilder;
 
 /// <summary>
-/// Runs walk-forward studies in the background, one at a time and in the order submitted, so a
+/// Runs walk-forward studies and research project attempts, one at a time in submission order, so a
 /// researcher can leave the page and return to the progress or the result.
 /// </summary>
 /// <remarks>
@@ -18,12 +18,13 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// whichever ran before it. Research only: a stored result is not evidence and grants no authority
 /// to trade.
 /// </remarks>
-public sealed class StrategyBuilderStudyRunService(
+public sealed partial class StrategyBuilderStudyRunService(
     StrategyBuilderStudyRunStore store,
     StrategyBuilderResearchService research,
     StrategyBuilderBacktestService backtests,
     ILogger<StrategyBuilderStudyRunService> logger,
-    TimeProvider? timeProvider = null) : BackgroundService
+    TimeProvider? timeProvider = null,
+    ResearchProjectService? projects = null) : BackgroundService
 {
     /// <summary>Most studies one tenant and company may have waiting or running.</summary>
     public const int MaxOutstanding = 5;
@@ -129,7 +130,7 @@ public sealed class StrategyBuilderStudyRunService(
             if (!_accepting)
                 return new StrategyBuilderStudyRunSubmission(StrategyBuilderStudyRunSubmitStatus.NotAccepting);
             var (records, _) = await store.ListAsync(tenantId, companyId, ct).ConfigureAwait(false);
-            if (records.Count(static existing => !existing.IsFinished) >= MaxOutstanding)
+            if (Outstanding(records, tenantId, companyId) >= MaxOutstanding)
                 return new StrategyBuilderStudyRunSubmission(StrategyBuilderStudyRunSubmitStatus.QueueFull);
 
             var record = new StrategyBuilderStudyRunRecord(
@@ -277,6 +278,16 @@ public sealed class StrategyBuilderStudyRunService(
                 }
             }
 
+            if (projects is not null)
+            {
+                await RecoverResearchAsync(projects, lastAttempt, ct).ConfigureAwait(false);
+                _pending.Sort(static (left, right) =>
+                {
+                    var order = left.SubmittedAt.CompareTo(right.SubmittedAt);
+                    return order != 0 ? order : string.CompareOrdinal(left.RunId, right.RunId);
+                });
+            }
+
             try
             {
                 store.DeleteOrphanResults();
@@ -299,7 +310,7 @@ public sealed class StrategyBuilderStudyRunService(
     /// <summary>Runs the oldest study this host may run. False when there is none.</summary>
     private async Task<bool> RunNextAsync(CancellationToken stoppingToken)
     {
-        StrategyBuilderStudyRunRecord record;
+        Func<ActiveRun, CancellationToken, Task> execute;
         ActiveRun active;
         await _gate.WaitAsync(stoppingToken).ConfigureAwait(false);
         try
@@ -309,11 +320,17 @@ public sealed class StrategyBuilderStudyRunService(
             if (index < 0)
                 return false;
             var key = _pending[index];
-            StrategyBuilderStudyRunRecord? stored;
-            bool damaged;
             try
             {
-                (stored, damaged) = await store.ReadForWorkerAsync(key.TenantId, key.CompanyId, key.RunId, stoppingToken).ConfigureAwait(false);
+                var work = key.IsResearch
+                    ? await StartResearchAsync(key, stoppingToken).ConfigureAwait(false)
+                    : await StartStudyAsync(key, stoppingToken).ConfigureAwait(false);
+                if (work is null)
+                {
+                    _pending.RemoveAt(index);
+                    return true;
+                }
+                execute = work;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -323,17 +340,6 @@ public sealed class StrategyBuilderStudyRunService(
                 throw;
             }
 
-            if (stored is not { Status: StrategyBuilderStudyRunStatus.Queued })
-            {
-                if (damaged)
-                    logger.LogError("The record of background study {RunId} is damaged, so the study was not run", key.RunId);
-                _pending.RemoveAt(index);
-                return true;
-            }
-
-            // Stored as running before the first backtest, so a crash can never leave it looking unstarted.
-            record = stored with { Status = StrategyBuilderStudyRunStatus.Running, StartedAt = _clock.GetUtcNow() };
-            await store.WriteAsync(record, stoppingToken).ConfigureAwait(false);
             _pending.RemoveAt(index);
             _active = active = new ActiveRun(key, CancellationTokenSource.CreateLinkedTokenSource(stoppingToken));
         }
@@ -344,8 +350,7 @@ public sealed class StrategyBuilderStudyRunService(
 
         try
         {
-            if (await RunAsync(record, active, stoppingToken).ConfigureAwait(false) is { } outcome)
-                await FinishAsync(outcome, stoppingToken).ConfigureAwait(false);
+            await execute(active, stoppingToken).ConfigureAwait(false);
         }
         finally
         {
@@ -356,6 +361,26 @@ public sealed class StrategyBuilderStudyRunService(
         }
 
         return true;
+    }
+
+    private async Task<Func<ActiveRun, CancellationToken, Task>?> StartStudyAsync(RunKey key, CancellationToken ct)
+    {
+        var (stored, damaged) = await store.ReadForWorkerAsync(key.TenantId, key.CompanyId, key.RunId, ct).ConfigureAwait(false);
+        if (stored is not { Status: StrategyBuilderStudyRunStatus.Queued })
+        {
+            if (damaged)
+                logger.LogError("The record of background study {RunId} is damaged, so the study was not run", key.RunId);
+            return null;
+        }
+
+        // Stored as running before the first backtest, so a crash can never leave it looking unstarted.
+        var record = stored with { Status = StrategyBuilderStudyRunStatus.Running, StartedAt = _clock.GetUtcNow() };
+        await store.WriteAsync(record, ct).ConfigureAwait(false);
+        return async (active, stoppingToken) =>
+        {
+            if (await RunAsync(record, active, stoppingToken).ConfigureAwait(false) is { } outcome)
+                await FinishAsync(outcome, stoppingToken).ConfigureAwait(false);
+        };
     }
 
     /// <summary>Runs one study as its own tenant and company. Null when the host is stopping.</summary>
@@ -494,9 +519,12 @@ public sealed class StrategyBuilderStudyRunService(
     }
 
     /// <summary>Which study: the identifier is only unique within its tenant and company.</summary>
-    private sealed record RunKey(string TenantId, string CompanyId, string RunId)
+    private sealed record RunKey(string TenantId, string CompanyId, string RunId, DateTimeOffset SubmittedAt, bool IsResearch = false)
     {
-        public static RunKey Of(StrategyBuilderStudyRunRecord record) => new(record.TenantId, record.CompanyId, record.RunId);
+        public static RunKey Of(StrategyBuilderStudyRunRecord record) =>
+            new(record.TenantId, record.CompanyId, record.RunId, record.SubmittedAt);
+        public static RunKey Of(ResearchJob job) =>
+            new(job.Scope.TenantId, job.Scope.CompanyId, job.Attempt.AttemptId, job.Attempt.SubmittedAt, true);
     }
 
     private sealed record RunOutcome(
@@ -511,6 +539,13 @@ public sealed class StrategyBuilderStudyRunService(
         public RunKey Key { get; } = key;
 
         public CancellationTokenSource Stop { get; } = stop;
+
+        public ResearchProgress? ResearchStage
+        {
+            get { lock (_sync) return _stage; }
+            set { lock (_sync) _stage = value; }
+        }
+        private ResearchProgress? _stage;
 
         public StrategyBuilderStudyProgress? Latest
         {

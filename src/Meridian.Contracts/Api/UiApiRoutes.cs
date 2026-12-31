@@ -1633,6 +1633,16 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderStudyRunById = "/api/workstation/strategy/builder/study-runs/{runId}";
     public const string WorkstationStrategyBuilderStudyRunResult = "/api/workstation/strategy/builder/study-runs/{runId}/result";
     public const string WorkstationStrategyBuilderStudyRunCancel = "/api/workstation/strategy/builder/study-runs/{runId}/cancel";
+    public const string WorkstationResearchProjects = "/api/workstation/strategy/builder/research-projects";
+    public const string WorkstationResearchProjectById = "/api/workstation/strategy/builder/research-projects/{projectId}";
+    public const string WorkstationResearchProjectArchive = "/api/workstation/strategy/builder/research-projects/{projectId}/archive";
+    public const string WorkstationResearchExperiments = "/api/workstation/strategy/builder/research-projects/{projectId}/experiments";
+    public const string WorkstationResearchExperimentById = "/api/workstation/strategy/builder/research-projects/{projectId}/experiments/{experimentId}";
+    public const string WorkstationResearchLineage = "/api/workstation/strategy/builder/research-projects/{projectId}/experiments/{experimentId}/lineage";
+    public const string WorkstationResearchAttempts = "/api/workstation/strategy/builder/research-projects/{projectId}/experiments/{experimentId}/attempts";
+    public const string WorkstationResearchAttemptById = "/api/workstation/strategy/builder/research-projects/{projectId}/experiments/{experimentId}/attempts/{attemptId}";
+    public const string WorkstationResearchAttemptCancel = "/api/workstation/strategy/builder/research-projects/{projectId}/experiments/{experimentId}/attempts/{attemptId}/cancel";
+    public const string WorkstationResearchAttemptResult = "/api/workstation/strategy/builder/research-projects/{projectId}/experiments/{experimentId}/attempts/{attemptId}/result";
     public const string WorkstationStrategyBuilderCostSensitivity = "/api/workstation/strategy/builder/cost-sensitivity";
     public const string WorkstationStrategyBuilderProviderSensitivity = "/api/workstation/strategy/builder/provider-sensitivity";
     public const string WorkstationStrategyBuilderDecisiveDays = "/api/workstation/strategy/builder/provider-sensitivity/days";

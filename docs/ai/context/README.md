@@ -34,6 +34,10 @@ for remaining work. Earlier baselines and the close package do not exclude these
 
 ## Execution boundary context
 
+For Strategy Builder projects, start with the [research handoff](../../engineering/plans/research-execution-progress.md)
+and [validation record](../../engineering/plans/research-execution-validation.md). A published
+Builder run is research-only. Resolve its source by exact scoped IDs.
+
 For shared paper depth and cumulative reports, see [partial fills](../../../src/Meridian.Execution/README.md#partial-fills-and-shared-paper-liquidity). For historical sensitivity, see the [offline execution comparison](../../../src/Meridian.Execution/README.md#comparing-decisions-with-executable-results).
 
 For order-entry and pre-trade risk changes, read the

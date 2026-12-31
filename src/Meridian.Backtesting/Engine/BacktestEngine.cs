@@ -81,7 +81,7 @@ public sealed partial class BacktestEngine(
         IProgress<BacktestProgressEvent>? progress,
         StudyReplayInputs? studyInputs,
         CancellationToken ct) =>
-        RunAsync(request, strategy, progress, studyInputs, null, ct);
+        RunAsync(request, strategy, progress, studyInputs, null, null, ct);
 
     internal async Task<BacktestResult> RunAsync(
         BacktestRequest request,
@@ -89,6 +89,7 @@ public sealed partial class BacktestEngine(
         IProgress<BacktestProgressEvent>? progress,
         StudyReplayInputs? studyInputs,
         IReadOnlyList<AssetEvent>? benchmarkOnly,
+        ReplayBarFingerprint? replayBars,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -198,7 +199,7 @@ public sealed partial class BacktestEngine(
         var resolvedIdentities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase);
         var scheduleResolver = new HistoricalSessionScheduleResolver(
             _securityIdentity, identityAsOfUtc: replayIdentityAsOf, resolvedIdentities: resolvedIdentities);
-        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc, workingSet);
+        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc, workingSet, replayBars);
 
         if (rawCanonical && universe.Count == 0)
             throw new InvalidOperationException("Canonical raw-price replay requires a nonempty historical-bar universe.");
@@ -432,7 +433,7 @@ public sealed partial class BacktestEngine(
         var totalDays = (request.To.ToDateTime(TimeOnly.MinValue) - request.From.ToDateTime(TimeOnly.MinValue)).Days + 1;
         var rollingState = new RollingMetricsState(portfolio.ComputeCurrentEquity());
         var dayAttempts = new HashSet<Guid>();
-        var historicalPriceBases = new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
+        var historicalPriceBases = replayBars?.PriceBases ?? new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
 
         // An unmastered symbol is screened too: it is where a split is most likely to be missing.
         var splitDetector = new UnexplainedSplitDetector(
@@ -587,7 +588,7 @@ public sealed partial class BacktestEngine(
         // A refresh can finish during the strategy. The benchmark must use the
         // same receipt cutoff that this run reports for a repeatable replay.
         if (await ComputeBenchmarkRelativeAsync(request with { DataReceivedThroughUtc = inputEvidence.ReceivedThrough() },
-            allSnapshots, benchmarkBasis, inputEvidence.ReplayFrom, ct).ConfigureAwait(false) is { } benchmarkRelative)
+            allSnapshots, benchmarkBasis, inputEvidence.ReplayFrom, replayBars, ct).ConfigureAwait(false) is { } benchmarkRelative)
             metrics = metrics with { BenchmarkRelative = benchmarkRelative };
         sw.Stop();
 

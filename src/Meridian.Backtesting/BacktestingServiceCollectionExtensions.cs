@@ -148,12 +148,22 @@ public static class BacktestingServiceCollectionExtensions
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderResearchService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderStudyRunStore(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.ResearchProjectService(
+            sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialService>(),
+            sp.GetRequiredService<StrategyArtifactRegistry>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<Meridian.Strategies.Interfaces.IStrategyRepository>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderStudyRunService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderStudyRunStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
             sp.GetRequiredService<ILogger<StrategyBuilder.StrategyBuilderStudyRunService>>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetRequiredService<StrategyBuilder.ResearchProjectService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderTrialLedger(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSweepExperimentStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderTrialService(

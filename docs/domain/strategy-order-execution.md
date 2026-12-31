@@ -21,6 +21,9 @@ to its original evidence.
 
 | Concept | Meaning | Required relationship |
 | --- | --- | --- |
+| Research project | A company-scoped investment hypothesis, owner, tags and linked definitions, with an optional baseline. | The baseline belongs to this project. Archiving preserves its revisions, experiments and results. |
+| Research experiment | One immutable configuration, including the saved revision, effective inputs and dataset evidence available when it was defined. | A branch names its parent in the same project. A retained backtest can be referenced explicitly without assigning it an earlier project or inventing a job. |
+| Research attempt | One queued evaluation or reproduction, with an idempotent submission and its own outcome. | A new attempt never replaces an earlier result. A historical result, retained evidence, reproduction check and published strategy run have different identities. None authorizes execution. |
 | Strategy definition / retained artifact | Versioned rules, universe, parameters, data dependencies, execution modes, and risk limits. | A run resolves the exact reviewed version and inputs, not the current editable UI document. |
 | Strategy run | One retained evaluation or execution in a declared mode and owner scope. | Carries data and engine/model versions, results, lifecycle, and parent/child lineage; account scope is explicit where needed. |
 | Promotion decision | Independent authorization for a specific strategy/run to advance under policy. | Binds the reviewed definition, input/evidence versions, permitted mode, and applicable account; it is separate from order admission. |
