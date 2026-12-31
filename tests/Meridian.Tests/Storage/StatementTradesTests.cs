@@ -37,7 +37,7 @@ namespace Meridian.Tests.Storage;
 /// Purchases and sales of accepted statements on their way into the ledger and its tax lots. The account
 /// opens on 1 January 2026 with 30 ABC bought in 2024 for 3,000. Every figure is synthetic.
 /// </summary>
-public sealed class StatementTradesTests : IClassificationPopulationSource
+public sealed partial class StatementTradesTests : IClassificationPopulationSource
 {
     private const string Tenant = "tenant-alpha";
     private const string Company = "company-alpha";

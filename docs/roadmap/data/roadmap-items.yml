@@ -5174,7 +5174,7 @@ items:
     health: green
     priority: high
     evidence_posture: planned_evidence
-    status_note: "Slices 1 to 4 of 8, the year-to-date tax record, account opening balances, purchases and sales from statements and labeled approval by one person, are implemented and not yet used on a real book. The single view of what a monthly close still needs is next."
+    status_note: "Slices 1 to 5 of 8 (tax record, account openings, statement trades, one-person approval, what a month still needs) are implemented and not yet used on a real book. Next: a book without outside investors cannot be locked, because the close asks every book for investor capital records."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5207,6 +5207,10 @@ items:
       - type: test
         path: tests/Meridian.Tests/Storage/StatementTradesTests.cs
       - type: source
+        path: src/Meridian.Application/Accounting/MonthClose/MonthCloseReadService.cs
+      - type: test
+        path: tests/Meridian.Tests/Storage/StatementTradesTests.MonthClose.cs
+      - type: source
         path: src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookOperation.cs
       - type: test
         path: tests/Meridian.Tests/FinancialOperations/AccountingClassification/SinglePersonBookTests.cs
@@ -5214,7 +5218,7 @@ items:
         path: src/Meridian.FinancialOperations/README.md
       - type: source
         path: src/Meridian.Reporting/README.md
-    last_reviewed: 2026-12-30
+    last_reviewed: 2026-12-31
   - id: W15-DECIDE-001
     title: Decision record for every meaningful position
     wave: W15

@@ -4417,11 +4417,11 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. All eigh
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-12-30 |
+| Last reviewed | 2026-12-31 |
 
 ### Current Summary
 
-W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 4 of 8, the year-to-date tax record, account opening balances, purchases and sales from statements and labeled approval by one person, are implemented and not yet used on a real book. The single view of what a monthly close still needs is next.
+W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 5 of 8 (tax record, account openings, statement trades, one-person approval, what a month still needs) are implemented and not yet used on a real book. Next: a book without outside investors cannot be locked, because the close asks every book for investor capital records.
 
 ### Status References
 
@@ -4434,6 +4434,8 @@ W15-BOOKS-001: in_progress; health green; evidence planned_evidence. Slices 1 to
 - Evidence: [tests/Meridian.Tests/Storage/AccountOpeningTests.cs](../../../tests/Meridian.Tests/Storage/AccountOpeningTests.cs)
 - Evidence: [src/Meridian.Application/Accounting/StatementTrades/StatementTradeService.cs](../../../src/Meridian.Application/Accounting/StatementTrades/StatementTradeService.cs)
 - Evidence: [tests/Meridian.Tests/Storage/StatementTradesTests.cs](../../../tests/Meridian.Tests/Storage/StatementTradesTests.cs)
+- Evidence: [src/Meridian.Application/Accounting/MonthClose/MonthCloseReadService.cs](../../../src/Meridian.Application/Accounting/MonthClose/MonthCloseReadService.cs)
+- Evidence: [tests/Meridian.Tests/Storage/StatementTradesTests.MonthClose.cs](../../../tests/Meridian.Tests/Storage/StatementTradesTests.MonthClose.cs)
 - Evidence: [src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookOperation.cs](../../../src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookOperation.cs)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/AccountingClassification/SinglePersonBookTests.cs](../../../tests/Meridian.Tests/FinancialOperations/AccountingClassification/SinglePersonBookTests.cs)
 - Evidence: [src/Meridian.FinancialOperations/README.md](../../../src/Meridian.FinancialOperations/README.md)

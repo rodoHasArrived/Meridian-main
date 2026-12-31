@@ -249,6 +249,23 @@ public sealed class HistoricalTaxLotQuantityTests
         act.Should().Throw<LedgerValidationException>().WithMessage("*complete retained mutation evidence*");
     }
 
+    [Fact]
+    public void Project_CountsAnOpenedLotFromTheDayTheBooksStart()
+    {
+        var (lot, history) = Scenario(40);
+        history[0] = history[0] with { EffectiveDate = new(2026, 5, 15), IsAccountOpening = true };
+
+        HistoricalTaxLotQuantity.Project(lot, history, new(2026, 5, 15)).OpenQuantity.Should().Be(100m);
+        HistoricalTaxLotQuantity.Project(lot, history, new(2026, 5, 20)).OpenQuantity.Should().Be(60m);
+        HistoricalTaxLotQuantity.Project(lot, history, new(2026, 5, 11)).OpenQuantity.Should().Be(0m);
+
+        var beforeTheBooks = () => HistoricalTaxLotQuantity.Project(lot, history, new(2026, 5, 14));
+        beforeTheBooks.Should().Throw<LedgerValidationException>();
+        history[0] = history[0] with { IsAccountOpening = false };
+        var notAnOpening = () => HistoricalTaxLotQuantity.Project(lot, history, new(2026, 5, 15));
+        notAnOpening.Should().Throw<LedgerValidationException>();
+    }
+
     private static (LedgerTaxLotRecord Lot, DatedTaxLotQuantityMutation[] History) Scenario(decimal sold)
     {
         var acquired = Guid.NewGuid();

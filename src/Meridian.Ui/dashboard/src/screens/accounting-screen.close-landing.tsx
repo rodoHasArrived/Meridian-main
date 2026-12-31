@@ -4,6 +4,7 @@ import type { OperationsContinuityWorkflow } from "@/types";
 import { CloseBoard } from "@/components/meridian/close-board";
 import { CloseChecklistProgressChart } from "@/components/meridian/workstation-evidence-charts";
 import { CloseChecklistHistoryChart } from "@/components/meridian/close-checklist-history-chart";
+import { MonthClosePanel } from "./accounting-screen.month-close";
 import { PrepareNextPeriodPanel } from "./accounting-screen.prepare-next-period";
 import { FiscalYearClosePanel } from "./accounting-screen.fiscal-year-close";
 import { AccountOpeningPanel } from "./accounting-screen.account-opening";
@@ -36,6 +37,7 @@ export function AccountingPeriodPreparation({ closeWorkflow, ledgerBookId, close
   return <>
     {closeWorkflow?.closeChecklist ? <section aria-label="Close task progress" className="space-y-2"><h3 className="text-sm font-semibold">Close task progress</h3><CloseChecklistProgressChart tasks={closeWorkflow.closeChecklist} /></section> : null}
     {closeBoard ? <CloseBoard board={closeBoard} /> : null}
+    <MonthClosePanel initialBookId={ledgerBookId} />
     <PrepareNextPeriodPanel initialWorkflowId={closeWorkflow?.workflowId} />
     <FiscalYearClosePanel initialBookId={ledgerBookId} />
     <AccountOpeningPanel initialBookId={ledgerBookId} />

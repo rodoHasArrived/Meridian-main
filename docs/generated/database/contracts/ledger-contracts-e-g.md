@@ -379,6 +379,11 @@ classDiagram
         +string? TenantId
         +IReadOnlyList~AccountingRuleTestCaseDto~ TestCases
     }
+    class Meridian_Contracts_Ledger_ExpectLedgerMonthStatementsRequest["ExpectLedgerMonthStatementsRequest"] {
+        +Guid AccountId
+        +IReadOnlyList~string~ Datasets
+        +Guid PeriodId
+    }
     class Meridian_Contracts_Ledger_ExternalGlExportCertificationDto["ExternalGlExportCertificationDto"] {
         +string Actor
         +string CertificationId
