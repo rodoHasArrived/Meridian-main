@@ -14,6 +14,7 @@ public sealed class YahooFinanceHistoricalDataProviderTests
     [InlineData("null")]
     [InlineData("0")]
     [InlineData("-1")]
+    [InlineData("1.25")]
     public async Task DailyVolumePreservesMissingAndRejectsNegative(string raw)
     {
         var day = new DateOnly(2024, 1, 2);
@@ -25,7 +26,7 @@ public sealed class YahooFinanceHistoricalDataProviderTests
         if (raw == "-1")
             await Assert.ThrowsAsync<InvalidOperationException>(() => fetch);
         else
-            Assert.Equal(raw == "null" ? (decimal?)null : 0m, Assert.Single(await fetch).TradedQuantity);
+            Assert.Equal(raw == "null" ? (decimal?)null : raw == "1.25" ? 1.25m : 0m, Assert.Single(await fetch).TradedQuantity);
     }
 
     [Theory]

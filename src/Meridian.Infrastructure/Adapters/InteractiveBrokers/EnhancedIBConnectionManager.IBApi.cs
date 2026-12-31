@@ -11,7 +11,6 @@ using Meridian.Core.Logging;
 using Meridian.Core.Performance;
 using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Resilience;
-using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
 using Serilog;
 
@@ -54,9 +53,6 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
     internal IBHistoricalAdmission HistoricalAdmission { get; init; } = new(TimeProvider.System);
 
-    private int _nextHistoricalReqId = 40_000;
-    private readonly ConcurrentDictionary<int, TaskCompletionSource<List<IBApi.Bar>>> _historicalDataRequests = new();
-    private readonly ConcurrentDictionary<int, List<IBApi.Bar>> _historicalDataBuffers = new();
     private int _nextBrokerRequestId = 50_000;
     private readonly ConcurrentDictionary<int, int> _marketRuleRequests = new();
     private readonly ConcurrentQueue<int> _depthExchangeRequests = new();
@@ -689,129 +685,6 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         StreamingRequestSent?.Invoke(this, EventArgs.Empty);
     }
 
-    // -----------------------
-    // Historical data requests
-    // -----------------------
-
-    /// <summary>
-    /// Request historical bars for a symbol.
-    /// Requires active Level 1 streaming subscription for US equities.
-    /// </summary>
-    /// <param name="cfg">Symbol configuration.</param>
-    /// <param name="endDateTime">End date/time (empty string = now).</param>
-    /// <param name="durationStr">Duration (e.g., "1 D", "1 W", "1 M").</param>
-    /// <param name="barSizeSetting">Bar size (e.g., "1 min", "1 hour", "1 day").</param>
-    /// <param name="whatToShow">Data type (TRADES, MIDPOINT, BID, ASK, etc.).</param>
-    /// <param name="useRTH">True = Regular Trading Hours only.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>List of historical bars.</returns>
-    public Task<List<IBApi.Bar>> RequestHistoricalDataAsync(
-        SymbolConfig cfg,
-        string endDateTime,
-        string durationStr,
-        string barSizeSetting,
-        string whatToShow,
-        bool useRTH = true,
-        CancellationToken ct = default)
-        => RequestHistoricalBarsAsync(cfg, endDateTime, durationStr, barSizeSetting, whatToShow,
-            useRTH, 0, null, ct);
-
-    internal async Task<List<IBApi.Bar>> RequestHistoricalBarsAsync(SymbolConfig cfg, string endDateTime,
-        string durationStr, string barSizeSetting, string whatToShow, bool useRTH, int headroomPercent,
-        HistoricalBackfillRequestScope? observation, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(cfg);
-        ct.ThrowIfCancellationRequested();
-        var connection = _cts;
-        if (connection is null || !IsConnected)
-            throw new InvalidOperationException("Not connected to IB Gateway/TWS");
-
-        CancellationToken connectionToken;
-        try
-        {
-            connectionToken = connection.Token;
-        }
-        catch (ObjectDisposedException ex)
-        {
-            throw new OperationCanceledException("IBKR disconnected during historical admission.", ex);
-        }
-
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, connectionToken);
-        var contract = ContractFactory.Create(cfg);
-        var request = HistoricalRequestKey(contract, endDateTime, durationStr, barSizeSetting, whatToShow, useRTH);
-        return await HistoricalAdmission.RunAsync(request, headroomPercent,
-            observation is null ? null : delay => observation.Throttled("ibkr", "quota-admission", delay),
-            () => SendHistoricalBarsAsync(contract, endDateTime, durationStr, barSizeSetting, whatToShow,
-                useRTH, observation, lifetime.Token), lifetime.Token).ConfigureAwait(false);
-    }
-
-    private static IBHistoricalRequest HistoricalRequestKey(Contract contract, string end, string duration,
-        string size, string measurement, bool regularHours)
-    {
-        // Key the resolved wire contract, including preferreds and derivative terms.
-        var identity = contract.ConId > 0
-            ? FormattableString.Invariant($"id:{contract.ConId}")
-            : FormattableString.Invariant($"{contract.SecType}|{contract.Currency}|{contract.Symbol}|{contract.LocalSymbol}|{contract.PrimaryExch}|{contract.TradingClass}|{contract.LastTradeDateOrContractMonth}|{contract.Strike:R}|{contract.Right}|{contract.Multiplier}");
-        var normalizedSize = size.Trim().ToLowerInvariant();
-        return new IBHistoricalRequest(identity.ToUpperInvariant(), contract.Exchange.Trim().ToUpperInvariant(),
-            measurement.Trim().ToUpperInvariant(), normalizedSize == "1 sec" ? IBBarSizes.Secs1 : normalizedSize, end.Trim(),
-            duration.Trim().ToUpperInvariant(), regularHours);
-    }
-
-    private async Task<List<IBApi.Bar>> SendHistoricalBarsAsync(Contract contract, string endDateTime,
-        string durationStr, string barSizeSetting, string whatToShow, bool useRTH,
-        HistoricalBackfillRequestScope? observation, CancellationToken ct)
-    {
-        var id = Interlocked.Increment(ref _nextHistoricalReqId);
-
-        var tcs = new TaskCompletionSource<List<IBApi.Bar>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _historicalDataRequests[id] = tcs;
-        _historicalDataBuffers[id] = new List<IBApi.Bar>();
-
-        try
-        {
-            ct.ThrowIfCancellationRequested();
-            observation?.RequestStarted("ibkr");
-            ct.ThrowIfCancellationRequested();
-            _clientSocket.reqHistoricalData(
-                id,
-                contract,
-                endDateTime,
-                durationStr,
-                barSizeSetting,
-                whatToShow,
-                useRTH ? 1 : 0,
-                // formatDate 2 = epoch seconds for intraday bars (daily bars stay "yyyyMMdd").
-                // Format 1 returns intraday times in the TWS login time zone, which the parser
-                // cannot know and used to read as UTC.
-                2,
-                false, // keepUpToDate
-                null); // chartOptions
-
-            // Register after dispatch so cancellation cannot reach the socket
-            // before its request. Register invokes immediately if already cancelled.
-            await using var registration = ct.Register(() =>
-            {
-                if (_historicalDataRequests.TryRemove(id, out var t))
-                {
-                    _historicalDataBuffers.TryRemove(id, out _);
-                    t.TrySetCanceled(ct);
-                    _clientSocket.cancelHistoricalData(id);
-                }
-            });
-
-            var response = await tcs.Task.ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            return response;
-        }
-        catch
-        {
-            _historicalDataRequests.TryRemove(id, out _);
-            _historicalDataBuffers.TryRemove(id, out _);
-            throw;
-        }
-    }
-
     public void RequestNextValidId()
     {
         if (!IsConnected) throw new InvalidOperationException("Not connected to IB Gateway/TWS");
@@ -1331,8 +1204,6 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         // Handle historical data errors - complete the request with error
         if (_historicalDataRequests.TryRemove(id, out var tcs))
         {
-            _historicalDataBuffers.TryRemove(id, out _);
-
             // For pacing violations, throw specific exception
             if (pacing)
             {
@@ -1706,41 +1577,6 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
                 return parsed;
         }
         return null;
-    }
-
-    // -----------------------
-    // EWrapper Historical Data callbacks
-    // -----------------------
-    public void historicalData(int reqId, Bar bar)
-    {
-        RecordMessageReceived();
-        if (_historicalDataBuffers.TryGetValue(reqId, out var buffer))
-        {
-            buffer.Add(bar);
-        }
-    }
-
-    // The IB API has a typo in the method name (histoicalData vs historicalData).
-    // Some versions use one or the other.
-    public void histoicalData(int reqId, Bar bar)
-    {
-        historicalData(reqId, bar);
-    }
-
-    public void historicalDataEnd(int reqId, string start, string end)
-    {
-        RecordMessageReceived();
-        if (_historicalDataRequests.TryRemove(reqId, out var tcs))
-        {
-            if (_historicalDataBuffers.TryRemove(reqId, out var buffer))
-            {
-                tcs.TrySetResult(buffer);
-            }
-            else
-            {
-                tcs.TrySetResult(new List<Bar>());
-            }
-        }
     }
 
     public void historicalDataUpdate(int reqId, Bar bar)
