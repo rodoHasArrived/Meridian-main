@@ -30,6 +30,9 @@ sessions. Confirm their detailed requirements before implementation.
 
 The starting point is `bfbfa048ed640335c9fbdf8c46f39c33f5974863` on `origin/main`.
 The earlier review at `53452b6c9fea7b8cac7abbf429024d3c2ef80a1b` still applies.
+Integration with `0c3d162ec9b9ec6ed405cb3677e9b4e9f9accac3` added the upstream account
+profile route and type export beside the research entries. The Builder, promotion and
+live authorization boundaries remained unchanged.
 
 * The [Builder](../../../src/Meridian.Backtesting/StrategyBuilder/) has scoped saved definitions,
   immutable [research evidence](../strategy-builder-research-evidence.md), a trial ledger, kept

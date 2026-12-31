@@ -10,6 +10,10 @@ Use the [ten-phase plan and API contract](research-execution-modernization.md) a
 for Phase 1 was `bfbfa048ed640335c9fbdf8c46f39c33f5974863`. A pull request or an AI review
 does not certify live operation.
 
+Commit `f2bca0df8b` introduced Phase 1 on the feature branch. Commit `9870dadf7d`
+integrated upstream revision `0c3d162ec9` without changing the feature patch. If the PR
+was squashed, locate the code by the file links below.
+
 ## Handoff
 
 | Scope | Current state | Code to open first |

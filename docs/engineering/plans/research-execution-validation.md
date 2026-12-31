@@ -62,7 +62,9 @@ python build/python/cli/buildctl.py integration-env down
 
 ## Results and review
 
-These runs overlap. Keep their counts separate when comparing future results.
+These runs overlap. Keep their counts separate when comparing future results. The table
+records checks of the working tree committed as `f2bca0df8b` before integrating upstream
+changes from `0c3d162ec9`.
 
 | Local check | Phase 1 result |
 | --- | --- |
@@ -137,8 +139,11 @@ These reviews do not replace developer approval.
 ### Documentation baseline
 
 `python build/scripts/docs/validate-doc-hashes.py --summary` reported 83 findings on a clean
-`git archive` of the starting commit. Reviewing the four changed module READMEs and refreshing
+`git archive` of the starting commit. A separate archive of `0c3d162ec9` had the same
+83 findings. Reviewing the four changed module READMEs and refreshing
 their source fingerprints resolved eight findings. Generating the local roadmap and source
 manifests resolved two more. The standalone command still exits with an error. All 73
 remaining findings match the starting set. The unrelated missing entries and stale fingerprints
-need a review of their respective modules before anyone updates them.
+need a review of their respective modules before anyone updates them. Full generation after
+integrating upstream also updated the two documentation health reports. Linking all three
+new plans gave 370 unlinked pages out of 1,451, rounding to 25%. The score stayed at 86.
