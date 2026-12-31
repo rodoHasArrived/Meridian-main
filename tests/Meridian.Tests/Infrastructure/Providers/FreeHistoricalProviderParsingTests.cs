@@ -582,7 +582,8 @@ public sealed class AlphaVantageParsingTests
         {
           "Meta Data": {
             "1. Information": "Daily Time Series with Splits and Dividend Events",
-            "2. Symbol": "AAPL"
+            "2. Symbol": "AAPL",
+            "4. Output Size": "Full size"
           },
           "Time Series (Daily)": {
             "2024-01-03": {
@@ -648,7 +649,7 @@ public sealed class AlphaVantageParsingTests
     }
 
     [Fact]
-    public async Task GetDailyBarsAsync_WithErrorMessageInBody_ReturnsEmpty()
+    public async Task GetDailyBarsAsync_WithErrorMessageInBody_RejectsRequest()
     {
         using var handler = new StubHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK)
@@ -658,9 +659,7 @@ public sealed class AlphaVantageParsingTests
         using var httpClient = new HttpClient(handler);
         using var provider = new AlphaVantageHistoricalDataProvider(apiKey: "stub-key", httpClient: httpClient, rateLimiterRegistry: AlphaVantageTestBudget.Create());
 
-        var bars = await provider.GetDailyBarsAsync("INVALID", null, null, CancellationToken.None);
-
-        bars.Should().BeEmpty();
+        await Assert.ThrowsAsync<DataProviderException>(() => provider.GetDailyBarsAsync("INVALID", null, null));
     }
 
     [Fact]
