@@ -42,6 +42,63 @@ opposite directions cannot net. Existing governed successor-component checks rem
 Binding does not grant posting authority or infer short-sale tax character.
 
 
+## Execution research
+
+Both entry points are opt-in simulations in the SDK. Neither submits orders, reserves
+liquidity, writes execution reports nor posts accounting entries.
+
+### EX-MATH-01
+
+Call `PassiveQueueReplay.Compare` with a `BacktestRequest` carrying an explicit
+`OrderBookReplayPolicy`, a submission time, absolute child sizes in placement order,
+one classified event tape and the policies to compare. Each run represents a single
+cohort at one price, side, instrument and venue. Partition and validate event data
+before replay. Supply initial depth as adds strictly before eligibility. Events at
+eligibility follow the cohort. Model choices apply only to this experiment. Ordinary
+snapshot sweeps keep their existing behavior.
+
+Only a confirmed contra trade can fill. The per-trade participation budget is shared
+across children. Unknown reductions are counted and ignored. Use unique monotone
+sequence numbers and nondecreasing exchange times. Snapshot age limits do not
+apply to a classified tape. FIFO requires a complete stream of identified adds and
+cancels. Named trades match the head, aggregate trades walk displayed orders.
+The historical book consumes the full print even when a hypothetical child fills.
+
+Touch assumes zero ahead. Fixed reserves the ceiling of displayed quantity times
+`OrderBookQueueAheadFraction` at entry. Conservative assumes all initial depth ahead
+and cancels behind first. Probabilistic starts there and draws once per cancellation
+block with probability `1 / (1 + (behind / ahead)^exponent)`, bounded by depth.
+Keep the returned realism descriptor, fills and ignored-event count with the tape
+identity and child inputs for paired comparisons. Level 2 cannot establish true FIFO.
+
+### EX-MATH-02
+
+Pass a signed Advanced Carry TWAP, VWAP or POV plan to `ExecutionOptimizer.Replan`.
+Supply the first unconsumed interval, cumulative confirmed absolute fills, a fresh
+observation and one forecast per remaining slice. Forecasts use executable side prices,
+nonnegative spread/fee costs per unit and impact per unit squared. Available quantity
+must already reflect other orders' consumption of shared liquidity. The planner also
+caps each interval at forecast market volume times participation and the child limit.
+
+The solver minimizes the sum of linear costs, quadratic impact, squared remaining
+inventory and squared deviation from original post-slice inventory. It transfers whole
+lots between intervals, preserves completion and respects the original limit and
+display ceiling. A solver limit permits fallback only to an explicitly approved,
+unchanged feasible reference suffix. A missing next slice means wait or hold.
+Only `Next` may be proposed to existing risk and OMS checks. Reconcile pending,
+rejected and cancelled orders there before advancing the interval. Never submit
+projected future quantities. The caller owns idempotency and parent identity.
+
+Run focused tests and synthetic benchmarks from the repository root.
+
+```sh
+dotnet test tests/Meridian.Backtesting.Tests -c Release --filter 'FullyQualifiedName~PassiveQueueReplayTests|FullyQualifiedName~ExecutionOptimizerTests|FullyQualifiedName~AdvancedCarryDecisionEngineTests'
+dotnet run -c Release --project benchmarks/Meridian.Benchmarks -- --filter '*PassiveQueueBenchmarks*' '*ExecutionOptimizerBenchmarks*'
+```
+
+The optimizer benchmark measures one or eight independent parents at 10, 50 and
+100 intervals. It assumes no cross-impact. Synthetic times do not set live budgets.
+
 ## Strategy definitions
 
 `Strategies/Composed` runs a strategy described as data. A `StrategyDefinition` names the
