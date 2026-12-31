@@ -547,6 +547,49 @@ or plan hash. Requires a ledger read permission (`ViewLedgerReports`, `ManageLed
 atomic period-close store returns `503`. Readiness rules, plan sections and remaining scope are in
 [Fiscal-year close](../domain/fiscal-year-close.md).
 
+### Year-to-date tax record
+
+`GET /api/ledger/books/{ledgerBookId:guid}/tax-record/{year:int}` returns a read-only
+`LedgerYearTaxRecordDto` (`W15-BOOKS-001`): gains by holding period, closed and open lots, income and
+expenses by type with their postings, a check against the realized gain and loss accounts, open items
+and limits. Amounts and quantities are plain decimal text. Optional `through=yyyy-MM-dd` ends the
+range earlier than today or year end. It supports preparation by a tax professional and is not tax
+advice. Requires a ledger read permission and access to the book. A year or date outside the range
+returns `400`, an inaccessible book `404`, evidence that cannot be read consistently `409`, and a
+host without a consistent ledger snapshot `501`.
+
+### Account opening balances
+
+`GET /api/ledger/books/{ledgerBookId:guid}/account-opening` returns a `LedgerAccountOpeningDto`
+(`W15-BOOKS-001`): the accounts of the book's owner and, with `accountId`, the opening that would post.
+Optional `statementDate=yyyy-MM-dd` picks an accepted statement (default: the latest) and `lotFileId` a
+retained lot file. Reading needs a ledger read permission. `POST` to the same route takes the
+`accountId`, `statementDate`, `lotFileId` and `reviewToken` of the review and posts the cash journal and
+every lot in one transaction. Posting needs `AdminMaintenance` and a signed-in session. Repeating a
+posted opening returns it unchanged. An inaccessible book or account returns `404`; an opening that is
+blocked, or that changed after its review, `409`; a host without a PostgreSQL ledger and Security
+Master `501`. See the [operator guide](../operators/account-opening.md).
+
+### Ledger statement trades
+
+`GET /api/ledger/books/{ledgerBookId:guid}/operation` returns a `LedgerBookOperationDto`: whether a second
+person must approve the book's work (`SeparateReviewers`, the default) or one person may (`SinglePerson`), whether
+the caller may change it, and every change. `POST` takes `mode`, `expectedSequence` and `reason`, needs
+certification authority and returns the new state. A missing reason or an unchanged mode returns `400`, a setting changed
+since it was read `409`, and a ledger without PostgreSQL `503`. In a one-person book, reopening a close period may leave
+`approvalReference` blank and needs only `rationale`. See the [operator guide](../operators/one-person-approval.md).
+
+`GET /api/ledger/books/{ledgerBookId:guid}/statement-trades` returns a `LedgerStatementTradesDto`
+(`W15-BOOKS-001`): the accounts of the book's owner and, with `accountId`, the purchases and sales that
+accepted statements show for one period. Optional `periodId` picks the period (default: the earliest open one)
+and `saleMethod` is `Fifo`, `Lifo` or `Hifo` (default: the account's method, else `Fifo`). Each trade is
+`Ready`, `Blocked`, `Posted`, `MatchedToOrder` or `Excluded`, and a blocked trade carries its reason. Reading
+needs a ledger read permission. `POST` to the same route takes the `accountId`, `periodId`, `saleMethod` and
+`reviewToken` of the review and posts each ready trade with its lots in its own transaction. Posting needs
+`AdminMaintenance` and a signed-in session, and never posts a trade twice. An inaccessible book, account or
+period returns `404`; a review that is blocked, that changed, or a posting that stopped partway `409`; a host
+without a PostgreSQL ledger and Security Master `501`. See the [operator guide](../operators/statement-trades.md).
+
 ### Ledger account oversight (`/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/*`)
 
 These bounded shared routes require an authenticated workstation session with tenant and company

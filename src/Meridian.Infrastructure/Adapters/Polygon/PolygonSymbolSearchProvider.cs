@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Core.Subscriptions.Models;
@@ -65,9 +66,12 @@ public sealed class PolygonSymbolSearchProvider : BaseSymbolSearchProvider
     {
     }
 
+    protected override HttpRequestMessage CreateLookupRequest(string url)
+        => new(HttpMethod.Get, url) { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", ApiKey) } };
+
     protected override string BuildSearchUrl(string query, string? assetType, string? exchange)
     {
-        var url = $"{BaseUrl}/v3/reference/tickers?search={Uri.EscapeDataString(query)}&active=true&limit=100&apiKey={ApiKey}";
+        var url = $"{BaseUrl}/v3/reference/tickers?search={Uri.EscapeDataString(query)}&active=true&limit=100";
 
         if (!string.IsNullOrEmpty(assetType))
         {
@@ -83,22 +87,25 @@ public sealed class PolygonSymbolSearchProvider : BaseSymbolSearchProvider
     }
 
     protected override string BuildDetailsUrl(string symbol)
-        => $"{BaseUrl}/v3/reference/tickers/{symbol}?apiKey={ApiKey}";
+        => $"{BaseUrl}/v3/reference/tickers/{Uri.EscapeDataString(symbol)}";
 
     /// <inheritdoc />
     protected override bool IsConfirmedEmptyAutocomplete(JsonElement response)
-        => HasEmptyResultArray(response, "results") && response.TryGetProperty("status", out var status)
-            && status.ValueKind == JsonValueKind.String && status.GetString() == "OK";
+        => PolygonTickerProbe.IsTickerPage(response) && HasEmptyResultArray(response, "results") &&
+            (!response.TryGetProperty("next_url", out var next) || next.ValueKind == JsonValueKind.Null);
 
     protected override IEnumerable<SymbolSearchResult> DeserializeSearchResults(string json, string query)
     {
-        var data = DeserializeJson<PolygonTickersResponse>(json);
+        using var page = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        if (!PolygonTickerProbe.IsTickerPage(page.RootElement))
+            return [];
+        var data = page.RootElement.Deserialize<PolygonTickersResponse>();
 
         if (data?.Results is null || data.Results.Count == 0)
             return Enumerable.Empty<SymbolSearchResult>();
 
         return data.Results
-            .Where(r => !string.IsNullOrEmpty(r.Ticker))
+            .Where(r => !string.IsNullOrWhiteSpace(r?.Ticker))
             .Select((r, i) => new SymbolSearchResult(
                 Symbol: r.Ticker!,
                 Name: r.Name ?? r.Ticker!,
@@ -112,13 +119,13 @@ public sealed class PolygonSymbolSearchProvider : BaseSymbolSearchProvider
 
     protected override Task<SymbolDetails?> DeserializeDetailsAsync(string json, string symbol, CancellationToken ct)
     {
-        var data = DeserializeJson<PolygonTickerDetailsResponse>(json);
-
-        if (data?.Results is null)
+        using var page = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        if (!PolygonTickerProbe.TryGetOverview(page.RootElement, symbol, out var result)
+            || result.Deserialize<PolygonTickerDetails>() is not { } ticker)
             return Task.FromResult<SymbolDetails?>(null);
 
-        var ticker = data.Results;
-
+        // A freshly retrieved overview has no financial as-of date. The two share counts
+        // have different populations. CIK identifies the issuer, not an individual issue.
         var details = new SymbolDetails(
             Symbol: symbol,
             Name: ticker.Name ?? symbol,
@@ -140,13 +147,15 @@ public sealed class PolygonSymbolSearchProvider : BaseSymbolSearchProvider
             PaysDividend: null,
             DividendYield: null,
             PeRatio: null,
-            SharesOutstanding: ticker.ShareClassSharesOutstanding ?? ticker.WeightedSharesOutstanding,
-            Figi: ticker.CompositeFigi,
+            SharesOutstanding: ticker.ShareClassSharesOutstanding,
             CompositeFigi: ticker.CompositeFigi,
-            Isin: null,
-            Cusip: ticker.Cik,
-            Source: Name,
-            LastUpdated: DateTimeOffset.UtcNow);
+            Source: Name)
+        {
+            Cik = ticker.Cik,
+            ShareClassFigi = ticker.ShareClassFigi,
+            WeightedSharesOutstanding = ticker.WeightedSharesOutstanding,
+            RetrievedAt = DateTimeOffset.UtcNow
+        };
 
         return Task.FromResult<SymbolDetails?>(details);
     }
@@ -225,15 +234,6 @@ public sealed class PolygonSymbolSearchProvider : BaseSymbolSearchProvider
 
         [JsonPropertyName("share_class_figi")]
         public string? ShareClassFigi { get; set; }
-    }
-
-    private sealed class PolygonTickerDetailsResponse
-    {
-        [JsonPropertyName("results")]
-        public PolygonTickerDetails? Results { get; set; }
-
-        [JsonPropertyName("status")]
-        public string? Status { get; set; }
     }
 
     private sealed class PolygonTickerDetails

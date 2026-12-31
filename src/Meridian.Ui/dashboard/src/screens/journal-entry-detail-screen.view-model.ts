@@ -1,3 +1,4 @@
+import { withAttestation } from "@/lib/self-attested";
 import { formatExactDecimal, parseExactDecimal } from "@/lib/exact-financial-value";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import type {
@@ -113,7 +114,7 @@ function buildLifecycleRow(transition: JournalEntryLifecycleTransition): Journal
   return {
     transitionId: transition.transitionId,
     label: `${transition.fromStatus} → ${transition.toStatus} (${transition.action})`,
-    actor: transition.actor,
+    actor: withAttestation(transition.actor, transition),
     recordedAtUtc: transition.recordedAtUtc,
     notes: transition.notes ?? null
   };

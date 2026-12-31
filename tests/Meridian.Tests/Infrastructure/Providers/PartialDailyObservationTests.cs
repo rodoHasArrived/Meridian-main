@@ -1,0 +1,241 @@
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Alpaca;
+using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Adapters.Polygon;
+using Meridian.ProviderSdk;
+using Meridian.ProviderSdk.Declarative;
+using Meridian.Storage.Backfill;
+using Meridian.Storage.Integrations;
+using Meridian.Tests.TestHelpers;
+using Xunit;
+
+namespace Meridian.Tests.Infrastructure.Providers;
+
+public sealed class PartialDailyObservationTests
+{
+    // A daily window can remain open beyond the regular close. Dates and times
+    // are UTC. Use the vendor's day boundary, including both DST changes.
+    [Theory]
+    [InlineData("alpaca", "2026-12-08T05:00:00Z", "2026-12-09T05:00:00Z", false)]
+    [InlineData("alpaca", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z", false)]
+    [InlineData("alpaca", "2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z", false)]
+    [InlineData("polygon", "2026-07-06T04:00:00Z", "2026-07-07T04:00:00Z", false)]
+    [InlineData("polygon", "2026-12-07T02:00:00Z", "2026-12-08T01:00:00Z", false)]
+    [InlineData("polygon", "2026-12-07T02:00:00Z", "2026-12-08T01:15:00Z", true)]
+    public async Task OnlyARequestAfterTheWindowCanSupplyTheDailyBar(
+        string source, string start, string boundary, bool delayed)
+    {
+        var first = DateTimeOffset.Parse(start, CultureInfo.InvariantCulture);
+        var date = DateOnly.FromDateTime(first.UtcDateTime);
+        var end = DateTimeOffset.Parse(boundary, CultureInfo.InvariantCulture);
+        var clock = new Clock(end.AddTicks(-1));
+        var alpaca = source == "alpaca";
+        var status = delayed ? "DELAYED" : "OK";
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            // Response headers arrive after the boundary, even for the first request.
+            clock.Now = end.AddSeconds(1);
+            var bar = new
+            {
+                t = alpaca ? (object)start : first.ToUnixTimeMilliseconds(),
+                o = 25m,
+                h = 26m,
+                l = 24m,
+                c = 25.10m,
+                v = 1500,
+                vw = 25.01m,
+                n = 18
+            };
+            var json = alpaca
+                ? JsonSerializer.Serialize(new { symbol = "AAPL", bars = new[] { bar, bar }, next_page_token = (string?)null })
+                : JsonSerializer.Serialize(new { ticker = "AAPL", status, queryCount = 2, resultsCount = 2, adjusted = true, results = new[] { bar, bar } });
+            return new(HttpStatusCode.OK) { Content = new StringContent(json) };
+        });
+        async Task<HistoricalDailyBarAcquisition> Read()
+        {
+            using var http = new HttpClient(handler, disposeHandler: false);
+            using BaseHistoricalDataProvider provider = alpaca
+                ? new AlpacaHistoricalDataProvider("sample", "sample", "iex", "raw", 5, 200, http, null, clock)
+                : new PolygonHistoricalDataProvider("sample", http, timeProvider: clock);
+            return await HistoricalAcquisitionEvidence.AcquireAsync(provider, "AAPL", date, date);
+        }
+
+        var open = await Read();
+        var evidence = open.Attestation;
+        evidence.Completeness.Should().Be(HistoricalAcquisitionCompleteness.Partial);
+        evidence.RowsAdmitted.Should().Be(1);
+        evidence.RowsRejected.Should().Be(0);
+        evidence.RowsReceived.Should().Be(2);
+        evidence.DuplicateRowsCollapsed.Should().Be(1);
+        evidence.Gaps.Should().Equal(new HistoricalAcquisitionGap(date, date, "open-daily-window"));
+        HistoricalAcquisitionAdmission.Evaluate(HistoricalCompletenessRequirement.RequireComplete,
+            HistoricalDataUse.Valuation, evidence, [date]).Admitted.Should().BeFalse();
+        HistoricalAcquisitionAdmission.Evaluate(HistoricalCompletenessRequirement.RequireComplete,
+            HistoricalDataUse.Valuation, evidence, [date.AddDays(-1)]).Admitted.Should().BeFalse();
+        HistoricalSessionCoverage.Of([date], open.Bars).MissingSessions.Should().Equal(date);
+        HistoricalAcquisitionAdmission.Evaluate(HistoricalCompletenessRequirement.AllowPartial,
+            HistoricalDataUse.Research, evidence, [date]).Admitted.Should().BeTrue();
+
+        clock.Now = end;
+        var closed = await Read();
+        closed.Attestation.Completeness.Should().Be(alpaca
+            ? HistoricalAcquisitionCompleteness.Unattested : HistoricalAcquisitionCompleteness.Complete);
+        var provisional = open.Bars.Should().ContainSingle().Which;
+        var settled = closed.Bars.Should().ContainSingle().Which;
+        settled.Quantity.Should().Be(provisional.Quantity).And.Be(1500m);
+        settled.Close.Should().Be(provisional.Close).And.Be(25.10m);
+        settled.AggregateWindow!.StartUtc.Should().Be(first);
+        settled.AggregateWindow.Delayed.Should().Be(delayed);
+        provisional.MeasurementIdentitySuffix().Should().NotBe(settled.MeasurementIdentitySuffix());
+        var before = MarketEvent.HistoricalBar(first, "AAPL", provisional, source);
+        var after = MarketEvent.HistoricalBar(first, "AAPL", settled, source);
+        BackfillBatchRevision.HashRow(before).Should().NotBe(BackfillBatchRevision.HashRow(after));
+        HistoricalBarVersions.Select([before]).Should().BeEmpty();
+        HistoricalBarVersions.Select([after, before]).Should().Equal(after);
+        handler.CallCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task ContinuationAcrossMidnight_UsesTheFirstPageForHistoryAndAccounting(bool accounting, bool previous)
+    {
+        var day = new DateOnly(2026, 12, 8);
+        var midnight = new DateTimeOffset(2026, 12, 9, 5, 0, 0, TimeSpan.Zero);
+        var clock = new Clock(midnight.AddSeconds(-15));
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            var next = request.RequestUri!.Query.Contains("page_token=next", StringComparison.Ordinal);
+            if (accounting)
+                request.RequestUri.Query.Should().Contain("adjustment=raw");
+            clock.Now = midnight.AddMinutes(2);
+            var price = next || !previous ? 25 : 24;
+            var row = new
+            {
+                t = price == 25 ? "2026-12-08T05:00:00Z" : "2026-12-07T05:00:00Z",
+                o = price,
+                h = price,
+                l = price,
+                c = price,
+                v = 100,
+                n = 1,
+                vw = price
+            };
+            var body = JsonSerializer.Serialize(new
+            {
+                symbol = "AAPL",
+                bars = new[] { row },
+                next_page_token = next || !previous ? null : "next"
+            });
+            return new(HttpStatusCode.OK) { Content = new StringContent(body) };
+        });
+        using var http = new HttpClient(handler);
+        using var provider = new AlpacaHistoricalDataProvider("sample", "sample", "iex", "all", 5, 200, http, null, clock);
+        var first = previous ? day.AddDays(-1) : day;
+        if (accounting)
+        {
+            var mark = await provider.GetRawAccountingCloseAsync("AAPL", first, day);
+            if (!previous)
+                mark.Should().BeNull();
+            else
+            {
+                mark!.SessionDate.Should().Be(first);
+                mark.Close.Should().Be(24m);
+            }
+        }
+        else
+        {
+            var result = await provider.AcquireDailyBarsAsync("AAPL", first, day);
+            result.Bars.Select(bar => bar.AggregateWindow!.IsPartial).Should().Equal(false, true);
+            result.Attestation.Gaps.Should().Equal(new HistoricalAcquisitionGap(day, day, "open-daily-window"));
+        }
+        handler.CallCount.Should().Be(previous ? 2 : 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WrapperCheckpoint_MustKeepFeedAndAdjustment(bool policy)
+    {
+        static string Key(bool policy, string feed, string adjustment)
+        {
+            using var provider = new AlpacaHistoricalDataProvider("sample", "sample", feed, adjustment);
+            using IHistoricalDataProvider route = policy
+                ? new SourcePolicyHistoricalDataProvider("stocks", [provider], new HistoricalSourcePolicy { Use = "research" })
+                : new CompositeHistoricalDataProvider([provider]);
+            return HistoricalAcquisitionEvidence.DailyCheckpointFeed(route);
+        }
+
+        var original = Key(policy, "iex", "raw");
+        Key(policy, "iex", "raw").Should().Be(original);
+        Key(policy, "iex", "all").Should().NotBe(original);
+        Key(policy, "sip", "raw").Should().NotBe(original);
+    }
+
+    [Fact]
+    public async Task IdenticalDelayedResponse_CanSupportTwoDifferentAcquisitionReceipts()
+    {
+        var day = new DateOnly(2026, 12, 8);
+        var end = new DateTimeOffset(2026, 12, 9, 1, 15, 0, TimeSpan.Zero);
+        var clock = new Clock(end.AddSeconds(-1));
+        var root = Directory.CreateTempSubdirectory("delayed-daily-");
+        try
+        {
+            var store = new FileDeclarativeConnectorEvidenceStore(root.FullName);
+            var json = JsonSerializer.Serialize(new
+            {
+                ticker = "AAPL",
+                status = "DELAYED",
+                request_id = "synthetic",
+                adjusted = true,
+                queryCount = 1,
+                resultsCount = 1,
+                results = new[] { new { t = UsEquityTradeDate.StartUtc(day).ToUnixTimeMilliseconds(),
+                    o = 25, h = 26, l = 24, c = 25.1m, v = 1500, vw = 25.01m, n = 18 } }
+            });
+            async Task<HistoricalDailyBarAcquisition> Read()
+            {
+                using var handler = new StubHttpMessageHandler(_ => new(HttpStatusCode.OK) { Content = new StringContent(json) });
+                using var http = new HttpClient(handler);
+                using var provider = new PolygonHistoricalDataProvider("synthetic-key", http, evidence: store, timeProvider: clock);
+                using var route = new CompositeHistoricalDataProvider([provider], ownsProviders: false);
+                return await HistoricalAcquisitionEvidence.AcquireAsync(route, "AAPL", day, day);
+            }
+
+            var open = await Read();
+            clock.Now = end;
+            var closed = await Read();
+            open.Attestation.Completeness.Should().Be(HistoricalAcquisitionCompleteness.Partial);
+            closed.Attestation.Completeness.Should().Be(HistoricalAcquisitionCompleteness.Complete);
+            var receipts = await new FileDeclarativeConnectorEvidenceStore(root.FullName).GetReceiptsAsync("polygon");
+            receipts.UnverifiableEntries.Should().Be(0);
+            var partial = receipts.Receipts.Single(r => r.Outcome == "partial");
+            var complete = receipts.Receipts.Single(r => r.Outcome == "complete");
+            partial.ReceiptId.Should().Be(open.Attestation.ReceiptId);
+            partial.RowsRejected.Should().Be(0);
+            partial.ResponseDigest.Should().Be(complete.ResponseDigest);
+            partial.AdmittedBarsDigest.Should().NotBe(complete.AdmittedBarsDigest);
+            DeclarativeConnectorEvidence.Verify(partial, open.Bars).Should().Be(DeclarativeReproducibilityStatus.Reproduced);
+            DeclarativeConnectorEvidence.Verify(partial, closed.Bars).Should().Be(DeclarativeReproducibilityStatus.Diverged);
+            DeclarativeConnectorEvidence.Verify(complete, closed.Bars).Should().Be(DeclarativeReproducibilityStatus.Reproduced);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

@@ -130,10 +130,14 @@ public sealed class StrategyBuilderDiscoveryStore
             var left = new List<StrategyBuilderDiscoveryMembershipChange>();
             var unresolved = new List<StrategyBuilderDiscoveryMembershipChange>();
             var members = new List<StrategyBuilderDiscoveryMemberState>();
+            var changes = new List<StrategyBuilderDiscoveryInputChange>();
 
             foreach (var row in result.Rows)
             {
-                var state = new StrategyBuilderDiscoveryMemberState(row.IdentityKey, row.Symbol, row.Status, row.Shortlisted, row.Criteria, row.Restrictions);
+                var state = new StrategyBuilderDiscoveryMemberState(row.IdentityKey, row.Symbol, row.Status, row.Shortlisted, row.Criteria, row.Restrictions)
+                {
+                    ReportedInputs = row.Metrics.Where(m => m.Fact is not null).ToArray()
+                };
                 before.TryGetValue((row.IdentityKey, row.Symbol), out var prior);
                 if (row.Status == StrategyBuilderDiscoveryStatus.NoData && prior is { Shortlisted: true })
                 {
@@ -142,6 +146,12 @@ public sealed class StrategyBuilderDiscoveryStore
                     continue;
                 }
 
+                // A new filing or backdated link can leave membership and even the value unchanged.
+                if (prior?.ReportedInputs is { } old && (old.Count != state.ReportedInputs.Count
+                    || old.Zip(state.ReportedInputs).Any(pair =>
+                        pair.First with { Inputs = null } != pair.Second with { Inputs = null }
+                        || !(pair.First.Inputs ?? []).SequenceEqual(pair.Second.Inputs ?? []))))
+                    changes.Add(new(row.IdentityKey, row.Symbol, old, state.ReportedInputs));
                 members.Add(state);
                 if (row.Shortlisted && prior is not { Shortlisted: true } && saved.LastRun is not null)
                     entered.Add(new(row.IdentityKey, row.Symbol, Explain(prior, state, previous)));
@@ -171,7 +181,8 @@ public sealed class StrategyBuilderDiscoveryStore
                 result.Complete, firstRun, reportedEntered, left, unresolved);
             var updated = saved with { LastRun = record, History = Append(saved.History, entry) };
             await WriteAsync(directory, screenId, updated, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen, ct).ConfigureAwait(false);
-            return new StrategyBuilderDiscoverySavedRun(updated, result, reportedEntered, left, unresolved, !firstRun, saved.LastRun?.AsOf);
+            return new StrategyBuilderDiscoverySavedRun(updated, result, reportedEntered, left, unresolved, !firstRun, saved.LastRun?.AsOf)
+            { ChangedInputs = changes };
         }
         finally
         {

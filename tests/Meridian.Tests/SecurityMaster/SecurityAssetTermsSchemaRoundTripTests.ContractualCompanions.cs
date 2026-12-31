@@ -12,6 +12,28 @@ namespace Meridian.Tests.SecurityMaster;
 public sealed partial class SecurityAssetTermsSchemaRoundTripTests
 {
     [Fact]
+    public void PreChangeCompanion_RebuildKeepsExactBytesAndHashThroughAnUnrelatedEdit()
+    {
+        // Serialized and hashed with the 1cd79a5f84 assembly, not the reader under test.
+        var raw = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "security-master", "recovery",
+            "contract-1cd79a5f84.json"));
+        var projection = CurrentProjection("Bond");
+        var payload = JsonNode.Parse(projection.AssetSpecificTerms.GetRawText())!.AsObject();
+        payload[SecurityTermsEnvelope.AssetClassTermsVersionKey] = 4;
+        payload[SecurityContractualCashFlowTerms.Key] = JsonNode.Parse(raw);
+        projection = projection with { AssetSpecificTerms = JsonSerializer.SerializeToElement(payload) };
+        var original = SecurityMasterMapping.ToDetail(projection);
+        var rebuilt = SecurityEconomicDefinitionAdapter.ToProjection(SecurityEconomicDefinitionAdapter.ToEconomicRecord(
+            projection with { DisplayName = "Edited display name" }));
+        foreach (var detail in new[] { original, SecurityMasterMapping.ToDetail(rebuilt) })
+        {
+            var decoded = SecurityContractualCashFlowTerms.Read(detail)!;
+            ContractualCashFlowEngine.Hash(decoded).Should().Be("d0d29b0e62409b8cb359d3a35be40062c672ff8a7637761055d87e917e5d4019");
+            JsonSerializer.Serialize(decoded, new JsonSerializerOptions(JsonSerializerDefaults.Web)).Should().Be(raw);
+        }
+    }
+
+    [Fact]
     public void EveryVersionedRootTerm_HasAnExplicitHistoricalOrCompanionReaderTestOwner()
     {
         // The v5 workflow's separate admission suite owns typed round-trip, inert older stamps
@@ -128,6 +150,19 @@ public sealed partial class SecurityAssetTermsSchemaRoundTripTests
             JsonNode.Parse(replayed.AssetSpecificTerms.GetProperty(SecurityContractualCashFlowTerms.Key).GetRawText())).Should().BeTrue();
         var decoded = SecurityContractualCashFlowTerms.Read(SecurityMasterMapping.ToDetail(replayed));
         ContractualCashFlowEngine.Hash(decoded).Should().Be(ContractualCashFlowEngine.Hash(contract));
+
+        var detail = SecurityMasterMapping.ToDetail(replayed);
+        var raw = detail.AssetSpecificTerms.GetRawText();
+        foreach (var member in new[] { "pikFraction", "PikFraction", "unknownEconomics" })
+        {
+            var invalid = raw.Replace("\"pikFraction\":", $"\"{member}\":0.5,\"pikFraction\":", StringComparison.Ordinal);
+            invalid.Should().NotBe(raw);
+            var read = () => SecurityContractualCashFlowTerms.Read(detail with { AssetSpecificTerms = Parse(invalid) });
+            read.Should().Throw<JsonException>();
+        }
+        var duplicate = Parse(raw[..^1] + ",\"cashFlowContract\":null}");
+        var readDuplicate = () => SecurityContractualCashFlowTerms.Read(detail with { AssetSpecificTerms = duplicate });
+        readDuplicate.Should().Throw<JsonException>();
         var create = () => SecurityMasterMapping.ToCreateCommand(CreateRequest(assetClass, projection.AssetSpecificTerms));
         var amend = () => SecurityMasterMapping.ToAmendCommand(AmendRequest(projection.AssetSpecificTerms), CurrentProjection(assetClass));
         create.Should().Throw<InvalidOperationException>();

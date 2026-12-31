@@ -59,6 +59,7 @@ balance: an amount the statement does not establish is null, never zero, and ref
 `FundStructure/ObservedBalanceSource.cs` those accepted from a read-only connection.
 `FundStructure/StatementTieOut.cs` names the retained checks of a statement comparison, whose outcome always
 comes from the two values; `Reconciliation/StatementTieOutDtos.cs` is its exact-decimal view.
+`PrivateCapital/PrivateAssetValuationDtos.cs` holds private asset valuations and the declared age of 100 days.
 
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent
@@ -685,6 +686,12 @@ a method; omission is rejected. Its typed review subject is produced by
 the old request wire shape; historical spine snapshots and approval subjects are unchanged.
 Completion does not grant posting authority without the original draft, independent approval,
 current period/position checks and atomic journal/lot commit.
+
+`Ledger/LedgerAccountOpeningDtos.cs` defines the review and posting of one account's opening balances and lots.
+
+`Ledger/LedgerStatementTradesDtos.cs` defines the review and posting of purchases and sales from accepted statements.
+
+`Ledger/LedgerYearTaxRecordDtos.cs` defines one book's tax record for a calendar year. Amounts are plain decimal text.
 
 `Ledger/LedgerDisposalTaxDtos.cs` defines shared, server-derived disposal and parcel tax results for
 the journal tax-results read route. It separates economic/recognized gain and deferred loss, exposes
@@ -3060,3 +3067,10 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
 - `EdgarIngestResult.IssuersLinked`.
 
 `AssetPositionBondValuationDto` adds exact-string clean/accrued/dirty and posted carrying components to the existing position read, with completeness, calculation identity, quotation and raw input/accounting evidence. `IBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens an exact scoped prepared artifact without manufacturing posting authority. See [bond position valuation](../../docs/operators/bond-position-valuation.md).
+
+`EquityContractFeatureSet` composes preferred and convertible terms only at one canonical security
+revision. `PreferredDistributionClaimProjector` splits gross declared ordinary preferred distributions
+between explicit direct ownership and individually identified loan allocations. The projection
+requires scoped conserved beneficial units and reviewed identity metadata; it does not read source
+bytes, choose an effective declaration from event history, prove completeness, determine tax treatment
+or post journals. It is a calculation contract for a future authorized evidence reader.

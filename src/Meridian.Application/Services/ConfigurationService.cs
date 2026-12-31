@@ -68,6 +68,7 @@ public sealed class ConfigurationService : IAsyncDisposable
     /// </summary>
     public ConfigurationPipeline Pipeline => _pipeline;
 
+    internal ConfigurationWizard WizardFor(ConfigStore target) => _wizard.ForStore(target, _ownershipPolicy);
 
     /// <summary>
     /// Runs the interactive configuration wizard.
@@ -548,18 +549,16 @@ public sealed class ConfigurationService : IAsyncDisposable
     /// <summary>
     /// Returns the current on-disk config via ConfigStore.
     /// </summary>
-    public AppConfig GetConfig(string? configPath = null)
-    {
-        var store = new ConfigStore(configPath);
-        return store.Load();
-    }
+    public AppConfig GetConfig(string? configPath = null) => CreateConfigStore(configPath).Load();
+
+    internal ConfigStore CreateConfigStore(string? configPath = null) => new(configPath, _ownershipPolicy);
 
     /// <summary>
     /// Saves a modified config back to disk.
     /// </summary>
     public async Task SaveConfigAsync(AppConfig config, string? configPath = null, CancellationToken ct = default)
     {
-        var store = new ConfigStore(configPath, _ownershipPolicy);
+        var store = CreateConfigStore(configPath);
         await store.SaveAsync(config, ct).ConfigureAwait(false);
         _log.Information("Configuration saved to {Path}", store.ConfigPath);
     }

@@ -161,7 +161,8 @@ internal sealed class CrossProviderValidator
     }
 
     private static IEnumerable<HistoricalBar> UniqueSessions(IEnumerable<HistoricalBar> bars)
-        => bars.GroupBy(bar => bar.SessionDate)
+        => bars.Where(static bar => bar.AggregateWindow is not { IsPartial: true })
+            .GroupBy(bar => bar.SessionDate)
             .Where(group => group.Count() == 1)
             .Select(group => group.Single());
 

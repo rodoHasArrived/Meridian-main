@@ -248,6 +248,51 @@ public sealed class CanonicalStatementSourceEvidenceTests : IDisposable
             .Should().Contain("A1,QQQ,2,20,-40");
     }
 
+    [Fact]
+    public async Task ScopedDiscovery_IsBoundedExactAndNeverReadsUnrelatedCanonicalImports()
+    {
+        var day = new DateOnly(2026, 6, 30);
+        var scope = new StatementAccountingScope("synthetic-fund", Guid.NewGuid(), Guid.NewGuid(), day);
+        var account = Guid.NewGuid().ToString("D");
+        var bytes = Encoding.UTF8.GetBytes("synthetic statement");
+        var hash = Meridian.Contracts.Integrity.Sha256Digest.Compute(bytes);
+        CanonicalStatementImport Import(string id, string owner, StatementAccountingScope authority) =>
+            new(id, "synthetic", day, DateTimeOffset.UtcNow, "synthetic", hash, 0, 0)
+            { FundAccountId = owner, AccountingScope = authority };
+
+        var store = Store();
+        // Legacy entries are not silently backfilled, and unrelated accounts are never scanned.
+        await store.SaveImportAsync(Import("legacy", account, scope), []);
+        await store.TrySaveImportWithSourceAsync(Import("foreign", Guid.NewGuid().ToString("D"), scope), [], bytes, bytes);
+        await store.TrySaveImportWithSourceAsync(Import("other-period", account, scope with { AccountingPeriodId = Guid.NewGuid() }), [], bytes, bytes);
+        for (var i = 0; i < 4; i++)
+            (await store.TrySaveImportWithSourceAsync(Import($"run-{i}", account, scope), [], bytes, bytes)).Should().BeTrue();
+
+        var restarted = Store();
+        (await restarted.DiscoverScopedImportIdsAsync(account, scope)).Should().Equal("run-0", "run-1", "run-2", "run-3");
+        (await restarted.DiscoverScopedImportIdsAsync(Guid.NewGuid().ToString("D"), scope)).Should().BeEmpty();
+        (await restarted.GetVerifiedImportAsync("run-0", import => import.FundAccountId == account
+            && import.AccountingScope == scope, default)).Should().NotBeNull();
+        (await restarted.GetVerifiedImportAsync("foreign", import => import.FundAccountId == account, default)).Should().BeNull();
+        // A tampered index is not a trusted source. Restore the marker before exercising the overflow bound.
+        var index = Path.Combine(_root, "reconciliation", "statement-imports", "scoped-discovery-v1");
+        var marker = Directory.EnumerateFiles(index, Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8("run-0") + ".id",
+            SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(marker, "foreign");
+        (await restarted.DiscoverScopedImportIdsAsync(account, scope)).Should().BeNull();
+        await File.WriteAllTextAsync(marker, "run-0");
+        // Simulate a crash between locator publication and canonical import commit.
+        File.Delete(marker);
+        var orphan = Path.Combine(Path.GetDirectoryName(marker)!, Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8("orphan") + ".id");
+        await File.WriteAllTextAsync(orphan, "orphan");
+        (await restarted.DiscoverScopedImportIdsAsync(account, scope)).Should().Contain("orphan");
+        (await restarted.GetVerifiedImportAsync("orphan", _ => true, default)).Should().BeNull();
+        File.Delete(orphan);
+        await File.WriteAllTextAsync(marker, "run-0");
+        await store.TrySaveImportWithSourceAsync(Import("overflow", account, scope), [], bytes, bytes);
+        (await restarted.DiscoverScopedImportIdsAsync(account, scope)).Should().BeNull("a fifth candidate must never be silently truncated");
+    }
+
     private JsonCanonicalStatementStore Store() => new(_root, new AtomicFileWriterAdapter());
 
     public void Dispose() => Directory.Delete(_root, recursive: true);

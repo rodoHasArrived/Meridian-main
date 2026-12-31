@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Meridian.Core.Config;
 using Meridian.Platform.Results;
 using Meridian.Application.Services;
+using Meridian.Application.UI;
 using Meridian.Storage.Archival;
 using Serilog;
 
@@ -16,22 +17,25 @@ namespace Meridian.Application.Commands;
 internal sealed class ConfigCommands : ICliCommand
 {
     private readonly ConfigurationService _configService;
+    private readonly ConfigStore? _setupStore;
     private readonly ILogger _log;
     private readonly CliCommandRouteTable _routes;
 
-    public ConfigCommands(ConfigurationService configService, ILogger log)
+    public ConfigCommands(ConfigurationService configService, ILogger log, ConfigStore? setupStore = null)
     {
         _configService = configService;
+        _setupStore = setupStore;
         _log = log;
         _routes = new CliCommandRouteTable(
-            CliCommandRoute.Flag("--wizard", RunWizardAsync),
-            CliCommandRoute.Flag("--auto-config", RunAutoConfig),
-            CliCommandRoute.When(IsQuickstartAlias, RunQuickstartAsync),
+            CliCommandRoute.When(args => CliArguments.HasFlag(args, "--wizard") ||
+                CliArguments.HasFlag(args, "--auto-config") || IsQuickstartAlias(args), RunSetupAsync),
             CliCommandRoute.Flag("--detect-providers", _ => RunDetectProviders()),
             CliCommandRoute.Flag("--generate-config", RunGenerateConfig),
             CliCommandRoute.Flag("--generate-config-schema", RunGenerateConfigSchema),
             CliCommandRoute.Flag("--list-presets", _ => RunListPresets()),
-            CliCommandRoute.Flag("--preset", RunApplyPreset));
+            // An explicit output generates a fresh file via ConfigPresetCommand.
+            CliCommandRoute.When(args => CliArguments.HasFlag(args, "--preset") &&
+                !ConfigPresetCommand.RequestsOutput(args), RunApplyPreset));
     }
 
     public IReadOnlyList<string> Triggers { get; } =
@@ -45,24 +49,88 @@ internal sealed class ConfigCommands : ICliCommand
     public Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
         => _routes.ExecuteAsync(args, ct);
 
-    private async Task<CliResult> RunWizardAsync(string[] args, CancellationToken ct)
+    private ConfigStore ResolveStore(string[] args)
+        => _setupStore ?? _configService.CreateConfigStore(CliArguments.GetValue(args, "--config"));
+
+    // Discovery walks up to parent folders for readers. It must not authorize
+    // an unattended rewrite of a different application's appsettings.json.
+    internal static bool AllowsUnattendedSetup(string path, string workingDirectory, string? requested)
     {
-        _log.Information("Starting configuration wizard...");
-        var result = await _configService.RunWizardAsync(ct);
-        return CliResult.FromBool(result.Success, ErrorCode.ConfigurationInvalid);
+        if (!string.Equals(Path.GetFileName(path), "appsettings.json", StringComparison.OrdinalIgnoreCase))
+            return true;
+        var relative = Path.GetRelativePath(workingDirectory, path);
+        if (!Path.IsPathRooted(relative) && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            return true;
+        return !string.IsNullOrWhiteSpace(requested) &&
+            string.Equals(Path.GetFullPath(path), Path.GetFullPath(requested, workingDirectory),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
-    private CliResult RunAutoConfig(string[] args)
+    private static string? RequestedPath(string[] args)
+        => CliArguments.GetValue(args, "--config") ?? Environment.GetEnvironmentVariable("MDC_CONFIG_PATH");
+
+    // The host's read fallback on a clean machine is ./appsettings.json. A
+    // first-run generator has always used ./config/appsettings.json instead.
+    internal static string? GeneratedTarget(string resolved, string workingDirectory, string? requested)
     {
-        _log.Information("Running auto-configuration...");
-        var result = _configService.RunAutoConfig();
-        return CliResult.FromBool(result.Success, ErrorCode.ConfigurationInvalid);
+        if (!string.IsNullOrWhiteSpace(requested) ||
+            !string.Equals(Path.GetRelativePath(workingDirectory, resolved), "appsettings.json", StringComparison.OrdinalIgnoreCase))
+            return resolved;
+        // Do not overwrite or shadow a different application in the working directory.
+        return File.Exists(resolved) ? null : Path.Combine(workingDirectory, "config", "appsettings.json");
     }
 
-    private async Task<CliResult> RunQuickstartAsync(string[] args, CancellationToken ct)
+    private static bool CanReplace(ConfigStore store, string[] args)
     {
-        _log.Information("Running quickstart setup...");
-        var result = await _configService.RunQuickstartAsync(ct);
+        if (AllowsUnattendedSetup(store.ConfigPath, Environment.CurrentDirectory, RequestedPath(args)))
+            return true;
+        Console.Error.WriteLine("Setup found a configuration outside the working directory. Select the intended file with --config.");
+        return false;
+    }
+
+    private async Task<CliResult> RunSetupAsync(string[] args, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ConfigPresetCommand.ValidatePaths(args))
+            return CliResult.Fail(ErrorCode.RequiredFieldMissing);
+        if (ConfigPresetCommand.RequestsOutput(args))
+        {
+            Console.Error.WriteLine("Use --config to select the setup file. --output is available with --preset.");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+
+        var store = ResolveStore(args);
+        if (!CliArguments.HasFlag(args, "--wizard"))
+        {
+            if (!CanReplace(store, args))
+                return CliResult.Fail(ErrorCode.ValidationFailed);
+            var target = GeneratedTarget(store.ConfigPath, Environment.CurrentDirectory, RequestedPath(args));
+            if (target == null)
+            {
+                Console.Error.WriteLine("Found appsettings.json in the working directory. Use --config to select the intended setup file.");
+                return CliResult.Fail(ErrorCode.ValidationFailed);
+            }
+            if (target != store.ConfigPath)
+                store = new ConfigStore(target, store.OwnershipPolicy);
+        }
+        var wizard = _configService.WizardFor(store);
+        WizardResult result;
+        if (CliArguments.HasFlag(args, "--wizard"))
+        {
+            _log.Information("Starting configuration wizard...");
+            result = await wizard.RunAsync(ct);
+        }
+        else if (CliArguments.HasFlag(args, "--auto-config"))
+        {
+            _log.Information("Running auto-configuration...");
+            result = await wizard.RunQuickSetupAsync(ct);
+        }
+        else
+        {
+            _log.Information("Running quickstart setup...");
+            result = await wizard.RunQuickstartAsync(ct);
+        }
+
         return CliResult.FromBool(result.Success, ErrorCode.ConfigurationInvalid);
     }
 
@@ -99,6 +167,10 @@ internal sealed class ConfigCommands : ICliCommand
 
     private async Task<CliResult> RunApplyPreset(string[] args, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+        if (!ConfigPresetCommand.ValidatePaths(args))
+            return CliResult.Fail(ErrorCode.RequiredFieldMissing);
+
         var presetName = CliArguments.GetValue(args, "--preset");
         if (string.IsNullOrWhiteSpace(presetName))
         {
@@ -116,12 +188,16 @@ internal sealed class ConfigCommands : ICliCommand
 
         try
         {
-            var currentConfig = _configService.GetConfig();
-            var newConfig = ConfigurationPresets.ApplyPreset(presetName, currentConfig);
-            await _configService.SaveConfigAsync(newConfig);
+            var store = ResolveStore(args);
+            if (!CanReplace(store, args))
+                return CliResult.Fail(ErrorCode.ValidationFailed);
+            var (newConfig, backup) = await store.ApplyPresetAsync(
+                current => ConfigurationPresets.ApplyPreset(presetName, current), ct).ConfigureAwait(false);
 
             Console.WriteLine();
             Console.WriteLine($"  Applied preset: {presetName}");
+            if (backup != null)
+                Console.WriteLine($"  Backed up existing config to: {backup}");
             Console.WriteLine($"  Description: {ConfigurationPresets.PresetDescriptions[presetName]}");
             Console.WriteLine();
             Console.WriteLine($"  Data Source: {newConfig.DataSource}");

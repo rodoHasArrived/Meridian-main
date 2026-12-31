@@ -222,3 +222,18 @@ carry unpublished receipts until the immutable per-fill file is durable. Older
 binaries cannot interpret that snapshot version; retain all WAL, snapshot and receipt
 files and roll forward rather than rewriting evidence. A completed receipt does not
 prove the fill is still effective after correction or reversal.
+
+### Indexed statement candidates (opt-in)
+
+For a current investigation, `discoverStatements=true` locates up to four new source-evidenced imports
+indexed by the exact authorized account and ledger period. It cannot be combined with explicit run IDs
+or historical `asOf` queries. Each candidate undergoes the same authorization, source-byte, completed
+comparison and allocation checks as a selected ID. The candidate set is re-read before returning
+allocations; a missing or conflicting candidate, a fifth candidate, or a changed set leaves allocation
+unknown. A candidate without a matching allocation on the current page also leaves the combined
+selection unknown. The cursor binds discovery mode, not a frozen candidate set across pages.
+
+Index publication precedes import publication; an interruption can leave an orphan locator which does
+not establish evidence. Older unindexed imports are not scanned or backfilled. An empty index does not
+prove that a statement is absent. This is a bounded locator, not a complete inventory or settlement
+authority. Explicit selection remains available.

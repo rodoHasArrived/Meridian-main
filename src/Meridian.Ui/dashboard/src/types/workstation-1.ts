@@ -1687,6 +1687,8 @@ export interface OperationsApproval {
   submittedAtUtc: string | null;
   decidedAtUtc: string | null;
   evidenceLinks: OperationsEvidenceLink[];
+  /** The preparer approved their own work. The server sets this and it is never removed. */
+  selfAttested?: boolean;
 }
 
 export interface OperationsLedgerPreview {
@@ -1826,6 +1828,8 @@ export interface OperationsApproverSeparation {
   reason: string | null;
   /** The identity the server resolved for this session. */
   reviewer: string;
+  /** This session may decide, but it submitted the work, so the decision will be labeled self-attested. */
+  selfAttested?: boolean;
 }
 
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {

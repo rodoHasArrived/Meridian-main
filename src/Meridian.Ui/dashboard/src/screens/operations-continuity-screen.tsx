@@ -1966,6 +1966,7 @@ approvals: <><section className="grid gap-4"><Card className={cn("border", statu
           <CardContent className="space-y-3">
             <OperationsDecisionRationale value={decisionRationale} onChange={setDecisionRationale} disabled={approvalDecisionCommand.pending !== null} />
             {vm.approvalSeparationReason ? <p role="status" className="text-sm text-warning">{vm.approvalSeparationReason}</p> : null}
+            {vm.approvalSelfAttestationNotice ? <p role="status" className="text-sm text-muted-foreground">{vm.approvalSelfAttestationNotice}</p> : null}
             {approvalDecisionCommand.error ? (
               <p role="alert" className="rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
                 {approvalDecisionCommand.error}

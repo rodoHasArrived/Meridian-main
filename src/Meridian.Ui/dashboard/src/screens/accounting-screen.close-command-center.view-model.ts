@@ -670,7 +670,7 @@ function resolveCloseCommandCenterSignOffStatus(workflow: OperationsContinuityWo
 
   if (workflow.closePackage) {
     return {
-      label: `Signed by ${workflow.closePackage.publishedBy}`,
+      label: `Signed by ${workflow.closePackage.publishedBy}${workflow.closePackage.attestation ? ` · ${workflow.closePackage.attestation}` : ""}`,
       detail: workflow.closePackage.signOffRationale,
       tone: "success"
     };

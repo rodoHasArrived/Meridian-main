@@ -2,7 +2,7 @@
 title: Environment Variable Reference
 status: active
 owner: core-team
-reviewed: 2026-12-28
+reviewed: 2026-12-30
 audience: developers-and-operators
 ---
 
@@ -128,7 +128,7 @@ configuration wins over the variable where both exist.
 |----------|------------|-------------|----------|---------|
 | `MDC_DATA_ROOT` | `DataRoot` | Root directory for data storage | No | `data` |
 | `MDC_COMPRESS` | `Compress` | Enable gzip compression (`true`/`false`) | No | `false` |
-| `MDC_DATASOURCE` | `DataSource` | Real-time streaming provider: `IB`, `Alpaca`, `NYSE`, `Synthetic`. `ConfigEnvironmentOverride.ParseDataSource` accepts **any** defined `DataSourceKind`, rejecting only undefined values, so a backfill-only kind such as `Yahoo` is *not* refused here — it is accepted and then fails later, when `CollectorModeRunner` asks `ProviderRegistry` for a streaming client that `ProviderCapabilityDescriptorCatalog` never registered. `Polygon` parses and registers a streaming factory (`ProviderFactory.CreatePolygonStreamingClient`) whose API key resolves through the provider credential context from `Polygon:ApiKey` or `Backfill:Providers:Polygon:ApiKey`, or from the `POLYGON_API_KEY` / `POLYGON__APIKEY` credential (environment fallback rules apply); with no key the client refuses to connect. | No | `Synthetic` |
+| `MDC_DATASOURCE` | `DataSource` | Streaming choices include `IB`, `Alpaca`, `Polygon`, `NYSE` and `Synthetic`. `ConfigEnvironmentOverride.ParseDataSource` accepts any defined `DataSourceKind`. A backfill-only kind such as `Yahoo` fails later when the collector requests a streaming client. See [Polygon Provider](#polygon-provider) for the stock feed's credential settings. | No | `Synthetic` |
 | `MDC_SYMBOLS` | `Symbols` | Comma-separated symbols to subscribe, replacing the configured list (`SPY,QQQ`). Values are uppercased because `SymbolConfigValidator` matches `^[A-Z0-9\-\.\/]+$`. The new entries inherit `SubscribeTrades`, `SubscribeDepth`, and `DepthLevels` from the first configured symbol, so this changes *which* symbols are collected, not *how* — a config that disabled depth is not silently re-enabled. With nothing configured, trades are on and **depth is off**, because the environment cannot know whether the selected provider advertises `Level2Book`. Contract identity is never inherited: symbols needing per-symbol fields (options, preferreds with a `LocalSymbol`) must be configured in JSON instead. Unset **or empty** leaves the configured list alone — `ApplyOverrides` treats an empty value as absent for every variable. A non-empty value that yields no symbols (`" , , "`) fails startup rather than silently subscribing to nothing. | No | config file |
 | `MDC_CONFIG_PATH` | — | Configuration file path, used when `--config` is not given (`SharedStartupHelpers.ResolveConfigPath`: `--config` > `MDC_CONFIG_PATH` > default `appsettings.json` lookup). | No | default lookup |
 | `MDC_ENVIRONMENT` | — | Environment name that selects the `appsettings.{Environment}.json` overlay next to the base file; falls back to `DOTNET_ENVIRONMENT`. See [Precedence Order](#precedence-order). | No | unset (no overlay) |
@@ -157,18 +157,89 @@ strictly non-owning.
 
 | Variable | Config Path | Description | Required | Default |
 |----------|------------|-------------|----------|---------|
-| `MDC_ALPACA_KEY_ID` | `Alpaca:KeyId` | Alpaca API key ID | When using Alpaca | — |
-| `MDC_ALPACA_SECRET_KEY` | `Alpaca:SecretKey` | Alpaca API secret key | When using Alpaca | — |
+| `MDC_ALPACA_KEY_ID` | `Alpaca:KeyId` | Host fallback for the market-data key ID | No | — |
+| `MDC_ALPACA_SECRET_KEY` | `Alpaca:SecretKey` | Host fallback for the market-data secret | No | — |
 | `MDC_ALPACA_FEED` | `Alpaca:Feed` | US stock stream. Select `iex`, `sip`, `delayed_sip` (15 minutes), `boats` or `overnight`. [Check feed access](../development/provider-implementation.md#check-a-stock-stream-without-trading) separately. | No | `iex` |
 | `MDC_ALPACA_OPTIONS_FEED` | `Alpaca:OptionsFeed` | Exact options observation feed: `indicative` or `opra`; never substitutes a feed after entitlement refusal. | No | Explicit `indicative` |
 | `MDC_ALPACA_OPTIONS_UNDERLYING_FEED` | `Alpaca:OptionsUnderlyingFeed` | Independent underlying stock trade feed for options: `iex`, `sip`, or `delayed_sip`. | No | `iex` |
 | `MDC_ALPACA_SANDBOX` | `Alpaca:UseSandbox` | Select the sandbox endpoint for the configured Alpaca market-data client. Trading credentials use the separate environment selector below. | No | `false` |
 | `ALPACA_TRADING_ENVIRONMENT` | Alpaca trading credential resolver / credential-store environment fallback | Select `paper` or `live` for environment-backed Trading API credentials. It selects the Trading API host for orders and for asset search and option contract discovery. A stored credential record carries its own environment. When unset, orders default to `paper`; the reference lookups go to paper for a paper key ID (`PK…`) and otherwise stay on the live host. This does not set `Alpaca:UseSandbox` for market-data configuration. | No | `paper` |
 | `MDC_ALPACA_QUOTES` | `Alpaca:SubscribeQuotes` | Subscribe to quote data | No | `false` |
-| `ALPACA_KEY_ID` | `Alpaca:KeyId` | Bare alias that **takes precedence over** `MDC_ALPACA_KEY_ID`: `ApplyOverrides` applies it later, and the backfill path reads it directly via `ProviderCredentialResolver` ahead of any configured value. Set this one, or unset it, if both exist. | — | — |
-| `ALPACA_SECRET_KEY` | `Alpaca:SecretKey` | Bare alias that **takes precedence over** `MDC_ALPACA_SECRET_KEY`, for the same reason. | — | — |
+| `ALPACA_KEY_ID` | `Alpaca:KeyId` | Preferred key ID | For the read-only stream check | — |
+| `ALPACA_SECRET_KEY` | `Alpaca:SecretKey` | Preferred secret key | For the read-only stream check | — |
+| `APCA_API_KEY_ID` | `Alpaca:KeyId` | Alternate key ID | No | — |
+| `APCA_API_SECRET_KEY` | `Alpaca:SecretKey` | Alternate secret key | No | — |
 | `ALPACA__KEYID` | `Alpaca:KeyId` | .NET config binding format | — | — |
 | `ALPACA__SECRETKEY` | `Alpaca:SecretKey` | .NET config binding format | — | — |
+
+For stock setup, supply one complete pair. Setup looks up each field in this order
+and uses the first nonblank value.
+
+1. `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY`
+2. `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`
+3. `ALPACA__KEYID` and `ALPACA__SECRETKEY`
+4. `MDC_ALPACA_KEY_ID` and `MDC_ALPACA_SECRET_KEY`
+
+Clear unused aliases to avoid combining values from different pairs. The
+[read-only streaming check](../development/provider-implementation.md#check-a-stock-stream-without-trading)
+reads only the first pair.
+
+For `MDC_ALPACA_SANDBOX` and `MDC_ALPACA_QUOTES`, use `true`, `yes` or `1` to enable the
+setting and `false`, `no` or `0` to disable it. Letter case is ignored. An unrecognized
+value stops setup or startup. Correct the setting and restart the collector before changing
+the feed or channels. Startup and setup trim the stock feed name and use lowercase.
+The wizard refuses selections that conflict with `MDC_ALPACA_FEED`, `MDC_ALPACA_SANDBOX`
+or `MDC_ALPACA_QUOTES`. Clear the override or choose the same value. The legacy
+`ALPACA_FEED` and `ALPACA_SANDBOX` variables supply setup defaults only when the
+corresponding `MDC_` override is absent.
+
+For Alpaca and Polygon, interactive review also stops if `MDC_DATASOURCE`,
+`MDC_SYNTHETIC_MODE` or `MDC_SYMBOLS` would change the selected provider or symbols.
+Resolve the conflicting setting before saving.
+
+Set the complete Alpaca key pair or clear both keys before manual entry. A partial
+environment pair would replace one part of the saved pair at startup. The interactive
+wizard masks manual keys on a terminal and redacts the review copy.
+An interrupted input stream cannot confirm a save or authorize an alternate file.
+Development files can contain manually entered keys in plain text. The interactive
+Alpaca and Polygon wizard restricts access when it saves manual keys. The same
+restrictions apply to quickstart and preset backups. On Unix these files use
+owner read and write permissions. On Windows they retain a protected access list
+on replacement or grant access only to the current user. Protect the parent
+directory and follow [provider credential operations](../operators/provider-credentials.md).
+
+Interactive setup and generated files from `--auto-config`, `--quickstart` and
+`--preset` omit environment-supplied Alpaca and Polygon keys. Generated files
+also omit environment tokens for Tiingo, Finnhub, Alpha Vantage, FRED and
+Nasdaq Data Link. Keep those variables available to the collector. Existing files and backups may
+still contain saved keys. On a fresh setup, detecting keys leaves the default
+data source set to `Synthetic`. Use `--wizard` to choose a stream explicitly.
+
+Select the installation with `--config path` or `MDC_CONFIG_PATH`. The command-line
+path takes precedence. `--auto-config` and `--quickstart` (including `--setup` and
+`--first-run`) back up the selected file and replace it with generated defaults.
+On a fresh setup with no explicit selection, they write `config/appsettings.json`
+under the working directory. The starter dataset is disabled. Choose a source
+before validation. The interactive wizard asks before replacing a file. Declining the overwrite
+saves a separate `*.meridian-local-*` file beside the selected configuration.
+Keep files containing manual keys out of source control, including custom paths.
+Unattended setup requires an explicit path to update a configuration discovered
+in a parent directory.
+
+For an existing installation, `--preset daytrader` updates the selected configuration
+and preserves unrelated settings. Use `--preset daytrader --output candidate.json`
+to generate a separate file from defaults. Both commands back up an existing
+destination before replacing it. Review backups for previously saved credentials.
+New alternate files for an existing installation omit the first-run paper trading
+default. Review execution settings separately before using any alternate file.
+
+Interactive setup and quickstart check for the Alpaca key pair locally. In development,
+Polygon's ticker reference request checks access to that endpoint. Neither check
+confirms a streaming subscription. General credential validation, including a dry run
+with both provider and connectivity checks enabled, can query an Alpaca brokerage
+account. Use `--check-config` for offline validation. Add `--config` and the saved
+path if you chose an alternate file. Use the stock streaming check for a
+market-data-only access test.
 
 `ALPACA_PAPER`, `Paper`, and `DataFeed` are not the configuration names for these controls.
 Use `ALPACA_TRADING_ENVIRONMENT`, `Alpaca:UseSandbox`, and `Alpaca:Feed` respectively.
@@ -180,8 +251,16 @@ packaged/customer builds; a stored or scoped credential record is not overwritte
 
 | Variable | Config Path | Description | Required | Default |
 |----------|------------|-------------|----------|---------|
-| `POLYGON_API_KEY` | `Backfill:Providers:Polygon:ApiKey` | Polygon.io API key; also reaches the Polygon streaming client (`MDC_DATASOURCE=Polygon`) | When using Polygon | — |
+| `POLYGON_API_KEY` | `Backfill:Providers:Polygon:ApiKey` | Polygon.io API key for backfill and the streaming client (`MDC_DATASOURCE=Polygon`) | When using Polygon | — |
 | `POLYGON__APIKEY` | `Polygon:ApiKey` | .NET config binding format | — | — |
+| `MDC_POLYGON_API_KEY` | `Polygon:ApiKey` | Host fallback for setup, streaming and backfill | No | — |
+
+Stock setup checks `POLYGON_API_KEY`, then `POLYGON__APIKEY`, then `MDC_POLYGON_API_KEY`.
+The streaming factory can also resolve a configured `Polygon:ApiKey` or
+`Backfill:Providers:Polygon:ApiKey`. The client refuses to connect without a key.
+A separately configured backfill credential can take precedence over the host fallback.
+The [read-only streaming check](../development/provider-implementation.md#check-a-stock-stream-without-trading)
+reads `POLYGON_API_KEY` directly. A grant for delayed data does not establish real-time access.
 
 ## Robinhood Execution Gateway
 

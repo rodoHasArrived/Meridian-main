@@ -80,40 +80,6 @@ public sealed record ReconciliationCheckMetadata(
         return (null, RetainsUnscopedIdentity ? null : "portfolio-ledger");
     }
 
-    internal ReconciliationBreakCategory MapCategory(
-        string category,
-        string missingSource = "",
-        string expectedSource = "",
-        string actualSource = "") => category switch
-        {
-            "amount_mismatch" when CashClassification
-                => ReconciliationBreakCategory.CashMismatch,
-            "amount_mismatch" when IsExternalStatementSource(expectedSource) || IsExternalStatementSource(actualSource)
-                => ReconciliationBreakCategory.ExternalStatementMismatch,
-            "amount_mismatch" => ReconciliationBreakCategory.AmountMismatch,
-            "missing_ledger_coverage" when CashClassification
-                => ReconciliationBreakCategory.MissingCashCoverage,
-            "missing_ledger_coverage" when IsExternalStatementSource(expectedSource) || IsExternalStatementSource(actualSource)
-                => ReconciliationBreakCategory.MissingExternalStatementCoverage,
-            "missing_ledger_coverage" => ReconciliationBreakCategory.MissingLedgerCoverage,
-            "missing_portfolio_coverage" when string.Equals(missingSource, "bank", StringComparison.OrdinalIgnoreCase)
-                => ReconciliationBreakCategory.MissingBankCoverage,
-            "missing_portfolio_coverage" when IsExternalStatementSource(expectedSource) || IsExternalStatementSource(actualSource)
-                => ReconciliationBreakCategory.MissingExternalStatementCoverage,
-            "missing_portfolio_coverage" when CashClassification
-                => ReconciliationBreakCategory.MissingCashCoverage,
-            "missing_portfolio_coverage" => ReconciliationBreakCategory.MissingPortfolioCoverage,
-            "classification_gap" => ReconciliationBreakCategory.ClassificationGap,
-            "timing_mismatch" => ReconciliationBreakCategory.TimingMismatch,
-            "partial_match" => ReconciliationBreakCategory.PartialMatch,
-            _ => ReconciliationBreakCategory.ClassificationGap
-        };
-
-    private static bool IsExternalStatementSource(string source) =>
-        string.Equals(source, "bank", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(source, "external_statement", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(source, "statement", StringComparison.OrdinalIgnoreCase);
-
     private static string BuildExternalStatementSourceScope(IReadOnlyList<string> sources)
     {
         if (sources.Count == 0)

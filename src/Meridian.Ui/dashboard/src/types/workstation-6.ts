@@ -47,6 +47,8 @@ export interface JournalEntryLifecycleTransition {
   notes?: string | null;
   correlationId?: string | null;
   evidenceLinks: string[];
+  /** The preparer approved their own work. The server sets this and it is never removed. */
+  selfAttested?: boolean;
 }
 
 export interface JournalEntryLifecycleActionRequest {

@@ -43,6 +43,19 @@ public sealed class StatementTieOutServiceTests
     }
 
     [Fact]
+    public async Task OptionsAndBonds_AreTheSamePosition_HoweverEachSideWritesThem()
+    {
+        var account = await Account.CreateAsync();
+        await account.SyncAsync(100m, 1_000m, ("XYZ270115C00150000", -2m), ("US0378331005", 1_000m));
+        await account.StatementAsync(100m, ("XYZ   270115C00150000", -2m, -400m), ("037833100", 1_000m, 1_400m));
+
+        var review = (await account.Service.ReviewAsync(account.Id, null))!;
+
+        review.Status.Should().Be(StatementTieOutStatus.Matches);
+        review.Rows.Should().HaveCount(3).And.OnlyContain(row => row.Result == StatementTieOutRowResult.Matches);
+    }
+
+    [Fact]
     public async Task RecordedDifferences_StayOpenUntilTheSameDateAgrees()
     {
         var account = await Account.CreateAsync();

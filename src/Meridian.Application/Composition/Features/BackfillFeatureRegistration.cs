@@ -46,7 +46,11 @@ internal sealed class BackfillFeatureRegistration : IServiceFeatureRegistration
                 captureRouting: sp.GetService<ConfigStore>() is null ? null : () => sp.GetRequiredService<BackfillRoutingRuntime>().Current,
                 retainReceiptAsync: (dataRoot, job, ct) => new BackfillStatusStore(dataRoot).WriteRetainedResultAsync(
                     new(job.ProviderProvenance!, job.Status == BackfillJobStatus.Completed,
-                        job.Statistics.TotalBarsRetrieved, job.ProvenanceAccess), ct)));
+                        job.Statistics.TotalBarsRetrieved, job.ProvenanceAccess), ct))
+            {
+                ResolveSessionsAsync = new Meridian.Platform.Scheduling.HistoricalSessionScheduleResolver(
+                    sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityIdentityQueryService>()).ResolveAsync
+            });
 
         // BackfillCoordinator - uses ProviderRegistry for unified provider discovery and
         // the canonical-registry symbol resolution spine when registered.

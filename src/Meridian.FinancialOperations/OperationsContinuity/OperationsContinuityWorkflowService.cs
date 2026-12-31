@@ -148,6 +148,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
     private readonly OperationsLedgerPostingService _ledgerPosting;
     private readonly IClosePublicationReadinessGuard? _closeReadinessGuard;
     private readonly ISecurityMasterRevisionWorkflowAuthority? _revisionWorkflowAuthority;
+    private readonly ILedgerBookOperationReader? _bookOperations;
 
     public OperationsContinuityWorkflowService(
         IOperationsContinuityRepository repository,
@@ -180,6 +181,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
         _ledgerPosting = new OperationsLedgerPostingService(ledgerJournalStore, transactionalCommitStore, securityMasterQueryService,
             configurationService, tenancyRegistry);
         _closeReadinessGuard = closeReadinessGuard;
+        _bookOperations = ledgerJournalStore as ILedgerBookOperationReader;
         _revisionWorkflowAuthority = revisionWorkflowAuthority;
     }
 
@@ -749,6 +751,12 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             ct: ct).ConfigureAwait(false);
     }
 
+    /// <summary>Whether the workflow's ledger book lets one person submit and approve its close.</summary>
+    private async Task<bool> IsSinglePersonAsync(Guid workflowId, CancellationToken ct)
+        => _bookOperations is not null
+            && await _repository.GetAsync(workflowId, ct).ConfigureAwait(false) is { Purpose: OperationsWorkflowPurposeDto.Close } workflow
+            && await _bookOperations.IsAllowedAsync(workflow.LedgerBookId, ct).ConfigureAwait(false);
+
     public async Task<OperationsTransitionResultDto> SubmitForApprovalAsync(
         Guid workflowId,
         OperationsSubmitApprovalRequestDto request,
@@ -760,6 +768,8 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             return automationFailure;
         }
 
+        var singlePerson = await IsSinglePersonAsync(workflowId, ct).ConfigureAwait(false);
+
         return await ApplyCommandAsync(
             workflowId,
             request.ExpectedVersion,
@@ -769,7 +779,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             await ApprovalEvidenceAsync(workflowId, request.ReportPackId, request.EvidenceLinks, ct).ConfigureAwait(false),
             eventType: "approval-submitted",
             gate: OperationsGateKeyDto.Approval,
-            precondition: workflow => workflow.GetSubmitForApprovalTransitionBlocker(request),
+            precondition: workflow => workflow.GetSubmitForApprovalTransitionBlocker(request, singlePerson),
             command: (workflow, evidence, now) =>
             {
                 workflow.SubmitForApproval(request, evidence, now);
@@ -790,6 +800,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             return automationFailure;
         }
 
+        var singlePerson = await IsSinglePersonAsync(workflowId, ct).ConfigureAwait(false);
         return await ApplyCommandAsync(
             workflowId,
             request.ExpectedVersion,
@@ -799,7 +810,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             await ApprovalEvidenceAsync(workflowId, request.ReportPackId, request.EvidenceLinks, ct).ConfigureAwait(false),
             eventType: "approval-approved",
             gate: OperationsGateKeyDto.Approval,
-            precondition: workflow => workflow.GetApproveTransitionBlocker(request),
+            precondition: workflow => workflow.GetApproveTransitionBlocker(request, singlePerson),
             command: (workflow, evidence, now) =>
             {
                 workflow.Approve(request, evidence, now);

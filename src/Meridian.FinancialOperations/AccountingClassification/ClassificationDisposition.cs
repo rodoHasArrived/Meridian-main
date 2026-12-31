@@ -9,6 +9,7 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
     IReadOnlyList<ManualJournalEntryDraftDto> drafts, IReadOnlyList<LedgerJournalEntryRecord> posted)
 {
     internal ClassificationPopulation Population => population;
+    internal StatementTradeLedger Trades { get; } = new(population, posted);
     private readonly ClassificationDuplicates _duplicates = new(population);
     private readonly TransactionClassifier _classifier = population.Classifier;
     private readonly IReadOnlyDictionary<Guid, ManualJournalEntryDraftDto> _drafts = drafts
@@ -54,13 +55,17 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
 
     private ClassificationDecision EvaluateEvent(AcceptedFinancialTransaction source)
     {
+        // A posted journal is a fact, whatever was requested about the activity afterwards.
+        var trade = Trades.Posted(source);
+        if (trade is { Status: ClassificationStatus.Posted })
+            return trade;
         var decision = _classifier.Evaluate(source);
         var claim = decision.Recognition;
         var reviews = _reviews[source.EconomicId];
         var last = reviews.LastOrDefault();
         if (last?.Review is { Action: ClassificationReviewAction.ApproveExclusion or ClassificationReviewAction.RequestExclusion } review
             && TransactionClassifier.SameRevision(review.Source, source) && review.PolicyId == population.Book.AccountingPolicyId
-            && CanExclude(claim))
+            && CanExclude(source, claim))
         {
             var kept = review.CounterpartyEconomicId is null ? null : population.Transactions.FirstOrDefault(t =>
                 t.EconomicId == review.CounterpartyEconomicId && t.RevisionId == review.CounterpartyRevisionId);
@@ -75,10 +80,14 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
                 TransactionClassifier.SameRevision(pending.Source, source) && pending.PolicyId == review.PolicyId &&
                 pending.CounterpartyEconomicId == review.CounterpartyEconomicId &&
                 pending.CounterpartyRevisionId == review.CounterpartyRevisionId &&
-                !string.Equals(request.Actor.Trim(), last.Actor.Trim(), StringComparison.OrdinalIgnoreCase);
+                (review.SelfAttested || !SelfAttestedStep.SamePerson(request.Actor, last.Actor));
             return new(source, approved ? ClassificationStatus.Excluded : ClassificationStatus.ExclusionPending,
                 kept is null ? last.Rationale : $"Copy of {Label(kept)}. {last.Rationale}", Review: last, Recognition: claim);
         }
+        if (trade is not null)
+            return trade;
+        if (claim is null && decision.Review is null && Trades.Matched(source) is { } order)
+            return order;
         if (claim is null || decision.Status == ClassificationStatus.CorrectionRequired)
             return decision;
         if (claim.FundProfileId != population.Subject.FundProfileId || claim.LedgerBookId != population.Book.LedgerBookId ||
@@ -113,8 +122,10 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
         };
     }
 
-    internal bool CanExclude(StatementRecognition? claim)
+    internal bool CanExclude(AcceptedFinancialTransaction source, StatementRecognition? claim)
     {
+        if (!Trades.CanExclude(source))
+            return false;
         if (claim is null)
             return true;
         var draft = Draft(claim.JournalEntryId);

@@ -5102,7 +5102,7 @@ items:
     health: green
     priority: critical
     evidence_posture: planned_evidence
-    status_note: "Slices 1 to 6 of 8 are implemented: account coverage, statement promotion, position detail, statement checks, returns, and accepting single read-only observations. Accounts known only from statements or read-only connections are not measurable for returns yet. Private valuations are next."
+    status_note: "All eight slices are implemented. Synthetic cases cover consolidated transfers and returns backed by complete reviewed statement activity. Balances alone remain insufficient and multi-currency returns remain out of scope. Real statement acceptance is pending."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5115,6 +5115,7 @@ items:
       - "Privately held assets carry a dated valuation, its method and a retained document, and a valuation past its declared age is flagged."
       - "Listed equities, funds and cash are accepted first; options and bonds are accepted as separate slices."
     source_modules:
+      - SRC-FSHARP-LEDGER
       - SRC-UI-SHARED
       - SRC-UI-DASHBOARD
       - SRC-INFRASTRUCTURE
@@ -5137,12 +5138,28 @@ items:
       - type: test
         path: tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs
       - type: source
+        path: src/Meridian.FSharp.Ledger/StatementReturns.fs
+      - type: source
+        path: src/Meridian.FSharp.Ledger/TransferMatching.fs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementReturnHistoryTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementReturnAdapterTests.cs
+      - type: source
         path: src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs
       - type: test
         path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs
       - type: test
         path: tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs
-    last_reviewed: 2026-12-29
+      - type: source
+        path: src/Meridian.PortfolioRecords/PrivateCapital/PrivateAssetValuationService.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/PrivateAssetValuationTests.cs
+      - type: source
+        path: src/Meridian.Application/Integrations/StatementHoldingValuation.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementHoldingInstrumentTests.cs
+    last_reviewed: 2026-12-30
   - id: W15-BOOKS-001
     title: Monthly entity close and accountant-ready tax package
     wave: W15
@@ -5153,11 +5170,11 @@ items:
       - Accounting
       - Reporting
     owner_lane: Accounting and Ledger
-    status: planned
+    status: in_progress
     health: green
     priority: high
     evidence_posture: planned_evidence
-    status_note: "Registered 2026-12-28. Ledger, lots, reconciliation, close and report packs exist. Depends on lot convergence (W10-LOT-002), the tax surface (W10-TAX-001) and labeled self-approval (W14-ATTEST-001)."
+    status_note: "Slices 1 to 4 of 8, the year-to-date tax record, account opening balances, purchases and sales from statements and labeled approval by one person, are implemented and not yet used on a real book. The single view of what a monthly close still needs is next."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5175,11 +5192,29 @@ items:
       - SRC-UI-DASHBOARD
       - SRC-CONTRACTS
     evidence:
+      - type: reference
+        path: docs/engineering/plans/entity-books-plan.md
+      - type: source
+        path: src/Meridian.Reporting.ReadModels/LedgerYearTaxRecordBuilder.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/LedgerYearTaxRecordTests.cs
+      - type: source
+        path: src/Meridian.Application/Accounting/AccountOpening/AccountOpeningService.cs
+      - type: test
+        path: tests/Meridian.Tests/Storage/AccountOpeningTests.cs
+      - type: source
+        path: src/Meridian.Application/Accounting/StatementTrades/StatementTradeService.cs
+      - type: test
+        path: tests/Meridian.Tests/Storage/StatementTradesTests.cs
+      - type: source
+        path: src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookOperation.cs
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/AccountingClassification/SinglePersonBookTests.cs
       - type: source
         path: src/Meridian.FinancialOperations/README.md
       - type: source
         path: src/Meridian.Reporting/README.md
-    last_reviewed: 2026-12-28
+    last_reviewed: 2026-12-30
   - id: W15-DECIDE-001
     title: Decision record for every meaningful position
     wave: W15

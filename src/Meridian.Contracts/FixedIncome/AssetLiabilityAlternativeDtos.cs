@@ -106,6 +106,12 @@ public sealed record AlmAlternativeStressDto(string MethodologyVersion, AlmFundi
     bool IsComplete, IReadOnlyList<string> Issues)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? BaseInitialFunding { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AlternativeInitialFunding { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? BaseRequiredFunding { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

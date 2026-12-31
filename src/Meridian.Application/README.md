@@ -386,7 +386,8 @@ See [bond import and account workflows](../../docs/operators/bond-workflows.md).
 
 `StatementHoldingPromotionService` turns one complete, reviewed statement import into custodian position
 lines and one balance snapshot. Both identities derive from the import, so a retry finishes an
-interrupted accept. It changes no lot, journal or period.
+interrupted accept. It changes no lot, journal or period. `StatementHoldingValuation` checks options by contract
+size and bonds as a percentage of face, and keeps accrued interest apart from the value.
 
 `StatementTieOutService` compares an account with its accepted statement for a declared date, using a balance recorded
 separately for that date. Reviewing records nothing; recording keeps each difference as an open break.
@@ -1846,6 +1847,15 @@ Core workstation host. Do not introduce a second listener or independent monitor
   credential-gated data providers resolvable in composition slices.
 
 ## Important workflows
+
+`Accounting/AccountOpening/AccountOpeningService` starts one account's books (`W15-BOOKS-001`). It compares an
+accepted statement with a retained lot file, names every difference, and posts exactly the reviewed cash and lots
+through `ILedgerAccountOpeningStore`. `PostedAccountOpeningReader` reads a posted opening back from its journals.
+
+`Accounting/StatementTrades/StatementTradeService` posts the purchases and sales of accepted statements.
+`StatementTradePlanner` decides in date order which trades can post, which lots a sale takes and why a trade waits.
+`StatementTradeLedger` in `Meridian.FinancialOperations` owns the matching to posted journals and order fills, which
+the period close reads too. Operators use [Purchases and sales](../../docs/operators/statement-trades.md).
 
 `HistoricalBackfillService.ReconcilePolygonMinutesAsync` compares a bounded equity session to
 unadjusted provider acquisition evidence and retains a digest-addressed report. It never promotes

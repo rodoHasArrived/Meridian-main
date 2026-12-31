@@ -1,10 +1,15 @@
+using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Pipeline;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Operations;
+using Meridian.Core.Serialization;
 using Meridian.Domain.Collectors;
+using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Instruments.Options;
+using Meridian.Storage.Replay;
 using Meridian.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -17,6 +22,91 @@ public sealed class OptionsObservationCollectionTests
 {
     private static readonly DateOnly Expiry = new(2027, 1, 15);
     private static readonly DateTimeOffset Observed = new(2026, 12, 10, 15, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task EqualClockOptionReads_RetainIndependentValuationsAndDeduplicateReplay()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var first = Quote(Contract(), delta: 0.54m);
+            var next = Quote(first.Contract, delta: 0.55m);
+            var rate = next with { Rho = -0.012m };
+            MarketEvent QuoteEvent(OptionQuote q) => MarketEvent.OptionQuote(q.Timestamp, q.Symbol, q, q.Source);
+            MarketEvent ChainEvent(OptionQuote q) => MarketEvent.OptionChain(Observed, "XYZ", Chain(q), q.Source);
+            MarketEvent[] rows = [QuoteEvent(first), QuoteEvent(next), QuoteEvent(rate), ChainEvent(first), ChainEvent(next), ChainEvent(rate)];
+            await using (var ledger = new PersistentDedupLedger(directory.FullName))
+            {
+                await ledger.InitializeAsync();
+                foreach (var row in rows)
+                    (await ledger.IsDuplicateAsync(row)).Should().BeFalse();
+            }
+            await using var recovered = new PersistentDedupLedger(directory.FullName);
+            await recovered.InitializeAsync();
+            foreach (var row in rows)
+            {
+                var payload = JsonSerializer.Serialize(row, MarketDataJsonContext.Default.MarketEvent);
+                var replay = JsonSerializer.Deserialize(payload, MarketDataJsonContext.Default.MarketEvent)!;
+                (await recovered.IsDuplicateAsync(replay)).Should().BeTrue();
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CausalReplay_OptionReadsWaitForTheLastIndependentComponent()
+    {
+        var early = Quote(Contract(), delta: 0.54m);
+        var late = Quote(early.Contract, delta: 0.55m);
+        var at = Observed.AddHours(1);
+        var last = at.AddMinutes(1);
+        late = late with
+        {
+            Observation = late.Observation! with
+            {
+                Underlying = late.Observation.Underlying with { ReceiptTimestamp = last }
+            }
+        };
+        var chain = Chain(late);
+        var directory = Directory.CreateTempSubdirectory();
+        var file = Path.Combine(directory.FullName, "options.jsonl");
+        try
+        {
+            // Older collectors did not stamp the envelope. The underlying
+            // was received after both the quote and the chain metadata.
+            MarketEvent[] records =
+            [
+                MarketEvent.OptionChain(Observed, "XYZ", chain, chain.Source),
+                MarketEvent.OptionQuote(Observed, late.Symbol, late, late.Source) with { ReceivedAtUtc = at },
+                MarketEvent.OptionQuote(Observed, early.Symbol, early, early.Source)
+            ];
+            await File.WriteAllLinesAsync(file, records.Select(row => JsonSerializer.Serialize(row, MarketDataJsonContext.HighPerformanceOptions)));
+            async Task<List<MarketEvent>> Read(DateTimeOffset? cutoff)
+            {
+                var replay = new JsonlReplayer(file) { KnownBy = cutoff, OrderByReceipt = true };
+                var rows = new List<MarketEvent>();
+                await foreach (var evt in replay.ReadEventsAsync())
+                    rows.Add(evt);
+                return rows;
+            }
+            (await Read(at.AddTicks(-1))).Should().BeEmpty();
+            var one = (await Read(at)).Should().ContainSingle().Which;
+            one.Timestamp.Should().Be(at);
+            var quote = one.Payload.Should().BeOfType<OptionQuote>().Subject;
+            quote.Delta.Should().Be(0.54m);
+            quote.Timestamp.Should().Be(Observed);
+            var all = await Read(last);
+            all.Select(item => item.Timestamp).Should().Equal(at, last, last);
+            all.Select(item => item.ReceivedAtUtc).Should().Equal(at, last, last);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public void Collector_SeparatesSubCentStrikesWithoutRounding()
@@ -71,6 +161,7 @@ public sealed class OptionsObservationCollectionTests
         quote.Delta.Should().BeNull();
         quote.Volume.Should().BeNull();
         publisher.PublishedEvents.Select(item => item.Payload).Should().Equal(quote, chain);
+        publisher.PublishedEvents.Should().OnlyContain(item => item.ReceivedAtUtc != default && item.ReceivedAtMonotonic > 0);
     }
 
     [Fact]

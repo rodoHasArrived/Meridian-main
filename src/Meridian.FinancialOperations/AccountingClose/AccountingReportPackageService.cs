@@ -57,6 +57,7 @@ public sealed partial class AccountingReportPackageService : IAccountingReportPa
 
     private readonly IAccountingCloseManagementService? _closeManagementService;
     private readonly IExternalGlConfirmationGate? _externalGl;
+    private readonly ILedgerBookOperationReader? _bookOperations;
     private readonly object _readGate = new();
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly string? _persistencePath;
@@ -70,10 +71,12 @@ public sealed partial class AccountingReportPackageService : IAccountingReportPa
     public AccountingReportPackageService(
         IAccountingCloseManagementService? closeManagementService,
         StorageOptions storageOptions,
-        IExternalGlConfirmationGate? externalGl = null)
+        IExternalGlConfirmationGate? externalGl = null,
+        ILedgerBookOperationReader? bookOperations = null)
         : this(closeManagementService)
     {
         ArgumentNullException.ThrowIfNull(storageOptions);
+        _bookOperations = bookOperations;
         _externalGl = externalGl;
         _persistencePath = Path.Combine(storageOptions.RootPath, "accounting", "accounting-report-packages.json");
     }
@@ -377,7 +380,8 @@ public sealed partial class AccountingReportPackageService : IAccountingReportPa
                     $"Accounting report package '{package.FinancialStatements.PackageId}' has critical validation issues and cannot be certified.");
             }
 
-            if (string.Equals(package.Certification.Actor, actor, StringComparison.OrdinalIgnoreCase))
+            var selfAttested = SelfAttestedStep.SamePerson(package.Certification.Actor, actor);
+            if (selfAttested && !await IsSinglePersonPackageAsync(package, ct).ConfigureAwait(false))
             {
                 throw new InvalidOperationException(
                     $"Accounting report package '{package.FinancialStatements.PackageId}' must be certified by an actor independent from preparer '{package.Certification.Actor}'.");
@@ -391,7 +395,8 @@ public sealed partial class AccountingReportPackageService : IAccountingReportPa
                 Actor = actor,
                 RecordedAtUtc = certifiedAtUtc,
                 Summary = notes,
-                EvidenceLinks = certificationEvidenceLinks
+                EvidenceLinks = certificationEvidenceLinks,
+                SelfAttested = selfAttested
             };
             var certifiedRestatement = CertifyRestatementWorkflow(
                 package.NavPackage.Restatement,
@@ -1740,11 +1745,24 @@ public sealed partial class AccountingReportPackageService : IAccountingReportPa
         return Sha256Digest.ComputeUtf8(payload);
     }
 
+    /// <summary>Every book in the package must let its preparer approve their own work.</summary>
+    private async Task<bool> IsSinglePersonPackageAsync(AccountingReportPackageBundleDto package, CancellationToken ct)
+    {
+        var books = package.ExportArtifacts.Select(static artifact => artifact.LedgerBookId).Distinct().ToArray();
+        foreach (var book in books)
+        {
+            if (!await _bookOperations.IsAllowedAsync(book, ct).ConfigureAwait(false))
+                return false;
+        }
+
+        return books.Length > 0;
+    }
+
     private static ReportExportArtifactManifestDto BuildExportArtifactManifest(
         AccountingReportPackageBundleDto package,
         ReportExportArtifactDto artifact)
     {
-        var payload = JsonSerializer.Serialize(
+        var manifest = JsonSerializer.SerializeToNode(
             new
             {
                 packageId = package.FinancialStatements.PackageId,
@@ -1766,7 +1784,13 @@ public sealed partial class AccountingReportPackageService : IAccountingReportPa
                 package.Certification.RecordedAtUtc,
                 evidenceLinks = artifact.EvidenceLinks
             },
-            JsonOptions);
+            JsonOptions)!;
+        if (package.Certification.SelfAttested)
+        {
+            manifest["attestation"] = SelfAttestedStep.Label;
+        }
+
+        var payload = manifest.ToJsonString(JsonOptions);
         return new ReportExportArtifactManifestDto(
             package.FinancialStatements.PackageId,
             artifact.ArtifactId,

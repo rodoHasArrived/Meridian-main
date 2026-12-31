@@ -121,6 +121,11 @@ records it as the account balance. A later sync is again only a comparison. The 
 read, which is verified before its positions are shown. See the
 [operator procedure](../../docs/operators/brokerage-account-sync.md#accept-a-read-only-balance).
 
+The family-office private asset routes list, add and value assets no institution reports on.
+`PrivateAssetValuationDocuments` keeps each document in the evidence vault, and `FamilyOfficeReadService.PrivateAssets`
+counts a value only while its document still verifies. See the
+[operator procedure](../../docs/operators/reconciliation-operations.md#value-a-private-asset).
+
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
 apply before retrieving fills. The response separates quote coverage from complete cost
@@ -1406,6 +1411,15 @@ Trading readiness includes every supplied acceptance gate in aggregate status an
 summaries, including broker execution reconciliation and portfolio recovery. Every non-ready
 acceptance gate contributes a live-operation blocker independently of aggregate status, so new
 gate IDs cannot disappear from the shared browser and desktop readiness contract.
+
+`LedgerEndpoints.AccountOpening.cs` reviews and posts an account's opening balances. `BrokerFillLedgerScopeReader` gives
+broker fill posting the lots of a posted opening. See the [operator guide](../../docs/operators/account-opening.md).
+
+`LedgerEndpoints.StatementTrades.cs` reviews and posts purchases and sales from accepted statements. `BrokerFillLedgerScopeReader`
+also holds fills of a security whose statement trades are posted. See the [operator guide](../../docs/operators/statement-trades.md).
+
+`LedgerYearTaxRecordBuilder` (`src/Meridian.Reporting.ReadModels`) builds the `W15-BOOKS-001` year-to-date tax record from one ledger
+snapshot, reusing the per-journal disposal results below. See the [plan](../../docs/engineering/plans/entity-books-plan.md).
 
 `LedgerDisposalTaxReadService` serves the bounded W10-TAX-001 retained-disposal slice through
 `GET /api/ledger/periods/{periodId}/journal-entries/{journalEntryId}/tax-results`. The existing

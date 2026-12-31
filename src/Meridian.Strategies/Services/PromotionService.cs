@@ -9,7 +9,7 @@ using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Storage;
 using Microsoft.Extensions.Logging;
-using Interop = Meridian.FSharp.Interop;
+using Meridian.FSharp.Promotion;
 
 namespace Meridian.Strategies.Services;
 
@@ -146,47 +146,24 @@ public sealed partial class PromotionService
         var trustEvidence = targetMode == RunType.Live && _trustEvidenceProvider is not null
             ? await _trustEvidenceProvider.GetEvidenceAsync(run, ct).ConfigureAwait(false)
             : null;
-        var hasBoundTrustEvidence = trustEvidence is not null &&
-            string.Equals(trustEvidence.RunId, run.RunId, StringComparison.Ordinal) &&
-            !string.IsNullOrWhiteSpace(run.InputHashSha256) &&
-            string.Equals(trustEvidence.InputHashSha256, run.InputHashSha256, StringComparison.Ordinal) &&
-            !string.IsNullOrWhiteSpace(trustEvidence.SourceReference);
-        var evaluatedAt = DateTimeOffset.UtcNow;
-        var hasFreshTrustEvidence = hasBoundTrustEvidence &&
-            trustEvidence!.ObservedAt != default &&
-            trustEvidence.ObservedAt <= evaluatedAt &&
-            trustEvidence.ValidUntil > trustEvidence.ObservedAt &&
-            trustEvidence.ValidUntil > evaluatedAt;
+        var trust = trustEvidence is null
+            ? default
+            : PromotionEligibility.AssessTrust(
+                run.RunId, run.InputHashSha256, DateTimeOffset.UtcNow,
+                trustEvidence.RunId, trustEvidence.InputHashSha256, trustEvidence.SourceReference,
+                trustEvidence.ObservedAt, trustEvidence.ValidUntil, trustEvidence.IsComplete);
         var controlsSnapshot = _operatorControls?.GetSnapshot();
         var brokerageValidation = targetMode == RunType.Live
             ? BrokerageValidationEvaluator.Evaluate(_brokerageConfiguration)
             : null;
-        var hasConflictingOverride = false;
-        var hasLivePromotionOverride = false;
-        if (targetMode == RunType.Live && controlsSnapshot is not null)
-        {
-            foreach (var overrideEntry in controlsSnapshot.ManualOverrides)
-            {
-                var matchesStrategy = string.IsNullOrWhiteSpace(overrideEntry.StrategyId) ||
-                                      string.Equals(overrideEntry.StrategyId, run.StrategyId, StringComparison.OrdinalIgnoreCase);
-                var matchesRun = string.IsNullOrWhiteSpace(overrideEntry.RunId) ||
-                                 string.Equals(overrideEntry.RunId, run.RunId, StringComparison.OrdinalIgnoreCase);
-                if (!matchesStrategy || !matchesRun)
-                {
-                    continue;
-                }
-
-                if (string.Equals(overrideEntry.Kind, ExecutionManualOverrideKinds.ForceBlockOrders, StringComparison.OrdinalIgnoreCase))
-                {
-                    hasConflictingOverride = true;
-                }
-
-                if (string.Equals(overrideEntry.Kind, ExecutionManualOverrideKinds.AllowLivePromotion, StringComparison.OrdinalIgnoreCase))
-                {
-                    hasLivePromotionOverride = true;
-                }
-            }
-        }
+        var overrides = targetMode == RunType.Live && controlsSnapshot is not null
+            ? PromotionEligibility.AssessOverrides(
+                run.StrategyId, run.RunId,
+                ExecutionManualOverrideKinds.ForceBlockOrders,
+                ExecutionManualOverrideKinds.AllowLivePromotion,
+                controlsSnapshot.ManualOverrides.Select(static entry =>
+                    new PromotionEligibility.OverrideScope(entry.Kind, entry.StrategyId, entry.RunId)))
+            : default;
 
         // Only live promotion depends on this evidence, so only there must it resolve to a retained report.
         var walkForwardEvidence = run.WalkForwardEvidence;
@@ -197,7 +174,7 @@ public sealed partial class PromotionService
                 run, recorded.ReportId, ct).ConfigureAwait(false);
         }
 
-        var policyInput = new Meridian.FSharp.Promotion.PromotionPolicy.PromotionPolicyInput(
+        var policyInput = new PromotionPolicy.PromotionPolicyInput(
             run.EndedAt.HasValue,
             run.Metrics is not null,
             metrics.SharpeRatio,
@@ -207,12 +184,12 @@ public sealed partial class PromotionService
             effectiveCriteria.MaxAllowedDrawdownPercent,
             effectiveCriteria.MinTotalReturn,
             targetMode == RunType.Live,
-            targetMode != RunType.Live || (hasBoundTrustEvidence && trustEvidence!.IsComplete),
-            targetMode != RunType.Live || hasFreshTrustEvidence,
+            targetMode != RunType.Live || trust.Complete,
+            targetMode != RunType.Live || trust.Fresh,
             _brokerageConfiguration?.LiveExecutionEnabled ?? false,
             controlsSnapshot?.CircuitBreaker.IsOpen ?? false,
-            hasConflictingOverride,
-            targetMode != RunType.Live || hasLivePromotionOverride,
+            overrides.Conflicting,
+            targetMode != RunType.Live || overrides.Allowed,
             ExecutionManualOverrideKinds.AllowLivePromotion,
             requireWalkForwardEvidence: effectiveCriteria.RequireWalkForwardEvidenceForLive && targetMode == RunType.Live,
             hasWalkForwardEvidence: walkForwardEvidence is not null,
@@ -222,78 +199,20 @@ public sealed partial class PromotionService
             minWalkForwardDegradationRatio: effectiveCriteria.MinWalkForwardDegradationRatio,
             outOfSampleMaxDrawdownPercent: walkForwardEvidence?.OutOfSampleMaxDrawdownPercent ?? 0m,
             maxOutOfSampleDrawdownPercent: effectiveCriteria.MaxOutOfSampleDrawdownPercent);
-        var policyDecision = Interop.PromotionInterop.EvaluatePromotionPolicy(policyInput);
-        var hasBrokerageGap = brokerageValidation?.HasBlockingGap == true;
-        var eligible = policyDecision.Eligible && !hasBrokerageGap;
-        var requiresManualOverride =
-            string.Equals(policyDecision.Outcome, "requires_manual_override", StringComparison.OrdinalIgnoreCase) ||
-            (targetMode == RunType.Live && hasBrokerageGap);
-        var requiresHumanApproval =
-            requiresManualOverride ||
-            string.Equals(policyDecision.Outcome, "requires_human_review", StringComparison.OrdinalIgnoreCase);
-        var blockingReasons = new List<string>();
-        if (policyDecision.Reasons.Length > 0)
-        {
-            blockingReasons.AddRange(policyDecision.Reasons);
-        }
 
-        if (walkForwardRefusal is not null)
-            blockingReasons.Add(walkForwardRefusal);
-
-        if (targetMode == RunType.Live && brokerageValidation is not null && brokerageValidation.Findings.Count > 0)
-        {
-            blockingReasons.AddRange(brokerageValidation.Findings);
-        }
-
-        // A latest retained review that concludes against this paper run is conflicting evidence.
-        // It holds the live promotion back whatever the policy decided; a later supporting review lifts it.
         var paperReviewHold = targetMode == RunType.Live && _paperReviews is not null
             ? await _paperReviews.GetLivePromotionHoldAsync(run, scope, ct).ConfigureAwait(false)
             : null;
-        if (paperReviewHold is not null)
-        {
-            eligible = false;
-            blockingReasons.Add(paperReviewHold);
-        }
-
-        // Selection from many variants is a policy rule, not only a disclosure (backtesting-008):
-        // the best of N variants has to beat what N no-skill variants would show by chance.
         var (disclosures, selection) = await BuildDisclosuresAsync(run, scope, ct).ConfigureAwait(false);
-        var selectionHold = SelectionHold(selection, effectiveCriteria.MinDeflatedSharpeProbability);
-        if (selectionHold is not null)
-        {
-            eligible = false;
-            blockingReasons.Add(selectionHold);
-        }
-
-        var requiredManualOverrideKind = string.IsNullOrWhiteSpace(policyDecision.RequiredManualOverrideKind)
-            ? requiresManualOverride && targetMode == RunType.Live
-                ? ExecutionManualOverrideKinds.AllowLivePromotion
-                : null
-            : policyDecision.RequiredManualOverrideKind;
-        var blockingReasonSet = blockingReasons.Count > 0
-            ? blockingReasons
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray()
-            : null;
-        var reason = policyDecision.Outcome switch
-        {
-            "approved" when hasBrokerageGap && brokerageValidation is not null => brokerageValidation.Summary,
-            "approved" when paperReviewHold is not null => "Promotion is held by the latest retained review of the paper run.",
-            "approved" when selectionHold is not null => "Promotion is held because the run was selected from variants and may be luck.",
-            "approved" => "Meets all promotion policy gates.",
-            "requires_human_review" => "Promotion requires operator promotion review.",
-            "requires_manual_override" => "Promotion requires a manual override.",
-            "blocked" => "Promotion is blocked by policy.",
-            _ when hasBrokerageGap && brokerageValidation is not null => brokerageValidation.Summary,
-            _ => "Promotion policy decision unavailable."
-        };
+        var decision = PromotionEligibility.Evaluate(
+            policyInput, brokerageValidation, walkForwardRefusal, paperReviewHold,
+            SelectionHold(selection, effectiveCriteria.MinDeflatedSharpeProbability));
 
         var citableEvidence = ReadCitableEvidence(run, targetMode);
 
         _logger.LogInformation(
             "Promotion evaluation for run {RunId}: eligible={Eligible}, target={Target}, sharpe={Sharpe:F3}",
-            runId, eligible, targetMode, metrics.SharpeRatio);
+            runId, decision.IsEligible, targetMode, metrics.SharpeRatio);
 
         return new PromotionEvaluationResult(
             RunId: runId,
@@ -301,17 +220,17 @@ public sealed partial class PromotionService
             StrategyName: run.StrategyName,
             SourceMode: run.RunType,
             TargetMode: targetMode,
-            IsEligible: eligible,
+            IsEligible: decision.IsEligible,
             SharpeRatio: metrics.SharpeRatio,
             MaxDrawdownPercent: metrics.MaxDrawdownPercent,
             TotalReturn: metrics.TotalReturn,
-            Reason: reason,
+            Reason: decision.Reason,
             Found: true,
             Ready: true,
-            RequiresHumanApproval: requiresHumanApproval,
-            RequiresManualOverride: requiresManualOverride,
-            RequiredManualOverrideKind: requiredManualOverrideKind,
-            BlockingReasons: blockingReasonSet)
+            RequiresHumanApproval: decision.RequiresHumanApproval,
+            RequiresManualOverride: decision.RequiresManualOverride,
+            RequiredManualOverrideKind: decision.RequiredManualOverrideKind,
+            BlockingReasons: decision.BlockingReasons)
         {
             StrategyArtifactId = run.StrategyArtifactId,
             RequiresWalkForwardEvidence = effectiveCriteria.RequireWalkForwardEvidenceForLive && targetMode == RunType.Live,

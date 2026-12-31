@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Meridian.Core.ReferenceData;
 using Meridian.Contracts.Workstation;
+using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.Reconciliation;
 
 namespace Meridian.FinancialOperations.AccountingClassification;
@@ -144,11 +145,12 @@ public static class AccountingRuleBook
 
     public static IReadOnlyList<AccountingRuleRevision> Approve(
         IReadOnlyList<AccountingRuleRevision> rules, Guid id, int revision, string reviewer,
-        DateTimeOffset now, IEnumerable<AccountingAdjudication> history)
+        DateTimeOffset now, IEnumerable<AccountingAdjudication> history, bool singlePerson = false)
     {
         var candidate = Required(rules, id, revision, AccountingRuleState.Draft);
         reviewer = Text(reviewer, 256);
-        if (string.Equals(candidate.Author, reviewer, StringComparison.OrdinalIgnoreCase))
+        var selfAttested = SelfAttestedStep.SamePerson(candidate.Author, reviewer);
+        if (selfAttested && !singlePerson)
             throw new UnauthorizedAccessException("A different reviewer must approve this rule.");
         if (rules.Any(r => r.RuleId == id && r.Revision > revision))
             throw new InvalidOperationException("Only the latest draft may be approved.");
@@ -166,7 +168,7 @@ public static class AccountingRuleBook
         var changes = new List<AccountingRuleRevision>();
         if (prior is not null)
             changes.Add(prior with { State = AccountingRuleState.Superseded, RetiredFrom = definition.EffectiveFrom });
-        changes.Add(candidate with { State = AccountingRuleState.Approved, Approval = promoted.Promotion });
+        changes.Add(candidate with { State = AccountingRuleState.Approved, Approval = promoted.Promotion! with { SelfAttested = selfAttested } });
         return changes;
     }
 

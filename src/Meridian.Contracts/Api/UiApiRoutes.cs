@@ -1394,6 +1394,10 @@ public static class UiApiRoutes
     public const string LedgerBookFxSettlementSet = "/api/ledger/book-fx-settlement-sets/{setId:guid}";
     public const string LedgerBookFxSettlementCapture = "/api/ledger/book-fx-settlement-sets/{setId:guid}/capture";
     public const string LedgerFiscalYearClosePlan = "/api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-plan";
+    public const string LedgerAccountOpening = "/api/ledger/books/{ledgerBookId:guid}/account-opening";
+    public const string LedgerStatementTrades = "/api/ledger/books/{ledgerBookId:guid}/statement-trades";
+    public const string LedgerBookOperation = "/api/ledger/books/{ledgerBookId:guid}/operation";
+    public const string LedgerYearTaxRecord = "/api/ledger/books/{ledgerBookId:guid}/tax-record/{year:int}";
     public const string LedgerFiscalYearCloseReceipts = "/api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-receipts";
     public const string LedgerAccountCashReconciliationRuns = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-reconciliation/runs";
     public const string LedgerAccountCashReconciliationReplay = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-reconciliation/runs/{runId}/replay";
@@ -1681,6 +1685,9 @@ public static class UiApiRoutes
     public const string WorkstationFamilyOfficeOverview = "/api/workstation/family-office/overview";
     public const string WorkstationFamilyOfficeBalanceSheet = "/api/workstation/family-office/balance-sheet";
     public const string WorkstationFamilyOfficeEntities = "/api/workstation/family-office/entities";
+    public const string WorkstationFamilyOfficePrivateAssets = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets";
+    public const string WorkstationFamilyOfficePrivateAssetValuations = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets/{privateAssetId:guid}/valuations";
+    public const string WorkstationFamilyOfficePrivateAssetDocument = "/api/workstation/family-office/{familyOfficeId:guid}/private-assets/{privateAssetId:guid}/valuations/{valuationId:guid}/document";
     public const string WorkstationFamilyOfficeReturns = "/api/workstation/family-office/returns";
     public const string WorkstationFamilyOfficeOwnershipGraph = "/api/workstation/family-office/ownership-graph";
     public const string ReconciliationCalibrationSummary = "/api/workstation/reconciliation/calibration-summary";
@@ -1803,6 +1810,7 @@ public static class UiApiRoutes
     public const string FundAccountObservedBalance = "/api/fund-accounts/{accountId:guid}/brokerage-sync/observed-balance";
     public const string FundAccountStatementTieOut = "/api/fund-accounts/{accountId:guid}/statement-tie-out";
     public const string FundAccountCloseReadiness = "/api/fund-accounts/{accountId}/close-readiness";
+    public const string FundAccountProfile = "/api/fund-accounts/{accountId}/profile";
     public const string FundAccountBankBalanceReview = "/api/fund-accounts/{accountId}/bank-balance-review";
 
     // Portfolio cash-flow projection endpoints

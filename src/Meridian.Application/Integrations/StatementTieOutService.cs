@@ -169,14 +169,10 @@ public sealed class StatementTieOutService(IFundAccountService accounts, Recorde
     }
 
     private static Dictionary<string, decimal> Quantities(IEnumerable<RecordedPosition> rows)
-        => rows.GroupBy(static row => CanonicalSymbol(row.Symbol), StringComparer.Ordinal)
+        => rows.GroupBy(static row => StatementHoldingValuation.CanonicalSymbol(row.Symbol), StringComparer.Ordinal)
             .Select(static group => (Symbol: group.Key, Quantity: group.Sum(static row => row.Quantity)))
             .Where(static row => row.Quantity != 0m)
             .ToDictionary(static row => row.Symbol, static row => row.Quantity, StringComparer.Ordinal);
-
-    /// <summary>Institutions write one share class as "ABC B", "ABC.B", "ABC/B" or "ABC-B".</summary>
-    private static string CanonicalSymbol(string symbol)
-        => string.Join('.', symbol.ToUpperInvariant().Split([' ', '.', '/', '-'], StringSplitOptions.RemoveEmptyEntries));
 
     // Two balances that both omit their currency are not known to share one.
     private static bool SameCurrency(string? left, string? right)

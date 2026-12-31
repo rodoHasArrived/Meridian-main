@@ -113,6 +113,18 @@ public sealed record SymbolDetails(
 )
 {
     public SymbolTradingEligibility? TradingEligibility { get; init; }
+
+    /// <summary>Issuer CIK as supplied, including any leading zeroes. Multiple securities can share an issuer.</summary>
+    public string? Cik { get; init; }
+
+    /// <summary>Share-class FIGI across listings, distinct from the listing and composite identifiers.</summary>
+    public string? ShareClassFigi { get; init; }
+
+    /// <summary>Vendor-reported weighted share count. This can differ from the count for this class.</summary>
+    public long? WeightedSharesOutstanding { get; init; }
+
+    /// <summary>Time the reference response was read. Only LastUpdated can report a vendor update time.</summary>
+    public DateTimeOffset? RetrievedAt { get; init; }
 }
 
 /// <summary>Provider-supplied borrow and order-increment evidence for a symbol.</summary>

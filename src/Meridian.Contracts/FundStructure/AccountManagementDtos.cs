@@ -42,7 +42,10 @@ public sealed record CustodianPositionLineDto(
     bool IsShort,
     decimal? CostBasis = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SecurityId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BondHoldingEconomicsDto? Bond = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BondHoldingEconomicsDto? Bond = null,
+    // As the statement gives them, for a position with no resolved Security Master identity. The market value excludes the interest.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ContractMultiplier = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? AccruedInterest = null);
 
 /// <summary>A single transaction line from a bank statement.</summary>
 public sealed record BankStatementLineDto(

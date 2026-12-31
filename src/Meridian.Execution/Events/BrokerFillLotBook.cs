@@ -85,6 +85,19 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
     /// </summary>
     public Func<string, CancellationToken, Task<BrokerFillLedgerScope>>? LedgerScopeSource { get; init; }
 
+    /// <summary>
+    /// Reads the opening an account has in the ledger, for accounts that settings do not declare. A
+    /// posted opening never changes, so it is read once; an account without one is asked for again.
+    /// </summary>
+    public Func<string, CancellationToken, Task<BrokerAccountOpeningLots?>>? LedgerOpeningSource { get; init; }
+
+    /// <summary>
+    /// Whether the ledger already holds trades of an account and security that were posted from statements.
+    /// Those lots live in the ledger, not here, so posting a fill as well would count the trade twice.
+    /// </summary>
+    public Func<string, Guid, CancellationToken, Task<bool>>? LedgerStatementTradesSource { get; init; }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, BrokerAccountOpeningLots> _ledgerOpenings = new(StringComparer.OrdinalIgnoreCase);
     private bool _walInitialized;
     private bool _loaded;
 
@@ -130,6 +143,7 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
                         "If the ledger does not show it, book it manually. If those were the wrong security's lots, also declare the account again as of a time after it.");
                 if (retained.Fingerprint != fingerprint)
                     throw new InvalidDataException($"Fill '{fill.FillId:D}' was already given lots with different economic content.");
+                await RequireNoStatementTradesAsync(fill, retained.Account, securityId, ct).ConfigureAwait(false);
                 if (LedgerScopeSource is not null && retained.LedgerScope is null)
                 {
                     // Given lots before scopes were recorded. The governed ledger refused such a fill, so
@@ -144,12 +158,13 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
                 return WithEvidence(fill, retained);
             }
 
-            var opening = RequireDeclaredAccount(fill);
+            var opening = await RequireOpeningLotsAsync(fill, ct).ConfigureAwait(false);
             ResolvedBrokerFill resolved;
             // The ticker may name another company by now, so a hold records the holder when it filled.
             Guid? holder = null;
             try
             {
+                await RequireNoStatementTradesAsync(fill, opening.FinancialAccountId, securityId, ct).ConfigureAwait(false);
                 var security = await RequireSupportedAsync(fill, securityId, ct).ConfigureAwait(false);
                 var identities = await IdentitiesAsync(securityId, ct).ConfigureAwait(false);
                 holder = await TickerOwnerAsync(
@@ -201,17 +216,36 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
         _gate.Dispose();
     }
 
-    private BrokerAccountOpeningLots RequireDeclaredAccount(TradeExecutedEvent fill)
+    /// <summary>A declaration in settings comes first, because it is how an account is stated again later.</summary>
+    private async Task<BrokerAccountOpeningLots?> OpeningLotsAsync(string financialAccountId, CancellationToken ct)
+    {
+        var account = financialAccountId.Trim();
+        if (_accounts.TryGetValue(account, out var declared) || _ledgerOpenings.TryGetValue(account, out declared))
+            return declared;
+        if (LedgerOpeningSource is null || await LedgerOpeningSource(account, ct).ConfigureAwait(false) is not { } posted)
+            return null;
+        // The same rules as a declaration: a posted opening that breaks one holds the fills.
+        new BrokerFillLotOptions { Accounts = [posted] }.Validate();
+        return _ledgerOpenings.GetOrAdd(account, posted);
+    }
+
+    private async Task<BrokerAccountOpeningLots> RequireOpeningLotsAsync(TradeExecutedEvent fill, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(fill.FinancialAccountId))
             throw new InvalidDataException($"Fill '{fill.FillId:D}' names no financial account, so its lots cannot be identified.");
-        if (!_accounts.TryGetValue(fill.FinancialAccountId.Trim(), out var opening))
+        if (await OpeningLotsAsync(fill.FinancialAccountId, ct).ConfigureAwait(false) is not { } opening)
             throw new InvalidDataException(
-                $"Account '{fill.FinancialAccountId}' has no broker lot declaration; declare its opening lots before its fills can post.");
+                $"Account '{fill.FinancialAccountId}' has no opening lots; post its opening in the ledger, or declare its lots, before its fills can post.");
         if (fill.OccurredAt <= opening.AsOf)
             throw new InvalidDataException(
                 $"Fill '{fill.FillId:D}' is at or before the account's lot declaration ({opening.AsOf:O}), which already includes it; book it manually if the ledger does not.");
         return opening;
+    }
+
+    private async Task RequireNoStatementTradesAsync(TradeExecutedEvent fill, string account, Guid securityId, CancellationToken ct)
+    {
+        if (LedgerStatementTradesSource is not null && await LedgerStatementTradesSource(account, securityId, ct).ConfigureAwait(false))
+            throw Refuse(fill, "trades of this security in the account already post from accepted statements; review this one with its statement instead");
     }
 
     private async Task<BrokerFillLedgerScope> LedgerScopeAsync(
@@ -342,7 +376,7 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
         var changes = await TickerChangesAsync(identities.Keys, declaredOn, ct).ConfigureAwait(false);
         var givenUp = changes.OrderBy(static change => change.On).Select(static change => change.From).FirstOrDefault();
         var givenUpUnnamed = changes.Count > 0 && givenUp is null;
-        foreach (var ticker in opening.Lots.Select(static lot => Ticker(lot.Symbol)).Distinct(StringComparer.Ordinal))
+        foreach (var ticker in opening.Lots.Where(static lot => lot.SecurityId is null).Select(static lot => Ticker(lot.Symbol)).Distinct(StringComparer.Ordinal))
         {
             var owner = await TickerOwnerAsync(ticker, opening.AsOf, declaredOn, fillIdentities: null, ct).ConfigureAwait(false);
             if (owner is { } id && identities.ContainsKey(id))
@@ -357,7 +391,7 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
                 "after every ticker change, merge, retirement, split or similar event involved, and after those corrections");
 
         return opening.Lots
-            .Where(lot => owned.Contains(Ticker(lot.Symbol)))
+            .Where(lot => lot.SecurityId is { } id ? identities.ContainsKey(id) : owned.Contains(Ticker(lot.Symbol)))
             .OrderBy(static lot => lot.AcquiredAt)
             .Select(lot => new BrokerLot(lot.AcquiredAt, declaredOn, lot.Quantity, lot.CostBasis))
             .ToList();
@@ -533,7 +567,7 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
         {
             var recorded = await _securities.GetEffectiveCorporateActionsAsync(other, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
             if (recorded.FirstOrDefault(action => action.ExDate > ExchangeTradeDate.CalendarDate(position.DeclaredAsOf)
-                    && action.ExDate <= tradeDate && !LeavesLotsUnchanged(action)) is { } split)
+                    && action.ExDate <= tradeDate && !CorporateActionTerms.LeavesLotsUnchanged(action)) is { } split)
                 throw refuse($"{split.EventType} on {split.ExDate:yyyy-MM-dd} is recorded on merged security '{other:D}'; declare the account again after that date");
         }
 
@@ -541,7 +575,7 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
         foreach (var action in actions.Where(action => action.ExDate <= tradeDate).OrderBy(static action => action.ExDate))
         {
             var affected = Enumerable.Range(0, lots.Count).Where(index => lots[index].QuantityAsOf < action.ExDate).ToArray();
-            if (affected.Length == 0 || LeavesLotsUnchanged(action))
+            if (affected.Length == 0 || CorporateActionTerms.LeavesLotsUnchanged(action))
                 continue;
             if (CorporateActionTerms.From(action) is not SplitCorporateActionTerms { Ratio: > 0m } split)
                 throw refuse($"{action.EventType} on {action.ExDate:yyyy-MM-dd} may have changed its lots; declare the account again after that date");
@@ -567,15 +601,6 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
 
         return lots;
     }
-
-    private static bool LeavesLotsUnchanged(CorporateActionDto action) => CorporateActionTerms.From(action) switch
-    {
-        CashDistributionCorporateActionTerms cash => cash.Component == SecurityIncomeComponent.Income,
-        ReferenceChangeCorporateActionTerms change => change.EventType
-            is CorporateActionEventTypes.SymbolChange or CorporateActionEventTypes.NameChange,
-        { EventType: CorporateActionEventTypes.CapitalGainsDistribution or CorporateActionEventTypes.ConsentSolicitation } => true,
-        _ => false
-    };
 
     private static (List<BrokerLot> Remaining, decimal Basis) Relieve(TradeExecutedEvent fill, List<BrokerLot> lots)
     {

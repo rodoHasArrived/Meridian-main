@@ -6,6 +6,7 @@ using Npgsql;
 namespace Meridian.DirectLending.Tests;
 
 /// <summary>Migration 015 removes five indexes that existed twice under different names.</summary>
+[Trait("Category", "Integration")]
 public sealed class DuplicateIndexMigrationTests
 {
     [DirectLendingDatabaseFact]

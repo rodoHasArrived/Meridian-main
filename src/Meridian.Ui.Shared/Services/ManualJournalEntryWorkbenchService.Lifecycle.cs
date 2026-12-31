@@ -421,7 +421,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
         ManualJournalEntryStatusDto fromStatus,
         ManualJournalEntryStatusDto toStatus,
         JournalEntryLifecycleActionRequestDto request,
-        DateTimeOffset recordedAtUtc)
+        DateTimeOffset recordedAtUtc,
+        bool selfAttested = false)
         => new(
             $"manual-je-transition-{Guid.NewGuid():N}",
             fromStatus,
@@ -431,7 +432,10 @@ public sealed partial class ManualJournalEntryWorkbenchService
             recordedAtUtc,
             NormalizeOptional(request.Notes),
             NormalizeOptional(request.CorrelationId),
-            request.EvidenceLinks);
+            request.EvidenceLinks)
+        {
+            SelfAttested = selfAttested
+        };
 
     private static JournalEntryLifecycleTransitionDto BuildSubmitTransition(
         ManualJournalEntryStatusDto fromStatus,

@@ -3,6 +3,8 @@ using System.Text;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.AccountingClose;
+using Meridian.Storage;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -330,6 +332,44 @@ public sealed class AccountingReportPackageServiceTests
 
         await certify.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*current close-plan blockers*ReportPackageLedgerBookMismatch*");
+    }
+
+    [Fact]
+    public async Task CertifyPackageAsync_InASinglePersonBook_LetsThePreparerCertifyAndSaysSoInEveryExport()
+    {
+        var workflowId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        var root = Directory.CreateTempSubdirectory("meridian-single-person");
+        try
+        {
+            var reader = Substitute.For<ILedgerBookOperationReader>();
+            reader.GetBookOperationModeAsync(DefaultLedgerBookId, Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+                .Returns(LedgerBookOperationMode.SinglePerson);
+            var service = new AccountingReportPackageService(new StubCloseManagementService(
+                BuildSignedOffClosePlan(workflowId, isPeriodLocked: true, ledgerBookId: DefaultLedgerBookId)),
+                new StorageOptions { RootPath = root.FullName }, bookOperations: reader);
+            var ready = await service.BuildPackageAsync(new AccountingReportPackageRequestDto(
+                FundProfileId: "fund-alpha", PeriodId: "2027-03", Actor: "controller", Currency: "USD", LedgerBookId: DefaultLedgerBookId,
+                CloseWorkflowId: workflowId, BeginningCapital: 200_000m, Contributions: 25_000m, Distributions: 5_000m,
+                RealizedGainLoss: 7_500m, Nav: 227_500m,
+                EvidenceLinks:
+                [
+                    $"evidence:ledger:trial-balance:2027-03:book:{DefaultLedgerBookId:D}",
+                    $"evidence:reconciliation:gl-tie-out:2027-03:book:{DefaultLedgerBookId:D}",
+                    $"evidence:report-render:financial-statements:2027-03:book:{DefaultLedgerBookId:D}",
+                    $"evidence:nav:support-package:2027-03:book:{DefaultLedgerBookId:D}"
+                ]));
+
+            var certified = (await service.CertifyPackageAsync(new CertifyAccountingReportPackageRequestDto(
+                ready.FinancialStatements.PackageId, "controller", "I prepared and certified this package.", [CertificationEvidence(ready)])))!;
+
+            certified.Certification.SelfAttested.Should().BeTrue();
+            var manifest = await service.GetExportArtifactManifestAsync(ready.FinancialStatements.PackageId, certified.ExportArtifacts[0].ArtifactId);
+            manifest!.Payload.Should().Contain("not independently reviewed");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]

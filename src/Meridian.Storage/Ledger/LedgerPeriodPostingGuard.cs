@@ -14,6 +14,12 @@ public static class LedgerPeriodPostingGuard
     public static void Validate(LedgerJournalEntryWrite entry, LedgerAccountingPeriod period)
         => ValidateCore(entry, period, verifiedAmortizationReversal: false, verifiedPriorPeriodAdjustment: false);
 
+    // Only the store can establish that the book was set to single-person operation when its
+    // preparer approved the adjustment. A public journal request cannot opt into it with a tag.
+    internal static void ValidateSelfAttestedAdjustment(LedgerJournalEntryWrite entry, LedgerAccountingPeriod period)
+        => ValidateCore(entry, period, verifiedAmortizationReversal: false, verifiedPriorPeriodAdjustment: false,
+            verifiedSelfAttestation: true);
+
     // Called only after the atomic store locks current authority and verifies the original
     // receipt, unchanged lot and exact inverse. A public journal request cannot opt into it.
     internal static void ValidateRetainedAmortizationReversal(LedgerJournalEntryWrite entry, LedgerAccountingPeriod period)
@@ -25,7 +31,7 @@ public static class LedgerPeriodPostingGuard
         => ValidateCore(entry, period, verifiedAmortizationReversal: false, verifiedPriorPeriodAdjustment: true);
 
     private static void ValidateCore(LedgerJournalEntryWrite entry, LedgerAccountingPeriod period,
-        bool verifiedAmortizationReversal, bool verifiedPriorPeriodAdjustment)
+        bool verifiedAmortizationReversal, bool verifiedPriorPeriodAdjustment, bool verifiedSelfAttestation = false)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(entry.Entry);
@@ -38,7 +44,7 @@ public static class LedgerPeriodPostingGuard
                 $"Journal entry '{entry.Entry.JournalEntryId}' posting date '{postingDate:yyyy-MM-dd}' is outside accounting period '{period.Label}' ({period.StartDate:yyyy-MM-dd} to {period.EndDate:yyyy-MM-dd}).");
         }
 
-        ValidateAdjustmentApprovalMetadata(entry);
+        ValidateAdjustmentApprovalMetadata(entry, verifiedSelfAttestation);
         ValidateSecurityMasterLineage(entry, verifiedAmortizationReversal, verifiedPriorPeriodAdjustment);
         ValidateTreasuryLedgerMetadata(entry, period);
 
@@ -68,7 +74,7 @@ public static class LedgerPeriodPostingGuard
         });
     }
 
-    private static void ValidateAdjustmentApprovalMetadata(LedgerJournalEntryWrite entry)
+    private static void ValidateAdjustmentApprovalMetadata(LedgerJournalEntryWrite entry, bool verifiedSelfAttestation)
     {
         if (entry.PostingKind != LedgerPostingKindDto.Adjustment)
         {
@@ -112,7 +118,8 @@ public static class LedgerPeriodPostingGuard
 
         // Maker-checker at the durable boundary: the workbench enforces this too, but any writer
         // that names its preparer is held to it here, whichever service it came through.
-        if (entry.PostingCommand?.PreparedBy is { } preparedBy
+        if (!verifiedSelfAttestation
+            && entry.PostingCommand?.PreparedBy is { } preparedBy
             && !string.IsNullOrWhiteSpace(preparedBy)
             && string.Equals(preparedBy.Trim(), approval.ApprovedBy.Trim(), StringComparison.OrdinalIgnoreCase))
         {

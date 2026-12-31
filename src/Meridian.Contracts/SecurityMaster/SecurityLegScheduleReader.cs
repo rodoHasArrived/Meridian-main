@@ -212,5 +212,18 @@ internal sealed class SecurityLegScheduleReader
         return null;
     }
 
+    public void CheckSwapBounds(JsonElement leg, string path)
+    {
+        foreach (var property in leg.EnumerateObject())
+        {
+            if (property.Value.ValueKind != JsonValueKind.Null
+                && (property.Name.Equals("capRate", StringComparison.OrdinalIgnoreCase)
+                    || property.Name.Equals("floorRate", StringComparison.OrdinalIgnoreCase)
+                    || property.Name.Equals("rateUnit", StringComparison.OrdinalIgnoreCase)))
+                Report("SM_SCHEDULE_TERM_UNSUPPORTED", $"{path}.{property.Name}",
+                    "Generic swap legs do not support rate bounds or leg-specific rate units.");
+        }
+    }
+
     private void Report(string code, string path, string message) => _diagnostics.Add(new(code, path, message));
 }

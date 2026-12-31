@@ -574,7 +574,8 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
         sut.ActiveProviderId.Should().Be("primary");
 
         harness.Primary.RaiseTransportState(ProviderConnectionLifecycleState.Failed);
-        await WaitUntilAsync(() => sut.ActiveProviderId == "backup");
+        // The switch reports the backup as connected after it becomes active. Wait for that, or it can overwrite the state raised below.
+        await WaitUntilAsync(() => sut.ActiveProviderId == "backup" && sut.GetConnectionDiagnosticsSnapshot().IsConnected);
         harness.Backup.RaiseTransportState(ProviderConnectionLifecycleState.Connected);
 
         harness.HealthMonitor.GetConnectionStatus("backup")!.Value.IsConnected.Should().BeTrue(
@@ -715,6 +716,31 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
         _primaryClient.DisconnectCallCount.Should().Be(0);
         _backupClient.DisconnectCallCount.Should().Be(1);
         _sut.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handoff_RejectsAnUnsupportedProductBeforeAcceptingTheOtherChannel(bool rejectTrades)
+    {
+        _failoverService.Start(new DataSourcesConfig(EnableFailover: true,
+            HealthCheckIntervalSeconds: 3600, FailoverRules: [_rule]));
+        await _sut.ConnectAsync();
+        var both = new SymbolConfig("SPY", SubscribeDepth: true, SubscribeTrades: true);
+        _sut.SubscribeMarketDepth(both).Should().BePositive();
+        _sut.SubscribeTrades(both).Should().BePositive();
+        // The backup returns a local ID and acknowledges every call. Its route supports only one product.
+        _backupClient.CanServe = request => rejectTrades ? request.SubscribeDepth : request.SubscribeTrades;
+
+        (await _failoverService.ForceFailoverAsync("test-rule", "backup")).Should().BeFalse();
+        _sut.ActiveProviderId.Should().Be("primary");
+        _primaryClient.CanPublish().Should().BeTrue();
+        _backupClient.CanPublish().Should().BeFalse();
+        _backupClient.Requested.Task.IsCompleted.Should().BeFalse();
+        _backupClient.TradeSubscriptions.Should().BeEmpty();
+        _backupClient.DepthSubscriptions.Should().BeEmpty();
+        _primaryClient.DepthSubscriptions.Should().ContainKey("SPY");
+        _primaryClient.TradeSubscriptions.Should().ContainKey("SPY");
     }
 
     [Theory]
@@ -1119,8 +1145,11 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
     /// <summary>
     /// Fake IMarketDataClient for testing failover behavior without real connections.
     /// </summary>
-    private sealed class FakeMarketDataClient : IMarketDataClient, ISubscriptionReadiness
+    private sealed class FakeMarketDataClient : IMarketDataClient, ISubscriptionReadiness, ISubscriptionRoute
     {
+        public Func<SymbolConfig, bool> CanServe { get; set; } = static _ => true;
+        public bool CanServeSubscription(SymbolConfig symbol) => CanServe(symbol);
+
         private readonly string _id;
         private int _nextSubId = 1;
         private ProviderConnectionLifecycleState _lifecycleState = ProviderConnectionLifecycleState.Configured;

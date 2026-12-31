@@ -36,6 +36,7 @@ public static partial class FundAccountEndpoints
         // an account through DiscoverBrokerageSyncAccounts was refused the detail it linked to. The
         // brokerage mutations stay in the group and keep the management-only gate.
         group.AddEndpointFilter(RequireFundAccountAccess);
+        MapPhysicalAccountProfile(group);
         MapTreasuryEvidence(group, jsonOptions);
         MapStatementTieOut(group, jsonOptions);
         MapObservedBalance(group, jsonOptions);

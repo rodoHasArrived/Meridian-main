@@ -297,6 +297,36 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
         }
     }
 
+    [Fact]
+    public async Task RefusedNewCase_DoesNotStopTheNewCaseOfAnEarlierChangedBreak()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var fixture = await CreateFixtureAsync(root, includeSecurityLookup: true, internalCash: 49_900m, includeBreakQueue: true);
+            var queue = fixture.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+            await fixture.RunReconciliationAsync(fixture.AccountId);
+            // Hold every other break under an unscoped case. The account cannot see it, so its break looks new but is refused.
+            foreach (var other in (await queue.GetAllAsync(fixture.QueueScope)).Where(item => item.Category != ReconciliationBreakCategory.CashMismatch))
+            {
+                await queue.DeleteAsync(other.BreakId);
+                await queue.CreateIfMissingAsync(other with { TenantId = null, CompanyId = null });
+            }
+            (await queue.GetAllAsync()).Should().Contain(item => item.TenantId == null);
+            await ResyncAsync(fixture);
+            await RecordBalanceAsync(fixture, 49_000m, "internal-ledger");
+
+            await ((Func<Task>)(() => fixture.RunReconciliationAsync(fixture.AccountId))).Should().NotThrowAsync();
+
+            (await queue.GetAllAsync(fixture.QueueScope)).Where(item => item.Category == ReconciliationBreakCategory.CashMismatch)
+                .Select(static item => item.Variance).Should().BeEquivalentTo([100m, 1_000m]);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
     [Theory]
     [InlineData("dividend-aapl", false, 1)]
     [InlineData("dividend-aapl", true, 2)]

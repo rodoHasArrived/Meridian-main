@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { TechnicalDetails } from "@/components/ui/technical-details";
+import { BreakSelectionReview } from "./reconciliation-selection";
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import { dryRunReconciliationBreakBulkAction, executeReconciliationBreakBulkAction } from "@/lib/api";
 import { getReconciliationBreakBulkActionResult } from "@/lib/api/statement-connectors.api";
@@ -59,6 +59,7 @@ interface BulkReceipt {
   breakIds: string[];
   result: ReconciliationBulkCaseworkResult | null;
   queueOnly?: boolean;
+  excluded?: BulkTriagePreview["blocked"];
   reviewed?: { request: ReconciliationBulkCaseworkRequest; kind: BulkTriageKind };
 }
 
@@ -90,6 +91,8 @@ function hasPendingStatementHandoff(result: ReconciliationBulkCaseworkResult): b
 export interface ReconciliationBulkTriage {
   restriction: (kind: BulkTriageKind) => string | null;
   selectedIds: string[];
+  selection: Array<{ id: string; item?: ReconciliationBreakQueueItem; hidden: boolean }>;
+  removeHidden: () => void;
   isSelected: (breakId: string) => boolean;
   toggle: (breakId: string) => void;
   selectAll: () => void;
@@ -114,15 +117,15 @@ export interface ReconciliationBulkTriage {
 
 export function useReconciliationBulkTriage({
   visibleBreakIds,
-  visibleVersions,
-  visibleCases,
+  queueVersions,
+  queueCases,
   beginItemsUpdate,
   receiptKey = null,
   services = defaultBulkTriageServices
 }: {
   visibleBreakIds: readonly string[];
-  visibleCases?: readonly ReconciliationBreakQueueItem[];
-  visibleVersions: ReadonlyMap<string, number | undefined>;
+  queueCases?: readonly ReconciliationBreakQueueItem[];
+  queueVersions: ReadonlyMap<string, number | undefined>;
   receiptKey?: string | null;
   /** Called as the execute starts; the returned function applies its committed cases, if still in scope. */
   beginItemsUpdate?: () => (items: ReconciliationBreakQueueItem[]) => void;
@@ -163,31 +166,33 @@ export function useReconciliationBulkTriage({
     if (activeReceiptKey.current === receiptKey) setReceiptState({ key: receiptKey, value });
   }, [receiptKey]);
 
-  // Act only on what the operator can see: a break that leaves the filtered view leaves the selection.
-  const visibleKey = visibleBreakIds.join("\u0000");
+  // Search and filters change visibility only. Never carry a selection into another scope.
   useEffect(() => {
-    const visible = new Set(visibleBreakIds);
-    setSelectedIds((current) => {
-      const next = current.filter((id) => visible.has(id));
-      return next.length === current.length ? current : next;
-    });
-    // visibleKey stands in for the array identity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleKey]);
+    setSelectedIds([]);
+    setDraft(null);
+    setPreview(null);
+    setMessage(null);
+    checkRevision.current += 1;
+    setBusy(null);
+  }, [receiptKey]);
+  const visible = new Set(visibleBreakIds);
+  const byId = new Map(queueCases?.map(item => [item.breakId, item]));
+  const selection = selectedIds.map(id => ({ id, item: byId.get(id), hidden: !visible.has(id) }));
+  const removeHidden = () => setSelectedIds(current => current.filter(id => visible.has(id)));
 
   const selectedKey = selectedIds.join("\u0000");
   const previewStale = preview?.eligible.some(({ breakId, item }) => {
-    const currentVersion = visibleVersions.get(breakId);
+    const currentVersion = queueVersions.get(breakId);
     return currentVersion != null && item?.version != null && currentVersion !== item.version;
   }) ?? false;
   const hasUnconfirmed = receipt !== null && (receipt.result === null || receipt.queueOnly);
   const previewIsCurrent = preview !== null && !previewStale && preview.draft === draft
-    && preview.breakIds.join("\u0000") === selectedKey && preview.breakIds.every((id) => visibleVersions.has(id));
+    && preview.breakIds.join("\u0000") === selectedKey && preview.breakIds.every((id) => queueVersions.has(id));
 
   const toggle = useCallback((breakId: string) => {
     setSelectedIds((current) => current.includes(breakId) ? current.filter((id) => id !== breakId) : [...current, breakId]);
   }, []);
-  const selectAll = useCallback(() => setSelectedIds([...visibleBreakIds]), [visibleBreakIds]);
+  const selectAll = useCallback(() => setSelectedIds(current => [...new Set([...current, ...visibleBreakIds])]), [visibleBreakIds]);
   const clear = useCallback(() => setSelectedIds([]), []);
 
   const loadTaxonomy = useCallback(() => {
@@ -201,7 +206,7 @@ export function useReconciliationBulkTriage({
       });
   }, [services]);
 
-  const runCheck = useCallback(async (nextDraft: BulkTriageDraft, breakIds: string[]) => {
+  const runCheck = useCallback(async (nextDraft: BulkTriageDraft, breakIds: string[], confirming = false) => {
     const problem = bulkTriageDraftProblem(nextDraft, breakIds.length);
     if (problem) {
       setMessage({ tone: "danger", text: problem, details: [] });
@@ -209,7 +214,9 @@ export function useReconciliationBulkTriage({
     }
     const operationId = newBulkOperationId();
     const revision = ++checkRevision.current;
+    busyRef.current = "checking";
     setBusy("checking");
+    if (!confirming) setPreview(null);
     setMessage(null);
     try {
       const request = buildBulkCaseworkRequest(nextDraft, breakIds, { operationId, dryRun: true, operator: null });
@@ -223,23 +230,29 @@ export function useReconciliationBulkTriage({
       if (eligible.some((entry) => !Number.isSafeInteger(entry.item?.version) || (entry.item?.version ?? 0) <= 0)) {
         throw new Error("The bulk preview is missing a reviewed case version.");
       }
-      setPreview({ ...summarizeBulkDryRun(nextDraft.kind, result), operationId, bulkActionId: result.bulkActionId, breakIds, draft: nextDraft, eligible });
+      const checked = { ...summarizeBulkDryRun(nextDraft.kind, result), operationId, bulkActionId: result.bulkActionId, breakIds, draft: nextDraft, eligible };
+      if (!confirming) setPreview(checked);
+      return checked;
     } catch (err) {
       if (checkRevision.current !== revision) return;
       const display = describeApiError(err, "The bulk check failed. Nothing was changed.");
       setMessage({ tone: "danger", text: display.summary, details: display.details });
     } finally {
-      if (checkRevision.current === revision) setBusy(null);
+      if (checkRevision.current === revision) {
+        busyRef.current = null;
+        setBusy(null);
+      }
     }
   }, [services]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   // Keep mixed selections available for the server dry run, which reports per-row exclusions.
   const restriction = useCallback((kind: BulkTriageKind) => {
-    const selected = visibleCases?.filter((item) => selectedSet.has(item.breakId)) ?? [];
+    if (selectedIds.some(id => !queueVersions.has(id))) return "Remove breaks no longer in this queue before checking.";
+    const selected = queueCases?.filter((item) => selectedSet.has(item.breakId)) ?? [];
     const reasons = selected.map((item) => caseCommandRestriction(item, kind === "resolve" ? "Resolve" : "Assign"));
     return reasons.length && reasons.every(Boolean) ? reasons[0] : null;
-  }, [visibleCases, selectedSet]);
+  }, [queueCases, queueVersions, selectedIds, selectedSet]);
   const start = useCallback((kind: BulkTriageKind) => {
     if (restriction(kind)) return;
     // One bulk action at a time: a running check or execute is never replaced mid-flight.
@@ -274,13 +287,13 @@ export function useReconciliationBulkTriage({
 
   const check = useCallback(async () => {
     if (busyRef.current !== null || hasUnconfirmed) return;
-    if (draft) await runCheck(draft, selectedIds);
-  }, [draft, hasUnconfirmed, runCheck, selectedIds]);
+    if (draft && !restriction(draft.kind)) await runCheck(draft, selectedIds);
+  }, [draft, hasUnconfirmed, restriction, runCheck, selectedIds]);
 
-  const sendReviewed = useCallback(async (request: ReconciliationBulkCaseworkRequest, kind: BulkTriageKind, resuming = false) => {
+  const sendReviewed = useCallback(async (request: ReconciliationBulkCaseworkRequest, kind: BulkTriageKind, excluded: BulkTriagePreview["blocked"] = [], resuming = false) => {
     if (busyRef.current !== null) return;
     const applyUpdate = beginItemsUpdate?.();
-    const pending = { commandId: request.commandId, breakIds: request.breakIds, result: null, reviewed: { request, kind } };
+    const pending = { excluded, commandId: request.commandId, breakIds: request.breakIds, result: null, reviewed: { request, kind } };
     busyRef.current = "executing";
     setBusy("executing");
     setMessage(null);
@@ -317,15 +330,31 @@ export function useReconciliationBulkTriage({
     }
   }, [beginItemsUpdate, receiptKey, retainReceipt, services]);
 
+  const currentSelection = useRef({ selectedKey, queueVersions });
+  currentSelection.current = { selectedKey, queueVersions };
   const execute = async () => {
-    if (hasUnconfirmed || !preview || !previewIsCurrent || preview.passedIds.length === 0) return;
-    await sendReviewed(buildBulkCaseworkRequest(preview.draft, preview.passedIds, {
-      operationId: preview.operationId, dryRun: false, operator: null, previewBulkActionId: preview.bulkActionId
-    }), preview.draft.kind);
+    if (busyRef.current || hasUnconfirmed || !preview || !previewIsCurrent || !preview.passedIds.length || restriction(preview.draft.kind)) return;
+    // Recheck the entire population, including excluded cases. Never submit a newly eligible case silently.
+    const fresh = await runCheck(preview.draft, selectedIds, true);
+    if (!fresh || currentSelection.current.selectedKey !== selectedKey || activeReceiptKey.current !== receiptKey) return;
+    const versions = new Map(preview.eligible.map(entry => [entry.breakId, entry.item?.version]));
+    const changed = fresh.eligible.length !== versions.size || fresh.eligible.some(({ breakId, item }) => {
+      const current = currentSelection.current.queueVersions;
+      return !current.has(breakId) || versions.get(breakId) !== item?.version
+        || (current.get(breakId) != null && current.get(breakId) !== item?.version);
+    });
+    if (changed || JSON.stringify(fresh.blocked) !== JSON.stringify(preview.blocked)) {
+      setPreview(fresh);
+      setMessage({ tone: "danger", text: "Breaks changed. Review the updated check before confirming again.", details: [] });
+      return;
+    }
+    await sendReviewed(buildBulkCaseworkRequest(fresh.draft, fresh.passedIds, {
+      operationId: fresh.operationId, dryRun: false, operator: null, previewBulkActionId: fresh.bulkActionId
+    }), fresh.draft.kind, fresh.blocked);
   };
 
   const resume = async () => {
-    if (receipt?.queueOnly && receipt.reviewed) await sendReviewed(receipt.reviewed.request, receipt.reviewed.kind, true);
+    if (receipt?.queueOnly && receipt.reviewed) await sendReviewed(receipt.reviewed.request, receipt.reviewed.kind, receipt.excluded, true);
   };
 
   const checkOutcome = useCallback(async () => {
@@ -354,7 +383,7 @@ export function useReconciliationBulkTriage({
   const isSelected = useCallback((breakId: string) => selectedSet.has(breakId), [selectedSet]);
 
   return {
-    restriction, selectedIds, isSelected, toggle, selectAll, clear,
+    restriction, selectedIds, selection, removeHidden, isSelected, toggle, selectAll, clear,
     draft, start, updateDraft, cancel, check, execute,
     busy, preview, previewIsCurrent, previewStale, receipt, checkOutcome, resume, message, taxonomy, taxonomyError
   };
@@ -367,7 +396,7 @@ export function ReconciliationBulkTriageBar({ triage, visibleCount }: { triage: 
   const count = triage.selectedIds.length;
   const draft = triage.draft;
   const labels = draft ? BULK_TRIAGE_LABELS[draft.kind] : null;
-  const problem = draft ? bulkTriageDraftProblem(draft, count) : null;
+  const problem = draft ? bulkTriageDraftProblem(draft, count) ?? triage.restriction(draft.kind) : null;
   const preview = triage.previewIsCurrent ? triage.preview : null;
   const breaks = (n: number) => `${n} ${n === 1 ? "break" : "breaks"}`;
   // An open draft keeps its controls even if the selection empties, so it can still be cancelled.
@@ -403,6 +432,8 @@ export function ReconciliationBulkTriageBar({ triage, visibleCount }: { triage: 
           </>
         ) : null}
       </div>
+
+      {count > 0 ? <BreakSelectionReview triage={triage} /> : null}
 
       {draft && labels ? (
         <form
@@ -457,13 +488,6 @@ export function ReconciliationBulkTriageBar({ triage, visibleCount }: { triage: 
           {preview ? (
             <div role="status" className="space-y-1 text-sm">
               <p className="text-foreground">{preview.summary}</p>
-              {preview.eligible.length > 0 ? <TechnicalDetails label={`Eligible preview (${Math.min(preview.eligible.length, 5)} of ${preview.eligible.length})`}>
-                <ul className="space-y-1 break-all text-xs text-muted-foreground" aria-label="Sample of eligible breaks">
-                  {preview.eligible.slice(0, 5).map(({ breakId, item }) => (
-                    <li key={breakId}><code>{breakId}</code>{item ? ` · ${item.status}${item.version != null ? ` · Version ${item.version}` : ""}` : null}</li>
-                  ))}
-                </ul>
-              </TechnicalDetails> : null}
               {preview.blocked.length > 0 ? (
                 <ul aria-label="Breaks the check blocked" className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
                   {preview.blocked.map((entry) => <li key={entry.breakId}><span className="font-mono">{entry.breakId}</span>: {entry.error}</li>)}
@@ -479,7 +503,7 @@ export function ReconciliationBulkTriageBar({ triage, visibleCount }: { triage: 
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={preview.passedIds.length === 0 || triage.busy !== null}
+                  disabled={!!problem || preview.passedIds.length === 0 || triage.busy !== null}
                   disabledReason={preview.passedIds.length === 0 ? "No selected break passed the check." : null}
                 >
                   {triage.busy === "executing" ? "Applying…" : `${labels.verb} ${breaks(preview.passedIds.length)}`}
@@ -513,6 +537,9 @@ export function ReconciliationBulkTriageBar({ triage, visibleCount }: { triage: 
         {triage.receipt.result ? <section aria-label="Retained batch queue result" className="space-y-2">
           <h4 className="text-sm font-semibold">Retained batch queue result</h4>
           <ul aria-label="Per-case batch results" className="space-y-1 break-all text-xs">
+            {triage.receipt.excluded?.map(entry => (
+              <li key={entry.breakId}><code>{entry.breakId}</code> · Excluded · {entry.error}</li>
+            ))}
             {[...triage.receipt.result.results].sort((left, right) => Number(!right.succeeded) - Number(!left.succeeded)).map((entry) => <li key={entry.breakId}>
               <code>{entry.breakId}</code> · {entry.succeeded ? `Recorded${entry.item ? ` · ${entry.item.status}` : ""}` : entry.error ?? "Declined"}
             </li>)}

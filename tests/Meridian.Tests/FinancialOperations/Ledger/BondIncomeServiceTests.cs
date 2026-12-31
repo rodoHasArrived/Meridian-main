@@ -19,6 +19,33 @@ namespace Meridian.Tests.FinancialOperations.Ledger;
 
 public sealed class BondIncomeServiceTests
 {
+    [Fact]
+    public async Task Business252_PreparationRequiresTheCompleteCalendarUsedForPreview()
+    {
+        var f = new Fixture(separatedAccrual: true, declaredCoupon: 5m, business252: true);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetRecordedByIdAsOfAsync(f.Lot.SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(f.Security.ToDetail());
+        BondIncomeService WithCalendar(IBusinessDayCalendar calendar) => new(f.Lots, f.Positions, f.Securities, f.Policies,
+            new BondWorkflowService(query, new StaticBusinessDayCalendarSource([calendar])));
+        var calendar = new HolidayBusinessDayCalendar("WEEKENDS", 1, [new(2025, 1, 1)]);
+        var service = WithCalendar(calendar);
+        var preview = await service.PreviewAsync(f.Request);
+        var prepared = await service.PrepareAsync(new(f.Request, preview.Fingerprint));
+        prepared.Instruction.BondIncome!.AcquisitionProjection.Inputs.Should()
+            .ContainSingle(i => i.Kind == "Calendar" && i.ContentSha256 == calendar.ContentHash);
+        foreach (var replacement in new[]
+        {
+            new HolidayBusinessDayCalendar("WEEKENDS", 2, coverage: new(null, new(2026, 12, 30))),
+            new HolidayBusinessDayCalendar("OTHER", 1),
+            new HolidayBusinessDayCalendar("WEEKENDS", 2)
+        })
+        {
+            var prepare = () => WithCalendar(replacement).PrepareAsync(new(f.Request, preview.Fingerprint));
+            await prepare.Should().ThrowAsync<InvalidOperationException>();
+        }
+    }
+
     [Theory]
     [InlineData(5)]
     [InlineData(-5)]
@@ -832,7 +859,7 @@ public sealed class BondIncomeServiceTests
         public BondIncomeService Service { get; }
 
         public Fixture(bool exCoupon = false, decimal initialCost = 100m, bool separatedAccrual = false, decimal? declaredCoupon = null,
-            bool earlyPayment = false)
+            bool earlyPayment = false, bool business252 = false)
         {
             AccrualPolicyVersion = separatedAccrual ? BondIncomeCalculator.SeparatedAccrualPolicyVersion : null;
             var date = new DateOnly(2025, 1, 1);
@@ -841,7 +868,7 @@ public sealed class BondIncomeServiceTests
             var positionId = Guid.NewGuid();
             var lotId = Guid.NewGuid();
             var security = new SecurityProjectionRecord(securityId, "Bond", SecurityStatusDto.Active, "Synthetic", "USD", "ISIN",
-                "SYNTHETIC", JsonSerializer.SerializeToElement(new { paymentFrequency = "Annual", dayCountConvention = "ACT/365F" }),
+                "SYNTHETIC", JsonSerializer.SerializeToElement(new { paymentFrequency = "Annual", dayCountConvention = business252 ? "BUS/252" : "ACT/365F" }),
                 exCoupon ? JsonSerializer.SerializeToElement(new { assetClassTermsVersion = 5, bondWorkflow = new { exCouponBusinessDays = 5 } }) : JsonSerializer.SerializeToElement(new { }),
                 JsonSerializer.SerializeToElement(new { }), 1, at, null, [], []);
             if (declaredCoupon is { } rate)
@@ -854,7 +881,7 @@ public sealed class BondIncomeServiceTests
                         maturity = earlyPayment ? "2028-01-01" : "2027-01-01",
                         couponType = "Fixed",
                         couponRate = rate,
-                        dayCount = "ACT/365F",
+                        dayCount = business252 ? "BUS/252" : "ACT/365F",
                         par = 100m,
                         paymentFrequency = "Annual",
                         scheduleConventions = new
@@ -862,7 +889,7 @@ public sealed class BondIncomeServiceTests
                             accrualAdjusted = false,
                             couponRateUnit = "Percent",
                             couponCashBasis = "DayCount",
-                            paymentLagBusinessDays = earlyPayment ? 0 : 2,
+                            paymentLagBusinessDays = earlyPayment || business252 ? 0 : 2,
                             businessDayConvention = earlyPayment ? "Preceding" : "Unadjusted",
                             paymentCalendars = new[] { "WEEKENDS" }
                         },

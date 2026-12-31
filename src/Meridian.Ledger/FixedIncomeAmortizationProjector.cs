@@ -1,3 +1,4 @@
+using Meridian.FSharp.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
 namespace Meridian.Ledger;
 
@@ -39,25 +40,9 @@ public static class FixedIncomeAmortizationProjector
                 ? LedgerSecurityKey.Resolved(securityId, symbol)
                 : LedgerSecurityKey.Unresolved(symbol),
             financialAccountId);
-        var lines = new List<(LedgerAccount account, decimal debit, decimal credit)>();
-
-        if (input.CouponAccrual > 0m)
-        {
-            lines.Add((accruedInterest, input.CouponAccrual, 0m));
-            lines.Add((couponIncome, 0m, input.CouponAccrual));
-        }
-
-        if (input.DiscountAccretion > 0m)
-        {
-            lines.Add((input.CarryingValueAccount, input.DiscountAccretion, 0m));
-            lines.Add((couponIncome, 0m, input.DiscountAccretion));
-        }
-
-        if (input.PremiumAmortization > 0m)
-        {
-            lines.Add((couponIncome, input.PremiumAmortization, 0m));
-            lines.Add((input.CarryingValueAccount, 0m, input.PremiumAmortization));
-        }
+        var lines = FixedIncomeAmortization.JournalLines(
+            accruedInterest, couponIncome, input.CarryingValueAccount,
+            input.CouponAccrual, input.DiscountAccretion, input.PremiumAmortization);
 
         var description = string.IsNullOrWhiteSpace(input.Description)
             ? $"Fixed income accrual/amortization for {symbol}"

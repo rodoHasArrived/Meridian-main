@@ -1,6 +1,7 @@
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
 using Meridian.Core.Exceptions;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
 using Meridian.ProviderSdk.Declarative;
 
@@ -69,7 +70,9 @@ public sealed partial class PolygonHistoricalDataProvider
 
         var canonical = NormalizeSymbol(symbol);
         var daily = window.Unit == "day";
-        var today = UsEquityTradeDate.Resolve(_clock.GetUtcNow());
+        var accessRequest = daily ? "daily bars" : "intraday bars";
+        var requestedAt = _clock.GetUtcNow();
+        var today = UsEquityTradeDate.Resolve(requestedAt);
         var end = to ?? today;
         var start = from ?? (daily ? end.AddYears(-2) : end.AddMonths(-1));
         if (start > end)
@@ -110,12 +113,18 @@ public sealed partial class PolygonHistoricalDataProvider
                 // 2026 each date already includes the prior evening's session.
                 var wireFrom = segment.From;
                 var url = FormattableString.Invariant($"{BaseUrl}/v2/aggs/ticker/{Uri.EscapeDataString(native)}/range/{path}/{wireFrom:yyyy-MM-dd}/{segment.To:yyyy-MM-dd}?adjusted={(adjusted ? "true" : "false")}&sort=asc&limit=50000");
-                var rows = await GetAllPagesAsync<PolygonAggregate>(url, canonical, "bars", ct, budget, (page, digest) =>
+                var rows = await GetAllPagesAsync<PolygonAggregate>(url, canonical, accessRequest, ct, budget, (page, digest) =>
                 {
                     if (!SafeField(page.RequestId) || !SafeField(page.Ticker) || !SafeField(page.Status))
                         throw new PolygonRejectedException("invalid-page-metadata", canonical);
                     pages.Add(new(page.Ticker ?? "", page.RequestId, page.Status ?? "", page.Adjusted, page.QueryCount,
-                        page.ResultsCount, interval, path, segment.From, segment.To, digest));
+                        page.ResultsCount, interval, path, segment.From, segment.To, digest)
+                    {
+                        // The raw request specifies the whole trade date on the stocks endpoint.
+                        // The server reports the delay separately in the response status.
+                        MinuteRequest = adjusted ? null : new("stocks", HistoricalPriceBasis.Raw, null, null,
+                            pages.Count + 1, string.IsNullOrWhiteSpace(page.NextUrl), budget.LastRequestAt, budget.LastResponseAt)
+                    });
                     if (page.Ticker != native)
                         throw new PolygonRejectedException("wrong-instrument", canonical);
                     if (page.Status is not ("OK" or "DELAYED") || page.ResultsCount != (page.Results?.Count ?? 0)
@@ -126,7 +135,7 @@ public sealed partial class PolygonHistoricalDataProvider
                             : adjusted ? "unadjusted response to adjusted request" : "adjusted response to raw request", canonical);
                     if (page.QueryCount == 50_000 && page.NextUrl is null)
                         throw new PolygonRejectedException("base-aggregate-limit", canonical, "partial");
-                }).ConfigureAwait(false);
+                }, observeMinuteRequest: !adjusted).ConfigureAwait(false);
 
                 foreach (var row in rows)
                 {
@@ -161,10 +170,10 @@ public sealed partial class PolygonHistoricalDataProvider
                         duplicates++;
                         continue;
                     }
+                    if (row.VWAP < 0 || row.NumberOfTrades < 0)
+                        throw new PolygonRejectedException(adjusted ? "invalid-measurement" : "invalid-raw-measurement", canonical);
                     if (!adjusted)
                     {
-                        if (row.VWAP < 0 || row.NumberOfTrades < 0)
-                            throw new PolygonRejectedException("invalid-raw-measurement", canonical);
                         bars.Add(new AdjustedHistoricalBar(canonical, session, row.Open, row.High, row.Low, row.Close,
                             volume, Name, key, PriceBasis: HistoricalPriceBasis.Raw)
                         {
@@ -183,9 +192,11 @@ public sealed partial class PolygonHistoricalDataProvider
                                 VolumeSession = "full",
                                 PriceSession = "regular",
                                 VwapSession = "regular",
+                                TradeCount = row.NumberOfTrades,
                                 Vwap = row.VWAP
                             }
                             : new(instant, interval, duration, daily ? "daily" : ClassifySession(time, session), false)
+                            { Vwap = row.VWAP, TradeCount = row.NumberOfTrades }
                     });
                 }
             }
@@ -198,12 +209,26 @@ public sealed partial class PolygonHistoricalDataProvider
 
         ct.ThrowIfCancellationRequested();
         bars.Sort((left, right) => left.SequenceNumber.CompareTo(right.SequenceNumber));
-        if (pages.Any(p => p.Status == "DELAYED"))
+        var delayed = budget.Delayed;
+        if (daily || delayed)
         {
+            var availableThrough = delayed ? requestedAt.AddMinutes(-15) : requestedAt;
             for (var i = 0; i < bars.Count; i++)
-                bars[i] = bars[i] with { AggregateWindow = bars[i].AggregateWindow! with { Delayed = true } };
+            {
+                var bar = bars[i];
+                var period = bar.AggregateWindow!;
+                // The 23-hour consolidated window ends at 20:00 Eastern. Earlier
+                // daily bars use the next New York midnight, including DST changes.
+                var partial = daily && (bar.SessionDate >= OvernightStart
+                    ? availableThrough < period.StartUtc + period.Duration
+                    : bar.SessionDate >= UsEquityTradeDate.CalendarDate(availableThrough));
+                bars[i] = bar with { AggregateWindow = period with { Delayed = delayed, IsPartial = partial } };
+            }
         }
-        return (bars, await AttestAsync(null).ConfigureAwait(false));
+        var receipt = await AttestAsync(null).ConfigureAwait(false);
+        if (pages.Count != 0)
+            RecordHistoricalAccess(accessRequest, refusal: null, budget.LastResponseAt, budget.Delayed);
+        return (bars, receipt);
 
         async Task<HistoricalAcquisitionAttestation> AttestAsync(string? refusal)
         {
@@ -217,7 +242,13 @@ public sealed partial class PolygonHistoricalDataProvider
                 codes, refusal is null ? [] : resolution.Unresolved.Count > 0
                     ? resolution.Unresolved.Select(gap => new HistoricalAcquisitionGap(gap.From, gap.To, refusal)).ToArray()
                     : [new(start, end, refusal)], HistoricalEvidenceRetention.NotRetained)
-            { AggregatePages = pages.ToArray() };
+            {
+                AggregatePages = pages.ToArray(),
+                AdmittedMinuteDigest = !adjusted && refusal is null ? HistoricalMinuteRequest.DigestRows(bars) : null
+            };
+            if (daily && refusal is null)
+                attestation = HistoricalAcquisitionEvidence.WithOpenDays(attestation,
+                    bars.Where(static b => b.AggregateWindow is { IsPartial: true }).Select(static b => b.SessionDate));
             if (!daily || _evidence is null)
                 return attestation;
             return await RetainDailyAsync(attestation, canonical, start, end, map, refusal is null ? bars : [], ct).ConfigureAwait(false);
@@ -254,7 +285,8 @@ public sealed partial class PolygonHistoricalDataProvider
         var receipt = new DeclarativeAcquisitionReceipt(
             DeclarativeConnectorEvidence.ReceiptSchemaVersion, "", Name, Name, "aggs-v2", definitionRevision,
             revision, environment, symbol, string.Join(",", pages.Select(p => p.NativeTicker).Distinct()), from, to,
-            result.RowsRejected > 0 || result.RejectionsByCode.Count != 0 ? "rejected" : bars.Count == 0 ? "empty" : "complete",
+            result.RowsRejected > 0 || result.RejectionsByCode.Count != 0 ? "rejected" :
+                result.Completeness == HistoricalAcquisitionCompleteness.Partial ? "partial" : bars.Count == 0 ? "empty" : "complete",
             pages.Count, result.RowsReceived, result.RowsAdmitted, result.DuplicateRowsCollapsed, result.RowsRejected,
             result.RejectionsByCode, [], bars.FirstOrDefault()?.SessionDate, bars.LastOrDefault()?.SessionDate,
             basis, string.Empty, DeclarativeConnectorEvidence.ComputeBarsDigest(bars.Select(b => b.ToHistoricalBar())),

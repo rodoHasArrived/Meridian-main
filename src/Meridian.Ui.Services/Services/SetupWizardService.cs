@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Text.Json;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Api;
+using Meridian.Infrastructure.Adapters.Polygon;
 using ProviderIdentity = Meridian.Infrastructure.Adapters.Core.ProviderIdentity;
 
 namespace Meridian.Ui.Services;
@@ -70,7 +71,7 @@ public sealed class SetupWizardService
                     result = await TestAlpacaAsync(credentials, ct);
                     break;
                 case "POLYGON":
-                    result = await TestPolygonAsync(credentials, ct);
+                    result = await TestPolygonAsync(_httpClient, credentials, ct);
                     break;
                 case "IB":
                 case "INTERACTIVEBROKERS":
@@ -156,38 +157,34 @@ public sealed class SetupWizardService
         return result;
     }
 
-    private async Task<ProviderTestResult> TestPolygonAsync(
+    internal static async Task<ProviderTestResult> TestPolygonAsync(
+        HttpClient client,
         Dictionary<string, string> credentials,
         CancellationToken ct)
     {
         var result = new ProviderTestResult { Provider = "Polygon" };
 
-        if (!credentials.TryGetValue("apiKey", out var apiKey))
+        var keys = credentials.Where(static pair => pair.Key.Equals("apiKey", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (keys.Length != 1 || string.IsNullOrWhiteSpace(keys[0].Value) || keys[0].Value.Any(char.IsControl))
         {
             result.Success = false;
-            result.ErrorMessage = "Missing API Key";
+            result.ErrorMessage = "Enter one Polygon API key.";
             return result;
         }
 
-        var response = await _httpClient.GetAsync(
-            $"https://api.polygon.io/v3/reference/tickers?limit=1&apiKey={apiKey}", ct);
-
-        if (response.IsSuccessStatusCode)
+        try
         {
-            result.Success = true;
-            result.StatusMessage = "Connected to Polygon.io";
-
-            var content = await response.Content.ReadAsStringAsync(ct);
-            var json = JsonDocument.Parse(content);
-            if (json.RootElement.TryGetProperty("status", out var status))
-            {
-                result.AccountInfo = $"Status: {status.GetString()}";
-            }
+            var (valid, status) = await PolygonTickerProbe.CheckAsync(client, keys[0].Value, ct).ConfigureAwait(false);
+            result.Success = valid;
+            if (valid)
+                result.StatusMessage = "Polygon answered the ticker reference request. Streaming access remains unverified.";
+            else
+                result.ErrorMessage = $"Ticker reference check failed (HTTP {(int)status})";
         }
-        else
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             result.Success = false;
-            result.ErrorMessage = $"Authentication failed: {response.StatusCode}";
+            result.ErrorMessage = "Polygon ticker reference check unavailable.";
         }
 
         return result;

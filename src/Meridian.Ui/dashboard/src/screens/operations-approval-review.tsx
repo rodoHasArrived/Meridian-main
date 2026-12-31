@@ -5,6 +5,7 @@ import { useId } from "react";
 
 import { Input } from "@/components/ui/input";
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { SELF_ATTESTED_LABEL, withAttestation } from "@/lib/self-attested";
 import type { OperationsApproval, OperationsContinuityWorkflow } from "@/types";
 
 export const OPERATIONS_RATIONALE_MAX_LENGTH = 1000;
@@ -13,6 +14,13 @@ export const OPERATIONS_RATIONALE_MAX_LENGTH = 1000;
 export function operationsSeparationReason(workflow: OperationsContinuityWorkflow | null | undefined): string | null {
   return workflow?.approverSeparation?.canDecide === false
     ? workflow.approverSeparation.reason ?? "A different reviewer is required."
+    : null;
+}
+
+/** Said before the operator decides work they submitted themselves, or null when someone else submitted it. */
+export function operationsSelfAttestationNotice(workflow: OperationsContinuityWorkflow | null | undefined): string | null {
+  return workflow?.approverSeparation?.canDecide && workflow.approverSeparation.selfAttested
+    ? `You submitted this approval. Deciding it yourself records it as "${SELF_ATTESTED_LABEL}".`
     : null;
 }
 
@@ -48,7 +56,7 @@ export function OperationsDecisionReceipt({ approval }: { approval: OperationsAp
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-sm" aria-label="Approval decision receipt">
       <dt className="text-muted-foreground">Decision</dt><dd>{approval.status}</dd>
-      <dt className="text-muted-foreground">Decided by</dt><dd>{approval.reviewer ?? VALUE_STATE_LABELS.unavailable}</dd>
+      <dt className="text-muted-foreground">Decided by</dt><dd>{approval.reviewer ? withAttestation(approval.reviewer, approval) : VALUE_STATE_LABELS.unavailable}</dd>
       <dt className="text-muted-foreground">Decided at</dt><dd>{approval.decidedAtUtc ?? VALUE_STATE_LABELS.unavailable}</dd>
       <dt className="text-muted-foreground">Rationale</dt><dd>{approval.rationale ?? VALUE_STATE_LABELS.unavailable}</dd>
     </dl>

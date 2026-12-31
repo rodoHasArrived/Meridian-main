@@ -73,6 +73,18 @@ public sealed partial class AccountingCloseManagementService
             ];
     }
 
+    /// <summary>
+    /// A role needs its number of approvals, or one labeled self-attested approval, which is retained only
+    /// while the book is set to single-person operation. The approved count stays the real number.
+    /// </summary>
+    private static bool IsRoleSatisfied(string role, int requiredCount, IReadOnlyList<CloseSignOffDto> signOffs)
+    {
+        var approved = signOffs.Where(signOff =>
+            signOff.ApprovalState == ManualJournalEntryStatusDto.Approved &&
+            string.Equals(signOff.Role, role, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return approved.Length >= requiredCount || approved.Any(static signOff => signOff.SelfAttested);
+    }
+
     private static IReadOnlyList<CloseSignOffRequirementDto> BuildSignOffRequirements(
         OperationsCloseChecklistTaskDto task,
         IReadOnlyList<CloseTaskSignOffRequirementConfigurationDto> requirements,
@@ -89,7 +101,7 @@ public sealed partial class AccountingCloseManagementService
                     requirement.Role,
                     requiredCount,
                     approvedCount,
-                    approvedCount >= requiredCount,
+                    IsRoleSatisfied(requirement.Role, requiredCount, signOffs),
                     string.IsNullOrWhiteSpace(requirement.EvidenceRequirement)
                         ? "Retained close-control sign-off evidence is required."
                         : requirement.EvidenceRequirement);
@@ -174,7 +186,10 @@ public sealed partial class AccountingCloseManagementService
                     ? ManualJournalEntryStatusDto.Rejected
                     : ManualJournalEntryStatusDto.Submitted,
             approval.DecidedAtUtc ?? approval.SubmittedAtUtc,
-            approval.EvidenceLinks.Select(static link => link.EvidenceId).ToArray());
+            approval.EvidenceLinks.Select(static link => link.EvidenceId).ToArray())
+        {
+            SelfAttested = approval.SelfAttested
+        };
     }
 
     private static CloseTaskStatusDto ResolveTaskStatus(
@@ -207,9 +222,7 @@ public sealed partial class AccountingCloseManagementService
         }
 
         var isMatrixSatisfied = requirements.All(requirement =>
-            signOffs.Count(signOff =>
-                signOff.ApprovalState == ManualJournalEntryStatusDto.Approved &&
-                string.Equals(signOff.Role, requirement.Role, StringComparison.OrdinalIgnoreCase)) >= Math.Max(1, requirement.RequiredApprovalCount));
+            IsRoleSatisfied(requirement.Role, Math.Max(1, requirement.RequiredApprovalCount), signOffs));
         var hasApprovedSignOff = signOffs.Any(static signOff =>
             signOff.ApprovalState == ManualJournalEntryStatusDto.Approved);
         if (string.Equals(task.Status, "Done", StringComparison.OrdinalIgnoreCase)
@@ -411,8 +424,9 @@ public sealed partial class AccountingCloseManagementService
                 if (matchingTasks.Length != 1 ||
                     !workflow.Gates.Any(item => item.GateKey == gate && item.Status == OperationsGateStatusDto.Passed) ||
                     retainedControls.Length != requiredCount || retainedControls.Any(control => control.ApprovedAtUtc == default) ||
-                    retainedControls.Select(control => control.ApprovedBy.Trim())
-                        .Distinct(StringComparer.OrdinalIgnoreCase).Count() != requiredCount)
+                    (!retainedControls.Any(static control => control.SelfAttested) &&
+                     retainedControls.Select(control => control.ApprovedBy.Trim())
+                        .Distinct(StringComparer.OrdinalIgnoreCase).Count() != requiredCount))
                 {
                     issues.Add(new AccountingConfigurationValidationIssueDto(
                         "ClosePeriodOperationsControlMissing",

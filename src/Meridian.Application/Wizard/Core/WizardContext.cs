@@ -38,6 +38,9 @@ public sealed class WizardContext
     /// <summary>The assembled application config, available after <c>ReviewConfigurationStep</c>.</summary>
     public AppConfig? FinalConfig { get; set; }
 
+    /// <summary>The installation selected by the host before the wizard started.</summary>
+    internal string? TargetConfigPath { get; init; }
+
     /// <summary>File path where configuration was saved by <c>SaveConfigurationStep</c>.</summary>
     public string? SavedConfigPath { get; set; }
 

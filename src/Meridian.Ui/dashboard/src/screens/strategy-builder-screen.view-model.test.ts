@@ -779,6 +779,13 @@ describe("Security Master", () => {
     instruments: [card, { ...card, alias: "B", symbol: "BBB", status: "NotFound", referenceConstants: {}, referenceDates: {}, distributions: [], unsupportedActions: [], displayName: null, identifiers: [] }]
   };
 
+  it("keeps both dividend dimensions without repeating the legacy label", () => {
+    const [first] = buildInstrumentCards(pairDefinition(), { ...validation, instruments: [
+      { ...card, dividendType: "Cumulative", dividendCalculation: "Fixed", dividendAccumulation: "Cumulative" }
+    ] }, "2026-12-01");
+    expect(first?.facts).toContainEqual({ label: "Dividends", value: "Fixed · Cumulative · Quarterly" });
+  });
+
   it("builds a card with recorded values, dates, facts and insertion text", () => {
     const [first, second] = buildInstrumentCards(pairDefinition(), validation, "2026-12-01");
     expect(first).toMatchObject({

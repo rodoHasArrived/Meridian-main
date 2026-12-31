@@ -78,6 +78,19 @@ function sumSide(rows: Amounts[], side: Side): string | null {
   return values.length && values.every(value => value !== null) ? sumExactDecimals(values) : null;
 }
 
+// postingAmounts has already validated and normalized each side. Only the
+// opposing side is the literal "0", which cannot increase the sum's scale.
+function postingTotal(postings: LedgerRow[], side: Side): string | null {
+  if (!postings.length) return null;
+  const amounts: string[] = [];
+  for (const row of postings) {
+    const amount = row[side];
+    if (amount === null) return null;
+    if (amount !== "0") amounts.push(amount);
+  }
+  return amounts.length > 1 ? sumExactDecimals(amounts) : amounts[0] ?? "0";
+}
+
 export function ledgerGroup(journal: PostedLedgerJournalLine, scope: LedgerScope) {
   const matches = !!scope.bookId && !!scope.periodId && journal.ledgerBookId === scope.bookId
     && journal.periodId === scope.periodId && (!journal.accountingBasis || journal.accountingBasis === scope.basis);
@@ -85,8 +98,8 @@ export function ledgerGroup(journal: PostedLedgerJournalLine, scope: LedgerScope
     id: `posting:${journal.journalEntryId}:${posting.entryId}`, journal, posting,
     ...(matches ? postingAmounts(posting, journal, scope) : unavailable)
   }));
-  const debit = sumSide(postings, "debit");
-  const credit = sumSide(postings, "credit");
+  const debit = postingTotal(postings, "debit");
+  const credit = postingTotal(postings, "credit");
   // The journal DTO has only numeric totals. Check compatibility with its wire
   // representation, but always keep the original decimal digits for arithmetic.
   function summary(total: string | null, reported: number) {
@@ -165,17 +178,26 @@ export function ledgerFooter(groups: LedgerGroup[], currency: string | null) {
   const debit = sumSide(totals, "debit");
   const credit = sumSide(totals, "credit");
   const difference = currencyCode(currency) ? subtractExactDecimals(debit, credit) : null;
-  const agrees = groups.every(group => group.isBalanced !== false
-    && equalExactDecimals(group.header.debit, group.totals.debit)
-    && equalExactDecimals(group.header.credit, group.totals.credit));
-  const source = difference === null ? "Balance unavailable"
-    : parseExactDecimal(difference)?.coefficient !== 0n ? `Difference ${ledgerMoney(difference, currency)}`
-    : groups.some(group => !equalExactDecimals(group.totals.debit, group.totals.credit)) ? "Offsetting journal differences"
-    : agrees ? "Balanced" : "Journal totals disagree";
+  function balanceSource() {
+    if (difference === null) return "Balance unavailable";
+    if (parseExactDecimal(difference)?.coefficient !== 0n) return `Difference ${ledgerMoney(difference, currency)}`;
+
+    // Both sums validated every total. Identical text needs no second parse,
+    // but different scales can still represent the same exact amount.
+    const matchesTotal = (value: string | null, total: string | null) =>
+      total !== null && (value === total || equalExactDecimals(value, total));
+    let agrees = true;
+    for (const { header, totals, isBalanced } of groups) {
+      if (!matchesTotal(totals.debit, totals.credit)) return "Offsetting journal differences";
+      agrees = agrees && isBalanced !== false
+        && matchesTotal(header.debit, totals.debit) && matchesTotal(header.credit, totals.credit);
+    }
+    return agrees ? "Balanced" : "Journal totals disagree";
+  }
   return {
     debit: { value: debit, display: ledgerMoney(debit, currency) },
     credit: { value: credit, display: ledgerMoney(credit, currency) },
-    source
+    source: balanceSource()
   };
 }
 

@@ -1,3 +1,4 @@
+using Meridian.Contracts.Tenancy;
 using Npgsql;
 
 namespace Meridian.Storage.Ledger;
@@ -7,8 +8,7 @@ public sealed partial class PostgresLedgerJournalStore
     private string? RequireWriteTenant()
     {
         var tenant = ResolveCallerTenant()?.Trim();
-        if (_tenantScope.IsFailClosed && (string.IsNullOrWhiteSpace(tenant) ||
-            tenant.Equals("all", StringComparison.OrdinalIgnoreCase)))
+        if (_tenantScope.IsFailClosed && !TenantReadPredicate.IsResolvedTenant(tenant))
             throw new UnauthorizedAccessException("A tenant-scoped caller is required for ledger mutations.");
         return tenant;
     }
@@ -31,7 +31,7 @@ public sealed partial class PostgresLedgerJournalStore
             where b.ledger_book_id = @id and lower(trim(b.tenant_id)) = lower(trim(t.tenant_id))
             """;
         command.Parameters.AddWithValue("id", ledgerBookId);
-        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is string tenant && tenant.Length > 0
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is string tenant && TenantReadPredicate.IsResolvedTenant(tenant)
             ? tenant
             : throw new UnauthorizedAccessException(
                 $"Ledger book '{ledgerBookId:D}' and its fund do not name the same owning tenant, so nothing can be posted to it in the background.");
@@ -45,7 +45,11 @@ public sealed partial class PostgresLedgerJournalStore
         var caller = RequireWriteTenant();
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = $"select tenant_id from {Qualified(table)} where {idColumn} = @id" + (retainLock ? " for share" : "");
+        // Keep ownership in the projection. Filtering the row out would let
+        // allowMissing treat an existing foreign record as a new identity.
+        command.CommandText = $"select tenant_id, {RetainedBookOwnership("ledger_book_id")} from {Qualified(table)} where {idColumn} = @id"
+            + (retainLock ? " for share" : "");
+        command.Parameters.AddWithValue(TenantReadPredicate.ParameterName, caller!);
         command.Parameters.AddWithValue("id", id);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -54,8 +58,48 @@ public sealed partial class PostgresLedgerJournalStore
                 return;
             throw new UnauthorizedAccessException("The retained ledger scope is unavailable to this tenant.");
         }
-        if (reader.IsDBNull(0) || !string.Equals(reader.GetString(0).Trim(), caller, StringComparison.OrdinalIgnoreCase))
+        RequireRetainedOwner(reader, caller!);
+    }
+
+    private static void RequireRetainedOwner(NpgsqlDataReader reader, string caller)
+    {
+        if (reader.IsDBNull(0) || !string.Equals(reader.GetString(0).Trim(), caller, StringComparison.OrdinalIgnoreCase)
+            || reader.IsDBNull(1) || !reader.GetBoolean(1))
             throw new UnauthorizedAccessException("The retained ledger scope does not belong to this tenant.");
+    }
+
+    // A lookup can match different postings by journal id, command id or
+    // aggregate identity. Authorize all periods in one statement snapshot.
+    // Filtering a foreign collision out of the result would turn a conflict
+    // into an apparent replay. Keep the same period share locks as before.
+    private async Task EnsureCollisionPeriodsAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction,
+        IReadOnlyList<LedgerJournalEntryRecord> collisions, CancellationToken ct)
+    {
+        if (!_tenantScope.IsFailClosed || collisions.Count == 0)
+            return;
+
+        var caller = RequireWriteTenant();
+        var periods = collisions.Select(entry => entry.PeriodId).Distinct().ToArray();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            select p.tenant_id, {RetainedBookOwnership("p.ledger_book_id")}
+            from {Qualified("accounting_periods")} p
+            where p.period_id = any(@periods)
+            order by p.period_id for share of p
+            """;
+        command.Parameters.AddWithValue(TenantReadPredicate.ParameterName, caller!);
+        command.Parameters.AddWithValue("periods", periods);
+        var count = 0;
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            RequireRetainedOwner(reader, caller!);
+            count++;
+        }
+
+        if (count != periods.Length)
+            throw new UnauthorizedAccessException("The retained ledger scope is unavailable to this tenant.");
     }
 
     private async Task EnsureBookWriteAuthorityAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction,

@@ -29,6 +29,7 @@ public sealed partial class ExternalGlReviewService
         var comparison = review.Row.Comparison!;
         var selected = request.JournalIds.ToHashSet();
         var activity = comparison.LedgerActivity.Where(l => selected.Contains(l.JournalId)).ToArray();
+        RejectGroupedTransfer(review.Policy, activity);
         if (activity.Select(l => l.JournalId).Distinct().Count() != selected.Count
             || activity.Any(l => string.IsNullOrWhiteSpace(l.ExternalAccountId)) || comparison.Issues.Count > 0)
             throw new InvalidOperationException("Select complete mapped journal activity for the exact reviewed period.");
@@ -152,6 +153,15 @@ public sealed partial class ExternalGlReviewService
         => integration.ImportEvidence(scope).FirstOrDefault(r => r.Revision.ConnectionId == policy.ConnectionId
             && r.Revision.PeriodStart == period.StartDate && r.Revision.PeriodEnd == period.EndDate);
 
+    private static void RejectGroupedTransfer(ExternalGlPolicyDto policy, IEnumerable<ExternalGlReviewLineDto> lines)
+    {
+        if (policy.Groups is not { Count: > 0 })
+            return;
+        var targets = policy.Groups.Select(g => g.ExternalAccountId).ToHashSet(StringComparer.Ordinal);
+        if (lines.Any(l => l.ExternalAccountId is { } target && targets.Contains(target)))
+            throw new InvalidOperationException("Reconciliation groups cannot authorize a journal transfer.");
+    }
+
     // Recompute on approval and download as well, including packages prepared by older clients.
     private static void ValidateProjectedActivity(ExternalGlReviewExportDto package, CurrentReview review)
     {
@@ -185,6 +195,7 @@ public sealed partial class ExternalGlReviewService
             || package.LedgerRevision != review.Row.LedgerRevision || package.Debits <= 0 || package.Debits != package.Credits
             || package.FileHash != Sha256Digest.Compute(ExportBytes(package, review.Import)))
             throw new InvalidOperationException("The approved transfer no longer agrees to its reviewed evidence.");
+        RejectGroupedTransfer(review.Policy, package.Documents.SelectMany(d => d.Lines));
         ValidateProjectedActivity(package, review);
         await integration.ValidateReviewedTransferAsync(package, review.Import, ct).ConfigureAwait(false);
     }

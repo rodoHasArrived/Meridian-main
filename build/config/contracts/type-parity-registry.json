@@ -758,6 +758,168 @@
       "typescript_interface": "LedgerDisposalTaxParcel"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradesDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTrades"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradesPeriodDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTradesPeriod"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradesReviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTradesReview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradeDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTrade"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "LedgerStatementTradeLotDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "LedgerStatementTradeLot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
+      "csharp_record": "PostLedgerStatementTradesRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",
+      "typescript_interface": "PostLedgerStatementTradesRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpening"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningAccountDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningAccount"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningLotFileDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningLotFile"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningReviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningReview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningPositionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningPosition"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningLotDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningLot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "LedgerAccountOpeningPostedDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "LedgerAccountOpeningPosted"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAccountOpeningDtos.cs",
+      "csharp_record": "PostLedgerAccountOpeningRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-account-opening.ts",
+      "typescript_interface": "PostLedgerAccountOpeningRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerBookOperationDtos.cs",
+      "csharp_record": "LedgerBookOperationDeclarationDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-book-operation.ts",
+      "typescript_interface": "LedgerBookOperationDeclaration"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerBookOperationDtos.cs",
+      "csharp_record": "LedgerBookOperationDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-book-operation.ts",
+      "typescript_interface": "LedgerBookOperation"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerBookOperationDtos.cs",
+      "csharp_record": "ChangeLedgerBookOperationRequestDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-book-operation.ts",
+      "typescript_interface": "ChangeLedgerBookOperationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxRecordDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxRecord"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxGainDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxGain"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxTieOutDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxTieOut"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxDifferenceDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxDifference"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxSaleDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxSale"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxAmountDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxAmount"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxPostingDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxPosting"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxDocumentDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxDocument"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxOpenLotDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxOpenLot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerYearTaxRecordDtos.cs",
+      "csharp_record": "LedgerYearTaxGapDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-year-tax-record.ts",
+      "typescript_interface": "LedgerYearTaxGap"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Api/ProviderSetupApiModels.cs",
       "csharp_record": "ProviderSetupResult",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",

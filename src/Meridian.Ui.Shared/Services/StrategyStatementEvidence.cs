@@ -75,6 +75,34 @@ internal static class StrategyStatementEvidence
         }
     }
 
+    internal static async Task<(IReadOnlyList<StrategyStatementAllocation> Rows, bool Changed)> ReadDiscoveredAsync(
+        Func<CancellationToken, Task<string[]?>> discover,
+        Func<string, CancellationToken, Task<IReadOnlyList<StrategyStatementAllocation>>> read, CancellationToken ct)
+    {
+        var candidates = await discover(ct).ConfigureAwait(false);
+        if (candidates is null || candidates.Length == 0)
+            return ([], false);
+        var rows = await ReadSelectedAsync(candidates, read, ct).ConfigureAwait(false);
+        if (rows.Count == 0)
+            return ([], false);
+        var after = await discover(ct).ConfigureAwait(false);
+        return after is not null && candidates.SequenceEqual(after, StringComparer.Ordinal)
+            ? (rows, false) : ([], true);
+    }
+
+    internal static async Task<string[]?> DiscoverAsync(IServiceProvider services, ILedgerJournalStore ledger,
+        LedgerBookRecord book, IReadOnlyList<StrategyCommissionEvidence> commissions, CancellationToken ct)
+    {
+        if (commissions.Select(c => c.PeriodId).Distinct().ToArray() is not [var periodId]
+            || await ledger.GetPeriodAsync(periodId, ct).ConfigureAwait(false) is not { } period
+            || period.LedgerBookId != book.LedgerBookId || period.StartDate == default || period.StartDate > period.EndDate
+            || services.GetService<ICanonicalStatementStore>() is not JsonCanonicalStatementStore store)
+            return null;
+        var scope = new StatementAccountingScope(book.FundProfileId, book.LedgerBookId, periodId, period.EndDate);
+        var ids = await store.DiscoverScopedImportIdsAsync(book.FundStructureNodeId.ToString("D"), scope, ct).ConfigureAwait(false);
+        return ids?.ToArray();
+    }
+
     internal static async Task<IReadOnlyList<StrategyStatementAllocation>> ReadAsync(IServiceProvider services,
         ILedgerJournalStore ledger, StrategyRunReadScope scope, LedgerBookRecord book, string id,
         List<StrategyAttemptEvidence> page, JournalOrder[] admitted, ExecutionAttemptSnapshot snapshot,

@@ -29,6 +29,8 @@ public static partial class LedgerEndpoints
     {
         MapAutomatedPostingGrantEndpoints(app, jsonOptions);
         MapDisposalTaxEndpoints(app, jsonOptions);
+        MapAccountOpeningEndpoints(app, jsonOptions);
+        MapStatementTradesEndpoints(app, jsonOptions);
         MapJournalPostingRuleEndpoint(app, jsonOptions);
         MapGeneralLedgerExportEndpoint(app);
         MapJournalFileImportEndpoints(app, jsonOptions);
@@ -57,6 +59,7 @@ public static partial class LedgerEndpoints
         MapBookIdentityHistoryEndpoint(app, jsonOptions);
         MapBookPolicyRevisionEndpoint(app, jsonOptions);
         MapBookEventRecognitionEndpoints(app, jsonOptions);
+        MapBookOperationEndpoints(app, jsonOptions);
         MapSourceEventDuplicateAuditEndpoint(app, jsonOptions);
         MapCloseSnapshotEndpoints(app);
         MapFiscalYearCloseEndpoints(app, jsonOptions);

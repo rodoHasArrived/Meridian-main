@@ -1,3 +1,4 @@
+using Meridian.PortfolioRecords.PrivateCapital;
 using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Consolidation;
 using Meridian.FinancialOperations.Intercompany;
@@ -1169,7 +1170,16 @@ public static partial class WorkstationServiceCollectionExtensions
                     ct, tenant?.TenantId, tenant?.CompanyId).ConfigureAwait(false);
             },
             returnHistory: sp.GetService<BrokeragePortfolioSyncService>(),
-            observedPositions: (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct)));
+            observedPositions: (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct),
+            privateValuations: async (assetIds, ct) =>
+            {
+                // Without a tenant and company there is no partition to read, so every value stays unknown.
+                if (sp.GetService<IWorkstationTenantContextAccessor>() is not { } accessor || !accessor.TryGetCurrent(out var tenant)
+                    || string.IsNullOrWhiteSpace(tenant.TenantId) || string.IsNullOrWhiteSpace(tenant.CompanyId)
+                    || sp.GetService<PrivateAssetValuationService>() is not { } valuations)
+                    return new Dictionary<Guid, PrivateAssetValuationStanding>();
+                return await valuations.ReadAsync(new(tenant.TenantId, tenant.CompanyId), assetIds, ct).ConfigureAwait(false);
+            }));
         services.TryAddSingleton<IOperationsStatusDerivationService, OperationsStatusDerivationService>();
         services.TryAddSingleton<IOperationsContinuityRepository>(sp =>
         {
@@ -1187,6 +1197,9 @@ public static partial class WorkstationServiceCollectionExtensions
         AddOperationsContinuityWorkflow(services);
         services.TryAddSingleton<IOperationsApprovalPolicyMatrixService, OperationsApprovalPolicyMatrixService>();
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
+        // Null when the ledger is not the durable store: every step then keeps separate reviewers.
+        services.TryAddSingleton<ILedgerBookOperationReader>(static sp =>
+            (sp.GetService<ILedgerJournalStore>() as ILedgerBookOperationReader)!);
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();
         services.TryAddSingleton<IAccountingClosePreparationService>(sp => new AccountingClosePreparationService(
             sp.GetRequiredService<IAccountingCloseManagementService>(),

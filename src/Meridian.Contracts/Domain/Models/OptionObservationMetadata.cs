@@ -19,6 +19,21 @@ public sealed record OptionObservationComponent(
     public string? Feed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ReceiptTimestamp { get; init; }
+    /// <summary>Native bid venue of a quote, independent of its ask venue.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BidExchangeCode { get; init; }
+    /// <summary>Native ask venue of a quote.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AskExchangeCode { get; init; }
+    /// <summary>Reporting exchange on the observed trade.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExchangeCode { get; init; }
+    /// <summary>Literal option condition, including a single ASCII space when reported.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConditionCode { get; init; }
+    /// <summary>Contracts in the last option trade. This is independent of session volume.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? TradeSizeContracts { get; init; }
     public bool IsIndicative => string.Equals(Feed, "indicative", StringComparison.OrdinalIgnoreCase);
     public bool IsDelayed => string.Equals(Timeframe, "DELAYED", StringComparison.OrdinalIgnoreCase);
 }

@@ -180,6 +180,7 @@ public sealed class DataGapAnalyzer
                     await AnalyzeFileAsync(file, inventory, ct).ConfigureAwait(false);
                 }
 
+                RemoveOpenSessions(inventory);
                 _inventoryCache[symbol] = inventory;
             });
 
@@ -218,7 +219,22 @@ public sealed class DataGapAnalyzer
             await AnalyzeFileAsync(file, inventory, ct).ConfigureAwait(false);
         }
 
+        RemoveOpenSessions(inventory);
         return inventory;
+    }
+
+    // An otherwise valid file can end in a torn line. Evidence read before
+    // that failure still applies to earlier files for this date, in either order.
+    private static void RemoveOpenSessions(SymbolDataInventory inventory)
+    {
+        foreach (var (date, evidence) in inventory.DailyEvidence)
+        {
+            if (evidence.HasUnresolvedOpen)
+            {
+                inventory.DailyBarDates.Remove(date);
+                inventory.DailyBarFiles.Remove(date);
+            }
+        }
     }
 
     /// <summary>
@@ -251,6 +267,18 @@ public sealed class DataGapAnalyzer
 
                 if (granularity == DataGranularity.Daily)
                 {
+                    if (!inventory.DailyEvidence.TryGetValue(date.Value, out var evidence))
+                        inventory.DailyEvidence[date.Value] = evidence = new();
+                    var observed = await ReadDailyObservationsAsync(filePath, inventory.Symbol, date.Value, evidence, ct)
+                        .ConfigureAwait(false);
+                    if (evidence.HasUnresolvedOpen)
+                    {
+                        inventory.DailyBarDates.Remove(date.Value);
+                        inventory.DailyBarFiles.Remove(date.Value);
+                        return;
+                    }
+                    if (!observed)
+                        return;
                     inventory.DailyBarDates.Add(date.Value);
                     inventory.DailyBarFiles[date.Value] = new DataFileInfo
                     {
@@ -306,22 +334,7 @@ public sealed class DataGapAnalyzer
                 return null;
 
             using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
-
-            // Try common timestamp field names
-            foreach (var fieldName in new[] { "Timestamp", "t", "timestamp", "date", "Date", "SessionDate" })
-            {
-                if (root.TryGetProperty(fieldName, out var prop))
-                {
-                    if (prop.ValueKind == JsonValueKind.String)
-                    {
-                        if (DateOnly.TryParse(prop.GetString(), out var dateOnly))
-                            return dateOnly;
-                        if (DateTimeOffset.TryParse(prop.GetString(), out var dto))
-                            return DateOnly.FromDateTime(dto.UtcDateTime);
-                    }
-                }
-            }
+            return RecordDate(doc.RootElement);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -333,6 +346,89 @@ public sealed class DataGapAnalyzer
         }
 
         return null;
+    }
+
+    private static DateOnly? RecordDate(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return null;
+        foreach (var name in new[] { "Timestamp", "t", "timestamp", "date", "Date", "SessionDate", "sessionDate" })
+        {
+            if (!root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+                continue;
+            if (DateOnly.TryParse(value.GetString(), out var date))
+                return date;
+            if (DateTimeOffset.TryParse(value.GetString(), out var timestamp))
+                return DateOnly.FromDateTime(timestamp.UtcDateTime);
+        }
+        return null;
+    }
+
+    // A legacy opening value can precede an explicitly provisional revision.
+    // Scan the append-only partition to the end. Only a later close for the
+    // same population can resolve that revision.
+    private async Task<bool> ReadDailyObservationsAsync(
+        string filePath, string symbol, DateOnly date, DailyObservationEvidence evidence, CancellationToken ct)
+    {
+        await using var stream = OpenFileStream(filePath);
+        using var reader = new StreamReader(stream);
+        var observed = false;
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            var envelope = Field(root, "payload", "Payload", out var payload);
+            var row = envelope ? payload : root;
+            if (Field(row, "symbol", "Symbol", out var ticker) &&
+                (ticker.ValueKind != JsonValueKind.String || !string.Equals(ticker.GetString(), symbol, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            if (!Field(row, "sessionDate", "SessionDate", out var session))
+            {
+                // Standalone legacy daily files may carry only a date.
+                observed |= !envelope && RecordDate(row) == date;
+                continue;
+            }
+            if (session.ValueKind != JsonValueKind.String ||
+                !DateOnly.TryParseExact(session.GetString(), "yyyy-MM-dd", out var found) || found != date)
+                continue;
+            Field(row, "aggregateWindow", "AggregateWindow", out var window);
+            if (Field(window, "session", "Session", out var kind) &&
+                (kind.ValueKind != JsonValueKind.String || kind.GetString() != "daily"))
+                continue;
+            var key = new DailyObservationEvidence.Population(Value(row, "source", "Source") ?? Value(root, "source", "Source"),
+                Value(window, "feed", "Feed"), Value(row, "priceBasis", "PriceBasis"), Value(row, "isAdjusted", "IsAdjusted"));
+            var at = Field(root, "receivedAtUtc", "ReceivedAtUtc", out var received) &&
+                received.ValueKind == JsonValueKind.String && received.TryGetDateTimeOffset(out var timestamp)
+                ? timestamp : default;
+            if (Field(window, "isPartial", "IsPartial", out var partial) && partial.ValueKind != JsonValueKind.False)
+            {
+                evidence.RecordOpen(key, at);
+                continue;
+            }
+            if (!Field(row, "close", "Close", out var close) || close.ValueKind != JsonValueKind.Number
+                || !close.TryGetDecimal(out var price) || price <= 0)
+            {
+                // Preserve the date inventory of older standalone files. A
+                // date without a price cannot clear a known open observation.
+                observed |= !envelope && close.ValueKind == JsonValueKind.Undefined;
+                continue;
+            }
+            observed = true;
+            evidence.RecordClose(key, at);
+        }
+        return observed;
+
+        static string? Value(JsonElement obj, string camel, string pascal) =>
+            Field(obj, camel, pascal, out var value) ? value.ToString() : null;
+
+        static bool Field(JsonElement obj, string camel, string pascal, out JsonElement value)
+        {
+            value = default;
+            return obj.ValueKind == JsonValueKind.Object &&
+                (obj.TryGetProperty(camel, out value) || obj.TryGetProperty(pascal, out value));
+        }
     }
 
     private Stream OpenFileStream(string filePath)
@@ -584,6 +680,7 @@ public sealed class SymbolGapInfo
 /// </summary>
 public sealed class SymbolDataInventory
 {
+    internal Dictionary<DateOnly, DailyObservationEvidence> DailyEvidence { get; } = new();
     public string Symbol { get; init; } = string.Empty;
 
     /// <summary>
@@ -606,6 +703,29 @@ public sealed class SymbolDataInventory
     public DateOnly? OldestDate { get; set; }
     public DateOnly? NewestDate { get; set; }
     public DateTimeOffset LastUpdated { get; set; }
+}
+
+/// <summary>Resolve observations across partitions without trusting file enumeration order or modification times.</summary>
+internal sealed class DailyObservationEvidence
+{
+    internal readonly record struct Population(string? Source, string? Feed, string? Basis, string? Adjusted);
+
+    private readonly Dictionary<Population, DateTimeOffset> _open = [];
+    private readonly Dictionary<Population, DateTimeOffset> _close = [];
+
+    internal bool HasUnresolvedOpen => _open.Any(pair => _close.GetValueOrDefault(pair.Key) <= pair.Value);
+
+    internal void RecordOpen(Population key, DateTimeOffset at)
+    {
+        if (at == default || at > _open.GetValueOrDefault(key))
+            _open[key] = at == default ? DateTimeOffset.MaxValue : at;
+    }
+
+    internal void RecordClose(Population key, DateTimeOffset at)
+    {
+        if (at > _close.GetValueOrDefault(key))
+            _close[key] = at;
+    }
 }
 
 /// <summary>

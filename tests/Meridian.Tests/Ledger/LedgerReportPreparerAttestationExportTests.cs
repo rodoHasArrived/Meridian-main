@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Ledger;
 using Meridian.Documents;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -73,6 +74,22 @@ public sealed class LedgerReportPreparerAttestationExportTests
         legacy.Artifacts.Should().NotContain(item => item.Name == "accounting-preparer-attestations.json");
         legacy.Artifacts.Single(item => item.Name == "financial-statements.json").Content.Should().NotContain("preparerAttestations");
         JsonSerializer.Serialize(legacy).Should().NotContain("PreparerAttestations");
+    }
+
+    [Fact]
+    public void AJournalItsPreparerApprovedIsNamedInEveryExportedFormat()
+    {
+        var (entry, request) = BuildInputs();
+        var journal = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, entry.Lines,
+            new JournalEntryMetadata(Tags: new Dictionary<string, string> { [SelfAttestedStep.JournalTag] = SelfAttestedStep.JournalTagValue }));
+
+        var pack = Pack(journal, request);
+
+        pack.PreparerAttestations.Should().ContainSingle(item => item.Classification == "SelfAttested"
+            && item.JournalEntryId == journal.JournalEntryId && !item.IndependentApprovalSatisfied);
+        pack.Artifacts.Single(item => item.Name == "accounting-preparer-attestations.json").Content.Should().Contain(SelfAttestedStep.Label);
+        LedgerReportPresentation.BuildTables(pack).Should().Contain(table => table.Title == "Accounting Preparer Attestations");
+        Encoding.ASCII.GetString(BuiltInLedgerReportBinaryRenderer.Instance.RenderPdf(pack)).Should().Contain("Self-attested, not independently");
     }
 
     private static LedgerFinancialReportPack Pack(JournalEntry entry, LedgerReportPackRequest request)

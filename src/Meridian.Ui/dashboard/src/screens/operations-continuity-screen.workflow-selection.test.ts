@@ -126,6 +126,17 @@ describe("publication snapshot consistency", () => {
     });
   });
 
+  it("sends one person's submission and decision as two steps only when the decision is self-attested", () => {
+    const current = workflow();
+    Object.assign(current.approvals[0]!, { reviewer: "operator", selfAttested: true });
+    expect(collectCloseWorkflowChecklistControlApprovals(current).filter((approval) => approval.taskId === "close-gate-approval")).toEqual([
+      { taskId: "close-gate-approval", approvedBy: "operator", approvedAtUtc: "2026-10-06T17:00:00Z" },
+      { taskId: "close-gate-approval", approvedBy: "operator", approvedAtUtc: "2026-10-06T18:00:00Z" }
+    ]);
+    current.approvals[0]!.selfAttested = false;
+    expect(collectCloseWorkflowChecklistControlApprovals(current).filter((approval) => approval.taskId === "close-gate-approval")).toHaveLength(1);
+  });
+
   it("retains the command's first approval identity and ignores labels, actor casing and checklist order", () => {
     const current = workflow();
     const same = structuredClone(current);

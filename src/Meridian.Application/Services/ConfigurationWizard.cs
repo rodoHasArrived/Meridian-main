@@ -5,9 +5,9 @@ using Meridian.Core.Config;
 using Meridian.Core.Logging;
 using Meridian.Application.Wizard;
 using Meridian.Application.Wizard.Core;
-using Meridian.Application.Wizard.Metadata;
 using Meridian.Application.Wizard.Steps;
 using Meridian.Application.ProviderRouting;
+using Meridian.Application.UI;
 using Meridian.Storage;
 using Meridian.Storage.Archival;
 using Serilog;
@@ -27,6 +27,7 @@ public sealed class ConfigurationWizard
     private readonly TextWriter _output;
     private readonly TextReader _input;
     private readonly ProviderCredentialOwnershipPolicy _ownershipPolicy;
+    private string? TargetConfigPath { get; init; }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -45,6 +46,13 @@ public sealed class ConfigurationWizard
         _ownershipPolicy = ownershipPolicy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment();
     }
 
+    // Bind each invocation to the host's resolved installation, without changing the
+    // default wizard or weakening ownership checks on either side of the boundary.
+    internal ConfigurationWizard ForStore(ConfigStore target, ProviderCredentialOwnershipPolicy policy)
+        => new(_output, _input, new ProviderCredentialOwnershipPolicy(
+            policy.RequireExplicitOwnership || target.OwnershipPolicy.RequireExplicitOwnership || _ownershipPolicy.RequireExplicitOwnership))
+        { TargetConfigPath = target.ConfigPath };
+
     /// <summary>
     /// Runs the interactive configuration wizard using the step-graph coordinator.
     /// </summary>
@@ -55,7 +63,7 @@ public sealed class ConfigurationWizard
             PrintHeader();
 
             var coordinator = WizardWorkflowFactory.CreateInteractive(_autoConfig, _output, _input, _ownershipPolicy);
-            var context = new WizardContext();
+            var context = new WizardContext { TargetConfigPath = TargetConfigPath };
 
             await coordinator.RunAsync(context, WizardStepId.DetectProviders, ct);
 
@@ -82,6 +90,22 @@ public sealed class ConfigurationWizard
     /// </summary>
     public WizardResult RunQuickSetup()
     {
+        var result = PrepareAutoSetup();
+        var path = TargetConfigPath ?? Path.Combine("config", "appsettings.json");
+        SaveConfiguration(result.Config, path);
+        return FinishAutoSetup(result, path);
+    }
+
+    internal async Task<WizardResult> RunQuickSetupAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var result = PrepareAutoSetup();
+        var path = await SaveGeneratedAndReportAsync(result.Config, ct).ConfigureAwait(false);
+        return FinishAutoSetup(result, path);
+    }
+
+    private AutoConfigurationService.AutoConfigResult PrepareAutoSetup()
+    {
         PrintHeader();
         PrintLine("Running quick auto-configuration...\n");
 
@@ -106,16 +130,16 @@ public sealed class ConfigurationWizard
         PrintLine("Detected providers:");
         foreach (var provider in result.DetectedProviders)
         {
-            var status = provider.HasCredentials ? "[OK]" : "[--]";
+            var status = provider.HasCredentials ? "[configured]" : "[--]";
             PrintLine($"  {status} {provider.DisplayName}");
         }
         PrintLine();
 
-        var configPath = Path.Combine("config", "appsettings.json");
-        SaveConfiguration(result.Config, configPath);
+        return result;
+    }
 
-        PrintSuccess($"Configuration saved to: {configPath}");
-
+    private WizardResult FinishAutoSetup(AutoConfigurationService.AutoConfigResult result, string configPath)
+    {
         if (result.Recommendations.Count > 0)
         {
             PrintLine("\nRecommendations:");
@@ -123,17 +147,30 @@ public sealed class ConfigurationWizard
                 PrintLine($"  - {rec}");
         }
 
-        PrintLine("\nNext steps:");
-        PrintLine("  1. Validate:  dotnet run -- --dry-run");
-        PrintLine("  2. Start:     dotnet run -- --mode desktop");
-        PrintLine($"  3. API:       {ApiEndpointDefaults.LocalApiBaseUrl}");
-        PrintLine();
+        PrintNextSteps(configPath, result.Config.DataSource);
 
         return new WizardResult(Success: true, Config: result.Config, ConfigPath: configPath);
     }
 
+    internal async Task CheckQuickstartAccessAsync(AppConfig config, CredentialValidationService validator, CancellationToken ct)
+    {
+        PrintLine("  Checking market-data endpoints only. Streaming access remains unverified.");
+        var validationSummary = await validator.ValidateMarketDataAsync(config, ct);
+
+        foreach (var r in validationSummary.Results)
+        {
+            var status = r.IsValid ? "[OK]" : "[FAIL]";
+            PrintLine($"  {status} {r.Provider} ({r.ResponseTime.TotalMilliseconds:F0}ms)");
+        }
+
+        if (!validationSummary.AllValid)
+        {
+            PrintWarning("  Could not verify all configured data endpoints.");
+        }
+    }
+
     /// <summary>
-    /// Runs a quickstart flow: auto-configures, validates, and returns a config ready to launch.
+    /// Saves a starter configuration and checks configured market-data endpoints.
     /// </summary>
     public async Task<WizardResult> RunQuickstartAsync(CancellationToken ct = default)
     {
@@ -150,7 +187,7 @@ public sealed class ConfigurationWizard
 
         PrintLine($"  Found {configuredProviders.Count} configured provider(s)");
         foreach (var p in configuredProviders)
-            PrintLine($"    [OK] {p.DisplayName}");
+            PrintLine($"    [configured] {p.DisplayName}");
 
         if (configuredProviders.Count == 0)
         {
@@ -168,28 +205,15 @@ public sealed class ConfigurationWizard
         // Step 3: Validate credentials if any
         if (configuredProviders.Count > 0)
         {
-            PrintLine("\n[3/4] Validating credentials...");
+            PrintLine("\n[3/4] Checking data access...");
             try
             {
                 await using var validator = new CredentialValidationService();
-                var validationSummary = await validator.ValidateAllAsync(config, ct);
-
-                foreach (var r in validationSummary.Results)
-                {
-                    var status = r.IsValid ? "[OK]" : "[FAIL]";
-                    PrintLine($"  {status} {r.Provider}: {r.Message} ({r.ResponseTime.TotalMilliseconds:F0}ms)");
-                }
-
-                if (!validationSummary.AllValid)
-                {
-                    PrintWarning("\n  Some credentials failed validation. Check the warnings above.");
-                    PrintLine("  The collector may not be able to connect to all providers.\n");
-                }
+                await CheckQuickstartAccessAsync(config, validator, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                PrintWarning($"  Credential validation failed: {ex.Message}");
-                PrintLine("  Continuing anyway - this may be a network issue.");
+                PrintWarning("  Could not verify data access. Continuing with setup.");
             }
         }
         else
@@ -199,28 +223,9 @@ public sealed class ConfigurationWizard
 
         // Step 4: Save config
         PrintLine("\n[4/4] Saving configuration...");
-        config = ProviderConfigurationCredentialGuard.Prepare(config, _ownershipPolicy);
-        var configPath = Path.Combine("config", "appsettings.json");
-        var configDir = Path.GetDirectoryName(configPath);
-        if (!string.IsNullOrEmpty(configDir) && !Directory.Exists(configDir))
-            Directory.CreateDirectory(configDir);
+        var configPath = await SaveGeneratedAndReportAsync(config, ct).ConfigureAwait(false);
 
-        if (File.Exists(configPath))
-        {
-            var retainedJson = await File.ReadAllTextAsync(configPath, ct).ConfigureAwait(false);
-            ProviderConfigurationCredentialGuard.ValidateJson(retainedJson, _ownershipPolicy);
-            var backupPath = configPath + $".backup-{DateTime.Now:yyyyMMdd-HHmmss}";
-            await AtomicFileWriter.WriteAsync(backupPath, retainedJson, ct).ConfigureAwait(false);
-            PrintLine($"  Backed up existing config to: {backupPath}");
-        }
-
-        SaveConfiguration(config, configPath);
-        PrintSuccess($"  Configuration saved to: {configPath}");
-
-        PrintLine();
-        PrintSuccess("  Quickstart complete! Starting with --mode desktop will launch the desktop-local API host.");
-        PrintLine($"  Local API endpoint: {ApiEndpointDefaults.LocalApiBaseUrl}");
-        PrintLine();
+        PrintNextSteps(configPath, config.DataSource);
 
         return new WizardResult(Success: true, Config: config, ConfigPath: configPath);
     }
@@ -239,7 +244,7 @@ public sealed class ConfigurationWizard
     {
         PrintLine();
         PrintSuccess("=".PadRight(60, '='));
-        PrintSuccess("  Configuration Complete!");
+        PrintSuccess(dataSource == DataSourceKind.Synthetic ? "  Starter configuration saved." : "  Configuration saved.");
         PrintSuccess("=".PadRight(60, '='));
         PrintLine();
         PrintLine($"  Configuration saved to: {savedPath}");
@@ -247,51 +252,103 @@ public sealed class ConfigurationWizard
         PrintLine("  Next steps:");
         PrintLine("  -".PadRight(40, '-'));
         PrintLine();
-        PrintLine("  1. Validate your setup (recommended):");
-        PrintLine("     dotnet run --project src/Meridian -- --dry-run");
-        PrintLine();
-        PrintLine("  2. Start the desktop-local backend:");
-        PrintLine("     dotnet run --project src/Meridian -- --mode desktop");
-        PrintLine($"     Local API endpoint: {ApiEndpointDefaults.LocalApiBaseUrl}");
-        PrintLine();
-        PrintLine("  3. Or use quickstart (auto-validates and starts):");
-        PrintLine("     dotnet run --project src/Meridian -- --quickstart");
-        PrintLine();
-        PrintLine("  4. Backfill historical data:");
-        PrintLine("     dotnet run --project src/Meridian -- --backfill \\");
-        PrintLine("       --backfill-symbols SPY,AAPL --backfill-from 2024-01-01");
-        PrintLine();
-
-        var descriptor = ProviderRegistry.Get(dataSource.ToString());
-        if (descriptor != null)
+        if (dataSource == DataSourceKind.Synthetic)
         {
-            PrintLine("  Credentials (for production, use environment variables):");
-            PrintLine($"    See: docs/providers/{dataSource.ToString().ToLowerInvariant()}-setup.md");
+            PrintLine("  The saved data source is Synthetic. Detecting keys does not enable live collection.");
+            PrintLine("  The default synthetic dataset is disabled. Choose a source before validation.");
+            PrintLine("  Use --wizard to select a market-data provider or explicitly enable a synthetic dataset.");
+        }
+        PrintLine("  Validate the configuration offline");
+        PrintLine("    dotnet run --project src/Meridian -- --check-config");
+        PrintLine("    For an alternate file, add --config followed by the saved path to each command.");
+        if (dataSource is DataSourceKind.Alpaca or DataSourceKind.Polygon or DataSourceKind.Synthetic)
+        {
+            PrintLine("  Streaming access remains unverified. Check stock feeds and channels separately.");
+            PrintLine("    docs/development/provider-implementation.md#check-a-stock-stream-without-trading");
         }
 
         PrintLine();
-        PrintLine("  Full documentation: docs/HELP.md");
-        PrintLine("  Provider setup:     docs/providers/");
-        PrintLine("  Troubleshooting:    dotnet run -- --quick-check");
+        PrintLine("  To start the desktop-local backend");
+        PrintLine("    dotnet run --project src/Meridian -- --mode desktop");
+        PrintLine($"    Local API endpoint: {ApiEndpointDefaults.LocalApiBaseUrl}");
+        PrintLine("  Credential storage  docs/operators/provider-credentials.md");
+        PrintLine("  Backfill            docs/operators/provider-backfill-operations.md");
+        PrintLine("  Full documentation  docs/HELP.md");
         PrintLine();
     }
 
-    private void SaveConfiguration(AppConfig config, string path)
+    private async Task<string> SaveGeneratedAndReportAsync(AppConfig config, CancellationToken ct)
     {
-        WriteConfiguration(config, path, ownershipPolicy: _ownershipPolicy);
+        var path = TargetConfigPath ?? Path.Combine("config", "appsettings.json");
+        var backup = await SaveGeneratedAsync(config, path, _ownershipPolicy, ct).ConfigureAwait(false);
+        if (backup != null)
+            PrintLine($"  Backed up existing config to: {backup}");
+        return path;
+    }
+
+    internal static async Task<string?> SaveGeneratedAsync(AppConfig config, string path,
+        ProviderCredentialOwnershipPolicy policy, CancellationToken ct, bool alternate = false)
+    {
+        ct.ThrowIfCancellationRequested();
+        var snapshot = ProviderConfigurationCredentialGuard.Prepare(config, policy);
+        var store = new ConfigStore(path, policy);
+        using var lease = await store.AcquireWriteLeaseAsync(ct).ConfigureAwait(false);
+        var document = ConfigStore.SetupDocument(ForGeneratedFile(snapshot), store.ConfigPath, alternate);
+        var json = JsonSerializer.Serialize(document, JsonOptions);
+        var backup = await ConfigStore.BackUpForSetupAsync(store.ConfigPath, policy, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        await ConfigStore.WriteSetupFileAsync(store.ConfigPath, json, ct).ConfigureAwait(false);
+        return backup;
+    }
+
+    private void SaveConfiguration(AppConfig config, string path, CancellationToken ct = default)
+    {
+        WriteConfiguration(config, path, ct, ownershipPolicy: _ownershipPolicy, generated: true);
         _log.Information("Configuration saved to {Path}", path);
     }
 
     internal static void WriteConfiguration(AppConfig config, string path, CancellationToken ct = default,
-        ProviderCredentialOwnershipPolicy? ownershipPolicy = null)
+        ProviderCredentialOwnershipPolicy? ownershipPolicy = null, bool generated = false)
     {
-        var snapshot = ProviderConfigurationCredentialGuard.Prepare(NewInstallationDefaults.ForWrite(config, path),
-            ownershipPolicy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment());
-        var json = JsonSerializer.Serialize(snapshot, JsonOptions);
+        ct.ThrowIfCancellationRequested();
+        var policy = ownershipPolicy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment();
+        var snapshot = ProviderConfigurationCredentialGuard.Prepare(config, policy);
+        using var lease = generated ? new ConfigStore(path, policy).AcquireWriteLease() : null;
+        snapshot = NewInstallationDefaults.ForWrite(snapshot, path);
+        if (generated && policy.RequireExplicitOwnership && File.Exists(path))
+            ProviderConfigurationCredentialGuard.ValidateJson(File.ReadAllText(path), policy);
+        var json = JsonSerializer.Serialize(generated ? ForGeneratedFile(snapshot) : snapshot, JsonOptions);
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
             Directory.CreateDirectory(dir);
         AtomicFileWriter.Write(path, json, ct);
+    }
+
+    // Quickstart and presets start with an empty configuration. The provider
+    // credentials there came from the process environment. Remove them only
+    // from the file copy, after the ownership check. Do not re-read the environment
+    // here because keys may have rotated while the operator reviewed the settings.
+    private static AppConfig ForGeneratedFile(AppConfig snapshot)
+    {
+        var copy = snapshot with
+        {
+            Alpaca = snapshot.Alpaca is { } alpaca ? alpaca with { KeyId = "", SecretKey = "" } : null,
+            Polygon = snapshot.Polygon is { } polygon ? polygon with { ApiKey = null } : null
+        };
+        if (copy.Backfill?.Providers is not { } providers)
+            return copy;
+
+        var history = providers with
+        {
+            Alpaca = providers.Alpaca is { } a ? a with { KeyId = null, SecretKey = null } : null,
+            Polygon = providers.Polygon is { } p ? p with { ApiKey = null } : null,
+            Tiingo = providers.Tiingo is { } tiingo ? tiingo with { ApiToken = null } : null,
+            Finnhub = providers.Finnhub is { } finnhub ? finnhub with { ApiKey = null } : null,
+            AlphaVantage = providers.AlphaVantage is { } alpha ? alpha with { ApiKey = null } : null,
+            Fred = providers.Fred is { } fred ? fred with { ApiKey = null } : null,
+            Nasdaq = providers.Nasdaq is { } nasdaq ? nasdaq with { ApiKey = null } : null
+        };
+        return copy with { Backfill = copy.Backfill with { Providers = history } };
     }
 
     private void PrintLine(string text = "") => _output.WriteLine(text);
@@ -339,6 +396,7 @@ public sealed record WizardResult(
 /// </summary>
 public sealed class DataSourceSelection
 {
+    internal bool CredentialsFromEnvironment { get; set; }
     public DataSourceKind DataSource { get; set; } = DataSourceKind.IB;
     public AlpacaOptions? Alpaca { get; set; }
     public PolygonOptions? Polygon { get; set; }

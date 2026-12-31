@@ -183,6 +183,14 @@ public sealed class SymbolBackfillProgress
     /// </summary>
     public HashSet<DateOnly> FilledDates { get; init; } = new();
 
+    /// <summary>Days written before the daily window ended and still awaiting a later read.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HashSet<DateOnly>? OpenSessions { get; set; }
+
+    /// <summary>Retained observations did not establish comparable adjusted prices for this symbol.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequiresFullDailyRefresh { get; set; }
+
     /// <summary>
     /// Dates that failed to fill after all retries.
     /// </summary>

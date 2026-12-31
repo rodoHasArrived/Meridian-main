@@ -131,6 +131,33 @@ public sealed class StrategyStatementEvidenceTests
         calls.Should().OnlyContain(id => id == "S1" || id == "S2");
     }
 
+    [Theory]
+    [InlineData("stable")]
+    [InlineData("new-candidate")]
+    [InlineData("removed")]
+    [InlineData("overflow")]
+    public async Task DiscoveredComparisons_WithholdAllocationWhenCandidatePopulationChanges(string scenario)
+    {
+        var row = Read().Single();
+        var observations = 0;
+        Task<string[]?> Discover(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult<string[]?>(++observations == 1 ? ["S1"] : scenario switch
+            {
+                "new-candidate" => ["S1", "S2"],
+                "removed" => [],
+                "overflow" => null,
+                _ => ["S1"]
+            });
+        }
+        var result = await StrategyStatementEvidence.ReadDiscoveredAsync(Discover, (id, _) =>
+            Task.FromResult<IReadOnlyList<StrategyStatementAllocation>>(id == "S1" ? [row] : []), default);
+        result.Changed.Should().Be(scenario != "stable");
+        result.Rows.Should().HaveCount(scenario == "stable" ? 1 : 0);
+        observations.Should().Be(2);
+    }
+
     [Fact]
     public async Task RecoveryLookup_DoesNotInitializeMissingStore()
     {

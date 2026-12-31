@@ -41,7 +41,7 @@ export interface AccountingRule {
   reason: string;
   evidenceId: string;
   definition: RuleDefinition;
-  approval?: { promotedBy: string; promotedAtUtc: string; replay: { correct: number; matches: number } } | null;
+  approval?: { promotedBy: string; promotedAtUtc: string; selfAttested?: boolean; replay: { correct: number; matches: number } } | null;
   retiredFrom?: string | null;
 }
 export interface StatementSelection {
@@ -80,6 +80,7 @@ export interface StatementRow {
   ruleId?: string | null;
   ruleRevision?: number | null;
   reviewer?: string | null;
+  selfAttested?: boolean;
   evidenceId?: string | null;
   /** The first matches from other imports. duplicateCount and duplicateFingerprint cover all of them. */
   duplicates?: StatementDuplicate[];
@@ -100,12 +101,14 @@ export interface StatementWorkspace {
   actor: string;
   canManage: boolean;
   canApprove: boolean;
+  /** One person may prepare and approve this book's work, and each such step is labeled. */
+  singlePerson?: boolean;
   rows: StatementRow[];
   rules: AccountingRule[];
   audit: Array<{
     commandId: string; at: string; actor: string; action: string; rationale: string; evidenceId: string;
     economicId?: string | null; revisionId?: string | null; ruleId?: string | null;
-    ruleRevision?: number | null; journalEntryId?: string | null;
+    ruleRevision?: number | null; journalEntryId?: string | null; selfAttested?: boolean;
   }>;
 }
 export interface SimulationInput {

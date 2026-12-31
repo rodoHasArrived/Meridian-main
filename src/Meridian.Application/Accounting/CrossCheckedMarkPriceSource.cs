@@ -125,7 +125,7 @@ public sealed class CrossCheckedMarkPriceSource : IMarkPriceSource
             try
             {
                 var bars = await provider.GetAdjustedDailyBarsAsync(symbol, session, session, ct).ConfigureAwait(false);
-                foreach (var bar in bars.Where(bar => bar.SessionDate == session
+                foreach (var bar in bars.Where(bar => bar.SessionDate == session && bar.AggregateWindow is not { IsPartial: true }
                              && string.Equals(bar.Symbol?.Trim(), symbol, StringComparison.OrdinalIgnoreCase)))
                 {
                     // Same source under another registry name is not independent.

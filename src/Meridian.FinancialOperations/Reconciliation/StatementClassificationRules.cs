@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.FinancialOperations.Reconciliation;
 
 /// <summary>Lifecycle of a classification rule. Only <see cref="Promoted"/> rules act.</summary>
@@ -289,7 +291,12 @@ public sealed record StatementRulePromotionRecord(
     DateTimeOffset PromotedAtUtc,
     StatementRuleReplay Replay,
     int MinimumMatches,
-    decimal MinimumPrecisionLowerBound);
+    decimal MinimumPrecisionLowerBound)
+{
+    /// <summary>The rule's author approved it in a book set to single-person operation.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfAttested { get; init; }
+}
 
 /// <summary>Promotion decision for a candidate rule.</summary>
 public sealed record StatementRulePromotionDecision(bool CanPromote, StatementRuleReplay Replay, IReadOnlyList<string> Reasons);

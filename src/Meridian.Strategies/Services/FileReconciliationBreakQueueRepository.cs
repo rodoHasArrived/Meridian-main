@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -318,105 +319,120 @@ public abstract partial class ReconciliationBreakQueueRepository :
             await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, item.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
-            EnsureCloseScopeMutationAllowed(item, "be created or replayed");
-            if (_items!.TryGetValue(item.BreakId, out var existing))
-            {
-                EnsureCloseScopeMutationAllowed(existing, "be created or replayed");
-                EnsureCompatibleRetainedScope(existing, item);
-            }
-
             var state = CaptureState();
-            if (existing is not null)
-            {
-                // Casework mutates fields such as BlockedOutputs after creation. Compare a replay
-                // with the retained creation/migration payload, not the current projection, so a
-                // resolved case can be safely encountered again by deterministic source seeding.
-                var existingInputHash = ComputeRetainedCreateInputHash(item.BreakId, existing);
-                var incomingInputHash = ComputeCreateInputHash(item);
-                var exactReplay = string.Equals(existingInputHash, incomingInputHash, StringComparison.Ordinal);
-                await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
-                    EventId: Guid.NewGuid().ToString("N"),
-                    BreakId: item.BreakId,
-                    EventType: exactReplay ? "CreateReplayAccepted" : "CreateConflict",
-                    PreviousStatus: existing.Status,
-                    NewStatus: existing.Status,
-                    PreviousLifecycleState: existing.LifecycleState,
-                    NewLifecycleState: existing.LifecycleState,
-                    OccurredAt: DateTimeOffset.UtcNow,
-                    AssignedTo: existing.AssignedTo,
-                    ReviewedBy: existing.ReviewedBy,
-                    ResolvedBy: existing.ResolvedBy,
-                    Note: exactReplay
-                        ? "Exact create retry returned the retained reconciliation case without replacing casework state."
-                        : "Create retry was rejected because the same break id was bound to materially different source or scope input.",
-                    Actor: item.AssignedTo ?? item.ReviewedBy ?? item.ResolvedBy ?? "reconciliation-source",
-                    BeforePayload: JsonSerializer.Serialize(existing, _jsonOptions),
-                    AfterPayload: JsonSerializer.Serialize(existing, _jsonOptions),
-                    CorrelationId: item.RunId,
-                    CommandId: $"create:{item.BreakId}",
-                    Source: item.SourceType,
-                    Reason: exactReplay ? existingInputHash : $"existing:{existingInputHash};incoming:{incomingInputHash}"), ct).ConfigureAwait(false);
-                try
-                {
-                    await PersistSnapshotAsync(ct).ConfigureAwait(false);
-                }
-                catch
-                {
-                    RestoreState(state);
-                    throw;
-                }
-
-                if (!exactReplay)
-                {
-                    throw new InvalidOperationException(
-                        $"Reconciliation break id '{item.BreakId}' is already bound to different source or scope input.");
-                }
-                return false;
-            }
-
-            var normalized = NormalizeLegacyCaseState(item) with { RecordedAt = _recordingClock.GetUtcNow() };
-            var created = StampComputedFields(normalized, normalized.DetectedAt);
-            _items[item.BreakId] = created;
-            await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
-                EventId: Guid.NewGuid().ToString("N"),
-                BreakId: item.BreakId,
-                EventType: "CaseCreated",
-                PreviousStatus: null,
-                NewStatus: created.Status,
-                PreviousLifecycleState: null,
-                NewLifecycleState: created.LifecycleState,
-                OccurredAt: item.DetectedAt,
-                AssignedTo: created.AssignedTo,
-                ReviewedBy: created.ReviewedBy,
-                ResolvedBy: created.ResolvedBy,
-                Note: created.ResolutionNote,
-                ExceptionRoute: created.ExceptionRoute,
-                ToleranceBand: created.ToleranceBand,
-                RequiredSignoffRole: created.RequiredSignoffRole,
-                SignoffStatus: created.SignoffStatus,
-                ExternalAccountId: created.ExternalAccountId,
-                CustodianId: created.CustodianId,
-                UpstreamSyncCursor: created.UpstreamSyncCursor,
-                Actor: created.AssignedTo ?? created.ReviewedBy ?? created.ResolvedBy,
-                BeforePayload: null,
-                AfterPayload: JsonSerializer.Serialize(created, _jsonOptions),
-                Source: created.SourceType,
-                Reason: created.SourceReference), ct).ConfigureAwait(false);
-            try
-            {
-                await PersistSnapshotAsync(ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                RestoreState(state);
-                throw;
-            }
-
-            return true;
+            var outcome = await ApplyCreateAsync(item, FindCreationEvidence, ct).ConfigureAwait(false);
+            await PersistOrRestoreAsync(state, ct).ConfigureAwait(false);
+            outcome.ThrowIfConflict();
+            return outcome.Created;
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Creates the case, or accepts an exact replay of it, in the loaded state and appends the audit
+    /// event. The caller commits. A conflict also leaves an audit event, so commit before reporting it.
+    /// Any rule that refuses the item throws before the loaded state changes.
+    /// </summary>
+    private async Task<CreateOutcome> ApplyCreateAsync(
+        ReconciliationBreakQueueItem item,
+        Func<string, ReconciliationBreakQueueAuditEvent?> findCreationEvidence,
+        CancellationToken ct)
+    {
+        EnsureCloseScopeMutationAllowed(item, "be created or replayed");
+        if (_items!.TryGetValue(item.BreakId, out var existing))
+        {
+            EnsureCloseScopeMutationAllowed(existing, "be created or replayed");
+            EnsureCompatibleRetainedScope(existing, item);
+        }
+
+        if (existing is not null)
+        {
+            // Casework mutates fields such as BlockedOutputs after creation. Compare a replay
+            // with the retained creation/migration payload, not the current projection, so a
+            // resolved case can be safely encountered again by deterministic source seeding.
+            var existingInputHash = ComputeRetainedCreateInputHash(findCreationEvidence(item.BreakId), existing);
+            var incomingInputHash = ComputeCreateInputHash(item);
+            var exactReplay = string.Equals(existingInputHash, incomingInputHash, StringComparison.Ordinal);
+            await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
+                EventId: Guid.NewGuid().ToString("N"),
+                BreakId: item.BreakId,
+                EventType: exactReplay ? "CreateReplayAccepted" : "CreateConflict",
+                PreviousStatus: existing.Status,
+                NewStatus: existing.Status,
+                PreviousLifecycleState: existing.LifecycleState,
+                NewLifecycleState: existing.LifecycleState,
+                OccurredAt: DateTimeOffset.UtcNow,
+                AssignedTo: existing.AssignedTo,
+                ReviewedBy: existing.ReviewedBy,
+                ResolvedBy: existing.ResolvedBy,
+                Note: exactReplay
+                    ? "Exact create retry returned the retained reconciliation case without replacing casework state."
+                    : "Create retry was rejected because the same break id was bound to materially different source or scope input.",
+                Actor: item.AssignedTo ?? item.ReviewedBy ?? item.ResolvedBy ?? "reconciliation-source",
+                BeforePayload: JsonSerializer.Serialize(existing, _jsonOptions),
+                AfterPayload: JsonSerializer.Serialize(existing, _jsonOptions),
+                CorrelationId: item.RunId,
+                CommandId: $"create:{item.BreakId}",
+                Source: item.SourceType,
+                Reason: exactReplay ? existingInputHash : $"existing:{existingInputHash};incoming:{incomingInputHash}"), ct).ConfigureAwait(false);
+            return new CreateOutcome(Created: false, exactReplay
+                ? null
+                : $"Reconciliation break id '{item.BreakId}' is already bound to different source or scope input.");
+        }
+
+        var normalized = NormalizeLegacyCaseState(item) with { RecordedAt = _recordingClock.GetUtcNow() };
+        var created = StampComputedFields(normalized, normalized.DetectedAt);
+        _items[item.BreakId] = created;
+        await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
+            EventId: Guid.NewGuid().ToString("N"),
+            BreakId: item.BreakId,
+            EventType: "CaseCreated",
+            PreviousStatus: null,
+            NewStatus: created.Status,
+            PreviousLifecycleState: null,
+            NewLifecycleState: created.LifecycleState,
+            OccurredAt: item.DetectedAt,
+            AssignedTo: created.AssignedTo,
+            ReviewedBy: created.ReviewedBy,
+            ResolvedBy: created.ResolvedBy,
+            Note: created.ResolutionNote,
+            ExceptionRoute: created.ExceptionRoute,
+            ToleranceBand: created.ToleranceBand,
+            RequiredSignoffRole: created.RequiredSignoffRole,
+            SignoffStatus: created.SignoffStatus,
+            ExternalAccountId: created.ExternalAccountId,
+            CustodianId: created.CustodianId,
+            UpstreamSyncCursor: created.UpstreamSyncCursor,
+            Actor: created.AssignedTo ?? created.ReviewedBy ?? created.ResolvedBy,
+            BeforePayload: null,
+            AfterPayload: JsonSerializer.Serialize(created, _jsonOptions),
+            Source: created.SourceType,
+            Reason: created.SourceReference), ct).ConfigureAwait(false);
+        return new CreateOutcome(Created: true, Conflict: null);
+    }
+
+    private readonly record struct CreateOutcome(bool Created, string? Conflict)
+    {
+        public void ThrowIfConflict()
+        {
+            if (Conflict is not null)
+                throw new InvalidOperationException(Conflict);
+        }
+    }
+
+    private async Task PersistOrRestoreAsync(RepositoryState state, CancellationToken ct)
+    {
+        try
+        {
+            await PersistSnapshotAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            RestoreState(state);
+            throw;
         }
     }
 
@@ -477,8 +493,7 @@ public abstract partial class ReconciliationBreakQueueRepository :
         EnsureTenantCompanyScopeShape(item);
         item = EnsureEntryProvenance(item);
 
-        if (!string.IsNullOrWhiteSpace(previousBreakId)
-            && !string.Equals(previousBreakId, item.BreakId, StringComparison.OrdinalIgnoreCase))
+        if (NamesSupersededCase(previousBreakId, item))
         {
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -486,82 +501,10 @@ public abstract partial class ReconciliationBreakQueueRepository :
                 await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, item.BreakId, previousBreakId).ConfigureAwait(false);
                 ResetCachedState();
                 await EnsureLoadedAsync(ct).ConfigureAwait(false);
-                EnsureCloseScopeMutationAllowed(item, "be created or migrated");
-
-                // Re-key an existing case only when it still lives under the superseded id, no case
-                // has already been created under the current id (which would win by dedupe), and the
-                // stored case demonstrably identifies the SAME upstream break as the incoming item.
-                // The latter guards Delta==null legacy-fingerprint collisions, where several distinct
-                // breaks share one previousBreakId, from attaching one break's casework to another.
-                if (!_items!.ContainsKey(item.BreakId)
-                    && _items.TryGetValue(previousBreakId!, out var existing)
-                    && LegacyCaseMatchesSource(existing, item))
+                var state = CaptureState();
+                if (await TryApplyMigrationAsync(item, previousBreakId!, ct).ConfigureAwait(false))
                 {
-                    EnsureCloseScopeMutationAllowed(existing, "be migrated");
-                    EnsureCompatibleRetainedScope(existing, item);
-                    var state = CaptureState();
-                    var migrated = existing with
-                    {
-                        BreakId = item.BreakId,
-                        SourceFingerprint = item.SourceFingerprint,
-                        // Legacy ledger-only cases used the evidence prefix as their import ID.
-                        // Correct that pointer only for the identical run and source break.
-                        SourceImportId = existing.SourceType == "statement" && item.SourceType == "statement"
-                            && existing.RunId == item.RunId && item.SourceImportId == item.RunId
-                            && existing.SourceBreakId is not null && existing.SourceBreakId == item.SourceBreakId
-                            ? item.SourceImportId : existing.SourceImportId,
-                        DataProvenanceToken = RetainStrongestProvenance(existing.DataProvenanceToken, item.DataProvenanceToken),
-                        LedgerBookId = item.LedgerBookId ?? existing.LedgerBookId,
-                        AccountingPeriodId = string.IsNullOrWhiteSpace(item.AccountingPeriodId)
-                            ? existing.AccountingPeriodId
-                            : item.AccountingPeriodId,
-                        AsOfDate = item.AsOfDate ?? existing.AsOfDate,
-                        BlockedOutputs = item.BlockedOutputs?.ToArray()
-                            ?? existing.BlockedOutputs?.ToArray(),
-                        FundProfileId = string.IsNullOrWhiteSpace(item.FundProfileId)
-                            ? existing.FundProfileId
-                            : item.FundProfileId.Trim()
-                    };
-                    // Rekeying retains the original source metadata, so validate the completed
-                    // candidate as well as the incoming record before changing either identity.
-                    migrated = EnsureEntryProvenance(migrated);
-                    _items.Remove(previousBreakId!);
-                    _items[item.BreakId] = migrated;
-                    await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
-                        EventId: Guid.NewGuid().ToString("N"),
-                        BreakId: migrated.BreakId,
-                        EventType: "BreakIdMigrated",
-                        PreviousStatus: existing.Status,
-                        NewStatus: migrated.Status,
-                        PreviousLifecycleState: existing.LifecycleState,
-                        NewLifecycleState: migrated.LifecycleState,
-                        OccurredAt: DateTimeOffset.UtcNow,
-                        AssignedTo: migrated.AssignedTo,
-                        ReviewedBy: migrated.ReviewedBy,
-                        ResolvedBy: migrated.ResolvedBy,
-                        Note: $"Re-keyed reconciliation case from superseded break id '{previousBreakId}' to '{migrated.BreakId}' after a statement fingerprint-input change.",
-                        ExceptionRoute: migrated.ExceptionRoute,
-                        ToleranceBand: migrated.ToleranceBand,
-                        RequiredSignoffRole: migrated.RequiredSignoffRole,
-                        SignoffStatus: migrated.SignoffStatus,
-                        ExternalAccountId: migrated.ExternalAccountId,
-                        CustodianId: migrated.CustodianId,
-                        UpstreamSyncCursor: migrated.UpstreamSyncCursor,
-                        Actor: migrated.AssignedTo ?? migrated.ReviewedBy ?? migrated.ResolvedBy,
-                        BeforePayload: JsonSerializer.Serialize(existing, _jsonOptions),
-                        AfterPayload: JsonSerializer.Serialize(migrated, _jsonOptions),
-                        CommandId: MigrationCreateInputPrefix + ComputeCreateInputHash(item),
-                        Source: migrated.SourceType,
-                        Reason: migrated.SourceReference), ct).ConfigureAwait(false);
-                    try
-                    {
-                        await PersistSnapshotAsync(ct).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        RestoreState(state);
-                        throw;
-                    }
+                    await PersistOrRestoreAsync(state, ct).ConfigureAwait(false);
                     return false;
                 }
             }
@@ -574,6 +517,186 @@ public abstract partial class ReconciliationBreakQueueRepository :
         // No case to migrate → standard create-if-missing semantics (also a no-op when the current
         // BreakId already exists).
         return await CreateIfMissingAsync(item, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Re-keys a superseded case in the loaded state and appends the audit event. The caller commits.</summary>
+    private async Task<bool> TryApplyMigrationAsync(ReconciliationBreakQueueItem item, string previousBreakId, CancellationToken ct)
+    {
+        EnsureCloseScopeMutationAllowed(item, "be created or migrated");
+
+        // Re-key an existing case only when it still lives under the superseded id, no case
+        // has already been created under the current id (which would win by dedupe), and the
+        // stored case demonstrably identifies the SAME upstream break as the incoming item.
+        // The latter guards Delta==null legacy-fingerprint collisions, where several distinct
+        // breaks share one previousBreakId, from attaching one break's casework to another.
+        if (!_items!.ContainsKey(item.BreakId)
+            && _items.TryGetValue(previousBreakId, out var existing)
+            && LegacyCaseMatchesSource(existing, item))
+        {
+            EnsureCloseScopeMutationAllowed(existing, "be migrated");
+            EnsureCompatibleRetainedScope(existing, item);
+            var migrated = existing with
+            {
+                BreakId = item.BreakId,
+                SourceFingerprint = item.SourceFingerprint,
+                // Legacy ledger-only cases used the evidence prefix as their import ID.
+                // Correct that pointer only for the identical run and source break.
+                SourceImportId = existing.SourceType == "statement" && item.SourceType == "statement"
+                    && existing.RunId == item.RunId && item.SourceImportId == item.RunId
+                    && existing.SourceBreakId is not null && existing.SourceBreakId == item.SourceBreakId
+                    ? item.SourceImportId : existing.SourceImportId,
+                DataProvenanceToken = RetainStrongestProvenance(existing.DataProvenanceToken, item.DataProvenanceToken),
+                LedgerBookId = item.LedgerBookId ?? existing.LedgerBookId,
+                AccountingPeriodId = string.IsNullOrWhiteSpace(item.AccountingPeriodId)
+                    ? existing.AccountingPeriodId
+                    : item.AccountingPeriodId,
+                AsOfDate = item.AsOfDate ?? existing.AsOfDate,
+                BlockedOutputs = item.BlockedOutputs?.ToArray()
+                    ?? existing.BlockedOutputs?.ToArray(),
+                FundProfileId = string.IsNullOrWhiteSpace(item.FundProfileId)
+                    ? existing.FundProfileId
+                    : item.FundProfileId.Trim()
+            };
+            // Rekeying retains the original source metadata, so validate the completed
+            // candidate as well as the incoming record before changing either identity.
+            migrated = EnsureEntryProvenance(migrated);
+            _items.Remove(previousBreakId);
+            _items[item.BreakId] = migrated;
+            await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
+                EventId: Guid.NewGuid().ToString("N"),
+                BreakId: migrated.BreakId,
+                EventType: "BreakIdMigrated",
+                PreviousStatus: existing.Status,
+                NewStatus: migrated.Status,
+                PreviousLifecycleState: existing.LifecycleState,
+                NewLifecycleState: migrated.LifecycleState,
+                OccurredAt: DateTimeOffset.UtcNow,
+                AssignedTo: migrated.AssignedTo,
+                ReviewedBy: migrated.ReviewedBy,
+                ResolvedBy: migrated.ResolvedBy,
+                Note: $"Re-keyed reconciliation case from superseded break id '{previousBreakId}' to '{migrated.BreakId}' after a statement fingerprint-input change.",
+                ExceptionRoute: migrated.ExceptionRoute,
+                ToleranceBand: migrated.ToleranceBand,
+                RequiredSignoffRole: migrated.RequiredSignoffRole,
+                SignoffStatus: migrated.SignoffStatus,
+                ExternalAccountId: migrated.ExternalAccountId,
+                CustodianId: migrated.CustodianId,
+                UpstreamSyncCursor: migrated.UpstreamSyncCursor,
+                Actor: migrated.AssignedTo ?? migrated.ReviewedBy ?? migrated.ResolvedBy,
+                BeforePayload: JsonSerializer.Serialize(existing, _jsonOptions),
+                AfterPayload: JsonSerializer.Serialize(migrated, _jsonOptions),
+                CommandId: MigrationCreateInputPrefix + ComputeCreateInputHash(item),
+                Source: migrated.SourceType,
+                Reason: migrated.SourceReference), ct).ConfigureAwait(false);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool NamesSupersededCase(string? previousBreakId, ReconciliationBreakQueueItem item)
+        => !string.IsNullOrWhiteSpace(previousBreakId)
+           && !string.Equals(previousBreakId, item.BreakId, StringComparison.OrdinalIgnoreCase);
+
+    public Task CreateOrMigrateManyAsync(
+        ReconciliationBreakQueueScope scope,
+        IReadOnlyList<ReconciliationBreakQueueAdmission> admissions,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(admissions);
+        if (admissions.Any(admission => !scope.Owns(admission.Item)))
+        {
+            throw new InvalidOperationException(
+                "A reconciliation queue item does not match its authoritative tenant and company scope.");
+        }
+
+        return admissions.Count == 0
+            ? Task.CompletedTask
+            : RetryOnConcurrencyConflictAsync(async () =>
+            {
+                await CreateOrMigrateManyOnceAsync(admissions, ct).ConfigureAwait(false);
+                return true;
+            }, ct);
+    }
+
+    private async Task CreateOrMigrateManyOnceAsync(
+        IReadOnlyList<ReconciliationBreakQueueAdmission> admissions,
+        CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var dependencies = admissions
+                .SelectMany(static admission => new[] { admission.Item.BreakId, admission.PreviousBreakId })
+                .ToArray();
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, dependencies).ConfigureAwait(false);
+            ResetCachedState();
+            await EnsureLoadedAsync(ct).ConfigureAwait(false);
+            var state = CaptureState();
+            var evidence = new CreationEvidenceIndex(_auditEvents);
+            ExceptionDispatchInfo? refusal = null;
+            try
+            {
+                foreach (var admission in admissions)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    EnsureTenantCompanyScopeShape(admission.Item);
+                    var item = EnsureEntryProvenance(admission.Item);
+                    if (NamesSupersededCase(admission.PreviousBreakId, item)
+                        && await TryApplyMigrationAsync(item, admission.PreviousBreakId!, ct).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+
+                    (await ApplyCreateAsync(item, evidence.Find, ct).ConfigureAwait(false)).ThrowIfConflict();
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException)
+            {
+                // One call per item kept the items before a refused one, and the audit event of a
+                // conflict. Commit exactly that before reporting the refusal.
+                refusal = ExceptionDispatchInfo.Capture(ex);
+            }
+            catch
+            {
+                RestoreState(state);
+                throw;
+            }
+
+            if (_auditEvents.Count > state.AuditEvents.Count)
+                await PersistOrRestoreAsync(state, ct).ConfigureAwait(false);
+            refusal?.Throw();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The first creation or migration event of each case, as <see cref="FindCreationEvidence"/> finds
+    /// it, read once for a whole batch. Events the batch appends are picked up as they are added.
+    /// </summary>
+    private sealed class CreationEvidenceIndex(List<ReconciliationBreakQueueAuditEvent> auditEvents)
+    {
+        private readonly Dictionary<string, ReconciliationBreakQueueAuditEvent> _first = new(StringComparer.OrdinalIgnoreCase);
+        private int _read;
+
+        public ReconciliationBreakQueueAuditEvent? Find(string breakId)
+        {
+            for (; _read < auditEvents.Count; _read++)
+            {
+                var entry = auditEvents[_read];
+                if (IsCreationEvidence(entry)
+                    && (!_first.TryGetValue(entry.BreakId, out var first) || entry.Sequence < first.Sequence))
+                {
+                    _first[entry.BreakId] = entry;
+                }
+            }
+
+            return _first.GetValueOrDefault(breakId);
+        }
     }
 
     private static bool LegacyCaseMatchesSource(ReconciliationBreakQueueItem existing, ReconciliationBreakQueueItem incoming)

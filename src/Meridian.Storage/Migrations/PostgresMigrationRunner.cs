@@ -58,6 +58,10 @@ public sealed class PostgresMigrationRunner
         // records each script only once, so the rows cannot change under it.
         var appliedChecksums = await GetAppliedChecksumsAsync(connection, transaction, ct).ConfigureAwait(false);
         var isUpgrade = _options.BeforeScriptAsync is not null && appliedChecksums.Count > 0;
+        if (_options.CheckScriptOrder?.Invoke(appliedChecksums) is { } orderRefusal)
+        {
+            throw new InvalidOperationException(orderRefusal);
+        }
 
         if (_options.TrackOrdinals)
         {
@@ -84,7 +88,7 @@ public sealed class PostgresMigrationRunner
                     checksum,
                     _options.DriftPolicy,
                     _options.RepeatableMigrationFileNames.Contains(script.FileName),
-                    IsEarlierVersion(script.FileName, appliedChecksum));
+                    IsApprovedUpgrade(script.FileName, appliedChecksum, checksum));
                 switch (action)
                 {
                     case AppliedMigrationAction.Skip:
@@ -187,17 +191,19 @@ public sealed class PostgresMigrationRunner
                 }
             }
 
+            var equivalent = new List<string>();
             var bundled = scriptSql.Select(script =>
             {
                 var checksum = Sha256Digest.ComputeUtf8(script.Sql);
-                // Report the recorded checksum when only line endings differ, as a start would skip it.
-                return (script.FileName,
-                    MatchLineEndings(applied.GetValueOrDefault(script.FileName), checksum, script.Sql) == checksum
-                        ? applied.GetValueOrDefault(script.FileName) ?? checksum
-                        : checksum,
-                    script.Ordinal);
+                if (applied.TryGetValue(script.FileName, out var recorded) && recorded is not null
+                    && recorded != checksum && MatchLineEndings(recorded, checksum, script.Sql) == checksum)
+                {
+                    equivalent.Add(script.FileName);
+                    checksum = recorded;
+                }
+                return (script.FileName, checksum, script.Ordinal);
             }).ToList();
-            return CompareWithLedger(bundled, applied, ledgerExists);
+            return CompareWithLedger(bundled, applied, ledgerExists) with { EquivalentLineEndings = equivalent };
         }
         finally
         {
@@ -219,6 +225,7 @@ public sealed class PostgresMigrationRunner
     {
         var pending = new List<string>();
         var changed = new List<string>();
+        var hasUnrecognizedChange = false;
         foreach (var script in bundled)
         {
             if (!applied.TryGetValue(script.FileName, out var recorded))
@@ -231,6 +238,7 @@ public sealed class PostgresMigrationRunner
             if (!repeatable && recorded is not null && !string.Equals(recorded, script.Checksum, StringComparison.Ordinal))
             {
                 changed.Add(script.FileName);
+                hasUnrecognizedChange |= !IsApprovedUpgrade(script.FileName, recorded, script.Checksum);
             }
         }
 
@@ -240,8 +248,8 @@ public sealed class PostgresMigrationRunner
             .OrderBy(static name => name, StringComparer.Ordinal)
             .ToArray();
 
-        string? ordinalRefusal = null;
-        if (_options.TrackOrdinals)
+        var ordinalRefusal = _options.CheckScriptOrder?.Invoke(applied);
+        if (ordinalRefusal is null && _options.TrackOrdinals)
         {
             var appliedOrdinals = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var name in applied.Keys)
@@ -268,10 +276,13 @@ public sealed class PostgresMigrationRunner
             applied.Count,
             pending,
             changed,
-            ChangedScriptsBlockStartup: _options.DriftPolicy == MigrationDriftPolicy.Throw
-                && changed.Any(name => !IsEarlierVersion(name, applied[name])),
+            ChangedScriptsBlockStartup: _options.DriftPolicy == MigrationDriftPolicy.Throw && hasUnrecognizedChange,
             unknown,
-            ordinalRefusal);
+            ordinalRefusal)
+        {
+            MissingChecksums = bundled.Where(script => applied.TryGetValue(script.FileName, out var value) && value is null)
+                .Select(script => script.FileName).ToArray()
+        };
     }
 
     private string RenderedSchema
@@ -447,10 +458,12 @@ public sealed class PostgresMigrationRunner
         }
     }
 
-    private bool IsEarlierVersion(string fileName, string? appliedChecksum)
+    private bool IsApprovedUpgrade(string fileName, string? appliedChecksum, string bundledChecksum)
         => appliedChecksum is not null
            && _options.EarlierScriptChecksums.TryGetValue(fileName, out var earlier)
-           && earlier.Contains(appliedChecksum);
+           && earlier.Contains(appliedChecksum)
+           && (_options.UpgradeTargetChecksums is not { } targets
+               || (targets.TryGetValue(fileName, out var reviewed) && reviewed.Contains(bundledChecksum)));
 
     /// <summary>
     /// Returns <paramref name="currentChecksum"/> when the recorded checksum is the same script with

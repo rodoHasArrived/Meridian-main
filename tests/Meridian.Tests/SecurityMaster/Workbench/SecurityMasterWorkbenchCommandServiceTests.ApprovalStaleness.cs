@@ -59,6 +59,51 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
     }
 
+    [Fact]
+    public async Task SameFieldChangeDuringGateDecision_RefusesBeforeApprovingTheOverlay()
+    {
+        var workflowId = Guid.NewGuid();
+        var harness = new Harness(currentVersion: 3);
+        harness.SetProjectionAssetTerms("Bond", CurrentBondTerms);
+        var revision = await SeedSubmittedFieldEditAsync(harness, workflowId,
+            new SecurityMasterRevisionFieldBase(2, Snapshot(CurrentBondTerms)));
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5))
+            .AndDoes(_ => harness.SetProjectionAssetTerms("Bond", new { maturity = "2033-02-11" }));
+        var approve = () => harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
+            SecurityId, revision, workflowId, 4, "reviewer", "reviewer", "Reviewed", "rp-1"));
+        await approve.Should().ThrowAsync<StaleFieldProposalException>();
+        (await harness.Revisions.GetAsync(revision))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
+        _ = harness.Overrides.DidNotReceiveWithAnyArgs().RecordApprovalDecisionAsync(default, default!, default);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Discard_StaleAfterDurableApproval_AbandonsOnlyTheProposal(bool transitioned)
+    {
+        var workflowId = Guid.NewGuid();
+        var harness = new Harness(currentVersion: 3);
+        harness.SetProjectionAssetTerms("Bond", CurrentBondTerms);
+        var revision = await SeedSubmittedFieldEditAsync(harness, workflowId,
+            new SecurityMasterRevisionFieldBase(2, Snapshot(new { maturity = "2030-01-01" })));
+        var decision = BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, "original.reviewer");
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>()).Returns(decision);
+        if (transitioned)
+            await harness.Revisions.TransitionAsync(revision, SecurityMasterRevisionStateDto.Submitted,
+                SecurityMasterRevisionStateDto.Approved, "original.reviewer");
+        else
+            await harness.Service.Invoking(service => service.ApproveRevisionAsync(new(
+                SecurityId, revision, workflowId, 4, "retry.actor", "retry.actor", "Retry", "rp-1")))
+                .Should().ThrowAsync<StaleFieldProposalException>();
+
+        await harness.Service.DiscardRevisionAsync(new(SecurityId, revision, "ops.analyst"));
+        (await harness.Revisions.GetAsync(revision))!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
+        decision.Approvals.Should().ContainSingle().Which.Reviewer.Should().Be("original.reviewer");
+        _ = harness.Workflow.DidNotReceive().ApproveWorkflowAsync(Arg.Any<Guid>(), Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>());
+        _ = harness.Workflow.DidNotReceive().RejectWorkflowAsync(Arg.Any<Guid>(), Arg.Any<OperationsRejectWorkflowRequestDto>(), Arg.Any<CancellationToken>());
+    }
+
     private static string Snapshot(object terms)
         => SecurityAssetTermsFieldSnapshot.Capture("Bond", JsonSerializer.SerializeToElement(terms), "assetSpecificTerms.maturity")!;
 

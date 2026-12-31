@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "receipt": {
+    "revisionId": "6b0559ca2aca3a3dd91f4ba8dbd11d611b7590f2b06dbe8da96b05df6677066b",
+    "requestedProvider": "test",
+    "servingProvider": "test",
+    "feed": "feed",
+    "instrument": "META",
+    "granularity": "daily",
+    "from": "2022-01-03",
+    "to": "2022-01-03",
+    "status": "Complete",
+    "rowCount": 1,
+    "contentHash": "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
+    "calendar": null,
+    "expectedSessions": [
+      "2022-01-03"
+    ],
+    "receivedSessions": [
+      "2022-01-03"
+    ]
+  },
+  "rowHashes": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+}
