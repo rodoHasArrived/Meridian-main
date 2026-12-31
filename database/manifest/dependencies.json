@@ -15124,6 +15124,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ExpectLedgerMonthStatementsRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ExternalGlExportCertificationDto"
     },
     {
@@ -16805,6 +16811,54 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerJournalTaxResultsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckKeys"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseTrialBalanceDto"
     },
     {
       "kind": "contract-set-member",
@@ -41140,6 +41194,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ExpectLedgerMonthStatementsRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ExternalGlExportCertificationDto"
     },
     {
@@ -42821,6 +42881,54 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerJournalTaxResultsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckKeys"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseTrialBalanceDto"
     },
     {
       "kind": "contract-set-member",
@@ -66125,6 +66233,54 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerJournalTaxResultsDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerDisposalTaxResultDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseAccountDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseTrialBalanceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerPeriodStatusDto"
     },
     {
       "kind": "contract-reference",
@@ -113467,6 +113623,12 @@
       "label": "Meridian.Contracts.Ledger.ExecuteAccountingRuleTestCasesRequestDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Ledger.ExpectLedgerMonthStatementsRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ExpectLedgerMonthStatementsRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.ExternalGlExportCertificationDto",
       "kind": "contract-type",
@@ -115151,6 +115313,54 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerJournalTaxResultsDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerJournalTaxResultsDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthCloseAccountDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthCloseCheckDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckKeys",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthCloseCheckKeys"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseCheckStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthCloseCheckStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthCloseDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthCloseStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseTrialBalanceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthCloseTrialBalanceDto"
     },
     {
       "classification": "enum",

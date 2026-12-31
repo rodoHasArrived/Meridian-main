@@ -758,6 +758,42 @@
       "typescript_interface": "LedgerDisposalTaxParcel"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerMonthCloseDtos.cs",
+      "csharp_record": "LedgerMonthCloseDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-month-close.ts",
+      "typescript_interface": "LedgerMonthClose"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerMonthCloseDtos.cs",
+      "csharp_record": "LedgerMonthClosePeriodDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-month-close.ts",
+      "typescript_interface": "LedgerMonthClosePeriod"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerMonthCloseDtos.cs",
+      "csharp_record": "LedgerMonthCloseAccountDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-month-close.ts",
+      "typescript_interface": "LedgerMonthCloseAccount"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerMonthCloseDtos.cs",
+      "csharp_record": "LedgerMonthCloseCheckDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-month-close.ts",
+      "typescript_interface": "LedgerMonthCloseCheck"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerMonthCloseDtos.cs",
+      "csharp_record": "LedgerMonthCloseTrialBalanceDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-month-close.ts",
+      "typescript_interface": "LedgerMonthCloseTrialBalance"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerMonthCloseDtos.cs",
+      "csharp_record": "ExpectLedgerMonthStatementsRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-month-close.ts",
+      "typescript_interface": "ExpectLedgerMonthStatementsRequest"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Ledger/LedgerStatementTradesDtos.cs",
       "csharp_record": "LedgerStatementTradesDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/ledger-statement-trades.ts",

@@ -590,6 +590,18 @@ needs a ledger read permission. `POST` to the same route takes the `accountId`, 
 period returns `404`; a review that is blocked, that changed, or a posting that stopped partway `409`; a host
 without a PostgreSQL ledger and Security Master `501`. See the [operator guide](../operators/statement-trades.md).
 
+`GET /api/ledger/books/{ledgerBookId:guid}/month-close` returns a `LedgerMonthCloseDto` (`W15-BOOKS-001`): what one
+month of the book still needs before it can be locked. Optional `periodId` picks the month (default: the earliest one
+that has started and is not locked). Each account and the book as a whole carry checks that are `Done`, `Open`,
+`NotChecked` or `NotNeeded`, with the first open items and their count. `status` is `NeedsWork`, `ReadyToLock` or
+`Locked`, and is `ReadyToLock` only when the shared close decision allows the lock too. Amounts are decimal text.
+Reading needs a ledger read permission. `POST /api/ledger/books/{ledgerBookId:guid}/month-close/expected-statements`
+takes `accountId`, `periodId` and `datasets` (`Activity`, `Positions`, `Cash`), lists those statements for the whole
+month and returns the month again. It needs `ManageLedgerReports` and a signed-in session, and leaves statements already
+listed as they are. An inaccessible book, account or month returns `404`; a month that is not open, or an account that is
+not ready for statements, `409`; a host without a PostgreSQL ledger and Security Master `501`; a month that cannot be read
+`503`. See the [operator guide](../operators/monthly-close.md).
+
 ### Ledger account oversight (`/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/*`)
 
 These bounded shared routes require an authenticated workstation session with tenant and company

@@ -31,6 +31,7 @@ public static partial class LedgerEndpoints
         MapDisposalTaxEndpoints(app, jsonOptions);
         MapAccountOpeningEndpoints(app, jsonOptions);
         MapStatementTradesEndpoints(app, jsonOptions);
+        MapMonthCloseEndpoints(app, jsonOptions);
         MapJournalPostingRuleEndpoint(app, jsonOptions);
         MapGeneralLedgerExportEndpoint(app);
         MapJournalFileImportEndpoints(app, jsonOptions);

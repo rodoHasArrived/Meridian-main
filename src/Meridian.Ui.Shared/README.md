@@ -1423,6 +1423,11 @@ broker fill posting the lots of a posted opening. See the [operator guide](../..
 `LedgerEndpoints.StatementTrades.cs` reviews and posts purchases and sales from accepted statements. `BrokerFillLedgerScopeReader`
 also holds fills of a security whose statement trades are posted. See the [operator guide](../../docs/operators/statement-trades.md).
 
+`MonthCloseReadService` (`src/Meridian.Application`) lists what one month of a book still needs (`W15-BOOKS-001`). It reads the same controls and close
+decision as the lock and adds the comparison of the books with the month-end statement
+(`StatementAgreementService`). `ExpectedStatementService` lists the statements an account needs. See the
+[operator guide](../../docs/operators/monthly-close.md).
+
 `LedgerYearTaxRecordBuilder` (`src/Meridian.Reporting.ReadModels`) builds the `W15-BOOKS-001` year-to-date tax record from one ledger
 snapshot, reusing the per-journal disposal results below. See the [plan](../../docs/engineering/plans/entity-books-plan.md).
 

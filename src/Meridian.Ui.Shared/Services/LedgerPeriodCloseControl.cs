@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Application.Accounting.MonthClose;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
@@ -59,26 +60,15 @@ public sealed class LedgerPeriodCloseControl(
         return new("Ready", now, [$"trial-balance:{revision}"]);
     }
 
-    internal static bool IsPending(ManualJournalEntryDraftDto draft, LedgerPeriodDto period)
-        => BelongsToPeriod(draft, period)
-            && draft.Status is not (ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
-                or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked or ManualJournalEntryStatusDto.Rejected);
+    internal static bool IsPending(ManualJournalEntryDraftDto draft, LedgerPeriodDto period) => LedgerBookPeriodRules.IsPending(draft, period);
 
-    internal static bool BelongsToPeriod(ManualJournalEntryDraftDto draft, LedgerPeriodDto period)
-        => draft.LedgerBookId == period.LedgerBookId
-            && (MatchesPeriod(draft.PeriodId, period) || draft.AccountingDate >= period.StartDate && draft.AccountingDate <= period.EndDate);
+    internal static bool BelongsToPeriod(ManualJournalEntryDraftDto draft, LedgerPeriodDto period) => LedgerBookPeriodRules.BelongsToPeriod(draft, period);
 
-    internal static bool Balanced(LedgerPeriodSummaryDto summary)
-        => summary.TotalDebits == summary.TotalCredits
-            && summary.TrialBalance.Sum(line => line.DebitTotal) == summary.TotalDebits
-            && summary.TrialBalance.Sum(line => line.CreditTotal) == summary.TotalCredits;
+    internal static bool Balanced(LedgerPeriodSummaryDto summary) => LedgerBookPeriodRules.Balanced(summary);
 
     internal static LedgerPeriodDto? ResolvePeriod(IReadOnlyList<LedgerPeriodDto> periods, Guid bookId, string key)
     {
-        var matches = periods.Where(p => p.LedgerBookId == bookId && MatchesPeriod(key, p)).Take(2).ToArray();
+        var matches = periods.Where(p => p.LedgerBookId == bookId && LedgerBookPeriodRules.MatchesPeriod(key, p)).Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }
-
-    private static bool MatchesPeriod(string? key, LedgerPeriodDto period)
-        => Guid.TryParse(key, out var id) ? id == period.PeriodId : string.Equals(period.Label, key, StringComparison.OrdinalIgnoreCase);
 }

@@ -123,6 +123,25 @@ export. Existing separation rules stay in force unless the book is explicitly se
 
 Operators use [Approval by one person](../../operators/one-person-approval.md).
 
+### 3.5 What a month still needs
+
+`GET /api/ledger/books/{ledgerBookId}/month-close` lists everything one month of a book still needs, for every
+account of its owner. The browser shows it under **Accounting → Close → What this month still needs**.
+
+- **One decision.** The page reads the controls and the close decision the lock itself uses. It says a month is
+  ready only when that decision and every check on the page agree.
+- **Nothing hidden.** A blocker is left out only while an open check already says the same. A blocker the page does
+  not know appears in its own words. A source that cannot be read is "not checked", never done.
+- **Books against statement.** The ledger's cash and share quantities, as of the month-end statement's date, must
+  equal it exactly. This is a check on the page and not a condition of the lock.
+- **Known gap.** The close decision requires capital accounts, partner tie-outs, fee allocation, net asset value and
+  delivered investor reports from every book. A book without outside investors has none, so it can be closed to
+  posting but not locked. The page says so. Slice 5b decides how such a book is declared.
+- **Dead ends removed.** The page can list the statements an account needs, accept a gap with a reason and close the
+  month to posting. These use the existing services and had no screen before.
+
+Operators use [What a month still needs](../../operators/monthly-close.md).
+
 ## 4. Delivery slices
 
 | Slice | Delivers | State |
@@ -131,12 +150,13 @@ Operators use [Approval by one person](../../operators/one-person-approval.md).
 | 2 | Opening balances and lots for one account, reviewed and posted together | Implemented |
 | 3 | Purchases and sales from accepted statements into the ledger and lots | Implemented |
 | 4 | Labeled approval by one person for statement journals and the monthly close | Implemented |
-| 5 | Monthly close for one entity: what is missing, what is unmatched, tied trial balance | Next |
+| 5 | Monthly close for one entity: what is missing, what is unmatched, tied trial balance | Implemented |
+| 5b | Lock a month in a book without outside investors. The lock now asks every book for investor capital records | Next, needs an owner decision |
 | 6 | Exported tax package with documents list, labels, open items and a content hash | Planned |
 | 7 | Comparison with the broker's year-end tax statement | Planned |
 | 8 | Wash sales across accounts, and dividend and interest tax types | Planned |
 
-Slices 2 to 5 lead to the first real close. Slice 1 came first because it shows, for any book, exactly what the
+Slices 2 to 5b lead to the first real close. Slice 1 came first because it shows, for any book, exactly what the
 later slices still have to supply.
 
 ## 5. Risks

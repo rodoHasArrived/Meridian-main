@@ -98,6 +98,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Start an account's books | [Opening balances](./account-opening.md) | closing statement, lot file, differences, posting |
 | Let one person prepare and approve a book | [Approval by one person](./one-person-approval.md) | setting for each book, self-attested labels, reopening a month |
 | Post purchases and sales from statements | [Purchases and sales](./statement-trades.md) | lots sold, sale method, matched orders, trades that need attention |
+| See what a month still needs before it can be locked | [What a month still needs](./monthly-close.md) | expected statements, open items, books against the statement, closing to posting |
 | Review gains, income and lots for a tax year | [Tax record](./tax-record.md) | open items, ledger check, limits |
 | Scheduled bank and custody files, REST deliveries | [Review the statement inbox](./reconciliation-operations.md#review-a-scheduled-file-or-a-rest-delivery) | configure pickup, verify a complete delivery and recover an interrupted review |
 | Statement intake through reconciliation report | [Statement Reconciliation Report Operations](./statement-reconciliation-report-operations.md) | exact accounting scope, Operations Continuity and canonical-queue handoff, JSON/CSV verification, and recovery; the [bank statement lifecycle](./statement-reconciliation-report-operations.md#bank-statement-lifecycle-at-a-glance) covers preview, publication, retry, ledger comparison and preview-only fee and interest journals |
