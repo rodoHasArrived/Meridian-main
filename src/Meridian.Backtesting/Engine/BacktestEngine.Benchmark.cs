@@ -57,6 +57,7 @@ public sealed partial class BacktestEngine
         IReadOnlyList<PortfolioSnapshot> snapshots,
         BenchmarkActionBasis basis,
         DateOnly? replayFrom,
+        ReplayBarFingerprint? replayBars,
         CancellationToken ct)
     {
         if (NormalizeBenchmarkSymbol(request.BenchmarkSymbol) is not { } symbol)
@@ -133,6 +134,7 @@ public sealed partial class BacktestEngine
                 {
                     if (evt.Payload is not HistoricalBar bar)
                         continue;
+                    replayBars?.Observe(evt, symbol, BacktestInputEvidence.SourceLabel(evt.Source), "benchmark");
                     if (priceBasis is { } observed && observed != bar.PriceBasis)
                         return Unavailable($"The {symbol} bars mix {observed} and {bar.PriceBasis} price bases.", observed.ToString());
 

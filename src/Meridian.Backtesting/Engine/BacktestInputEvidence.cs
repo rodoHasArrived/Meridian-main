@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Models;
@@ -15,7 +17,8 @@ namespace Meridian.Backtesting.Engine;
 /// <summary>Records replayed session dates and bar sources and verifies optional ingestion receipts.</summary>
 internal sealed class BacktestInputEvidence(
     string dataRoot, HistoricalSessionScheduleResolver scheduleResolver,
-    DateTimeOffset? receivedThrough = null, ResearchWorkingSetManifest? workingSet = null)
+    DateTimeOffset? receivedThrough = null, ResearchWorkingSetManifest? workingSet = null,
+    ReplayBarFingerprint? replayBars = null)
 {
     private static readonly TimeZoneInfo UsEquitiesTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
@@ -307,7 +310,8 @@ internal sealed class BacktestInputEvidence(
             }
 
             var source = SourceLabel(item.Source);
-            var key = (symbol.Trim().ToUpperInvariant(), source);
+            var key = (Symbol: symbol.Trim().ToUpperInvariant(), Source: source);
+            replayBars?.Observe(item, key.Symbol, source, warmup ? "warmup" : "strategy", revision);
             if (!revision)
             {
                 _sourceCounts[key] = _sourceCounts.GetValueOrDefault(key) + 1;
@@ -445,4 +449,36 @@ internal sealed class BacktestInputEvidence(
     }
 
     private sealed record VerifiedBatch(BackfillBatchReceipt Receipt, HashSet<string> RowHashes);
+}
+
+/// <summary>
+/// Optional, bounded-memory evidence for project attempts. Source counts and ingestion
+/// receipts alone cannot identify a changed value in an unversioned local import.
+/// Bind the exact replay order, role, effective symbol and provider to the storage row hash.
+/// </summary>
+internal sealed class ReplayBarFingerprint : IDisposable
+{
+    private readonly IncrementalHash _digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    private bool _observed;
+
+    // Populated by the engine's existing mixed-basis check. The shared SDK coverage contract
+    // remains round-trippable and ordinary backtests need no additional collection.
+    internal Dictionary<string, HistoricalPriceBasis> PriceBases { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    internal void Observe(MarketEvent item, string symbol, string source, string role, bool revision = false)
+    {
+        if (!_observed)
+        {
+            _digest.AppendData("meridian.replay-bars.v1|"u8);
+            _observed = true;
+        }
+        var row = BackfillBatchRevision.HashRow(item);
+        var entry = FormattableString.Invariant(
+            $"{role}|{revision}|{item.Timestamp.UtcTicks}|{symbol.Length}:{symbol}|{source.Length}:{source}|{row}|");
+        _digest.AppendData(Encoding.UTF8.GetBytes(entry));
+    }
+
+    internal string? Current => _observed ? Convert.ToHexStringLower(_digest.GetCurrentHash()) : null;
+
+    public void Dispose() => _digest.Dispose();
 }

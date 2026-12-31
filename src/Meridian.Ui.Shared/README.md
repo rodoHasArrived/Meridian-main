@@ -58,6 +58,11 @@ and next-bar costs. Multi-equity runs retain a manifest of ordered per-symbol
 snapshots and report submissions separately from fills. Replay remains simulated. See
 [Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
+The [research project endpoints](../../docs/engineering/plans/research-execution-modernization.md#workstation-operations)
+extend the workstation Strategy Builder group. Read access requires a tenant, a company and
+strategy viewing or management permission. Project changes, submission and cancellation require
+a resolved actor and strategy management permission. Research cannot activate a strategy.
+
 Margin stress execution accepts an optional retained source run and exposes a comparison POST
 through `ReconciliationWorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
 tenant/company context, current owner registry and calculation rate limit. The Risk service owns

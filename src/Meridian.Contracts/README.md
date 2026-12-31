@@ -105,6 +105,11 @@ extend the contract's time to expiration. API rows expose the verified multiplie
 instrument classification; absent legacy fields remain omitted.
 
 
+`UiApiRoutes.WorkstationResearchProjects` and its child routes address
+[scoped Strategy Builder projects](../../docs/engineering/plans/research-execution-modernization.md#workstation-operations).
+`StrategyBuilderJsonContext` owns their records and error codes. Regenerate dashboard contracts
+after editing these literals. A research attempt uses a separate ID from its published run.
+
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
 `UiApiRoutes.ReportingGovernedRunReview` reads the current version-bound comparison for a governed

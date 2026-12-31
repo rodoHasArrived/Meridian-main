@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.Backtesting.StrategyBuilder;
 
@@ -188,6 +189,9 @@ public sealed record StrategyBuilderBacktestRequest(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+
+    // Only a project attempt opts into hashing the observed rows. Never a wire or trial-key setting.
+    internal bool CaptureReplayBars { get; init; }
 }
 
 /// <summary>Headline results of a backtest.</summary>
@@ -283,6 +287,13 @@ public sealed record StrategyBuilderBacktestResponse(
     IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null)
 {
     internal IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+
+    // Exact per-instrument session evidence for project results, without changing the legacy wire shape.
+    internal BacktestInputCoverage? InputCoverage { get; init; }
+
+    internal string? ReplayBarsHash { get; init; }
+
+    internal IReadOnlyDictionary<string, HistoricalPriceBasis>? ObservedPriceBases { get; init; }
 
     /// <summary>
     /// The engine's warnings and cautions about this run that could flatter its result (heavy

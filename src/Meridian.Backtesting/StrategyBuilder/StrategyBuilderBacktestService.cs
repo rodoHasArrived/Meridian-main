@@ -100,10 +100,7 @@ public sealed class StrategyBuilderBacktestService(
         if (request.Definition is null)
             return Refused(new StrategyBuilderValidation(false, []), "A strategy definition is required.");
 
-        // Identity is resolved as of the end of the window, which is how the engine resolves it.
-        var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
-        (reference, var cashEventRows, var storedDividendSymbols) = await WithRecordedDividendsAsync(
-            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, request.UseStoredDividends, ct, request.BenchmarkSymbol).ConfigureAwait(false);
+        var (reference, cashEventRows, storedDividendSymbols) = await ResolveReplayInputsAsync(request, ct).ConfigureAwait(false);
         var validation = StrategyBuilderValidation.Of(request.Definition, reference);
         if (!validation.IsRunnable)
             return new StrategyBuilderBacktestResponse(validation, Error: "The definition has errors and cannot be run.");
@@ -169,10 +166,11 @@ public sealed class StrategyBuilderBacktestService(
         // The run and its rules-off baseline read the same bars, so even a single backtest shares them.
         if (request.Definition.Rules.Count > 0)
             studyInputs ??= StudyReplayInputs.For(engineRequest);
+        using var replayBars = request.CaptureReplayBars ? new ReplayBarFingerprint() : null;
         BacktestResult result;
         try
         {
-            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, progress: null, studyInputs, benchmarkOnly, ct).ConfigureAwait(false);
+            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, progress: null, studyInputs, benchmarkOnly, replayBars, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or NotSupportedException)
         {
@@ -325,6 +323,9 @@ public sealed class StrategyBuilderBacktestService(
         {
             RepeatedSessions = repeated.Length > 0,
             SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy),
+            InputCoverage = result.EngineMetadata?.InputCoverage,
+            ReplayBarsHash = replayBars?.Current,
+            ObservedPriceBases = replayBars?.PriceBases is { Count: > 0 } bases ? bases : null,
             DataReceivedThroughUtc = result.EngineMetadata?.InputCoverage?.DataReceivedThroughUtc,
             BiasWarnings = BiasWarnings(result.BiasDisclosure),
             Benchmark = result.Metrics.BenchmarkRelative
@@ -494,12 +495,20 @@ public sealed class StrategyBuilderBacktestService(
             return (request, []);
         }
 
-        var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
-        var (_, events, stored) = await WithRecordedDividendsAsync(
-            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, useStored: true, ct, request.BenchmarkSymbol).ConfigureAwait(false);
+        var (_, events, stored) = await ResolveReplayInputsAsync(request, ct).ConfigureAwait(false);
         return stored.Count == 0
             ? (request, [])
             : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
+    }
+
+    /// <summary>Resolve definitions, identity and dividend inputs as of the same window used in replay.</summary>
+    internal async Task<(StrategyBuilderReferenceResult Reference, IReadOnlyList<StrategyBuilderCashEvent> CashEvents, IReadOnlyList<string> StoredSymbols)>
+        ResolveReplayInputsAsync(StrategyBuilderBacktestRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request.Definition);
+        var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
+        return await WithRecordedDividendsAsync(request.Definition, reference, request.CashEvents ?? [],
+            request.CorporateActions, request.UseStoredDividends, ct, request.BenchmarkSymbol).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -790,7 +799,7 @@ public sealed class StrategyBuilderBacktestService(
         return BenchmarkError(symbol) is { } error ? (request, error) : (request with { BenchmarkSymbol = null }, null);
     }
 
-    private static string? RequestError(StrategyBuilderBacktestRequest request)
+    internal static string? RequestError(StrategyBuilderBacktestRequest request)
     {
         if (request.To < request.From)
             return "The end date is before the start date.";

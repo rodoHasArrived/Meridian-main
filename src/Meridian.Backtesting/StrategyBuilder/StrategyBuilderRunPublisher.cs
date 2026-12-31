@@ -202,6 +202,24 @@ public sealed class StrategyBuilderRunPublisher(
                 ? run : null;
     }
 
+    /// <summary>Only the publisher's exact scoped inputs and output establish a project history link.</summary>
+    internal static async Task<StrategyRunEntry?> PublishedRunAsync(IStrategyRepository repository, string tenantId, string companyId,
+        StrategyBuilderEvidenceRecord record, CancellationToken ct)
+    {
+        var id = RunId(tenantId, companyId, record);
+        var run = await repository.GetRunByIdAsync(id, ct).ConfigureAwait(false);
+        var artifact = StrategyArtifact.FromComposedResearch(tenantId, companyId, record.DefinitionId, record.Definition!);
+        return run is { IsStrategyBuilderEvidence: true, ParameterSet: { } parameters, RunType: RunType.Backtest }
+            && run.RunId == id && run.StrategyId == artifact.StrategyId && run.DatasetIdentity == record.Backtest?.DatasetIdentity
+            && parameters.GetValueOrDefault(DesignerStrategyVersion.TenantKey) == tenantId
+            && parameters.GetValueOrDefault(DesignerStrategyVersion.CompanyKey) == companyId
+            && parameters.GetValueOrDefault(StrategyBuilderRunParameters.DefinitionId) == record.DefinitionId
+            && parameters.GetValueOrDefault(StrategyBuilderRunParameters.DefinitionRevision) == record.DefinitionRevision
+            && parameters.GetValueOrDefault(StrategyBuilderRunParameters.EvidenceId) == record.EvidenceId
+            && parameters.GetValueOrDefault(StrategyBuilderRunParameters.AssumptionsSha256) == Sha256Digest.ComputeUtf8(Canonical(record.Assumptions))
+            && run.StrategyArtifactId == artifact.ComputeId() && StatesRun(record, run) ? run : null;
+    }
+
     /// <summary>Whether the record still states the result its run was added with.</summary>
     private static bool StatesRun(StrategyBuilderEvidenceRecord record, StrategyRunEntry run) =>
         record.Backtest is { Summary: { } summary } backtest

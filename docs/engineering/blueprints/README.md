@@ -64,6 +64,9 @@ the dated decisions in one place.
 
 | Plan | Home | Lane | State |
 |---|---|---|---|
+| [Research and execution modernization](../plans/research-execution-modernization.md) | `docs/engineering/plans/` | Strategy Analytics | Ten-phase working plan |
+| [Research and execution progress](../plans/research-execution-progress.md) | `docs/engineering/plans/` | Strategy Analytics | Phase handoff and dependencies |
+| [Research and execution validation](../plans/research-execution-validation.md) | `docs/engineering/plans/` | Strategy Analytics | Phase evidence and limitations |
 | [Financial Technology Reuse](../plans/financial-technology-reuse.md) | `docs/engineering/plans/` | Financial engineering | Proposed sequence with initial bond date tests |
 | [Intercompany Contracts and Entity Controls](../plans/intercompany-entity-controls.md) | `docs/engineering/plans/` | Accounting and Ledger | Adopted staged implementation; financial, browser and Windows evidence remains explicit |
 | [Carta-Inspired Commitment-to-Cash](../plans/carta-inspired-capital-lifecycle.md) | `docs/engineering/plans/` | Accounting and Ledger | Active first-slice delivery plan; later capabilities remain candidates; roadmap registry owns delivery status |

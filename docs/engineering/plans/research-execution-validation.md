@@ -1,0 +1,144 @@
+# Research and execution validation
+
+- **Status** — Phase 1 feature checks passed. Use the PR head for hosted gate results.
+- **Owner** — Strategy Analytics
+- **Reviewed** — 2026-12-31
+
+This log accompanies the [plan](research-execution-modernization.md) and
+[implementation handoff](research-execution-progress.md). The starting revision was
+`bfbfa048ed640335c9fbdf8c46f39c33f5974863`. All cases use synthetic inputs under isolated
+temporary data roots. There are no provider credentials, market requests, broker connections
+or submitted orders in this scenario. The authoritative integration result belongs to the
+GitHub checks on the pull request's exact head.
+
+## Test map
+
+| What to verify | Executable evidence |
+| --- | --- |
+| Reopen a project after editing the definition, preserve the baseline and branch, reject stale concurrent writes and archive safely | [ResearchProjectTests](../../../tests/Meridian.Tests/Strategies/ResearchProjectTests.cs) |
+| Seal a fixture, verify the benchmark, change only the source or volume, freeze dividends, alter the outcome, detect missing and incomplete partitions and preserve earlier bytes on failure | [Attempt tests](../../../tests/Meridian.Tests/Strategies/ResearchProjectTests.Attempts.cs) |
+| Recover a queued, interrupted or committed attempt, distinguish a retained check from a full comparison, isolate damage, keep one budget for both job kinds | [Recovery tests](../../../tests/Meridian.Tests/Strategies/ResearchProjectTests.Recovery.cs) |
+| Exercise the real group, permissions, tenant and company isolation, actor ownership, strict input, polling, paging and typed conflicts | [HTTP tests](../../../tests/Meridian.Tests/Ui/ResearchProjectEndpointsTests.cs) |
+| Check generated routes, request bodies, signal propagation, CSRF, conflict parsing and rejection of partial or simulated reads | [Client tests](../../../src/Meridian.Ui/dashboard/src/lib/api/research-projects.api.test.ts) |
+| Confirm existing study, evidence, history, promotion and authorization restrictions | [Study endpoints](../../../tests/Meridian.Tests/Ui/StrategyBuilderStudyRunEndpointsTests.cs), [history endpoints](../../../tests/Meridian.Tests/Ui/StrategyBuilderHistoryEndpointsTests.cs), [artifact and authorization tests](../../../tests/Meridian.Tests/Strategies/StrategyArtifactAndLiveAuthorizationTests.cs) |
+
+The [fixture](../../../tests/Meridian.Tests/TestSupport/ResearchExecutionFixture.cs) buys
+synthetic Monday dips with a saved parameter and a changed child. A second company has an
+identically named strategy. The fixture builds daily sealed partitions, an optional outside
+benchmark and a second source with the same prices. Independent execution examples use the
+supported code artifact, a rejected promotion with absent evidence, deferred activation,
+a four-of-ten fill and an expired synthetic grant. They never create an executable link from
+a project.
+
+## Reproduce the focused checks
+
+Run from the repository root with the pinned toolchain and restored dependencies. Enable
+Windows targeting for the shared solution on Linux. The dashboard test script regenerates
+its route inputs before Vitest.
+
+```bash
+dotnet restore Meridian.sln /p:EnableWindowsTargeting=true
+dotnet build tests/Meridian.Tests/Meridian.Tests.csproj -c Release --no-restore /p:EnableWindowsTargeting=true -m:3
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -c Release --no-build --no-restore /p:EnableWindowsTargeting=true --filter 'FullyQualifiedName~ResearchProject|FullyQualifiedName~StrategyBuilder|FullyQualifiedName~ResearchWorkingSet|FullyQualifiedName~PromotionServiceTests|FullyQualifiedName~LiveTradingEngineTests|FullyQualifiedName~StrategyArtifactAndLiveAuthorizationTests|FullyQualifiedName~StrategyDeploymentDraftService'
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -c Release --no-build --no-restore /p:EnableWindowsTargeting=true --filter 'FullyQualifiedName~Contract&Category!=Integration&Category!=Performance'
+dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj -c Release --no-restore /p:EnableWindowsTargeting=true
+npm --prefix src/Meridian.Ui/dashboard run generate:contracts
+npm --prefix src/Meridian.Ui/dashboard run test -- src/lib/api/research-projects.api.test.ts src/lib/api/strategy-builder.api.test.ts src/screens/strategy-builder-study-runs.test.tsx
+npm --prefix src/Meridian.Ui/dashboard run typecheck:strict
+npm --prefix src/Meridian.Ui/dashboard run lint
+npm --prefix src/Meridian.Ui/dashboard run build
+```
+
+For the database rehearsal, use the isolated loopback server after building the Release
+test assembly. The four classes found by `gated-tests` all run in the same partition. Include
+the tax-lot journal class so both required partitions return test evidence.
+
+```bash
+python build/python/cli/buildctl.py gated-tests --base origin/main
+python build/python/cli/buildctl.py integration-env up
+python build/python/cli/buildctl.py integration-env run --suite meridian-integrations --no-build --filter 'FullyQualifiedName~Meridian.Tests.SecurityMaster.SecurityTermsAppliedThenPostgresTests|FullyQualifiedName~Meridian.Tests.Storage.FundAccounts.PostgresFinancialSyncStoreTests|FullyQualifiedName~Meridian.Tests.Storage.RecurringJournalPeriodAuthorityPostgresTests|FullyQualifiedName~Meridian.Tests.Ui.StatementHoldingPromotionPostgresTests|FullyQualifiedName~Meridian.Tests.Storage.AtomicTaxLotJournalStoreTests'
+python build/python/cli/buildctl.py integration-env down
+```
+
+## Results and review
+
+These runs overlap. Keep their counts separate when comparing future results.
+
+| Local check | Phase 1 result |
+| --- | --- |
+| Solution restore and Release application test build | Passed on Linux with .NET 10 and Windows targeting. The build reported 618 warnings and zero errors. |
+| Projects, Builder, working sets, promotion, deployment and authorization | 500 passed, zero skipped. The report includes 19 new project tests and three new HTTP tests. |
+| Non-integration, non-performance contract filter | 1,795 passed, zero skipped. |
+| Full Backtesting test project after the correction below | 2,527 passed, zero skipped. |
+| PostgreSQL 17 rehearsal with both required partitions | 265 passed, zero skipped. The four affected classes contributed 53 cases and the journal class contributed 212. The temporary container and volume were removed. |
+| Focused dashboard API and study tests | 57 passed across three files, including five new browser tests. |
+| Full dashboard suite | 11,812 passed across 1,048 files with zero failures. The default run skipped the opt-in coupon performance test. It passed separately with `MERIDIAN_COUPON_BENCH=1`. |
+| Browser contracts, strict type check, lint and production bundle | Passed. Lint reported 76 warnings and zero errors. |
+| Contract review | Both impact checks passed. An additional local comparison of the C# records with the TypeScript compiler's resolved types found no discrepancies across 14 records, 134 members and six enums. |
+| Maintained generation | `python build/python/cli/buildctl.py regen --fix` converged with the locked tools. Generated diagrams match the original files. |
+
+### Local gate and recovery
+
+Run `bash scripts/ci.sh --jobs 1` on a clean feature commit. The first local run on
+December 30–31 covered 17 cross-platform .NET test projects. Solution formatting, static
+checks and the Release workstation build passed. The initial aggregate run failed.
+
+- The .NET reports showed 57,810 passes and 21 failures in 29 groups. Seventeen process
+  cleanup checks found exited processes that the container's PID 1 had never collected.
+  The other failures were in the Designer template and QuantScript worker tests. A
+  single-CPU attempt alone did not fix them.
+- All 887 cases in the affected remainder group passed under Tini. This runner lacked
+  the Linux per-task `children` file and had accumulated over 1,600 exited processes.
+  The worker's fallback process-tree scan must inspect every process. In a fresh PID
+  namespace, all 410 QuantScript and 11,212 execution and strategy cases passed. The
+  three reports had identical case names and counts to the failed groups, with zero skips.
+  The timeouts, assertions and worker protections stayed unchanged.
+- The provider validation fixture shadows `dotnet`. This also intercepted the local
+  PowerShell tool launcher. All ten module tests passed when the native PowerShell host
+  was first on `PATH`.
+- The documentation check compares the full tree to `HEAD`. Its initial patch contained
+  exactly the 48 uncommitted feature files and zero tracked CI outputs. Commit reviewed
+  changes before using this check to detect generator drift.
+
+On a similar Linux runner with unprivileged namespaces available, use a native `pwsh`
+executable and the following isolated invocation. The normal hosted workflow supplies
+its own clean runner. Native WPF tests require Windows.
+
+```bash
+DOTNET_PROCESSOR_COUNT=2 CreateHardLinksForCopyLocalIfPossible=true \
+  unshare --user --map-current-user --pid --fork --mount-proc --kill-child -- \
+  docker-init -- bash scripts/ci.sh --jobs 1
+```
+
+### Regression checks
+
+The initial PostgreSQL selection passed all 53 discovered cases. The local evidence validator
+rejected the run because the separate tax-lot partition had no selected tests. The command
+above includes both groups and passed the same validator. Local results cannot replace
+the hosted integration gate.
+
+The promotion store refused an early rejection fixture without operator identity. The fixture
+now supplies its synthetic actor, rationale and audit reference while leaving promotion
+evidence absent. The first backtesting suite run passed 2,526 of 2,527 tests. The retained
+coverage round trip exposed an in-memory price-basis field that could not be restored. Price
+basis now stays in the optional project replay observer. The SDK and the existing round-trip
+test are unchanged.
+
+A separate AI review identified missing receipt recovery, inaccessible queue directories,
+unverified benchmark partitions, incomplete historical checks and ambiguity between original
+and reproduced evidence. Regression tests cover those paths. The review also prompted
+per-experiment attempt indexing, strict attempt kinds and fingerprints based on the original
+stored configuration bytes. A follow-up review found that a damaged active receipt could
+block another experiment's history, and an interruption after a Builder check could incorrectly
+claim complete agreement. The chronological index now covers every job state. Restart preserves
+the exact check ID and leaves the comparison unavailable without a committed project result.
+These reviews do not replace developer approval.
+
+### Documentation baseline
+
+`python build/scripts/docs/validate-doc-hashes.py --summary` reported 83 findings on a clean
+`git archive` of the starting commit. Reviewing the four changed module READMEs and refreshing
+their source fingerprints resolved eight findings. Generating the local roadmap and source
+manifests resolved two more. The standalone command still exits with an error. All 73
+remaining findings match the starting set. The unrelated missing entries and stale fingerprints
+need a review of their respective modules before anyone updates them.

@@ -33,6 +33,12 @@ The hosted Strategy Designer validates the trend rotation draft before saving.
 Changing starting cash clears the prior run evidence. The order list shows
 submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
+Import the [research project client](src/lib/api/research-projects.api.ts) directly for
+[Strategy Builder project operations](../../../docs/engineering/plans/research-execution-modernization.md#workstation-operations).
+Reuse a submission UUID after a network failure. Aborting an HTTP request does not cancel
+a stored job. Use `cancelResearchAttempt` for that. Read `sourceEvidenceId` separately from
+output evidence and keep unknown progress and deployment links nullable.
+
 ## Investigate a financial result
 
 Evidence reads for saved Plaid connections, statement reports, retained ledger figures

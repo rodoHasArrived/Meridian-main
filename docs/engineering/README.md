@@ -68,6 +68,7 @@ Use the source-module registry and source README workflow before changing code:
 - [Investment strategy lifecycle assessment](strategy-lifecycle-assessment.md) (run evidence, authority boundaries and transition gaps)
 - [Live trading engine](live-trading-engine.md) *(promotion → execution loop: feed tap, strategy sessions, OMS routing)*
 - [Strategy builder research evidence](strategy-builder-research-evidence.md) *(thesis, revision-bound retained research, re-runs and the readiness review)*
+- [Research and execution modernization](plans/research-execution-modernization.md) *(Strategy Builder projects, reproducibility, recovery and the research-only boundary)*
 - [Strategy composition](strategy-composition.md) *(groups, ranking and selection, reusable components, staged trades, parameter rules and unit checks in Strategy Builder definitions)*
 - [Strategy builder discovery](strategy-builder-discovery.md) *(point-in-time screens, explained rankings, saved screens and frozen research populations)*
 - [ETL execution ownership](etl-execution-ownership.md) *(single-run admission, guarded publication, takeover, and commit ordering)*

@@ -2,6 +2,6 @@
   "id": "SRC-UI-DASHBOARD",
   "path": "src/Meridian.Ui/dashboard",
   "readme": "src/Meridian.Ui/dashboard/README.md",
-  "readme_hash": "3412bbc09ff9c85abd21e6605e59110a15608c9fadcb71d778555736c853c843",
-  "source_hash": "694d6e33367159ba66f9e5b63526095c86a7f36eccf64ac70aadca554183976e"
+  "readme_hash": "64cdb9e29740b7b77345dce9f8c50bbbb716a375ed5135dc096285044f804f07",
+  "source_hash": "dedee05b4e69aabc6fd9f856026b1458f3c8ef24af24aaadbadddb5fc3e7fd2b"
 }
