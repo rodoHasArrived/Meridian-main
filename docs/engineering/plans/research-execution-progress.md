@@ -14,6 +14,11 @@ Commit `f2bca0df8b` introduced Phase 1 on the feature branch. Commit `9870dadf7d
 integrated upstream revision `0c3d162ec9` without changing the feature patch. If the PR
 was squashed, locate the code by the file links below.
 
+The [integrated checks](research-execution-validation.md#integrated-checks-on-december-31)
+cover the implementation at `77cc54bd90`. The focused suites, database rehearsal and
+full browser suite passed. The remaining local failure groups passed on separate reruns.
+Check the hosted quality and integration results on the PR head before starting Phase 2.
+
 ## Handoff
 
 | Scope | Current state | Code to open first |

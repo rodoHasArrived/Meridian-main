@@ -103,14 +103,45 @@ checks and the Release workstation build passed. The initial aggregate run faile
   changes before using this check to detect generator drift.
 
 On a similar Linux runner with unprivileged namespaces available, use a native `pwsh`
-executable and the following isolated invocation. The normal hosted workflow supplies
-its own clean runner. Native WPF tests require Windows.
+executable and the runner's available CPUs. The example uses this host's four CPUs.
+The normal hosted workflow supplies its own clean runner. Native WPF tests require Windows.
 
 ```bash
-DOTNET_PROCESSOR_COUNT=2 CreateHardLinksForCopyLocalIfPossible=true \
+DOTNET_PROCESSOR_COUNT=4 CreateHardLinksForCopyLocalIfPossible=true \
   unshare --user --map-current-user --pid --fork --mount-proc --kill-child -- \
   docker-init -- bash scripts/ci.sh --jobs 1
 ```
+
+### Integrated checks on December 31
+
+The following checks used `77cc54bd90927ec7a9a11342473c25c73f82e911`, including upstream
+`0c3d162ec9`. Counts overlap. The full local command did not pass in one invocation.
+
+| Check | Integrated result |
+| --- | --- |
+| Release test assembly | Zero errors. None of the 2,118 warnings named a C# file changed by Phase 1. |
+| Selected .NET cases | All 500 focused cases and 1,797 contract cases passed with no skips. The two additional contract cases covered the upstream account profile. |
+| Dashboard | All 57 selected cases passed. The full suite passed 11,832 tests in 1,049 files with two files per batch. Its one opt-in coupon benchmark passed separately. All earlier cases and 20 upstream additions were present. |
+| Contract comparison | All 14 records, 134 members and six enums still matched the TypeScript types. |
+| PostgreSQL 17 | Both partitions passed again, 265 cases with no skips. Coverage collection restored the assemblies. The disposable database and volume were removed. |
+| .NET and workstation | Formatting, static checks and workstation build passed. Of 57,951 non-integration tests in 29 groups, 57,950 passed. The last group passed separately as described below. |
+| Documentation and workflows | The documentation lane passed. The workflow lane passed with default browser settings and native PowerShell. Its main script suite reported 29 skips. Both AI checks passed with 319 inventory items and 28 skills. |
+
+The first integrated dashboard run timed out waiting for a fund ID in the second tab's
+URL in `src/app.test.tsx`. The runner stopped before .NET. All 65 tests in the file passed
+in isolation and in both subsequent browser runs.
+
+On the next run, the option `DASHBOARD_VITEST_BATCH_SIZE=2` also reached a workflow
+benchmark test that requires default settings. All seven tests in `test_benchmark_ci.py`
+passed after removing the override. Keep browser batch options local to browser runs.
+With the .NET processor count limited to two, the process runner's startup cancellation
+test observed a ready helper before cancellation took effect. It also failed on a separate
+run of that group. All 887 cases passed with the runner's four available CPUs. The case
+names and counts matched. The application, tests, timeouts and assertions were unchanged.
+
+A final local run with default browser settings and four CPUs was interrupted after
+784 complete dashboard file reports. It reported 8,318 passes and the one opt-in skip
+up to that point. Use the hosted PR checks for the complete integration result.
 
 ### Regression checks
 
