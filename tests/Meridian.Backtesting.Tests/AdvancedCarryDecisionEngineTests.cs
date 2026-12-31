@@ -142,7 +142,9 @@ public sealed class AdvancedCarryDecisionEngineTests
             ("BBB", 0.07, 0.05, 0.02, 0.11, 42, 40_000));
         var decision = new AdvancedCarryDecisionEngine().BuildDecision(
             new AdvancedCarryInput(assets, new CarryPortfolioState(100_000m), [new AssetCorrelation("AAA", "BBB", 0.65)], now),
-            new AdvancedCarryConfiguration(Execution: new AdvancedCarryExecutionOptions(Algorithm: algorithm, SliceCount: 4)));
+            new AdvancedCarryConfiguration(
+                Risk: new AdvancedCarryRiskOptions(MaxSinglePosition: 0.70, TargetVolatility: null),
+                Execution: new AdvancedCarryExecutionOptions(Algorithm: algorithm, SliceCount: 4)));
         Assert.NotEmpty(decision.ExecutionPlans);
         foreach (var plan in decision.ExecutionPlans)
         {
