@@ -300,14 +300,13 @@ public sealed class AdditionalProviderContractTests
     }
 
     [Fact]
-    public async Task AlphaVantage_HandlesErrorMessage_ReturnsEmptyList()
+    public async Task AlphaVantage_RejectsProviderError()
     {
         var httpClient = CreateMockHttpClient(AlphaVantageResponses.ErrorResponse);
         using var provider = new AlphaVantageHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: AlphaVantageTestBudget.Create());
 
-        var bars = await provider.GetDailyBarsAsync("INVALID", null, null);
-
-        bars.Should().BeEmpty();
+        await Assert.ThrowsAsync<Meridian.Core.Exceptions.DataProviderException>(() =>
+            provider.GetDailyBarsAsync("INVALID", null, null));
     }
 
     [Fact]
@@ -574,7 +573,8 @@ public static class AlphaVantageResponses
     {
         "Meta Data": {
             "1. Information": "Daily Time Series with Splits and Dividend Events",
-            "2. Symbol": "SPY"
+            "2. Symbol": "SPY",
+            "4. Output Size": "Full size"
         },
         "Time Series (Daily)": {
             "2024-01-03": {
@@ -605,7 +605,8 @@ public static class AlphaVantageResponses
     {
         "Meta Data": {
             "1. Information": "Daily Time Series with Splits and Dividend Events",
-            "2. Symbol": "AAPL"
+            "2. Symbol": "AAPL",
+            "4. Output Size": "Full size"
         },
         "Time Series (Daily)": {
             "2024-01-02": {

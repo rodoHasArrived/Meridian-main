@@ -22,8 +22,8 @@ public sealed partial class RequestPlanCertificationTests
     private static async Task Alpha(Assessment plan, CancellationToken ct)
     {
         const string body = """
-            {"Meta Data":{"2. Symbol":"ZZSYN1"},"Time Series (Daily)":{
-            "2024-01-03":{"1. open":"50","2. high":"52","3. low":"49","4. close":"50","5. adjusted close":"25","6. volume":"10"},
+            {"Meta Data":{"2. Symbol":"ZZSYN1","4. Output Size":"Full size"},"Time Series (Daily)":{
+            "2024-01-03":{"1. open":"50","2. high":"52","3. low":"49","4. close":"50","5. adjusted close":"25","6. volume":"10","7. dividend amount":"0","8. split coefficient":"1"},
             "2024-01-02":{"1. open":"100","2. high":"102","3. low":"98","4. close":"100","5. adjusted close":"50","6. volume":"7","7. dividend amount":"0","8. split coefficient":"1"}}}
             """;
         var step = new SimulationStep("GET", "/query", 200, body, Query: new Dictionary<string, string>
@@ -46,7 +46,7 @@ public sealed partial class RequestPlanCertificationTests
         var bar = Assert.Single(rows);
         var rejected = false;
         try
-        { rejected = (await provider.GetDailyBarsAsync(Symbol, Day, Day, ct)).Count == 0; }
+        { await provider.GetDailyBarsAsync(Symbol, Day, Day, ct); }
         catch (DataProviderException) { rejected = true; }
 
         cancelled &= await Interrupted(wire, token => provider.GetDailyBarsAsync(Symbol, Day, Day, token), ct);

@@ -294,10 +294,29 @@ retains failure evidence and cannot confer partial credit.
 
 The runner's ordinary success means that the required suites executed and
 the retained results reproduced. It can coexist with failed assessments.
-Inspect the OpenFIGI batch and response identity controls and Alpha Vantage
-response identity before relying on those routes. The tests allow these
-known defects to be recorded as failures and accept a later correction.
-They do not change provider admission policy.
+This branch still records known OpenFIGI batch and identity failures.
+The Alpha Vantage wrong-symbol probe requires an explicit provider error.
+
+### Alpha Vantage daily admission
+
+The [daily adjusted endpoint](https://www.alphavantage.co/documentation/#dailyadj)
+is a premium service. A quote probe cannot establish daily entitlement.
+Meridian requests full history and checks HTTP completeness, unique JSON keys,
+the echoed symbol and full output size. When supplied, the series description
+must identify the adjusted daily series and the refresh date must equal the
+latest session. The symbol alone does not establish exchange or asset class.
+
+Every row must have a valid session date, coherent positive OHLC, positive
+adjusted close and split coefficient, and a nonnegative dividend. Raw volume
+must be a nonnegative whole quantity when supplied. Missing or null volume
+remains unavailable. Cumulative adjusted close divided by raw close scales
+prices. The daily split event does not rescale reported volume.
+
+A malformed row anywhere in the response rejects the acquisition, including
+rows outside the requested dates. Provider errors, partial responses and
+empty source histories fail explicitly. A valid history can return an empty
+inclusive date slice. Full output metadata cannot prove every expected
+trading session was present. Calendar completeness requires separate evidence.
 
 For the offline IBKR socket build, restore both test hosts with
 `-p:EnableIbApiSmoke=true` and run the following on a clean checkout.

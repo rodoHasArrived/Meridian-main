@@ -30,12 +30,15 @@ public sealed class AlphaVantageHistoricalDataProviderTests
             ["2. high"] = "12",
             ["3. low"] = "9",
             ["4. close"] = "11",
-            ["5. adjusted close"] = "10"
+            ["5. adjusted close"] = "10",
+            ["7. dividend amount"] = "0",
+            ["8. split coefficient"] = "1"
         };
         if (volume is not null)
             fields["6. volume"] = volume;
         var body = JsonSerializer.Serialize(new Dictionary<string, object>
         {
+            ["Meta Data"] = new Dictionary<string, string> { ["2. Symbol"] = "ABC", ["4. Output Size"] = "Full size" },
             ["Time Series (Daily)"] = new Dictionary<string, object> { ["2024-01-02"] = fields }
         });
         using var handler = new StubHttpMessageHandler(_ => JsonResponse(body));
@@ -133,6 +136,7 @@ public sealed class AlphaVantageHistoricalDataProviderTests
     {
         var response = JsonSerializer.Serialize(new Dictionary<string, object>
         {
+            ["Meta Data"] = new Dictionary<string, string> { ["2. Symbol"] = "AAPL", ["4. Output Size"] = "Full size" },
             ["Time Series (Daily)"] = new Dictionary<string, object>
             {
                 ["2024-01-02"] = new Dictionary<string, string>
