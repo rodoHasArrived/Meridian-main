@@ -15,10 +15,9 @@ namespace Meridian.Tests.Infrastructure.Providers;
 
 public sealed class FredTypedHttpRetryTests
 {
-    private const string Observations = """
-        {"count":1,"observations":[{"date":"2026-11-10","value":"-0.2","realtime_start":"2026-11-12","realtime_end":"9999-12-31"}]}
-        """;
-    private const string Metadata = """{"seriess":[{"units":"Percent"}]}""";
+    private static readonly string Observations = FredFixedIncomeFixture.Page("2026-11-12", "2026-11-10", "2026-11-10",
+        FredFixedIncomeFixture.Row("2026-11-10", "-0.2", "2026-11-12"));
+    private static readonly string Metadata = FredFixedIncomeFixture.Metadata("2026-11-12");
     private const string ClientName = "fred-typed-retry-test";
 
     [Theory]
@@ -41,7 +40,7 @@ public sealed class FredTypedHttpRetryTests
         });
         using var services = CreateServices(handler);
         using var client = services.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
-        using var provider = new FredHistoricalDataProvider("synthetic-key", client);
+        using var provider = new FredHistoricalDataProvider("synthetic-key", client) { RateClock = FredFixedIncomeFixture.OnDay("2026-11-12") };
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
         if (path == "economic")
@@ -70,7 +69,7 @@ public sealed class FredTypedHttpRetryTests
             requests.Count(query => query.Contains("units=lin", StringComparison.Ordinal)).Should().Be(2);
         }
 
-        var expectedSends = path == "economic" ? 2 : 4;
+        const int expectedSends = 4;
         handler.CallCount.Should().Be(expectedSends, "each endpoint has exactly one provider-owned retry");
         provider.GetRateLimitInfo().RequestsMade.Should().Be(expectedSends, "quota is charged for actual network sends, including retries");
         retryOwnership.Should().HaveCount(expectedSends).And.OnlyContain(owned => owned);
@@ -98,7 +97,7 @@ public sealed class FredTypedHttpRetryTests
         });
         using var services = CreateServices(handler);
         using var client = services.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
-        using var provider = new FredHistoricalDataProvider("synthetic-key", client);
+        using var provider = new FredHistoricalDataProvider("synthetic-key", client) { RateClock = FredFixedIncomeFixture.OnDay("2026-11-12") };
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
         Func<Task> fetch = path == "economic"
@@ -108,7 +107,7 @@ public sealed class FredTypedHttpRetryTests
 
         failure.Which.RetryAfter.Should().NotBeNull();
         failure.Which.RetryAfter!.Value.Should().BeCloseTo(TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(1));
-        var expectedSends = path == "economic" ? 1 : 2;
+        const int expectedSends = 2;
         handler.CallCount.Should().Be(expectedSends, "neither the provider nor its named client retries a quota response");
         var budget = provider.GetRateLimitInfo();
         budget.RequestsMade.Should().Be(expectedSends);

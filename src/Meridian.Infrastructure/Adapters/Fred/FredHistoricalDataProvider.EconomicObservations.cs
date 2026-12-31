@@ -1,9 +1,7 @@
-using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.Integrity;
-using Meridian.Core.Exceptions;
-using Meridian.Infrastructure.Resilience;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Infrastructure.Adapters.Fred;
 
@@ -16,7 +14,10 @@ public sealed record FredEconomicObservationsResult(
     IReadOnlyList<BondMarketObservationInput> Observations,
     IReadOnlyList<DateOnly> MissingDates,
     string RawResponseJson,
-    string ResponseSha256);
+    string ResponseSha256)
+{
+    public FredAsOfResponseEvidence? Metadata { get; init; }
+}
 
 public sealed partial class FredHistoricalDataProvider
 {
@@ -31,7 +32,7 @@ public sealed partial class FredHistoricalDataProvider
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(definition);
         ct.ThrowIfCancellationRequested();
-        if (from == default || to < from || vintageDate == default || to > vintageDate
+        if (from < FredEarliestRealtimeDate || to < from || vintageDate > CurrentFredDay || to > vintageDate
             || string.IsNullOrWhiteSpace(definition.SeriesId) || string.IsNullOrWhiteSpace(definition.IndexName)
             || string.IsNullOrWhiteSpace(definition.SourceName)
             || definition.Kind is not (BondMarketObservationKind.Fixing or BondMarketObservationKind.InflationIndex)
@@ -41,51 +42,53 @@ public sealed partial class FredHistoricalDataProvider
         if (string.IsNullOrWhiteSpace(_apiKey))
             throw new InvalidOperationException("FRED API key is required. Set FRED_API_KEY environment variable.");
         var series = NormalizeSymbol(definition.SeriesId);
-        var vintage = vintageDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var url = BuildRequestUrl(series, from, to) + $"&realtime_start={vintage}&realtime_end={vintage}&limit=100000";
-        using var response = await ExecuteGetAsync(url, series, "typed economic observations", ct).ConfigureAwait(false);
-        if ((int)response.StatusCode == 429)
-            throw CreateRateLimitException("FRED economic observations rate limit exceeded.", series,
-                HttpResiliencePolicy.ExtractRetryAfter(response) ?? TimeSpan.FromSeconds(60), response);
-        if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"FRED economic observations returned HTTP {(int)response.StatusCode}.", null, response.StatusCode);
-        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(json);
-        if (!document.RootElement.TryGetProperty("observations", out var rows) || rows.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("FRED economic response did not contain an observation array.");
-        if (document.RootElement.TryGetProperty("count", out var count) && count.TryGetInt32(out var total) && total > rows.GetArrayLength())
-            throw new InvalidDataException("FRED economic response was truncated; no partial observation population was accepted.");
+        var kind = RateKind(series);
+        if (kind == SecurityRateObservationKind.TreasuryConstantMaturityYield ||
+            (kind == SecurityRateObservationKind.ObservedFixing &&
+             (definition.Kind != BondMarketObservationKind.Fixing || definition.Unit != BondMarketValueUnit.Percent ||
+              (definition.Currency is not null && !string.Equals(definition.Currency, "USD", StringComparison.OrdinalIgnoreCase)))))
+            throw new ArgumentException("The reviewed binding conflicts with the FRED benchmark convention.");
+
+        var metadata = await ReadSeriesDayAsync(series, vintageDate, ct).ConfigureAwait(false);
+        ValidateBenchmark(metadata, kind);
+        var expected = definition.Unit switch
+        {
+            BondMarketValueUnit.Percent => SecurityRateUnit.Percent,
+            BondMarketValueUnit.AnnualFraction => SecurityRateUnit.Fraction,
+            BondMarketValueUnit.IndexLevel => SecurityRateUnit.IndexLevel,
+            _ => throw new ArgumentException("Unsupported FRED binding units.")
+        };
+        if (NativeRateUnit(metadata.Units) != expected)
+            throw new InvalidDataException("FRED native units conflict with the reviewed binding.");
+
+        // The intake receipt proves one original response. Never splice or reserialize multiple pages.
+        var snapshot = await ReadSnapshotAsync(metadata, from, to, 100000, 1, RateClock, ct).ConfigureAwait(false);
         var observations = new List<BondMarketObservationInput>();
         var missing = new List<DateOnly>();
-        var seen = new HashSet<DateOnly>();
-        foreach (var row in rows.EnumerateArray())
+        foreach (var row in snapshot.Observations)
         {
-            if (!row.TryGetProperty("date", out var dateNode) || !DateOnly.TryParseExact(dateNode.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-                throw new InvalidDataException("A FRED economic observation has an invalid economic date.");
-            if (date < from || date > to || !seen.Add(date))
-                throw new InvalidDataException("FRED returned an out-of-window or duplicate economic date.");
-            if (!row.TryGetProperty("realtime_start", out var revisionNode) || revisionNode.ValueKind != JsonValueKind.String
-                || !DateOnly.TryParseExact(revisionNode.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sourceVintage)
-                || sourceVintage > vintageDate)
-                throw new InvalidDataException("FRED returned missing, malformed or future source vintage evidence.");
-            var rawValue = row.TryGetProperty("value", out var valueNode) ? valueNode.GetString() : null;
-            if (string.IsNullOrWhiteSpace(rawValue) || rawValue == ".")
+            ct.ThrowIfCancellationRequested();
+            if (row.Value is not { } value)
             {
-                missing.Add(date);
+                missing.Add(row.ObservationDate);
                 continue;
             }
-            if (!decimal.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-                throw new InvalidDataException("A supplied FRED economic value was malformed; it was not converted into zero or silently dropped.");
-            // Per-row evidence stays stable when the same value is fetched in a different date window.
-            var sourceFacts = JsonSerializer.Serialize(new[] { series, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rawValue, sourceVintage.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
+
+            if (definition.Kind == BondMarketObservationKind.Fixing && row.RealtimeStart < row.ObservationDate)
+                throw new InvalidDataException("FRED fixing vintage predates the observation.");
+            var date = AsOfDateText(row.ObservationDate);
+            var vintage = AsOfDateText(row.RealtimeStart);
+            // Keep the existing row evidence stable across overlapping requests and receipt replay.
+            var sourceFacts = JsonSerializer.Serialize(new[] { series, date, row.OriginalValue, vintage });
             observations.Add(BondMarketDataRules.Normalize(new BondMarketObservationInput(
-                $"{series}:{date:yyyy-MM-dd}", sourceVintage.DayNumber + 1L, definition.Kind, Name, definition.IndexName,
-                date, definition.Unit, value, definition.SourceName, Sha256Digest.ComputeUtf8(sourceFacts),
-                $"https://fred.stlouisfed.org/series/{Uri.EscapeDataString(series)}?observation_date={date:yyyy-MM-dd}&vintage_date={sourceVintage:yyyy-MM-dd}",
-                Currency: definition.Currency, SourceVintageDate: sourceVintage)));
+                $"{series}:{date}", row.RealtimeStart.DayNumber + 1L, definition.Kind, Name, definition.IndexName,
+                row.ObservationDate, definition.Unit, value, definition.SourceName, Sha256Digest.ComputeUtf8(sourceFacts),
+                $"https://fred.stlouisfed.org/series/{Uri.EscapeDataString(series)}?observation_date={date}&vintage_date={vintage}",
+                Currency: definition.Currency, SourceVintageDate: row.RealtimeStart)));
         }
-        if (observations.GroupBy(row => row.ObservationKey, StringComparer.Ordinal).Any(group => group.Count() > 1))
-            throw new InvalidDataException("FRED returned competing observations for the same series/date/vintage.");
-        return new(observations.OrderBy(row => row.EconomicDate).ToArray(), missing.Distinct().Order().ToArray(), json, Sha256Digest.ComputeUtf8(json));
+        ct.ThrowIfCancellationRequested();
+        var page = snapshot.Pages.Single();
+        return new(observations.AsReadOnly(), missing.AsReadOnly(), page.RawJson, page.Sha256)
+        { Metadata = snapshot.Metadata };
     }
 }

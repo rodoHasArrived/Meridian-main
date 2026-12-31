@@ -17,6 +17,8 @@ public sealed record BondFredIntakeResult(BondMarketImportResult RetainedObserva
     BondProviderEvidenceStatus EvidenceStatus)
 {
     public string? ResponseEvidenceReference { get; init; }
+    public string? MetadataSha256 { get; init; }
+    public string? MetadataEvidenceReference { get; init; }
 }
 
 /// <summary>The provider's exact returned JSON text, retained as UTF-8 and addressed by its SHA-256.</summary>

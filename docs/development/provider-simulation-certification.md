@@ -318,6 +318,34 @@ empty source histories fail explicitly. A valid history can return an empty
 inclusive date slice. Full output metadata cannot prove every expected
 trading session was present. Calendar completeness requires separate evidence.
 
+### FRED fixed-income admission
+
+Both typed paths request [series metadata](https://fred.stlouisfed.org/docs/api/fred/series.html)
+and [native observations](https://fred.stlouisfed.org/docs/api/fred/series_observations.html)
+for the same real-time day. Latest rates use the St. Louis calendar day
+at dispatch. Reviewed bond imports use the supplied vintage. Each endpoint
+and each retry consumes its own request slot. Callers should budget two
+requests for a successful single-page intake.
+
+Metadata identifies the series and native units. Recognized USD benchmarks
+also require the expected frequency and seasonal convention. Only listed
+Treasury maturities receive yield classification. A reviewed binding cannot
+turn one of those yields into a contractual fixing. A series name alone
+does not establish the contractual index, which still requires review.
+
+The adapter checks observation dates, vintage intervals, untransformed levels,
+ordering, counts and page boundaries. Only the literal `.` marks missing data.
+Zero and negative fixings survive. Excess decimal precision rejects the whole
+response. FRED real-time bounds establish day-level evidence only. They do
+not establish a publication instant or the first release of a revision.
+
+Bond intake retains metadata and the single observation response separately
+under the tenant and company. The receipt includes both hashes and references.
+Existing observation hashes and replay rules stay unchanged. A multi-page
+bond response is refused because that receipt describes one observation page.
+The provider-only offline probe cannot prove durable storage or independently
+identify a page that omits its series ID. The intake tests cover local retention.
+
 For the offline IBKR socket build, restore both test hosts with
 `-p:EnableIbApiSmoke=true` and run the following on a clean checkout.
 
