@@ -14,7 +14,9 @@ public enum BarVersionSetAside
     /// <summary>The whole adjusted series was downloaded again, and that download's values are used.</summary>
     SeriesReplaced,
     /// <summary>The whole adjusted series was downloaded again, and that download did not return this session.</summary>
-    NotInSeries
+    NotInSeries,
+    /// <summary>This observation was made before the daily window ended.</summary>
+    OpenSession
 }
 
 /// <summary>
@@ -35,11 +37,11 @@ public enum BarVersionSetAside
 /// the caller decides, as before. Bars from different sources are never versions of each other.
 /// </para>
 /// </remarks>
-public static class HistoricalBarVersions
+public static partial class HistoricalBarVersions
 {
     /// <summary>Adjusted and undeclared daily observations require a consistent price scale across sessions.</summary>
     public static bool RequiresSeriesEvidence(MarketEvent item) =>
-        item.Payload is HistoricalBar { PriceBasis: not HistoricalPriceBasis.Raw, AggregateWindow: null or { Session: "daily" } };
+        item.Payload is HistoricalBar { PriceBasis: not HistoricalPriceBasis.Raw, AggregateWindow: null or { Session: "daily", IsPartial: false } };
 
     /// <summary>
     /// A reader with one daily value per provider cannot silently merge IEX with SIP
@@ -111,8 +113,17 @@ public static class HistoricalBarVersions
         SeriesDownloads? downloads = null, SeriesDownloads.RejectedRestatements? pending = null)
     {
         Dictionary<BarKey, List<MarketEvent>>? groups = null;
+        HashSet<MarketEvent>? setAside = null;
         foreach (var item in events)
         {
+            // A later wall clock cannot turn an open observation into a close.
+            // Exclude it before choosing even the first version of an adjusted series.
+            if (item.Payload is HistoricalBar { AggregateWindow.IsPartial: true })
+            {
+                (setAside ??= new(ReferenceEqualityComparer.Instance)).Add(item);
+                onSetAside?.Invoke(item, BarVersionSetAside.OpenSession);
+                continue;
+            }
             if (KeyOf(item) is not { } key)
                 continue;
             groups ??= [];
@@ -121,7 +132,6 @@ public static class HistoricalBarVersions
             versions.Add(item);
         }
 
-        HashSet<MarketEvent>? setAside = null;
         foreach (var (key, versions) in groups ?? [])
         {
             var download = key.Series.Basis == HistoricalPriceBasis.Raw || key.Series.Intraday is not null ? null : downloadOf(key.Series);
@@ -198,7 +208,7 @@ public static class HistoricalBarVersions
         return setAside is null ? events : events.Where(item => !setAside.Contains(item)).ToArray();
     }
 
-    private static bool PricesDiffer(MarketEvent left, MarketEvent right) =>
+    internal static bool PricesDiffer(MarketEvent left, MarketEvent right) =>
         left.Payload is HistoricalBar a && right.Payload is HistoricalBar b &&
         (a.Open != b.Open || a.High != b.High || a.Low != b.Low || a.Close != b.Close);
 

@@ -11,6 +11,7 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
 using Meridian.Infrastructure.Http;
+using Meridian.ProviderSdk;
 using Serilog;
 
 namespace Meridian.Infrastructure.Adapters.Alpaca;
@@ -38,7 +39,7 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
     EnvironmentVariables = new[] { "ALPACA_SECRET_KEY", "APCA_API_SECRET_KEY", "ALPACA__SECRETKEY" },
     DisplayName = "API Secret Key",
     Description = "Alpaca API secret key from https://app.alpaca.markets/brokerage/papers")]
-public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataProvider
+public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataProvider, IHistoricalAcquisitionEvidenceProvider
 {
     private const string BaseUrl = "https://data.alpaca.markets/v2/stocks";
     // Largest page Alpaca serves for quotes and trades.
@@ -49,6 +50,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     private readonly string? _keyId;
     private readonly string? _secretKey;
     private readonly string _feed;
+    private readonly TimeProvider _observationClock;
     private readonly string _adjustment;
     private readonly int _priority;
     private readonly int _maxRequestsPerWindow = 200; // default; overridden by constructor parameter
@@ -71,7 +73,8 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     public override int Priority => RuntimeOptions?.Priority ?? _priority;
     public override TimeSpan RateLimitDelay => TimeSpan.FromMinutes(1) / (RuntimeOptions?.Requests ?? _maxRequestsPerWindow);
     public override int MaxRequestsPerWindow => RuntimeOptions?.Requests ?? _maxRequestsPerWindow;
-    internal string HistoricalFeed => _feed;
+    /// <summary>The configured historical feed, independent of streaming entitlements.</summary>
+    public string HistoricalFeed => _feed;
     internal string HistoricalAdjustment => _adjustment;
     public override TimeSpan RateLimitWindow => TimeSpan.FromMinutes(1);
 
@@ -114,6 +117,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     {
         _keyId = keyId ?? Environment.GetEnvironmentVariable(EnvKeyId);
         _secretKey = secretKey ?? Environment.GetEnvironmentVariable(EnvSecretKey);
+        _observationClock = clock;
         _feed = ValidateFeed(feed);
         Capabilities = AlpacaBackfillConfig.SupportsRange(_feed)
             ? HistoricalDataCapabilities.FullFeatured
@@ -172,7 +176,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         };
     }
 
-    private HistoricalPriceBasis RequestedPriceBasis => _adjustment switch
+    internal HistoricalPriceBasis RequestedPriceBasis => _adjustment switch
     {
         "raw" => HistoricalPriceBasis.Raw,
         "split" => HistoricalPriceBasis.SplitAdjusted,
@@ -241,9 +245,20 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     }
 
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+        => (await AcquireDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    /// <inheritdoc />
+    public async Task<HistoricalDailyBarAcquisition> AcquireDailyBarsAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
-        var adjustedBars = await GetAdjustedDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);
-        return adjustedBars.Select(b => b.ToHistoricalBar(preferAdjusted: true)).ToList();
+        var (source, received) = await ReadDailyAsync(symbol, from, to, ct).ConfigureAwait(false);
+        var bars = source.Select(static b => b.ToHistoricalBar(preferAdjusted: true)).ToArray();
+        var evidence = HistoricalAcquisitionEvidence.WithOpenDays(
+            HistoricalAcquisitionAttestation.Unattested(Name, bars.Length),
+            bars.Where(static b => b.AggregateWindow is { IsPartial: true }).Select(static b => b.SessionDate));
+        if (evidence.Completeness == HistoricalAcquisitionCompleteness.Partial)
+            evidence = evidence with { RowsReceived = received, DuplicateRowsCollapsed = received - bars.Length };
+        return new(bars, evidence);
     }
 
     /// <summary>
@@ -253,6 +268,10 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     /// <see cref="AlpacaHistoricalAdmissionException"/> instead of returning the pages that did load.
     /// </summary>
     public override async Task<IReadOnlyList<AdjustedHistoricalBar>> GetAdjustedDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+        => (await ReadDailyAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    private async Task<(IReadOnlyList<AdjustedHistoricalBar> Bars, int RowsReceived)> ReadDailyAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         ThrowIfDisposed();
@@ -264,7 +283,9 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             throw new ArgumentException("Daily bar dates require an ordered session window.", nameof(to));
 
         var normalizedSymbol = NormalizeSymbol(symbol);
-        var sessions = new Dictionary<DateOnly, AdmittedDailyBar>();
+        var sessions = new Dictionary<DateOnly, AdmittedBar>();
+        var window = new DailyRequestWindow();
+        var rowsReceived = 0;
         var end = DailyEnd(to);
         (string Request, DateTimeOffset At)? answer = null;
         string? nextPageToken = null;
@@ -285,7 +306,11 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             Log.Information("Requesting Alpaca history for {Symbol} ({Url})", SanitizeLogText(normalizedSymbol), SanitizeLogText(url));
 
             var page = await ExecuteObservedGetAsync(url, normalizedSymbol, "history", ct,
-                classify: (sent, received) => AccessRequest(DailyBarsDataset, end, sent, received)).ConfigureAwait(false);
+                classify: (sent, received) =>
+                {
+                    window.ObservePage(sent);
+                    return AccessRequest(DailyBarsDataset, end, sent, received);
+                }).ConfigureAwait(false);
             using var response = page.Response;
             await HandleHttpResponseOrThrowAsync(response, normalizedSymbol, "bars", ct).ConfigureAwait(false);
             using var document = await ReadAdmittedPageAsync(response, DailyBarsDataset, normalizedSymbol, firstPage: pages == 1, ct)
@@ -303,6 +328,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             {
                 ct.ThrowIfCancellationRequested();
                 var bar = AdmitDailyBar(record, normalizedSymbol, from, to, DailyBarsDataset);
+                rowsReceived++;
                 if (sessions.TryGetValue(bar.SessionDate, out var existing) && existing != bar)
                 {
                     throw Reject(AlpacaHistoricalRejection.ConflictingObservation, DailyBarsDataset, normalizedSymbol,
@@ -343,13 +369,18 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             // A nominal interval. The response does not declare which
             // sessions contribute to each measurement.
             AggregateWindow = new(bar.StartUtc, "1Day", TimeSpan.FromDays(1), "daily", false)
-            { Feed = _feed, TradeCount = bar.TradeCount, Vwap = bar.Vwap }
+            {
+                Feed = _feed,
+                TradeCount = bar.TradeCount,
+                Vwap = bar.Vwap,
+                IsPartial = window.IsOpen(bar.SessionDate)
+            }
         }).ToList();
 
         Log.Information("Fetched {Count} bars for {Symbol} from Alpaca", allBars.Count, SanitizeLogText(normalizedSymbol));
         if (answer is { } last)
             RecordHistoricalAccess(last.Request, refusal: null, last.At);
-        return allBars;
+        return (allBars, rowsReceived);
     }
 
 
@@ -677,6 +708,17 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     }
 
     private static readonly DateOnly DefaultFirstSession = new(2000, 1, 1);
+
+    // Alpaca labels the day at New York midnight. A continuation may reflect
+    // the first page's state even if the chain finishes after midnight.
+    private sealed class DailyRequestWindow
+    {
+        private DateOnly? _firstPage;
+
+        public void ObservePage(DateTimeOffset sent) => _firstPage ??= UsEquityTradeDate.CalendarDate(sent);
+
+        public bool IsOpen(DateOnly session) => _firstPage is null || session >= _firstPage.Value;
+    }
 
     // Keep a bounded vocabulary. Only validated feed names and adapter constants
     // reach the access report. The age of the requested end does not identify a

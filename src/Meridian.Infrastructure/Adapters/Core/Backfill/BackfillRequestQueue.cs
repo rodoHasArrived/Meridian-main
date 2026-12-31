@@ -718,6 +718,8 @@ public sealed class BackfillRequest
     internal List<BackfillRoutingAttempt> RoutingAttempts { get; } = [];
     internal Dictionary<string, int> ServedBy { get; } = new(StringComparer.OrdinalIgnoreCase);
     internal HashSet<DateOnly> RetainedSessions { get; } = [];
+    internal HashSet<DateOnly> OpenSessions { get; } = [];
+    internal bool RequiresFullDailyRefresh { get; set; }
 
     internal void CaptureTraceContext()
     {

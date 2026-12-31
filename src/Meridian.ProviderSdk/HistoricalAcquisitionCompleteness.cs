@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.ProviderSdk;
 
@@ -78,7 +79,54 @@ public enum HistoricalCompletenessRequirement
 public sealed record HistoricalAggregatePage(
     string NativeTicker, string? RequestId, string Status, bool? Adjusted, int? QueryCount,
     int? ResultsCount, string RequestedInterval, string Window, DateOnly? From, DateOnly? To,
-    string ResponseDigest);
+    string ResponseDigest)
+{
+    /// <summary>Request scope and timing for a page of raw stock minutes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HistoricalMinuteRequest? MinuteRequest { get; init; }
+}
+
+/// <summary>
+/// A raw minute request. Alpaca uses a half-open interval. Massive uses the page's
+/// trading dates, so both instant bounds are null. The feed and price basis describe
+/// the request even when the response does not echo either one.
+/// </summary>
+public sealed record HistoricalMinuteRequest(
+    string Feed, HistoricalPriceBasis PriceBasis, DateTimeOffset? FromUtc, DateTimeOffset? ToExclusiveUtc,
+    int Page, bool FinalPage, DateTimeOffset SentAtUtc, DateTimeOffset ReceivedAtUtc)
+{
+    /// <summary>
+    /// Bind the admitted financial observations separately from the wire page digests.
+    /// Use the retained measurement identity for the feed, timestamps, VWAP and counts.
+    /// </summary>
+    public static string DigestRows(IEnumerable<AdjustedHistoricalBar> bars)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        var rows = bars.OrderBy(static bar => bar.AggregateWindow?.StartUtc).Select(static bar =>
+        {
+            var raw = bar.ToHistoricalBar(HistoricalPriceBasis.Raw);
+            var window = raw.AggregateWindow ?? throw new InvalidDataException("Missing historical minute window.");
+            return FormattableString.Invariant(
+                $"{raw.Source.Length}:{raw.Source}|{raw.Symbol.Length}:{raw.Symbol}|{raw.SessionDate:yyyy-MM-dd}|{raw.Open:G29}|{raw.High:G29}|{raw.Low:G29}|{raw.Close:G29}|{raw.Volume}|{bar.SequenceNumber}") +
+                FormattableString.Invariant(
+                    $"|{window.StartUtc.UtcTicks}|{window.Duration.Ticks}|{window.RequestedInterval.Length}:{window.RequestedInterval}|{window.Session.Length}:{window.Session}|{window.Delayed}") +
+                raw.MeasurementIdentitySuffix();
+        });
+        return Sha256Digest.ComputeUtf8("raw-stock-minutes:v1\n" + string.Join('\n', rows));
+    }
+
+    /// <summary>Require complete minutes in one provider trading date before making any request.</summary>
+    public static DateOnly ValidateRange(DateTimeOffset from, DateTimeOffset toExclusive, DateTimeOffset now,
+        Func<DateTimeOffset, DateOnly> resolveDate)
+    {
+        if (from < DateTimeOffset.UnixEpoch || from >= toExclusive || toExclusive > now ||
+            from.UtcTicks % TimeSpan.TicksPerMinute != 0 || toExclusive.UtcTicks % TimeSpan.TicksPerMinute != 0 ||
+            toExclusive - from > TimeSpan.FromDays(1) ||
+            resolveDate(from) != resolveDate(toExclusive.AddTicks(-1)))
+            throw new ArgumentException("Reconciliation needs closed, aligned minutes in a single trading date.");
+        return resolveDate(from);
+    }
+}
 
 /// <summary>A part of the requested window an acquisition does not stand for.</summary>
 /// <param name="From">First session affected; null when undated or unbounded.</param>
@@ -88,7 +136,11 @@ public sealed record HistoricalAggregatePage(
 /// Whether the gap's sessions are known. An undated gap (for example a row whose date could not be
 /// read) may affect any requested session.
 /// </param>
-public sealed record HistoricalAcquisitionGap(DateOnly? From, DateOnly? To, string Code, bool Dated = true);
+public sealed record HistoricalAcquisitionGap(DateOnly? From, DateOnly? To, string Code, bool Dated = true)
+{
+    /// <summary>The acquisition includes an observation made before its daily window closed.</summary>
+    public const string OpenDailyWindow = "open-daily-window";
+}
 
 /// <summary>
 /// Evidence about one acquisition, carried with its bars rather than read from shared provider
@@ -120,6 +172,10 @@ public sealed record HistoricalAcquisitionAttestation(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<HistoricalAggregatePage>? AggregatePages { get; init; }
+
+    /// <summary>Digest of the admitted raw minutes, after any verified duplicates have been collapsed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AdmittedMinuteDigest { get; init; }
 
     /// <summary>
     /// Share of received rows that were not refused, or null when nothing was received. This is a
@@ -216,7 +272,9 @@ public static class HistoricalAcquisitionAdmission
         ArgumentNullException.ThrowIfNull(gaps);
         foreach (var gap in gaps)
         {
-            if (expectedSessions is null || !gap.Dated)
+            // A refused holiday row is absent from the result. An open row is
+            // still in it, so a calendar mismatch cannot authorize its use.
+            if (expectedSessions is null || !gap.Dated || gap.Code == HistoricalAcquisitionGap.OpenDailyWindow)
                 return true;
             var from = gap.From ?? DateOnly.MinValue;
             var to = gap.To ?? DateOnly.MaxValue;

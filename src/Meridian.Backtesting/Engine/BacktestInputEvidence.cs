@@ -61,6 +61,7 @@ internal sealed class BacktestInputEvidence(
             .Select(static row => row.Key.Reason switch
             {
                 BarVersionSetAside.Superseded => FormattableString.Invariant($"{row.Value} stored bars for {row.Key.Symbol} were set aside: the source later reported other values, and the latest were used."),
+                BarVersionSetAside.OpenSession => FormattableString.Invariant($"{row.Value} observations for {row.Key.Symbol} were received while the daily window was open and cannot supply a daily close."),
                 BarVersionSetAside.SeriesReplaced => FormattableString.Invariant($"{row.Value} earlier versions of stored bars for {row.Key.Symbol} were set aside: the whole adjusted series was downloaded again, and the new values were used for every session."),
                 BarVersionSetAside.NotInSeries => FormattableString.Invariant($"{row.Value} stored bars for {row.Key.Symbol} were left out: the whole adjusted series was downloaded again, and the source did not return them."),
                 _ => FormattableString.Invariant($"{row.Value} later versions of stored bars for {row.Key.Symbol} were set aside: adjusted or undeclared prices keep their original version, so that one series does not mix two price scales.")

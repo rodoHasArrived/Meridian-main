@@ -48,6 +48,8 @@ public sealed partial class JsonlReplayer
                         return (null, false);
                     }
 
+                    if (OrderByReceipt && item.Payload is HistoricalBar { AggregateWindow.IsPartial: true })
+                        continue;
                     if (!IsInWindow(item))
                         continue;
                     if (nonDaily is { } granularity)

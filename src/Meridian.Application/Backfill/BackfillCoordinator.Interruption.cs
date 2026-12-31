@@ -22,10 +22,13 @@ public sealed partial class BackfillCoordinator
         var operation = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
         using var service = operation.Service;
         var provider = FindProvider(request.Provider, service.Providers);
-        var coverage = new BackfillStatusStore(_store.GetDataRoot(cfg)).ReadSymbolCoverage(request.Granularity, provider.Name,
-            IntradayBackfillCoverage.CheckpointFeed(request.Granularity, provider.CoverageFeed));
+        var status = new BackfillStatusStore(_store.GetDataRoot(cfg));
+        var coverage = status.ReadSymbolCoverage(request.Granularity, provider.Name,
+            service.ResolveCheckpointFeed(request));
         return BackfillSymbolNormalizer.Normalize(request.Symbols)
-            .SelectMany(symbol => BackfillCoverageMath.Missing(from, to, coverage.GetValueOrDefault(symbol) ?? [])
+            .SelectMany(symbol => BackfillCoverageMath.Missing(from, to,
+                BackfillQuotaPlanner.PendingRepricing(request, provider, status, symbol, ct) is null
+                    ? coverage.GetValueOrDefault(symbol) ?? [] : [])
                 .Select(range => new BackfillUncoveredRange(symbol, range.From ?? from, range.To ?? to)))
             .ToArray();
     }

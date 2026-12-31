@@ -354,13 +354,23 @@ public sealed class CrossSourceBackfillReconciliationService
 
     private static IReadOnlyList<HistoricalBar> FilterBarsForRequestedRange(
         IReadOnlyList<HistoricalBar> bars, CrossSourceBackfillReconciliationRequest request)
-        => bars.Where(bar => bar.SessionDate >= request.From && bar.SessionDate <= request.To).ToArray();
+        => bars.Where(bar => bar.SessionDate >= request.From && bar.SessionDate <= request.To
+            && bar.AggregateWindow is not { IsPartial: true }).ToArray();
 
     private static IEnumerable<CrossSourceBackfillDiscrepancy> CreateUnexpectedSessionDiscrepancies(
         string baselineProvider, string provider, CrossSourceBackfillReconciliationRequest request,
         IReadOnlyList<HistoricalBar> bars, CrossSourceBackfillSessionCoverage? coverage, bool isBaseline)
     {
         var expected = coverage?.ExpectedSessions.ToHashSet();
+        foreach (var bar in bars.Where(static bar => bar.AggregateWindow is { IsPartial: true }))
+        {
+            yield return new CrossSourceBackfillDiscrepancy(
+                bar.SessionDate, baselineProvider, provider,
+                isBaseline ? "BaselineOpenSession" : "ComparisonOpenSession",
+                isBaseline ? bar.Close : null, isBaseline ? null : bar.Close,
+                isBaseline ? bar.Volume : null, isBaseline ? null : bar.Volume, null, null,
+                $"{provider} returned a daily bar while its window was open ({bar.SessionDate}). Check again after the window closes.");
+        }
         foreach (var bar in bars.Where(bar => bar.SessionDate < request.From || bar.SessionDate > request.To ||
                                              expected is not null && !expected.Contains(bar.SessionDate)))
         {

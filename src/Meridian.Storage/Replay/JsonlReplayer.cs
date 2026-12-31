@@ -192,7 +192,7 @@ public sealed partial class JsonlReplayer
         // Receipt-order output still emits the original amendments. Its index
         // below is only used to check the provenance of legacy flow summaries.
         var amendmentEvidence = lifecycle;
-        var history = EffectiveObservations ? new HistoricalReplay() : null;
+        var history = EffectiveObservations ? new HistoricalReplay(this) : null;
         LegacyPriceReports? priceReports = null;
         var originals = EffectiveObservations || OrderByReceipt
             ? new NativeTradeIndex(verifyDuplicateContent: TradePartitions is not null) : null;
@@ -221,7 +221,7 @@ public sealed partial class JsonlReplayer
             for (var fileIndex = 0; fileIndex < files.Count; fileIndex++)
             {
                 ct.ThrowIfCancellationRequested();
-                var nonDaily = IncludeNonDailyBars ? null : BackfillBarFiles.DeclaredNonDaily(files[fileIndex]);
+                var nonDaily = BackfillBarFiles.DeclaredNonDaily(files[fileIndex]);
                 var nativeOnly = NativeOnlyPartitions is { Count: > 0 } adjacent &&
                     adjacent.Contains(Path.GetRelativePath(_path, files[fileIndex]));
                 await foreach (var record in ReadFileAsync(files[fileIndex], ct).ConfigureAwait(false))
@@ -230,9 +230,10 @@ public sealed partial class JsonlReplayer
                     if (_symbolOrder is not null && !_symbolOrder.ContainsKey(record.Event.EffectiveSymbol))
                         continue;
                     var item = record.Event;
-                    if ((OrderByReceipt || KnownBy.HasValue) && item.Payload is OptionQuote or OptionChainSnapshot)
+                    if ((OrderByReceipt || KnownBy.HasValue || VerifiedManifest is not null) &&
+                        item.Payload is OptionQuote or OptionChainSnapshot)
                         item = WithOptionReceipt(item);
-                    if (KnownBy is { } cutoff && (item.ReceivedAtUtc == default || item.ReceivedAtUtc > cutoff))
+                    if (!WithinReceiptScope(item, history))
                         continue;
                     // A previous adapter could publish both a price-only print and
                     // its derived flow. The summary can be in a different file.
@@ -258,10 +259,13 @@ public sealed partial class JsonlReplayer
                     // Leave raw and receipt-ordered replays on their own clocks.
                     if (EffectiveObservations && item.Payload is Trade fill && item.Timestamp != fill.Timestamp)
                         item = item with { Timestamp = fill.Timestamp };
-                    if (originals is not null && item.Payload is AggregateBarPayload { IsPartial: true })
+                    if (originals is not null && item.Payload is
+                        AggregateBarPayload { IsPartial: true } or HistoricalBar { AggregateWindow.IsPartial: true })
                         continue;
                     if (originals is not null && AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload bar)
                         item = item with { Timestamp = bar.EndTime };
+                    if (history is not null && item.Payload is HistoricalBar historical)
+                        item = AtDeclaredWindow(item, historical, IncludeNonDailyBars && nonDaily is not null);
                     if (OrderByReceipt && item.ReceivedAtUtc > item.Timestamp &&
                         (item.Payload is Trade { Origin: not null } or BboQuotePayload { Origin: not null } or TradeAmendment or
                             HistoricalTrade { Origin: not null } or HistoricalQuote { Feed: not null } or EquityPriceReport or
@@ -271,12 +275,13 @@ public sealed partial class JsonlReplayer
                         item = item with { Timestamp = item.ReceivedAtUtc };
                     if (!IsInWindow(item))
                         continue;
-                    if (nonDaily is { } granularity && item.Payload is HistoricalBar)
+                    if (!IncludeNonDailyBars && nonDaily is { } granularity && item.Payload is HistoricalBar)
                     {
                         var key = (item.EffectiveSymbol.ToUpperInvariant(), granularity);
                         excluded[key] = excluded.GetValueOrDefault(key) + 1;
                         continue;
                     }
+                    history?.ObserveBar(item);
                     hasAdjustedBars |= InspectAdjustedVersionsAsync is not null && HistoricalBarVersions.RequiresSeriesEvidence(item);
                     var next = new ReplayRecord(SortKey(item, fileIndex, record.LineNumber), item);
                     if (chunk.Count >= minBoundaryChunk && chunk.StartsNewFileOutOfOrder(next.Key))
@@ -305,9 +310,11 @@ public sealed partial class JsonlReplayer
             ReplayIoAdmissions.Release();
             admissionHeld = false;
 
+            if (history is not null)
+                await history.PrepareBarsAsync(pages, ct).ConfigureAwait(false);
             if (hasAdjustedBars && InspectAdjustedVersionsAsync is { } inspect)
             {
-                await inspect(ReadAdjustedAsync(pages, ct), ct).ConfigureAwait(false);
+                await inspect(ReadAdjustedAsync(pages, ct, includeUndated: KnownBy is null), ct).ConfigureAwait(false);
                 pages.Rewind();
             }
 
@@ -339,7 +346,7 @@ public sealed partial class JsonlReplayer
                     }
                     if (pending is { Count: > 0 } && pending[0].Timestamp != evt.Timestamp)
                     {
-                        foreach (var selected in SelectWindow(pending, history!, ct))
+                        foreach (var selected in history!.SelectWindow(pending, ct))
                             yield return selected;
                         pending.Clear();
                     }
@@ -357,7 +364,7 @@ public sealed partial class JsonlReplayer
                             continue;
                         item = evt with { Payload = resolution.Effective };
                     }
-                    if (pending is { Count: > 0 } || AggregateRevision.IsStreaming(item) || item.Payload is HistoricalTrade)
+                    if (pending is { Count: > 0 } || AggregateRevision.IsStreaming(item) || item.Payload is HistoricalTrade or HistoricalBar)
                         (pending ??= []).Add(item);
                     else
                         yield return item;
@@ -366,7 +373,7 @@ public sealed partial class JsonlReplayer
                     break;
             }
             if (pending is { Count: > 0 })
-                foreach (var selected in SelectWindow(pending, history!, ct))
+                foreach (var selected in history!.SelectWindow(pending, ct))
                     yield return selected;
 
             replayCompleted = true;
@@ -640,7 +647,7 @@ public sealed partial class JsonlReplayer
     }
 
     private static async IAsyncEnumerable<MarketEvent> ReadAdjustedAsync(SpoolPageReader pages,
-        [EnumeratorCancellation] CancellationToken ct)
+        [EnumeratorCancellation] CancellationToken ct, bool includeUndated = true)
     {
         while (true)
         {
@@ -648,7 +655,7 @@ public sealed partial class JsonlReplayer
             if (page.Count == 0)
                 yield break;
             foreach (var item in page)
-                if (HistoricalBarVersions.RequiresSeriesEvidence(item))
+                if ((includeUndated || item.ReceivedAtUtc != default) && HistoricalBarVersions.RequiresSeriesEvidence(item))
                     yield return item;
         }
     }
@@ -657,7 +664,7 @@ public sealed partial class JsonlReplayer
     /// Event-time ordering puts every copy of an execution together, including
     /// invalidations across files and pages. Raw replay bypasses this selection.
     /// </summary>
-    private sealed class HistoricalReplay
+    private sealed partial class HistoricalReplay
     {
         private readonly Dictionary<(string Source, string Symbol), HistoricalTradeIndex> _series = [];
         private readonly List<(MarketEvent Item, HistoricalTradeIndex Index, int Group)> _candidates = [];
@@ -697,14 +704,6 @@ public sealed partial class JsonlReplayer
             _changed.Clear();
             _candidates.Clear();
         }
-    }
-
-    private static IEnumerable<MarketEvent> SelectWindow(List<MarketEvent> window, HistoricalReplay history, CancellationToken ct)
-    {
-        var latest = AggregateRevision.Current(window.Where(AggregateRevision.IsStreaming)).ToHashSet<MarketEvent>(ReferenceEqualityComparer.Instance);
-        if (window.Any(item => item.Payload is HistoricalTrade))
-            history.Select(window, latest, ct);
-        return window.Where(item => (item.Payload is not HistoricalTrade && !AggregateRevision.IsStreaming(item)) || latest.Remove(item));
     }
 
     private bool IsInWindow(MarketEvent evt)

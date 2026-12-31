@@ -10,6 +10,7 @@ using Meridian.Application.Pipeline;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
 using Meridian.Domain.Models;
+using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Platform.Tracing;
@@ -75,11 +76,44 @@ public sealed class HistoricalBackfillService : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         if (!_providers.TryGetValue("polygon", out var selected) || selected is not PolygonHistoricalDataProvider provider)
             throw new InvalidOperationException("Polygon historical data is not configured.");
-        var session = StreamingMinuteReconciliation.ValidateRange(from, toExclusive, DateTimeOffset.UtcNow);
+        var session = StreamingMinuteReconciliation.ValidateRange(from, toExclusive, ObservationClock.GetUtcNow());
+        return await ReconcileMinutesAsync(storage, provider, symbol, from, toExclusive, delayedFeed,
+            token => provider.AcquireRawMinutesAsync(symbol, session, token), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Compare stored Alpaca stock bars to explicit raw historical reads on the same feed.
+    /// A delayed SIP stream must be requested explicitly and must have had time to arrive.
+    /// </summary>
+    public async Task<StreamingReconciliationReceipt> ReconcileAlpacaMinutesAsync(
+        Meridian.Storage.StorageOptions storage, string symbol, DateTimeOffset from, DateTimeOffset toExclusive,
+        bool delayedSip = false, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (!_providers.TryGetValue("alpaca", out var selected) || selected is not AlpacaHistoricalDataProvider provider)
+            throw new InvalidOperationException("Alpaca historical data is not configured.");
+        var now = ObservationClock.GetUtcNow();
+        HistoricalMinuteRequest.ValidateRange(from, toExclusive, now, UsEquityTradeDate.ResolveAlpaca);
+        if (provider.HistoricalFeed is not ("iex" or "sip") || delayedSip && provider.HistoricalFeed != "sip")
+            throw new InvalidOperationException("The configured historical feed cannot reconcile this Alpaca stream.");
+        if (delayedSip && now - toExclusive < TimeSpan.FromMinutes(15))
+            throw new ArgumentException("Delayed SIP requires a range that ended at least 15 minutes ago.", nameof(toExclusive));
+        return await ReconcileMinutesAsync(storage, provider, symbol, from, toExclusive, delayedSip,
+            token => provider.AcquireRawMinutesAsync(symbol, from, toExclusive, token), ct).ConfigureAwait(false);
+    }
+
+    private async Task<StreamingReconciliationReceipt> ReconcileMinutesAsync(
+        Meridian.Storage.StorageOptions storage, IHistoricalDataProvider provider, string symbol,
+        DateTimeOffset from, DateTimeOffset toExclusive, bool delayedFeed,
+        Func<CancellationToken, Task<(IReadOnlyList<AdjustedHistoricalBar> Bars, HistoricalAcquisitionAttestation Attestation)>> acquire,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
         HistoricalAcquisitionAttestation? acquisition = null;
         async Task<IReadOnlyList<AdjustedHistoricalBar>> Fetch(CancellationToken token)
         {
-            var result = await provider.AcquireRawMinutesAsync(symbol, session, token).ConfigureAwait(false);
+            var result = await acquire(token).ConfigureAwait(false);
             acquisition = result.Attestation;
             return result.Bars;
         }
@@ -87,6 +121,9 @@ public sealed class HistoricalBackfillService : IDisposable
         var bars = await FetchWithQuotaAsync(provider, () => admission is null ? Fetch(ct) :
             admission.FetchPinnedAsync(provider, symbol, Fetch, CaptureRoutingAttempt, ct), admission is null, ct)
             .ConfigureAwait(false);
+        if (provider is AlpacaHistoricalDataProvider alpaca)
+            return await StreamingMinuteReconciliation.CompareAlpacaAndRetainAsync(storage, symbol.Trim().ToUpperInvariant(),
+                from, toExclusive, delayedFeed ? "delayed_sip" : alpaca.HistoricalFeed, bars, acquisition!, ct).ConfigureAwait(false);
         return await StreamingMinuteReconciliation.CompareAndRetainAsync(storage, symbol.Trim().ToUpperInvariant(),
             from, toExclusive, delayedFeed, bars, acquisition!, ct).ConfigureAwait(false);
     }
@@ -101,6 +138,8 @@ public sealed class HistoricalBackfillService : IDisposable
 
     // Queued work shares durable coverage, while progress belongs to its own job receipt.
     internal bool PublishCheckpointStatus { get; init; } = true;
+
+    internal TimeProvider ObservationClock { get; init; } = TimeProvider.System;
 
     private static string SanitizeLogText(string? value) =>
         (value ?? string.Empty).Replace('\r', '_').Replace('\n', '_');
@@ -135,6 +174,11 @@ public sealed class HistoricalBackfillService : IDisposable
                 : null
         };
     }
+
+    // Budget planning keeps the adapter's quota, but must count the same
+    // missing sessions as policy routing and interruption recovery.
+    internal string ResolveCheckpointFeed(BackfillRequest request) =>
+        IntradayBackfillCoverage.CheckpointFeed(request.Granularity, ResolveRunProvider(request));
 
     internal BackfillProvenanceCapture DescribeRoute(BackfillRequest request) => DescribeRoute(request, ResolveRunProvider(request));
 
@@ -190,7 +234,7 @@ public sealed class HistoricalBackfillService : IDisposable
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(pipeline);
 
-        var started = DateTimeOffset.UtcNow;
+        var started = ObservationClock.GetUtcNow();
         var symbols = BackfillSymbolNormalizer.Normalize(request.Symbols);
         ValidateRequest(request);
         var provider = ResolveRunProvider(request);
@@ -210,8 +254,12 @@ public sealed class HistoricalBackfillService : IDisposable
         // its range started, so it is never used to skip or advance.
         var coverageFeed = provider.CoverageFeed;
         var isIntraday = request.Granularity.IsIntraday();
-        var checkpointFeed = IntradayBackfillCoverage.CheckpointFeed(request.Granularity, coverageFeed);
+        var checkpointFeed = IntradayBackfillCoverage.CheckpointFeed(request.Granularity, provider);
         var retainedCoverage = _checkpointStore?.TryReadSymbolCoverage(request.Granularity, provider.Name, checkpointFeed);
+        var checksDailyWindows = request.Granularity == DataGranularity.Daily && checkpointFeed != coverageFeed;
+        var unverifiedCoverage = checksDailyWindows
+            ? _checkpointStore?.TryReadSymbolCoverage(request.Granularity, provider.Name, coverageFeed)
+            : null;
         if (request.ResumeFromCheckpoint && _checkpointStore is not null)
         {
             if (retainedCoverage is { Count: > 0 })
@@ -313,9 +361,11 @@ public sealed class HistoricalBackfillService : IDisposable
                 // Fetch only the parts of the requested range that verified coverage does not
                 // contain: dates before it, gaps inside it, and dates after it.
                 var coveredRanges = retainedCoverage?.GetValueOrDefault(symbol) ?? [];
+                var priorCoverage = coveredRanges;
+                var pending = BackfillQuotaPlanner.PendingRepricing(request, provider, _checkpointStore, symbol, ct);
                 IReadOnlyList<(DateOnly? From, DateOnly? To)> fetchRanges = [(request.From, request.To)];
                 DateOnly? newestCoveredDate = null;
-                if (request.ResumeFromCheckpoint && coveredRanges.Count > 0)
+                if (request.ResumeFromCheckpoint && coveredRanges.Count > 0 && pending is null)
                 {
                     fetchRanges = BackfillCoverageMath.Missing(request.From, request.To, coveredRanges);
                     var coveredInRequest = coveredRanges
@@ -374,6 +424,19 @@ public sealed class HistoricalBackfillService : IDisposable
                 var partialAcquisitions = new ConcurrentQueue<PartialAcquisition>();
                 // Daily bars by source, to record that this run fetched a whole adjusted series again.
                 var fetchedDaily = new ConcurrentQueue<MarketEvent>();
+                // Mutated only inside the batch commit lock. A receipt is durable before
+                // coverage, and an adjusted replacement must also be durable before a skip.
+                var openDates = new HashSet<DateOnly>();
+                var pendingCoverage = new List<BackfillCoverageUpdate>();
+                var fullDailyRequest = checksDailyWindows && fetchRanges.Count == 1 &&
+                    fetchRanges[0].From == request.From && fetchRanges[0].To == request.To;
+                var legacy = unverifiedCoverage?.GetValueOrDefault(symbol) ?? [];
+                // A successful migration leaves the old receipt intact. A
+                // later gap fill only needs to recheck dates it fetched.
+                var recheckingLegacy = legacy.Any(range => fetchRanges.Any(fetch =>
+                    (fetch.To is null || range.From <= fetch.To) && (fetch.From is null || range.To >= fetch.From)));
+                DateOnly? lastClosed = null;
+                long closedBars = 0;
                 var incompleteRefresh = false;
 
                 // Resolve all daily chunks before the first provider call. A later ambiguous
@@ -464,14 +527,14 @@ public sealed class HistoricalBackfillService : IDisposable
                     }
 
                     writtenRanges.AddRange(BackfillCoverageMath.ObservedRanges(rangeFrom, rangeTo, rangeSessions,
-                        ExpectedSessions(schedule, rangeFrom, rangeTo)));
+                        RequiredSessions(schedule, rangeFrom, rangeTo, openDates)));
                 }
 
                 // Emit validation signal. Recency comes first: a provider whose dataset is
                 // frozen (e.g. Nasdaq WIKI ended March 2018) can return plenty of bars that
                 // still end years before the requested range end, and an open-ended request
                 // (To == null) implicitly expects data through today.
-                var utcToday = DateOnly.FromDateTime(DateTime.UtcNow);
+                var utcToday = DateOnly.FromDateTime(ObservationClock.GetUtcNow().UtcDateTime);
                 var expectedThrough = request.To is { } requestedTo && requestedTo < utcToday ? requestedTo : utcToday;
                 // A run that only filled an earlier gap is not stale when later dates are already covered.
                 var newestKnownDate = lastBarDate.HasValue && newestCoveredDate.HasValue && newestCoveredDate.Value > lastBarDate.Value
@@ -492,29 +555,48 @@ public sealed class HistoricalBackfillService : IDisposable
                       (effectiveFrom is null || firstBarDate.Value <= effectiveFrom.Value) &&
                       (!effectiveTo.HasValue || (lastBarDate.HasValue && lastBarDate.Value >= effectiveTo.Value));
 
-                // Reuse the same coverage decision as financial admission. A
-                // resumed or incomplete pull cannot replace an adjusted history.
-                // With an open bound the provider may cap our history or lag
-                // today's session. Only the returned extent is established.
-                if (_checkpointStore is not null && request.Granularity == DataGranularity.Daily && !request.ResumeFromCheckpoint
+                // Resolve the returned extent even on open-ended retries.
+                // Preserve incomplete evidence for a gap inside a pending refresh.
+                var needsRefresh = false;
+                var adjusted = checksDailyWindows && fetchedDaily.Any(HistoricalBarVersions.RequiresSeriesEvidence);
+                var refreshing = !request.ResumeFromCheckpoint || fullDailyRequest || pending is not null || recheckingLegacy;
+                if (_checkpointStore is not null && request.Granularity == DataGranularity.Daily && refreshing
                     && (effectiveFrom ?? firstBarDate) is { } downloadFrom && (effectiveTo ?? lastBarDate) is { } downloadTo
                     && !fetchedDaily.IsEmpty)
                 {
-                    var downloadId = Guid.NewGuid().ToString("N");
-                    var downloads = _checkpointStore.SeriesDownloads;
-                    // A known exchange schedule can establish a missing session
-                    // even when the provider supplies no acquisition attestation.
-                    var missingSession = schedule is not null && !coversRequestedRange;
-                    if (isStale || incompleteRefresh || !partialAcquisitions.IsEmpty || missingSession)
+                    // An unbounded acquisition has a finite observed extent now.
+                    // Resolve holidays for this replacement only. The original
+                    // receipts and checkpoint ranges retain their actual scope.
+                    if (adjusted && schedule is null && (request.From is null || request.To is null)
+                        && ResolveSessionsAsync is { } resolveClosed)
                     {
-                        await downloads.RecordIncompleteAsync(downloadId, symbol, downloadFrom, downloadTo,
-                            started, DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
+                        schedule = await resolveClosed(symbol, downloadFrom, downloadTo, ct).ConfigureAwait(false);
+                        if (schedule is not null)
+                            coversRequestedRange = ExpectedSessions(schedule, downloadFrom, downloadTo)!
+                                .All(date => BackfillCoverageMath.Covers(writtenRanges, date));
                     }
-                    else if (coversRequestedRange)
-                    {
-                        await downloads.RecordAsync(downloadId, downloadFrom, downloadTo, started,
-                            DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
-                    }
+                    await RecordDailyDownloadAsync(_checkpointStore.SeriesDownloads, downloadFrom, downloadTo)
+                        .ConfigureAwait(false);
+                }
+                // An old checkpoint might have accepted a non-final adjusted
+                // close. Do not split the retry into smaller gap requests until
+                // one confirmed download can replace the old series.
+                if (_checkpointStore is not null && adjusted && (recheckingLegacy || pending is not null))
+                {
+                    var earliest = recheckingLegacy ? legacy.Min(static range => range.From) : pending!.From;
+                    if (pending is not null && pending.From < earliest)
+                        earliest = pending.From;
+                    needsRefresh |= openDates.Count != 0 || !fullDailyRequest ||
+                        !await _checkpointStore.SeriesDownloads.ConfirmsAdjustedRefreshAsync(earliest, fetchedDaily, ct)
+                            .ConfigureAwait(false);
+                }
+                if (_checkpointStore is not null && !needsRefresh && pendingCoverage.Count > 0)
+                {
+                    await _checkpointStore.WriteSymbolCoverageAsync(request.Granularity, provider.Name, checkpointFeed,
+                        pendingCoverage, ct).ConfigureAwait(false);
+                    if (PublishCheckpointStatus && lastClosed.HasValue)
+                        await _checkpointStore.WriteSymbolCheckpointAsync(symbol, request.Granularity, lastClosed.Value, closedBars, ct)
+                            .ConfigureAwait(false);
                 }
 
                 if (isStale)
@@ -528,10 +610,16 @@ public sealed class HistoricalBackfillService : IDisposable
                         FormatLogDate(lastBarDate), FormatLogDate(expectedThrough), staleDays);
                     validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo, staleReason));
                 }
+                else if (openDates.Count > 0)
+                    validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo,
+                        "Daily observations were retained while the source window was open. Resume after the window closes."));
                 else if (!partialAcquisitions.IsEmpty)
                     validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo,
                         "Provider acquisition was explicitly partial: " +
                         string.Join("; ", partialAcquisitions.Select(static a => $"{a.Attestation.SourceId} {a.Attestation.Describe()}").Distinct())));
+                else if (needsRefresh)
+                    validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo,
+                        "Adjusted prices were retained without confirming a complete replacement. Refresh the full adjusted history through the latest closed session."));
                 else if (coversRequestedRange)
                     validationSignals.Add(SymbolValidationSignal.Pass(symbol, symbolBars, effectiveFrom, lastBarDate));
                 else if (isIntraday)
@@ -681,6 +769,13 @@ public sealed class HistoricalBackfillService : IDisposable
                             var observed = batchRows.GroupBy(static row => row.Date)
                                 .ToDictionary(static group => group.Key, static group => group.LongCount());
                             var verified = observed;
+                            var partial = batchRows.Where(static row => row.Event.Payload is HistoricalBar { AggregateWindow.IsPartial: true })
+                                .Select(static row => row.Date).ToHashSet();
+                            if (partial.Count != 0)
+                            {
+                                openDates.UnionWith(partial);
+                                verified = observed.Where(pair => !partial.Contains(pair.Key)).ToDictionary();
+                            }
                             BackfillIntradayCoverage? intervalEvidence = null;
                             if (isIntraday)
                             {
@@ -704,6 +799,8 @@ public sealed class HistoricalBackfillService : IDisposable
                                     request.Granularity.ToUiValue(), from, to, schedule?.Calendar, expected,
                                     observed.Keys, batchRows.Select(static row => BackfillBatchRevision.HashRow(row.Event)),
                                     intervalEvidence, identities.GetValueOrDefault((from, to)));
+                                if (partial.Count != 0)
+                                    batch = batch.WithPartialSessions(partial);
                                 var sourceEvidence = CaptureInputEvidence?.Invoke(symbol);
                                 if (!string.IsNullOrWhiteSpace(request.GapRepairReference))
                                     sourceEvidence = (sourceEvidence ?? new MarketDataInputEvidence()) with
@@ -723,7 +820,7 @@ public sealed class HistoricalBackfillService : IDisposable
                             {
                                 var before = pipeline.GetStatistics();
                                 // The receipt time orders versions when a source reports a session again.
-                                var receivedAt = DateTimeOffset.UtcNow;
+                                var receivedAt = ObservationClock.GetUtcNow();
                                 foreach (var (item, _) in batchRows)
                                 {
                                     var versionedRow = item with { BackfillRevisionId = batch?.Receipt.RevisionId, ReceivedAtUtc = receivedAt };
@@ -764,15 +861,28 @@ public sealed class HistoricalBackfillService : IDisposable
                                     ? []
                                     : BackfillCoverageMath.Missing(from, to, coveredRanges)
                                         .SelectMany(range => BackfillCoverageMath.ObservedRanges(range.From, range.To, coverable,
-                                            ExpectedSessions(schedule, range.From, range.To)))
+                                            RequiredSessions(schedule, range.From, range.To, partial)))
                                         .ToArray();
-                                await _checkpointStore!.WriteSymbolCoverageAsync(request.Granularity, provider.Name, checkpointFeed,
-                                    [new BackfillCoverageUpdate(symbol, coverage, servingProvider is null ? [] : [servingProvider])], ct)
-                                    .ConfigureAwait(false);
+                                var update = new BackfillCoverageUpdate(symbol, coverage, servingProvider is null ? [] : [servingProvider]);
                                 coveredRanges = BackfillCoverageMath.Merge(coveredRanges.Concat(coverage));
-                                if (PublishCheckpointStatus && lastBarDate.HasValue)
-                                    await _checkpointStore.WriteSymbolCheckpointAsync(symbol, request.Granularity, lastBarDate.Value, symbolBars, ct)
-                                        .ConfigureAwait(false);
+                                if (checksDailyWindows || partial.Count > 0)
+                                {
+                                    pendingCoverage.Add(update);
+                                    foreach (var (date, count) in verified)
+                                    {
+                                        if (lastClosed is null || date > lastClosed)
+                                            lastClosed = date;
+                                        closedBars += count;
+                                    }
+                                }
+                                else
+                                {
+                                    await _checkpointStore!.WriteSymbolCoverageAsync(request.Granularity, provider.Name, checkpointFeed,
+                                        [update], ct).ConfigureAwait(false);
+                                    if (PublishCheckpointStatus && lastBarDate.HasValue)
+                                        await _checkpointStore.WriteSymbolCheckpointAsync(symbol, request.Granularity, lastBarDate.Value, symbolBars, ct)
+                                            .ConfigureAwait(false);
+                                }
                             }
                         }
                     }
@@ -780,6 +890,77 @@ public sealed class HistoricalBackfillService : IDisposable
                     {
                         batchCommit.Release();
                     }
+                }
+
+                Task RecordDailyDownloadAsync(SeriesDownloads downloads, DateOnly from, DateOnly to)
+                {
+                    var id = Guid.NewGuid().ToString("N");
+                    var now = ObservationClock.GetUtcNow();
+                    async Task SaveWindowsAsync(DailyRefreshScope? scope = null)
+                    {
+                        var outcome = scope is null
+                            ? await downloads.RecordClosedDailyAsync(id, from, to, started, now, fetchedDaily, ct).ConfigureAwait(false)
+                            : await downloads.RecordClosedDailyAsync(id, from, to, started, now, fetchedDaily, scope, ct).ConfigureAwait(false);
+                        needsRefresh |= outcome == DailyRefreshOutcome.FullRefreshRequired;
+                    }
+
+                    var incomplete = isStale || incompleteRefresh;
+                    if (adjusted && (pending is not null && (!fullDailyRequest || from > pending.From || pending.HasWeekdayAfter(to)) ||
+                        recheckingLegacy && legacy.Any(range => range.To > to)))
+                        incomplete = true;
+                    bool Covers(DateOnly through, IEnumerable<MarketEvent> closed) =>
+                        HistoricalAcquisitionEvidence.CoversDailySessions(from, through,
+                            closed.Select(static item => ((HistoricalBar)item.Payload).SessionDate), schedule);
+
+                    if (openDates.Count > 0)
+                    {
+                        // Only a proven, contiguous prefix of closed observations
+                        // can stand alone. An open session cannot imply a deletion.
+                        var closed = fetchedDaily.Where(static item => item.Payload is HistoricalBar bar &&
+                            bar.AggregateWindow is not { IsPartial: true }).ToArray();
+                        if (closed.Length == 0)
+                            return Task.CompletedTask;
+
+                        var firstOpen = openDates.Min();
+                        var onlyOpen = partialAcquisitions.All(acquisition =>
+                            acquisition.Attestation.Gaps.Count > 0 && acquisition.Attestation.Gaps.All(gap =>
+                                gap.Code == HistoricalAcquisitionGap.OpenDailyWindow && gap.Dated &&
+                                gap.From is { } day && day == gap.To && openDates.Contains(day)));
+                        if (!incomplete && onlyOpen && !recheckingLegacy && firstOpen > from &&
+                            closed.All(item => ((HistoricalBar)item.Payload).SessionDate < firstOpen) &&
+                            Covers(firstOpen.AddDays(-1), closed))
+                        {
+                            // An earlier confirmed price may be on a different
+                            // scale. A retry of the open day alone cannot resolve
+                            // this overlap, even if the earlier checkpoint survives.
+                            if (adjusted && priorCoverage.Any(range => range.To >= from && range.From < firstOpen))
+                            {
+                                needsRefresh = true;
+                                var earliest = priorCoverage.Min(static range => range.From);
+                                var scope = new DailyRefreshScope(earliest < from ? earliest : from, to);
+                                return SaveWindowsAsync(scope);
+                            }
+                            return SaveWindowsAsync();
+                        }
+                        needsRefresh = adjusted;
+                        // The open date must survive a legacy migration or
+                        // incomplete prefix so a narrower retry stays blocked.
+                        return downloads.RecordIncompleteAsync(id, symbol, from, to, started, now, fetchedDaily, ct);
+                    }
+
+                    if (incomplete || !partialAcquisitions.IsEmpty || (schedule is not null && !coversRequestedRange) ||
+                        (adjusted && !Covers(to, fetchedDaily)))
+                    {
+                        needsRefresh = adjusted;
+                        return downloads.RecordIncompleteAsync(id, symbol, from, to, started, now, fetchedDaily, ct);
+                    }
+                    if (fullDailyRequest && adjusted)
+                        return SaveWindowsAsync();
+                    if (request.ResumeFromCheckpoint)
+                        return Task.CompletedTask;
+                    return coversRequestedRange
+                        ? downloads.RecordAsync(id, from, to, started, now, fetchedDaily, ct)
+                        : Task.CompletedTask;
                 }
 
                 void TrackRetainedBar(DateOnly barDate, string eventSource)
@@ -839,7 +1020,7 @@ public sealed class HistoricalBackfillService : IDisposable
         var batchReceipts = retainedBatches.DistinctBy(static receipt => receipt.RevisionId)
             .OrderBy(static receipt => receipt.Instrument, StringComparer.Ordinal)
             .ThenBy(static receipt => receipt.From).ThenBy(static receipt => receipt.RevisionId, StringComparer.Ordinal).ToArray();
-        var completed = DateTimeOffset.UtcNow;
+        var completed = ObservationClock.GetUtcNow();
         var failedList = failedSymbols.ToArray();
         var allSucceeded = failedList.Length == 0 && flushError is null;
         var errorParts = new List<string>(2);
@@ -882,6 +1063,15 @@ public sealed class HistoricalBackfillService : IDisposable
 
     /// <summary>An explicitly partial acquisition and the window it was requested for.</summary>
     internal sealed record PartialAcquisition(HistoricalAcquisitionAttestation Attestation, DateOnly? From, DateOnly? To);
+
+    private static IReadOnlyList<DateOnly>? RequiredSessions(
+        HistoricalSessionSchedule? schedule, DateOnly? from, DateOnly? to, IReadOnlySet<DateOnly> partial)
+    {
+        // Coverage arithmetic may otherwise count an observed but unfinished
+        // date as a holiday when the schedule and the source disagree.
+        var expected = ExpectedSessions(schedule, from, to);
+        return expected is null || partial.Count == 0 ? expected : expected.Union(partial).ToArray();
+    }
 
     /// <summary>
     /// Dates in a batch window that explicitly partial acquisitions refused rows on, each limited to

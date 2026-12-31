@@ -113,6 +113,9 @@ public sealed partial class BacktestEngine
                     _windows.Add(publication.WindowId, new(StringComparer.Ordinal) { publication.RevisionId });
                     break;
 
+                case HistoricalBar { AggregateWindow.IsPartial: true }:
+                    return StreamAction.EvidenceOnly;
+
                 case HistoricalBar:
                     _hasDailyBar = true;
                     _bookAt = default;

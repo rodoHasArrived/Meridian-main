@@ -33,13 +33,29 @@ public sealed partial class JsonlMarketDataStore
         DateTimeOffset from, DateTimeOffset toExclusive, CancellationToken ct = default) =>
         ReadAlignmentEventsAsync(symbols, eventTypes, storageOptions, from, toExclusive, null, ct);
 
-    public async IAsyncEnumerable<RetainedMarketEvent> ReadAlignmentEventsAsync(
+    public IAsyncEnumerable<RetainedMarketEvent> ReadAlignmentEventsAsync(
         IReadOnlySet<string> symbols,
         IReadOnlySet<MarketEventType> eventTypes,
         StorageOptions storageOptions,
         DateTimeOffset from,
         DateTimeOffset toExclusive,
         AggregateTimeframe? streamingResolution,
+        CancellationToken ct = default) =>
+        ReadRetainedAsync(symbols, eventTypes, storageOptions, from, toExclusive, streamingResolution, MaxAlignmentArchiveFiles, ct);
+
+    // A multi-year daily series may have one file per session. Use the
+    // existing daily record ceiling for files too. Keep the byte, time,
+    // path, record and entry limits, and the interactive alignment caps.
+    internal IAsyncEnumerable<RetainedMarketEvent> ReadStoredDailyPricesAsync(
+        string symbol, DateTimeOffset until, CancellationToken ct) =>
+        ReadRetainedAsync(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { symbol },
+            new HashSet<MarketEventType> { MarketEventType.HistoricalBar }, new StorageOptions { RootPath = _root },
+            DateTimeOffset.MinValue, until, null, MaxAlignmentCandidateEvents, ct);
+
+    private async IAsyncEnumerable<RetainedMarketEvent> ReadRetainedAsync(
+        IReadOnlySet<string> symbols, IReadOnlySet<MarketEventType> eventTypes,
+        StorageOptions storageOptions, DateTimeOffset from, DateTimeOffset toExclusive,
+        AggregateTimeframe? streamingResolution, int maxFiles,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         if (!Directory.Exists(_root))
@@ -48,7 +64,7 @@ public sealed partial class JsonlMarketDataStore
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var readToken = timeout.Token;
-        var files = FindAlignmentArchives(symbols, eventTypes, storageOptions, from, toExclusive, readToken);
+        var files = FindAlignmentArchives(symbols, eventTypes, storageOptions, from, toExclusive, maxFiles, readToken);
         // A and AM share a physical partition. Keep the admitted dataset bounded, while
         // allowing a full 23-hour session of seconds to be scanned one line at a time.
         var budget = new AlignmentReadBudget(streamingResolution is null ? MaxAlignmentArchiveChars : 8 * MaxAlignmentArchiveChars);
@@ -144,7 +160,7 @@ public sealed partial class JsonlMarketDataStore
 
     private string[] FindAlignmentArchives(
         IReadOnlySet<string> symbols, IReadOnlySet<MarketEventType> eventTypes, StorageOptions storageOptions,
-        DateTimeOffset from, DateTimeOffset toExclusive, CancellationToken ct)
+        DateTimeOffset from, DateTimeOffset toExclusive, int maxFiles, CancellationToken ct)
     {
         var pathIdentities = symbols.SelectMany(symbol => new[]
         {
@@ -185,7 +201,7 @@ public sealed partial class JsonlMarketDataStore
                 files[logicalPath] = file;
             }
 
-            if (files.Count > MaxAlignmentArchiveFiles)
+            if (files.Count > maxFiles)
                 throw new InvalidDataException("The alignment archive file limit was exceeded. Shorten the date range.");
         }
 

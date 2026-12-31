@@ -24,6 +24,12 @@ namespace Meridian.Storage.Backfill;
 /// </remarks>
 public sealed class JsonlBackfillBarWriter(string dataRoot, TimeProvider? timeProvider = null) : IBackfillBarWriter
 {
+    /// <inheritdoc/>
+    public bool HasPendingAdjustment(string symbol, DateOnly to, Func<string, string?, HistoricalPriceBasis, bool> serves,
+        CancellationToken ct = default) =>
+        new SeriesDownloads(dataRoot).PendingRefresh(symbol, to, part =>
+            serves(part.Source, part.Feed, part.PriceBasis), ct) is not null;
+
     private static readonly TimeSpan WriterLockTimeout = TimeSpan.FromMinutes(5);
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
@@ -79,6 +85,13 @@ public sealed class JsonlBackfillBarWriter(string dataRoot, TimeProvider? timePr
         IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default) =>
         new SeriesDownloads(dataRoot).RecordAsync(downloadId, from, to, startedAtUtc, _clock.GetUtcNow(),
             bars.Select(bar => ToEvent(bar, fallbackSource)), ct);
+
+    /// <inheritdoc />
+    public Task<DailyRefreshOutcome> RecordDailyWindowsAsync(
+        string downloadId, DateOnly from, DateOnly to, DateOnly jobFrom, DateOnly jobTo, DateTimeOffset startedAtUtc,
+        IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default) =>
+        new SeriesDownloads(dataRoot).RecordClosedDailyAsync(downloadId, from, to, startedAtUtc, _clock.GetUtcNow(),
+            bars.Select(bar => ToEvent(bar, fallbackSource)), new DailyRefreshScope(jobFrom, jobTo), ct);
 
     /// <inheritdoc />
     public Task RecordIncompleteDownloadAsync(
