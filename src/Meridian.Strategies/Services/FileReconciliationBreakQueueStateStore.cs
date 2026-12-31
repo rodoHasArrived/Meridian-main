@@ -131,18 +131,19 @@ internal sealed class FileReconciliationBreakQueueStateStore : IReconciliationBr
             return;
         }
 
-        var expectedHash = ComputeSnapshotContentHash(snapshot);
-        var legacyTypedSerializationHash = ReconciliationBreakQueueRepository.HashPayload(JsonSerializer.Serialize(
-            snapshot with { ContentHashSha256 = null },
-            _jsonOptions));
+        // Commits write the canonical form. The typed form of older files is only computed without a match.
         if (string.IsNullOrWhiteSpace(snapshot.ContentHashSha256) ||
-            (!string.Equals(snapshot.ContentHashSha256, expectedHash, StringComparison.Ordinal) &&
-             !string.Equals(snapshot.ContentHashSha256, legacyTypedSerializationHash, StringComparison.Ordinal)))
+            (!string.Equals(snapshot.ContentHashSha256, ComputeSnapshotContentHash(snapshot), StringComparison.Ordinal) &&
+             !string.Equals(snapshot.ContentHashSha256, ComputeLegacyTypedContentHash(snapshot), StringComparison.Ordinal)))
         {
             throw new InvalidDataException(
                 "Reconciliation break queue snapshot failed content hash verification.");
         }
     }
+
+    private string? ComputeLegacyTypedContentHash(ReconciliationBreakQueueRepository.BreakQueueSnapshot snapshot)
+        => ReconciliationBreakQueueRepository.HashPayload(
+            JsonSerializer.Serialize(snapshot with { ContentHashSha256 = null }, _jsonOptions));
 
     private string ComputeSnapshotContentHash(ReconciliationBreakQueueRepository.BreakQueueSnapshot snapshot)
     {

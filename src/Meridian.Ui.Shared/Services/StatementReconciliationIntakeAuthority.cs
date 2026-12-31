@@ -372,6 +372,7 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 .ConfigureAwait(false))
             .Where(item => IsForImport(item, import.RunId))
             .ToArray();
+        var admissions = new List<ReconciliationBreakQueueAdmission>(sourceBreaks.Length);
         foreach (var sourceBreak in sourceBreaks)
         {
             var item = ReconciliationBreakQueueProjection.ProjectStatement(
@@ -385,11 +386,9 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 && statementRun.CaseMatchEvidence?.GetValueOrDefault(sourceBreakId) is { } match)
                 item = item with { StatementEvidence = new(statementRun.Import.ImportId, artifactHash, policy, match) };
             var legacyId = ReconciliationBreakQueueProjection.LegacyStatementCaseId(item, queueScope, accountingScope);
-            if (legacyId is not null)
-                await _breakQueue!.CreateOrMigrateAsync(item, legacyId, ct).ConfigureAwait(false);
-            else
-                await _breakQueue!.CreateIfMissingAsync(queueScope, item, ct).ConfigureAwait(false);
+            admissions.Add(new(item, legacyId));
         }
+        await _breakQueue!.CreateOrMigrateManyAsync(queueScope, admissions, ct).ConfigureAwait(false);
 
         if (sourceBreaks.Length < Math.Max(import.BreakCount, import.CaseCount))
         {

@@ -14,6 +14,9 @@ public interface IReconciliationBreakQueueAuthorityProbe
     Task VerifyAsync(CancellationToken ct = default);
 }
 
+/// <summary>A case to retain, and the superseded id it may still be stored under.</summary>
+public sealed record ReconciliationBreakQueueAdmission(ReconciliationBreakQueueItem Item, string? PreviousBreakId = null);
+
 /// <summary>Persists reconciliation break casework and coordinates governed updates and close-scope access.</summary>
 public interface IReconciliationBreakQueueRepository
 {
@@ -77,6 +80,30 @@ public interface IReconciliationBreakQueueRepository
     /// </summary>
     Task<bool> CreateOrMigrateAsync(ReconciliationBreakQueueItem item, string? previousBreakId, CancellationToken ct = default)
         => CreateIfMissingAsync(item, ct);
+
+    /// <summary>
+    /// Creates or migrates every case in order, as <see cref="CreateOrMigrateAsync"/> does for one.
+    /// The durable queue loads and commits once for the whole call. When an item is refused, the items
+    /// before it stay retained, the refusal is thrown and later items are not read. When the call is
+    /// cancelled or cannot be written, the durable queue retains none of them; repeating it is safe.
+    /// </summary>
+    async Task CreateOrMigrateManyAsync(
+        ReconciliationBreakQueueScope scope,
+        IReadOnlyList<ReconciliationBreakQueueAdmission> admissions,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(admissions);
+        if (admissions.Any(admission => !scope.Owns(admission.Item)))
+            throw new InvalidOperationException("A reconciliation queue item does not match its authoritative tenant and company scope.");
+        foreach (var admission in admissions)
+        {
+            if (admission.PreviousBreakId is { } previousBreakId)
+                await CreateOrMigrateAsync(admission.Item, previousBreakId, ct).ConfigureAwait(false);
+            else
+                await CreateIfMissingAsync(scope, admission.Item, ct).ConfigureAwait(false);
+        }
+    }
 
     Task SaveAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default);
 
