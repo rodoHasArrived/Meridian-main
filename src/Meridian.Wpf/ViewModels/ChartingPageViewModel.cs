@@ -520,7 +520,7 @@ public sealed class ChartingPageViewModel : BindableBase
     {
         if (_chartData == null || _chartData.Candles.Count == 0)
             return;
-        var max = _chartData.Candles.Max(c => c.Volume);
+        var max = _chartData.Candles.Max(c => c.Volume) ?? 1m;
         if (max == 0)
             max = 1;
 
@@ -529,9 +529,9 @@ public sealed class ChartingPageViewModel : BindableBase
         {
             VolumeItems.Add(new WpfVolumeBarVm
             {
-                Height = Math.Max(1, (double)(c.Volume / max) * VolumeChartHeight),
+                Height = c.Volume is { } volume ? Math.Max(1, (double)(volume / max) * VolumeChartHeight) : 0,
                 BarBrush = c.Close >= c.Open ? BullishVolumeBrush : BearishVolumeBrush,
-                Tooltip = $"{c.Timestamp:yyyy-MM-dd}: {c.Volume:N0}"
+                Tooltip = c.Volume.HasValue ? $"{c.Timestamp:yyyy-MM-dd}: {c.Volume:N0}" : "Volume unavailable"
             });
         }
     }
@@ -552,7 +552,7 @@ public sealed class ChartingPageViewModel : BindableBase
         OpenPrice = $"{last.Open:F2}";
         HighPrice = $"{last.High:F2}";
         LowPrice = $"{last.Low:F2}";
-        Volume = $"{last.Volume:N0}";
+        Volume = last.Volume.HasValue ? $"{last.Volume:N0}" : "Unavailable";
     }
 
     private void UpdateVolumeProfile()
@@ -661,7 +661,7 @@ public sealed class ChartingPageViewModel : BindableBase
             return;
         PeriodHigh = $"{_chartData.HighestPrice:F2}";
         PeriodLow = $"{_chartData.LowestPrice:F2}";
-        PeriodVolume = $"{_chartData.TotalVolume:N0}";
+        PeriodVolume = _chartData.TotalVolume.HasValue ? $"{_chartData.TotalVolume:N0}" : "Unavailable";
         CandleCount = $"{_chartData.Candles.Count}";
     }
 }

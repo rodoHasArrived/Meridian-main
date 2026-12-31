@@ -235,7 +235,10 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
                 continue;
             if (!TryParseDecimal(price.Close, out var close))
                 continue;
-            TryParseLong(price.Volume, out var volume);
+            var hasVolume = price.Volume is not null;
+            long volume = 0;
+            if (hasVolume && !long.TryParse(price.Volume, NumberStyles.None, CultureInfo.InvariantCulture, out volume))
+                throw new DataProviderException("Invalid Alpha Vantage daily volume.", provider: Name, symbol: symbol);
             TryParseDecimal(price.AdjustedClose, out var adjClose);
             TryParseDecimal(price.DividendAmount, out var dividend);
             TryParseDecimal(price.SplitCoefficient, out var splitCoeff);
@@ -267,8 +270,8 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
                 SplitFactor: splitCoeff != 1m && splitCoeff > 0 ? splitCoeff : null,
                 DividendAmount: dividend > 0 ? dividend : null,
                 PriceBasis: HistoricalPriceBasis.Raw,
-                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted
-            ));
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            { VolumeStatus = hasVolume ? VolumeAvailability.Available : VolumeAvailability.Unavailable });
         }
 
         return bars;
@@ -293,14 +296,6 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
         if (string.IsNullOrEmpty(value))
             return false;
         return decimal.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-    }
-
-    private static bool TryParseLong(string? value, out long result)
-    {
-        result = 0;
-        if (string.IsNullOrEmpty(value))
-            return false;
-        return long.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
     }
 
     private sealed class AlphaVantageDailyAdjustedResponse

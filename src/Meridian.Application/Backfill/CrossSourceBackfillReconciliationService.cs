@@ -367,7 +367,7 @@ public sealed class CrossSourceBackfillReconciliationService
                 bar.SessionDate, baselineProvider, provider,
                 isBaseline ? "BaselineUnexpectedSession" : "ComparisonUnexpectedSession",
                 isBaseline ? bar.Close : null, isBaseline ? null : bar.Close,
-                isBaseline ? bar.Volume : null, isBaseline ? null : bar.Volume, null, null,
+                isBaseline ? bar.TradedQuantity : null, isBaseline ? null : bar.TradedQuantity, null, null,
                 $"{provider} returned a bar outside the requested range or on a confirmed non-trading date ({bar.SessionDate}); it cannot establish expected-session coverage.");
         }
     }
@@ -392,8 +392,8 @@ public sealed class CrossSourceBackfillReconciliationService
                 isBaseline ? "BaselineSymbolMismatch" : "ComparisonSymbolMismatch",
                 isBaseline ? bar.Close : null,
                 isBaseline ? null : bar.Close,
-                isBaseline ? bar.Volume : null,
-                isBaseline ? null : bar.Volume,
+                isBaseline ? bar.TradedQuantity : null,
+                isBaseline ? null : bar.TradedQuantity,
                 null,
                 null,
                 $"{provider} returned {actualSymbol} while reconciling {requestedSymbol} for {bar.SessionDate}; cross-source closure requires symbol-scoped evidence.");
@@ -465,7 +465,7 @@ public sealed class CrossSourceBackfillReconciliationService
                     null,
                     comparisonBar!.Close,
                     null,
-                    comparisonBar.Volume,
+                    comparisonBar.TradedQuantity,
                     null,
                     null,
                     $"{baselineProvider} did not return a bar for {sessionDate}, but {comparisonProvider} did.");
@@ -481,7 +481,7 @@ public sealed class CrossSourceBackfillReconciliationService
                     "ComparisonMissingSession",
                     baselineBar!.Close,
                     null,
-                    baselineBar.Volume,
+                    baselineBar.TradedQuantity,
                     null,
                     null,
                     null,
@@ -501,13 +501,23 @@ public sealed class CrossSourceBackfillReconciliationService
                 yield return new CrossSourceBackfillDiscrepancy(
                     sessionDate, baselineProvider, comparisonProvider,
                     missingBasis ? "PriceBasisMissingEvidence" : "PriceBasisMismatch",
-                    baselineBar.Close, comparisonBar.Close, baselineBar.Volume, comparisonBar.Volume, null, null,
+                    baselineBar.Close, comparisonBar.Close, baselineBar.TradedQuantity, comparisonBar.TradedQuantity, null, null,
                     $"A known common price basis is required to compare {baselineProvider} ({baselineBar.PriceBasis}) and {comparisonProvider} ({comparisonBar.PriceBasis}) for {sessionDate}.");
                 continue;
             }
 
             var closeDifferenceRatio = RelativeDifference(baselineBar.Close, comparisonBar.Close);
-            var volumeDifferenceRatio = RelativeDifference(baselineBar.Volume, comparisonBar.Volume);
+            decimal? volumeDifferenceRatio = null;
+            if (volumeToleranceRatio != decimal.MaxValue)
+            {
+                if (baselineBar.TradedQuantity is { } left && comparisonBar.TradedQuantity is { } right)
+                    volumeDifferenceRatio = RelativeDifference(left, right);
+                else
+                    yield return new CrossSourceBackfillDiscrepancy(
+                        sessionDate, baselineProvider, comparisonProvider, "VolumeMissingEvidence",
+                        baselineBar.Close, comparisonBar.Close, baselineBar.TradedQuantity, comparisonBar.TradedQuantity,
+                        closeDifferenceRatio, null, $"Trade volume could not be compared for {sessionDate}.");
+            }
             var hasCloseDrift = closeDifferenceRatio > closeToleranceRatio;
             var hasVolumeDrift = volumeDifferenceRatio > volumeToleranceRatio;
 
@@ -529,8 +539,8 @@ public sealed class CrossSourceBackfillReconciliationService
                 kind,
                 baselineBar.Close,
                 comparisonBar.Close,
-                baselineBar.Volume,
-                comparisonBar.Volume,
+                baselineBar.TradedQuantity,
+                comparisonBar.TradedQuantity,
                 closeDifferenceRatio,
                 volumeDifferenceRatio,
                 $"{comparisonProvider} {kind} exceeded tolerance against {baselineProvider} for {sessionDate}.");
@@ -545,16 +555,6 @@ public sealed class CrossSourceBackfillReconciliationService
         }
 
         return Math.Abs(baseline - comparison) / Math.Abs(baseline);
-    }
-
-    private static decimal RelativeDifference(long baseline, long comparison)
-    {
-        if (baseline == 0)
-        {
-            return comparison == 0 ? 0m : 1m;
-        }
-
-        return Math.Abs((decimal)baseline - comparison) / Math.Abs((decimal)baseline);
     }
 
     private static string NormalizeProviderName(string provider)
@@ -735,6 +735,7 @@ public sealed record CrossSourceBackfillClosureDecision(
         => string.Equals(kind, "BaselineMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "ComparisonMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "SessionCalendarMissingEvidence", StringComparison.Ordinal) ||
+           string.Equals(kind, "VolumeMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "PriceBasisMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "SharedMissingSession", StringComparison.Ordinal);
 }
@@ -757,8 +758,8 @@ public sealed record CrossSourceBackfillDiscrepancy(
     string Kind,
     decimal? BaselineClose,
     decimal? ComparisonClose,
-    long? BaselineVolume,
-    long? ComparisonVolume,
+    decimal? BaselineVolume,
+    decimal? ComparisonVolume,
     decimal? CloseDifferenceRatio,
     decimal? VolumeDifferenceRatio,
     string Message);

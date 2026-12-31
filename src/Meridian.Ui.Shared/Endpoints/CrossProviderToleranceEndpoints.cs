@@ -262,7 +262,7 @@ public static class CrossProviderToleranceEndpoints
             result.ProviderErrors.Select(error => $"{error.Provider}: {error.ErrorType}")
                 .Concat(result.HasVerifiedSessionCoverage ? [] : ["session-calendar: MissingCoverageEvidence"])
                 .Concat(result.Discrepancies
-                    .Where(discrepancy => discrepancy.Kind is "BaselineUnexpectedSession" or "ComparisonUnexpectedSession")
+                    .Where(discrepancy => discrepancy.Kind is "BaselineUnexpectedSession" or "ComparisonUnexpectedSession" or "VolumeMissingEvidence")
                     .Select(discrepancy => FormattableString.Invariant(
                         $"{discrepancy.ComparisonProvider}: {discrepancy.Kind} ({discrepancy.SessionDate:yyyy-MM-dd})")))
                 .ToArray(),

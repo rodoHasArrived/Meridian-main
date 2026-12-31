@@ -15,6 +15,19 @@ namespace Meridian.Backtesting.Tests;
 /// </summary>
 public sealed class MarketImpactFillModelTests
 {
+    [Fact]
+    public void UnmeasuredBarsCannotSupplyExecutionCapacity()
+    {
+        var bar = new HistoricalBar("ABC", new(2024, 1, 2), 100, 100, 100, 100, 0)
+        { VolumeStatus = VolumeAvailability.Unavailable };
+        var evt = MarketEvent.HistoricalBar(DateTimeOffset.UtcNow, "ABC", bar, source: "yahoo");
+        var order = MakeMarketOrder("ABC", 2);
+        var fee = new FixedCommissionModel(0m);
+        Assert.Equal(0L, ParticipationBudget.ForEvent(evt, 0.5m)!.Remaining);
+        Assert.Empty(new BarMidpointFillModel(fee).TryFill(order, evt).Fills);
+        Assert.Empty(new MarketImpactFillModel(fee, impactCoefficient: 0m).TryFill(order, evt).Fills);
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------

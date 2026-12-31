@@ -1131,7 +1131,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                 ? bar
                 : new HistoricalBar(request.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close,
                     bar.Volume, source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)
-                { ExactVolume = bar.ExactVolume };
+                { AggregateWindow = bar.AggregateWindow, VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume };
         }).ToArray();
         // A retry can fetch other values than the sessions its first attempt already stored.
         var oneFetch = request.RetainedSessions.Count == 0;

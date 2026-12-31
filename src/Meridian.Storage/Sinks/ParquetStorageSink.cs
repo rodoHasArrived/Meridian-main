@@ -845,6 +845,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     // complete envelope, including decimal evidence, native clocks and venue rows.
     private static bool RetainEnvelope(MarketEvent evt) =>
         evt.Payload is Trade { Origin: not null } or Trade { ExactSize: not null } or BboQuotePayload { Origin: not null } ||
+        evt.Payload is HistoricalBar { VolumeStatus: not VolumeAvailability.Available } ||
         evt.Payload is HistoricalBar { AggregateWindow: { } window } && window.MeasurementIdentitySuffix().Length > 0;
 
     private string GetFilePath(MarketEvent evt)

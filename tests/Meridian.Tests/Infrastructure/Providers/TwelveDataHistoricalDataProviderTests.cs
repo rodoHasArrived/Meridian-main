@@ -18,6 +18,22 @@ namespace Meridian.Tests.Infrastructure.Providers;
 [Trait("Category", "Unit")]
 public sealed class TwelveDataHistoricalDataProviderTests
 {
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    public async Task UnavailableDailyVolumeSurvivesDefaultAdjustedProjection(string raw)
+    {
+        var body = TimeSeriesResponse.Replace("\"1930000\"", raw, StringComparison.Ordinal);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(body));
+        using var client = new HttpClient(handler);
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: TwelveDataTestBudget.Create());
+        var day = new DateOnly(2024, 1, 2);
+        var row = Assert.Single(await provider.GetAdjustedDailyBarsAsync("MSFT", day, day));
+        Assert.Null(row.TradedQuantity);
+        Assert.Null(row.ToHistoricalBar().Notional);
+        Assert.Equal(369.6m, row.Close);
+    }
+
     private const string ApiKey = "test-twelve-data-key";
 
     private static readonly string TimeSeriesResponse = """

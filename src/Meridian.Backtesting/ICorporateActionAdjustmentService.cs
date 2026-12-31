@@ -107,7 +107,7 @@ public sealed class CorporateActionAdjustmentPlan
             Source: bar.Source,
             SequenceNumber: bar.SequenceNumber,
             PriceBasis: _outputPriceBasis)
-        { ExactVolume = bar.ExactVolume * splitDivisor };
+        { VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume * splitDivisor };
     }
 
     /// <summary>
@@ -179,7 +179,8 @@ public sealed class CorporateActionAdjustmentPlan
         long SequenceNumber,
         bool? IsAdjusted,
         HistoricalPriceBasis PriceBasis,
-        decimal? ExactVolume)
+        decimal? ExactVolume,
+        VolumeAvailability VolumeStatus)
     {
         public static BarKey From(HistoricalBar bar) => new(
             bar.Symbol,
@@ -193,7 +194,8 @@ public sealed class CorporateActionAdjustmentPlan
             bar.SequenceNumber,
             bar.IsAdjusted,
             bar.PriceBasis,
-            bar.ExactVolume);
+            bar.ExactVolume,
+            bar.VolumeStatus);
     }
 }
 
@@ -230,6 +232,11 @@ internal static class CorporateActionContentHasher
         {
             AppendValue(hash, "price-basis-v1");
             AppendValue(hash, ((int)bar.PriceBasis).ToString(invariant));
+        }
+        if (bar.VolumeStatus != VolumeAvailability.Available)
+        {
+            AppendValue(hash, "volume-status-v1");
+            AppendValue(hash, bar.VolumeStatus.ToString());
         }
         if (bar.ExactVolume is { } exactVolume)
         {

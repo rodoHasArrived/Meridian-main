@@ -25,7 +25,8 @@ internal sealed class ParticipationBudget
         if (maxParticipationRate <= 0m || evt.Payload is not HistoricalBar bar)
             return null;
 
-        return new ParticipationBudget(FillLiquidity.ParticipationCapacity(bar.Quantity, maxParticipationRate));
+        return new ParticipationBudget(bar.TradedQuantity is { } volume
+            ? FillLiquidity.ParticipationCapacity(volume, maxParticipationRate) : 0L);
     }
 
     public void Consume(long quantity) => Remaining = Math.Max(0L, Remaining - Math.Abs(quantity));
