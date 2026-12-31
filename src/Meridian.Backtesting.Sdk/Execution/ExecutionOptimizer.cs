@@ -17,12 +17,12 @@ public sealed record ExecutionObservation(DateTimeOffset Now, DateTimeOffset Obs
     DateTimeOffset ExpiresAt, int FirstInterval, long ConfirmedFilled,
     IReadOnlyList<ExecutionForecast> Forecasts, bool HasUnresolvedChild = false, bool Stopped = false);
 
-public enum OptimizationStatus
+public enum ExecutionOptimizationStatus
 {
     Optimized, ReferenceFallback, Complete, Expired, Stopped, Pending, Stale, Infeasible, SolverLimit
 }
 
-public sealed record ExecutionProposal(OptimizationStatus Status, long Remaining,
+public sealed record ExecutionProposal(ExecutionOptimizationStatus Status, long Remaining,
     ExecutionSlice? Next, IReadOnlyList<long> ProjectedQuantities, int Iterations = 0);
 
 /// <summary>Stateless receding-horizon planner. Only Next is eligible for separate OMS admission.</summary>
@@ -45,26 +45,26 @@ public static class ExecutionOptimizer
             throw new ArgumentException("Invalid confirmed execution state.");
 
         var remaining = parent - state.ConfirmedFilled;
-        ExecutionProposal Hold(OptimizationStatus status) => new(status, remaining, null, []);
+        ExecutionProposal Hold(ExecutionOptimizationStatus status) => new(status, remaining, null, []);
         if (state.Stopped)
-            return Hold(OptimizationStatus.Stopped);
+            return Hold(ExecutionOptimizationStatus.Stopped);
         if (state.HasUnresolvedChild)
-            return Hold(OptimizationStatus.Pending);
+            return Hold(ExecutionOptimizationStatus.Pending);
         if (remaining == 0)
-            return Hold(OptimizationStatus.Complete);
+            return Hold(ExecutionOptimizationStatus.Complete);
         if (state.Now >= state.ExpiresAt)
-            return Hold(OptimizationStatus.Expired);
+            return Hold(ExecutionOptimizationStatus.Expired);
         if (state.ObservedAt > state.Now || state.Now - state.ObservedAt > limits.MaximumAge)
-            return Hold(OptimizationStatus.Stale);
+            return Hold(ExecutionOptimizationStatus.Stale);
 
         var step = limits.Increment;
         var n = slices.Count - start;
         if (remaining % step != 0 || n == 0)
-            return Hold(OptimizationStatus.Infeasible);
+            return Hold(ExecutionOptimizationStatus.Infeasible);
         if (state.Forecasts.Count != n)
             throw new ArgumentException("Expected one forecast per remaining interval.");
         if (start + 1 < slices.Count && slices[start + 1].PlannedAt <= state.Now)
-            return Hold(OptimizationStatus.Stale);
+            return Hold(ExecutionOptimizationStatus.Stale);
 
         var target = new long[n];
         var capacity = new long[n];
@@ -111,7 +111,7 @@ public static class ExecutionOptimizer
             needed -= extra;
         }
         if (needed > 0)
-            return Hold(OptimizationStatus.Infeasible);
+            return Hold(ExecutionOptimizationStatus.Infeasible);
 
         var quantities = (long[])baseline.Clone();
         var iterations = 0;
@@ -127,7 +127,7 @@ public static class ExecutionOptimizer
         if (!solved)
         {
             if (!exactReference || !limits.AllowReferenceFallback)
-                return Hold(OptimizationStatus.SolverLimit) with { Iterations = iterations };
+                return Hold(ExecutionOptimizationStatus.SolverLimit) with { Iterations = iterations };
             quantities = baseline;
         }
         var first = slices[start];
@@ -137,7 +137,7 @@ public static class ExecutionOptimizer
             : null;
         for (var j = 0; j < n; j++)
             quantities[j] *= sign;
-        return new(solved ? OptimizationStatus.Optimized : OptimizationStatus.ReferenceFallback,
+        return new(solved ? ExecutionOptimizationStatus.Optimized : ExecutionOptimizationStatus.ReferenceFallback,
             remaining, next, Array.AsReadOnly(quantities), iterations);
     }
 

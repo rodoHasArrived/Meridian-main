@@ -38,7 +38,7 @@ public class ExecutionOptimizerBenchmarks
         foreach (var (plan, state) in _inputs)
         {
             var result = ExecutionOptimizer.Replan(plan, state, _limits);
-            if (result.Status != OptimizationStatus.Optimized)
+            if (result.Status != ExecutionOptimizationStatus.Optimized)
                 throw new InvalidOperationException(result.Status.ToString());
             iterations += result.Iterations;
         }

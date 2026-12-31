@@ -25,7 +25,7 @@ public sealed class ExecutionOptimizerTests
     {
         var plan = Plan() with { Algorithm = algorithm };
         var proposal = ExecutionOptimizer.Replan(plan, Observe(Market()), Limits);
-        Assert.Equal(OptimizationStatus.Optimized, proposal.Status);
+        Assert.Equal(ExecutionOptimizationStatus.Optimized, proposal.Status);
         Assert.Equal(plan.Slices.Select(x => x.Quantity), proposal.ProjectedQuantities);
         Assert.Equal(plan.Slices[0], proposal.Next);
     }
@@ -65,13 +65,13 @@ public sealed class ExecutionOptimizerTests
     {
         var limits = Limits with { MaxIterations = 0 };
         var market = Market();
-        Assert.Equal(OptimizationStatus.SolverLimit, ExecutionOptimizer.Replan(Plan(), Observe(market), limits).Status);
+        Assert.Equal(ExecutionOptimizationStatus.SolverLimit, ExecutionOptimizer.Replan(Plan(), Observe(market), limits).Status);
         limits = limits with { AllowReferenceFallback = true };
-        Assert.Equal(OptimizationStatus.ReferenceFallback, ExecutionOptimizer.Replan(Plan(), Observe(market), limits).Status);
+        Assert.Equal(ExecutionOptimizationStatus.ReferenceFallback, ExecutionOptimizer.Replan(Plan(), Observe(market), limits).Status);
         market[0] = market[0] with { Available = 100 };
         Assert.Null(ExecutionOptimizer.Replan(Plan(), Observe(market), limits).Next);
         market[1] = market[1] with { Available = 0 };
-        Assert.Equal(OptimizationStatus.Infeasible, ExecutionOptimizer.Replan(Plan(), Observe(market), limits).Status);
+        Assert.Equal(ExecutionOptimizationStatus.Infeasible, ExecutionOptimizer.Replan(Plan(), Observe(market), limits).Status);
     }
 
     [Fact]
@@ -86,16 +86,16 @@ public sealed class ExecutionOptimizerTests
     public void HoldsCannotReleaseChildren()
     {
         var state = Observe(Market());
-        Check(state with { ObservedAt = Now.AddSeconds(-6) }, OptimizationStatus.Stale);
-        Check(state with { ObservedAt = Now.AddSeconds(1) }, OptimizationStatus.Stale);
-        Check(state with { ExpiresAt = Now }, OptimizationStatus.Expired);
-        Check(state with { Stopped = true }, OptimizationStatus.Stopped);
-        Check(state with { HasUnresolvedChild = true }, OptimizationStatus.Pending);
-        Check(state with { ConfirmedFilled = 1000 }, OptimizationStatus.Complete);
-        Check(state with { ConfirmedFilled = 5 }, OptimizationStatus.Infeasible);
-        Check(state with { Now = Now.AddSeconds(-1), ObservedAt = Now.AddSeconds(-1) }, OptimizationStatus.Optimized);
+        Check(state with { ObservedAt = Now.AddSeconds(-6) }, ExecutionOptimizationStatus.Stale);
+        Check(state with { ObservedAt = Now.AddSeconds(1) }, ExecutionOptimizationStatus.Stale);
+        Check(state with { ExpiresAt = Now }, ExecutionOptimizationStatus.Expired);
+        Check(state with { Stopped = true }, ExecutionOptimizationStatus.Stopped);
+        Check(state with { HasUnresolvedChild = true }, ExecutionOptimizationStatus.Pending);
+        Check(state with { ConfirmedFilled = 1000 }, ExecutionOptimizationStatus.Complete);
+        Check(state with { ConfirmedFilled = 5 }, ExecutionOptimizationStatus.Infeasible);
+        Check(state with { Now = Now.AddSeconds(-1), ObservedAt = Now.AddSeconds(-1) }, ExecutionOptimizationStatus.Optimized);
 
-        void Check(ExecutionObservation observation, OptimizationStatus expected)
+        void Check(ExecutionObservation observation, ExecutionOptimizationStatus expected)
         {
             var result = ExecutionOptimizer.Replan(Plan(), observation, Limits);
             Assert.Equal(expected, result.Status);
@@ -123,7 +123,7 @@ public sealed class ExecutionOptimizerTests
                            let u = new long[] { a, b, c, 8 - a - b - c }
                            where u.Select((q, i) => q >= 0 && q <= market[i].Available).All(x => x)
                            select Cost(u);
-            Assert.Equal(OptimizationStatus.Optimized, result.Status);
+            Assert.Equal(ExecutionOptimizationStatus.Optimized, result.Status);
             Assert.Equal(feasible.Min(), Cost(result.ProjectedQuantities));
 
             decimal Cost(IReadOnlyList<long> quantities)
