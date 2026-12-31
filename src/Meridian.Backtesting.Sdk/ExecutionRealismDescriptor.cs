@@ -59,6 +59,10 @@ public sealed record ExecutionRealismDescriptor(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OrderBookReplayPolicy? OrderBookReplay { get; init; }
 
+    /// <summary>Only present for classified passive queue experiments.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PassiveQueuePolicy? PassiveQueue { get; init; }
+
     /// <summary>Resolved replay bar distribution for a completed run.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
@@ -164,6 +168,13 @@ public sealed record ExecutionRealismDescriptor(
             Append(builder, "BookMaxAgeTicks", book.MaximumAge.Ticks.ToString(CultureInfo.InvariantCulture));
             Append(builder, "BookMaxLevels", book.MaximumLevels.ToString(CultureInfo.InvariantCulture));
             Append(builder, "BookParticipation", Canonical(book.Participation));
+        }
+        if (PassiveQueue is { } queue)
+        {
+            Append(builder, nameof(PassiveQueue), "classified-v1");
+            Append(builder, "QueueModel", queue.Model.ToString());
+            Append(builder, "QueueSeed", queue.Seed.ToString(CultureInfo.InvariantCulture));
+            Append(builder, "QueueExponent", Canonical(queue.Exponent));
         }
         Append(builder, nameof(AdjustForCorporateActions), AdjustForCorporateActions ? "true" : "false");
         if (ApplyStoredCorporateActions is { } applyStored)
