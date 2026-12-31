@@ -75,7 +75,8 @@ public sealed record DeclarativeConnectorInstanceDescriptor(
     public HistoricalSourceCandidate ToSourceCandidate(bool activated = true, string? inactiveDetail = null)
         => new(Provenance.InstanceId, "declarative", activated ? "active" : "inactive", Config.Priority,
             Provenance.PriceBasis, Provenance.Currency, Spec.Markets, PermittedUses, InstrumentMap ?? DeclarativeInstrumentMap.PassThrough,
-            activated ? null : inactiveDetail);
+            activated ? null : inactiveDetail)
+        { InstanceRevision = Provenance.InstanceRevision };
 }
 
 /// <summary>An instance that could not be registered or activated, with actionable diagnostics.</summary>
@@ -390,10 +391,14 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
         var activated = activatedInstanceIds?.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var candidates = new List<HistoricalSourceCandidate>();
         var registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var failuresById = new Dictionary<string, DeclarativeConnectorInstanceFailure>(StringComparer.OrdinalIgnoreCase);
+        foreach (var failure in report.Failures)
+            failuresById.TryAdd(failure.InstanceId, failure);
+
         foreach (var descriptor in report.Instances)
         {
             registered.Add(descriptor.Provenance.InstanceId);
-            var failure = report.Failures.FirstOrDefault(f => string.Equals(f.InstanceId, descriptor.Provenance.InstanceId, StringComparison.OrdinalIgnoreCase));
+            failuresById.TryGetValue(descriptor.Provenance.InstanceId, out var failure);
             if (descriptor.Spec.HistoricalBars is null)
             {
                 candidates.Add(descriptor.ToSourceCandidate(false, "The instance declares no historical-bar capability."));
