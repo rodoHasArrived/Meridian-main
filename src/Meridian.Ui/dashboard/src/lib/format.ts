@@ -147,6 +147,11 @@ export function formatRatioAsPercent(value: NullableNumber, options: SignableNum
   return formatPercent(value * 100, options);
 }
 
+// Reuse only formatting rules, never amounts. Bound retained Intl objects even when
+// successive books use different currencies and precision settings.
+const currencyFormatters = new Map<string, Intl.NumberFormat>();
+const MAX_CURRENCY_FORMATTERS = 32;
+
 /**
  * Symbol-style currency via Intl, e.g. "$1,234.56"; unknown codes render as "CODE 1,234.56". At most
  * two decimals by default, or the currency's minor units when it has more ("KWD 1,234.500").
@@ -164,13 +169,23 @@ export function formatCurrency(value: NullableNumber, options: CurrencyFormatOpt
   const minimumFractionDigits = options.minimumFractionDigits
     ?? (minorUnits === undefined ? undefined : Math.min(minorUnits, maximumFractionDigits));
   try {
-    return new Intl.NumberFormat(FORMAT_LOCALE, {
-      style: "currency",
-      currency: code,
-      notation,
-      minimumFractionDigits,
-      maximumFractionDigits
-    }).format(value);
+    const key = `${code}|${notation}|${minimumFractionDigits}|${maximumFractionDigits}`;
+    let formatter = currencyFormatters.get(key);
+    if (!formatter) {
+      formatter = new Intl.NumberFormat(FORMAT_LOCALE, {
+        style: "currency",
+        currency: code,
+        notation,
+        minimumFractionDigits,
+        maximumFractionDigits
+      });
+      if (currencyFormatters.size >= MAX_CURRENCY_FORMATTERS) {
+        const oldest = currencyFormatters.keys().next();
+        if (!oldest.done) currencyFormatters.delete(oldest.value);
+      }
+      currencyFormatters.set(key, formatter);
+    }
+    return formatter.format(value);
   } catch {
     // Unknown code: the amount after the code, still abbreviated when compact, e.g. "XYZ 1.2M".
     const amount = value.toLocaleString(
