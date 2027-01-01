@@ -324,10 +324,12 @@ function CreateForm({ runId, target, onChanged }: { runId: string; target: strin
  * written from it, each read against the run now. A draft is a record for the approver; saving,
  * revising or withdrawing one approves nothing, starts nothing and sends nothing.
  */
-export function StrategyRunDeploymentDraftPanel({ runId, mode, readOnly, onReview }: {
+export function StrategyRunDeploymentDraftPanel({ runId, mode, readOnly, onReview, headingLevel = 5 }: {
   runId: string; mode: "research" | "paper" | "live"; readOnly?: boolean;
   onReview?: (runId: string, warnings: string[]) => void;
+  headingLevel?: 4 | 5;
 }) {
+  const Heading = headingLevel === 4 ? "h4" : "h5";
   const [links, setLinks] = useState<StrategyRunDeploymentDrafts | null>(null);
   const [drafts, setDrafts] = useState<StrategyDeploymentDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -372,7 +374,7 @@ export function StrategyRunDeploymentDraftPanel({ runId, mode, readOnly, onRevie
   }, [drafts, error, links, onReview, runId, unread]);
   return (
     <section aria-label="Deployment drafts" className="mt-4 border-t border-border/60 pt-3">
-      <h5 className="text-sm font-semibold text-foreground">Deployment drafts</h5>
+      <Heading className="text-sm font-semibold text-foreground">Deployment drafts</Heading>
       {error ? <p role="status" aria-live="polite" className="mt-2 text-sm text-muted-foreground">{error}</p>
         : !links ? <p role="status" aria-live="polite" className="mt-2 text-sm text-muted-foreground">Loading deployment drafts…</p>
         : <>

@@ -30,8 +30,8 @@ export function Attempts({ experiment, archived, attempts, recordingLimit }: {
   const readOnly = useReadOnly();
   function submit(body: ResearchSubmission) {
     if (readOnly || archived || active || otherActive || (body.kind === "RecordBacktest" && (historical || recordingLimit))) return;
-    rememberIntent(body);
     void command.run(async signal => {
+      rememberIntent(body);
       try {
         const value = await submitResearchAttempt(projectId, experimentId, body, { signal });
         verify(value.projectId === projectId && value.experimentId === experimentId && value.submissionId === body.submissionId);

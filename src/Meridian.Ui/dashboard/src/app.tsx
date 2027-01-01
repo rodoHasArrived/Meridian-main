@@ -1337,7 +1337,7 @@ function AppShell({
                   <Route path="/strategy/library" element={<StrategyWorkspace key={researchEdits.scope} edits={researchEdits}
                     account={operatingScopeInput.fundAccountId} readOnly={operator.strategyReadOnly} resume={() => setInvestigationsOpen(true)}
                     tools={(run, section, reports) => section === "monitor" ? <RunMonitoring key={run.runId} runId={run.runId} onRead={reports.monitor} />
-                      : <DeploymentDrafts key={run.runId} runId={run.runId} readOnly={operator.strategyReadOnly} onReview={reports.deployment} mode={run.mode === "Backtest" ? "research" : run.mode === "Paper" ? "paper" : "live"} />}
+                      : <DeploymentDrafts key={run.runId} runId={run.runId} headingLevel={4} readOnly={operator.strategyReadOnly} onReview={reports.deployment} mode={run.mode === "Backtest" ? "research" : run.mode === "Paper" ? "paper" : "live"} />}
                     builder={workspace => <StrategyBuilderScreen onRunAdded={refreshWorkspace} workspace={workspace} />} />} />
                   <Route path="/strategy/builder" element={<StrategyBuilderScreen onRunAdded={refreshWorkspace} />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />

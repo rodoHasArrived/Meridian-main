@@ -70,14 +70,46 @@ corporate actions and live data coverage unverified.
 
 ### Phase 2 verification notes
 
-- The focused browser suite passed 67 cases across the workspace, deployment drafts,
+- The focused browser suite passed 68 cases across the workspace, deployment drafts,
   monitoring, run context and documented CSS breakpoints. TypeScript caught missing
   fields in two test records. They now supply the full saved definition and dates.
 - Chromium 151.0.7922.173 exercised the strategy journey at 1366 × 768, 1440 × 900 and
-  1920 × 1080, plus dark mode at 1280 × 720. Seven scoped axe scans reported no
-  violations. Keyboard checks covered the command palette, chart cursor, focus return
-  from the drawer and the desktop inspector. Screen reader behavior and live accounts
-  were outside this check.
+  1920 × 1080, plus dark mode at 1280 × 720. The script saves a scoped axe report
+  beside each of its 14 screenshots. It fails for any violation. Keyboard checks covered
+  the command palette, chart cursor, focus return from the drawer and the desktop
+  inspector. Screen reader behavior and live accounts were outside this check.
+- A second local run loaded the production assets in Playwright with the same synthetic
+  strategy routes and the strict screenshot resolver. No API request escaped the harness.
+  The first expanded audit found a skipped heading level in Deployment drafts. Its heading
+  now follows the run heading at level four in the workspace and retains level five in
+  the original panel. Switching from a scrolled chart to Robustness now reveals the study
+  controls below the sticky header. Selecting a date in the chart keeps the scroll position.
+- All 14 screens passed on development and production assets. Axe left manual contrast
+  checks on the sort and warning glyphs, chart axes and content scrolled behind the header.
+  Both glyphs are hidden from assistive technology, with state also given by the sortable
+  heading or warning text. Their foregrounds measured at least 4.30:1 against the nearest
+  opaque background. Chart ticks measured 5.28:1 on their panel.
+  A separate Tab and Shift+Tab traversal of Robustness checked 49 focus steps per
+  width at 1366, 1440 and 1920 px. No focus target was obscured. The checkbox's
+  visible sibling drew the focus ring for its native input.
+- A rapid History → Experiments return exposed a race. The host returned HTTP 201,
+  but the router still exposed the key from the previous visit to the same form.
+  The workspace now checks the displayed selection before submitting and captures
+  the browser entry at the gesture. It accepts a response in that entry and detaches
+  it on navigation. A new regression test failed before the fix and passed afterward.
+  A local Chromium run failed four times before the fix and passed five consecutive
+  attempts after it, with one submission per attempt. The browser suite also checks
+  the active dataset, initial cash and parameter override in the submitted request.
+- `npm run verify:shell`, `npm run verify:financial-ui`, `npm run verify:strategy-comparison`
+  and `npm run verify:investigations` passed. `npm run check:design-system` passed its
+  governance checks, 149 component tests, 16 release tests and the curated asset check.
+- `npm run check:design-system:browser` passed 27 core and 42 expanded cases with
+  fixture-only, backend-connected and production URLs. The latter two check exclusion
+  of the development preview. This check used synthetic API responses. The report listed
+  11 fixture limitations, no application exceptions, no unexpected asset failures
+  and zero axe violations across 15 scans. The wider design-system scans left some
+  contrast and ARIA checks incomplete on Portfolio, Trading, Accounting, Settings and
+  the preview.
 - The focused Release build of `tests/Meridian.Tests/Meridian.Tests.csproj` with
   `EnableWindowsTargeting=true` succeeded with analyzer warnings. `dotnet test` on
   that build passed 501 cases with no skips. The filter used

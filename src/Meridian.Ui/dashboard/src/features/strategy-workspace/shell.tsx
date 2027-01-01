@@ -77,6 +77,13 @@ export function Shell({ name, id, revision, revisions, route, lifecycle, section
   const navigate = useNavigate();
   const readOnly = useReadOnly();
   const experiment = route === "Builder" ? params.get("experimentId") : null;
+  const surface = useRef<HTMLElement>(null);
+  // The same workbench scrolls every section. A previous chart offset can hide
+  // the new section's controls behind the sticky strategy header.
+  useLayoutEffect(() => {
+    const viewport = surface.current?.closest(".workbench-scroll");
+    if (viewport) viewport.scrollTop = 0;
+  }, [id, revision, route, section]);
   const inspectorTrigger = useRef<HTMLButtonElement>(null);
   const aside = useRef<HTMLElement>(null);
   const inspecting = params.get("inspector");
@@ -129,7 +136,7 @@ export function Shell({ name, id, revision, revisions, route, lifecycle, section
     </>}
   </div>;
   const supported = links.some(link => link.key === section);
-  return <section className="strategy-workspace" aria-label="Strategy workspace">
+  return <section ref={surface} className="strategy-workspace" aria-label="Strategy workspace">
     <header className="strategy-header">
       <div className="strategy-toolbar">
         <Link className="strategy-link inline-flex items-center gap-1 text-sm" to={routes.strategyLibrary}><ArrowLeft size={15} aria-hidden="true" />Library</Link>

@@ -70,6 +70,7 @@ it("shows a blocked draft's capital beside the source run and each finding", asy
   render(<StrategyRunDeploymentDraftPanel runId="bt-1" mode="research" />);
 
   const card = await screen.findByRole("listitem", { name: "Deployment draft Mean reversion paper sleeve" });
+  expect(screen.getByRole("heading", { level: 5, name: "Deployment drafts" })).toBeInTheDocument();
   expect(within(card).getByText("Blocked")).toBeInTheDocument();
   expect(within(card).getByText("0.25×")).toBeInTheDocument();
   expect(within(card).getByText("8%")).toBeInTheDocument();
@@ -250,7 +251,8 @@ it("explains a refusal from the server's own reasons, then the permission, then 
 it("reports the current gate findings and withholds edit actions for a read-only investigation", async () => {
   serve(fromRun(), { "dd-1": blocked });
   const onReview = vi.fn();
-  render(<StrategyRunDeploymentDraftPanel runId="bt-1" mode="research" onReview={onReview} readOnly />);
+  render(<StrategyRunDeploymentDraftPanel runId="bt-1" mode="research" onReview={onReview} headingLevel={4} readOnly />);
+  expect(screen.getByRole("heading", { level: 4, name: "Deployment drafts" })).toBeInTheDocument();
   await waitFor(() => expect(onReview).toHaveBeenCalledWith("bt-1", expect.arrayContaining([blocked.findings[0].summary])));
   expect(screen.queryByText("Revise or withdraw")).not.toBeInTheDocument();
   expect(screen.queryByText(/Draft a .* deployment from this run/)).not.toBeInTheDocument();

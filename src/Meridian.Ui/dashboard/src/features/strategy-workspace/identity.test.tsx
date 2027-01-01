@@ -12,6 +12,7 @@ import type {
 } from "@/types";
 import { createResearchEdits, useResearchEdits } from "./edits";
 import { useCommand } from "./command";
+import { WorkspaceLocation } from "./shell";
 import { useBuilderData } from "./builder-data";
 import { activity, latestActivity, observed } from "./activity";
 import { recordingLimit } from "./builder-actions";
@@ -181,7 +182,7 @@ describe("research identity", () => {
   });
 
   it("detaches a late write when switching selections and permits a fresh intent after Back", async () => {
-    const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter>{children}</MemoryRouter>;
+    const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter><WorkspaceLocation>{children}</WorkspaceLocation></MemoryRouter>;
     const { result } = renderHook(() => ({ command: useCommand("P"), navigate: useNavigate() }), { wrapper });
     const accept = vi.fn();
     let finish!: () => void;
@@ -199,6 +200,33 @@ describe("research identity", () => {
     expect(result.current.command.pending).toBe(false);
     await act(async () => result.current.command.run(async () => "new", accept));
     expect(accept).toHaveBeenCalledWith("new");
+  });
+
+  it("owns an acknowledgement by the browser entry at submission, including an immediate return to the form", async () => {
+    const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter><WorkspaceLocation>{children}</WorkspaceLocation></MemoryRouter>;
+    const original = window.history.state;
+    const url = window.location.href;
+    const { result } = renderHook(() => useCommand("P"), { wrapper });
+    const accept = vi.fn();
+    try {
+      // BrowserRouter can still expose the prior key for the same visible form.
+      window.history.replaceState({ key: "back-at-form" }, "", "/");
+      await act(async () => result.current.run(async () => "created", accept));
+      expect(accept).toHaveBeenCalledWith("created");
+      expect(result.current.pending).toBe(false);
+      // If history actually moves after submission, the response cannot navigate.
+      await act(async () => result.current.run(async () => {
+        window.history.replaceState({ key: "other" }, "", "/?projectId=other");
+        return "detached";
+      }, accept));
+      expect(accept).toHaveBeenCalledTimes(1);
+      expect(result.current.pending).toBe(false);
+      const send = vi.fn();
+      await act(async () => result.current.run(send, accept));
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(original, "", url);
+    }
   });
 
   it("offers recording only for matching saved inputs, apart from ordinary experiment attempts", () => {

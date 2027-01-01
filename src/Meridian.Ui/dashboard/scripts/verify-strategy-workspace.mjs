@@ -37,15 +37,15 @@ async function snap(name) {
   assert.deepEqual(geometry, [0, 0], name + " overflow " + geometry);
   assert.equal(await page.getByText("Workbench route failed").count(), 0);
   await page.screenshot({ path: output + "/" + name + ".png", animations: "disabled" });
-  console.log("Checked", name);
-}
-
-async function accessibility() {
-  await page.addScriptTag({ path: "node_modules/axe-core/axe.min.js" });
-  const issues = await page.locator(".strategy-workspace").evaluate(async el =>
-    (await window.axe.run(el)).violations.map(v => [v.impact, v.id, v.nodes[0].target, v.nodes[0].failureSummary]));
-  if (issues.length) console.log("Accessibility findings", issues);
-  violations.push(...issues.filter(([impact]) => impact === "serious" || impact === "critical"));
+  if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ path: "node_modules/axe-core/axe.min.js" });
+  const audit = await page.locator(".strategy-workspace").evaluate(async el => {
+    const { passes, incomplete, violations } = await window.axe.run(el);
+    return { passes: passes.map(rule => rule.id), incomplete, violations };
+  });
+  await fs.writeFile(output + "/" + name + ".audit.json", JSON.stringify(audit, null, 2));
+  assert.ok(audit.passes.length, name + " did not run accessibility checks");
+  for (const issue of audit.violations) violations.push([name, issue.id, issue.nodes[0].target, issue.nodes[0].failureSummary]);
+  console.log("Checked", name, "Incomplete accessibility checks", audit.incomplete.map(rule => rule.id));
 }
 
 try {
@@ -54,7 +54,6 @@ try {
   await wait("Findings to review");
   await role("table", "Strategies").getByRole("row").filter({ hasText: "Spread rotation" }).getByRole("link", { name: "Review result" }).waitFor();
   await snap("library-1366");
-  await accessibility();
   await button("Resume investigation").click();
   const question = button("What changed in the hedge?");
   await question.waitFor();
@@ -85,11 +84,9 @@ try {
   await windowDates.first().waitFor();
   assert.deepEqual(await windowDates.evaluateAll(nodes => nodes.map(node => node.getClientRects().length)), [1, 1], "Each date stays intact in a narrow assumptions panel");
   await snap("overview-1366");
-  await accessibility();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   await snap("overview-dark-1280");
-  await accessibility();
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
   await page.setViewportSize({ width: 1366, height: 768 });
   const inspector = button("Inspector");
@@ -136,7 +133,6 @@ try {
   await select("Selected instrument").selectOption("AAA");
   await page.setViewportSize({ width: 1440, height: 900 });
   await snap("historical-1440");
-  await accessibility();
   await link("History").click();
   await wait("previous-result");
   assert.equal(query("instrument"), "AAA");
@@ -146,7 +142,6 @@ try {
   await page.reload();
   await role("table", "Cost sensitivity").waitFor();
   await snap("evidence-1440");
-  await accessibility();
   await link("Robustness").click();
   await wait("Retained studies");
   assert.equal(query("instrument"), "AAA");
@@ -187,6 +182,11 @@ try {
   await link("Experiments").click();
   assert.equal(await field("Initial cash (USD)").inputValue(), "101000");
   assert.equal(await field("threshold").inputValue(), "3");
+  // A URL can restore the working set ID before the active set list arrives.
+  // Only submit after the selected option resolves to the sealed dataset.
+  const basis = select("Data basis");
+  await basis.locator("option:checked").filter({ hasText: "Sealed daily bars" }).waitFor({ state: "attached" });
+  assert.equal(await basis.inputValue(), workingSetId);
   await button("Create experiment").click();
   await button("Run experiment").waitFor();
   await link("Overview").click();
@@ -204,14 +204,16 @@ try {
   await wait("Result · result-01");
   assert.deepEqual(writes.find(write => write.path.endsWith("/attempts")).body, uncertainRequest);
   assert.equal(writes.find(write => write.path.endsWith("/experiments")).body.definitionRevision, revision);
-  assert.equal(writes.find(write => write.path.endsWith("/experiments")).body.parameterOverrides.threshold, 3);
-  assert.equal(writes.find(write => write.path.endsWith("/experiments")).body.assumptions.initialCash, 101000);
+  const created = writes.filter(write => write.path.endsWith("/experiments"));
+  assert.equal(created.length, 1);
+  assert.equal(created[0].body.assumptions.workingSetId, workingSetId);
+  assert.equal(created[0].body.parameterOverrides.threshold, 3);
+  assert.equal(created[0].body.assumptions.initialCash, 101000);
   assert.ok(writes.find(write => write.path.endsWith("/attempts")).body.submissionId);
   await wait("Check historical universe membership");
   await wait("Builder evidence cannot retain a benchmark");
   assert.equal(await button("Run and record evidence").count(), 0);
   await snap("experiments-1440");
-  await accessibility();
   await select("Active experiment").selectOption("");
   await link("Backtest").click();
   await page.getByTestId("strategy-builder-backtest").waitFor();
@@ -241,7 +243,6 @@ try {
   await chart.evaluate(el => el.scrollIntoView({ block: "start" }));
   await page.locator(".strategy-header time[datetime='2025-02-25T13:00:00.000Z']").waitFor();
   await snap("chart-1366");
-  await accessibility();
   assert.ok((await chart.boundingBox()).width > 640, "Preserve chart width");
   const clipped = await chart.locator("svg text").evaluateAll(labels => labels.filter(label => {
     const bounds = label.getBoundingClientRect();
@@ -261,7 +262,11 @@ try {
   assert.equal(request.body.workingSetId, workingSetId);
   await page.setViewportSize({ width: 1440, height: 900 });
   await link("Robustness").click();
-  await page.getByTestId("strategy-builder-studies").waitFor();
+  const studies = page.getByTestId("strategy-builder-studies");
+  await studies.waitFor();
+  const header = await page.locator(".strategy-header").boundingBox();
+  assert.ok((await studies.boundingBox()).y >= header.y + header.height - 1,
+    "Switching from a scrolled chart must expose the study controls below the strategy header");
   await snap("studies-1440");
   await link("Explore").click();
   await page.getByTestId("strategy-builder-discovery").waitFor();

@@ -100,6 +100,15 @@ const list = items => ({ items, offset: 0, nextOffset: null });
 
 export async function installWorkspace(page) {
   const writes = [];
+  // Keep native editor autosave and Quant Lab parameter discovery on this page.
+  // The synthetic host refuses remote draft sync. Builder retains its local copy.
+  await page.route("**/api/workstation/operator/workspace?since=*", route => route.fulfill({
+    json: { installationId: "synthetic", since: 0, watermark: 0, items: [] }
+  }));
+  await page.route("**/api/workstation/operator/workspace/items/draft-*", route => route.fulfill({
+    status: 503, json: { error: "Draft sync unavailable in this scenario" }
+  }));
+  await page.route("**/api/quant/parameters", route => route.fulfill({ json: { parameters: [] } }));
   await page.route("**/api/auth/me", route => route.fulfill({ json: {
     username: "scenario-operator", permissionNames: ["ViewStrategies", "ManageStrategies"]
   } }));

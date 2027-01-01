@@ -28,7 +28,7 @@ export function Configure({ data, dirty, draft, edit }: {
 }) {
   const { project, current, revision, entry, saved, definition } = data;
   const { params, change } = useWorkspaceNavigation();
-  const command = useCommand(JSON.stringify([project?.projectId, revision, entry?.record.evidenceId]));
+  const command = useCommand(JSON.stringify([project?.projectId, revision, current ? null : entry?.record.evidenceId]));
   const { overrides, cash, fees } = draft ?? defaults;
   const update = (patch: Partial<ConfigurationDraft>) => edit({ overrides, cash, fees, ...patch });
   const sets = useRecord(current ? data.id : null, signal => getResearchWorkingSets(authoritative(signal)));
