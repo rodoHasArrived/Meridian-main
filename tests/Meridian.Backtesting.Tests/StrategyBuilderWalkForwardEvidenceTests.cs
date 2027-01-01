@@ -50,6 +50,8 @@ public sealed class StrategyBuilderWalkForwardEvidenceTests : IDisposable
         entry.Record.Assumptions.WorkingSetId.Should().Be(manifest.WorkingSetId);
         var diagnostics = entry.Record.WalkForward!.Diagnostics!;
         diagnostics.DatasetIdentity.Should().Be(manifest.DatasetIdentity);
+        var scopes = await new StrategyBuilderEvidenceStore(_root).ScanRetainedScopesAsync(ct);
+        scopes.Records.Single().DatasetIdentity.Should().Be(manifest.DatasetIdentity);
         diagnostics.Basis.Should().Be(StrategyBuilderObjective.RuleContribution);
         diagnostics.Complete.Should().BeTrue();
         diagnostics.MeasuredWindows.Should().Be(2);

@@ -73,8 +73,13 @@ public sealed class StrategyBuilderResearchMarketDataDependencySource(StrategyBu
         var problem = scan.Unreadable > 0
             ? $"{scan.Unreadable} Strategy Builder research record(s) cannot be read or fail their integrity check, so the data they read is unknown."
             : scan.CoverageProblem;
-        return new MarketDataDependencyScan(SourceName, problem is null
+        var result = new MarketDataDependencyScan(SourceName, problem is null
             ? MarketDataDependencyCoverageStatus.Complete
             : MarketDataDependencyCoverageStatus.Unavailable, dependencies, problem);
+        var references = new RetainedWorkingSetReferences();
+        foreach (var record in scan.Records)
+            references.Add(record.WorkingSetId, record.DatasetIdentity);
+        return await references.IncludeAsync(result, options ?? new StorageOptions { RootPath = store.StorageRoot }, ct)
+            .ConfigureAwait(false);
     }
 }
