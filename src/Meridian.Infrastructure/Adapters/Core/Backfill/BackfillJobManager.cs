@@ -225,6 +225,7 @@ public sealed class BackfillJobManager : IDisposable
             throw new InvalidOperationException($"Job {jobId} cannot be started (status: {job.Status})");
 
         var routing = _captureRouting?.Invoke();
+        job.Options.ValidateArchiveReuse();
         var startSnapshot = BackfillJobStartSnapshot.Capture(job);
         var previousStatus = startSnapshot.Status;
         IReadOnlyList<BackfillRequest> admittedRequests = Array.Empty<BackfillRequest>();

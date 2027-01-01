@@ -136,6 +136,9 @@ public sealed record HistoricalSourcePolicy
             string.IsNullOrWhiteSpace(Completeness) ? null : HistoricalAcquisitionAdmission.Parse(Completeness));
     }
 
+    /// <summary>Whether any source requires a specific instance revision.</summary>
+    public bool HasRevisionPins() => PinnedSources?.Any(static pin => pin?.Contains('@') == true) == true;
+
     /// <summary>Short stable label, for example <c>basis=raw;currency=USD;use=research</c>.</summary>
     public string Describe()
         => string.Join(';', new[]

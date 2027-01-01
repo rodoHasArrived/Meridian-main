@@ -344,7 +344,7 @@ function SourceResolutionForm({ api }: { api: DeclarativeConnectorsApi }) {
           </div>
           {running ? <p role="status">Acquiring daily bars…</p> : null}
           {receipt ? <>
-            <p role="status">{receipt.success ? `${receipt.barsWritten} bars written` : "Request refused or failed. Review the evidence, adjust the dates or choose another eligible source."}</p>
+            <p role="status">{receipt.success ? `${receipt.barsWritten} bars written` : "Request refused or failed. Review the evidence. If the source configuration changed, run “Resolve sources” again and review the new revision before retrying."}</p>
             {receipt.providerProvenance?.acquisitions?.length
               ? <ProviderProvenancePanel receipt={receipt.providerProvenance} />
               : <p>Acquisition evidence unavailable. Completeness cannot be verified.</p>}

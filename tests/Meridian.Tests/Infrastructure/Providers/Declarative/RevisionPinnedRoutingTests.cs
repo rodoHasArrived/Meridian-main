@@ -120,22 +120,71 @@ public sealed class RevisionPinnedRoutingTests
     }
 
     [Fact]
+    public async Task ActiveDeclaration_CanNarrowButCannotWidenLiveEntitlements()
+    {
+        var handler = StubHandler.Json(GoodPage);
+        using var runtime = Runtime(handler, ("acme-api-key", "value"));
+        var instance = Instance("acme-one") with { PermittedUses = ["research", "redistribution"] };
+        var descriptor = runtime.Discover([instance], Definition).Instances.Single();
+        using var provider = runtime.Activate(descriptor, out _)!;
+        var restricted = descriptor.ToSourceCandidate() with
+        {
+            PermittedUses = [HistoricalDataUse.Research, HistoricalDataUse.Valuation]
+        };
+        var reader = new ResolvedHistoricalSourceReader([provider], [restricted]);
+        foreach (var use in new[] { HistoricalDataUse.Redistribution, HistoricalDataUse.Valuation })
+        {
+            var refused = await reader.ReadAsync(Request with { Use = use });
+            refused.Decision.Evaluations.Single().Findings.Should().Contain(f => f.Code == "use-not-entitled" && f.Blocking);
+            refused.Attempts.Should().BeEmpty();
+        }
+
+        handler.Requests.Should().BeEmpty();
+        (await reader.ReadAsync(Request)).Bars.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task ConcurrentResolvers_ShareEvidenceAndCancelIndependently()
     {
-        var page = new TaskCompletionSource<DeclarativeAcquisitionReceiptPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timeout = TimeSpan.FromSeconds(10);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
         var evidence = Substitute.For<IDeclarativeConnectorEvidenceStore>();
-        evidence.GetReceiptsAsync("acme-one", null, Arg.Any<int>(), CancellationToken.None).Returns(page.Task);
+        evidence.GetReceiptsAsync("acme-one", null, Arg.Any<int>(), CancellationToken.None).Returns(_ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(timeout * 3))
+                throw new TimeoutException();
+            return Task.FromResult(new DeclarativeAcquisitionReceiptPage([], 0));
+        });
         using var runtime = new DeclarativeConnectorRuntime(new DictionarySecretResolver(
             new Dictionary<string, string> { ["acme-api-key"] = "value" }), _ => StubHandler.Json(GoodPage), evidence: evidence);
         using var provider = runtime.Activate(runtime.Discover([Instance("acme-one")], Definition).Instances.Single(), out _)!;
         var reader = new ResolvedHistoricalSourceReader([provider]);
         using var cancellation = new CancellationTokenSource();
-        var first = reader.ResolveAsync(Request, cancellation.Token);
-        var others = Enumerable.Range(0, 100).Select(_ => reader.ResolveAsync(Request)).ToArray();
-        cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
-        page.SetResult(new([], 0));
-        (await Task.WhenAll(others)).Should().OnlyContain(d => d.IsResolved);
+        var first = Task.Run(() => reader.ResolveAsync(Request));
+        try
+        {
+            await entered.Task.WaitAsync(timeout);
+            // Even returning the second task would block if the first scan ran under Lazy's lock.
+            var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var second = Task.Run(async () =>
+            {
+                var pending = reader.ResolveAsync(Request, cancellation.Token);
+                published.SetResult();
+                await pending;
+            });
+            await published.Task.WaitAsync(timeout);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(timeout));
+            first.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        (await first.WaitAsync(timeout)).IsResolved.Should().BeTrue();
         await evidence.Received(1).GetReceiptsAsync("acme-one", null, Arg.Any<int>(), CancellationToken.None);
     }
 }
