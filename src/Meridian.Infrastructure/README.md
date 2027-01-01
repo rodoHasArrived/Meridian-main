@@ -49,8 +49,10 @@ The Alpaca option reader checks the [required stock trade fields](https://docs.a
 before it can price a quote or select strikes. It requires a positive size, trade ID, venue, tape,
 price, timestamp and condition array. The endpoint can repeat an auction size in a price report.
 Stock conditions `M`, `Q` and `9` make the underlying unavailable. The reader also refuses malformed
-condition arrays and invalidated sales. It accepts a corrected sale and actual auction trades
-(`O` and `6`). Option trade conditions keep their separate meanings.
+condition arrays, invalidated sales and prints ineligible for the latest price on the reported tape.
+For example, `I` (odd lot) stays in trade history but cannot set the latest price. A `B` on tape C
+denotes a bunched trade. On tapes A and B it denotes an average price. The reader accepts eligible
+corrected sales and actual auction trades (`O` and `6`). Option conditions keep their separate meanings.
 
 Alpaca account snapshots derive margin debit only from valid reported cash. Missing or malformed
 cash leaves `MarginBalance` and `MarginLoan` unavailable and the snapshot incomplete; explicitly

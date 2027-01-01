@@ -59,16 +59,21 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
             : null;
 
         // Venue normalization
-        var useStockCodes = raw.Payload is not Trade print || HasStockCodes(raw.Source, print.Origin);
+        // Matched pre-v4 tables can be replayed at their original stamp.
+        // Those builds used the provider alone, even when a row carried a feed or tape.
+        var feedAware = Version >= 4;
+        var useStockCodes = !feedAware || raw.Payload is not Trade print || HasStockCodes(raw.Source, print.Origin);
         var canonicalVenue = raw.Payload switch
         {
             Trade { Origin.IsOffExchange: true } => null,
             Trade { Origin.Exchange: { } reference } => reference.Type == "exchange" ? reference.Mic : null,
-            Trade execution => useStockCodes
+            Trade execution when feedAware => useStockCodes
                 ? _venues.TryMapVenue(execution.Venue, raw.Source, execution.Origin?.Feed) : null,
+            BboQuotePayload { Origin: { } legacy } when !feedAware => legacy.BidExchange?.Mic == legacy.AskExchange?.Mic
+                ? legacy.BidExchange?.Mic : null,
             BboQuotePayload { Origin: { } origin } quote => SharedQuoteVenue(raw.Source, quote, origin),
             // A rolling window may span several venues. Its raw venue describes the triggering trade.
-            OrderFlowStatistics when IsMultiMarketProvider(raw.Source) => null,
+            OrderFlowStatistics when feedAware && IsMultiMarketProvider(raw.Source) => null,
             _ => _venues.TryMapVenue(ExtractVenue(raw.Payload), raw.Source)
         };
 
@@ -84,7 +89,7 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
         // Condition code mapping: apply for Trade payloads that carry raw conditions.
         if (useStockCodes && raw.Payload is Trade trade && trade.RawConditions is { Length: > 0 })
         {
-            var (canonical, _) = _conditions.MapConditions(raw.Source, trade.RawConditions, trade.Origin?.Tape);
+            var (canonical, _) = _conditions.MapConditions(raw.Source, trade.RawConditions, feedAware ? trade.Origin?.Tape : null);
             result = result with { Payload = trade with { CanonicalConditions = canonical } };
         }
 
@@ -132,6 +137,7 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
     /// </summary>
     private static string? ExtractVenue(ContractPayload payload) => payload switch
     {
+        Trade trade => trade.Venue,
         BboQuotePayload bbo => bbo.Venue,
         LOBSnapshot lob => lob.Venue,
         L2SnapshotPayload l2 => l2.Venue,

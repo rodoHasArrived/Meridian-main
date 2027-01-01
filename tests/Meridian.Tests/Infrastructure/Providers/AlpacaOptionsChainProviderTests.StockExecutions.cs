@@ -41,6 +41,102 @@ public sealed partial class AlpacaOptionsChainProviderTests
     }
 
     [Theory]
+    [InlineData("A", " ", "B")] // average price, not a Nasdaq bunched sale
+    [InlineData("B", "T", "I")] // an odd lot during extended hours
+    [InlineData("C", "@", "P")] // prior reference
+    [InlineData("C", "@", "Z")] // sold out of sequence
+    [InlineData("C", "@", "7")] // qualified contingent trade
+    [InlineData("C", "@", "?")]
+    [InlineData("B", " ", "@")]
+    public async Task IneligibleConditionCannotSetTheLatestStockPrice(string tape, string first, string other)
+    {
+        using var timeout = Deadline();
+        var underlying = Underlying();
+        underlying["trade"]!["z"] = tape;
+        underlying["trade"]!["c"] = new JsonArray(first, other);
+        using var handler = Market(underlying: underlying);
+        using var http = new HttpClient(handler);
+
+        Func<Task> read = () => Create(http, underlyingFeed: "sip")
+            .GetChainSnapshotAsync("ACME", Expiry, strikeRange: 0, ct: timeout.Token);
+
+        (await read.Should().ThrowAsync<OptionsDataUnavailableException>())
+            .Which.ReasonCode.Should().Be("underlying-price-ineligible");
+    }
+
+    [Fact]
+    public async Task BunchedNasdaqSaleCanSetTheLatestStockPrice()
+    {
+        using var timeout = Deadline();
+        var underlying = Underlying();
+        underlying["feed"] = "sip";
+        underlying["status"] = "OK";
+        underlying["trade"]!["z"] = "C";
+        underlying["trade"]!["c"] = new JsonArray("@", "B");
+        using var handler = Market(underlying: underlying);
+        using var http = new HttpClient(handler);
+
+        var quote = await Create(http, underlyingFeed: "sip").GetOptionQuoteAsync(RequestedContract(), timeout.Token);
+
+        quote!.UnderlyingPrice.Should().Be(101m);
+    }
+
+    [Theory]
+    [InlineData("error", "partial")]
+    [InlineData("errors", "unavailable")]
+    [InlineData("code", "403")]
+    [InlineData("message", "unavailable")]
+    [InlineData("status", "ERROR")]
+    [InlineData("status", null)]
+    public async Task FailedStockResponseCannotSupplyAnOtherwiseValidPrice(string field, string? value)
+    {
+        using var timeout = Deadline();
+        var underlying = Underlying();
+        underlying[field] = value;
+        using var handler = Market(underlying: underlying);
+        using var http = new HttpClient(handler);
+
+        Func<Task> read = () => Create(http).GetOptionQuoteAsync(RequestedContract(), timeout.Token);
+
+        (await read.Should().ThrowAsync<OptionsDataUnavailableException>())
+            .Which.ReasonCode.Should().Be("underlying-response-unavailable");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("sip")]
+    public async Task ConflictingOrNullFeedCannotSatisfyTheStockRequest(string? returned)
+    {
+        using var timeout = Deadline();
+        var underlying = Underlying();
+        underlying["feed"] = returned;
+        using var handler = Market(underlying: underlying);
+        using var http = new HttpClient(handler);
+        Func<Task> read = () => Create(http, underlyingFeed: "iex")
+            .GetOptionQuoteAsync(RequestedContract(), timeout.Token);
+
+        (await read.Should().ThrowAsync<OptionsDataUnavailableException>())
+            .Which.ReasonCode.Should().Be("underlying-feed-mismatch");
+    }
+
+    [Theory]
+    [InlineData("s", "80")]
+    [InlineData("p", "101.25")]
+    public async Task StockNumbersMustBeJsonNumbersEvenWhenContractsAllowStrings(string field, string value)
+    {
+        using var timeout = Deadline();
+        var underlying = Underlying();
+        underlying["trade"]![field] = value;
+        using var handler = Market(underlying: underlying);
+        using var http = new HttpClient(handler);
+
+        Func<Task> read = () => Create(http).GetChainSnapshotAsync("ACME", Expiry, ct: timeout.Token);
+
+        (await read.Should().ThrowAsync<OptionsDataUnavailableException>())
+            .Which.ReasonCode.Should().Be("malformed-json");
+    }
+
+    [Theory]
     [InlineData("s", null)]
     [InlineData("s", "null")]
     [InlineData("s", "0")]

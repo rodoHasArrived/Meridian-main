@@ -16,9 +16,8 @@ public static class AlpacaLatestTradeProbe
     public static bool IsAnswer(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object ||
-            root.TryGetProperty("error", out _) || root.TryGetProperty("errors", out _) ||
-            root.TryGetProperty("code", out _) || root.TryGetProperty("message", out _) ||
-            root.TryGetProperty("status", out _) && Text(root, "status") != "OK" ||
+            root.EnumerateObject().Any(field => IsFailureField(field.Name, field.Value)) ||
+            root.TryGetProperty("feed", out _) && Text(root, "feed") != "sip" ||
             Text(root, "symbol") != "AAPL" || !root.TryGetProperty("trade", out var trade) ||
             trade.ValueKind != JsonValueKind.Object || !AlpacaObservationTime.TryRead(trade, out var time, out _))
             return false;
@@ -41,8 +40,16 @@ public static class AlpacaLatestTradeProbe
             trade.TryGetProperty("p", out var price) && price.ValueKind == JsonValueKind.Number &&
             price.TryGetDecimal(out var value) && value > 0 &&
             Text(trade, "x") is { Length: 1 } exchange && char.IsAsciiLetterOrDigit(exchange[0]) &&
-            conditions.EnumerateArray().All(flag => CanUpdatePrice(flag, tape));
+            CanSetLatestPrice(conditions, tape);
     }
+
+    internal static bool IsFailureField(string name, JsonElement value)
+        => name is "error" or "errors" or "code" or "message" ||
+            name == "status" && (value.ValueKind != JsonValueKind.String || !value.ValueEquals("OK"));
+
+    internal static bool CanSetLatestPrice(JsonElement conditions, string tape)
+        => conditions.ValueKind == JsonValueKind.Array &&
+            conditions.EnumerateArray().All(flag => CanUpdatePrice(flag, tape));
 
     // See https://docs.alpaca.markets/us/docs/market-data-faq#how-are-bars-aggregated
     // The latest-trade endpoint excludes conditions that cannot update a minute price.

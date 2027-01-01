@@ -377,7 +377,9 @@ The feature remains off by default. When enabled, both publisher registrations l
 
 Both tables must declare a positive version. The version on new events and in runtime metrics is the largest of the configured minimum and both table versions. Version 0 is reserved for raw events. The highest supported stamp is 255.
 
-The bundled version is reserved for the reviewed pair of mappings. A matching historical pair can still use its own older stamp. If you change a mapping or pin only one older table, set `Canonicalization.Version` above the bundled version and every previously used custom version. For example, the legacy conditions file and bundled venues cannot share version 4. Retain the exact files with the research inputs. A version number alone cannot reproduce the tables.
+The bundled version is reserved for the reviewed pair of mappings. Replaying matching table versions 1 through 3 at their original stamp keeps the earlier provider-level lookup. An Alpaca quote with matching raw side codes still needs two matching exchange references to receive a shared venue under those rules. Feed and tape lookups start at version 4.
+
+If you change a mapping or pin only one older table, set `Canonicalization.Version` above the bundled version and every previously used custom version. For example, the legacy conditions file and bundled venues cannot share version 4. Retain the application revision and both files with the research inputs. A version number alone cannot reproduce the tables.
 
 Keep previously enriched rows and sealed datasets unchanged. To apply a different mapping, replay the raw observations with the chosen files in a separate working set.
 

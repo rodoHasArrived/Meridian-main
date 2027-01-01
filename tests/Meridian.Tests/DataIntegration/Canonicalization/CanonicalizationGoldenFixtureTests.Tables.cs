@@ -49,6 +49,40 @@ public sealed partial class CanonicalizationGoldenFixtureTests
     }
 
     [Fact]
+    public void ReplayingAnOlderTablePair_PreservesTheProviderLevelRulesForThatStamp()
+    {
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var codes = ConditionCodeMapper.LoadFromJson("""
+            {"version":1,"mappings":{"ALPACA":{"B":"Cash"},"ALPACA:C":{"B":"Bunched"}}}
+            """);
+        var venues = VenueMicMapper.LoadFromJson("""
+            {"version":1,"mappings":{"ALPACA":{"V":"XNAS"}}}
+            """);
+        var legacy = new EventCanonicalizer(registry, codes, venues, 1);
+        var configured = new EventCanonicalizer(registry, codes, venues, 5);
+        var stock = StockPrint("ALPACA", "V", "iex", "C", "B");
+        var quote = new BboQuotePayload(stock.Timestamp, stock.Symbol, 25m, 1, 26m, 2, null, null, 11)
+        {
+            Origin = new("iex", QuoteSizeUnit.RoundLots, null, null, null, null, null, null)
+            {
+                BidExchangeCode = "V",
+                AskExchangeCode = "V"
+            }
+        };
+        var raw = new MarketEvent(stock.Timestamp, stock.Symbol, MarketEventType.BboQuote, quote, 11, "ALPACA");
+        var historical = legacy.Canonicalize(raw);
+        historical.CanonicalizationVersion.Should().Be(1);
+        historical.CanonicalVenue.Should().BeNull();
+        var print = legacy.Canonicalize(stock);
+        print.CanonicalVenue.Should().Be("XNAS");
+        ((Trade)print.Payload).CanonicalConditions.Should().Equal(CanonicalTradeCondition.Cash);
+
+        configured.Canonicalize(raw).CanonicalVenue.Should().Be("XNAS");
+        ((Trade)configured.Canonicalize(stock).Payload).CanonicalConditions.Should().Equal(CanonicalTradeCondition.Bunched);
+        configured.Canonicalize(historical).Should().BeSameAs(historical);
+    }
+
+    [Fact]
     public void FileOverrides_ApplyOnlyTheirOwnMappingsAndHonorTheHighestVersion()
     {
         var root = Directory.CreateTempSubdirectory();
