@@ -90,7 +90,10 @@ export function Overview({ data, warnings }: { data: BuilderData; warnings: stri
         <p>{definition?.description || "No description retained for this revision."}</p>
         {thesis && <Facts items={[["Rationale", thesis.rationale], ["Expected edge", thesis.expectedEdge],
           ["Falsification", thesis.falsificationCriterion], ["Benchmark", thesis.benchmark], ["Horizon", thesis.horizon]]} />}
-        {projectSnapshot && <p><strong>{projectSnapshot.name} · {experiment ? "experiment snapshot" : "current project"} v{projectSnapshot.revision}</strong> {projectSnapshot.hypothesis || "No project hypothesis recorded."}</p>}
+        {projectSnapshot && <p>
+          <strong className="block">{projectSnapshot.name} · {experiment ? "experiment snapshot" : "current project"} v{projectSnapshot.revision}</strong>
+          {projectSnapshot.hypothesis || "No project hypothesis recorded."}
+        </p>}
         {!thesis && !projectSnapshot && <p>No linked hypothesis available.</p>}
         <Link className="strategy-link" to={href({ workspace: "experiments" })}>{project || readOnly ? "Review project and experiments" : "Create research project"}</Link>
       </section>

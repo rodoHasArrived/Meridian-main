@@ -130,6 +130,27 @@ test("the investigations list the shell reads on every page load is empty and re
   assert.equal(readOnlySmokeResponse(endpoint + "/inv-1", "GET"), null);
 });
 
+test("Strategy overview gets only the exact empty history read, never scoped results or writes", () => {
+  const path = "/api/workstation/runs/history";
+  const response = readOnlySmokeResponse(path + "?limit=500");
+  assert.deepEqual(response.body, []);
+  assert.equal(response.headers["x-meridian-dev-fixture"], "true");
+  assert.match(response.smokeFixture.limitation, /empty strategy run history/);
+  for (const query of ["", "?limit=50", "?limit=500&strategyId=example", "?limit=500&mode=Live"]) {
+    assert.equal(readOnlySmokeResponse(path + query), null);
+  }
+  assert.equal(readOnlySmokeResponse(path + "?limit=500", "POST"), null);
+});
+
+test("reconciliation has no receipt history outside the synthetic book read", () => {
+  const path = "/api/workstation/accounting/receipt-queue/runs";
+  const endpoint = path + "?ledgerBookId=00000000-0000-0000-0000-0000000000aa";
+  assert.deepEqual(readOnlySmokeResponse(endpoint).body, []);
+  assert.equal(readOnlySmokeResponse(path), null);
+  assert.equal(readOnlySmokeResponse(path + "?ledgerBookId=other"), null);
+  assert.equal(readOnlySmokeResponse(endpoint, "POST"), null);
+});
+
 test("command-palette symbol support is limited to its exact read-only query", () => {
   const endpoint = "/api/symbols/search?query=portfolio";
   const response = readOnlySmokeResponse(endpoint, "GET");

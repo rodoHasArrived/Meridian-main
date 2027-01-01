@@ -20,7 +20,16 @@ describe("strategy workspace", () => {
     const other: Row = { ...row, [key]: ["backtest", "activity"].includes(key) ? "2026-12-01" : "zzz" };
     expect(filterRows([row, other], "", { [key]: row[key] }, key, false)).toEqual([row]);
     expect(filterRows([row, other], row[key]!, {}, key, false)).toContain(row);
-    expect(filterRows([other, row], "", {}, key, true)).toEqual([other, row]);
+    expect(filterRows([row, other], "", {}, key, true)).toEqual([other, row]);
+    expect(filterRows([other, row], "", {}, key, false)).toEqual([row, other]);
+  });
+
+  it("compares absolute times across offsets and keeps absent timestamps last in either direction", () => {
+    const older = { ...row, freshness: "2026-10-01T01:00:00+02:00" };
+    const newer = { ...row, freshness: date };
+    const missing = { ...row, freshness: "Unknown" };
+    expect(filterRows([missing, newer, older], "", {}, "freshness", false)).toEqual([older, newer, missing]);
+    expect(filterRows([missing, older, newer], "", {}, "freshness", true)).toEqual([newer, older, missing]);
   });
 
   it("matches earlier revisions without rewriting the selected revision", () => {

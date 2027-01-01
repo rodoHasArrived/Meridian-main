@@ -24,9 +24,13 @@ export function Metrics({ result, currency }: { result?: StrategyBuilderBacktest
   return <dl className="strategy-metrics">{cells.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
+function DateWindow({ from, to }: Pick<ResearchAssumptions, "from" | "to">) {
+  return <><time className="whitespace-nowrap" dateTime={from}>{from}</time> – <time className="whitespace-nowrap" dateTime={to}>{to}</time></>;
+}
+
 export function Assumptions({ value }: { value: ResearchAssumptions }) {
   return <Facts items={[
-    ["Window", value.from + " – " + value.to], ["Working set", value.workingSetId ?? "Unsealed"],
+    ["Window", <DateWindow from={value.from} to={value.to} />], ["Working set", value.workingSetId ?? "Unsealed"],
     ["Benchmark", value.benchmarkSymbol ?? "None"], ["Initial cash", formatDecimal(value.initialCash, 2)],
     ["Slippage (bp)", formatNumber(value.slippageBasisPoints)], ["Participation", value.maxParticipationRate === 0 ? "Uncapped" : formatRatioAsPercent(value.maxParticipationRate)],
     ["Per share", formatNumber(value.commissionPerShare, { maximumFractionDigits: 8 })],
@@ -152,7 +156,7 @@ export function Evidence({ data, studies }: { data: BuilderData; studies?: boole
           <Link className="strategy-link" to={href(select(row.record))}>{short(row.record.evidenceId)}</Link> },
         { id: "kind", label: "Study", render: row => words(row.record.kind) },
         { id: "when", label: "Recorded", render: row => <Stamp value={row.record.recordedAt} /> },
-        { id: "window", label: "Window", render: row => row.record.assumptions.from + " – " + row.record.assumptions.to },
+        { id: "window", label: "Window", render: row => <DateWindow from={row.record.assumptions.from} to={row.record.assumptions.to} /> },
         { id: "check", label: "Last check", render: row => row.latestCheck?.outcome ?? "No check" },
         { id: "standing", label: "Standing", render: row => words(row.applicability) }
       ]} />

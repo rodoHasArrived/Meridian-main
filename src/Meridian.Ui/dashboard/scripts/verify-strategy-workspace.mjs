@@ -81,6 +81,9 @@ try {
   await button("Summary").click();
   await link("Spread rotation").press("Enter");
   await wait("Spread compression");
+  const windowDates = page.locator(".strategy-facts time[datetime]").filter({ hasText: /^\d{4}-\d{2}-\d{2}$/ });
+  await windowDates.first().waitFor();
+  assert.deepEqual(await windowDates.evaluateAll(nodes => nodes.map(node => node.getClientRects().length)), [1, 1], "Each date stays intact in a narrow assumptions panel");
   await snap("overview-1366");
   await accessibility();
   await page.setViewportSize({ width: 1280, height: 720 });

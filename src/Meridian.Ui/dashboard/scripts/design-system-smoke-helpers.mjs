@@ -100,6 +100,14 @@ export function readOnlySmokeResponse(url, method = "GET") {
     // never answer for a person. This operator holds no permission that would enable a write.
     body = { username: "synthetic-smoke-operator", permissionNames: [] };
     limitation = "Synthetic signed-in operator with no permissions; authentication is not exercised.";
+  } else if (pathname === "/api/workstation/runs/history" && requestUrl.search === "?limit=500") {
+    // The overview also displays its loaded snapshot. Never turn those rows into history.
+    body = [];
+    limitation = "Synthetic empty strategy run history. No retained results or runtime state are asserted.";
+  } else if (pathname === "/api/workstation/accounting/receipt-queue/runs"
+      && requestUrl.search === "?ledgerBookId=00000000-0000-0000-0000-0000000000aa") {
+    body = [];
+    limitation = "Synthetic empty receipt history for the reconciliation fixture book. No posting evidence is supplied.";
   } else if (pathname === "/api/workstation/operator/investigations") {
     // The shell reads the operator's investigations on every page load.
     body = [];

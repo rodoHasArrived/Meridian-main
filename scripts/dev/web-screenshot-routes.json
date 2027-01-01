@@ -1291,6 +1291,30 @@
       "variant": "default"
     },
     {
+      "id": "W05L",
+      "name": "web-strategy-library",
+      "path": "/strategy/library",
+      "docLabel": "Strategy — Library",
+      "waitForText": "Strategy library",
+      "requiredApiRoutes": [
+        "/api/workstation/strategy",
+        "/api/workstation/strategy/builder/definitions",
+        "/api/workstation/strategy/builder/research-projects",
+        "/api/workstation/strategy/designer/drafts",
+        "/api/workstation/strategy/designer/drafts/strategy-designer-fixture-1",
+        "/api/workstation/strategy/engine/definitions",
+        "/api/workstation/runs/history"
+      ],
+      "waitForTexts": [
+        "4 of 4 strategies",
+        "Quality momentum rotation",
+        "Moving average crossover",
+        "Resume investigation"
+      ],
+      "waitForAbsentTexts": ["Partial library"],
+      "variant": "default"
+    },
+    {
       "id": "W05A",
       "name": "web-strategy-promotions",
       "path": "/strategy/promotions",
