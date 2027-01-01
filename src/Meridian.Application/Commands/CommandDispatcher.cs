@@ -34,7 +34,10 @@ internal sealed class CommandDispatcher
         // Resolve preview ownership before registration order can select a different handler.
         var commands = _commands;
         var checkConfig = CliArguments.HasFlag(args, "--check-config");
-        if ((checkConfig || CliArguments.HasFlag(args, "--dry-run")) && _commands.Any(c => c is DryRunCommand))
+        // A mixed command must never reach an earlier write handler before comparison validation.
+        if (args.Contains(StatementImportCommands.CompareCash, StringComparer.OrdinalIgnoreCase))
+            commands = _commands.OfType<StatementImportCommands>().ToArray();
+        else if ((checkConfig || CliArguments.HasFlag(args, "--dry-run")) && _commands.Any(c => c is DryRunCommand))
         {
             var symbolsAreInput = CliArguments.HasFlag(args, "--security-master-ingest")
                 || CliArguments.HasFlag(args, "--simulate-execution");

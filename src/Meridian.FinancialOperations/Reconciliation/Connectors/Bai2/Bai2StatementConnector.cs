@@ -190,6 +190,10 @@ public sealed class Bai2StatementConnector : IStatementConnector
             }
 
             var fields = line.Split(',');
+            // Continuations may carry additional status tuples outside this connector's 03 parser.
+            if (fields[0] == "88")
+                document.ClosingCash?.Refuse("unsupported-continuation");
+
             switch (fields[0])
             {
                 case "02":
@@ -201,6 +205,8 @@ public sealed class Bai2StatementConnector : IStatementConnector
 
                 case "03":
                     accountCount++;
+                    if (accountCount > 1)
+                        document.ClosingCash?.Refuse("multiple-account-sections");
                     inAccountSection = true;
                     var accountId = FieldAt(fields, 1);
                     // A blank 03 account number cannot identify the account being reconciled. Flag it so
@@ -243,7 +249,7 @@ public sealed class Bai2StatementConnector : IStatementConnector
                     }
 
                     var balanceResult = ResolveClosingBalance(fields, _ledgerStatusCode, _availableStatusCode,
-                        out var balanceMinorUnits, out var availableOnly);
+                        out var balanceMinorUnits, out var availableOnly, out var availableMinorUnits);
                     if (balanceResult == Bai2BalanceResult.BadAmount)
                     {
                         issues.Add(StatementParseIssue.Error("BAI2_BAD_BALANCE_AMOUNT",
@@ -261,6 +267,14 @@ public sealed class Bai2StatementConnector : IStatementConnector
                         balanceResult == Bai2BalanceResult.Ok &&
                         asOfDate is { } balanceDate)
                     {
+                        if (document.ClosingCash is { } cash)
+                        {
+                            if (!availableOnly)
+                                cash.Observe(balanceDate, accountCurrency, ToMajorUnits(balanceMinorUnits, accountCurrency), available: false);
+                            if (availableMinorUnits is long reported)
+                                cash.Observe(balanceDate, accountCurrency, ToMajorUnits(reported, accountCurrency), available: true);
+                        }
+
                         // Charged on the append, against rows actually retained, and shared with the 16
                         // detail branch below because both append to this one list.
                         if (records.Count >= _limits.MaxRecords)
@@ -582,13 +596,13 @@ public sealed class Bai2StatementConnector : IStatementConnector
     }
 
     private static Bai2BalanceResult ResolveClosingBalance(string[] fields, string ledgerStatusCode, string? availableStatusCode,
-        out long minorUnits, out bool availableOnly)
+        out long minorUnits, out bool availableOnly, out long? available)
     {
         // Walk status/amount/item-count/funds-type tuples. Searching every field for 015/045
         // mistakes an amount, count or availability value for a status code. Funds types S/V/D
         // have variable-width payloads, so a fixed four-field stride is not sufficient either.
         long? ledger = null;
-        long? available = null;
+        available = null;
         availableOnly = false;
         minorUnits = 0;
         for (var index = 3; index < fields.Length;)

@@ -14,17 +14,52 @@ public sealed class StatementImportCommands(
     IStatementImportCommitService importCommitService,
     ILogger log) : ICliCommand
 {
+    internal const string CompareCash = "--statement-compare-cash";
+
     public IReadOnlyList<string> Triggers { get; } = ["--statement-validate", "--statement-import"];
 
     public bool CanHandle(string[] args)
-        => (args.Contains("--statement-validate", StringComparer.OrdinalIgnoreCase)
-            || args.Contains("--statement-import", StringComparer.OrdinalIgnoreCase))
-           && (Has(args, "--statement-broker")
-               || Has(args, "--statement-date")
-               || Has(args, "--statement-selector"));
+        => Has(args, CompareCash)
+           || ((Has(args, "--statement-validate") || Has(args, "--statement-import"))
+               && (Has(args, "--statement-broker") || Has(args, "--statement-date") || Has(args, "--statement-selector")));
+
+    private static bool ValidComparison(string[] args)
+    {
+        // Only validation and its local source options may accompany this read-only operation.
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (!seen.Add(args[i]))
+                return false;
+            switch (args[i].ToLowerInvariant())
+            {
+                case CompareCash:
+                case "--statement-validate":
+                    break;
+                case "--statement-source-path":
+                case "--statement-connector-id":
+                case "--statement-broker":
+                case "--statement-selector":
+                case "--statement-external-account-id":
+                    if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--", StringComparison.Ordinal))
+                        return false;
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return seen.Contains("--statement-validate");
+    }
 
     public async Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
     {
+        var compare = Has(args, CompareCash);
+        if (compare && !ValidComparison(args))
+        {
+            Console.Error.WriteLine("Use --statement-compare-cash with --statement-validate and local file options only. Dates come from the file.");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+
         var broker = Get(args, "--statement-broker") ?? "samplebroker";
         var path = Get(args, "--statement-source-path");
         if (string.IsNullOrWhiteSpace(path))
@@ -100,6 +135,9 @@ public sealed class StatementImportCommands(
                 Console.WriteLine($"statement-choice={System.Text.Json.JsonSerializer.Serialize(choice)}");
             foreach (var error in result.Errors)
                 Console.WriteLine($"error={error}");
+            if (compare && result.IsValid)
+                return WriteClosingCash(result);
+
             return result.IsValid ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
         }
 
@@ -166,6 +204,28 @@ public sealed class StatementImportCommands(
         if (!DateOnly.TryParseExact(Get(args, key), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
             return null;
         return source is null || source == value ? value : null;
+    }
+
+    private static CliResult WriteClosingCash(StatementImportValidationResult result)
+    {
+        if (result.ClosingCash is not { } cash)
+        {
+            Console.WriteLine("cash-comparison=unsupported-format");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+
+        static string Amount(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+
+        Console.WriteLine($"cash-comparison={cash.Limitation ?? "comparable"}; connector={cash.ConnectorId}; source-sha256={cash.SourceSha256}");
+        if (result.SelectedStatement is { } selected)
+            Console.WriteLine($"statement-selector={selected.Selector}");
+        if (cash.AsOf is { } date)
+        {
+            Console.WriteLine(FormattableString.Invariant($"statement-close={date:yyyy-MM-dd}; currency={cash.Currency}"));
+            Console.WriteLine($"booked={Amount(cash.Booked)}; available={Amount(cash.Available)}; booked-minus-available={Amount(cash.BookedMinusAvailable)}");
+        }
+
+        return cash.Limitation is null ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
     }
 
     private static bool Has(string[] args, string key)

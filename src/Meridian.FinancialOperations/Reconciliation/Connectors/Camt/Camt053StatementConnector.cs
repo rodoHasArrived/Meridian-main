@@ -103,6 +103,9 @@ public sealed class Camt053StatementConnector : IStatementConnector
             return Task.FromResult(EmptyResult(issues));
         }
 
+        if (scan.AmbiguousAccount || scan.InvalidMetadata)
+            document.ClosingCash?.Refuse("ambiguous-account-or-metadata");
+
         var selectedIndex = 0;
         StatementChoiceDto? selection = null;
         if (scan.StatementCount == 1 && document.StatementSelector is not null)
@@ -299,6 +302,9 @@ public sealed class Camt053StatementConnector : IStatementConnector
                                 issues.Add(balanceRefusal!);
                                 return Task.FromResult(EmptyResult(issues));
                             }
+
+                            if (document.ClosingCash is { } cash)
+                                CaptureClosingCash(cash, balance, accountCurrency, scan.Choices[selectedIndex]);
 
                             // Only one booked balance is emitted: the closing balance (CLBD) for reconciliation runs,
                             // or the opening balance (OPBD) when onboarding opts in. Other balances are informational
@@ -1069,6 +1075,41 @@ public sealed class Camt053StatementConnector : IStatementConnector
 
         var other = Value(Element(idElement, "Othr"), "Id");
         return string.IsNullOrWhiteSpace(other) ? null : other.Trim();
+    }
+
+    // Compare only unqualified, date-only closes. A timestamp needs a bank cutoff policy.
+    // Keep this stricter than historical import so a refused comparison cannot change replay.
+    private static void CaptureClosingCash(ClosingCashCapture cash, XElement balance, string accountCurrency, StatementChoiceDto period)
+    {
+        var type = Element(balance, "Tp");
+        var choice = Element(type, "CdOrPrtry");
+        var code = Value(choice, "Cd")?.ToUpperInvariant();
+        if (code is not ("CLBD" or "CLAV"))
+            return;
+
+        var amount = Element(balance, "Amt");
+        var date = Element(balance, "Dt");
+        var raw = amount?.Value.Trim();
+        // At most 28 digits (including fractional digits) always fit decimal without rounding.
+        if (Elements(balance, "Tp").Count() != 1 || type!.Elements().Count() != 1
+            || choice!.Elements().Count() != 1 || Element(balance, "CdtLine") is not null
+            || Elements(balance, "Amt").Count() != 1 || amount!.HasElements
+            || raw is null || raw.Length > 29 || raw.Count(char.IsAsciiDigit) > 28
+            || Elements(balance, "CdtDbtInd").Count() != 1 || Value(balance, "CdtDbtInd") is not ("CRDT" or "DBIT")
+            || Element(balance, "RvslInd") is not null
+            || Elements(balance, "Dt").Count() != 1 || date!.Elements().Count() != 1
+            || !DateOnly.TryParseExact(Value(date, "Dt"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var asOf)
+            || TrySignedAmount(balance, accountCurrency, false, out var signed, out var currency) != CamtAmountResult.Ok)
+        {
+            cash.Refuse("invalid-or-unsupported-closing-balance");
+            return;
+        }
+
+        if (asOf < period.PeriodStart || asOf > period.PeriodEnd
+            || (!string.IsNullOrWhiteSpace(accountCurrency) && !string.Equals(accountCurrency, currency, StringComparison.OrdinalIgnoreCase)))
+            cash.Refuse("incompatible-date-or-currency");
+        else
+            cash.Observe(asOf, currency, signed, available: code == "CLAV");
     }
 
     private static string? BalanceCode(XElement balance)
