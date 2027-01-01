@@ -56,6 +56,9 @@ for 1–19 March 2021. It created the project and experiment from the forms, ran
 engine, checked three trades and six fills, reloaded the result and reopened it from
 the library. The replay reported **Reproduced**. A separate **Run and record evidence**
 request wrote a Builder record that reopened by evidence ID after reload.
+The adapter replaced the first accepted recording response with a typed HTTP 503
+`StorageUnavailable`. The browser retried the identical submission. The host returned
+the same attempt ID and the reloaded history showed exactly one new evidence record.
 
 This manual check used a temporary local test adapter. The checked-in Playwright command
 uses a deterministic HTTP fixture and has no .NET dependency. The in-process test server
@@ -66,6 +69,14 @@ corporate actions and live data coverage unverified.
 
 ### Phase 2 verification notes
 
+- The focused browser suite passed 66 cases across the workspace, deployment drafts,
+  monitoring, run context and documented CSS breakpoints. TypeScript caught missing
+  fields in two test records. They now supply the full saved definition and dates.
+- Chromium 151.0.7922.173 exercised the strategy journey at 1366 × 768, 1440 × 900 and
+  1920 × 1080, plus dark mode at 1280 × 720. Seven scoped axe scans reported no
+  violations. Keyboard checks covered the command palette, chart cursor, focus return
+  from the drawer and the desktop inspector. Screen reader behavior and live accounts
+  were outside this check.
 - The focused Release build of `tests/Meridian.Tests/Meridian.Tests.csproj` with
   `EnableWindowsTargeting=true` succeeded with analyzer warnings. `dotnet test` on
   that build passed 501 cases with no skips. The filter used

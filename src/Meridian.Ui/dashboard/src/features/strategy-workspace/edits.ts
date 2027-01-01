@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { ResearchSubmission } from "@/types";
 import type { ProjectDraft } from "./projects";
 
 export interface ConfigurationDraft {
@@ -8,6 +9,7 @@ export interface ConfigurationDraft {
 }
 
 interface Edits {
+  submissions: Record<string, ResearchSubmission | undefined>;
   projects: Record<string, ProjectDraft | undefined>;
   configurations: Record<string, ConfigurationDraft | undefined>;
 }
@@ -16,7 +18,7 @@ interface Edits {
 // project text or uncommitted parameter overrides enter history or browser storage.
 export function createResearchEdits(scope: string) {
   const listeners = new Set<() => void>();
-  let edits: Edits = { projects: {}, configurations: {} };
+  let edits: Edits = { projects: {}, configurations: {}, submissions: {} };
   function update<K extends keyof Edits>(group: K, key: string, value?: Edits[K][string]) {
     const next = { ...edits[group] };
     if (value) next[key] = value;
@@ -31,6 +33,7 @@ export function createResearchEdits(scope: string) {
       listeners.add(notify);
       return () => { listeners.delete(notify); };
     },
+    submission: (key: string, request?: ResearchSubmission) => update("submissions", key, request),
     project: (key: string, draft?: ProjectDraft) => update("projects", key, draft),
     configuration: (key: string, draft?: ConfigurationDraft) => update("configurations", key, draft)
   };

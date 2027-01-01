@@ -34,7 +34,7 @@ export function BuilderResearch({ id, builder, edits }: {
   id: string; builder: BuilderSlot; edits: ResearchEdits;
 }) {
   const { params, change, section, href } = useWorkspaceNavigation();
-  const data = useBuilderData(id, params);
+  const data = useBuilderData(id, params, edits);
   const { saved, research, current, experiment, revision, project, evidence, entry, retired, attempts } = data;
   const readOnly = useReadOnly() || retired;
   const { draft, configuration, edit, configure, projectKey: key } = useResearchEdits(edits, id, project?.projectId, revision);

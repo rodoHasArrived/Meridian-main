@@ -148,6 +148,7 @@ export async function installWorkspace(page) {
   const projects = [project];
   const experiments = [experiment];
   const attempts = [attempt];
+  const output = [];
   await page.route("**/api/workstation/strategy/builder/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.slice(base.length);
@@ -170,14 +171,31 @@ export async function installWorkspace(page) {
       if (path === "definitions/rotation/research/trials/backtest") return json(interactive);
       if (path === "validate") return json({ isRunnable: true, diagnostics: [] });
       if (path.endsWith("/experiments")) {
-        const item = { ...experiment, ...body, parameters: { ...definition.parameters, ...body.parameterOverrides },
-          projectRevision: 2, experimentId: "33333333333333333333333333333333", dataset: body.assumptions.workingSetId ? dataset :
+        const projectId = path.split("/")[1];
+        const item = { ...experiment, ...body, projectId, parameters: { ...definition.parameters, ...body.parameterOverrides },
+          projectRevision: body.expectedProjectRevision, experimentId: (projectId === project.projectId ? "3" : "7").repeat(32), dataset: body.assumptions.workingSetId ? dataset :
           { ...dataset, status: "Mutable", workingSetId: null, verifiedAt: null, datasetIdentity: null } };
         experiments.unshift(item);
         return route.fulfill({ status: 201, json: item });
       }
       if (path.endsWith("/attempts")) {
-        const item = { ...attempt, experimentId: "33333333333333333333333333333333", attemptId: "55555555555555555555555555555555", ...body };
+        const prior = attempts.find(item => item.submissionId === body.submissionId);
+        if (prior) return route.fulfill({ status: 202, json: prior });
+        const [, projectId, , experimentId] = path.split("/");
+        const item = { ...attempt, projectId, experimentId, attemptId: "5".repeat(32), ...body };
+        if (body.kind === "RecordBacktest") {
+          const config = experiments.find(row => row.experimentId === experimentId);
+          const saved = store.get(config.definitionId);
+          item.evidenceId = "recorded-" + (output.length + 1);
+          item.resultId = "result-02";
+          item.attemptId = "8".repeat(32);
+          output.push({ ...records[0], definitionId: config.definitionId, definitionRevision: config.definitionRevision,
+            definition: saved.definition, assumptions: config.assumptions, evidenceId: item.evidenceId });
+          attempts.push(item);
+          // The job may already be queued when the index write fails. A replay
+          // of the original submission must return its receipt without a second record.
+          return route.fulfill({ status: 503, json: { error: "Research storage is unavailable.", code: "StorageUnavailable" } });
+        }
         attempts.push(item);
         return route.fulfill({ status: 202, json: item });
       }
@@ -192,16 +210,18 @@ export async function installWorkspace(page) {
       if (!part) return json(store.get(id));
       if (path === "definitions/" + id + "/research") return json(id === "rotation" ?
         { ...research, currentRevision: store.get(id).revision } :
-        { ...research, currentRevision: store.get(id).revision, definitionId: id, thesisHistory: [], evidence: [] });
+        { ...research, currentRevision: store.get(id).revision, definitionId: id, thesisHistory: [],
+          evidence: output.filter(record => record.definitionId === id).map(record => ({ record: { ...record, definition: undefined }, applicability: "Current" })) });
     }
     if (path === "definitions/retired/research") return json({ ...research, definitionId: "retired", currentRevision: null,
       evidence: research.evidence.map(entry => ({ ...entry, record: { ...entry.record, definitionId: "retired" } })) });
     if (path === "definitions/retired/research/evidence/latest-result") return json({ ...records[0], definitionId: "retired" });
     if (path.endsWith("/strategy-run")) return json({ status: "Ready", evidenceId: path.split("/").at(-2) });
-    if (path.includes("/research/evidence/")) return json(records.find(record => path.endsWith("/" + record.evidenceId)));
+    if (path.includes("/research/evidence/")) return json([...records, ...output].find(record => path.endsWith("/" + record.evidenceId)));
     if (path === "research-projects") return json(list(projects));
     if (path === "research-projects/11111111111111111111111111111111") return json(request.url().endsWith("revision=1")
       ? { ...project, revision: 1, hypothesis: "Frozen experiment hypothesis" } : project);
+    if (path === "research-projects/" + "6".repeat(32)) return json(projects.find(item => item.projectId === id));
     if (path.endsWith("/experiments")) return json(list(experiments.filter(item => item.projectId === id)));
     if (path.includes("/experiments/")) {
       const experimentId = path.split("/")[3];

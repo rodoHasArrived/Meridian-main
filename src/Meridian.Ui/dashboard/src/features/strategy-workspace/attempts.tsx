@@ -50,6 +50,8 @@ export function Attempts({ experiment, archived, attempts, recordingLimit }: {
   }
   const historical = experiment.status === "Historical";
   const retryLimit = readOnly ? "Managing strategies requires permission." : archived ? "The project or strategy is archived."
+    : list.error || receipt.error ? "Resolve the attempt read errors before retrying."
+    : list.loading || receipt.loading ? "Checking for an existing attempt…"
     : active || otherActive ? "Wait for the active attempt to finish." : uncertain?.kind === "RecordBacktest" ? recordingLimit : undefined;
   const canStart = !readOnly && !archived && !otherActive && !uncertain && !active && !receipt.loading && !list.loading && !receipt.error && !list.error;
   return <section className="strategy-surface space-y-3 p-4 text-sm" aria-label="Experiment results">

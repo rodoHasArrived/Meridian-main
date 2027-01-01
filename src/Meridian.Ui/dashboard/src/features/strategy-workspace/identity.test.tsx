@@ -20,6 +20,7 @@ import { useAttemptData } from "./attempt-data";
 import { runtime, type RetainedRun } from "./catalog";
 
 const page = <T,>(items: T[]) => ({ offset: 0, nextOffset: null, items });
+const desk = createResearchEdits("desk");
 const project = { projectId: "P", revision: 3, definitionIds: ["A"] } as ResearchProject;
 const experiment = {
   experimentId: "E", projectId: "P", projectRevision: 2, definitionId: "A", definitionRevision: "V"
@@ -42,7 +43,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("research identity", () => {
   it("reads the latest thesis for the selected revision and refuses a missing experiment", async () => {
     mockDefinition();
-    const { result } = renderHook(() => useBuilderData("A", new URLSearchParams("projectId=P&experimentId=E&workspace=backtest")));
+    const { result } = renderHook(() => useBuilderData("A", new URLSearchParams("projectId=P&experimentId=E&workspace=backtest"), desk));
     expect(result.current.waiting).toBe(true);
     await waitFor(() => expect(result.current.invalid).toMatch(/Experiment not found/));
     expect(result.current.thesis?.rationale).toBe("latest");
@@ -51,7 +52,7 @@ describe("research identity", () => {
   it("surfaces the failed experiment read and retries that source", async () => {
     mockDefinition();
     vi.mocked(projects.listResearchExperiments).mockRejectedValueOnce(new ApiError({ path: "/research", status: 403 }));
-    const { result } = renderHook(() => useBuilderData("A", new URLSearchParams("projectId=P&experimentId=E")));
+    const { result } = renderHook(() => useBuilderData("A", new URLSearchParams("projectId=P&experimentId=E"), desk));
     await waitFor(() => expect(result.current.failed?.error).toMatch(/Access denied/));
     act(() => result.current.failed?.refresh());
     await waitFor(() => expect(result.current.invalid).toMatch(/Experiment not found/));
@@ -63,7 +64,7 @@ describe("research identity", () => {
     mockDefinition();
     vi.mocked(builder.getStrategyBuilderDefinition).mockRejectedValue(new ApiError({ path: "/definition", status: 404 }));
     vi.mocked(builder.getStrategyBuilderResearch).mockResolvedValue({ ...file, currentRevision: null });
-    const { result } = renderHook(() => useBuilderData("A", new URLSearchParams("revision=V")));
+    const { result } = renderHook(() => useBuilderData("A", new URLSearchParams("revision=V"), desk));
     await waitFor(() => expect(result.current.retired).toBe(true));
     expect(result.current.current).toBe(false);
     expect(result.current.invalid).toBeNull();
@@ -76,7 +77,7 @@ describe("research identity", () => {
     vi.spyOn(projects, "listResearchAttempts").mockResolvedValue(page([attempt]));
     vi.spyOn(projects, "getResearchAttempt").mockResolvedValue({ ...attempt, kind: "RecordBacktest", evidenceId: "pending-output" });
     vi.spyOn(projects, "getExperimentResult").mockResolvedValue(attempt as unknown as ResearchHistoricalResult);
-    const { result, rerender } = renderHook(() => useBuilderData("A", new URLSearchParams("projectId=P&experimentId=E&attemptId=H")));
+    const { result, rerender } = renderHook(() => useBuilderData("A", new URLSearchParams("projectId=P&experimentId=E&attemptId=H"), desk));
     await waitFor(() => expect(builder.getStrategyBuilderResearch).toHaveBeenCalledTimes(2));
     rerender();
     await waitFor(() => expect(result.current.research.loading).toBe(false));
@@ -136,11 +137,33 @@ describe("research identity", () => {
     expect(projects.listResearchAttempts).toHaveBeenCalledTimes(2);
   });
 
+  it("recovers an unacknowledged submission across tools only for the same operator and experiment", async () => {
+    const session = createResearchEdits("owner");
+    const request = { submissionId: "first", kind: "RecordBacktest" } as const;
+    const list = vi.spyOn(projects, "listResearchAttempts").mockResolvedValue(page([]));
+    const original = renderHook(() => useAttemptData(experiment, null, session));
+    await waitFor(() => expect(original.result.current.list.data).toEqual([]));
+    act(() => original.result.current.rememberIntent(request));
+    original.unmount();
+    const reopened = renderHook(({ owner, current }) => useAttemptData(current, null, owner),
+      { initialProps: { owner: session, current: experiment } });
+    await waitFor(() => expect(reopened.result.current.uncertain).toEqual(request));
+    reopened.rerender({ owner: session, current: { ...experiment, experimentId: "other" } });
+    expect(reopened.result.current.uncertain).toBeUndefined();
+    reopened.rerender({ owner: createResearchEdits("other"), current: experiment });
+    expect(reopened.result.current.uncertain).toBeUndefined();
+    list.mockResolvedValue(page([{ ...attempt, ...request }]));
+    vi.spyOn(projects, "getResearchAttempt").mockResolvedValue({ ...attempt, ...request, status: "Failed", resultId: null });
+    const acknowledged = renderHook(() => useAttemptData(experiment, null, session));
+    await waitFor(() => expect(acknowledged.result.current.selected).toBe("H"));
+    expect(acknowledged.result.current.uncertain).toBeUndefined();
+  });
+
   it("rejects a returned result for a different attempt", async () => {
     vi.spyOn(projects, "listResearchAttempts").mockResolvedValue(page([attempt]));
     vi.spyOn(projects, "getResearchAttempt").mockResolvedValue(attempt);
     vi.spyOn(projects, "getExperimentResult").mockResolvedValue({ ...attempt, attemptId: "other" } as unknown as ResearchHistoricalResult);
-    const { result } = renderHook(() => useAttemptData(experiment, "H"));
+    const { result } = renderHook(() => useAttemptData(experiment, "H", desk));
     await waitFor(() => expect(result.current.result.error).toMatch(/does not match/));
     expect(result.current.result.data).toBeUndefined();
   });
@@ -151,7 +174,7 @@ describe("research identity", () => {
     vi.spyOn(projects, "listResearchAttempts").mockResolvedValue(page([failed, active]));
     vi.spyOn(projects, "getResearchAttempt").mockResolvedValue(failed);
     const resultRead = vi.spyOn(projects, "getExperimentResult");
-    const { result } = renderHook(() => useAttemptData(experiment, "H"));
+    const { result } = renderHook(() => useAttemptData(experiment, "H", desk));
     await waitFor(() => expect(result.current.receipt.data?.status).toBe("Failed"));
     expect(result.current.otherActive?.attemptId).toBe("other");
     expect(resultRead).not.toHaveBeenCalled();

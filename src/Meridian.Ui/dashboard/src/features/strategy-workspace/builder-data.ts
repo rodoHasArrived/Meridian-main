@@ -2,11 +2,12 @@ import { useEffect, useRef } from "react";
 import { getStrategyBuilderDefinition, getStrategyBuilderEvidence, getStrategyBuilderResearch } from "@/lib/api/strategy-builder.api";
 import { getResearchProject } from "@/lib/api/research-projects.api";
 import { ApiError } from "@/lib/api-errors";
+import type { ResearchEdits } from "./edits";
 import { useAttemptData } from "./attempt-data";
 import { experiments, projects } from "./catalog";
 import { authoritative, useRecord, verify } from "./resource";
 
-export function useBuilderData(id: string, params: URLSearchParams) {
+export function useBuilderData(id: string, params: URLSearchParams, session: ResearchEdits) {
   const selectedProject = params.get("projectId");
   const selectedExperiment = params.get("experimentId");
   const selectedEvidence = params.get("evidenceId");
@@ -58,7 +59,7 @@ export function useBuilderData(id: string, params: URLSearchParams) {
     return record;
   });
   const current = !!saved.data && revision === saved.data.revision;
-  const attempts = useAttemptData(experiment, selectedAttempt);
+  const attempts = useAttemptData(experiment, selectedAttempt, session);
   // A RecordBacktest receipt can arrive after the definition's evidence list. Keep the
   // refresh guard above the sections that unmount while a linked record is being read.
   const completion = attempts.receipt.data;

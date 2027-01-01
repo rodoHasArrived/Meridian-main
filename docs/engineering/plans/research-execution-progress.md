@@ -126,8 +126,9 @@ dependent evidence, experiment, attempt, comparison, time and instrument selecti
 A saved experiment selects its own definition revision, project snapshot and inputs.
 The project editor preserves the expected revision, links and existing baseline. On
 conflict, retain the operator's draft while they inspect the new version. The operator's shell
-keeps unsaved project text and experiment inputs in memory during tool visits. Changing
-the operator or fund account clears these edits. Save before reloading. Rule recovery
+keeps unsaved project text, experiment inputs and unresolved submission IDs in memory
+during tool visits. Changing the operator or fund account clears them. Save edits before
+reloading. Check attempt history on a fresh session before resubmitting a job. Rule recovery
 uses Builder's existing draft mechanism for the same base revision.
 
 **Run experiment** stores an attempt and its result. **Run and record evidence** requests
