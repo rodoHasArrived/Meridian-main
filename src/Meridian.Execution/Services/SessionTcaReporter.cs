@@ -69,28 +69,15 @@ public static class SessionTcaReporter
             executionQuality);
     }
 
-    /// <summary>A fill with its effective (incremental) executed quantity.</summary>
+    /// <summary>Keep the retained report intact. Only Quantity here is guaranteed incremental.</summary>
     private sealed record TcaFill(
-        string OrderId,
-        string Symbol,
-        OrderSide Side,
+        ExecutionReport Report,
         decimal Quantity,
-        decimal Price,
-        decimal? Commission,
-        DateTimeOffset Timestamp,
-        decimal Multiplier,
+        decimal Notional,
         decimal? LimitAtFill,
-        DateTimeOffset? CreatedAt,
-        bool UsesFaceValuePercentageOfPar)
+        DateTimeOffset? CreatedAt)
     {
-        /// <summary>
-        /// Clean principal for percentage-of-par quotes, otherwise the multiplied principal the
-        /// paper cost model charges notional-based commission on. Without the multiplier a
-        /// 10 bp commission on one 100-multiplier contract would report as 1,000 bp.
-        /// </summary>
-        public decimal Notional => UsesFaceValuePercentageOfPar
-            ? Quantity * (Price / 100m)
-            : Quantity * Price * Multiplier;
+        public decimal Price => Report.FillPrice!.Value;
     }
 
     /// <summary>
@@ -109,21 +96,14 @@ public static class SessionTcaReporter
         IReadOnlyList<ExecutionReport> fills,
         ILookup<string, OrderState> history)
     {
-        var usable = new List<ExecutionReport>(fills.Count);
-        foreach (var fill in fills)
-        {
-            if (fill.ReportType is ExecutionReportType.Fill or ExecutionReportType.PartialFill
-                && fill.FillPrice is > 0m
-                && fill.FilledQuantity > 0m)
-            {
-                usable.Add(fill);
-            }
-        }
-
-        var result = new List<TcaFill>(usable.Count);
+        var usable = fills.Where(static fill =>
+            fill.ReportType is ExecutionReportType.Fill or ExecutionReportType.PartialFill
+            && fill.FillPrice is > 0m
+            && fill.FilledQuantity > 0m);
+        var result = new List<TcaFill>(fills.Count);
         foreach (var orderGroup in usable.GroupBy(static f => f.OrderId, StringComparer.Ordinal))
         {
-            var sequence = orderGroup.OrderBy(static f => f.Timestamp).ToList();
+            var sequence = orderGroup.OrderBy(static f => f.Timestamp).ToArray();
             var orderHistory = history[orderGroup.Key];
             var snapshots = orderHistory.GroupBy(o => o.LastUpdatedAt ?? o.CreatedAt)
                 .OrderBy(group => group.Key)
@@ -143,9 +123,9 @@ public static class SessionTcaReporter
             // for a distinct quantity advance that the earlier increments cannot already explain.
             var last = sequence[^1];
             var matchingAdvance = latest is not null && latest.At == last.Timestamp &&
-                latest.Filled == last.FilledQuantity && sequence.Count > 1 &&
+                latest.Filled == last.FilledQuantity && sequence.Length > 1 &&
                 sequence[^2].Timestamp < last.Timestamp &&
-                sequence.Take(sequence.Count - 1).Sum(fill => fill.FilledQuantity) < last.FilledQuantity;
+                sequence.Take(sequence.Length - 1).Sum(fill => fill.FilledQuantity) < last.FilledQuantity;
             var retainedFilled = latest is not null && (latest.At > last.Timestamp || matchingAdvance)
                 ? latest.Filled : null;
             var isCumulative = IsCumulativeSequence(sequence, retainedFilled);
@@ -180,28 +160,24 @@ public static class SessionTcaReporter
 
                 var limitAtFill = snapshotIndex > 0 && snapshots[snapshotIndex - 1].At == report.Timestamp
                     ? simultaneousLimit : retainedLimit;
-                result.Add(new TcaFill(
-                    report.OrderId,
-                    report.Symbol,
-                    report.Side,
-                    quantity,
-                    report.FillPrice!.Value,
-                    report.Commission,
-                    report.Timestamp,
-                    ContractSizing.MultiplierOrOne(report.LotMultiplier ?? 0m),
-                    report.HasOrderTerms ? report.OrderLimitPrice : limitAtFill,
-                    createdAt,
-                    report.UsesFaceValuePercentageOfPar));
+                // Percentage-of-par quotes use clean principal. Other quotes retain the
+                // session's quantity × price × multiplier order of decimal operations.
+                var price = report.FillPrice!.Value;
+                var notional = report.UsesFaceValuePercentageOfPar
+                    ? quantity * (price / 100m)
+                    : quantity * price * ContractSizing.MultiplierOrOne(report.LotMultiplier ?? 0m);
+                result.Add(new TcaFill(report, quantity, notional,
+                    report.HasOrderTerms ? report.OrderLimitPrice : limitAtFill, createdAt));
             }
         }
 
-        result.Sort(static (a, b) => a.Timestamp.CompareTo(b.Timestamp));
+        result.Sort(static (a, b) => a.Report.Timestamp.CompareTo(b.Report.Timestamp));
         return result;
     }
 
-    private static bool IsCumulativeSequence(List<ExecutionReport> sequence, decimal? retainedFilledQuantity)
+    private static bool IsCumulativeSequence(ExecutionReport[] sequence, decimal? retainedFilledQuantity)
     {
-        if (sequence.Count < 2)
+        if (sequence.Length < 2)
             return false;
 
         decimal sum = 0m;
@@ -223,167 +199,152 @@ public static class SessionTcaReporter
         return retainedFilledQuantity is > 0m && sum > retainedFilledQuantity.Value;
     }
 
-    private static SessionTcaCostSummary BuildCostSummary(List<TcaFill> fills)
-    {
-        decimal totalCommissions = 0m;
-        decimal totalBuyNotional = 0m;
-        decimal totalSellNotional = 0m;
-        decimal reportedNotional = 0m;
-        int reportedFills = 0;
-        int buyFills = 0;
-        int sellFills = 0;
+    private static double RateBps(decimal commission, decimal notional) =>
+        notional > 0m ? (double)(commission / notional) * 10_000.0 : 0.0;
 
-        foreach (var fill in fills)
+    /// <summary>The same commission evidence and side totals apply at both reporting levels.</summary>
+    private sealed class CostTotals
+    {
+        private decimal _reportedNotional;
+        private int _reportedFills;
+        public decimal Commissions { get; private set; }
+        public decimal BuyNotional { get; private set; }
+        public decimal SellNotional { get; private set; }
+        public int BuyFills { get; private set; }
+        public int SellFills { get; private set; }
+        public int FillCount => BuyFills + SellFills;
+        public decimal Notional => BuyNotional + SellNotional;
+        public double CommissionRateBps => Math.Round(RateBps(Commissions, Notional), 2);
+        public SessionCommissionCoverage Coverage => new(_reportedFills, _reportedNotional, Commissions);
+
+        public void Add(TcaFill fill)
         {
-            if (fill.Commission is { } commission)
+            if (fill.Report.Commission is { } fee)
             {
-                totalCommissions += commission;
-                reportedNotional += fill.Notional;
-                reportedFills++;
+                Commissions += fee;
+                _reportedNotional += fill.Notional;
+                _reportedFills++;
             }
 
-            if (fill.Side == OrderSide.Buy)
+            if (fill.Report.Side == OrderSide.Buy)
             {
-                totalBuyNotional += fill.Notional;
-                buyFills++;
+                BuyNotional += fill.Notional;
+                BuyFills++;
             }
             else
             {
-                totalSellNotional += fill.Notional;
-                sellFills++;
+                SellNotional += fill.Notional;
+                SellFills++;
+            }
+        }
+    }
+
+    private sealed class SymbolTotals
+    {
+        private readonly CostTotals _costs = new();
+        private decimal _buyQuantity, _sellQuantity;
+        private decimal _buyWeighted, _sellWeighted;
+
+        public void Add(TcaFill fill)
+        {
+            _costs.Add(fill);
+            // VWAP stays in quoted price units even for bonds and multiplied contracts.
+            if (fill.Report.Side == OrderSide.Buy)
+            {
+                _buyQuantity += fill.Quantity;
+                _buyWeighted += fill.Quantity * fill.Price;
+            }
+            else
+            {
+                _sellQuantity += fill.Quantity;
+                _sellWeighted += fill.Quantity * fill.Price;
             }
         }
 
-        var totalNotional = totalBuyNotional + totalSellNotional;
-        var avgCommissionRateBps = totalNotional > 0
-            ? (double)(totalCommissions / totalNotional) * 10_000.0
-            : 0.0;
+        public SessionSymbolTcaSummary ToSummary(string symbol) =>
+            new(symbol, _costs.BuyNotional, _costs.SellNotional,
+                Math.Round(_buyQuantity > 0m ? _buyWeighted / _buyQuantity : 0m, 4),
+                Math.Round(_sellQuantity > 0m ? _sellWeighted / _sellQuantity : 0m, 4),
+                _costs.Commissions, _costs.CommissionRateBps, _costs.FillCount)
+            {
+                CommissionCoverage = _costs.Coverage
+            };
+    }
+
+    private static SessionTcaCostSummary BuildCostSummary(List<TcaFill> fills)
+    {
+        // Summing by symbol first would reorder decimal additions for signed fees.
+        var session = new CostTotals();
+        foreach (var fill in fills)
+            session.Add(fill);
 
         return new SessionTcaCostSummary(
-            totalCommissions,
-            totalBuyNotional,
-            totalSellNotional,
-            totalNotional,
-            Math.Round(avgCommissionRateBps, 2),
-            fills.Count,
-            buyFills,
-            sellFills)
+            session.Commissions, session.BuyNotional, session.SellNotional, session.Notional,
+            session.CommissionRateBps, session.FillCount, session.BuyFills, session.SellFills)
         {
-            CommissionCoverage = new(reportedFills, reportedNotional, totalCommissions)
+            CommissionCoverage = session.Coverage
         };
     }
 
     private static IReadOnlyList<SessionSymbolTcaSummary> BuildSymbolSummaries(List<TcaFill> fills)
     {
-        var grouped = new Dictionary<string, List<TcaFill>>(StringComparer.Ordinal);
+        // Preserve the failure order for malformed tapes. Session arithmetic completes
+        // first, then all symbol keys are checked before any quoted weights are computed.
+        var bySymbol = new Dictionary<string, SymbolTotals>(StringComparer.Ordinal);
         foreach (var fill in fills)
         {
-            if (!grouped.TryGetValue(fill.Symbol, out var bucket))
-            {
-                bucket = new List<TcaFill>();
-                grouped[fill.Symbol] = bucket;
-            }
-            bucket.Add(fill);
+            var symbol = fill.Report.Symbol;
+            if (!bySymbol.ContainsKey(symbol))
+                bySymbol.Add(symbol, new SymbolTotals());
         }
 
-        var summaries = new List<SessionSymbolTcaSummary>(grouped.Count);
-        foreach (var (symbol, symbolFills) in grouped)
-        {
-            decimal buyNotional = 0m, sellNotional = 0m, commission = 0m;
-            decimal reportedNotional = 0m;
-            int reportedFills = 0;
-            decimal buyQty = 0m, sellQty = 0m;
-            decimal buyWeighted = 0m, sellWeighted = 0m;
+        foreach (var fill in fills)
+            bySymbol[fill.Report.Symbol].Add(fill);
 
-            foreach (var fill in symbolFills)
-            {
-                if (fill.Commission is { } fee)
-                {
-                    commission += fee;
-                    reportedNotional += fill.Notional;
-                    reportedFills++;
-                }
-
-                if (fill.Side == OrderSide.Buy)
-                {
-                    buyNotional += fill.Notional;
-                    buyQty += fill.Quantity;
-                    buyWeighted += fill.Quantity * fill.Price;
-                }
-                else
-                {
-                    sellNotional += fill.Notional;
-                    sellQty += fill.Quantity;
-                    sellWeighted += fill.Quantity * fill.Price;
-                }
-            }
-
-            var symbolNotional = buyNotional + sellNotional;
-            var symbolBps = symbolNotional > 0
-                ? (double)(commission / symbolNotional) * 10_000.0
-                : 0.0;
-
-            summaries.Add(new SessionSymbolTcaSummary(
-                symbol,
-                buyNotional,
-                sellNotional,
-                Math.Round(buyQty > 0 ? buyWeighted / buyQty : 0m, 4),
-                Math.Round(sellQty > 0 ? sellWeighted / sellQty : 0m, 4),
-                commission,
-                Math.Round(symbolBps, 2),
-                symbolFills.Count)
-            {
-                CommissionCoverage = new(reportedFills, reportedNotional, commission)
-            });
-        }
-
-        // Sort descending by total commission (highest cost symbols first).
+        var summaries = new List<SessionSymbolTcaSummary>(bySymbol.Count);
+        foreach (var (symbol, totals) in bySymbol)
+            summaries.Add(totals.ToSummary(symbol));
         summaries.Sort(static (a, b) => b.TotalCommission.CompareTo(a.TotalCommission));
         return summaries;
     }
 
+    private static double MedianInPlace(List<double> values)
+    {
+        if (values.Count == 0)
+            return 0.0;
+
+        values.Sort();
+        var mid = values.Count / 2;
+        return values.Count % 2 == 0 ? (values[mid - 1] + values[mid]) / 2.0 : values[mid];
+    }
+
     private static IReadOnlyList<SessionTcaFillOutlier> DetectOutliers(List<TcaFill> fills)
     {
-        // The median (not the aggregate mean) is used as the baseline so that a single high-cost
-        // fill cannot inflate the threshold enough to avoid detection.
-        var perFillBps = new List<double>(fills.Count);
+        // A missing fee supplies no rate. An explicit zero or a rebate does.
+        var rated = new List<(TcaFill Fill, double Rate)>(fills.Count);
         foreach (var fill in fills)
         {
-            if (fill.Notional > 0m && fill.Commission is { } fee)
-                perFillBps.Add((double)(fee / fill.Notional) * 10_000.0);
+            if (fill.Notional > 0m && fill.Report.Commission is { } fee)
+                rated.Add((fill, RateBps(fee, fill.Notional)));
         }
 
-        double medianBps = 0.0;
-        if (perFillBps.Count > 0)
-        {
-            perFillBps.Sort();
-            var mid = perFillBps.Count / 2;
-            medianBps = perFillBps.Count % 2 == 0
-                ? (perFillBps[mid - 1] + perFillBps[mid]) / 2.0
-                : perFillBps[mid];
-        }
-
+        // Sort only the sample. Compare unrounded rates in tape order before display rounding.
+        var threshold = MedianInPlace(rated.ConvertAll(static item => item.Rate)) * OutlierThresholdMultiplier;
         var outliers = new List<SessionTcaFillOutlier>();
-        foreach (var fill in fills)
+        foreach (var (fill, rate) in rated)
         {
-            if (fill.Notional <= 0m || fill.Commission is not { } fee)
-                continue;
-
-            var fillBps = (double)(fee / fill.Notional) * 10_000.0;
-            if (fillBps > medianBps * OutlierThresholdMultiplier
-                && fillBps > OutlierMinimumRateBps)
+            if (rate > threshold && rate > OutlierMinimumRateBps)
             {
                 outliers.Add(new SessionTcaFillOutlier(
-                    fill.OrderId,
-                    fill.Symbol,
+                    fill.Report.OrderId,
+                    fill.Report.Symbol,
                     fill.Notional,
-                    fee,
-                    Math.Round(fillBps, 2),
-                    fill.Timestamp));
+                    fill.Report.Commission!.Value,
+                    Math.Round(rate, 2),
+                    fill.Report.Timestamp));
             }
         }
 
-        // Sort descending by commission rate (worst outliers first).
         outliers.Sort(static (a, b) => b.CommissionRateBps.CompareTo(a.CommissionRateBps));
         return outliers;
     }
@@ -400,7 +361,7 @@ public static class SessionTcaReporter
         {
             if (fill.CreatedAt is { } createdAt)
             {
-                var elapsed = (fill.Timestamp - createdAt).TotalSeconds;
+                var elapsed = (fill.Report.Timestamp - createdAt).TotalSeconds;
                 if (elapsed >= 0)
                     timesToFillSeconds.Add(elapsed);
             }
@@ -408,26 +369,16 @@ public static class SessionTcaReporter
             if (fill.LimitAtFill is > 0m and var limit)
             {
                 benchmarkedFillCount++;
-                limitOrderIds.Add(fill.OrderId);
+                limitOrderIds.Add(fill.Report.OrderId);
 
                 // Positive = filled better than the limit (price improvement).
-                var improvementBps = fill.Side == OrderSide.Buy
+                var improvementBps = fill.Report.Side == OrderSide.Buy
                     ? (limit - fill.Price) / limit * 10_000m
                     : (fill.Price - limit) / limit * 10_000m;
 
                 improvementWeightedBps += improvementBps * fill.Notional;
                 improvementNotional += fill.Notional;
             }
-        }
-
-        double medianTimeToFill = 0.0;
-        if (timesToFillSeconds.Count > 0)
-        {
-            timesToFillSeconds.Sort();
-            var mid = timesToFillSeconds.Count / 2;
-            medianTimeToFill = timesToFillSeconds.Count % 2 == 0
-                ? (timesToFillSeconds[mid - 1] + timesToFillSeconds[mid]) / 2.0
-                : timesToFillSeconds[mid];
         }
 
         var avgImprovementBps = improvementNotional > 0m
@@ -437,7 +388,7 @@ public static class SessionTcaReporter
         return new SessionTcaExecutionQuality(
             limitOrderIds.Count,
             Math.Round(avgImprovementBps, 2),
-            Math.Round(medianTimeToFill, 3),
+            Math.Round(MedianInPlace(timesToFillSeconds), 3),
             timesToFillSeconds.Count)
         {
             BenchmarkedFillCount = benchmarkedFillCount

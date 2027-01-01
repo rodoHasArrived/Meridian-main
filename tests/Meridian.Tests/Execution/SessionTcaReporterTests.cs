@@ -241,6 +241,27 @@ public sealed class SessionTcaReporterTests
     }
 
     [Fact]
+    public void Generate_ParQuoteBelowDecimalPrecision_RetainsFeeWithoutInventingARate()
+    {
+        // The quote converts to a fraction of par before multiplication by face.
+        // In decimal, 1e-28 / 100 rounds to zero whereas (100 * 1e-28) / 100 does not.
+        var fill = MakeFill("BOND", OrderSide.Buy, 100m, 1e-28m, 1m, "bond",
+            new DateTimeOffset(2026, 6, 1, 14, 30, 0, TimeSpan.Zero)) with
+        {
+            UsesFaceValuePercentageOfPar = true,
+            LotMultiplier = 100m
+        };
+
+        var report = SessionTcaReporter.Generate("s", "strategy", [fill]);
+
+        report.CostSummary.CommissionCoverage.Should().Be(new SessionCommissionCoverage(1, 0m, 1m));
+        report.CostSummary.CommissionCoverage.ReportedRateBps.Should().BeNull();
+        report.CostSummary.CommissionRateBps.Should().Be(0);
+        report.SymbolSummaries.Should().ContainSingle().Which.CommissionCoverage.Should().Be(report.CostSummary.CommissionCoverage);
+        report.Outliers.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Generate_MalformedTape_ReportsSessionErrorsThenInvalidSymbolsBeforeQuotedWeights()
     {
         var start = new DateTimeOffset(2026, 12, 1, 14, 30, 0, TimeSpan.Zero);

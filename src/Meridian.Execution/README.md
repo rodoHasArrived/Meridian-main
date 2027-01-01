@@ -255,8 +255,18 @@ Reg T and portfolio margin models value positions at quantity × multiplier × p
 hands them each position's money multiplier, the same terms it uses for cash and margin borrowing.
 Paper notional-based costs (basis-point commission, fees, slippage) and the spread cost use the same
 multiplied principal; per-share and fixed per-order charges are unchanged.
-Session TCA computes commission rates and notionals on the same multiplied principal.
-Only order snapshots dated after the last fill can establish the executed total for cumulative-fill normalization.
+
+[Session transaction cost analysis](../../docs/product/reviews/session-cost-ownership-2027-01-01.md)
+derives incremental quantities from retained reports. A nondecreasing sequence needs evidence
+that its sum exceeds the order quantity or a reliable executed total. A later order snapshot
+can supply that total. A snapshot at the final fill time also qualifies when it matches a
+distinct final advance that earlier increments cannot explain.
+
+`SessionTcaReporter` computes each fill's principal once, using clean principal for
+percentage-of-par quotes and multiplied principal otherwise. Session and symbol totals use
+the same commission and side rules. Symbol VWAP stays in quoted units. The all-fill rate
+uses total principal. Reported coverage counts zero fees and rebates, excludes missing fees
+and has no rate without positive reported principal.
 
 OMS amendments resolve explicit broker/client identifiers, retain replacement broker aliases under
 the original client identity, and process cumulative fills through the shared fill funnel.
