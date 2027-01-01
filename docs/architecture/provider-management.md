@@ -1116,9 +1116,12 @@ export TIINGO__TOKEN=your-token
 - Account capabilities (order execution, execution history, balances, positions, cash transactions,
   bank statements, reconciliation feed) are declared by the adapter types in
   `ProviderAccountCapabilityCatalog`. Brokerage families are read from the gateway and account-sync
-  types the adapter catalog names; Plaid and Interactive Brokers Flex are listed with the client or
-  connector that backs them. A family with a declaration offers exactly what it declares, bounded by
-  the connection's type; a family without one keeps the assumption from its connection type.
+  types the adapter catalog names. Optional reads require a `BrokerageAccountReads` declaration
+  validated against the implementing contract. Plaid and Interactive Brokers Flex use explicit
+  client and connector entries. For known families these declarations bound the generic registry
+  and connection type. A legacy type assumption stays unverified in the account evidence.
+  `ProviderConnectionEntitlementReportBuilder` attaches evidence to each scoped account, excluding
+  conflicting paper and live environments. Its output has no role in order admission.
 - `SettlementStatus`, `MarginAndFinancing`, `MarginRequirements`, `FinancingTerms`,
   `SecuritiesBorrow`, `BorrowAvailability` and `CollateralHoldings` are declared and reported only
   (`ProviderSafetyModes.IsReportedOnly`). They come from the ordinary account read, are never assumed

@@ -60,6 +60,35 @@ function open() {
 }
 
 describe("connection capabilities panel", () => {
+  it("keeps stale and partial account evidence separate from the order binding", async () => {
+    const load = vi.fn().mockResolvedValue([report()]);
+    const account = {
+      fundAccountId: "fund-a", externalAccountId: "PA-1", syncedAt: "2026-12-14T09:15:00Z",
+      reportedAt: "2026-12-14T09:12:00Z", status: null, marginRegime: null, tradingBlocked: null,
+      accountBlocked: null, transfersBlocked: null, shortingEnabled: null, optionsApprovedLevel: null,
+      optionsTradingLevel: null, restrictions: [], readComplete: false
+    };
+    const order = { capability: "OrderExecution", declaredBy: "Reader", configurationState: "BlockedByConnectionMode" as const };
+    const institution = vi.fn().mockResolvedValue([entitlements({ accounts: [
+      { ...account, capabilities: [{ ...order, state: "Declared", reportedFacts: [] }] },
+      { ...account, externalAccountId: "PA-2", fundAccountId: "fund-b", tradingBlocked: true,
+        reportedAt: "2026-12-12T09:12:00Z", readComplete: true,
+        capabilities: [{ ...order, state: "Stale", reportedFacts: ["trading blocked"] }] }
+    ] })]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")}
+      api={{ load, loadBrokerReports, loadEntitlements: institution }} />);
+    open();
+    const toggle = await screen.findByLabelText("Account evidence for Order execution");
+    fireEvent.click(toggle);
+    const details = toggle.closest("details")!;
+    expect(details).toHaveTextContent("PA-1 · Declared");
+    expect(details).toHaveTextContent("Partial read");
+    expect(details).toHaveTextContent("PA-2 · Stale");
+    expect(details).toHaveTextContent("trading blocked");
+    expect(toggle.closest("tr")).toHaveTextContent("requires a Paper or Live connection");
+    expect(within(details).queryByRole("button")).toBeNull();
+  });
+
   it("does not show a manifest connection that carries the selected connection's identifier", async () => {
     const load = vi.fn().mockResolvedValue([report({ displayName: "Imported twin", source: "IntegrationManifest" }), report()]);
     render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);

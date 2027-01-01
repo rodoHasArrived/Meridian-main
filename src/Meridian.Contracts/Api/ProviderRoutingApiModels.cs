@@ -464,7 +464,25 @@ public sealed record ProviderConnectionAccountEntitlementDto(
     /// stale report is the last the institution said, not what it says now.
     /// </summary>
     public Meridian.Contracts.Workstation.BrokerObservationFreshnessDto Freshness { get; init; }
+
+    /// <summary>Evidence for this account only. Empty on reports produced before account-level detail.</summary>
+    public IReadOnlyList<ProviderAccountCapabilityEvidenceDto> Capabilities { get; init; } = [];
 }
+
+/// <summary>
+/// One account's retained evidence, independent of routing and transaction authority.
+/// </summary>
+/// <param name="Capability">The capability named by the connection report.</param>
+/// <param name="DeclaredBy">The adapter and contract, when known.</param>
+/// <param name="ConfigurationState">The connection's routing state, never an account grant.</param>
+/// <param name="State">Unavailable, Declared, Reported, Stale or Unverified for legacy assumptions.</param>
+/// <param name="ReportedFacts">Names of facts present in this account's dated read. The parent records freshness, restrictions and completeness.</param>
+public sealed record ProviderAccountCapabilityEvidenceDto(
+    string Capability,
+    string? DeclaredBy,
+    string ConfigurationState,
+    string State,
+    IReadOnlyList<string> ReportedFacts);
 
 /// <summary>A linked account that names the connection but cannot be taken as evidence for it.</summary>
 public sealed record ProviderConnectionUnmatchedAccountDto(

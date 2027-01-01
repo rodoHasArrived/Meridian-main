@@ -33,25 +33,33 @@ The runtime inventory is declared by
 | Corporate actions | `ICorporateActionProvider` |
 | Brokerage | `IBrokerageGateway` |
 
-**Account capabilities.** A brokerage adapter declares what it does with accounts by the contracts
-it implements; there is no second registration.
-[`ProviderAccountCapabilityCatalog`](../../src/Meridian.Application/ProviderRouting/ProviderAccountCapabilityCatalog.cs)
-reads the catalog's Brokerage type (and any account-sync type listed for the family):
+**Account capabilities.** The
+[account catalog](../../src/Meridian.Application/ProviderRouting/ProviderAccountCapabilityCatalog.cs)
+takes order execution only from the registered gateway and balances and positions from
+`IBrokeragePortfolioSync`. Declare optional observations on the concrete reader with
+[`BrokerageAccountReads`](../../src/Meridian.Infrastructure/Adapters/Core/BrokerageAccountReadsAttribute.cs).
+For example, a portfolio reader that also delivers settled cash can add
+`[BrokerageAccountReads(ProviderCapabilityKind.SettlementStatus)]`. Include reconciliation
+only if the read supplies a reconciliation feed. Execution history and cash transactions
+each require an explicit declaration and `IBrokerageActivitySync`. An incompatible contract,
+instruction or unknown read in the attribute fails catalog construction.
 
-| Contract implemented | Capabilities declared |
-| --- | --- |
-| `IBrokerageGateway` | `OrderExecution` |
-| `IBrokeragePortfolioSync` | `AccountBalances`, `AccountPositions`, `ReconciliationFeed` |
-| `IBrokerageActivitySync` | `ExecutionHistory`, `CashTransactions` |
+The compatibility matrix in `ProviderAccountCapabilityDeclarationTests` checks the complete
+sets below. Each brokerage row includes balances and positions. A gateway declaration
+says nothing about live readiness or permission to trade.
 
-A family that reaches accounts without a brokerage gateway (a bank aggregator, a statement feed)
-adds explicit entries there naming the implementing type and contract. Once a family has one
-declaration it is described completely: an account capability it does not declare is not offered,
-so declare each one the adapter really implements. If a gateway implements a contract without
-delivering one of its capabilities (the Interactive Brokers gateway returns no cash activity), list
-it in the catalog's `NotDelivered` set with the reason. A declaration states that code exists. It is
-not a connection test, not the institution's permission, and it grants no authority to send
-instructions. `ProviderAccountCapabilityDeclarationTests` holds every declaration to its types.
+| Family | Order gateway | Additional reads |
+| --- | --- | --- |
+| Alpaca | Yes | Executions, cash activity, reconciliation, margin debit and requirements |
+| IBKR gateway | Yes | Executions, reconciliation, settlement, margin debit and requirements |
+| Robinhood | Yes | Executions, cash activity, reconciliation, settlement, margin debit and requirements, securities borrow, borrow availability and collateral |
+| SnapTrade, Schwab, IBKR Web | No | None |
+| IB Flex statement | No | Same reads as Robinhood through an explicit statement contract |
+| Plaid | No | Balances, cash transactions, bank statements and reconciliation only, without positions |
+
+Bank and statement connectors keep explicit entries naming the backing type and contract.
+For a known family an omitted account capability stays unavailable even if a generic provider
+descriptor advertises it. Add a fixture to the matrix when extending the catalog.
 
 These contracts do not all live in ProviderSdk. Follow the catalog's actual types and the current
 source declaration rather than deriving a namespace from a project name. For example,

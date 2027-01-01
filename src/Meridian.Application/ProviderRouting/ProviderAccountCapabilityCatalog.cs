@@ -1,3 +1,4 @@
+using System.Reflection;
 using Meridian.Contracts.Plaid;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -42,7 +43,8 @@ public sealed record ProviderAccountCapabilityDeclaration(
 /// <para>
 /// Brokerage families are read from the types the provider capability catalog already names: a
 /// gateway that implements <see cref="IBrokeragePortfolioSync"/> declares balances and positions
-/// without a second registration. A family whose account access is not a brokerage gateway (a bank
+/// without a second registration. Other reads require an explicit
+/// <see cref="BrokerageAccountReadsAttribute"/> on the implementing type. A family whose account access is not a brokerage gateway (a bank
 /// aggregator, a statement feed) is listed here with the type and contract that back it.
 /// </para>
 /// <para>
@@ -55,8 +57,8 @@ public static class ProviderAccountCapabilityCatalog
 {
     private sealed record ContractRule(Type Contract, ProviderCapabilityKind Capability, string Meaning);
 
-    // The reconciliation feed is the broker's own statement of positions and balances that the
-    // ledger is compared with, which is what a portfolio sync reads.
+    // Contract and wording for each permitted observation. The optional rows describe what
+    // a type may declare, never a default offer for all implementations of a contract.
     private static readonly ContractRule[] BrokerageContractRules =
     [
         new(typeof(IBrokerageGateway), ProviderCapabilityKind.OrderExecution, "Submits, modifies and cancels orders."),
@@ -79,25 +81,6 @@ public static class ProviderAccountCapabilityCatalog
         {
             ["robinhood"] = [typeof(RobinhoodReadOnlyBrokerageSyncAdapter)]
         };
-
-    // A contract can be implemented without delivering everything it can carry. The Interactive
-    // Brokers gateway reads executions from the connected session and returns no cash activity;
-    // its Flex statements are the source for cash, dividends, interest and fees. Its account summary
-    // carries no stock-borrow terms. Alpaca's account carries no settled-cash figure, and its borrow
-    // rows are its short positions restated, with no rate, availability, collateral or recall.
-    // No adapter reads a loan's limit, rate or maturity, so none declares FinancingTerms: a margin
-    // loan balance is an amount owed, not its terms.
-    private static readonly HashSet<(string Family, ProviderCapabilityKind Capability)> NotDelivered =
-    [
-        ("ibkr", ProviderCapabilityKind.CashTransactions),
-        ("ibkr", ProviderCapabilityKind.SecuritiesBorrow),
-        ("ibkr", ProviderCapabilityKind.BorrowAvailability),
-        ("ibkr", ProviderCapabilityKind.CollateralHoldings),
-        ("alpaca", ProviderCapabilityKind.SettlementStatus),
-        ("alpaca", ProviderCapabilityKind.SecuritiesBorrow),
-        ("alpaca", ProviderCapabilityKind.BorrowAvailability),
-        ("alpaca", ProviderCapabilityKind.CollateralHoldings)
-    ];
 
     private static readonly ProviderAccountCapabilityDeclaration[] NonBrokerageDeclarations =
     [
@@ -176,6 +159,39 @@ public static class ProviderAccountCapabilityCatalog
     public static ProviderAccountCapabilityDeclaration? Find(string? providerFamilyId, ProviderCapabilityKind capability)
         => ForFamily(providerFamilyId).FirstOrDefault(declaration => declaration.Capability == capability);
 
+    internal static IReadOnlyList<ProviderAccountCapabilityDeclaration> DescribeBrokerage(string family, Type? gateway, params Type[] readers)
+    {
+        var declarations = new Dictionary<ProviderCapabilityKind, ProviderAccountCapabilityDeclaration>();
+        IEnumerable<Type> types = gateway is null ? readers : readers.Prepend(gateway);
+        foreach (var type in types)
+        {
+            // Execution can only come from the registered gateway. A read attribute cannot add
+            // instructions. Portfolio readers always supply the balance and position contracts.
+            var reads = type.GetCustomAttribute<BrokerageAccountReadsAttribute>()?.Capabilities ?? [];
+            foreach (var capability in reads)
+            {
+                var rule = BrokerageContractRules.SingleOrDefault(candidate => candidate.Capability == capability);
+                if (rule is null || IsCore(capability) || !rule.Contract.IsAssignableFrom(type))
+                    throw new InvalidOperationException($"{type.Name} cannot declare optional account read {capability}.");
+            }
+
+            foreach (var rule in BrokerageContractRules)
+            {
+                if (rule.Capability == ProviderCapabilityKind.OrderExecution && type != gateway)
+                    continue;
+                if (!rule.Contract.IsAssignableFrom(type) || (!IsCore(rule.Capability) && !reads.Contains(rule.Capability)))
+                    continue;
+
+                // The registered gateway precedes any supplemental reader for the family.
+                declarations.TryAdd(rule.Capability, new(family, rule.Capability, type, rule.Contract, rule.Meaning));
+            }
+        }
+        return declarations.Values.ToArray();
+
+        static bool IsCore(ProviderCapabilityKind capability) => capability is
+            ProviderCapabilityKind.OrderExecution or ProviderCapabilityKind.AccountBalances or ProviderCapabilityKind.AccountPositions;
+    }
+
     private static IReadOnlyDictionary<string, IReadOnlyList<ProviderAccountCapabilityDeclaration>> Build()
     {
         var declarations = new List<ProviderAccountCapabilityDeclaration>();
@@ -184,30 +200,13 @@ public static class ProviderAccountCapabilityCatalog
             if (descriptor.Brokerage is null)
                 continue;
 
-            var types = AdditionalBrokerageTypes.TryGetValue(descriptor.ProviderId, out var additional)
-                ? [descriptor.Brokerage, .. additional]
-                : new[] { descriptor.Brokerage };
-            foreach (var rule in BrokerageContractRules)
-            {
-                // The order gateway comes first, so it backs a capability both types could.
-                var implementation = types.FirstOrDefault(rule.Contract.IsAssignableFrom);
-                if (implementation is not null &&
-                    !NotDelivered.Contains((descriptor.ProviderId.ToLowerInvariant(), rule.Capability)))
-                    declarations.Add(new(descriptor.ProviderId, rule.Capability, implementation, rule.Contract, rule.Meaning));
-            }
+            var additional = AdditionalBrokerageTypes.GetValueOrDefault(descriptor.ProviderId) ?? [];
+            declarations.AddRange(DescribeBrokerage(descriptor.ProviderId, descriptor.Brokerage, additional));
         }
 
-        // These readers have no execution gateway. Declare only what their snapshots carry.
-        AddPortfolioReader<SnapTradeSnapshotReader>("snaptrade");
-        AddPortfolioReader<SchwabSnapshotReader>("schwab");
-        AddPortfolioReader<ClientPortalSnapshotReader>("ibkr-web");
-
-        void AddPortfolioReader<T>(string id) where T : IBrokeragePortfolioSync, IBrokerageAccountCatalog
-        {
-            foreach (var rule in BrokerageContractRules.Where(static rule => rule.Capability is
-                ProviderCapabilityKind.AccountBalances or ProviderCapabilityKind.AccountPositions))
-                declarations.Add(new(id, rule.Capability, typeof(T), rule.Contract, rule.Meaning));
-        }
+        declarations.AddRange(DescribeBrokerage("snaptrade", null, typeof(SnapTradeSnapshotReader)));
+        declarations.AddRange(DescribeBrokerage("schwab", null, typeof(SchwabSnapshotReader)));
+        declarations.AddRange(DescribeBrokerage("ibkr-web", null, typeof(ClientPortalSnapshotReader)));
 
         declarations.AddRange(NonBrokerageDeclarations);
 
