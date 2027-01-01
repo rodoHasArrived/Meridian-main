@@ -176,6 +176,10 @@ public sealed class HistoricalBackfillService : IDisposable
         };
     }
 
+    // Inspect the route's checkpoint identity without reading the store or starting a download.
+    internal string ResolveCheckpointFeed(BackfillRequest request) =>
+        IntradayBackfillCoverage.CheckpointFeed(request.Granularity, ResolveRunProvider(request));
+
     internal BackfillProvenanceCapture DescribeRoute(BackfillRequest request) => DescribeRoute(request, ResolveRunProvider(request));
 
     private BackfillProvenanceCapture DescribeRoute(BackfillRequest request, IHistoricalDataProvider routed) => new(
