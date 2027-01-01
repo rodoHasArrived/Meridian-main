@@ -392,6 +392,35 @@ items 1 and 2 when its documented recovery point is five minutes or less; ADR-01
 topology uses a local server. See PostgreSQL's
 [Continuous Archiving and Point-in-Time Recovery](https://www.postgresql.org/docs/current/continuous-archiving.html).
 
+### Verify the recovery point before opening traffic
+
+Keep the recovered server isolated from application connections, workers and replication destinations.
+Record the source cluster, timeline, verified base backup, target time with offset and expected
+transactions on each side of the target in a protected record outside the database.
+
+1. Check that the required WAL is available through the target. Restore to a clean location with
+   archiving to the original destination disabled. Confirm the recovery signal and target settings.
+2. Check the server log for the requested recovery stop. `pg_ctl -w` can report success while
+   recovery is still running. A server restored from the base backup alone can also accept connections.
+   Verify the intended data directory, recovery state, replay position and last replayed transaction
+   against the source record. Require the expected earlier write and the absence of the later one.
+   If the target was missed or the result is ambiguous, keep the copy isolated. Resolve missing WAL
+   or configuration errors and retry from a clean copy. Never promote a partial copy to bypass a gap.
+3. Physical recovery can restore retired passwords and revoked access while preserving role OIDs.
+   Compare login status, credential rotations, grants and tenant mappings against the **current**
+   owner inventory. Disable unverified logins, drain sessions and issue fresh credentials as needed.
+   Recheck tenant visibility and denial through new sessions and verify privileged jobs separately.
+4. Reconcile the database with the files and any external writes since the target. Check journal
+   seals, migration receipts and backfill progress on this copy before resuming a migration. Rebuild
+   standby, archive and backup coverage for the new timeline before releasing traffic.
+
+Run `bash database/tests/point_in_time_recovery.sh 17` from the repository root with local Docker.
+Use `16` for PostgreSQL 16. The [rehearsal](../../database/tests/point_in_time_recovery.sh) uses a
+disposable, network-isolated container. It takes two physical backups, checks a missing archive,
+recovers to a UTC minute between two commits and verifies the effect on a rotated test login.
+Only this fixture holds both test passwords. Do not collect retired deployment secrets for a drill.
+The fixture cannot certify off-host durability, recovery objectives or production access.
+
 ## Recovery Drill And Objectives
 
 `Production Certification` runs a fresh-backup `-Mode Drill` (the same encrypted backup and clean
