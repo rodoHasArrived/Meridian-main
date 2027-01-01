@@ -661,6 +661,13 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 **Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
 accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v5`.
 
+- **Exact JSON inputs.** In the analysis and dedication forms, quote amounts, prices, limits
+  and rates as plain decimals (for example, `"9007199254740993.01"`). Use whole days for
+  timing shocks. For unquoted numbers the forms require a browser that exposes the original
+  digits. Write out exponents in full. Leave an unknown payment as JSON `null`.
+  The analysis, dedication and alternatives APIs reject decimals that would round or underflow
+  during input conversion with HTTP 400 before saving a run. Correct the input and retry.
+  These checks cannot recover digits already lost upstream or revise earlier runs.
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
   unavailable, `basis` `Contractual` or `Projected`, `category`). Projected flows require stated

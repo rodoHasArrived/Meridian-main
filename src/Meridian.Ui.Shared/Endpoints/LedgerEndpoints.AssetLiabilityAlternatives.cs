@@ -22,7 +22,7 @@ public static partial class LedgerEndpoints
             Guid ledgerBookId, Guid accountId, HttpContext context) =>
             await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
             {
-                var request = await BondWorkflowEndpoints.BodyAsync<AssetLiabilityAlternativesRequest>(context).ConfigureAwait(false);
+                var request = await BondWorkflowEndpoints.AlmBodyAsync<AssetLiabilityAlternativesRequest>(context).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(request.BaseRunId) || request.Alternatives is null)
                     return Results.BadRequest(new { error = "Supply the retained base run and a list of alternatives." });
                 request = request with

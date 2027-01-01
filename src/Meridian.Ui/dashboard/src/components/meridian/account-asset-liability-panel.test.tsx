@@ -53,7 +53,7 @@ describe("AccountAssetLiabilityPanel", () => {
     const analyze = vi.fn(async () => result);
     render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
     fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
-    fireEvent.change(screen.getByLabelText(/Settled opening liquidity JSON/), { target: { value: '[{"currency":"USD","amount":"10000","source":"statement"}]' } });
+    fireEvent.change(screen.getByLabelText(/Settled opening liquidity JSON/), { target: { value: '[{"currency":"USD","amount":10000.000000000000000001,"source":"statement"}]' } });
     fireEvent.change(screen.getByLabelText("Or flat annual rate assumption"), { target: { value: "0.04" } });
     fireEvent.change(screen.getByLabelText("Assumption currency"), { target: { value: "usd" } });
     fireEvent.change(screen.getByLabelText("Assumption label"), { target: { value: "Synthetic 4% liability rate" } });
@@ -61,6 +61,7 @@ describe("AccountAssetLiabilityPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
     await screen.findByRole("region", { name: "Asset-liability analysis result" });
     expect(analyze).toHaveBeenCalledWith("book", "account", expect.objectContaining({
+      openingLiquidity: [{ currency: "USD", amount: "10000.000000000000000001", source: "statement" }],
       liabilities: profile, horizonEnd: "2027-02-28", buckets: "Monthly",
       liabilityDiscount: { flatAnnualEffectiveRate: "0.04", currency: "USD", assumptionLabel: "Synthetic 4% liability rate" },
       context: expect.objectContaining({ asOf: "2027-01-01T00:00:00Z", settlementDate: "2027-01-01" })
