@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -139,6 +140,83 @@ class ClassifyFindingTests(unittest.TestCase):
         example = self._make_example("This is a specialized workflow that requires manual setup")
         finding = checker.classify(example, "Unknown target", None)
         self.assertEqual(finding.severity, "warning")
+
+
+class CommandOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for name, text in {
+            "Makefile": "build:\n\tpretend: recipe\n.PHONY: build\n",
+            "make/docs.mk": "docs.check: build\nvariable:=value\n",
+            "src/Meridian/Program.cs": 'case "--host":',
+            "src/Meridian.Application/Options.cs": 'case "--setup":',
+            "src/Desktop/Desktop.csproj": "<Project/>",
+            "src/Desktop/App.cs": 'case "--fixture":',
+            "tools/probe.cs": 'case "--read-only":',
+            "scripts/fixture.json": "{}",
+            "build/scripts/docs/check.py": "",
+        }.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.checker = module.ParityChecker(self.root)
+
+    def check_command(self, command):
+        doc = self.root / "guide.md"
+        doc.write_text(f"```bash\n{command}\n```\n", encoding="utf-8")
+        example, = self.checker.extract_examples(doc)
+        return self.checker.validate_example(example)
+
+    def test_host_desktop_and_file_flags_are_not_interchangeable(self):
+        for invocation, valid, invalid in (
+            ("dotnet run", "--setup", "--fixture"),
+            ("dotnet run --project src/Desktop/Desktop.csproj", "--fixture", "--read-only"),
+            ("dotnet run --file tools/probe.cs", "--read-only", "--host"),
+        ):
+            with self.subTest(invocation=invocation):
+                self.assertEqual([], self.check_command(f"{invocation} -- {valid}"))
+                finding, = self.check_command(f"{invocation} -- {invalid}")
+                self.assertEqual("fail", finding.severity)
+                self.assertIn(invalid, finding.reason)
+
+    def test_bad_file_never_falls_back_to_host_flags(self):
+        for target in ("missing.cs", "scripts/fixture.json", "../outside.cs"):
+            finding, = self.check_command(f"dotnet run --file {target} -- --host")
+            self.assertIn(target, finding.reason)
+
+    def test_shell_comment_does_not_hide_a_broken_command(self):
+        self.assertEqual([], self.check_command("make docs.check # this checkout's target"))
+        finding, = self.check_command("make deleted # this checkout's target")
+        self.assertIn("deleted", finding.reason)
+
+    def test_discovery_distinguishes_recipes_and_workflow_inputs(self):
+        self.assertEqual({"build", "docs.check"}, self.checker.known_make_targets)
+        self.assertEqual({"scripts/fixture.json", "build/scripts/docs/check.py"}, self.checker.known_scripts)
+
+
+class SnippetLintTests(unittest.TestCase):
+    def test_explicit_docs_paths_cannot_silently_lose_coverage(self):
+        script = SCRIPT_PATH.parents[1] / "build/scripts/docs/lint-command-snippets.py"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            guide = root / "guide.md"
+            empty = root / "empty"
+            empty.mkdir()
+            guide.write_text("```bash\nmake desktop-test\n```\n", encoding="utf-8")
+            for paths, expected in [
+                ([root], 0), ([guide, root / "missing.md"], 2), ([empty], 2),
+            ]:
+                result = subprocess.run([sys.executable, script, "--docs", *paths], cwd=root,
+                                        text=True, capture_output=True)
+                self.assertEqual(expected, result.returncode, result.stderr)
+            guide.write_text("```bash\nmake desktop-run\npwsh -File scripts/missing.ps1\n```\n", encoding="utf-8")
+            result = subprocess.run([sys.executable, script, "--docs", guide], cwd=root,
+                                    text=True, capture_output=True)
+            self.assertEqual(1, result.returncode)
+            self.assertIn("desktop-run", result.stdout)
+            self.assertIn("scripts/missing.ps1", result.stdout)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,11 @@
 # Desktop Command Surface Migration (April 2026)
 
+**Status:** archived
+
+This April 2026 record preserves the original mappings for older instructions.
+Use [Desktop Workflow Automation](desktop-workflow-automation.md#quick-commands)
+for current commands and the [testing guide](desktop-testing-guide.md) for bootstrap and validation.
+
 ## Decision
 
 Meridian now treats **PowerShell scripts under `scripts/dev/` as the authoritative invocation surface** for desktop workflow automation and screenshot/manual capture tasks.

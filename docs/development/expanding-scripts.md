@@ -1,306 +1,75 @@
 # Expanding Documentation Scripts
 
-> Developer guide for adding new documentation automation scripts.
-
-## Architecture
-
-All documentation scripts live in `build/scripts/docs/` and follow a consistent pattern:
-
-```
-build/scripts/docs/
-  add-todos.py                  # TODO item creator (NEW)
-  scan-todos.py                 # TODO scanning (enhanced)
-  generate-structure-docs.py    # Repo structure generation
-  update-claude-md.py           # AI instruction sync
-  generate-health-dashboard.py  # Health metrics
-  generate-coverage.py          # Doc coverage analysis
-  generate-changelog.py         # Changelog from commits
-  generate-metrics-dashboard.py # Build metrics tracking (NEW)
-  validate-api-docs.py          # API documentation validation (NEW)
-  sync-readme-badges.py         # README badge synchronization (NEW)
-  generate-dependency-graph.py  # Project dependency visualization (NEW)
-  repair-links.py               # Link validation/repair
-  validate-examples.py          # Code example validation
-  rules-engine.py               # Custom rules validation
-  generate-prompts.py           # AI prompt generation
-```
-
-## New Scripts Overview
-
-### TODO Item Creator (`add-todos.py`)
-
-Interactive tool to help developers add well-formatted TODO comments with proper metadata.
-
-```bash
-# Interactive mode (recommended)
-python3 build/scripts/docs/add-todos.py --interactive
-
-# Command-line mode
-python3 build/scripts/docs/add-todos.py \
-  --file src/MyProject/MyFile.cs \
-  --description "Implement retry logic" \
-  --issue 123 \
-  --assignee alice
-
-# Show templates
-python3 build/scripts/docs/add-todos.py --template
-```
-
-**Features:**
-- Interactive prompts for TODO details
-- Automatic comment style detection (C#, Python, etc.)
-- GitHub issue integration
-- Assignee tagging (@username)
-- Priority classification
-- Line number insertion or append mode
-- Dry-run preview
-- Template reference guide
-
-### Build Metrics Dashboard (`generate-metrics-dashboard.py`)
-
-Tracks workflow execution, test runs, and build performance over time.
-
-```bash
-# Generate metrics for last 30 days
-python3 build/scripts/docs/generate-metrics-dashboard.py \
-  --output docs/status/metrics-dashboard.md --days 30
-
-# With JSON output
-python3 build/scripts/docs/generate-metrics-dashboard.py \
-  --json-output metrics.json --summary
-```
-
-**Features:**
-- Workflow success/failure rates
-- Test execution statistics
-- Build timing trends
-- Historical performance tracking
-- Regression detection
-
-### API Documentation Validator (`validate-api-docs.py`)
-
-Validates that API documentation matches actual endpoint implementations.
-
-```bash
-# Validate API docs
-python3 build/scripts/docs/validate-api-docs.py \
-  --output docs/status/api-validation.md
-
-# Check coverage
-python3 build/scripts/docs/validate-api-docs.py --summary
-```
-
-**Features:**
-- Extracts endpoints from C# source
-- Cross-references with documentation
-- Identifies undocumented endpoints
-- Finds deprecated docs
-- Validates HTTP methods
-
-### README Badge Sync (`sync-readme-badges.py`)
-
-Updates README.md badges with current project metrics.
-
-```bash
-# Dry run to preview changes
-python3 build/scripts/docs/sync-readme-badges.py --dry-run
-
-# Update badges
-python3 build/scripts/docs/sync-readme-badges.py --readme README.md
-```
-
-**Features:**
-- Version badges from Directory.Build.props
-- Test count from test files
-- Coverage from reports
-- Build status from workflows
-- Automatic color coding
-
-## Enhanced TODO Scanner
-
-The `scan-todos.py` script has been enhanced with new features:
-
-**New capabilities:**
-- **Assignee detection** - Recognizes @username in TODO comments
-- **Age tracking** - Shows how long TODOs have been in codebase (via git)
-- **Stale item detection** - Highlights TODOs older than 90 days
-- **Unassigned tracking** - Identifies items with no owner or issue
-
-```bash
-# Scan with enhanced features
-python3 build/scripts/docs/scan-todos.py --output docs/status/TODO.md
-
-# The output now includes:
-# - High Priority section
-# - Stale Items (>90 days) section
-# - Unassigned & Untracked section
-```
+Before adding a script, check the [script catalog](../../build/scripts/docs/README.md)
+and [automation guide](documentation-automation.md) for an existing owner. Extend the
+existing generator when the output represents the same facts. Check the
+[delivery rules](../engineering/generated-output-delivery.md) before adding a tracked output.
 
 ## Script Template
 
-New scripts should follow this pattern:
+Keep the entry point in `build/scripts/docs/`. Use
+[`common.py`](../../build/scripts/docs/common.py) for repository paths, exclusions,
+deterministic text output and summaries. This example writes a count of the documentation
+scripts directly in that directory. It works from any working directory when saved beside
+`common.py`.
 
 ```python
 #!/usr/bin/env python3
-"""
-Brief description of what this script does.
+"""Count documentation scripts. Run with --summary or --output PATH."""
 
-Detailed description with usage examples.
-
-Usage:
-    python3 my-new-script.py --output report.md
-"""
-
-import argparse
-import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
-
-# Constants
-EXCLUDE_DIRS = {
-    '.git', 'node_modules', 'bin', 'obj', '__pycache__',
-    '.vs', '.vscode', '.idea', 'packages', 'TestResults',
-    'artifacts', 'publish'
-}
-
-
-def parse_args() -> argparse.Namespace:
-    """Parse command line arguments."""
-    parser = argparse.ArgumentParser(
-        description='Description of the script'
-    )
-    parser.add_argument(
-        '--output', '-o',
-        type=Path,
-        help='Output file path for the report'
-    )
-    parser.add_argument(
-        '--root',
-        type=Path,
-        default=Path('.'),
-        help='Repository root directory (default: current directory)'
-    )
-    parser.add_argument(
-        '--summary',
-        action='store_true',
-        help='Print summary to stdout (for GITHUB_STEP_SUMMARY)'
-    )
-    return parser.parse_args()
-
-
-def should_skip(path: Path) -> bool:
-    """Check if a path should be excluded."""
-    return any(part in EXCLUDE_DIRS for part in path.parts)
-
-
-def format_timestamp() -> str:
-    """Return a UTC timestamp for generated docs."""
-    return datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+from common import build_arg_parser, repo_root, write_text_if_changed
 
 
 def main() -> int:
-    """Main entry point."""
-    args = parse_args()
-    root = args.root.resolve()
-
-    try:
-        # Your logic here
-        result = "# Report\n\n> Auto-generated\n"
-
-        # Write output
-        if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(result, encoding='utf-8')
-            print(f"Generated: {args.output}")
-
-        # Print summary for CI
-        if args.summary:
-            print("Summary line for GITHUB_STEP_SUMMARY")
-
-        return 0
-
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
+    parser = build_arg_parser(__doc__)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    directory = repo_root(args.root) / "build/scripts/docs"
+    if not directory.is_dir():
+        parser.error(f"Missing directory {directory}")
+    count = sum(path.is_file() for path in directory.glob("*.py"))
+    report = f"Documentation scripts counted {count}"
+    if args.output:
+        write_text_if_changed(args.output, report)
+    if args.summary or not args.output:
+        print(report)
+    return 0
 
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__ == "__main__":
+    raise SystemExit(main())
 ```
 
-## Conventions
-
-### Required
-
-- Shebang line: `#!/usr/bin/env python3`
-- Module docstring with usage examples
-- Type hints on all functions
-- `argparse` CLI with `--help` support
-- `--output` for file output, `--summary` for CI summary
-- `--root` for repo root (default: `.`)
-- Error handling that doesn't crash on missing files
-- Only use stdlib (no pip dependencies)
-- Exclude standard directories (`.git`, `bin`, `obj`, etc.)
-- Return 0 on success, 1 on error
-
-### Recommended
-
-- `--json-output` for machine-readable output
-- Auto-generated notice in markdown output
-- Timestamp in output headers
-- Graceful handling of encoding errors (`errors='replace'`)
-- Logging to stderr, summaries to stdout
+Keep dependencies minimal. Use type hints, describe inputs in `--help`, send errors to
+stderr and exit nonzero on invalid inputs. For generated Markdown include the generator
+name and follow the owning lane's source-hash rules. Avoid timestamps in deterministic views.
 
 ## Integrating with Local Tooling
 
-### Step 1: Add the script to `build/scripts/docs/`
+For documentation command checks, [workflow_commands.py](../../build/scripts/docs/workflow_commands.py)
+discovers literal Make targets and files under `scripts/` and `build/scripts/`. The workflow
+manifest selects Python, shell and PowerShell scripts. The parity checker also checks other
+workflow inputs. Keep the Markdown parsing and diagnostics specific to each check.
 
-Follow the template above and test locally:
-
-```bash
-python3 build/scripts/docs/your-script.py --help
-python3 build/scripts/docs/your-script.py --output /tmp/test.md --summary
-```
-
-### Step 2: Add a local command
-
-Expose the script through a Make target, a documented command, or an existing orchestration script
-when it becomes part of regular maintenance:
-
-```makefile
-docs-your-report:
-	python3 build/scripts/docs/your-script.py --output docs/status/your-report.md --summary
-```
-
-### Step 3: Add CI only when justified
-
-If the script should block workflow changes or repository hygiene, wire it into
-`build/scripts/ci/check-workflow-hygiene.py` or the active `maintenance.yml` workflow.
-
-### Step 4: Update documentation
-
-Update `docs/development/documentation-automation.md` with your new script's details.
+Expose frequently used commands through an existing automation entry point or a maintained
+Make target. Update the [script catalog](../../build/scripts/docs/README.md) and link the
+task from the automation guide. Changes to CI governance require separate owner review.
 
 ## Testing
 
-### Local testing
+Test the help path and write a sample outside the reviewed documentation tree. For example,
+run this existing generator from the repository root in Bash:
 
 ```bash
-# Test all scripts parse arguments
-for script in build/scripts/docs/*.py; do
-    python3 "$script" --help > /dev/null 2>&1 && echo "OK: $script" || echo "FAIL: $script"
-done
-
-# Test execution
-python3 build/scripts/docs/your-script.py --output /tmp/test.md
-cat /tmp/test.md
+python3 build/scripts/docs/generate-structure-docs.py --help
+mkdir -p artifacts/docs
+python3 build/scripts/docs/generate-structure-docs.py --output artifacts/docs/structure-preview.md
+test -s artifacts/docs/structure-preview.md
+make verify-docs
 ```
 
-### CI testing
-
-Use `workflow_dispatch` with `dry_run=true` to test without committing changes.
-
----
-
-*This guide is part of the documentation automation system.*
+Run the same checks on the new entry point. Add a fixture for missing input and compare two
+runs on unchanged input. For a command checker, include a misspelled command and verify
+that it fails. A passing documentation check alone does not prove the example ran.

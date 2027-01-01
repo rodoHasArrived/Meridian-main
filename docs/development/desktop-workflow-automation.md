@@ -51,14 +51,12 @@ python ./scripts/dev/validate-screenshot-captures.py --surface web --output-dir 
 
 ## Supported command surface (authoritative)
 
-Desktop workflow automation is **PowerShell-script first**.
+Use the PowerShell runners in [Quick Commands](#quick-commands) for maintenance captures
+and manual generation. For bootstrap, build and test commands, see the
+[desktop testing guide](desktop-testing-guide.md). Check edited examples with `make docs-lint`.
 
-- Supported: `pwsh -File scripts/dev/*.ps1` (or `pwsh ./scripts/dev/*.ps1`)
-- Not supported as canonical workflow entry points: `make desktop-workflow`, `make desktop-manual`, `make desktop-screenshots`
-
-For migration context and replacement mappings, see:
-
-- [Desktop command-surface migration note](./desktop-command-surface-migration.md)
+The [April 2026 migration record](desktop-command-surface-migration.md) preserves the old
+Make command mappings for readers of historical instructions.
 
 ## Available Workflows
 
