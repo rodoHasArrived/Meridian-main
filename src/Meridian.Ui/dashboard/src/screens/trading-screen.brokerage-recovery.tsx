@@ -61,7 +61,8 @@ function timestamp(value: string | null | undefined) {
   return formatTimestamp(value, { precision: "second" });
 }
 
-export function BrokerageRecoveryPanel({ readiness, fundAccountId, brokerageEnvironment, busy, error, onRecover, variant = "full", reviewHref }: {
+export function BrokerageRecoveryPanel({ showWarnings = false, readiness, fundAccountId, brokerageEnvironment, busy, error, onRecover, variant = "full", reviewHref }: {
+  showWarnings?: boolean;
   readiness: TradingOperatorReadiness | null;
   fundAccountId?: string;
   /** Only an explicit paper gateway allows neutral setup copy without an account. */
@@ -119,8 +120,20 @@ export function BrokerageRecoveryPanel({ readiness, fundAccountId, brokerageEnvi
   );
 
   if (variant === "row") {
+    const warnings = showWarnings && (!suppliedRecovery || scopeMatches) ? [...new Set([
+      ...reasons,
+      ...(readiness?.warnings ?? []),
+      ...(readiness?.liveOperationBlockers ?? []),
+      ...(readiness?.controls?.circuitBreakerOpen ? [readiness.controls.circuitBreakerReason || "Circuit breaker open"] : []),
+      ...discrepancies.map(row => `${row.symbol ?? "Account"} · ${row.description}`)
+    ])] : [];
+    const warningList = warnings.length ? (
+      <ul aria-label="Execution warnings" className="list-disc pl-5 text-xs text-danger [overflow-wrap:anywhere]">
+        {warnings.map(warning => <li key={warning}>{warning}</li>)}
+      </ul>
+    ) : null;
     if (!blocked) {
-      return null;
+      return warningList;
     }
     const reviewLink = reviewHref ? (
       <Link
@@ -137,41 +150,47 @@ export function BrokerageRecoveryPanel({ readiness, fundAccountId, brokerageEnvi
       // environments retain their blocking status. In the shell the header scope bar carries the
       // account step; outside it, the row opens the scope picker or links to the full panel.
       return (
+        <>
+          <section
+            role="region"
+            aria-label="Brokerage recovery"
+            aria-busy={busy}
+            className={`flex min-w-0 items-center gap-3 rounded-[2px] border border-l-[3px] border-border bg-card px-3 py-2 text-xs${needsAccountSetup ? "" : " border-l-danger"}`}
+          >
+            {/* The account is chosen in the header scope bar (its inline account step), so this
+                row only states why brokerage recovery has nothing to show yet. */}
+            <p role="status" aria-label="Brokerage recovery readiness" aria-live="polite" className="min-w-0 flex-1 text-muted-foreground">
+              {needsAccountSetup ? ACCOUNT_SETUP_ROW_TITLE : "Live trading blocked — recovery required"} · {needsAccountSetup ? ACCOUNT_SETUP_ROW_DETAIL : blockedDetail}
+            </p>
+            {inShell ? (
+              <span className="shrink-0 text-muted-foreground">Choose the account in the scope bar above.</span>
+            ) : openScopePicker ? (
+              <Button size="sm" variant="outline" onClick={openScopePicker}>Choose account</Button>
+            ) : reviewLink}
+          </section>
+          {warningList}
+        </>
+      );
+    }
+    return (
+      <>
         <section
           role="region"
           aria-label="Brokerage recovery"
           aria-busy={busy}
-          className={`flex min-w-0 items-center gap-3 rounded-[2px] border border-l-[3px] border-border bg-card px-3 py-2 text-xs${needsAccountSetup ? "" : " border-l-danger"}`}
+          className="flex min-w-0 items-center gap-3 rounded-[2px] border border-l-[3px] border-border border-l-danger bg-card px-3 py-2 text-xs"
         >
-          {/* The account is chosen in the header scope bar (its inline account step), so this
-              row only states why brokerage recovery has nothing to show yet. */}
-          <p role="status" aria-label="Brokerage recovery readiness" aria-live="polite" className="min-w-0 flex-1 text-muted-foreground">
-            {needsAccountSetup ? ACCOUNT_SETUP_ROW_TITLE : "Live trading blocked — recovery required"} · {needsAccountSetup ? ACCOUNT_SETUP_ROW_DETAIL : blockedDetail}
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden="true" />
+          {/* Same status text and live region as the full panel, so the blocked state is announced
+              identically wherever it is shown. */}
+          <p role="status" aria-label="Brokerage recovery readiness" aria-live="polite" className="min-w-0 flex-1">
+            <span className="font-semibold text-danger">Live trading blocked — recovery required</span>
+            <span className="text-muted-foreground"> · {blockedDetail}</span>
           </p>
-          {inShell ? (
-            <span className="shrink-0 text-muted-foreground">Choose the account in the scope bar above.</span>
-          ) : openScopePicker ? (
-            <Button size="sm" variant="outline" onClick={openScopePicker}>Choose account</Button>
-          ) : reviewLink}
+          {reviewLink}
         </section>
-      );
-    }
-    return (
-      <section
-        role="region"
-        aria-label="Brokerage recovery"
-        aria-busy={busy}
-        className="flex min-w-0 items-center gap-3 rounded-[2px] border border-l-[3px] border-border border-l-danger bg-card px-3 py-2 text-xs"
-      >
-        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden="true" />
-        {/* Same status text and live region as the full panel, so the blocked state is announced
-            identically wherever it is shown. */}
-        <p role="status" aria-label="Brokerage recovery readiness" aria-live="polite" className="min-w-0 flex-1">
-          <span className="font-semibold text-danger">Live trading blocked — recovery required</span>
-          <span className="text-muted-foreground"> · {blockedDetail}</span>
-        </p>
-        {reviewLink}
-      </section>
+        {warningList}
+      </>
     );
   }
 

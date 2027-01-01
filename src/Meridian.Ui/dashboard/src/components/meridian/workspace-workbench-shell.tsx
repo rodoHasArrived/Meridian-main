@@ -15,6 +15,8 @@ export interface WorkspaceWorkbenchShellProps {
   inspectorLabel?: string;
   /** Opt in to queue/inspector switching on constrained desktop widths. */
   switchInspector?: boolean;
+  switchHeading?: ReactNode;
+  selectedPanelId?: string;
   inspectorRole?: "complementary" | "region";
   evidenceDrawer?: ReactNode;
   evidenceDrawerLabel?: string;
@@ -32,6 +34,8 @@ export function WorkspaceWorkbenchShell({
   inspector,
   inspectorLabel = "Selected object inspector",
   switchInspector = false,
+  switchHeading,
+  selectedPanelId,
   inspectorRole = "complementary",
   evidenceDrawer,
   evidenceDrawerLabel = "Evidence drawer",
@@ -45,10 +49,17 @@ export function WorkspaceWorkbenchShell({
   const returnFocus = useRef<HTMLElement | null>(null);
   const inspectorMoreBelow = useMoreBelow(inspectorRef, Boolean(inspector));
   const openInspector = () => {
-    returnFocus.current = mainRef.current?.querySelector<HTMLElement>('tr[aria-selected="true"]') ?? null;
+    const selectedRows = mainRef.current?.querySelectorAll<HTMLElement>('tr[aria-selected="true"]');
+    // Orders and fills remember their selections but share one panel. Only the
+    // row currently driving that panel is expanded.
+    const controllers = Array.from(selectedRows ?? []).filter(row =>
+      !selectedPanelId || row.getAttribute("aria-controls") === selectedPanelId
+    );
+    returnFocus.current = controllers.find(row => row.getAttribute("aria-expanded") === "true") ?? controllers[0] ?? null;
     setDetailOpen(true);
     requestAnimationFrame(() => {
-      const panel = inspectorRef.current?.querySelector<HTMLElement>('[data-dense-row-detail-panel], [tabindex="-1"]');
+      const selectedPanel = selectedPanelId && document.getElementById(selectedPanelId);
+      const panel = selectedPanel && inspectorRef.current?.contains(selectedPanel) ? selectedPanel : inspectorRef.current?.querySelector<HTMLElement>('[data-dense-row-detail-panel], [tabindex="-1"]');
       (panel ?? inspectorRef.current)?.focus();
     });
   };
@@ -113,7 +124,8 @@ export function WorkspaceWorkbenchShell({
 
       {switchInspector && hasInspector ? (
         <div className="workspace-workbench-inspect-toggle">
-          <Button type="button" size="sm" variant="outline" aria-controls={inspectorId} aria-expanded={detailOpen} onClick={detailOpen ? closeInspector : openInspector}>
+          {!detailOpen && switchHeading}
+          <Button type="button" size="sm" variant="outline" aria-controls={selectedPanelId ?? inspectorId} aria-expanded={detailOpen} onClick={detailOpen ? closeInspector : openInspector}>
             {detailOpen ? "Back to work list" : "Inspect selection"}
           </Button>
         </div>

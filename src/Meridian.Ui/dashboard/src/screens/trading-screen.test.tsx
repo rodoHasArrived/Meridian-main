@@ -637,6 +637,29 @@ describe("TradingScreen", () => {
     expect(within(recovery).queryByRole("link", { name: "Review brokerage recovery" })).not.toBeInTheDocument();
   });
 
+  it.each(["positions", "orders"])("keeps compact %s inspection linked to the active row", async (route) => {
+    const user = userEvent.setup();
+    await renderTradingScreen(data, `/trading/${route}`);
+    const scroll = screen.getByRole("region", { name: `Scroll ${route} columns` });
+    expect(scroll).toHaveAttribute("tabindex", "0");
+    const inspect = screen.getByRole("button", { name: "Inspect selection" });
+    const first = within(scroll).getByRole("row", { selected: true });
+    expect(inspect).toHaveAttribute("aria-controls", first.getAttribute("aria-controls"));
+    const row = route === "orders" ? screen.getByRole("row", { name: /inspect fill fl-1/i }) : first;
+    await user.click(row);
+    const id = row.getAttribute("aria-controls")!;
+    expect(inspect).toHaveAttribute("aria-controls", id);
+    inspect.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(document.getElementById(id)).toHaveFocus());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(row).toHaveFocus());
+    await user.click(screen.getByText("About this view"));
+    await user.click(screen.getByText("About this view"));
+    expect(screen.getByRole("status", { name: "Brokerage recovery readiness" })).toBeVisible();
+    expect(screen.getByLabelText("Trading data confidence").querySelector("summary")).toHaveTextContent("DU1009034");
+  });
+
   it("links position rows to the detail rail with keyboard selection", async () => {
     const user = userEvent.setup();
     await renderTradingScreen({

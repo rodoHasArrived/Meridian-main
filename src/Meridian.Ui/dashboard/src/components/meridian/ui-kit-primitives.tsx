@@ -119,6 +119,8 @@ export interface DenseDataTableVirtualization {
 }
 
 export interface DenseDataTableProps<T> {
+  /** Opt selectable tables into a keyboard-accessible horizontal scroll region. */
+  scrollLabel?: string;
   columns: DenseDataTableColumn<T>[];
   rows: T[];
   getRowId: (row: T) => string;
@@ -202,6 +204,7 @@ function DenseDataTableComponent<T>({
   selectedRowId,
   emptyText,
   ariaLabel,
+  scrollLabel,
   tableId,
   tableClassName,
   footerCells,
@@ -614,9 +617,9 @@ function DenseDataTableComponent<T>({
   const wrapElement = (
     <div
       className={cn("dense-data-table-wrap", isVirtual ? "dense-data-table-wrap-virtual" : undefined)}
-      role={!selectableRows ? "region" : undefined}
-      aria-label={!selectableRows ? `${ariaLabel} scroll area` : undefined}
-      tabIndex={!selectableRows ? 0 : undefined}
+      role={scrollLabel || !selectableRows ? "region" : undefined}
+      aria-label={scrollLabel ?? (!selectableRows ? `${ariaLabel} scroll area` : undefined)}
+      tabIndex={scrollLabel || !selectableRows ? 0 : undefined}
       data-empty={rows.length === 0 ? "true" : undefined}
       data-density={density}
       data-overflow-end={overflowEnd ? "true" : undefined}

@@ -24,6 +24,8 @@ export interface OperationalTrustSummaryProps {
   action?: ReactNode;
   /** Keep the row when every fact is ready, for a page whose row is the only place its source and date appear. */
   showWhenClear?: boolean;
+  /** Include the account and other ready facts alongside issues on constrained work surfaces. */
+  showAllFacts?: boolean;
   label?: string;
   className?: string;
 }
@@ -52,6 +54,7 @@ export function OperationalTrustSummary({
   blocker,
   action,
   showWhenClear = false,
+  showAllFacts = false,
   label = "Data confidence",
   className
 }: OperationalTrustSummaryProps) {
@@ -76,11 +79,11 @@ export function OperationalTrustSummary({
     .filter((signal) => isStatusIssue(signal.tone))
     .map((signal) => buildAttentionSignalFact(signal, shell.operatingScope));
 
-  if (!action && !showWhenClear && summarizeStatusSignals(facts).clear) {
+  if (!action && !showWhenClear && !showAllFacts && summarizeStatusSignals(facts).clear) {
     return null;
   }
 
-  return <StatusRow label={label} facts={facts} contextFacts={contextFacts} action={action} className={className} />;
+  return <StatusRow showAllFacts={showAllFacts} label={label} facts={facts} contextFacts={contextFacts} action={action} className={className} />;
 }
 
 function toFact(id: string, defaultLabel: string, fact: OperationalTrustFact): StatusRowFact {

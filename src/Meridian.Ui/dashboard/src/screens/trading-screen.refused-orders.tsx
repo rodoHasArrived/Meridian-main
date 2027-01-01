@@ -84,6 +84,7 @@ export function RefusedOrdersPanel({ accountId, selected, onSelect, detailPanelI
           rows={rows} getRowId={(row) => rowId(row.order)}
           getRowSelectAriaLabel={(row) => `Open refused order ${row.order.orderId}, ${row.order.symbol}`}
           getRowAriaControls={() => detailPanelId}
+          getRowAriaExpanded={(row) => !!selected && rowId(selected.order) === rowId(row.order)}
           selectedRowId={selected ? rowId(selected.order) : null}
           onRowSelect={onSelect}
           columns={[

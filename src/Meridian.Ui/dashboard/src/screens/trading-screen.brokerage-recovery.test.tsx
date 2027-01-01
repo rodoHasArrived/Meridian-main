@@ -38,6 +38,20 @@ function panel(data: TradingOperatorReadiness | null, extra: Partial<Parameters<
 }
 
 describe("BrokerageRecoveryPanel", () => {
+  it("keeps compact execution warnings outside the recovery disclosure", () => {
+    const state = readiness({
+      warnings: ["Broker snapshot is stale."],
+      liveOperationBlockers: ["Live approval outstanding."],
+      brokerageRecovery: { ...recovery, status: "Blocked", blockingReasons: ["Reconcile fills."] }
+    });
+    render(panel(state, { variant: "row", showWarnings: true }));
+    const reasons = screen.getByRole("list", { name: "Execution warnings" });
+    expect(reasons).toBeVisible();
+    expect(reasons).toHaveTextContent("Broker snapshot is stale.");
+    expect(reasons).toHaveTextContent("Live approval outstanding.");
+    expect(reasons).toHaveTextContent("Reconcile fills.");
+  });
+
   it("shows scoped health, timestamp, amounts and currency without claiming overall live readiness", async () => {
     const { container } = render(panel(readiness()));
     expect(screen.getByRole("status", { name: "Brokerage recovery readiness" })).toHaveTextContent("Brokerage evidence reconciled");

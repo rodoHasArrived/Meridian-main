@@ -27,6 +27,7 @@ export interface StatusRowProps {
   contextFacts?: StatusRowFact[];
   /** What the row says when every fact is ready. */
   clearText?: string;
+  showAllFacts?: boolean;
   /** A card-level control that stays beside the row, outside "Details". */
   action?: ReactNode;
   className?: string;
@@ -62,6 +63,7 @@ export function StatusRow({
   label,
   facts,
   contextFacts = [],
+  showAllFacts = false,
   clearText = "All sources current",
   action,
   className
@@ -82,7 +84,24 @@ export function StatusRow({
       <details className="group min-w-0 flex-1">
         <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 [&::-webkit-details-marker]:hidden">
           <span className="sr-only">{label}. </span>
-          {summary.clear ? (
+          {showAllFacts ? (
+            <span className="status-row-facts flex min-w-0 flex-1 flex-wrap gap-x-2 gap-y-1 text-xs">
+              {facts.map(fact => (
+                <span key={fact.id} data-trust-fact={fact.id} data-trust-tone={fact.tone} className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className="block text-muted-foreground">{fact.label}</span>
+                  <span className={cn("font-medium", fact.tone !== "ready" && "rounded-[2px] border px-1", fact.tone !== "ready" && toneClasses[fact.tone])}>
+                    {fact.value}
+                  </span>
+                  {fact.tone !== "ready" && fact.id !== "blocker" && (
+                    <span className="sr-only"> ({statusToneLabel(fact.tone)})</span>
+                  )}
+                  {fact.tone !== "ready" && (fact.id === "source" || fact.id === "completeness") && fact.detail && (
+                    <span className="block">{fact.detail}</span>
+                  )}
+                </span>
+              ))}
+            </span>
+          ) : summary.clear ? (
             <span
               className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium leading-5 text-[var(--severity-ready-fg)]"
               data-testid="status-row-clear"

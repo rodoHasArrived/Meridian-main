@@ -1,0 +1,40 @@
+/* The dashboard can run without the design system token sheet loaded. */
+.trading-blotter {
+  --blotter-gap: var(--theme-spacing-sm, 0.5rem);
+  --blotter-tight: var(--theme-spacing-xs, 0.25rem);
+  --blotter-inset: var(--theme-spacing-md, 0.75rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--blotter-gap);
+}
+
+[data-theme-density="compact"] .trading-blotter {
+  --blotter-gap: var(--theme-spacing-sm, 0.375rem);
+  --blotter-tight: var(--theme-spacing-xs, 0.125rem);
+  --blotter-inset: var(--theme-spacing-md, 0.5rem);
+}
+
+[data-theme-density="spacious"] .trading-blotter {
+  --blotter-gap: var(--theme-spacing-sm, 0.75rem);
+  --blotter-tight: var(--theme-spacing-xs, 0.375rem);
+  --blotter-inset: var(--theme-spacing-md, 1rem);
+}
+
+.trading-blotter .workspace-workbench-shell { gap: var(--blotter-tight); }
+.trading-blotter .workspace-workbench-inspect-toggle {
+  align-items: center;
+  gap: var(--blotter-inset);
+  flex-wrap: wrap;
+}
+.trading-blotter .workspace-workbench-inspect-toggle > :first-child:not(button) { flex: 1; }
+.trading-blotter .workspace-workbench-shell-main { grid-template-columns: minmax(0, 1fr); }
+.trading-blotter .panel-surface > :has(> .table-workbench) { padding: var(--blotter-tight) var(--blotter-gap); }
+.trading-blotter .dense-data-table-wrap:focus-visible { outline: 2px solid var(--interaction-focus); }
+.trading-blotter .table-workbench .dense-data-table { min-width: max-content; }
+
+@media (min-width: 1000px) {
+  .trading-blotter .status-row-facts {
+    display: grid;
+    grid-template-columns: 1.5fr 0.8fr 1.2fr 1.55fr 1fr;
+  }
+}

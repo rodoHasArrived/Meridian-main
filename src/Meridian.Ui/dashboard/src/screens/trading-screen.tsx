@@ -1,3 +1,5 @@
+import "@/styles/trading-blotter.css";
+import { useSectionDescriptionsHidden } from "@/components/ui/section-description";
 import { investigationPath } from "@/lib/run-context";
 import { DecisionStudies } from "./trading-screen.decision-studies";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -440,6 +442,14 @@ export function TradingScreen({ data, fundAccountId, readStatus }: TradingScreen
 
 function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: TradingScreenProps & { data: TradingWorkspaceResponse }) {
   const { pathname, search, hash, key: navigationKey } = useLocation();
+  const [descriptionsHidden] = useSectionDescriptionsHidden();
+  const [viewport] = React.useState(() => window.matchMedia?.("(max-width: 1279px)"));
+  const [narrow, setNarrow] = React.useState(viewport?.matches ?? false);
+  React.useEffect(() => {
+    const update = () => setNarrow(viewport?.matches ?? false);
+    viewport?.addEventListener("change", update);
+    return () => viewport?.removeEventListener("change", update);
+  }, [viewport]);
   const sharedCounts = useSharedCrossScreenCounts();
   const figureContext = useWorkspaceFigureContext();
   // One open-order count for the headline card, the completeness card and every other screen.
@@ -593,6 +603,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   const showOverview = routeView === "overview";
   const showOrders = routeView === "orders";
   const showPositions = routeView === "positions";
+  const compact = narrow && (showPositions || showOrders);
   const showRisk = routeView === "risk";
   const notes = data.brokerage.notes;
   const brokerageDescription = (Array.isArray(notes) ? notes : [notes])
@@ -644,9 +655,45 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
     brokerFreshness
   });
 
+  const orderHeading = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <CardTitle className="flex items-center gap-2 text-base">
+        <ClipboardList className="h-4 w-4 text-primary" />
+        Open orders
+      </CardTitle>
+      <div className="panel-action-zone">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={orderTicket.toggleTicket}
+          aria-expanded={orderTicket.open}
+          aria-controls="trading-order-ticket"
+        >
+          <PlusCircle className="mr-2 h-4 w-4" />
+          {orderTicket.openButtonLabel}
+        </Button>
+        {/* Cancelling every open order is rare and destructive, so it sits behind "more
+            actions" instead of beside New order. Choosing it still opens the confirmation. */}
+        <OverflowMenu
+          label="More order actions"
+          items={[{
+            id: "cancel-all",
+            label: "Cancel all open orders…",
+            description: cancellationBlock ?? cancellation?.scopeDescription,
+            icon: <Trash2 className="h-4 w-4" aria-hidden="true" />,
+            danger: true,
+            disabled: cancellationBlock !== null,
+            onSelect: () => confirmVm.openConfirm({ kind: "cancel-all" })
+          }]}
+        />
+      </div>
+    </div>
+  );
+
   const tradingConfidence = (
       <OperationalTrustSummary
         label="Trading data confidence"
+        showAllFacts={compact}
         source={{
           value: sourceUnknown ? "Broker unavailable" : hasRecoveryProjection ? brokerName! : `${brokerName} · ${data.brokerage.environment}`,
           detail: hasRecoveryProjection
@@ -678,6 +725,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
           tone: hasRecoveryProjection ? recoveryUnavailable ? "unknown" : recoveryPortfolio?.isComplete && recoveryPortfolio.isConsistent ? "ready" : "blocked" : completenessCount > 0 ? "ready" : "review"
         }}
         blocker={readinessStatus ? {
+          label: compact ? "Readiness" : undefined,
           value: formatReadinessStatusValue(readinessStatus),
           detail: "Operator readiness status",
           tone: readinessTone
@@ -686,7 +734,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   );
 
   return (
-    <div className={showOverview ? "space-y-3" : showOrders ? "space-y-1.5" : "space-y-2"}>
+    <div className={compact ? "trading-blotter" : showOverview ? "space-y-3" : showOrders ? "space-y-1.5" : "space-y-2"}>
       {/* The route answers "where am I?" first; workspace-wide metrics follow. Sub-route
           navigation is the sidebar's job alone (no in-page tab strip). */}
       <section
@@ -695,14 +743,22 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
         aria-label="Execution cockpit context"
         className="min-w-0"
       >
-        <PageHeading title={routeCopy.title} purpose={routeCopy.description} descriptionKey={`trading:${routeView}`} />
+        <PageHeading title={routeCopy.title} purpose={compact && !descriptionsHidden ? (
+          <details>
+            <summary className="cursor-pointer">About this view</summary>
+            {routeCopy.description}
+            {showPositions && blotterVm.positionsAvailable && <p>Select a holding to keep risk, exposure, and guardrail context visible.</p>}
+          </details>
+        ) : routeCopy.description} descriptionKey={`trading:${routeView}`} />
       </section>
 
       {showOverview ? <KpiProvider models={{ trading: { ...data, metrics: trustedHeadlineMetrics } }}><StatStrip ids={workspaceKpiIds("trading", trustedHeadlineMetrics)} label="Trading headline metrics" /></KpiProvider> : null}
 
       {/* The full recovery workspace belongs to the overview; every other route keeps one
           blocked-state row so its own object (blotter, book, guardrails) stays above the fold. */}
+      {compact && tradingConfidence}
       <BrokerageRecoveryPanel
+        showWarnings={compact}
         readiness={tradingReadiness.readiness}
         fundAccountId={fundAccountId}
         brokerageEnvironment={data?.brokerage.environment ?? null}
@@ -726,7 +782,18 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
       {/* The overview leads with its main lists: the position book, then the order blotter. */}
       {showPositions || showOverview ? (
       <section id={showOverview ? "trading-positions" : "trading-actions"} className="workspace-section-band" aria-label="Position book and selected detail">
-      <WorkspaceWorkbenchShell label="Trading positions workbench" switchInspector inspectorRole="region" inspectorLabel={showOverview ? "Selected position inspector" : undefined} inspector={(
+      <WorkspaceWorkbenchShell label="Trading positions workbench" switchInspector
+        switchHeading={compact ? (
+          <div className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Wallet className="h-4 w-4 text-primary" />
+              Positions
+            </CardTitle>
+            <CockpitChip label="Rows" value={blotterVm.positionsAvailable ? String(blotterVm.positionRows.length) : VALUE_STATE_LABELS.unavailable} />
+          </div>
+        ) : undefined}
+        selectedPanelId={blotterVm.positionDetailId}
+        inspectorRole="region" inspectorLabel={showOverview ? "Selected position inspector" : undefined} inspector={(
 <div className="min-w-0">
           <TradingBlotterDetailPanel
             id={blotterVm.positionDetailId}
@@ -749,24 +816,28 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
       )}>
 
         <Card className="panel-surface" {...positionSourceAttributes(positionSource)}>
-          <CardHeader>
+          <CardHeader className={compact ? "px-3 py-1" : undefined}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Wallet className="h-4 w-4 text-primary" />
-                  Positions
-                </CardTitle>
+                {!compact && (
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Wallet className="h-4 w-4 text-primary" />
+                    Positions
+                  </CardTitle>
+                )}
                 <p className="mt-1 text-xs text-muted-foreground" data-testid="trading-position-source">
                   Source: {positionSource.label}. Portfolio holdings cover every account and can differ.{" "}
                   <Link className="underline underline-offset-2" to="/portfolio#compare-sources">Compare with Portfolio holdings</Link>
                 </p>
-                <CardDescription className="mt-2">
-                  {blotterVm.positionsAvailable
-                    ? "Select a holding to keep risk, exposure, and guardrail context visible."
-                    : "The position book could not be verified."}
-                </CardDescription>
+                {(!compact || !blotterVm.positionsAvailable) && (
+                  <CardDescription className="mt-2">
+                    {blotterVm.positionsAvailable
+                      ? "Select a holding to keep risk, exposure, and guardrail context visible."
+                      : "The position book could not be verified."}
+                  </CardDescription>
+                )}
               </div>
-              <CockpitChip label="Rows" value={blotterVm.positionsAvailable ? String(blotterVm.positionRows.length) : VALUE_STATE_LABELS.unavailable} />
+              {!compact && <CockpitChip label="Rows" value={blotterVm.positionsAvailable ? String(blotterVm.positionRows.length) : VALUE_STATE_LABELS.unavailable} />}
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -775,6 +846,8 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               workbenchId="trading-positions" sourceKey={fundAccountId ?? `default:${data.brokerage.account}`}
               sourceDescription="All positions in the current authorized workspace snapshot; source decimal text and recorded money strings retained without recalculation."
               completePopulation getSearchText={(row) => `${row.symbol} ${row.side} ${row.quantity} ${row.exposure}`}
+              compactToolbar={compact}
+              scrollLabel={compact ? "Scroll positions columns" : undefined}
               ariaLabel={blotterVm.positionsTableLabel}
               caption="Select a position to update the position detail status window."
               columns={positionColumns}
@@ -798,7 +871,10 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
 
       {showOrders || showOverview ? (
       <section id={showOverview ? "trading-orders" : "trading-actions"} className="workspace-section-band" aria-label="Order blotter and selected detail">
-      <WorkspaceWorkbenchShell label="Trading orders workbench" switchInspector inspectorRole="region" inspectorLabel={showOverview ? "Selected order inspector" : undefined} inspector={(
+      <WorkspaceWorkbenchShell label="Trading orders workbench" switchInspector
+        switchHeading={compact ? orderHeading : undefined}
+        selectedPanelId={blotterVm.executionDetailId}
+        inspectorRole="region" inspectorLabel={showOverview ? "Selected order inspector" : undefined} inspector={(
 <div className="min-w-0">
           {/* Orders and fills share one pane keyed to the row selected last. */}
           <TradingBlotterDetailPanel
@@ -824,40 +900,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
 
         <div className="min-w-0 space-y-4">
         <Card className="panel-surface">
-          <CardHeader className="px-3 py-2">
-            <div className="flex items-center justify-between gap-3">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <ClipboardList className="h-4 w-4 text-primary" />
-                Open orders
-              </CardTitle>
-              <div className="panel-action-zone">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={orderTicket.toggleTicket}
-                  aria-expanded={orderTicket.open}
-                  aria-controls="trading-order-ticket"
-                >
-                  <PlusCircle className="mr-2 h-4 w-4" />
-                  {orderTicket.openButtonLabel}
-                </Button>
-                {/* Cancelling every open order is rare and destructive, so it sits behind "more
-                    actions" instead of beside New order. Choosing it still opens the confirmation. */}
-                <OverflowMenu
-                  label="More order actions"
-                  items={[{
-                    id: "cancel-all",
-                    label: "Cancel all open orders…",
-                    description: cancellationBlock ?? cancellation?.scopeDescription,
-                    icon: <Trash2 className="h-4 w-4" aria-hidden="true" />,
-                    danger: true,
-                    disabled: cancellationBlock !== null,
-                    onSelect: () => confirmVm.openConfirm({ kind: "cancel-all" })
-                  }]}
-                />
-              </div>
-            </div>
-          </CardHeader>
+          {!compact && <CardHeader className="px-3 py-2">{orderHeading}</CardHeader>}
           {orderTicket.open && (
             <TradingOrderTicketForm
               orderTicket={orderTicket}
@@ -903,6 +946,8 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               sourceDescription="This table shows authorized open orders. Account, session and table filters do not limit the order manager’s cancel-all action."
               exportContext={{ "Price basis": TRADING_QUOTE_PRICE_BASIS }}
               completePopulation getSearchText={(row) => `${row.orderId} ${row.symbol} ${row.side} ${row.type} ${row.status}`}
+              compactToolbar={compact}
+              scrollLabel={compact ? "Scroll orders columns" : undefined}
               ariaLabel={blotterVm.ordersTableLabel}
               caption="Select an order to update the order detail status window."
               columns={orderColumns}
@@ -911,7 +956,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               getRowAriaLabel={(order) => order.ariaLabel}
               getRowSelectAriaLabel={(order) => order.selectAriaLabel}
               getRowAriaControls={() => blotterVm.executionDetailId}
-              getRowAriaExpanded={(order) => order.ariaExpanded}
+              getRowAriaExpanded={(order) => !refusedOrder && order.ariaExpanded}
               selectedRowId={blotterVm.selectedOrderRowId}
               onRowSelect={(order) => { setRefusedOrder(null); blotterVm.selectOrder(order.id); }}
               emptyText={blotterVm.orderEmptyText}
@@ -942,6 +987,8 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               sourceDescription="All recent fills in the authorized workspace snapshot, not a complete historical execution ledger."
               exportContext={{ "Price basis": TRADING_QUOTE_PRICE_BASIS }}
               completePopulation getSearchText={(row) => `${row.fillId} ${row.orderId} ${row.symbol} ${row.side} ${row.venue}`}
+              compactToolbar={compact}
+              scrollLabel={compact ? "Scroll fills columns" : undefined}
               ariaLabel={blotterVm.fillsTableLabel}
               caption="Select a fill to update the fill detail status window."
               columns={exportedFillColumns}
@@ -950,7 +997,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               getRowAriaLabel={(fill) => fill.ariaLabel}
               getRowSelectAriaLabel={(fill) => fill.selectAriaLabel}
               getRowAriaControls={() => blotterVm.executionDetailId}
-              getRowAriaExpanded={(fill) => fill.ariaExpanded}
+              getRowAriaExpanded={(fill) => !refusedOrder && fill.ariaExpanded}
               selectedRowId={blotterVm.selectedFillRowId}
               onRowSelect={(fill) => { setRefusedOrder(null); blotterVm.selectFill(fill.id); }}
               emptyText={blotterVm.fillEmptyText}
@@ -1881,7 +1928,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
         </SheetContent>
       </Sheet>
 
-      {!showOverview ? <TechnicalDetails label="Trading data confidence">{tradingConfidence}</TechnicalDetails> : null}
+      {!showOverview && !compact ? <TechnicalDetails label="Trading data confidence">{tradingConfidence}</TechnicalDetails> : null}
       <ConfirmActionDialog vm={confirmVm} />
       <SessionCloseConfirmationDialog
         sessionId={sessionCloseTarget}

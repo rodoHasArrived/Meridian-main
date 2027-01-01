@@ -2428,6 +2428,10 @@ pixels. Inspect selection opens the current inspector; Back to work list returns
 selected row, falling back to the work surface when the row is absent. Enter/Space on a row reveals
 its detail target, and Escape restores the list. Existing proof hash links reveal and focus their
 inspector target on initial load, history navigation, and repeated activation of the same hash.
+On Trading Positions and Orders, the narrow layout places a single Inspect selection button
+beside the table heading. It follows the most recently selected order or fill. Tab to the
+table scroll region and use Left and Right to reach further columns. About this view and
+data confidence details expand independently while recovery warnings stay visible.
 Wider screens retain adjacent, independently
 scrollable inspection. Use `inspectorRole="region"` inside existing landmarks. Accounting
 reconciliation retains its specialized queue/history/scroll and recovery behavior.

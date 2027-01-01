@@ -1,0 +1,26 @@
+{
+  "status": "passed",
+  "viewport": {
+    "width": 1024,
+    "height": 768
+  },
+  "source": "Playwright Chromium, seeded fixtures",
+  "captures": [
+    {
+      "name": "web-trading-orders",
+      "route": "/trading/orders",
+      "path": "docs/screenshots/web/compact-trading-1024/web-trading-orders.png",
+      "expectedPath": "/workstation/trading/orders",
+      "actualPath": "/workstation/trading/orders",
+      "status": "passed"
+    },
+    {
+      "name": "web-trading-positions",
+      "route": "/trading/positions",
+      "path": "docs/screenshots/web/compact-trading-1024/web-trading-positions.png",
+      "expectedPath": "/workstation/trading/positions",
+      "actualPath": "/workstation/trading/positions",
+      "status": "passed"
+    }
+  ]
+}
