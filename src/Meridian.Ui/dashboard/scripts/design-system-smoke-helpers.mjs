@@ -139,6 +139,18 @@ export function supportingSmokeResponse(url, method = "GET") {
   if (readOnly) return readOnly;
   const pathname = new URL(url, "http://meridian.test").pathname;
   if (method === "GET" && pathname === "/api/risk/escalations") return { status: 200, body: [] };
+  // accounting.normal supplies empty lists. The interaction proof needs both choices
+  // before it can verify enabled button contrast, then cancels the synthetic decision.
+  if (method === "GET" && pathname === "/api/workstation/reconciliation/break-queue/taxonomy"
+      && !new URL(url, "http://meridian.test").search) {
+    const item = { version: 1, isActive: true, requiredEvidencePrefixes: null };
+    return {
+      status: 200,
+      body: { version: 1, rootCauses: [{ ...item, code: "DATA_ERROR", displayName: "Source data error" }],
+        resolutionCodes: [{ ...item, code: "NO_ACTION", displayName: "No action required" }] },
+      smokeFixture: { method, path: pathname, limitation: "Synthetic classification choices for a cancelled form. No decision is submitted." }
+    };
+  }
   if (["GET", "POST"].includes(method) && pathname === "/api/workstation/operator/visits/reconciliation-breaks") {
     return {
       status: 200,

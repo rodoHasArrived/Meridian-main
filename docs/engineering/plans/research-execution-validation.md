@@ -85,7 +85,7 @@ corporate actions and live data coverage unverified.
 - The screenshot catalog now includes `W05L` for the new route alongside the existing
   `W05` overview. Its synthetic history contains both original preview runs in the
   run-summary format. Empty history would hide those rows on the overview.
-  All 61 screenshot workflow tests and 125 Node capture, scenario and smoke tests passed.
+  All 61 screenshot workflow tests and 126 Node capture, scenario and smoke tests passed.
 - An earlier workstation suite stopped on the route inventory. The navigation test now
   includes the library and still checks the complete ordered set of Strategy destinations.
 - The CSS tier test caught two off-tier workspace breakpoints. The split layout now
@@ -104,6 +104,11 @@ corporate actions and live data coverage unverified.
   `npm run screenshots -- --capture W05,W05L --strict` with a temporary output directory.
   The read-only library exposed a wrap inside the Live status. Both runtime columns
   now have room for “Unknown” at 1440 px.
+- The design-system browser check now verifies the link from the Strategy overview.
+  Its synthetic reads cover the exact history query and the reconciliation sample
+  book. The interaction check supplies both classifications required by the current
+  Resolve case form, verifies the rationale guard and button contrast, then cancels.
+  No accounting component, ledger data or decision endpoint changed.
 - A separate AI review identified risks in project and evidence selection, stale writes,
   snapshot ordering, read-only states, run identity and inspector focus. Regression checks
   exercise those paths. The review does not constitute human approval.

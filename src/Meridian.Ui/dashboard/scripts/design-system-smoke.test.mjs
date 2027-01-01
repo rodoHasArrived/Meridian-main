@@ -151,6 +151,16 @@ test("reconciliation has no receipt history outside the synthetic book read", ()
   assert.equal(readOnlySmokeResponse(endpoint, "POST"), null);
 });
 
+test("only the controlled interaction profile supplies active choices for the cancelled decision", () => {
+  const path = "/api/workstation/reconciliation/break-queue/taxonomy";
+  const result = supportingSmokeResponse(path);
+  assert(result.body.rootCauses.some(choice => choice.code === "DATA_ERROR" && choice.isActive));
+  assert(result.body.resolutionCodes.some(choice => choice.code === "NO_ACTION" && choice.isActive));
+  assert.equal(supportingSmokeResponse(path, "POST"), null);
+  assert.equal(supportingSmokeResponse(path + "?extra=true"), null);
+  assert.equal(readOnlySmokeResponse(path), null);
+});
+
 test("command-palette symbol support is limited to its exact read-only query", () => {
   const endpoint = "/api/symbols/search?query=portfolio";
   const response = readOnlySmokeResponse(endpoint, "GET");
