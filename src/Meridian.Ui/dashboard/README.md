@@ -32,6 +32,24 @@ and lock version without filtering the retained journals. Changing only the subj
 journal and draft reference in place. Changing the account, book, period or version resets the review.
 `LedgerPeriodCloseSnapshotTests` covers the server, including a PostgreSQL restart scenario when configured.
 
+In [Opening balances](../../../docs/operators/account-opening.md#review-and-post), the link to Tax lots
+uses the stage confirmed by the ledger reader. It carries only the retained ID to a separate tab.
+For a ready review or a receipt, the client checks the effective date and compares the server's
+lot costs, position costs, cash and total in exact decimal text. Missing parts can invalidate a
+review even when the source lot count still agrees. Only the service calculates the posting.
+On a posted opening, each linked lot uses its own acquisition journal ID in the receipt's period.
+The Tax lots route reloads a different stage on navigation and keeps each download tied to that stage.
+The review checks the returned file, profile revision and row counts. Quantities and costs keep
+their decimal text from the HTTP response. Browsers without JSON source text support display a
+rounding warning and point to the CSV. Posted holdings use journal quantities, with the original
+statement comparison available during review.
+Tie-outs and lot comparisons check the returned source and destination IDs, basis, as-of date and
+population against the operator's choices. A retry requests only the comparison.
+Run `node scripts/e2e-retained-lot-file.mjs 5164` on the same fixture server to check the opening,
+pin one lot file, open another, return through the palette and verify the downloaded CSV contents.
+It also checks an older file from a saved link and separate cash and acquisition journals from a posted receipt.
+The test uses synthetic HTTP responses and refuses writes on the ledger and lot routes.
+
 Use Accounting → Security Master for duplicate review, file preview, independent batch
 decisions and restatement cases. The reference tab on a pool shows its factor history.
 The [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md)

@@ -195,6 +195,7 @@ public sealed class LotExchangeTests : IDisposable
         var snapshot = await Holdings(holdings, ("AAPL", "10", "10.00"));
         (await service.TieOutAsync(Tenant, Company, lots.StageId, snapshot, ExchangeIdentityBasis.SourceIdentifiers)).Lines.Should().HaveCount(2);
         var matched = await service.TieOutAsync(Tenant, Company, lots.StageId, snapshot, ExchangeIdentityBasis.SecurityMasterAsOf);
+        (matched.LotStageId, matched.HoldingsStageId).Should().Be((lots.StageId, snapshot));
         matched.Status.Should().Be(HoldingsReconciliationStatus.Reconciled);
         matched.Lines.Single().SourceKeys.Should().Equal("ISIN:US0378331005:USD", "TICKER:AAPL:USD");
 
@@ -220,6 +221,7 @@ public sealed class LotExchangeTests : IDisposable
         var moved = await Stage(service, File(Lot("L1", "2026-01-05", "10", total: "100.00"), Lot("L2", "2025-02-06", "20", total: "240.00"), Lot("L3", "2025-03-07", "5", total: "60.00")));
 
         var byId = await service.CompareAsync(Tenant, Company, source.StageId, moved.StageId, LotMatchBasis.LotId, ExchangeIdentityBasis.SourceIdentifiers);
+        (byId.SourceStageId, byId.DestinationStageId).Should().Be((source.StageId, moved.StageId));
         byId.Status.Should().Be(HoldingsReconciliationStatus.Breaks);
         byId.Lines.Select(l => (l.Lot, l.Status, l.CostDifference)).Should().Equal(
             ("L1", RollForwardLineStatus.Break, 0m), ("L2", RollForwardLineStatus.Break, -10m), ("L3", RollForwardLineStatus.Break, 10m));
@@ -344,6 +346,24 @@ public sealed class LotExchangeTests : IDisposable
         json["rows"]![0]!["acquisitionDate"] = "2020-01-05";
         await System.IO.File.WriteAllTextAsync(path, json.ToJsonString());
         await FluentActions.Awaiting(() => service.GetStageAsync(Tenant, Company, stage.StageId)).Should().ThrowAsync<InvalidDataException>().WithMessage("*content-hash*");
+    }
+
+    [Fact]
+    public async Task RepeatedUpload_RefusesADifferentRetainedFileRestoredAtTheExpectedPath()
+    {
+        var (service, _) = Services();
+        var original = File(Lot("L1", "2024-01-05", "10", "10.00"));
+        var first = await Stage(service, original);
+        var second = await Stage(service, File(Lot("L2", "2024-03-12", "25", "4.00", account: "ACCT-002")));
+        string PathFor(string id) => Directory.GetFiles(_root, id + ".json", SearchOption.AllDirectories).Single();
+        var destination = PathFor(first.StageId);
+        System.IO.File.Copy(PathFor(second.StageId), destination, overwrite: true);
+        var restored = await System.IO.File.ReadAllBytesAsync(destination);
+
+        await FluentActions.Awaiting(() => service.GetStageAsync(Tenant, Company, first.StageId)).Should().ThrowAsync<InvalidDataException>();
+        await FluentActions.Awaiting(() => Stage(service, original)).Should().ThrowAsync<InvalidDataException>();
+        (await System.IO.File.ReadAllBytesAsync(destination)).Should().Equal(restored);
+        (await service.GetStageAsync(Tenant, Company, second.StageId))!.AccountId.Should().Be("ACCT-002");
     }
 
     private static LotExchangeProfile Legacy() => new("legacy-lots", "legacy",

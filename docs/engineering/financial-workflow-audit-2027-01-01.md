@@ -1,4 +1,4 @@
-# From a locked month to the journals behind it
+# Inspecting retained evidence from opening balances to month close
 
 Reviewed 2027-01-01. The initial origin/main baseline was `5e0aac67a3fa4e960311f2983a46a8536db45e26`.
 The follow-up review includes `a4a112350bef9ae0bb7c0767342d048ecc3624f4` after #5137 (retained research
@@ -8,7 +8,7 @@ in #5140, booked and available cash in #5141, balance snapshot sweeps in #5142, 
 in #5139 and principal paydown terms in #5134. Those five merges did not touch this workflow.
 Level 2, synthetic data only.
 The review samples high-value paths under W15. It does not certify every screen or provider.
-[Operator procedure](../operators/monthly-close.md#inspect-a-locked-month) · [Entity books plan](plans/entity-books-plan.md) · [Close model](../ai/context/accounting-context.md)
+[Opening balances](../operators/account-opening.md#review-and-post) · [Month procedure](../operators/monthly-close.md#inspect-a-locked-month) · [Entity books plan](plans/entity-books-plan.md) · [Close model](../ai/context/accounting-context.md)
 
 ## Decision
 
@@ -20,6 +20,14 @@ calculation, approval rule, write permission, export or local copy of the ledger
 The investigation also found a broken symbol lookup in the operating scope bar above the month. The
 picker now shares the command palette's configured-symbol reader. A subject can travel to a quotes
 investigation. It never changes the population of a whole-book lock or establishes a security ID.
+
+The same problem appeared at the start of the books. The opening used a retained file that an operator
+could only inspect by finding it again. Returning to a pinned file could export a different account's lots.
+The review now links to the selected file, keeps the active stage and downloads together and links a
+confirmed opening to the cash and acquisition journals. Blocked reviews distinguish missing
+evidence and provisional amounts from a confirmed opening. The service now refuses an opening
+if there is insufficient preparer evidence for either form of attestation. This changes eligibility
+for incomplete records. It leaves financial calculations and month-lock policy unchanged.
 
 The alternative with the largest reach is enabling the first lock for books without outside investors. It needs an
 authoritative declaration of which controls apply. Inferring an exemption from missing records would silently
@@ -39,12 +47,16 @@ produce new lock evidence here.
 - Reviewed the month checklist in #5127 and the merge history of #5128 (research retention), #5125 (execution
   replay and optimization) and #5126 (backfill revision binding). Active work included #5114 on statement
   trades, #5106 on proposed sales, #5057 on research comparison and #5058 on historical requests. This batch
-  leaves those financial rules alone.
+  leaves those financial rules alone. A later file comparison against #5150 (handoff export), #5151
+  (asset and liability inputs), #5152 (general ledger differences) and #5153 (execution costs) found no
+  shared files. #5149 shared the generated dependency manifest. The expanded design smoke test also
+  depends on fixture corrections under review in #5145. The draft PR records the separate checks.
 - The browser is the lead client. `src/Meridian.Wpf/Views/AccountingConfigurePage.xaml` wires the separate
   audit-chain check through `ViewModels/Accounting/AuditChainIntegrityViewModel.VerifyAsync` and
   `Services/AccountingAuditIntegrityApiClient`. Its amount proof drawer shows a comparative digest.
   Checking the audit chain does not retrieve the close population. `Meridian.Ui.Services` also has
-  `WorkstationFiscalYearCloseApiClient`. These findings are based on source review. Windows runtime behavior remains unverified.
+  `WorkstationFiscalYearCloseApiClient`. These findings are based on source review. No interactive
+  Windows walkthrough was performed. The draft PR reports Windows test coverage separately.
 - `src/Meridian.Application/Commands/LedgerCliCommand.cs` reads a supplied text journal with
   `LedgerTextJournalReportService` for accounts, balance, print and register. It has no session-scoped
   close store. `src/Meridian.Mcp/Tools/LedgerTools.cs` uses the authenticated API client for posted
@@ -73,6 +85,32 @@ produce new lock evidence here.
   `results`. The picker expected an array and reported a failed search despite HTTP 200. The command
   palette sent `?q=ZZA` and displayed only `ZZAUTO`. Neither path queried a market provider.
 
+- On the opening route, `LedgerEndpoints.AccountOpening.cs` separates an authorized book read from
+  posting as a signed-in administrator. `AccountOpeningService.ReadAsync` finds the selected stage by
+  tenant and company. The [lot exchange](../../src/Meridian.Ui.Shared/Endpoints/LotExchangeEndpoints.cs)
+  independently requires AdminMaintenance or ManageFundStructure. The link confers neither permission.
+  The operator guide skipped **Valuation and period operations**. The generic link to upload lots
+  did not preserve the file being reviewed.
+- A same-route history probe suggested a stale selection. It was then reproduced in Chromium using
+  normal controls. Pin first.csv, open second.csv from the retained list and choose the pin from the
+  command palette. The address selected the first file while both the displayed account and downloaded
+  CSV belonged to the second. Reloading the address read the correct first file. All files were synthetic.
+- A separate test placed an intact retained record at the wrong path in a disposable directory. The
+  list counted an unreadable file and the original download returned HTTP 422. Repeating the upload of
+  first.csv through the signed-in browser returned second.csv with HTTP 200. Its CSV contained 125 units
+  costing 1,650 USD instead of 110 units costing 1,105 USD. This test required the deliberately misplaced
+  file. The ordinary pin failure above required no damage to the store.
+- The signed-in Tax lots screen displayed 110 units in both columns of a comparison while flagging
+  a difference of −0.000000000000001. The JSON and CSV contained the exact lot quantity,
+  110.000000000000001. The discrepancy arose when the browser converted the token to a number.
+  A component test also reproduced an incomplete HTTP 200 that could enable downloads. The real
+  store did not return such a partial response during the walkthrough.
+- The file list stops at 25 recent records before filtering by the statement date. With 28 synthetic
+  files the older first.csv could still be reviewed by ID, but the choices omitted it. A review could
+  therefore be ready while the dropdown no longer identified its source. The new response signals
+  an incomplete list and includes the verified selection. Availability of a file never establishes that
+  its external account number corresponds to the account in the book. The operator must check that match.
+
 ### What each investigation found
 
 | Pass | Evidence and decision |
@@ -81,9 +119,9 @@ produce new lock evidence here.
 | B · Wiring | Followed links from the running Close hub. A documented month entry was missing. The trial balance and posted journal detail were real readers. The scope picker used a different search contract from the palette, confirmed by HTTP traces. |
 | C · Endings | On a locked month the browser stopped at a completion message and totals. Independent download and correction paths still required prior knowledge of journal identity. |
 | D · Beginnings | Both the hub with no selected workflow and a verified workflow need a start. Only verified workflow scope supplies a canonical replacement for a legacy period label. |
-| E · Presentation | An unconditional completion message could hide the distinction between a retained close event and open current checks. A locked synthetic book with one current account check confirmed the distinction. |
+| E · Presentation | An unconditional completion message could hide the distinction between a retained close event and open current checks. A blocked opening also used a past-tense posting attestation and could show an incomplete cost as zero. |
 | F · Readiness | Inspected the month registrations, book membership rules, control contributors and snapshot interface. The compiled browser stopped at Loading Accounting when the overview returned 503. Its ledger services were available. The month now reads independently. |
-| G · Continuity | Reloading the general checklist after selecting June returned the July default. A version-specific link now reopens June and refuses a replacement lock. Tested same-route staged-lot navigation separately in 18. |
+| G · Continuity | Reloading the general checklist after selecting June returned the July default. A version-specific link now reopens June and refuses a replacement lock. Finding 18 traces navigation and CSV contents through a real palette pin. |
 | H · Domain boundaries | Traced the same snapshot into `LedgerReportingAuthoritativeSource.StatementControls.cs`, `FiscalYearClosePlanService.cs`, `PrivateCapitalUnitRegisterPreview.cs` and `LedgerEndpoints.GeneralLedgerExport.cs`. Those consumers keep their own certification, scope and export controls. |
 | I · Surfaces | Browser and API own interactive inspection. CLI file analysis, MCP posted reads and maintained WPF clients have distinct contracts. No parity work is implied. |
 | J · Refusals | Checked session identity separately from the permission bitset. The server resolves fund ownership, book, period and current version before projection and confirms the lock after projection. |
@@ -119,15 +157,17 @@ high (H). These are qualitative engineering estimates.
 | 15 · Limited scope | Reopen risk runs. `account-bond-tools.tsx` can calculate and load by retained ID. `LedgerEndpoints.BondWorkflows.cs` has no equivalent scoped risk list. | Save and re-enter run ID | Add scoped history like `LedgerEndpoints.AssetLiability.cs`. Reopening must preserve the original dates without recalculation. | Reproducible risk assumptions | M / M |
 | 16 · Limited scope | Compare two asset-liability runs. `account-asset-liability-panel.tsx` lists history but asks for a second run ID. | Copy ID | Let users select the second retained run from the scoped history. Show changed inputs and reject foreign runs. | Fewer incomparable forecasts | S / L |
 | 17 · Limited scope | Inspect an accounting export's provenance. `reporting-screen.general-ledger-export.tsx` tells the user to open the ZIP manifest. | Inspect downloaded manifest | Display the actual manifest identity and report availability with the download. Retain the independent ExportData gate and do not claim the file was saved. | Clear export cutoff and provenance | M / M |
-| 18 · Partially implemented | Keep staged tax lots in sync with navigation. `portfolio-tax-lots-screen.tsx` reads `initialStageId` once. A same-route history probe changed the URL to B while A remained visible. | Reload saved URL | Cancel and reload on identity change. Test A → B, clear and failed B reads without restaging. | Wrong-file comparison risk | S / L |
+| 18 · Partially implemented | Inspect and export the intended tax lots. `portfolio-tax-lots-screen.tsx` read only the initial file. After pinning A and opening B, the pin showed A in the URL but exported B. `LotExchangeService.cs` also skipped the normal identity check on repeat uploads. `portfolio-tax-lots.view-model.ts` displayed rounded values. `LotExchangeReconciliation.cs` put file IDs in human-readable labels. An opening could lose a file outside the recent 25. | Reload the full address and check the external account. There was no browser recovery for older opening choices. | Link the selected file. Test A → B → pinned A across comparison, tie-out and export. Reject partial or mismatched files, including a different file restored at A's path. Reopen an older choice by link. Keep exact decimal text and verify both file IDs, matching method and source count before showing a comparison. | Wrong-account costs and quantities | M / L |
 | 19 · Limited scope | Recover a decision study confirmation. `trading-screen.decision-studies.tsx` resets the review and reports a message. `WorkstationEndpoints.DecisionStudies.cs` consumes a scoped review. | Check orders and approvals manually | Link to attributable status using retained identity when available. Exercise lost-response recovery without resubmitting. | Duplicate execution risk, sensitive review required | L / H |
 | 20 · API-only | Review scheduled journal work. `LedgerEndpoints.JournalAutomation.cs` lists monthly schedules separately from run-due and re-arm commands. | Authorized schedule GET | Consider a read-only overdue list in period operations. Prove that opening it cannot run or re-arm anything. | Separates automation from posted results | M / M |
 | 21 · Disconnected | Carry a subject from the workstation scope bar to instrument research. `scope-picker.tsx` used the wrong query key and response shape in `market-data.api.ts`. `command-palette.entity-search.ts` understood the service. | Type a known symbol or open quotes through the command palette | Use one configured-symbol client for both. Test selection, cancellation, denial, retry, legacy lists, provider retention and reopening the same whole-book lock. | No accidental change to a symbol, market source or book population | S / L |
+| 22 · Partially implemented | Distinguish a draft opening from an actual posting. `AccountOpeningService.cs` used a posted attestation on blocked reviews. `accounting-screen.account-opening.tsx` showed draft subtotals, stopped at a journal count and could keep stale results. Posted positions copied journal quantities into the statement column. | Check blockers and look up posted journals separately | Describe prospective attestation. Withhold unconfirmed totals. Require a consistent receipt and open each posted journal from `PostedAccountOpeningReader.cs`. Test cash, cashless, split-lot, unknown preparer, competing operators, missing receipt and lost access cases. | Avoids false confirmation and unsupported zero balances | M / L |
 
 ### Ranking and selection
 
 Relative priority balances reach, existing implementation, financial trust, reuse and effort.
-Findings 1–5 and 21 form the selected batch. The book, the period and the version fix the population.
+Findings 1–5, 18, 21 and 22 form four complementary groups. For a close, the book, period and version
+fix the journal population. For an opening, the selected file and the eventual journal have separate identities.
 A subject in the workstation remains separate from a reference filter within that population.
 
 Readiness rates the share of required implementation already present. Trust rates the benefit to financial
@@ -138,19 +178,18 @@ called out explicitly.
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · 1, 4, 5 | High | High | High | High | Medium | A versioned, verified population exists. Reading it eliminates manual decoding and ambiguous period attribution. |
 | 2 · 2, 3 | High | High | High | High | Small | Entry, return and the separate posted journal complete the same investigation. |
-| 3 · 21 | High | High | High | High | Small | The same configured-symbol endpoint already works in the palette. The scope bar should preserve context without silently changing the subject or narrowing a book. |
-| 4 · 18 | High | High | High | High | Small | Reproduced a wrong-stage risk. Test router transitions and retained-file actions together in a dedicated follow-up. |
-| 5 · 6 | High | Medium | High | Medium | Large | The largest structural blocker for principal books needs a governed declaration of applicability. |
-| 6 · 7 | High | Medium | High | High | Large | Policy and concurrency semantics must be decided at the lock boundary. |
-| 7 · 8 | High | Medium | High | Medium | Medium | Reuse the destinations once each proves it can honor the supplied scope. |
+| 3 · 18, 22 | High | High | High | High | Medium | Normal navigation exported a different account. The existing lot readers, opening receipt and posted journal let the operator verify both ends of the workflow. |
+| 4 · 21 | High | High | High | High | Small | The same configured-symbol endpoint already works in the palette. The scope bar should preserve context without silently changing the subject or narrowing a book. |
+| 5 · 8 | High | Medium | High | Medium | Medium | Reuse the destinations once each proves it can honor the supplied scope. |
+| 6 · 6 | High | Medium | High | Medium | Large | The largest structural blocker for principal books needs a governed declaration of applicability. |
+| 7 · 7 | High | Medium | High | High | Large | Policy and concurrency semantics must be decided at the lock boundary. |
 | 8 · 10, 11 | Medium | Medium | High | High | Medium | Coverage depends on a declared set of required books, distinct permissions and clear completeness semantics. |
 
-**Next bounded batch.** Fix staged-lot continuity in 18. In Chromium the initial deep link to A showed
-`SYNTH-1`. Changing the active URL to B through a controlled same-route history event left the stage
-summary at `SYNTH-1` with no read for B. Reloading B showed `SYNTH-2`. Both stages, profiles and their
-responses were synthetic. The probe simulated a history transition. It did not use the normal stage-list button.
-Verify that comparison, tie-out and download all follow the active identity and cannot reuse a stale response.
-Handle entity-book applicability separately once the financial rule is approved.
+**Next bounded batch.** Carry the selected book, period and account from a failed month check to its
+investigation (8). Start with statement agreement and prepared journals. Verify that each destination
+recognizes the scope before advertising the link. Test two books with the same month label, an inaccessible
+account, stale workflow state and a return to the same checklist. Keep applicability and changes to
+lock policy separate until their financial rules are approved.
 
 ## What the operator can verify
 
@@ -162,6 +201,12 @@ Handle entity-book applicability separately once the financial rule is approved.
 | In an intermediate build the signed-in browser reached Loading Accounting after an overview 503. It never queried the ledger. | The same profile and unavailable overview allow a read-only month review. Ledger authorization still applies. |
 | A symbol search failed even after a successful server response. | The picker reads the returned matches. The operator can select a draft and apply it without changing the provider. |
 | A manual month choice lasted only until reload. | A bookmark for June version 3 reloads that lock. When the service reports version 5, the browser asks for a new review without reading any replacement journals. |
+| Pinned first.csv reopened the address but displayed SYNTH-2 and exported second.csv. | The pin re-reads first.csv. The displayed account, CSV request, filename and contents identify SYNTH-1's file. |
+| Decimal conversion could show 110 in both columns even when the service found a difference. | The file preview and comparisons retain source digits. A browser without decimal token support warns of rounding and offers a CSV check. |
+| A blocked opening could say “Posted by a different user” before an accepted statement existed. | A blocked review explains the blockers, withholds unconfirmed amounts and supplies no posting receipt. A ready preview explains the possible attestation. |
+| A retained file could fall outside the 25 recent files. The selection and the statement could also disagree after an error. | The review explains an incomplete list and accepts an older file from its saved address. A failed switch hides the prior choices and preserves the attempted selection for retry. |
+| An existing opening could look like the result of a later request. The posted quantity doubled as the statement quantity. | A same-date repeat identifies the existing receipt. The receipt shows only the journal-backed quantity, cost and number of posted lots. A stale confirmation removes the preview and keeps the selection for review. |
+| A posted opening showed a journal count. The broker file and the opening journals required separate searches. | A pending opening links to its selected lot file. The posted receipt links to cash or, with zero cash, the first lot. Each linked lot opens its own acquisition, including a part of a split cost. |
 
 **Demonstrated end-to-end with synthetic data.** The baseline and paired browser captures use controlled
 HTTP responses in Chromium. `scripts/e2e-month-lock.mjs` exercises keyboard opening, absence, permission
@@ -218,24 +263,59 @@ the destination across workbench replacement and respects modal focus. Second, a
 discarded the expanded journal and its draft filter. Both month routes now retain them. A change of account
 still removes the previous evidence and checks access again. Reloading a bookmark clears temporary filters.
 
+The opening check used a fixture workstation shell with authenticated Kestrel responses for the ledger
+and file reads. The ledger returned blockers for an absent accepted snapshot and an absent accounting
+period. Inspecting first.csv preserved the original account and statement date. The file's 225-byte
+CSV matched the staged bytes. The synthetic account query supplied the available date. This check
+exercised a blocked review without posting.
+
+A separate compiled workstation session used the real file-backed lot and holdings readers. The tie-out
+found 110 units in lots and 110 held, with no comparable holdings cost. The second lot source showed
+111 units at 1,120 USD against 110 at 1,105 USD. Pin, Back, Forward and reload restored the source and
+comparisons. The CSVs matched the expected files byte for byte. The workbook contained SYNTH-1,
+110 units and the 1,105 USD cost. A restricted session received 403 on all three initial reads and both
+direct exports. The fixture staged files in an isolated directory. No holding was accepted or changed.
+
+Another signed-in run used Meridian's compiled client, account-opening and lot endpoints, a synthetic
+account feed and a disposable PostgreSQL book with an accepted statement and an open period. A browser
+fixture supplied the surrounding accounting overview. With 28 files the list reported its limit and
+included the selected older file. The restricted role received 403 for opening review, submission,
+file detail and both exports. An authorized session received 409 on invalid review tokens and a
+missing opening file. File detail returned 400 for a malformed identifier and 404 for a missing
+record. These refusals left no opening receipt.
+
+For June 30 the operator inspected the original CSV and returned to the same review. One explicit
+submission opened the books on July 1 with 10,895 USD cash and 1,105 USD holdings at cost. The receipt
+linked to the cash journal and both acquisition journals. The links showed 100 units costing
+1,004.54546 USD in total and 10 costing 100.45454 USD. A new signed-in session retrieved the same
+receipt without posting. After the journal store restarted it still reported three journals, 110 units
+and exactly 12,000 USD each in debits and credits. The test host could not provide a posting rule
+(HTTP 501). This exercise did not establish independent human approval or verify a live custodian.
+
+Two deliberate faults tested recovery. Removing one lot part from a successful review response
+withheld the figures and posting action until a fresh read. In a fresh disposable book the server
+posted once, then the driver delivered an incomplete response (HTTP 206) to Chromium. The form
+preserved the choices, disabled posting and offered Reload opening. That read recovered the recorded
+receipt. The log showed one submission and the restarted store confirmed the same balances and counts.
+
 ### Completion model for the selected journey
 
-| Check | Implementation and acceptance evidence to inspect | Subject in the operating scope bar |
-| --- | --- | --- |
-| Discoverability | Check the month from Period close. Verified locked workflows have a second contextual link. | Operating scope is available above the month. The command palette also searches symbols. |
-| Entry | `PeriodCloseWorkspace` preserves workflow label and canonical period separately. `MonthClosePanel` accepts the explicit lock anchor. | Choose Subject symbol or open the command palette. |
-| Configuration | Existing month prerequisites plus `IAtomicLedgerPeriodCloseStore`. Missing scope, storage and absent records have distinct recovery guidance. | Reads the configured symbols. Live prices are unnecessary for selection. |
-| Permissions | Session, ledger read permission, tenant, company, retained fund ownership and book scope are checked server-side. Preparation controls also require the overview. | The server requires ViewMarketData. Suggestions confer no other rights. |
-| Inputs | Book and period selection supply version. Optional ID and population filter never change the ledger. | Enter two characters in the picker. Choose a match by mouse or keyboard. |
-| Validation | Positive version, valid identifiers, nonnegative offset, current hard-close state and verified period boundaries. | Reject a mismatched query or invalid records. Prevent saving or applying a symbol that would be altered. |
-| Application | `MonthCloseReadService` supplies version text. `LedgerEndpoints.MonthCloseEvidence` reads the exact version and `MonthCloseEvidence` projects it. | `searchSymbolsQuery` uses `SymbolEndpoints` with the q parameter and reads results or a legacy array. |
-| Behavior | Uses `JournalAccountingDate.For`, retained policy, source, basis and currency evidence. No browser calculations or posting commands. | Only Apply changes the active scope. Selecting a symbol leaves the provider untouched. |
-| Persistence | The PostgreSQL snapshot survives restart. An optional bookmark binds book, period and version. Reopening invalidates that view. No journals or filters are saved in the bookmark. | Uses existing workstation scope storage. No automatic default save. |
-| Presentation | Exact strings, separate populations, drilldown, full balanced journal even for line matches, explicit missing FX evidence. | Display configured venue and currency when supplied. No invented price or monitored status. |
-| Failure | Missing, mismatched, partial, changed and unauthorized responses never become verified totals. | Access refusal and search failure differ from zero matches. Typed input remains. |
-| Recovery | Retry retains the applied filter. Recheck reloads the month. Changing scope aborts an outstanding read. | Retry focuses the field and issues the same lookup. Cancel keeps the existing scope. |
-| Downstream | Current posting opens separately. Existing statement certification and general ledger exports continue to apply their own controls. | The palette opens quotes with the symbol. Whole-book evidence still uses its own ledger identifiers. |
-| Regression | `LedgerPeriodCloseSnapshotTests.Evidence.cs`, `StatementTradesTests.MonthClose.cs`, browser component tests and `scripts/e2e-month-lock.mjs`. See the draft PR for commands and actual execution results. | `SymbolEndpointTests.cs`, `subject-symbol-search.test.tsx`, scope and palette suites, and the bookmark scenario. |
+| Check | Implementation and acceptance evidence to inspect | Subject in the operating scope bar | Opening balances and retained tax lots |
+| --- | --- | --- | --- |
+| Discoverability | Check the month from Period close. Verified locked workflows have a second contextual link. | Operating scope is available above the month. The command palette also searches symbols. | Valuation and period operations links to Opening balances. Portfolio also lists Tax lots. |
+| Entry | `PeriodCloseWorkspace` preserves workflow label and canonical period separately. `MonthClosePanel` accepts the explicit lock anchor. | Choose Subject symbol or open the command palette. | Choose Review opening balances. The selected file opens in a separate tab. Pins can reopen the same file. |
+| Configuration | Existing month prerequisites plus `IAtomicLedgerPeriodCloseStore`. Missing scope, storage and absent records have distinct recovery guidance. | Reads the configured symbols. Live prices are unnecessary for selection. | PostgreSQL and account, statement, security and period records for an opening. The preview needs the retained file store. |
+| Permissions | Session, ledger read permission, tenant, company, retained fund ownership and book scope are checked server-side. Preparation controls also require the overview. | The server requires ViewMarketData. Suggestions confer no other rights. | Ledger read and lot access are independent. AdminMaintenance or ManageFundStructure is needed for lot exchange. Posting requires an administrator session. |
+| Inputs | Book and period selection supply version. Optional ID and population filter never change the ledger. | Enter two characters in the picker. Choose a match by mouse or keyboard. | Select book, account, closing date and file. Tie-out and comparison have their own optional targets and matching basis. |
+| Validation | Positive version, valid identifiers, nonnegative offset, current hard-close state and verified period boundaries. | Reject a mismatched query or invalid records. Prevent saving or applying a symbol that would be altered. | Match the response to the book, account, date and selected stage. Refuse ambiguous file IDs, mismatched payloads, partial transfers and incomplete receipts. |
+| Application | `MonthCloseReadService` supplies version text. `LedgerEndpoints.MonthCloseEvidence` reads the exact version and `MonthCloseEvidence` projects it. | `searchSymbolsQuery` uses `SymbolEndpoints` with the q parameter and reads results or a legacy array. | `AccountOpeningService`, `PostedAccountOpeningReader` and `LotExchangeService` supply the evidence. No new financial writer. |
+| Behavior | Uses `JournalAccountingDate.For`, retained policy, source, basis and currency evidence. No browser calculations or posting commands. | Only Apply changes the active scope. Selecting a symbol leaves the provider untouched. | An inspection reads the selected stage. The existing posting service checks the review token and posts cash and lot journals together. |
+| Persistence | The PostgreSQL snapshot survives restart. An optional bookmark binds book, period and version. Reopening invalidates that view. No journals or filters are saved in the bookmark. | Uses existing workstation scope storage. No automatic default save. | Retained files and posted journals stay in the existing stores. The original opening tab keeps its selection. A pin stores identifiers and read parameters. |
+| Presentation | Exact strings, separate populations, drilldown, full balanced journal even for line matches, explicit missing FX evidence. | Display configured venue and currency when supplied. No invented price or monitored status. | Show external account, date, units, costs, comparison results and missing values. A blocked subtotal cannot stand in for opening capital. A posted receipt reports the journal quantities. |
+| Failure | Missing, mismatched, partial, changed and unauthorized responses never become verified totals. | Access refusal and search failure differ from zero matches. Typed input remains. | A denied, missing or changed stage never leaves the previous export active. Incomplete or mismatched comparisons are withheld. Unconfirmed posting results require a reload. |
+| Recovery | Retry retains the applied filter. Recheck reloads the month. Changing scope aborts an outstanding read. | Retry focuses the field and issues the same lookup. Cancel keeps the existing scope. | Reopen a file by list or saved link. Reload failed reviews with the attempted account and date. Navigation never resubmits. |
+| Downstream | Current posting opens separately. Existing statement certification and general ledger exports continue to apply their own controls. | The palette opens quotes with the symbol. Whole-book evidence still uses its own ledger identifiers. | Inspect the initial journal or a specific lot in its recorded period. The complete opening supplies the original lots to the fill reader. A comparison changes no records. |
+| Regression | `LedgerPeriodCloseSnapshotTests.Evidence.cs`, `StatementTradesTests.MonthClose.cs`, browser component tests and `scripts/e2e-month-lock.mjs`. See the draft PR for commands and actual execution results. | `SymbolEndpointTests.cs`, `subject-symbol-search.test.tsx`, scope and palette suites, and the bookmark scenario. | `AccountOpeningTests.cs`, `LotExchangeTests.cs`, opening and lot screen tests, HTTP client tests and `scripts/e2e-retained-lot-file.mjs`. |
 
 The API returns pages of journals. The store still loads and verifies the complete snapshot for each page. Large-book latency
 and memory use still need production-scale measurement. A final version read detects reopens during the read. A lock may still change afterward. Check again after

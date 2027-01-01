@@ -18,6 +18,18 @@ invariant integer text. Current checks can still need attention in a hard-closed
 inspector](../../docs/operators/monthly-close.md#inspect-a-locked-month) uses the selected version to
 retrieve the retained journal population independently of those checks.
 
+### Opening balances
+
+`Accounting/AccountOpening/AccountOpeningService` separates the [opening review](../../docs/operators/account-opening.md#review-and-post)
+from the retained posting. A blocked review can contain incomplete lot subtotals. Only the posted view
+reads the journal attestation and receipt. Reviewing a staged file never posts an opening.
+The reader carries each posted lot's own journal ID from the receipt period, even for split costs.
+It refuses inconsistent journal sets and reports only the posted quantities. A same-date repeat
+identifies the original opening. A new opening needs evidence for self-attestation or separate users.
+The review reports an incomplete file list and includes a verified older selection. Both a repeat
+upload and a direct lot read verify that the retained file belongs to the requested scope and stage.
+The reports from `LotReconciler` carry the ordered IDs of the verified files alongside the display labels.
+
 ### Security Master consumer safeguards
 
 The [operator guide](../../docs/operators/security-master-repairs-and-evidence.md) covers

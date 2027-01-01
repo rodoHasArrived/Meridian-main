@@ -697,6 +697,13 @@ Completion does not grant posting authority without the original draft, independ
 current period/position checks and atomic journal/lot commit.
 
 `Ledger/LedgerAccountOpeningDtos.cs` defines the review and posting of one account's opening balances and lots.
+While blocked, draft costs may cover only the resolved lots. The attestation describes a preview until
+`Status` is `Posted`. The posted receipt identifies the cash journal or the first lot journal for a cashless opening.
+The optional `JournalEntryId` on a posted lot identifies its acquisition in the same period.
+Posted positions carry `LotQuantity` from the journals. Their `StatementQuantity` is null and
+`Matches` denotes acceptance at posting time. A same-date repeat returns the original receipt
+with an explanatory entry in `Notes`.
+`LotFileListIncomplete` signals that the recent file list could omit a retained file.
 
 `Ledger/LedgerStatementTradesDtos.cs` defines the review and posting of purchases and sales from accepted statements.
 

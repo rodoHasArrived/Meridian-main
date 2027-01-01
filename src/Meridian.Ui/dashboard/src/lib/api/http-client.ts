@@ -18,7 +18,7 @@ export interface ApiRequestOptions {
   requireCompleteResponse?: boolean;
 }
 
-/** Only GET readers that need original JSON tokens opt into a response decoder. */
+/** Readers that need original JSON tokens opt into a response decoder. */
 type JsonReadOptions<T> = ApiRequestOptions & { decodeJson?: (body: string) => T };
 
 let developmentFixtureUsage = false;
@@ -34,7 +34,7 @@ export function hasDevelopmentFixtureUsage() {
 export async function getJson<T>(path: string, options: JsonReadOptions<T> = {}): Promise<T> {
   const response = await fetch(path, {
     signal: options.signal,
-    ...(options.requireCompleteResponse ? { cache: "no-store" as const, redirect: "error" as const } : {}),
+    ...evidenceRequest(options),
     headers: {
       Accept: "application/json"
     }
@@ -63,6 +63,10 @@ export async function getJson<T>(path: string, options: JsonReadOptions<T> = {})
     throw new ApiResponseFormatError(path, new Error("The service returned no evidence."));
   }
   return result;
+}
+
+function evidenceRequest(options: ApiRequestOptions) {
+  return options.requireCompleteResponse ? { cache: "no-store", redirect: "error" } as const : {};
 }
 
 function checkEvidenceResponse(path: string, response: Response, options: ApiRequestOptions) {
@@ -126,6 +130,7 @@ async function postDocument(path: string, body: string | undefined, options: Pos
   const response = await fetch(path, {
     method: "POST",
     signal: options.signal,
+    ...evidenceRequest(options),
     headers: {
       ...buildMutationHeaders(),
       ...(options.previewRevision ? { "X-Meridian-Preview-Revision": options.previewRevision } : {}),
@@ -161,10 +166,11 @@ export async function postFormData<T>(path: string, formData: FormData, options:
  * Send a file's exact bytes as the request body (no multipart envelope) with the same login and
  * CSRF transport as JSON commands, for endpoints that hash and retain the source bytes.
  */
-export async function apiPostFileBody<T>(path: string, body: Blob, options: ApiRequestOptions = {}): Promise<T> {
+export async function apiPostFileBody<T>(path: string, body: Blob, options: JsonReadOptions<T> = {}): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
     signal: options.signal,
+    ...evidenceRequest(options),
     headers: { ...buildMultipartMutationHeaders(), "Content-Type": "application/octet-stream" },
     body
   });
@@ -173,7 +179,8 @@ export async function apiPostFileBody<T>(path: string, body: Blob, options: ApiR
     throw await buildApiError(path, response);
   }
 
-  return readJsonResponse<T>(path, response);
+  checkEvidenceResponse(path, response, options);
+  return readJsonResponse<T>(path, response, options.decodeJson);
 }
 
 export function apiGetJson<T>(path: string, options: JsonReadOptions<T> = {}): Promise<T> {
@@ -182,10 +189,15 @@ export function apiGetJson<T>(path: string, options: JsonReadOptions<T> = {}): P
 
 /** Retain authoritative artifact bytes without JSON number conversion or fixture fallback. */
 export async function apiGetBlob(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
-  const response = await fetch(path, { signal: options.signal, headers: { Accept: "application/json" } });
+  const response = await fetch(path, {
+    signal: options.signal,
+    ...evidenceRequest(options),
+    headers: { Accept: "application/json" }
+  });
   if (!response.ok) {
     throw await buildApiError(path, response);
   }
+  checkEvidenceResponse(path, response, options);
   return response.blob();
 }
 

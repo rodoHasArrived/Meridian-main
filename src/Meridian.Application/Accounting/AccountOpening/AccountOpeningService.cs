@@ -29,8 +29,9 @@ public sealed class AccountOpeningService(
     TimeProvider? timeProvider = null)
 {
     internal const string SelfAttestation =
-        "Self-attested: the person who prepared the statement or lot file also posts this opening. Not independently reviewed.";
-    internal const string SeparateUsers = "Posted by a different user from the one who prepared the statement and lot file.";
+        "Self-attested. The person posting this opening also prepared the statement or lot file. No independent review was recorded.";
+    internal const string SeparateUsers =
+        "The opening records different users for preparation and posting. This alone does not establish independent review.";
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly PostedAccountOpeningReader _posted = new(journals);
@@ -43,7 +44,7 @@ public sealed class AccountOpeningService(
         string tenantId, string companyId, string actor, CancellationToken ct = default)
         => (await ReadAsync(ledgerBookId, accountId, statementDate, lotFileId, tenantId, companyId, actor, ct).ConfigureAwait(false))?.View;
 
-    /// <summary>Posts exactly what was reviewed. Repeating a posted opening returns it unchanged.</summary>
+    /// <summary>Posts the reviewed opening. A repeat identifies the existing receipt and changes no journal.</summary>
     public async Task<LedgerAccountOpeningDto?> PostAsync(Guid ledgerBookId, PostLedgerAccountOpeningRequest request,
         string tenantId, string companyId, string actor, CancellationToken ct = default)
     {
@@ -53,8 +54,18 @@ public sealed class AccountOpeningService(
         if (review is not { View: { Review: { } opening } view })
             return null;
         if (opening.Status == LedgerAccountOpeningStatus.Posted)
-            return view.StatementDate == request.StatementDate ? view
-                : throw new AccountOpeningReviewException($"This account is already open from the statement of {view.StatementDate:yyyy-MM-dd}.");
+        {
+            if (view.StatementDate != request.StatementDate)
+                throw new AccountOpeningReviewException($"This account is already open from the statement of {view.StatementDate:yyyy-MM-dd}.");
+            // A second operator can have reviewed another file for the same statement date.
+            return view with
+            {
+                Review = opening with
+                {
+                    Notes = ["This account was already open. This request posted nothing. The figures and journals below belong to the existing opening."]
+                }
+            };
+        }
         if (opening.Status == LedgerAccountOpeningStatus.Blocked || review.Plan is not { } plan)
             throw new AccountOpeningReviewException(string.Join(" ", opening.Blockers));
         if (!string.Equals(opening.ReviewToken, request.ReviewToken, StringComparison.Ordinal))
@@ -112,18 +123,25 @@ public sealed class AccountOpeningService(
         if ((statementDate ?? (dates.Length > 0 ? dates[0] : null)) is not { } asOf)
             return new(view, null);
 
-        var files = (await lotFiles.ListStagesAsync(tenantId, companyId, ct: ct).ConfigureAwait(false)).Stages
-            .Where(file => file.AsOfDate == asOf && file.Status == HoldingsStageStatus.Ready)
-            .OrderByDescending(static file => file.StagedAtUtc).ToArray();
-        view = view with
-        {
-            StatementDate = asOf,
-            LotFiles = [.. files.Select(static file => new LedgerAccountOpeningLotFileDto(file.StageId, file.SourceFileName, file.AccountId, file.StagedAtUtc, file.StagedBy))]
-        };
+        var listing = await lotFiles.ListStagesAsync(tenantId, companyId, ct: ct).ConfigureAwait(false);
         var stage = string.IsNullOrWhiteSpace(lotFileId) ? null
             : await lotFiles.GetStageAsync(tenantId, companyId, lotFileId, ct).ConfigureAwait(false)
                 ?? throw new AccountOpeningReviewException("The chosen lot file is no longer retained. Choose another one.");
-        view = view with { LotFileId = stage?.StageId };
+        var files = listing.Stages
+            .Where(file => file.AsOfDate == asOf && file.Status == HoldingsStageStatus.Ready && file.StageId != stage?.StageId)
+            .Select(static file => new LedgerAccountOpeningLotFileDto(file.StageId, file.SourceFileName, file.AccountId, file.StagedAtUtc, file.StagedBy))
+            .ToList();
+        // The bounded listing can lose a selection between review and reload. Use the verified stage
+        // for that row, even when a saved link is now the only way to reach it.
+        if (stage is { Status: HoldingsStageStatus.Ready } && stage.AsOfDate == asOf)
+            files.Add(new(stage.StageId, stage.SourceFileName, stage.AccountId, stage.StagedAtUtc, stage.StagedBy));
+        view = view with
+        {
+            StatementDate = asOf,
+            LotFileId = stage?.StageId,
+            LotFiles = [.. files.OrderByDescending(static file => file.StagedAtUtc)],
+            LotFileListIncomplete = listing.Truncated || listing.Unreadable > 0
+        };
         return await PlanAsync(view, book, account, asOf, statements, stage, actor, ct).ConfigureAwait(false);
     }
 
@@ -165,13 +183,17 @@ public sealed class AccountOpeningService(
 
         var statementBy = snapshot?.Batch.LoadedBy;
         var selfAttested = Same(actor, statementBy) || Same(actor, stage?.StagedBy);
+        // The journal can record self-attestation or separate users, never an unknown preparer.
+        if (!selfAttested && ((snapshot is not null && string.IsNullOrWhiteSpace(statementBy))
+            || (stage is not null && string.IsNullOrWhiteSpace(stage.StagedBy))))
+            blockers.Add("The statement or lot file has no recorded preparer. Verify the original records before posting.");
         var ready = blockers.Count == 0;
         var review = new LedgerAccountOpeningReviewDto(ready ? LedgerAccountOpeningStatus.Ready : LedgerAccountOpeningStatus.Blocked, openingDate,
             draft.Cash is { } cash ? AccountOpeningReview.Text(cash) : null, AccountOpeningReview.Text(draft.SecuritiesCost),
             draft.Cash is { } held ? AccountOpeningReview.Text(held + draft.SecuritiesCost) : null, draft.Positions,
             [.. draft.Lots.Select(static lot => new LedgerAccountOpeningLotDto(lot.Symbol, lot.LotId, lot.AcquiredDate, lot.HoldingPeriodStart,
                 AccountOpeningReview.Text(lot.Part.Quantity), AccountOpeningReview.Text(lot.Part.Cost)))],
-            blockers, draft.Notes, selfAttested, selfAttested ? SelfAttestation : SeparateUsers,
+            blockers, draft.Notes, selfAttested, PreviewAttestation(ready, selfAttested, actor),
             ready ? Token(book, account, period!, snapshot!, balance!, stage, draft) : null);
         view = view with { Review = review };
         if (!ready)
@@ -187,6 +209,19 @@ public sealed class AccountOpeningService(
             stage is null ? null : new($"lot-file:{stage.StageId}", $"evidence://lot-files/{Uri.EscapeDataString(stage.StageId)}", Hash(stage.SourceContentHash),
                 stage.SourceSystem, $"Lot file {stage.SourceFileName}"));
         return new(view, new(scope, draft));
+    }
+
+    // A review can precede any posting, and even the accepted statement can still be missing.
+    // Reserve the journal's actual attestation for the posted view.
+    private static string PreviewAttestation(bool ready, bool selfAttested, string actor)
+    {
+        if (!ready)
+            return "No posting attestation is available while this review is blocked.";
+        if (selfAttested)
+            return "If you post, this opening will be self-attested because you prepared the statement or lot file. Not independently reviewed.";
+        if (string.IsNullOrWhiteSpace(actor))
+            return "This preview cannot confirm whether the preparer and the person posting are different.";
+        return "If you post, Meridian will record you as a different user from the listed preparers. This alone does not establish independent review.";
     }
 
     /// <summary>Looks up every identifier once. An identifier with no single holder on the date stays unknown.</summary>
@@ -214,11 +249,12 @@ public sealed class AccountOpeningService(
             [.. posted.Lots.GroupBy(static lot => (lot.SecurityId, lot.Symbol)).Select(static group =>
             {
                 var quantity = AccountOpeningReview.Text(group.Sum(static lot => lot.Quantity));
-                return new LedgerAccountOpeningPositionDto(group.Key.Symbol, null, quantity, quantity,
+                // The posting passed the original match check. No statement is read again here.
+                return new LedgerAccountOpeningPositionDto(group.Key.Symbol, null, null, quantity,
                     AccountOpeningReview.Text(group.Sum(static lot => lot.Cost)), group.Count(), true);
             })],
             [.. posted.Lots.Select(static lot => new LedgerAccountOpeningLotDto(lot.Symbol, lot.LotId, lot.AcquiredDate, lot.HoldingPeriodStart,
-                AccountOpeningReview.Text(lot.Quantity), AccountOpeningReview.Text(lot.Cost)))],
+                AccountOpeningReview.Text(lot.Quantity), AccountOpeningReview.Text(lot.Cost)) { JournalEntryId = lot.JournalEntryId })],
             [], [], posted.SelfAttested, posted.SelfAttested ? SelfAttestation : SeparateUsers, null,
             new(posted.JournalEntryId, posted.PeriodId, posted.PostedAt, posted.PostedBy, posted.Journals));
     }

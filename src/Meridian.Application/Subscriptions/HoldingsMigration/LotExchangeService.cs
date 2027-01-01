@@ -89,7 +89,7 @@ public sealed class LotExchangeService(ConfigStore configuration, HoldingsMigrat
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await using var lease = await HoldingsMigrationService.AcquireLeaseAsync(path + ".lock", ct);
         if (File.Exists(path))
-            return await ReadStageAsync(path, ct);
+            return await ReadStageAsync(path, tenantId, companyId, stage.StageId, ct);
         stage = Seal(stage);
         await AtomicFileWriter.WriteAsync(path, JsonSerializer.Serialize(stage, LotExchangeJsonContext.Default.LotExchangeStage), ct);
         return stage;
@@ -100,10 +100,7 @@ public sealed class LotExchangeService(ConfigStore configuration, HoldingsMigrat
         var path = StagePath(tenantId, companyId, stageId);
         if (!File.Exists(path))
             return null;
-        var stage = await ReadStageAsync(path, ct);
-        if (stage.TenantId != tenantId || stage.CompanyId != companyId || stage.StageId != stageId)
-            throw new InvalidDataException("The retained stage belongs to another scope.");
-        return stage;
+        return await ReadStageAsync(path, tenantId, companyId, stageId, ct);
     }
 
     /// <summary>Headers of the most recently staged files in this scope, so a stage can be found again without its id.</summary>
@@ -151,13 +148,15 @@ public sealed class LotExchangeService(ConfigStore configuration, HoldingsMigrat
         return unsealed with { EvidenceHash = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(unsealed, LotExchangeJsonContext.Default.LotExchangeStage)) };
     }
 
-    private static async Task<LotExchangeStage> ReadStageAsync(string path, CancellationToken ct)
+    private static async Task<LotExchangeStage> ReadStageAsync(string path, string tenantId, string companyId, string stageId, CancellationToken ct)
     {
         await using var stream = File.OpenRead(path);
         var stage = await JsonSerializer.DeserializeAsync(stream, LotExchangeJsonContext.Default.LotExchangeStage, ct)
             ?? throw new InvalidDataException("The retained stage is unreadable.");
         if (stage.EvidenceHash is null || !Sha256Digest.FixedEquals(Seal(stage).EvidenceHash, stage.EvidenceHash))
             throw new InvalidDataException("The retained stage failed its content-hash check.");
+        if (stage.TenantId != tenantId || stage.CompanyId != companyId || stage.StageId != stageId)
+            throw new InvalidDataException("The retained lot file does not match the requested file or company. Ask an administrator to check the retained files before trying again.");
         return stage;
     }
 

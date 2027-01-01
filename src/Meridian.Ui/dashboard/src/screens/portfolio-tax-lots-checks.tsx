@@ -16,7 +16,7 @@ import { snapshotLabel } from "@/screens/portfolio-account-activity.view-model";
 import { ErrorState, IdentityBasisSelect, IdentityTable } from "@/screens/portfolio-exchange-shared";
 import type { ExchangeIdentityRow, HoldingsMigrationErrorView } from "@/screens/portfolio-holdings-migration.view-model";
 import {
-  buildComparisonView, buildTieOutView, describeLotError, lotFilesToCompare, snapshotsForLots, type LotUrlState
+  buildComparisonView, buildTieOutView, checkedLotComparison, checkedTieOut, describeLotError, lotFilesToCompare, snapshotsForLots, type LotUrlState
 } from "@/screens/portfolio-tax-lots.view-model";
 
 type Query = Pick<LotUrlState, "holdingsStageId" | "compareStageId" | "matchBasis" | "identityBasis">;
@@ -114,7 +114,8 @@ export function LotTieOutSection({ stage, query, onQueryChange }: { stage: LotEx
   const { holdingsStageId } = query;
   const { report, error, busy, retry } = useReport(
     holdingsStageId ? [stage.stageId, holdingsStageId, identityBasis].join("|") : null,
-    (options) => tieOutLots({ lotStageId: stage.stageId, holdingsStageId: holdingsStageId!, identityBasis }, options), "tie the lots to the holdings");
+    async options => checkedTieOut(await tieOutLots({ lotStageId: stage.stageId, holdingsStageId: holdingsStageId!, identityBasis }, options),
+      stage, holdingsStageId!, identityBasis), "tie the lots to the holdings");
   const eligible = snapshots.report ? snapshotsForLots(snapshots.report.stages, stage) : [];
   const view = report ? buildTieOutView(report) : null;
   return (
@@ -165,7 +166,8 @@ export function LotComparisonSection({ stage, query, onQueryChange }: { stage: L
   const { compareStageId, matchBasis } = query;
   const { report, error, busy, retry } = useReport(
     compareStageId && matchBasis ? [stage.stageId, compareStageId, matchBasis, identityBasis].join("|") : null,
-    (options) => compareLots({ sourceStageId: stage.stageId, destinationStageId: compareStageId!, matchBasis: matchBasis!, identityBasis }, options), "compare the lot files");
+    async options => checkedLotComparison(await compareLots({ sourceStageId: stage.stageId, destinationStageId: compareStageId!,
+      matchBasis: matchBasis!, identityBasis }, options), stage, compareStageId!, identityBasis, matchBasis!), "compare the lot files");
   const eligible = stages.report ? lotFilesToCompare(stages.report.stages, stage) : [];
   const view = report ? buildComparisonView(report) : null;
   return (

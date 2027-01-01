@@ -55,6 +55,7 @@ public sealed class AccountOpeningTests : IDisposable
         [Xyz] = Security(Xyz, "XYZ")
     };
     private decimal _cash = 250.25m;
+    private string _statementBy = Preparer;
     private List<CustodianPositionLineDto> _lines = [];
 
     public void Dispose()
@@ -144,6 +145,65 @@ public sealed class AccountOpeningTests : IDisposable
         var other = (await service.ReviewAsync(_book, _account, null, null, Tenant, Company, "second-person"))!.Review!;
         other.SelfAttested.Should().BeFalse();
         other.Attestation.Should().Contain("different user");
+        other.Attestation.Should().StartWith("If you post").And.NotContain("Posted by");
+    }
+
+    [Fact]
+    public async Task Review_DescribesOnlyWhatTheCurrentEvidenceEstablishes()
+    {
+        var service = Service(LotFiles(), Journals(), Substitute.For<IInstrumentPositionProjectionStore>());
+        var pending = (await ReviewAsync(service, null)).Review!;
+        pending.Attestation.Should().StartWith("If you post").And.Contain("self-attested");
+        pending.Posted.Should().BeNull();
+        var anonymous = (await service.ReviewAsync(_book, _account, null, null, Tenant, Company, ""))!.Review!;
+        anonymous.Attestation.Should().Contain("cannot confirm").And.NotContain("different user");
+
+        _lines = [Line("ABC", 100m)];
+        var blocked = (await service.ReviewAsync(_book, _account, null, null, Tenant, Company, "second-person"))!.Review!;
+        blocked.Status.Should().Be(LedgerAccountOpeningStatus.Blocked);
+        blocked.Attestation.Should().Contain("blocked").And.NotContain("Posted by");
+        blocked.Posted.Should().BeNull();
+        blocked.ReviewToken.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Review_A_MissingPreparerCannotBePostedAsDifferentUsers()
+    {
+        _statementBy = " ";
+        var service = Service(LotFiles(), Journals(), Substitute.For<IInstrumentPositionProjectionStore>());
+        var opening = (await ReviewAsync(service, null)).Review!;
+        opening.Status.Should().Be(LedgerAccountOpeningStatus.Blocked);
+        opening.ReviewToken.Should().BeNull();
+        opening.Blockers.Should().Contain(line => line.Contains("preparer"));
+        var post = () => service.PostAsync(_book, new(_account, StatementDate, null, "stale"), Tenant, Company, Preparer);
+        await post.Should().ThrowAsync<AccountOpeningReviewException>().WithMessage("*preparer*");
+    }
+
+    [Fact]
+    public async Task Review_AcknowledgesAnIncompleteListAndRestoresTheVerifiedSelectionBeyondIt()
+    {
+        _lines = [Line("ABC", 100m)];
+        var lots = LotFiles();
+        var service = Service(lots, Journals(), Substitute.For<IInstrumentPositionProjectionStore>());
+        var selected = await StageAsync(lots, "ABC,1,2024-03-01,,100,,1200");
+        var path = Directory.GetFiles(_root, selected + ".json", SearchOption.AllDirectories).Single();
+        System.IO.File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch);
+        for (var i = 0; i < 25; i++)
+            await StageAsync(lots, $"ABC,other-{i},2024-03-01,,99,,1000");
+
+        var initial = await ReviewAsync(service, null);
+        initial.LotFileListIncomplete.Should().BeTrue();
+        initial.LotFiles.Should().NotContain(file => file.LotFileId == selected);
+        var restored = await ReviewAsync(service, selected);
+        restored.LotFileId.Should().Be(selected);
+        restored.LotFiles.Should().ContainSingle(file => file.LotFileId == selected)
+            .Which.ExternalAccount.Should().Be("ACCT-001");
+        restored.Review!.Status.Should().Be(LedgerAccountOpeningStatus.Ready);
+        restored.Review.SecuritiesCost.Should().Be("1200");
+
+        System.IO.File.Delete(path);
+        var gone = () => ReviewAsync(service, selected);
+        await gone.Should().ThrowAsync<AccountOpeningReviewException>().WithMessage("*no longer retained*");
     }
 
     [LedgerDatabaseFact]
@@ -157,7 +217,13 @@ public sealed class AccountOpeningTests : IDisposable
         var review = await ReviewAsync(service, file);
         review.Review!.Status.Should().Be(LedgerAccountOpeningStatus.Ready, string.Join(" ", review.Review.Blockers));
         review.Review.Should().BeEquivalentTo(new { Cash = "250.25", SecuritiesCost = "1200", Total = "1450.25", OpeningDate = new DateOnly(2026, 1, 1) });
+        review.Review.Lots.Should().OnlyContain(lot => lot.JournalEntryId == null);
         var request = new PostLedgerAccountOpeningRequest(_account, StatementDate, file, review.Review.ReviewToken!);
+
+        var alternative = await StageAsync(lots, "ABC,other,2024-03-01,,100,,800", "XYZ,second,2025-02-03,,3,,300");
+        var second = (await service.ReviewAsync(_book, _account, StatementDate, alternative, Tenant, Company, "another-operator"))!.Review!;
+        second.Status.Should().Be(LedgerAccountOpeningStatus.Ready);
+        second.Total.Should().Be("1350.25");
 
         var stale = () => service.PostAsync(_book, request with { ReviewToken = "other" }, Tenant, Company, Preparer);
         await stale.Should().ThrowAsync<AccountOpeningReviewException>().WithMessage("*changed after this review*");
@@ -166,11 +232,32 @@ public sealed class AccountOpeningTests : IDisposable
         // XYZ cost 100 for 3 shares, so the ledger keeps it as two lots.
         posted.Status.Should().Be(LedgerAccountOpeningStatus.Posted);
         posted.Should().BeEquivalentTo(new { Cash = "250.25", SecuritiesCost = "1200", SelfAttested = true });
+        posted.Attestation.Should().Contain("Self-attested").And.NotContain("If you post");
         posted.Lots.Should().HaveCount(4);
         posted.Posted!.Journals.Should().Be(5);
         posted.Posted.PostedBy.Should().Be(Preparer);
         var journals = await database.JournalStore.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: _book));
         journals.Should().HaveCount(5);
+        var first = journals.Single(record => record.Entry.JournalEntryId == posted.Posted.JournalEntryId);
+        first.PeriodId.Should().Be(posted.Posted.PeriodId);
+        first.Entry.Description.Should().StartWith("Opening cash");
+        var reloaded = Service(lots, database.RestartJournalStore(), positions);
+        var receipt = (await reloaded.ReviewAsync(_book, _account, null, null, Tenant, Company, "reader"))!.Review!;
+        receipt.Posted.Should().BeEquivalentTo(posted.Posted);
+        receipt.ReviewToken.Should().BeNull();
+        receipt.Attestation.Should().Be(posted.Attestation);
+        receipt.Lots.Should().BeEquivalentTo(posted.Lots);
+        receipt.Positions.Should().OnlyContain(position => position.StatementQuantity == null);
+        receipt.Lots.Select(lot => lot.JournalEntryId).Should().OnlyHaveUniqueItems();
+        receipt.Lots.Should().OnlyContain(lot => lot.JournalEntryId != null);
+        foreach (var lot in receipt.Lots)
+        {
+            var record = journals.Single(item => item.Entry.JournalEntryId == lot.JournalEntryId);
+            record.PeriodId.Should().Be(posted.Posted.PeriodId);
+            record.Entry.Metadata.Symbol.Should().Be(lot.Symbol);
+            record.Entry.Metadata.Tags![LedgerAccountOpeningMetadata.LotIdTag].Should().Be(lot.LotId);
+            record.Entry.Lines.Sum(line => line.Debit).Should().Be(decimal.Parse(lot.Cost, System.Globalization.CultureInfo.InvariantCulture));
+        }
         journals.SelectMany(record => record.Entry.Lines).Where(line => line.Account == LedgerAccounts.CapitalAccountFor(_account.ToString("D")))
             .Sum(line => line.Credit).Should().Be(1450.25m);
         var carrying = LedgerAccounts.Securities(LedgerSecurityKey.Resolved(Abc, "ABC"), _account.ToString("D"));
@@ -181,7 +268,54 @@ public sealed class AccountOpeningTests : IDisposable
 
         // Posting again changes nothing and still answers with what is posted.
         (await service.PostAsync(_book, request, Tenant, Company, Preparer))!.Review!.Status.Should().Be(LedgerAccountOpeningStatus.Posted);
+        var alreadyOpen = (await service.PostAsync(_book, new(_account, StatementDate, alternative, second.ReviewToken!),
+            Tenant, Company, "another-operator"))!.Review!;
+        alreadyOpen.Notes.Should().ContainSingle().Which.Should().Contain("already open");
+        alreadyOpen.Posted.Should().BeEquivalentTo(posted.Posted);
+        alreadyOpen.Total.Should().Be(posted.Total);
         (await database.JournalStore.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: _book))).Should().HaveCount(5);
+
+        // A corrupt read must not combine acquisitions from another period with the opening's cash.
+        var inconsistent = Substitute.For<ILedgerJournalStore>();
+        IReadOnlyList<LedgerJournalEntryRecord> anchor = [first];
+        IReadOnlyList<LedgerJournalEntryRecord> mixed = [.. journals.Select(row => row.Entry.Metadata.SecurityId is null
+            ? row : row with { PeriodId = Guid.NewGuid() })];
+        inconsistent.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(anchor, mixed);
+        var read = () => new PostedAccountOpeningReader(inconsistent).ReadAsync(_book, _account);
+        await read.Should().ThrowAsync<InvalidDataException>().WithMessage("*opening journals*");
+    }
+
+    [Theory]
+    [InlineData(LedgerAccountOpeningMetadata.AttestationTag, null)]
+    [InlineData(LedgerAccountOpeningMetadata.AttestationTag, "Unknown")]
+    [InlineData(LedgerAccountOpeningMetadata.StatementDateTag, "2025-12-30")]
+    [InlineData(LedgerAccountOpeningMetadata.QuantityTag, "1,2")]
+    [InlineData(LedgerAccountOpeningMetadata.AcquiredDateTag, "2024-02-30")]
+    public async Task PostedOpening_RefusesUnverifiableJournalEvidence(string tag, string? replacement)
+    {
+        var journalStore = Journals();
+        var period = (await journalStore.ListPeriodsAsync(_book)).Single();
+        var document = new AccountOpeningDocument("original", "evidence://opening", new string('a', 64), "Synthetic broker", "Original");
+        var scope = new AccountOpeningScope(Book(), period, _account, _entity, StatementDate, Preparer, true,
+            new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero), document, document);
+        var position = AccountOpeningCommandBuilder.NewPosition(scope, Abc).Position;
+        var opening = AccountOpeningCommandBuilder.Build(scope, 0m,
+            [new(_securities[Abc], "ABC", "A", new(2024, 3, 1), new(2024, 3, 1), new(10m, 10m, 100m))],
+            new[] { position }.ToDictionary(item => item.SecurityId));
+        var original = opening.Lots.Single().Journal.Entry;
+        var tags = new Dictionary<string, string>(original.Metadata.Tags!);
+        if (replacement is null)
+            tags.Remove(tag);
+        else
+            tags[tag] = replacement;
+        var entry = new JournalEntry(original.JournalEntryId, original.Timestamp, original.Description, original.Lines,
+            original.Metadata with { Tags = tags });
+        IReadOnlyList<LedgerJournalEntryRecord> records =
+            [new(entry, _book, period.PeriodId, null, null, 1, scope.PostedAt, RuleId: LedgerAccountOpeningMetadata.RuleId)];
+        journalStore.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(records);
+
+        var read = () => new PostedAccountOpeningReader(journalStore).ReadAsync(_book, _account);
+        await read.Should().ThrowAsync<InvalidDataException>();
     }
 
     [LedgerDatabaseFact]
@@ -217,6 +351,14 @@ public sealed class AccountOpeningTests : IDisposable
         var review = (await ReviewAsync(service, file)).Review!;
         await service.PostAsync(_book, new(_account, StatementDate, file, review.ReviewToken!), Tenant, Company, Preparer);
 
+        var reloaded = (await ReviewAsync(service, null)).Review!;
+        var receipt = reloaded.Posted!;
+        var first = (await database.JournalStore.QueryAsync(new LedgerJournalEntryQuery(
+            LedgerBookId: _book, JournalEntryId: receipt.JournalEntryId))).Single();
+        first.PeriodId.Should().Be(receipt.PeriodId);
+        first.Entry.Description.Should().StartWith("Opening lot of ABC");
+        reloaded.Lots.Should().ContainSingle().Which.JournalEntryId.Should().Be(receipt.JournalEntryId);
+
         // The statement covers its own date only: the first day of the year is new activity.
         var backdated = () => database.JournalStore.AppendAsync(Activity(StatementDate));
         await backdated.Should().ThrowAsync<LedgerValidationException>().WithMessage("*retained opening cutoff*");
@@ -236,25 +378,7 @@ public sealed class AccountOpeningTests : IDisposable
     [InlineData(UserPermission.AdminMaintenance, "tenant-beta", HttpStatusCode.NotFound, HttpStatusCode.NotFound)]
     public async Task Endpoint_SeparatesReadingFromPostingAndKeepsToItsTenant(UserPermission permission, string tenant, HttpStatusCode read, HttpStatusCode post)
     {
-        var books = Substitute.For<ILedgerBookService>();
-        books.GetBookAsync(_book, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(_book, "synthetic-entity", _entity,
-            FundStructureNodeKindDto.Entity, "Entity book", "USD", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
-        var owners = Substitute.For<IFundProfileTenancyRegistry>();
-        owners.ResolveAsync("synthetic-entity", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("synthetic-entity", Tenant, Company));
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
-        builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(books).AddSingleton(owners)
-            .AddSingleton(Service(LotFiles(), Journals(), Substitute.For<IInstrumentPositionProjectionStore>()));
-        await using var app = builder.Build();
-        app.Use(async (context, next) =>
-        {
-            context.Items[LoginSessionMiddleware.CurrentUserKey] = Preparer;
-            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permission;
-            context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = tenant;
-            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = Company;
-            await next();
-        });
-        app.MapLedgerEndpoints(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await using var app = EndpointHost(permission, tenant, LotFiles(), Journals(), Substitute.For<IInstrumentPositionProjectionStore>());
         await app.StartAsync();
         var route = $"/api/ledger/books/{_book:D}/account-opening";
 
@@ -270,6 +394,89 @@ public sealed class AccountOpeningTests : IDisposable
         // The token is not the reviewed one, so an authorized post is refused as changed.
         (await app.GetTestClient().PostAsJsonAsync(route, new PostLedgerAccountOpeningRequest(_account, StatementDate, null, "other")))
             .StatusCode.Should().Be(post);
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task Endpoint_InspectsTheSelectedFileAndResolvesEveryPostedJournalAfterRestart()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var (_, lots, positions) = await OpenAsync(database);
+        _lines = [Line("ABC", 3m)];
+        var file = await StageAsync(lots, "ABC,1,2024-03-01,,3,,100.00");
+        var route = $"/api/ledger/books/{_book:D}/account-opening";
+        var account = $"{route}?accountId={_account:D}";
+        var download = $"/api/portfolio/lot-exchange/stages/{file}/lots.csv";
+        LedgerAccountOpeningReviewDto posted;
+        await using (var app = EndpointHost(UserPermission.AdminMaintenance, Tenant, lots, database.JournalStore, positions))
+        {
+            await app.StartAsync();
+            using var client = app.GetTestClient();
+            var initial = (await client.GetFromJsonAsync<LedgerAccountOpeningDto>(account))!;
+            initial.Review!.Status.Should().Be(LedgerAccountOpeningStatus.Blocked);
+            initial.LotFileListIncomplete.Should().BeFalse();
+            initial.LotFiles.Should().ContainSingle().Which.LotFileId.Should().Be(file);
+            var selected = (await client.GetFromJsonAsync<LedgerAccountOpeningDto>($"{account}&statementDate=2025-12-31&lotFileId={file}"))!;
+            selected.LotFileId.Should().Be(file);
+            selected.Review!.Status.Should().Be(LedgerAccountOpeningStatus.Ready);
+            selected.Review.Lots.Should().HaveCount(2).And.OnlyContain(lot => lot.JournalEntryId == null);
+            (await client.GetStringAsync(download)).Should().Contain(",ACCT-001,2025-12-31,TICKER,ABC,1,2024-03-01,");
+            var request = new PostLedgerAccountOpeningRequest(_account, StatementDate, file, selected.Review.ReviewToken!);
+            using var refused = await client.PostAsJsonAsync(route, request with { ReviewToken = "stale" });
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await database.JournalStore.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: _book))).Should().BeEmpty();
+            using var submission = await client.PostAsJsonAsync(route, request);
+            submission.StatusCode.Should().Be(HttpStatusCode.OK);
+            posted = (await submission.Content.ReadFromJsonAsync<LedgerAccountOpeningDto>())!.Review!;
+            posted.Status.Should().Be(LedgerAccountOpeningStatus.Posted);
+            posted.Posted!.Journals.Should().Be(3);
+            posted.Lots.Should().HaveCount(2);
+            posted.Total.Should().Be("350.25");
+        }
+
+        await using var restarted = EndpointHost(UserPermission.ViewLedgerReports, Tenant, LotFiles(), database.RestartJournalStore(), positions);
+        await restarted.StartAsync();
+        using var reader = restarted.GetTestClient();
+        var restored = (await reader.GetFromJsonAsync<LedgerAccountOpeningDto>(account))!;
+        restored.CanPost.Should().BeFalse();
+        restored.LotFileListIncomplete.Should().BeNull();
+        restored.Review.Should().BeEquivalentTo(posted);
+        using var denied = await reader.GetAsync(download);
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden, "reading the book does not confer lot exchange access");
+        var receipt = restored.Review!.Posted!;
+        var entries = (await reader.GetFromJsonAsync<LedgerJournalEntryDto[]>($"/api/ledger/periods/{receipt.PeriodId:D}/journal-entries"))!;
+        entries.Should().HaveCount(3).And.OnlyContain(entry => entry.LedgerBookId == _book && entry.PeriodId == receipt.PeriodId);
+        entries.Single(entry => entry.JournalEntryId == receipt.JournalEntryId).TotalDebits.Should().Be(250.25m);
+        foreach (var lot in restored.Review.Lots)
+        {
+            var acquisition = entries.Single(entry => entry.JournalEntryId == lot.JournalEntryId);
+            acquisition.Description.Should().StartWith("Opening lot of ABC");
+            acquisition.TotalDebits.Should().Be(decimal.Parse(lot.Cost, System.Globalization.CultureInfo.InvariantCulture));
+        }
+        entries.Sum(entry => entry.TotalCredits).Should().Be(350.25m);
+    }
+
+    private WebApplication EndpointHost(UserPermission permission, string tenant, LotExchangeService lots, ILedgerJournalStore journals,
+        IInstrumentPositionProjectionStore positions)
+    {
+        var owners = Substitute.For<IFundProfileTenancyRegistry>();
+        owners.ResolveAsync("synthetic-entity", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("synthetic-entity", Tenant, Company));
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<ILedgerBookService>(new PostgresLedgerBookService(journals)).AddSingleton(owners)
+            .AddSingleton(journals).AddSingleton(lots).AddSingleton(Service(lots, journals, positions));
+        var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            context.Items[LoginSessionMiddleware.CurrentUserKey] = Preparer;
+            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permission;
+            context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = tenant;
+            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = Company;
+            await next();
+        });
+        app.MapLedgerEndpoints(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        app.MapLotExchangeEndpoints();
+        return app;
     }
 
     private readonly Dictionary<DateOnly, Guid> _periods = [];
@@ -318,7 +525,7 @@ public sealed class AccountOpeningTests : IDisposable
     private IAccountQueryService Accounts()
     {
         var batch = new CustodianStatementBatchDto(Guid.Parse("b0000000-0000-0000-0000-000000000001"), _account, StatementDate, "Synthetic custodian", "test", 1,
-            DateTimeOffset.UnixEpoch, Preparer, new(1, StatementBalanceSource.EvidenceFor("import-1"), new string('b', 64)));
+            DateTimeOffset.UnixEpoch, _statementBy, new(1, StatementBalanceSource.EvidenceFor("import-1"), new string('b', 64)));
         var accounts = Substitute.For<IAccountQueryService>();
         accounts.ListAccountsAsync(null, true, null, Arg.Any<CancellationToken>()).Returns([
             new AccountSummaryDto(_account, AccountTypeDto.Brokerage, _entity, null, null, null, "A-1", "Synthetic account", "USD", "Synthetic broker", true, DateTimeOffset.UnixEpoch, null, null, null, null, null),

@@ -77,7 +77,11 @@ public static class LotReconciler
         if (lines.Sum(l => l.UnknownDateLots) is > 0 and var unknown)
             notes.Add($"{unknown} lots have no acquisition date. They count in the totals, but nothing about their holding period can be concluded.");
         return new LotTieOutReport(Label(lots), HoldingsReconciler.FromStage(holdings).Label, lots.AccountId!, date,
-            Overall(lines.SelectMany(l => new[] { l.QuantityStatus, l.CostStatus })), lines, notes, identities.Basis, identities.Lines);
+            Overall(lines.SelectMany(l => new[] { l.QuantityStatus, l.CostStatus })), lines, notes, identities.Basis, identities.Lines)
+        {
+            LotStageId = lots.StageId,
+            HoldingsStageId = holdings.StageId
+        };
     }
 
     public static LotComparisonReport Compare(LotExchangeStage source, LotExchangeStage destination, LotMatchBasis basis, ExchangeIdentityMap? identities = null)
@@ -159,7 +163,11 @@ public static class LotReconciler
         if (source.AccountId != destination.AccountId)
             notes.Add($"External account ids differ ('{source.AccountId}' and '{destination.AccountId}'); confirm both denote the same account.");
         return new LotComparisonReport(Label(source), Label(destination), date, basis, Overall(lines.Select(l => l.Status)),
-            lines.Count(l => l.Status == RollForwardLineStatus.Matched), lines, notes, identities.Basis, identities.Lines);
+            lines.Count(l => l.Status == RollForwardLineStatus.Matched), lines, notes, identities.Basis, identities.Lines)
+        {
+            SourceStageId = source.StageId,
+            DestinationStageId = destination.StageId
+        };
     }
 
     private const string CostRule =
