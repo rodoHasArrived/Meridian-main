@@ -177,7 +177,7 @@ The first column ranks estimated value out of 100. The eight digits score extens
 integrity, operator value, developer productivity, reliability, resource efficiency,
 security and feasibility from 1 to 5. Weights are 20, 20, 15, 15, 10, 10, 5 and 5 percent.
 These are engineering judgments, not benchmark results. Ties share priority. The letter
-links to the evidence above. Effort ranges from S (local change) through M (one workflow),
+links to the evidence above. Effort ranges from S (local change) through M (a single user journey),
 L (cross-module) and XL (deployment change). Phase order below also respects dependencies.
 
 | Score | Ratings | Pass | Problem and proposed change | Dependency and effort | Integrity and security | Test and compatibility |
