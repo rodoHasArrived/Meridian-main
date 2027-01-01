@@ -53,13 +53,22 @@ let analyzeSession symbol (start: DateTimeOffset) (finish: DateTimeOffset) (open
             let mutable conflict = None
             for t in ordered do
                 let key = t.StreamId,t.Venue,t.SequenceNumber
-                if t.Price <= 0m || t.Quantity <= 0L then issues.Add(InvalidTrade t.SequenceNumber)
-                else
-                    match seen.TryGetValue key with
-                    | true,old when old = t -> issues.Add(Duplicate t.SequenceNumber)
-                    | true,_ -> conflict <- Some (ConflictingSequence t.SequenceNumber)
-                    | _ ->
-                        seen.Add(key,t)
+                // Invalid rows still occupy a sequence. Check all identities
+                // before calculating a bar from any of the observations.
+                match seen.TryGetValue key with
+                | true,old when old = t -> issues.Add(Duplicate t.SequenceNumber)
+                | true,_ -> conflict <- Some (ConflictingSequence t.SequenceNumber)
+                | _ ->
+                    seen.Add(key,t)
+                    if t.Price <= 0m || t.Quantity <= 0L then issues.Add(InvalidTrade t.SequenceNumber)
+                    else accepted.Add t
+            match conflict with
+            | Some reason -> Error reason
+            | None ->
+                match Aggregations.createOhlcvBar accepted with
+                | None -> Error EmptySession
+                | Some bar ->
+                    for t in accepted do
                         accrue t.Timestamp
                         match lastPrice with
                         | Some p ->
@@ -67,15 +76,10 @@ let analyzeSession symbol (start: DateTimeOffset) (finish: DateTimeOffset) (open
                             if move > jumpLimitBps then issues.Add(AbnormalMove(t.SequenceNumber,move))
                         | None -> ()
                         lastPrice <- Some t.Price
-                        accepted.Add t
-            accrue finish
-            match conflict, Aggregations.createOhlcvBar accepted with
-            | Some reason,_ -> Error reason
-            | _,None -> Error EmptySession
-            | _,Some bar ->
-                let duration = decimal (finish-start).Ticks
-                Ok { Bar = bar; TimeWeightedPrice = if covered = duration then Some (weighted / duration) else None
-                     Coverage = covered / duration; Issues = issues.ToArray() }
+                    accrue finish
+                    let duration = decimal (finish-start).Ticks
+                    Ok { Bar = bar; TimeWeightedPrice = if covered = duration then Some (weighted / duration) else None
+                         Coverage = covered / duration; Issues = issues.ToArray() }
         with :? OverflowException -> Error ArithmeticRange
 
 /// Per-window sample volatility of log returns. Annualization is deliberately explicit.

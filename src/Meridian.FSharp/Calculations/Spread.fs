@@ -125,6 +125,29 @@ type SpreadStatistics = {
     Count: int
 }
 
+// Center before scaling. Two prices a tick apart can have an enormous common
+// component, and squaring their ratio to that component can round to zero.
+let private moments (sorted: ResizeArray<decimal>) =
+    let lo,hi = sorted.[0],sorted.[sorted.Count-1]
+    let span = hi - lo
+    if span = 0m then lo,0m
+    else
+        let count = decimal sorted.Count
+        // Preserve the ordinary decimal mean when the sum fits. The scaled
+        // offsets always lie in [0,1], including for sub-cent and very wide books.
+        let canSum = hi <= Decimal.MaxValue / (count + 1m)
+        let mutable sum,offsetSum = 0m,0m
+        for value in sorted do
+            if canSum then sum <- sum + value
+            offsetSum <- offsetSum + (value - lo) / span
+        let center = offsetSum / count
+        let mean = if canSum then sum / count else lo + center * span
+        let mutable squares = 0m
+        for value in sorted do
+            let difference = (value - lo) / span - center
+            squares <- squares + difference * difference
+        mean,decimal (sqrt (float (squares / count))) * span
+
 /// Calculate spread statistics from a sequence of quotes.
 [<CompiledName("CalculateStatistics")>]
 let calculateStatistics (quotes: QuoteEvent seq) : SpreadStatistics option =
@@ -142,12 +165,7 @@ let calculateStatistics (quotes: QuoteEvent seq) : SpreadStatistics option =
     else
         spreads.Sort()
         let count = spreads.Count
-        // Keep the ordinary decimal path exact. Normalize very large observations
-        // before summing or squaring, then restore the scale after taking the root.
-        let maximum = spreads.[count-1]
-        let scale = if maximum > 1_000_000_000m then maximum else 1m
-        let mean = spreads |> Seq.averageBy (fun s -> s / scale)
-        let variance = spreads |> Seq.averageBy (fun s -> let delta = s / scale - mean in delta * delta)
+        let mean,standardDeviation = moments spreads
         let median =
             if count % 2 = 0 then
                 midpoint spreads.[count / 2 - 1] spreads.[count / 2]
@@ -156,9 +174,9 @@ let calculateStatistics (quotes: QuoteEvent seq) : SpreadStatistics option =
         Some {
             MinSpread = spreads.[0]
             MaxSpread = spreads.[count - 1]
-            AvgSpread = mean * scale
+            AvgSpread = mean
             MedianSpread = median
-            StdDevSpread = decimal (sqrt (float variance)) * scale
+            StdDevSpread = standardDeviation
             AvgSpreadBps = totalBps / decimal count
             Count = count
         }

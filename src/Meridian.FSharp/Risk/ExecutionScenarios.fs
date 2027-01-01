@@ -133,7 +133,10 @@ let private reprice shock = function
     | EuropeanOption spec ->
         // A horizon beyond expiry needs settlement and reinvestment instructions.
         if shock.YearsElapsed > spec.Years then invalidArg (nameof shock) "Horizon exceeds option maturity."
-        let changed = OptionMove.apply spec shock.UnderlyingReturn shock.VolatilityChange (decimal shock.RateMove) shock.YearsElapsed
+        let move: HoldingMove =
+            { PriceReturn=shock.UnderlyingReturn; VolatilityChange=shock.VolatilityChange
+              RateBps=decimal shock.RateMove; YearsLater=shock.YearsElapsed }
+        let changed = HoldingScenarios.changedTerms spec 0 move
         decimal (BlackScholes.european spec).Price,decimal (BlackScholes.european changed).Price
 
 /// Exit horizons aggregate same-symbol lots before consuming the volume budget.

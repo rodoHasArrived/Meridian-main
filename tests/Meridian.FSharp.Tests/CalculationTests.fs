@@ -524,6 +524,50 @@ let ``Spread statistics consume one stream once and ignore invalid pairs`` () =
 module Quality = Meridian.FSharp.Calculations.MarketQuality
 
 [<Fact>]
+let ``Population dispersion survives a large common spread or a tiny tick`` () =
+    let stats lo hi =
+        [lo;hi] |> Seq.map (fun spread -> createTestQuote 1m 1L (1m+spread) 1L)
+        |> SpreadCalc.calculateStatistics |> Option.get
+    let close = stats 100000000000000m 100000000000001m
+    Assert.Equal(100000000000000.5m, close.AvgSpread)
+    Assert.Equal(0.5m, close.StdDevSpread)
+    // At this magnitude the mean rounds to a whole unit, but the distance still fits.
+    Assert.Equal(0.5m, (stats (Decimal.MaxValue-3m) (Decimal.MaxValue-2m)).StdDevSpread)
+    let small = stats 1e-20m 3e-20m
+    Assert.Equal(2e-20m, small.AvgSpread)
+    Assert.Equal(1e-20m, small.StdDevSpread)
+    let wide = stats 1m (Decimal.MaxValue-1m)
+    Assert.True(wide.StdDevSpread > Decimal.MaxValue / 3m)
+
+[<Fact>]
+let ``Conflicting sequence identities invalidate the session even when one copy is unusable`` () =
+    let start = DateTimeOffset.UnixEpoch
+    let trade = {createTestTrade 100m 5L AggressorSide.Buyer 7L with Timestamp=start; StreamId=Some "s"; Venue=Some "v"}
+    let run = Quality.analyzeSession trade.Symbol start (start.AddMinutes 1.) None 100m
+    for bad in [{trade with Price=0m}; {trade with Quantity= -1L}; {trade with Price=0m; Timestamp=start.AddSeconds 1.}] do
+        for events in [[trade;bad];[bad;trade]] do
+            match run events with
+            | Error (Quality.ConflictingSequence 7L) -> ()
+            | other -> failwithf "Contradictory observations produced %A" other
+    let invalid = {trade with Quantity=0L}
+    match run [invalid;invalid;{trade with Venue=Some "other"}] with
+    | Ok session ->
+        Assert.Equal(5L,session.Bar.Volume)
+        Assert.Contains(Quality.InvalidTrade 7L,session.Issues)
+        Assert.Contains(Quality.Duplicate 7L,session.Issues)
+    | Error reason -> failwithf "%A" reason
+
+[<Fact>]
+let ``An opening mark cannot create a session without a usable trade`` () =
+    let start = DateTimeOffset.UnixEpoch
+    let invalid = {createTestTrade 10m 0L AggressorSide.Buyer 1L with Timestamp=start}
+    let run = Quality.analyzeSession invalid.Symbol start (start.AddMinutes 1.) (Some Decimal.MaxValue) 100m
+    for events in [[]; [invalid]; [invalid;invalid]] do
+        match run events with
+        | Error Quality.EmptySession -> ()
+        | other -> failwithf "Opening mark alone produced %A" other
+
+[<Fact>]
 let ``Trade spreads exclude unusable prices and overflow without losing valid signed moves`` () =
     for execution,bid,ask in [0m,10m,11m;11m,11m,10m;Decimal.MaxValue,10m,11m] do
         Assert.True((SpreadCalc.effectiveSpread execution bid ask).IsNone)

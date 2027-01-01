@@ -133,7 +133,9 @@ clock skew. Historical fills reject observations even one tick after the decisio
 analytics use a half-open time interval, ignore other symbols and require an opening mark
 for full TWAP coverage when the first trade arrives late. Supply a stream identifier and
 sequence numbers unique within each symbol, venue and stream. A conflicting sequence
-invalidates the session. A duplicate is counted once.
+invalidates the session even if one copy has an invalid price or quantity. Identical
+copies count once. Spread dispersion uses the population standard deviation and
+centers observations before scaling to preserve small differences between large prices.
 
 `MarketQuality` reports liquidity, realized spread, percentiles and log-return volatility.
 Effective and realized spreads require positive trade and quote prices and a bid below
@@ -144,7 +146,8 @@ fill at the crossing quote with fees, participation and slippage. Portfolio stre
 one reporting currency, units per position and daily volume in the same units. Rate and
 spread moves are basis points. Returns and volatility changes are fractions. Bond flows
 use the supplied settlement schedule. Option scenarios apply the same spot, volatility,
-rate and time changes as the single-holding model. Expiry uses intrinsic value.
+rate and time changes as the single-holding model. For European options, a downward
+volatility shock stops at 1% or the original volatility, whichever is lower. Expiry uses intrinsic value.
 Later horizons require settlement instructions and are rejected. Exposures and
 loss limits in these scenarios are mark-based, so derivatives still require the existing
 notional, margin and trading gates.

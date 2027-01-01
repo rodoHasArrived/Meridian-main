@@ -74,14 +74,30 @@ let ``Contract stress and single holding moves agree through expiry`` () =
     let exposure = UnitExposure.Option(terms,0)
     let unitValue = HoldingScenarios.Value exposure
     let position = {holding with Exposure=EuropeanOption terms; SignedUnits= -3m; Multiplier=100m}
-    for elapsed in [0.;0.5;terms.Years] do
-        let change = {shock with UnderlyingReturn=0.1m; VolatilityChange=0.05; RateMove= -65m<Bps>; YearsElapsed=elapsed}
+    let moves =
+        [ 0.,0.1m,0.05,-65m
+          0.5,0.1m,0.05,-65m
+          terms.Years,0.1m,0.05,-65m
+          0.,0m,-0.199,-500m
+          0.5,0m,-0.30,-500m ]
+    for elapsed,spot,volatility,rate in moves do
+        let change = {shock with UnderlyingReturn=spot; VolatilityChange=volatility; RateMove=rate*1m<Bps>; YearsElapsed=elapsed}
         let move: HoldingMove =
             { PriceReturn=change.UnderlyingReturn; VolatilityChange=change.VolatilityChange
               RateBps=decimal change.RateMove; YearsLater=elapsed }
         let expected = HoldingScenarios.Change(exposure,unitValue,move) * position.SignedUnits * position.Multiplier
         let result = stress limits change [|position|] |> value
         Assert.Equal(expected,result.MarketChange)
+
+[<Fact>]
+let ``Negative volatility moves stop at one percent or the lower starting volatility`` () =
+    let shock = {shock with UnderlyingReturn=0m; RateMove=0m<Bps>; VolatilityChange= -0.199}
+    for starting,floor in [0.20,0.01; 0.005,0.005; 0.,0.] do
+        let original = {terms with Volatility=starting; Rate=0.}
+        let holding = {holding with Exposure=EuropeanOption original; SignedUnits= -3m; Multiplier=100m}
+        let result = stress limits shock [|holding|] |> value
+        let expected = decimal (BlackScholes.european {original with Volatility=floor}).Price * -300m
+        Assert.Equal(expected,result.Lines.[0].Stressed)
 
 [<Fact>]
 let ``Bond duration convexity and full revaluation agree on direction`` () =
