@@ -173,6 +173,15 @@ public sealed partial class TradeDataCollector
         {
             if (view.IsOlder(trade))
                 return false;
+            if (owner is (MarketDataSources.Polygon, "stocks:live" or "stocks:delayed"))
+            {
+                // A delayed copy at the live clock is evidence for that route.
+                // It cannot take over the live session on an illiquid symbol.
+                if (owner.Feed == "stocks:live" && requested is (MarketDataSources.Polygon, "stocks:delayed") &&
+                    trade.Timestamp == view.Last)
+                    return false;
+                view.State?.ResetOrderFlow();
+            }
             _recentTrades.TryRemove(symbol, out _);
             _sessionStats?.TryRemove(symbol.Value);
         }
@@ -229,7 +238,7 @@ public sealed partial class TradeDataCollector
             Rebuild(session, source, symbol, native.Feed, trade.Timestamp, retained.NativeIdentity());
         else
         {
-            var stream = BuildStreamKey(symbol, native.Feed, null, session.Date);
+            var stream = new StreamKey(symbol, source, native.Feed, null, null, session.Date);
             PublishEffectiveTrade(trade, source, _stateBySymbol.GetOrAdd(stream, _ => new SymbolTradeState(_rollingWindows)), session.Date);
         }
         return true;
@@ -295,7 +304,7 @@ public sealed partial class TradeDataCollector
                 state.RegisterTrade(trade);
             ring.Add(trade);
         }
-        _stateBySymbol[BuildStreamKey(symbol, feed, null, session.Date)] = state;
+        _stateBySymbol[new StreamKey(symbol, source, feed, null, null, session.Date)] = state;
         _recentTrades[symbol] = ring;
         session.RestoreStats(symbol, _sessionStats);
         view.State = state;

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TradeDataResponse } from "@/types";
 import { buildLiveQuotesTradesSection } from "./live-quotes-screen.market";
-import { liveQuoteTradeId, tradeSourceTime, tradeVenueLabel } from "./live-quotes-screen.trade-evidence";
+import { liveQuoteTradeId, tradeSequence, tradeSourceTime, tradeVenueLabel } from "./live-quotes-screen.trade-evidence";
 
 function print(reportingFacilityCode: string | null, nanosecondRemainder = 81): TradeDataResponse {
   return {
@@ -90,9 +90,10 @@ describe("FINRA print evidence in Live Quotes", () => {
     for (const origin of [null, { ...row.origin!, tradeId: null }]) {
       const rows = ["9007199254740992", "9007199254740994"]
         .map(raw => ({ ...row, origin, sequenceNumber: Number(raw) }));
+      expect(rows.map(tradeSequence)).toEqual([null, null]);
       const view = market(rows, liveQuoteTradeId(rows[1]!));
       expect(view.tradeDisplayRows.map(item => item.expanded)).toEqual([false, true]);
-      expect(view.selectedTradeDetail?.fields).toContainEqual({ label: "Sequence", value: "Unavailable" });
+      expect(view.selectedTradeDetail?.fields).toContainEqual({ label: "Sequence", value: "Not available" });
       expect(view.selectedTradeDetail?.title).not.toContain("9007199254740994");
     }
   });
@@ -108,8 +109,10 @@ describe("FINRA print evidence in Live Quotes", () => {
     expect(view.tradeDisplayRows[0]!.selectAriaLabel).toContain(trade.origin.tradeId);
     expect(view.priceChart.sparkline!.observations[0]!.proof?.label).toContain(trade.origin.tradeId);
     expect(JSON.stringify([view.selectedTradeDetail, view.tradeDisplayRows, view.priceChart])).not.toContain("9007199254740992");
-    const legacy = market([{ ...trade, sequenceNumberText: undefined }], liveQuoteTradeId(trade));
-    expect(legacy.selectedTradeDetail?.fields).toContainEqual({ label: "Sequence", value: "Unavailable" });
+    const legacyTrade = { ...trade, sequenceNumberText: undefined };
+    expect(tradeSequence(legacyTrade)).toBeNull();
+    const legacy = market([legacyTrade], liveQuoteTradeId(trade));
+    expect(legacy.selectedTradeDetail?.fields).toContainEqual({ label: "Sequence", value: "Not available" });
     const unnumbered = { ...trade, origin: null };
     expect(liveQuoteTradeId(unnumbered)).not.toBe(liveQuoteTradeId({ ...unnumbered, sequenceNumberText: "9007199254740992" }));
   });

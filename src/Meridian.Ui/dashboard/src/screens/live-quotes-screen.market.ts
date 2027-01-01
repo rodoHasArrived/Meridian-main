@@ -533,7 +533,7 @@ function buildTradeDetail(trade: TradeDataResponse): LiveQuotesTradeDetailViewMo
     fields: [
       { label: "Price", value: priceLabel },
       { label: "Size", value: sizeLabel },
-      { label: "Sequence", value: tradeSequence(trade) ?? "Unavailable" },
+      { label: "Sequence", value: tradeSequence(trade) ?? LIVE_QUOTES_EMPTY_VALUE },
       { label: "Stream", value: streamLabel },
       { label: isOffExchangeReport(trade) ? "Reported by" : "Venue", value: venueLabel },
       { label: "Timestamp", value: formatMarketTime(trade.timestamp) },
