@@ -11,6 +11,14 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+For PRD-203, [WorkstationEndpoints](Endpoints/WorkstationEndpoints.cs) serves the built
+`workstation/index.html` and returns 404 when it is missing. The public inline
+[`HtmlTemplateGenerator.Index`](HtmlTemplateGenerator.cs) has no identified in-tree caller.
+Verify external callers before retiring it and its private script builder. Preserve `GetStyles`
+and `Escape` for [login](HtmlTemplateGenerator.Login.cs), the login route in
+[AuthEndpoints](Endpoints/AuthEndpoints.cs) and the startup page in
+[StatusEndpoints](Endpoints/StatusEndpoints.cs).
+
 The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains how the catalog reports workstation prerequisites. The endpoint still checks permissions on every action.
 
 The [reporting guide](../../docs/architecture/modularity-reporting.md) follows a scheduled run through preparation, approval, release checks, leased delivery attempts and retained receipts. It also documents how to reopen older report packs.

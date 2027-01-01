@@ -272,30 +272,8 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         var bankLines = await _store.GetBankStatementLinesForStatementDateAsync(request.AccountId, request.AsOfDate, ct).ConfigureAwait(false)
             ?? Array.Empty<BankStatementLineDto>();
 
-        var snapshot = snapshots.OrderByDescending(s => s.RecordedAt).FirstOrDefault();
-
-        var runId = Guid.NewGuid();
-        var results = new List<AccountReconciliationResultDto>();
-
-        var cashCheck = AccountReconciliationChecks.BuildCashBalanceCheck(runId, snapshot, bankLines);
-        if (cashCheck is not null)
-        {
-            results.Add(cashCheck);
-        }
-
-        var continuityCheck = AccountReconciliationChecks.BuildCashContinuityCheck(runId, snapshots);
-        if (continuityCheck is not null)
-            results.Add(continuityCheck);
-
-        var positionCheck = AccountReconciliationChecks.BuildPositionCountCheck(runId, positions, custodianBatches);
-        if (positionCheck is not null)
-        {
-            results.Add(positionCheck);
-        }
-
-        var run = AccountReconciliationChecks.BuildRunSummary(
-            runId, request.AccountId, request.AsOfDate, request.RequestedBy, now, results);
-
+        var (run, results) = AccountReconciliationChecks.BuildAccountRun(
+            request, now, snapshots, bankLines, positions, custodianBatches);
         await _store.InsertReconciliationRunAsync(run, results, ct).ConfigureAwait(false);
         return run;
     }

@@ -862,7 +862,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   under its first description, and `ResumeAsync` finishes it by run id. An incomplete run is never returned as a duplicate.
   One whose source states a minor unit such as `GBp` is refused instead of finished, because its retained amounts were
   read as pounds. Only a bank delivery that already has a receipt still returns it.
-- `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
+- `Reconciliation/InternalReconciliationPopulations.cs` defines `IInternalReconciliationPopulationProvider`
+  for the positions, cash balances and ledger transactions compared with a statement. When no provider
+  is registered, `ReconciliationServiceRegistration` supplies `EmptyInternalReconciliationPopulationProvider.Instance` as the fallback.
 - `Reconciliation/StatementToleranceAbsorption.cs` - sums what a run accepted inside tolerance (count,
   total and largest money difference), separately per comparison currency, and picks the review break:
   `TOLERANCE_AGGREGATE_EXCEEDED` when the profile's `AbsorbedVarianceCap` is exceeded, or

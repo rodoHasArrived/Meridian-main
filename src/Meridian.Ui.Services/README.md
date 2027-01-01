@@ -6,12 +6,16 @@ module_id: SRC-UI-SERVICES
 path: src/Meridian.Ui.Services
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-21
-
 last_reviewed: 2026-11-23
 ---
 
 # src/Meridian.Ui.Services
+
+For PRD-203, the shared [ArchiveHealthService](Services/ArchiveHealthService.cs) is a compatibility
+type in the public [PortablePackagerService](Services/PortablePackagerService.cs) constructor.
+The packager stores that argument without reading it. WPF's package manager uses the parameterless
+singleton path. Check external constructor callers before retirement. WPF separately registers its
+[archive health implementation](../Meridian.Wpf/Services/ArchiveHealthService.cs) for ArchiveHealthPage.
 
 Use `ApiClientService.PostAtEndpointOnceAsync` for reviewed backfill requests, gap
 repairs, anomaly acknowledgements, Cancel All and Stop. It checks the selected endpoint generation and

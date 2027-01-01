@@ -23,15 +23,41 @@ internal static class AccountReconciliationChecks
     internal static bool IsUnverified(AccountReconciliationResultDto result) =>
         string.Equals(result.Status, StatusUnverified, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A break is a check where two independently sourced values were compared and disagreed.</summary>
     /// <summary>Check categories whose variance is a cash amount (as opposed to a count).</summary>
     internal static bool IsMonetaryCategory(string category) =>
         string.Equals(category, "Cash", StringComparison.Ordinal) ||
         string.Equals(category, "Continuity", StringComparison.Ordinal) ||
         string.Equals(category, "SecuritiesValue", StringComparison.Ordinal);
 
+    /// <summary>A break is a check where two independently sourced values were compared and disagreed.</summary>
     internal static bool IsBreak(AccountReconciliationResultDto result) =>
         !result.IsMatch && !IsUnverified(result);
+
+    /// <summary>
+    /// Assemble checks for one account and date from the service's selected evidence.
+    /// Omit absent checks, but retain unverified observations in the run.
+    /// </summary>
+    internal static (AccountReconciliationRunDto Run, List<AccountReconciliationResultDto> Results) BuildAccountRun(
+        ReconcileAccountRequest request,
+        DateTimeOffset now,
+        IReadOnlyList<AccountBalanceSnapshotDto> snapshots,
+        IReadOnlyList<BankStatementLineDto> bankLines,
+        IReadOnlyList<CustodianPositionLineDto> positions,
+        IReadOnlyList<CustodianStatementBatchDto> custodianBatches)
+    {
+        var runId = Guid.NewGuid();
+        var results = new List<AccountReconciliationResultDto>(3);
+        var latest = snapshots.OrderByDescending(s => s.RecordedAt).FirstOrDefault();
+        if (BuildCashBalanceCheck(runId, latest, bankLines) is { } cash)
+            results.Add(cash);
+        if (BuildCashContinuityCheck(runId, snapshots) is { } continuity)
+            results.Add(continuity);
+        if (BuildPositionCountCheck(runId, positions, custodianBatches) is { } count)
+            results.Add(count);
+
+        var run = BuildRunSummary(runId, request.AccountId, request.AsOfDate, request.RequestedBy, now, results);
+        return (run, results);
+    }
 
     /// <summary>
     /// Compares the internally recorded balance-snapshot cash balance (source A) against the

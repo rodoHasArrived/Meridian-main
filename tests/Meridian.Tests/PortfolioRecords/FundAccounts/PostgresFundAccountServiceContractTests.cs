@@ -191,6 +191,9 @@ public sealed class PostgresFundAccountServiceContractTests : FundAccountService
     public Task ReconcileAccountAsync_PositionCountDivergingFromDeclaredLineCount_ProducesPositionBreak() => ReconcileAccountAsync_PositionCountDivergingFromDeclaredLineCount_ProducesPositionBreak_Core();
 
     [FundAccountDatabaseFact]
+    public Task ReconcileAccountAsync_MixedBreaks_RetainsOnlyCashInMonetaryTotal() => ReconcileAccountAsync_MixedBreaks_RetainsOnlyCashInMonetaryTotal_Core();
+
+    [FundAccountDatabaseFact]
     public Task ReconcileAccountAsync_DivergentBrokerageSyncCash_ProducesContinuityBreak() => ReconcileAccountAsync_DivergentBrokerageSyncCash_ProducesContinuityBreak_Core();
 
     [FundAccountDatabaseFact]
